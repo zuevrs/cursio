@@ -13,7 +13,7 @@
 //! the one row `Continue with Codex`, and no field, there being nothing to search (`shows_field`; the owner's A986f: a field over one row read as models that did not load). The last tab
 //! is a `+`: the agents that wait for a sign-in, the Terminal and `Add an agent`, which are not tabs (the owner's A871: the row `All agents` said the tab row again and was the one door to them).
 //! Where the row has no room for a tab of every ready agent (`Tabs::fitted`: a tab is never narrower than its mark with a point of air at each side) the tail of the window's list has no tab and is
-//! the first rows of the `+` (`More::ready`), and a press on one goes on with that agent as a press on the row of its tab does (the owner's A1163f: with many agents ready the strip ran out of the card).
+//! the first rows of the `+` (`More::ready`, three dots where there are some), and a press on one lights that agent, whose tab takes a place in the row and the tail of the others goes to the `+` (the owner's A1163f: with many agents ready the strip ran out of the card). The lit agent's tab says its name beside its mark (`Tabs::strip`), measured and never cut.
 
 use super::agent_list::{AgentList, AgentRow};
 use super::model_menu::{self, Part};
@@ -50,6 +50,20 @@ pub(super) const TAB_GAP: f32 = 2.0;
 /// The narrowest a tab is made where many agents are ready: its mark with a point of air at each side, so that the mark stays whole. A row never has more tabs than it holds at this width
 /// (`tabs_that_fit`): the agents that do not fit have no tab (`Tabs::fitted`).
 pub(super) const LEAST_TAB: f32 = TAB_MARK + 2.0;
+/// The size that the name on the lit agent's tab is set at, in design points.
+pub(super) const TAB_LABEL: f32 = 12.5;
+/// The room before the mark of the lit agent's tab, the gap between its mark and its name, and the room after the name.
+pub(super) const LIT_BEFORE: f32 = 8.0;
+pub(super) const LIT_GAP: f32 = 6.0;
+pub(super) const LIT_AFTER: f32 = 10.0;
+/// What a measured name is made wider by, so that a name that the layout sets a hair wider than the measure did (a font that rounds its advances another way) is still whole and not cut at its end.
+pub(super) const LIT_SAFETY: f32 = 2.0;
+
+/// How wide the lit agent's tab is where it says its name: the mark, the gap, the name as it was measured (`name`, in design points) and the room round them. It is the width that the tab is
+/// given before any other tab is, and it is never cut to make room: a name that is whole is what the tab is for (a name set in a fixed width once ran out of its highlight in a narrow menu).
+pub(super) fn lit_width(name: f32) -> f32 {
+    LIT_BEFORE + TAB_MARK + LIT_GAP + name.max(0.0) + LIT_SAFETY + LIT_AFTER
+}
 /// How tall a row of the list is with the gap that follows it (a row is `MENU_ROW`, and the gap of the list is 2).
 pub(super) const ROW_PITCH: f32 = crate::controls::MENU_ROW + 2.0;
 /// What the field's row takes of the head: its own height and the air over it and under it, with the hairline at its foot.
@@ -112,8 +126,8 @@ pub(super) enum Tab {
 /// What the `+` tab lists, from the window's list of agents.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct More {
-    /// The agents that are ready and have no tab because the row has no room for one (`Tabs::fitted`): the tail of the window's list, in its order. They are the first rows of the `+`, and a
-    /// press on one goes on with the agent as a press on its tab's row would (`Door::Ready`).
+    /// The agents that are ready and have no tab because the row has no room for one (`Tabs::strip`): the tail of the window's list, in its order. They are the first rows of the `+`, and a
+    /// press on one lights the agent, as a press on its tab would (`Door::Ready`).
     pub(super) ready: Vec<Who>,
     /// The agents that are here and have no tab because they are not ready: each with the quiet word that says why (`Sign in`, `Failed`).
     pub(super) waiting: Vec<(Who, String)>,
@@ -196,13 +210,19 @@ impl Tabs {
     /// among them; where the ready agents are more than the places that are left, the TAIL of the window's list has no tab and is the first rows of the `+` (`More::ready`), in the order of the
     /// list. The star, the `+`, the Thread's own agent and the lit tab never go (the tab that is lit is never the one that is cut) and the tabs that stay keep the order of the list. It is
     /// asked of the plan with every agent (`tabs`); where all of them fit, the row is that plan as it is.
+    #[cfg(test)]
     pub(super) fn fitted(&self, row: f32, lit: &Tab) -> (Tabs, usize) {
         let lit_at = self.items.iter().position(|tab| tab == lit).unwrap_or(self.own);
+        self.keep(tabs_that_fit(row).saturating_sub(FRAME_TABS), lit_at)
+    }
+
+    /// `fitted` for a row that has `places` for the tabs of agents (the star's and the `+`'s not among them): the Thread's own agent and the lit tab stay whatever `places` says.
+    fn keep(&self, places: usize, lit_at: usize) -> (Tabs, usize) {
         let is_agent = |ix: usize| matches!(self.items.get(ix), Some(Tab::Agent(_)));
         // The two that never go first, then the agents from the head of the list while the row has a place: the star's and the `+`'s are not among the places that agents have.
         let mut stay: Vec<usize> = [self.own, lit_at].into_iter().filter(|&ix| is_agent(ix)).collect();
         stay.dedup();
-        let places = tabs_that_fit(row).saturating_sub(FRAME_TABS).max(stay.len());
+        let places = places.max(stay.len());
         for ix in (0..self.items.len()).filter(|&ix| is_agent(ix)) {
             if stay.len() >= places {
                 break;
@@ -229,6 +249,54 @@ impl Tabs {
         }
         (shown, at)
     }
+
+    /// The row as it is drawn where it is `row` points wide, and where the tab that is lit (`lit`) stands in it. One agent's tab says its name beside its mark, the `anchor`: the agent that was lit last
+    /// (the Thread's own agent where none was), which keeps its name while the star or the `+` is lit, so that the row does not move under a press on them. `name` is how wide a name is set on that
+    /// tab (the window measures it: the mark and the name are measured together, as `lit_width` takes them). That tab is given its whole width before any other is given its own: the other tabs are as wide as
+    /// the room that is left allows, from `TAB_BOX` down to `LEAST_TAB`, and what has no place at that is not a tab and is a row of the `+` (`More::ready`), the tail of the list first. The star, the `+`, the
+    /// Thread's own agent and the anchor never go. Where the named tab cannot stand in the one line beside the star, the Thread's own agent's tab and the `+` at their narrowest, it stands on a line of its own
+    /// under them, as wide as the row.
+    pub(super) fn strip(&self, row: f32, lit: &Tab, anchor: &Tab, name: &dyn Fn(&str) -> f32) -> Strip {
+        let is_agent = |ix: usize| matches!(self.items.get(ix), Some(Tab::Agent(_)));
+        let named_at = self.items.iter().position(|tab| tab == anchor).filter(|&ix| is_agent(ix)).unwrap_or(self.own);
+        let lit_in = |tabs: &Tabs| tabs.items.iter().position(|tab| tab == lit).unwrap_or(tabs.own);
+        let natural = match self.items.get(named_at) {
+            Some(Tab::Agent(who)) => lit_width(name(&who.name)),
+            _ => TAB_BOX,
+        };
+        // Beside the others: what is left of the row after the named tab and the gap next to it is shared by the star, the `+` and the agents that stay, at their narrowest. The named agent is one
+        // of the agents that a row holds.
+        let beside = row - natural - TAB_GAP;
+        let agents = tabs_that_fit(beside).saturating_sub(FRAME_TABS).min(MOST_TABS - 1) + 1;
+        let (tabs, named) = self.keep(agents, named_at);
+        let others = tabs.items.len() - 1;
+        if natural + others as f32 * (LEAST_TAB + TAB_GAP) <= row {
+            let each = tab_width(beside, others);
+            let widths = (0..tabs.items.len()).map(|ix| if ix == named { natural } else { each }).collect();
+            return Strip { at: lit_in(&tabs), tabs, named, widths, own_line: false };
+        }
+        // Not even beside the least: the named tab has a line of its own, and the others share the line over it.
+        let agents = tabs_that_fit(row).saturating_sub(FRAME_TABS).min(MOST_TABS - 1) + 1;
+        let (tabs, named) = self.keep(agents, named_at);
+        let each = tab_width(row, tabs.items.len() - 1);
+        let widths = (0..tabs.items.len()).map(|ix| if ix == named { row } else { each }).collect();
+        Strip { at: lit_in(&tabs), tabs, named, widths, own_line: true }
+    }
+}
+
+/// A row of tabs as it is drawn at a width (`Tabs::strip`).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Strip {
+    /// The tabs that are drawn: the plan less the agents that have no room, which are rows of the `+`.
+    pub(super) tabs: Tabs,
+    /// The lit tab, as a place among `tabs`.
+    pub(super) at: usize,
+    /// The tab that says its name, as a place among `tabs`: the lit one where an agent is lit.
+    pub(super) named: usize,
+    /// How wide each of `tabs` is, in design points: the named agent's as wide as its mark and its whole name need.
+    pub(super) widths: Vec<f32>,
+    /// The named agent's tab has a line of its own, under the other tabs, for want of room beside them.
+    pub(super) own_line: bool,
 }
 
 /// A model of a list, with the agent it is the model of.
@@ -288,8 +356,8 @@ pub(super) enum Door {
     Terminal,
     /// The Agents page of Settings (`agent_list::ADD_AGENT`).
     Add,
-    /// An agent that is ready and has no tab because the row has no room for one (`More::ready`): a press goes on with it as a press on the row of its tab does (`Entry::Continue`), and not as
-    /// the door of an agent that waits for a sign-in does.
+    /// An agent that is ready and has no tab because the row has no room for one (`More::ready`): a press lights it, and its tab takes a place in the row; the Thread goes on with it when a model of
+    /// its list, or the row that goes on with it (`Entry::Continue`), is pressed, and not at once as the door of an agent that waits for a sign-in does.
     Ready(Who),
 }
 
@@ -426,18 +494,20 @@ fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
     }
     let stars = who.key.map(|key| (facts.starred)(key)).unwrap_or_default();
     let words = model_search::words_of(query);
-    let rows: Vec<ModelRow> = listed
-        .into_iter()
-        .map(|(value, title)| ModelRow { value, title, tip: None, thinks: false, group: String::new(), current: false })
-        .filter(|row| model_search::matches(row, &words))
-        .collect();
+    // An agent whose card says that its ids are `provider/model` has its rows under the provider, as the Thread's own agent's list has them (`chat_options::providers`), and what is typed is
+    // searched in the rows with the provider they stand under.
+    let all: Vec<ModelRow> = listed.into_iter().map(|(value, title)| ModelRow { value, title, tip: None, thinks: false, group: String::new(), current: false }).collect();
+    let rows: Vec<ModelRow> = crate::chat_options::providers::grouped(all, &who.name).into_iter().filter(|row| model_search::matches(row, &words)).collect();
     if rows.is_empty() {
         return vec![Entry::Nothing];
     }
-    // The starred models stand first, each side in the order the agent gave its rows (`model_stars::starred_first`).
-    let (first, rest): (Vec<&ModelRow>, Vec<&ModelRow>) = rows.iter().partition(|row| stars.contains(&row.value));
     // A list from an earlier run says when it was seen: the agent may list other models now.
     let dated = who.key.and_then(|key| (facts.when)(key)).map(|ago| Entry::Said { words: tr_f!("As {} listed them {ago}", who.name, ago = ago), probe: "chat-model-dated" });
+    if rows.iter().any(|row| !row.group.is_empty()) {
+        return dated.into_iter().chain(by_provider(who, &rows, &stars)).collect();
+    }
+    // The starred models stand first, each side in the order the agent gave its rows (`model_stars::starred_first`).
+    let (first, rest): (Vec<&ModelRow>, Vec<&ModelRow>) = rows.iter().partition(|row| stars.contains(&row.value));
     // The same cap as the Thread's own list has (`model_search::capped`): the starred ones stand first, so they are among the rows that are drawn.
     let left = rows.len().saturating_sub(model_search::MOST_DRAWN);
     let more = (left > 0).then(|| Entry::Said { words: model_search::more_words(left), probe: "chat-model-more" });
@@ -492,6 +562,68 @@ fn starred(tabs: &Tabs, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
         return vec![if words.is_empty() { Entry::Quiet(tr!(NO_STARS)) } else { Entry::Nothing }];
     }
     out
+}
+
+/// The rows of another agent's tab where its ids name a provider: each provider's rows stand under its name, the starred ones first in their group and the list cut where the Thread's own is
+/// (`model_search::capped`), as the Thread's own agent's list has them (`own`).
+fn by_provider(who: &Who, rows: &[ModelRow], stars: &[String]) -> Vec<Entry> {
+    let mut lines: Vec<Line<'_>> = Vec::with_capacity(rows.len() + 8);
+    let mut under = "";
+    for row in rows {
+        if row.group != under {
+            if !row.group.is_empty() {
+                lines.push(Line::Group(&row.group));
+            }
+            under = &row.group;
+        }
+        lines.push(Line::Model(row));
+    }
+    let lines = model_stars::starred_first(lines, stars);
+    let (lines, left) = model_search::capped(lines, &|row| stars.contains(&row.value));
+    let mut out: Vec<Entry> = lines
+        .into_iter()
+        .filter_map(|line| match line {
+            Line::Group(name) => Some(Entry::Group(name.to_string())),
+            Line::Model(row) => Some(Entry::Model(pick_of(who, row))),
+            _ => None,
+        })
+        .collect();
+    if left > 0 {
+        out.push(Entry::Said { words: model_search::more_words(left), probe: "chat-model-more" });
+    }
+    out
+}
+
+/// What tells a line of a tab's list from every other across a change of the list: the agent and the value of a model, the agent of the row that goes on with it, the door of the `+` tab,
+/// and Fast mode (one letter for the kind of each: `m`, `c`, `d`, `f`). A line that is no row has none. The light of the list is kept by it and not by the place of the line, so that a catalogue that is read again, or a model that comes in above
+/// the lit one, leaves the light on the row that was pointed at, and a row that went leaves none lit (nobody takes a model they did not point at).
+pub(super) fn identity(entry: &Entry) -> Option<String> {
+    match entry {
+        Entry::Model(pick) => Some(format!("m\u{1f}{}\u{1f}{}", pick.who.id, pick.value)),
+        Entry::Continue(who) => Some(format!("c\u{1f}{}", who.id)),
+        Entry::Door(door) => Some(format!("d\u{1f}{}", door.id())),
+        Entry::Fast => Some("f".to_string()),
+        _ => None,
+    }
+}
+
+/// The rows of the Thread's own list in the order `before` had them, and the rows that are new after those, in the order they were told: while words are typed an agent that tells its catalogue
+/// again (a model that comes, one that goes) must not shuffle the list under the hand that is on it. A row that is no more is gone.
+pub(super) fn keep_order(before: &[ModelRow], now: Vec<ModelRow>) -> Vec<ModelRow> {
+    let place = |row: &ModelRow| before.iter().position(|old| old.value == row.value);
+    let (mut known, new): (Vec<ModelRow>, Vec<ModelRow>) = now.into_iter().partition(|row| place(row).is_some());
+    known.sort_by_key(place);
+    known.extend(new);
+    known
+}
+
+/// Where the first arrow down lands when no row is lit and nothing is typed: on the model in use where the tab lists it, so that the walk goes on from the row that is chosen. None where a row is lit
+/// already, where words are typed, or where the tab has no model in use (another agent's), and the arrow goes where it always went.
+pub(super) fn first_arrow(plan: &[Entry], lit: Option<usize>, query: &str) -> Option<usize> {
+    if lit.is_some() || !query.trim().is_empty() {
+        return None;
+    }
+    plan.iter().position(|entry| matches!(entry, Entry::Model(pick) if pick.current))
 }
 
 /// The rows of the first menu for an agent whose menu has the tab row: the models are the lit tab's list, so there is no row `Model`, for omp as for every other agent (a row
@@ -597,5 +729,7 @@ impl Wish {
 
 #[cfg(test)]
 mod fit_tests;
+#[cfg(test)]
+mod strip_tests;
 #[cfg(test)]
 mod tests;

@@ -23,8 +23,14 @@ fn chip_tip(control: &chat_options::ModelControl, mark: Option<&access::Mark>, k
 /// window hides what is private (`hide`), here as in the chip.
 pub(super) fn chip_tip_lines(control: &chat_options::ModelControl, key: &str, next_keys: Option<String>, names: bool, hide: bool) -> (Vec<widgets::TipRow>, Vec<String>) {
     let mut says = Vec::new();
-    if !names || control.name_in_use() != control.chip {
-        says.push(crate::privacy::chip_words(hide, control, control.name_in_use().to_string()));
+    // Where another model of the agent has the name of the one in use, the chip says where it comes from after the name (`chip_route`) and the tip says all of that, as far as it is safe to say.
+    let route = model_menu::chip_route(control);
+    let (shown, whole) = match &route {
+        Some(route) => (format!("{} \u{b7} {}", control.chip, route.short), format!("{} \u{b7} {}", control.name_in_use(), route.whole)),
+        None => (control.chip.clone(), control.name_in_use().to_string()),
+    };
+    if !names || whole != shown {
+        says.push(crate::privacy::chip_words(hide, control, whole));
     }
     let mut rows = vec![(SharedString::from(tr!("Switch model")), Some(SharedString::from(key.to_string())))];
     // The words of a switch (`Thinking off`) stand alone; a level is said under the name of the option that it is a level of (`Effort: High`).
@@ -329,9 +335,16 @@ impl ChatView {
             // A name that the layout is to cut (the row's room for it, `Full`, or what is left of the row, `Cut`) is given whole and the layout cuts it: in its middle where it is an id, so that its end, which
             // tells it from the others, stays, and at its end where it is a shorter name (`chat_options::cut_in_middle`). The short chip is cut by a count of letters, and in its middle (`chat_options::chip_name`).
             let words = if matches!(form, Chip::Full | Chip::Cut) { control.chip_with_room().unwrap_or_else(|| control.chip.clone()) } else { control.chip.clone() };
+            // A model whose name another model of the agent has too says where it comes from after its name, so that the chip tells which of the two the Thread runs on.
+            let route = model_menu::chip_route(control);
+            let words = match &route {
+                Some(route) => format!("{words} \u{b7} {}", route.short),
+                None => words,
+            };
             // The name of a model that is the person's own is a mask while the window hides what is private (`hide_private`, the app's word).
             let words = crate::privacy::chip_words(crate::privacy::hidden(cx), control, words);
-            let in_middle = chat_options::cut_in_middle(&words);
+            // Words that end in a route are cut in their middle, so that the end that tells the model from its twin stays where the room is short.
+            let in_middle = route.is_some() || chat_options::cut_in_middle(&words);
             let name = if in_middle { chip_words(words).text_ellipsis_middle() } else { chip_words(words) };
             let name = name.text_color(inks.name);
             parts.push(named(name, || "chat-model-name".to_string()).into_any_element());
@@ -408,6 +421,9 @@ impl ChatView {
             }
         };
         self.row.caret.set(None);
+        // A press on the chip does not move the keyboard to the chip: the menu opens over what had it (the field of a draft that is being written, with its caret and its selection) and gives it
+        // back there when it is done, where a press that took the keyboard first made the menu give it back to the chip. Tab still stops on the chip, and Return on it opens the menu.
+        let chip = chip.capture_any_mouse_down(|_, window, _| window.prevent_default());
         // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
         // calls its settings.
         let chip = named(chip, || "chat-model-picker".to_string()).into_any_element();

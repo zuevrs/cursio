@@ -25,8 +25,11 @@
 mod inside;
 pub(in crate::chat_ui) mod next_foot;
 mod repeats;
+pub(in crate::chat_ui) use repeats::chip_route;
 #[cfg(test)]
 mod repeats_tests;
+#[cfg(test)]
+mod route_words_tests;
 #[cfg(test)]
 mod dsh_rows_tests;
 #[cfg(test)]
@@ -690,11 +693,23 @@ pub(super) struct ModelMenu {
     /// Where the menu first stood sideways, for as long as it is open (`inside::keep`): the chip that it opens over is as wide as the words it shows, and the menu does not follow it
     /// when a level of the effort that is worded longer or shorter is chosen.
     kept: inside::Kept,
+    /// A choice was made with Shift held (`TabsEvent::Kept`): the menu was left open on purpose, and where what the agent says then has other parts than the menu was made for, it is made again
+    /// (`shut_for_new_shape`) and not only shut.
+    stay: bool,
     /// What hears the Tab key before any key binding does (`tab_chooses`): it lives as long as the menu.
     _tab: Subscription,
 }
 
 impl EventEmitter<DismissEvent> for ModelMenu {}
+
+impl ChatView {
+    /// The first menu is to open again by itself, once, when the chip is drawn, with the keyboard in it as a key opens it: it shut because what the agent says now has other parts than it was made for, after a
+    /// choice that was made to be followed by others (`TabsEvent::Kept`). Where the Thread has gone elsewhere by then the wish is no use and goes with the chip's next draw (`Wish`).
+    fn menu_again(&self) {
+        self.row.model_by_key.set(true);
+        self.want_model_menu();
+    }
+}
 
 impl Focusable for ModelMenu {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -749,14 +764,21 @@ impl ModelMenu {
         // that searches one, and Tab does nothing else. It is asked for before the key bindings are, as the library binds Tab (to indent a line, to
         // walk the keyboard on) and would use the key up first. A modifier makes it another key, which is not touched.
         let (mine, this) = (window.window_handle(), cx.weak_entity());
+        // Shift and Return is Return as well, with a hand that stays: the choice is made once and the menu stays (`AgentTabs::press`). It is the menu's only while the menu has the keyboard; in the Thread's
+        // field the key is the field's, and no other modifier makes it this one.
         let tab = cx.intercept_keystrokes(move |event, window, cx| {
             let key = &event.keystroke;
-            if key.key != "tab" || key.modifiers.modified() || window.window_handle() != mine {
+            let held = key.modifiers;
+            let kept = key.key == "enter" && held.shift && !held.control && !held.alt && !held.platform && !held.function;
+            if (!kept && (key.key != "tab" || held.modified())) || window.window_handle() != mine {
                 return;
             }
             let Ok(focus) = this.read_with(cx, |menu, _| menu.focus.clone()) else { return };
             if focus.contains_focused(window, cx) {
                 cx.stop_propagation();
+                if kept {
+                    this.update(cx, |menu, cx| menu.keep_the_next(window, cx)).ok();
+                }
                 window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
             }
         });
@@ -786,7 +808,33 @@ impl ModelMenu {
             _rest: None,
             light_first: false,
             kept: Default::default(),
+            stay: false,
             _tab: tab,
+        }
+    }
+
+    /// Shift and Return came while the menu has the keyboard: where the head's field has it, the choice that Return makes next leaves the menu where it is.
+    fn keep_the_next(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if let Some(head) = self.head.clone().filter(|_| self.in_head) {
+            head.update(cx, |head, cx| head.keep_the_next(window, cx));
+        }
+    }
+
+    /// The menu cannot go on as it is, for what the agent lists now has other parts than it was made for: it shuts, and the next one is made of what the agent says now. A menu that was left open by a
+    /// choice made with Shift held is asked for again at once, so that the choice of the model is followed by the choice of its levels and its mode where the person was.
+    fn shut_for_new_shape(&mut self, cx: &mut Context<Self>) {
+        cx.emit(DismissEvent);
+        if self.stay {
+            // After the shutting is told: the wish is for the menu that is drawn next, and the Thread may be in the middle of an update of its own where this is called.
+            let view = self.view.clone();
+            cx.defer(move |cx| {
+                if let Some(chat) = view.upgrade() {
+                    chat.update(cx, |chat, cx| {
+                        chat.menu_again();
+                        cx.notify();
+                    });
+                }
+            });
         }
     }
 
@@ -804,7 +852,7 @@ impl ModelMenu {
         // The block was made for levels that go from less to more. Where the agent lists others now (two of them, none, or no order) it has no track to show, and the row that
         // such levels have is not in this menu: the menu shuts rather than keep a rule over nothing, and the next one is made of what the agent says now.
         if self.block.is_some() && !effort_card::takes_a_card(&live) {
-            cx.emit(DismissEvent);
+            self.shut_for_new_shape(cx);
             return;
         }
         // A list that a hand opens from now on is made of what the agent says now (one that is open shuts itself where that is other lists: `shut_for_other_lists`).
@@ -832,7 +880,7 @@ impl ModelMenu {
         } else {
             // The agent lists other parts now (levels that went or came, a choice of the window that went or came): a row that is left would open a list that the agent no longer has,
             // and a part that has no row cannot be reached from this menu. The menu shuts, and the next one is made of what the agent says now.
-            cx.emit(DismissEvent);
+            self.shut_for_new_shape(cx);
             return;
         }
         // The head's own list says what the agent says now, too.
@@ -1135,6 +1183,11 @@ impl ModelMenu {
     fn head_event(&mut self, event: &TabsEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             TabsEvent::Done => cx.emit(DismissEvent),
+            // A choice with Shift held: the menu stays, and what the agent says of the model now is read at the next draw (`read_values`).
+            TabsEvent::Kept => {
+                self.stay = true;
+                cx.notify();
+            }
             // The arrows came off an end of the head's list: the keyboard is the rows', and the walk goes on from where it came. Where the rows are not drawn there is nowhere to go.
             TabsEvent::Walk(_) if !self.foot_shown || self.count() == 0 => {}
             TabsEvent::Walk(step) => {
@@ -1236,7 +1289,10 @@ impl ModelMenu {
     fn side_dismissed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let at = window.mouse_position();
         let pressed_here = !window.last_input_was_keyboard() && self.bounds.contains(&at) && !self.side_bounds.contains(&at);
-        if pressed_here {
+        // A value chosen in the list with Shift held (a press inside it, or Return): the list is done and the menu stays, for the level and the mode that are chosen next.
+        let kept = window.modifiers().shift && (window.last_input_was_keyboard() || self.side_bounds.contains(&at));
+        if pressed_here || kept {
+            self.stay = self.stay || kept;
             self.close_side(window, cx);
         } else {
             cx.emit(DismissEvent);
@@ -1470,7 +1526,7 @@ impl Render for ModelMenu {
         let mut items: Vec<AnyElement> = Vec::with_capacity(shown.len() + 3);
         // The head: the row of tabs, the field and the lit tab's models, as one place that the arrows walk to first.
         if let Some(head) = &self.head {
-            head.update(cx, |head, _| head.set_width(panel));
+            head.update(cx, |head, _| head.set_width(panel, window));
             items.push(head.clone().into_any_element());
             if !shown.is_empty() || (foot && self.block.is_some()) || unknown {
                 items.push(named(crate::controls::menu_rule_line(&theme).my(gpui_kit::px(2.0)), || "chat-model-head-rule".to_string()).into_any_element());
@@ -1485,15 +1541,18 @@ impl Render for ModelMenu {
             let Shown { key, also, label, value, mark, chevron, door, .. } = row;
             let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| crate::controls::PopupCorner::new(side.menu.clone()).into_any_element());
             let lit = self.lit == Some(ix);
+            // The words of how freely the agent acts are never cut: where they do not fit beside the name of the row they stand on a line of their own, whole.
+            let wraps = key == "chat-model-row-mode";
             // A row with no value (the door) draws no empty box, which would take a gap of the row's own.
-            let value = (!value.is_empty()).then(|| div().min_w_0().truncate().text_color(theme.text_dim).child(value));
+            let value = (!value.is_empty()).then(|| div().min_w_0().when(!wraps, |this| this.truncate()).text_color(theme.text_dim).child(value));
             // The agent's own mark, as the chip over the field has it, stands before its name.
             let mark = mark.map(|name| {
                 let tile = widgets::disc(14.0, crate::mark::auto_rgb(&name), agent_list::face_of(&name), None, theme);
                 named(div().flex_none().child(tile), || "chat-model-row-agent-mark".to_string())
             });
             let tail = div()
-                .flex_1()
+                .when(wraps, |this| this.flex_auto())
+                .when(!wraps, |this| this.flex_1())
                 .min_w_0()
                 .flex()
                 .items_center()
@@ -1507,10 +1566,12 @@ impl Render for ModelMenu {
                 .id(SharedString::from(key.clone()))
                 .relative()
                 .w_full()
-                .h(px(MENU_ROW))
+                .when(!wraps, |this| this.h(px(MENU_ROW)))
+                .when(wraps, |this| this.min_h(px(MENU_ROW)))
                 .px(gpui_kit::px(8.0))
                 .shaped(Form::of_height(MENU_ROW))
                 .flex()
+                .when(wraps, |this| this.flex_wrap().py(px(2.0)))
                 .items_center()
                 .gap(px(S2))
                 .cursor_pointer()

@@ -8,6 +8,9 @@ use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::agent_list::{AgentList, AgentRow};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod light_tests;
+mod provider_tests;
+
 fn agent(id: &str, name: &str, word: &str, in_use: bool) -> AgentRow {
     AgentRow { id: id.into(), name: name.into(), word: word.into(), command: String::new(), note: String::new(), lacks: String::new(), in_use, open: 0 }
 }

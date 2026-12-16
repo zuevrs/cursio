@@ -564,6 +564,8 @@ mod omp_context_door;
 mod slash_reply_ink;
 mod model_agent_tabs;
 mod agent_strip_fits_card;
+mod model_tab_names;
+mod model_pick_keeps_draft;
 mod model_tabs_read;
 mod model_tabs_retry;
 mod model_tabs_foot;

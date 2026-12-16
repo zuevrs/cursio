@@ -8,53 +8,17 @@
 //! person reads that as `provider / model`. So a value that is JSON text is read, and the row says the part that tells it apart from the other rows (`fast`);
 //! where every row of the list has the same provider the provider tells nothing and is not said at all.
 
-use crate::chat_options::ModelRow;
+use crate::chat_options::{ModelControl, ModelRow};
 use crate::chat_ui::model_name::{self, Shown};
+use crate::chat_ui::model_search::{Route, route_of};
 use crate::graphemes;
 use crate::theme::Theme;
 use crate::vendors::VendorAcpQuirks;
-use serde_json::Value;
 use std::collections::HashSet;
 
 /// How a name is compared: without case and without the spaces around it, so `GPT-5` and `gpt-5 ` read as one name (they look alike to a person).
 fn name_key(title: &str) -> String {
     title.trim().to_lowercase()
-}
-
-/// What the value of a row is when it is read for a person.
-enum Reading {
-    /// JSON text of two words, `["provider","model"]`: the pair that dsh's router knows a model by.
-    Pair { provider: String, model: String },
-    /// Words of their own: a value that is not JSON text (`openai/gpt-5`, `fast`), or an array of some other count of words, which is read as those words.
-    Words(String),
-    /// JSON text that has no words a person could read (an object, numbers): the row says nothing of it, and its tooltip holds the value.
-    Unreadable,
-}
-
-/// The words that stand for a provider and a model, either of which may be empty.
-fn joined(provider: &str, model: &str) -> String {
-    [provider, model].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" / ")
-}
-
-/// A value as a person reads it. A value that begins like JSON text (`[` or `{`) is never given back as it stands: an array of words is its words, any other
-/// JSON is nothing to read, and only text that does not parse (`[unclosed`) is taken for a plain value.
-fn reading(value: &str) -> Reading {
-    let text = value.trim();
-    if !text.starts_with(['[', '{']) {
-        return Reading::Words(text.to_string());
-    }
-    match serde_json::from_str::<Value>(text) {
-        Ok(Value::Array(items)) => {
-            let words: Option<Vec<String>> = items.iter().map(|item| item.as_str().map(|word| word.trim().to_string())).collect();
-            match words.as_deref() {
-                Some([provider, model]) => Reading::Pair { provider: provider.clone(), model: model.clone() },
-                Some(words) if words.iter().any(|word| !word.is_empty()) => Reading::Words(words.iter().filter(|word| !word.is_empty()).cloned().collect::<Vec<_>>().join(" / ")),
-                _ => Reading::Unreadable,
-            }
-        }
-        Ok(_) => Reading::Unreadable,
-        Err(_) => Reading::Words(text.to_string()),
-    }
 }
 
 /// What the rows of a list repeat, read over ALL the rows of the agent and not over the ones that a search leaves, as the marks of the companies are: a search
@@ -85,32 +49,113 @@ pub(super) fn repeating(rows: &[ModelRow]) -> Repeats {
             again.insert(key);
         }
     }
-    let providers: Vec<Option<String>> = rows
-        .iter()
-        .map(|row| match reading(&row.value) {
-            Reading::Pair { provider, .. } => Some(provider),
-            _ => None,
-        })
-        .collect();
-    let one_provider = providers.first().is_some_and(|first| first.is_some() && providers.iter().all(|provider| provider == first));
+    // Only a value that is a pair (JSON text) names a provider of its own; a catalogue of hundreds reads none of the others.
+    let provider = |row: &ModelRow| if row.value.trim_start().starts_with('[') { route_of(&row.value).provider } else { String::new() };
+    let providers: Vec<String> = rows.iter().map(provider).collect();
+    let one_provider = providers.first().is_some_and(|first| !first.is_empty() && providers.iter().all(|other| other == first));
     Repeats { names: again, one_provider }
 }
 
 /// What a row says after its name: what tells it apart from the other rows of its name, when its name is one of the `repeating`, nothing otherwise. The words
-/// are those of its value as a person reads it (`reading`): the model alone where every row has one provider, the provider and the model (`openai / gpt-5`)
-/// where they do not, and a value that is not JSON text as it is (`openai/gpt-5`). A row whose words ARE its name (a list that is titled by its ids) says
-/// nothing, because the same words twice tell nothing.
+/// are those of its value as a person reads it (`route_of`, the one reading that the search has too): the model alone where every row has one provider, the provider
+/// and the model (`openai / gpt-5`) where they do not, and a value that is not JSON text as it is (`openai/gpt-5`). Under a label that says the provider of the row
+/// (`ModelRow::group`) the provider is not said again: `claude-sonnet-4` under `anthropic`, not `anthropic/claude-sonnet-4`. A part that holds an address or a key is
+/// not there (`route_of`). A row whose words ARE its name (a list that is titled by its ids) says nothing, because the same words twice tell nothing.
 pub(super) fn id_note(repeats: &Repeats, row: &ModelRow) -> Option<String> {
     if !repeats.names.contains(&name_key(&row.title)) {
         return None;
     }
-    let words = match reading(&row.value) {
-        Reading::Pair { model, .. } if repeats.one_provider => model,
-        Reading::Pair { provider, model } => joined(&provider, &model),
-        Reading::Words(words) => words,
-        Reading::Unreadable => return None,
+    let route = route_of(&row.value);
+    let words = if route.provider.is_empty() {
+        under_label(&route.id, &row.group).to_string()
+    } else if repeats.one_provider || same_words(&route.provider, &row.group) {
+        route.id
+    } else {
+        route.text()
     };
     (!words.is_empty() && words != row.title.trim()).then_some(words)
+}
+
+/// Whether two texts are the same words to a person: without the case and the spaces round them.
+fn same_words(one: &str, other: &str) -> bool {
+    let (one, other) = (one.trim(), other.trim());
+    !one.is_empty() && crate::fold::lower(one) == crate::fold::lower(other)
+}
+
+/// What an id says under a label that is its provider: the words after `provider/` where the id begins with the label's words, so that the provider is said once, by the label.
+/// An id that does not begin so, or that would be left with nothing, is as it was.
+fn under_label<'a>(words: &'a str, label: &str) -> &'a str {
+    let label = label.trim();
+    if label.is_empty() {
+        return words;
+    }
+    match words.get(..label.len()) {
+        Some(start) if start.eq_ignore_ascii_case(label) => match words[label.len()..].strip_prefix('/') {
+            Some(rest) if !rest.trim().is_empty() => rest.trim(),
+            _ => words,
+        },
+        _ => words,
+    }
+}
+
+/// Whether the names are one name: the same words without the case, as the list reads them (`name_key`), found without building a text for each row of a catalogue of hundreds (the chip asks
+/// it of every row in every frame).
+fn same_name(one: &str, other: &str) -> bool {
+    let (one, other) = (one.trim(), other.trim());
+    if one.is_ascii() && other.is_ascii() { one.eq_ignore_ascii_case(other) } else { one.to_lowercase() == other.to_lowercase() }
+}
+
+/// Whether a text may be said as it stands: it holds no address and no word that has the shape of a key (`report::is_key_shape`, the one list of them). The value of a row is the agent's own
+/// word, and one that is an address with its user and key in it, or a key, is not for a tooltip or a chip to repeat.
+fn is_plain(text: &str) -> bool {
+    let ends = |ch: char| ch.is_whitespace() || matches!(ch, '=' | '/' | '\\' | ':' | '@' | ',' | '"' | '\'' | '[' | ']' | '{' | '}');
+    !text.contains("://") && !text.split(ends).any(crate::report::is_key_shape)
+}
+
+/// What the chip of the model in use says after its name where another model of the agent has the same name (two routes to one model): the fewest words that tell it from the others, and all
+/// that is safe to say of where it comes from, for its tooltip.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::chat_ui) struct ChipRoute {
+    pub(in crate::chat_ui) short: String,
+    pub(in crate::chat_ui) whole: String,
+}
+
+/// The `ChipRoute` of the model in use among the rows of the agent, none where no other row has its name, where no words tell them apart, or where the words that do are not safe to say. Read over
+/// ALL the rows, as the list's second lines are, so that what a search leaves of the list does not change it. The words are tried from the provider the agent listed the row under, to the
+/// provider its value names, to the end of its id, to the whole of it, and the first that no other row of the name has is the one said: the shortest unambiguous reading, never a guess.
+pub(in crate::chat_ui) fn chip_route(control: &ModelControl) -> Option<ChipRoute> {
+    chip_route_of(&control.rows)
+}
+
+/// `chip_route` for the rows of the agent alone.
+pub(super) fn chip_route_of(rows: &[ModelRow]) -> Option<ChipRoute> {
+    let current = rows.iter().find(|row| row.current)?;
+    let twins: Vec<&ModelRow> = rows.iter().filter(|row| same_name(&row.title, &current.title)).collect();
+    if twins.len() < 2 {
+        return None;
+    }
+    // The ways to say a row, from the shortest and most readable to the whole of it; a way that a row has not got is empty.
+    let ways = |row: &ModelRow| -> [String; 4] {
+        let Route { provider, id } = route_of(&row.value);
+        // The end of an id written `provider/model`: not a place, so it is cut at the `/` that the agent writes on every system.
+        let end = id.split('/').next_back().unwrap_or_default().trim().to_string();
+        let whole = Route { provider: provider.clone(), id }.text();
+        [row.group.trim().to_string(), provider, end, whole]
+    };
+    let mine = ways(current);
+    let theirs: Vec<[String; 4]> = twins.iter().filter(|row| !std::ptr::eq(**row, current)).map(|row| ways(*row)).collect();
+    let at = (0..mine.len()).find(|&way| !mine[way].is_empty() && theirs.iter().all(|other| !same_words(&other[way], &mine[way])))?;
+    let short = mine[at].clone();
+    // The tooltip says where the model comes from as its route reads, with the provider that the agent listed it under in front of that where the route does not say it already.
+    let [label, _, _, route] = &mine;
+    let whole = if route.is_empty() {
+        short.clone()
+    } else if label.is_empty() || crate::fold::lower(route).contains(&crate::fold::lower(label)) {
+        route.clone()
+    } else {
+        format!("{label} \u{b7} {route}")
+    };
+    Some(ChipRoute { short, whole })
 }
 
 /// The ellipsis that stands where the middle of a name was taken out.
@@ -190,7 +235,7 @@ fn tip_of(name: &Shown, title: &str, value: &str, description: Option<&str>, has
         return model_name::tip_for(name, title, description);
     }
     let (title, value) = (title.trim(), value.trim());
-    let lines: Vec<&str> = [Some(title), Some(value).filter(|value| *value != title), description].into_iter().flatten().filter(|line| !line.is_empty()).collect();
+    let lines: Vec<&str> = [Some(title), Some(value).filter(|value| *value != title && is_plain(value)), description].into_iter().flatten().filter(|line| !line.is_empty()).collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 

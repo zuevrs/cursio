@@ -7,6 +7,7 @@ mod efforts;
 pub use efforts::ModelRange;
 mod chip_name;
 pub use chip_name::chip_name;
+pub(crate) mod providers;
 // Read where the window cuts the name on a chip (`chat_ui::view_hunks`) and by the tests of that rule: a build with no window has no chip to cut and leaves it unused.
 #[allow(unused_imports)]
 pub use chip_name::cut_in_middle;
@@ -702,6 +703,8 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
                 }
             })
             .collect();
+        // The rows of a provider stand together under its name (`providers`): the groups the agent told, or the provider that an id of the form `provider/model` names where the agent's card says so.
+        let rows = providers::grouped(rows, who);
         let searchable = rows.len() > 8;
         // A model that the agent never named (no model in use, or one with no words) is its default one: the chip says the agent's own word for it, and not nothing.
         let shown = [name, value].into_iter().find(|words| !words.trim().is_empty()).map_or_else(|| default_model_word(&rows), str::to_string);
@@ -1634,6 +1637,9 @@ mod devin_levels_tests;
 
 #[cfg(test)]
 mod chip_name_tests;
+
+#[cfg(test)]
+mod providers_tests;
 
 #[cfg(test)]
 mod tests {

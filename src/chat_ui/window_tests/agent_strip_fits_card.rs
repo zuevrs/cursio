@@ -104,7 +104,7 @@ fn every_tab_of_the_strip_stands_inside_the_card_for_fifteen_agents_and_for_thir
 }
 
 #[gpui_kit::test]
-fn an_agent_with_no_tab_is_a_row_under_the_plus_and_a_press_goes_on_with_it_as_a_row_of_a_tab_does(cx: &mut TestAppContext) {
+fn an_agent_with_no_tab_is_a_row_under_the_plus_and_a_press_lights_it_and_the_row_that_goes_on_with_it_switches(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
     told(cx, &view, &crowd(15));
     let (asked, _listening) = watch(&view, cx);
@@ -120,10 +120,17 @@ fn an_agent_with_no_tab_is_a_row_under_the_plus_and_a_press_goes_on_with_it_as_a
     assert_eq!(lit_tab(&list), ["more"], "the plus is lit: {list:?}");
     let rows = numbers(&names_with(&list, "agent-list-"), "agent-list-stand-in-");
     assert_eq!(rows, (kept + 1..=14).collect::<Vec<_>>(), "the agents that have no tab are the rows under the plus, in the order of the list: {list:?}");
-    // A press on a row goes on with that agent, as the row of an agent's tab does (and not as a door that waits for a sign-in does).
-    click(cx, handle, &format!("agent-list-stand-in-{:02}", kept + 1));
+    // Mended to the new fact (the menu of the model, the plus): a press on a row lights that agent, whose tab is drawn with its name (as a press on its tab would), and asks nothing of the window; the Thread
+    // goes on with the agent when the row that goes on with it, or a model of its list, is pressed (it was a switch at once, and a tab that was never seen could lose the Thread its agent).
+    let next = format!("stand-in-{:02}", kept + 1);
+    click(cx, handle, &format!("agent-list-{next}"));
     cx.run_until_parked();
-    assert_eq!(*asked.borrow(), [format!("switch stand-in-{:02} model=None alt=false", kept + 1)]);
+    assert!(asked.borrow().is_empty(), "a press on a row of the plus asks nothing of the window: {:?}", asked.borrow());
+    let lit = seen(cx, handle);
+    assert_eq!(lit_tab(&lit), [next.clone()], "the agent is the lit tab and has its tab: {lit:?}");
+    click(cx, handle, &format!("chat-model-continue-{next}"));
+    cx.run_until_parked();
+    assert_eq!(*asked.borrow(), [format!("switch {next} model=None alt=false")]);
     // The keys: Right walks the tabs that are drawn and comes to the plus, whose list is walked with the arrows and taken with Return.
     asked.borrow_mut().clear();
     opened_at(cx, handle, &terminal, &view, 860.0);
@@ -136,9 +143,13 @@ fn an_agent_with_no_tab_is_a_row_under_the_plus_and_a_press_goes_on_with_it_as_a
     }
     assert_eq!(lit_tab(&walked), ["more"], "Right came to the plus through the tabs that are drawn: {walked:?}");
     press(cx, handle, "down");
+    // The rows under the plus are the agents that the row has no room for beside the one that was lit last, which the walk made the last of the list: the first of them is read, not counted.
+    let first = names_with(&seen(cx, handle), "agent-list-stand-in-").first().cloned().expect("the plus lists the agents that have no tab");
     press(cx, handle, "enter");
     cx.run_until_parked();
-    assert_eq!(*asked.borrow(), [format!("switch stand-in-{:02} model=None alt=false", kept + 1)], "the first row of the plus, by the keys");
+    // Mended to the new fact: Return on the first row of the plus lights that agent, as a press does.
+    assert!(asked.borrow().is_empty(), "the first row of the plus, by the keys, lights the agent: {:?}", asked.borrow());
+    assert_eq!(lit_tab(&seen(cx, handle)), [first.trim_start_matches("agent-list-").to_string()], "the first row of the plus, by the keys");
     // Words in the field of the plus narrow the rows by the agents' names.
     asked.borrow_mut().clear();
     opened_at(cx, handle, &terminal, &view, 860.0);
