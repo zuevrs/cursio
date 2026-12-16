@@ -2034,6 +2034,10 @@ pub(crate) fn exit_of(result: Result<i32, String>) -> i32 {
 
 fn ps(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--json"], &[])?;
+    // A word is no filter: `ps 3` listed every pane, as if it had been one.
+    if !args.words.is_empty() {
+        return Err("usage: cursio ps [--json]".into());
+    }
     let mut line = match connect(false) {
         Ok(line) => line,
         // Where no server runs there are no panes, which is an answer: an
@@ -3387,6 +3391,9 @@ fn tab_ls_json(tabs: &[TabSummary]) -> Value {
 
 fn tab_ls(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--json"], &[])?;
+    if !args.words.is_empty() {
+        return Err("usage: cursio tab ls [--json]".into());
+    }
     let mut line = match connect(false) {
         Ok(line) => line,
         Err(message) if machine().is_none() && message.starts_with("no session server is running") => {
@@ -5633,6 +5640,8 @@ mod config_said_tests;
 /// A command about one pane or tab is given one word, and a second is refused.
 #[cfg(test)]
 mod only_one_tests;
+#[cfg(test)]
+mod listing_words_tests;
 
 /// What a shell of Windows says of a program that it did not find is a failed start, as the words of the other shells are.
 #[cfg(test)]

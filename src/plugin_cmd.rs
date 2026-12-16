@@ -1270,6 +1270,9 @@ fn rollback_plugin_cmd(rest: &[String]) -> Result<i32, String> {
 
 fn outdated_plugin_cmd(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &["--json"], &[])?;
+    if !args.words.is_empty() {
+        return Err("usage: cursio plugin outdated [--json]".to_string());
+    }
     let from_pane = control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some();
     let (cfg, _) = Config::load();
     let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, from_pane);
@@ -1614,3 +1617,8 @@ mod plugin_cmd_check_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_activation_tests.rs"]
 mod plugin_cmd_activation_tests;
+
+// A word after `outdated`, which takes none.
+#[cfg(test)]
+#[path = "plugin_cmd_listing_tests.rs"]
+mod plugin_cmd_listing_tests;

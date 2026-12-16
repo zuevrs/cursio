@@ -98,6 +98,8 @@ mod setup_shim_tests;
 mod setup_powershell_exit_tests;
 #[cfg(test)]
 mod says_yes_tests;
+#[cfg(test)]
+mod listing_words_tests;
 
 #[cfg(all(test, feature = "gui"))]
 mod history_words_tests;
@@ -2722,6 +2724,9 @@ fn all_panes() -> Vec<crate::wire::PaneInfo> {
 
 fn list_tasks(rest: &[String]) -> Result<i32, String> {
     let args = crate::control::Args::read(rest, &["--json"], &["--repo", "--pane"])?;
+    if !args.words.is_empty() {
+        return Err("cursio worktree list [--repo DIR] [--json]".to_string());
+    }
     let json = args.flag(&["--json"]);
     let entries = list(&repo_of(&args)?)?;
     let home = crate::procinfo::home();

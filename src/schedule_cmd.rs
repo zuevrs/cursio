@@ -172,6 +172,9 @@ pub(crate) fn unknown_agent_lines(list: &[ScheduleConfig]) -> Vec<String> {
 
 fn list(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &["--json"], &[])?;
+    if !args.words.is_empty() {
+        return Err("usage: cursio schedule list [--json]".to_string());
+    }
     let config = read_config();
     let history = runs::load(&runs::path());
     let now = unix_now();
@@ -287,6 +290,10 @@ fn history(rest: &[String]) -> Result<i32, String> {
         Some(text) => text.parse::<usize>().map_err(|_| format!("-n wants a number, not {text}"))?,
         None => 20,
     };
+    // One schedule at most: a second name was dropped, and the history of the first was shown as if it were the answer.
+    if args.words.len() > 1 {
+        return Err("usage: cursio schedule history [NAME] [--json] [-n COUNT]".to_string());
+    }
     let wanted = args.words.first().map(|name| name.trim().to_lowercase());
     let mut history = runs::load(&runs::path());
     history.retain(|run| wanted.as_ref().is_none_or(|name| run.schedule.to_lowercase() == *name));
@@ -419,3 +426,5 @@ mod words_tests;
 mod agent_word_tests;
 #[cfg(test)]
 mod hostile_times_tests;
+#[cfg(test)]
+mod listing_words_tests;
