@@ -91,8 +91,9 @@ fn a_push_names_the_branch_alone_and_a_checkpoint_a_tag_or_another_branch_never_
     assert_eq!(git_out(&remote, &["rev-parse", "refs/heads/main"]), git_out(&root, &["rev-parse", "HEAD"]), "the branch is what moved");
 }
 
-/// `cursio git push` takes two switches, and no remote, no refspec and no other switch that could widen what is sent. A word that is no option is
-/// not read (the push goes where the branch follows), and an option that is not known is a usage error that sends nothing.
+/// `cursio git push` takes two switches, and no remote, no refspec, no word at all and no other switch that could widen what is sent. A word is refused,
+/// as an option that is not known is: both are a usage error (a 2) that sends nothing. MENDED to the new fact (a verb of `cursio git` that takes no word
+/// refuses one now): the word used to be left unread, and `push origin main` pushed the branch that the folder is on, to where it follows, and said nothing of main.
 #[test]
 fn the_command_line_of_a_push_cannot_widen_what_is_sent() {
     let Some((_scratch, root)) = repo("t5-cli-push", &[]) else { return };
@@ -120,10 +121,39 @@ fn the_command_line_of_a_push_cannot_widen_what_is_sent() {
         assert_eq!(code, 2, "{hostile:?} is a usage error");
         assert!(refs_of(&remote).is_empty(), "{hostile:?} sent something: {:?}", refs_of(&remote));
     }
-    // Words that are no options are not read: the push is still the branch's, to where it follows, and nothing else.
-    let code = crate::gitops::command(&args(&["push", "--set-upstream", "origin", "+refs/*:refs/*", "refs/cursio/checkpoints/x", "--", "--mirror"]));
+    // Words that are no options are refused too, and nothing is sent (MENDED to the new fact: they were left unread, and the push of the branch went through):
+    // each one alone, each after the two dashes, and all of them together with the switch.
+    for words in [
+        vec!["push", "origin"],
+        vec!["push", "+refs/*:refs/*"],
+        vec!["push", "refs/cursio/checkpoints/x"],
+        vec!["push", "HEAD:refs/heads/other"],
+        vec!["push", "--", "origin"],
+        vec!["push", "--", "--mirror"],
+        vec!["push", "--set-upstream", "origin", "+refs/*:refs/*", "refs/cursio/checkpoints/x", "--", "--mirror"],
+    ] {
+        let code = crate::gitops::command(&args(&words));
+        assert_eq!(code, 2, "{words:?} is a usage error");
+        assert!(refs_of(&remote).is_empty(), "{words:?} sent something: {:?}", refs_of(&remote));
+    }
+    // The push of the branch itself is as it was: with no word it goes where the branch is made to follow, and nothing else goes with it.
+    let code = crate::gitops::command(&args(&["push", "--set-upstream"]));
     assert_eq!(code, 0, "the push of the branch ended with {code}");
     assert_eq!(refs_of(&remote), ["refs/heads/main"]);
+    // A word that names another ref does not turn the push of the branch that the folder is on into a push of that ref: it is refused, and the work stays here.
+    let main_tip = git_out(&remote, &["rev-parse", "refs/heads/main"]);
+    git_in(&root, &["switch", "-q", "-c", "work"]);
+    std::fs::write(root.join("work.txt"), "work\n").unwrap();
+    commit_all(&root, "work");
+    let code = crate::gitops::command(&args(&["push", "origin", "main"]));
+    assert_eq!(code, 2, "`push origin main` is a usage error: it is not a push of the branch that the folder is on, nor of main");
+    assert_eq!(refs_of(&remote), ["refs/heads/main"], "the words sent nothing");
+    assert_eq!(git_out(&remote, &["rev-parse", "refs/heads/main"]), main_tip, "main on the remote did not move");
+    // Without the words the same branch goes under its own name, and main is still where it was.
+    let code = crate::gitops::command(&args(&["push", "--set-upstream"]));
+    assert_eq!(code, 0, "the push of the branch ended with {code}");
+    assert_eq!(refs_of(&remote), ["refs/heads/main", "refs/heads/work"]);
+    assert_eq!(git_out(&remote, &["rev-parse", "refs/heads/main"]), main_tip, "main on the remote is where it was");
 }
 
 /// The product never adds a remote, never rewrites a remote's address, and never says a push that is wider than `HEAD:refs/heads/BRANCH`: none of
