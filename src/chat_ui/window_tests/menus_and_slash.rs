@@ -1031,10 +1031,15 @@ fn a_drag_from_a_note_down_over_the_answer_takes_the_words_of_both_in_order(cx: 
 
 #[gpui_kit::test]
 fn a_suggestion_is_a_one_line_row_with_a_cross_that_turns_it_away_and_changes_nothing_else(cx: &mut TestAppContext) {
-    // A command of many lines that failed, as a heredoc is, and a file that was read: what the field offers to add.
+    // A command of many lines that failed, as a heredoc is, and a file that was read: what the field offers to add. A file is offered where it is, looked for from the folder the
+    // Thread works in, so it is made in a project folder of this test's own and the Thread says that it works there. Where that folder is not on the disk a path that is not whole is
+    // left to the folder that the program was started in, which is no place for a test to count on.
+    let project = crate::testkit::scratch::fresh_project("suggestion-row");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(project.join("src/chat_ui.rs"), "// the file that was read\n").unwrap();
     let heredoc = "python3 - <<'PY'\nimport os\nprint(os.getcwd())\nPY";
     let said = vec![
-        Event::Hello { who: "Codex".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-quiet".into()) },
+        Event::Hello { who: "Codex".into(), cwd: project.to_string_lossy().into_owned(), ready: true, session: Some("s-quiet".into()) },
         Event::User { text: "Check it".into(), queued: false, files: Vec::new() },
         Event::Started,
         Event::ToolBegan { id: "t-read".into(), title: "Read src/chat_ui.rs".into(), kind: "read".into(), parent: None, agent: None, args: None },
