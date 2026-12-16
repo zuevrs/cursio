@@ -1854,6 +1854,10 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
             let Some(agent_word) = parsed.words.get(1) else {
                 return Err(format!("`cursio account rotate` needs <AGENT> [PROFILE]\n\n{usage}"));
             };
+            // A word more than the agent and its profile was dropped, and the rotation went on without it.
+            if parsed.words.len() > 3 {
+                return Err(format!("too many words for `cursio account rotate`\n\n{usage}"));
+            }
             let product = parse_product_arg(agent_word)?;
             let current = parsed.words.get(2).map(String::as_str).unwrap_or("");
             // A name that is no profile's is not marked as at its limit: the store would keep it, and `list` would show an account that was never made.
@@ -1870,6 +1874,9 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
             Ok(format!("rotated {} to profile `{}` ({}={})\n", next.product, next.profile, var, dir.display()))
         }
         "auto-rotate" => {
+            if parsed.words.len() > 3 {
+                return Err(format!("too many words for `cursio account auto-rotate`\n\n{usage}"));
+            }
             let toggle = parsed.words.get(1).map(String::as_str).unwrap_or("status");
             let product = match parsed.words.get(2) {
                 Some(word) => Some(parse_product_arg(word)?),

@@ -88,3 +88,20 @@ fn auto_rotate_for_every_agent_says_the_agents_that_have_their_own_setting_and_o
     let _ = std::fs::remove_dir_all(&base);
     let _ = std::fs::remove_dir_all(&plain);
 }
+
+#[test]
+fn a_word_more_than_rotate_and_auto_rotate_take_is_refused_before_anything_is_changed() {
+    let base = kit::folder("accounts-words-surplus");
+    for profile in ["work", "team"] {
+        add_in(&base, Product::Claude, profile, 100).unwrap();
+    }
+    let listed = typed(&base, &["list", "claude"]).unwrap();
+    let rotating = typed(&base, &["auto-rotate", "status", "claude"]).unwrap();
+    let said = typed(&base, &["rotate", "claude", "work", "extra"]).unwrap_err();
+    assert!(said.starts_with("too many words for `cursio account rotate`"), "{said}");
+    let said = typed(&base, &["auto-rotate", "off", "claude", "extra"]).unwrap_err();
+    assert!(said.starts_with("too many words for `cursio account auto-rotate`"), "{said}");
+    assert_eq!(typed(&base, &["list", "claude"]).unwrap(), listed, "nothing was rotated");
+    assert_eq!(typed(&base, &["auto-rotate", "status", "claude"]).unwrap(), rotating, "nothing was switched");
+    let _ = std::fs::remove_dir_all(&base);
+}
