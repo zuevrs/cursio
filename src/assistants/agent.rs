@@ -16,9 +16,11 @@ use super::record::{Assistant, Seat};
 use crate::agents_health::{Fix, Grade, Health, Kind};
 use crate::vendors::session_actions::{Ability, Action, Live, Said, SessionActions, Target};
 use crate::vendors::{self, VendorSpec};
+use serde::{Deserialize, Serialize};
 
 /// Which of an assistant's two seats is asked about.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Part {
     /// The agent that the assistant talks with. A conversation is kept and gone back to, so the agent has to be able to go back to a session.
     Talks,

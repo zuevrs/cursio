@@ -20,11 +20,13 @@
 //! - `naming`: finding an assistant by the name that was typed, and renaming one without giving its name to another by chance.
 //! - `boundary`: which Projects and folders an assistant may be used in, looked at on the disk when it is looked up and when it is used.
 //! - `agent`: whether the agent that was set up for it can be used now, from facts in hand (installed, signed in, what its session can do, its models); no other agent takes its place.
+//! - `binding`: what ties an assistant to a conversation and to tasks, with the Project that owns them and who they are for; a new account is a new binding and carries nothing of the old.
 //! - `record`: the data of an assistant.
 //! - `snapshot`: one read of the file in memory, with every rule of what may be changed.
 //! - `store`: reads the file, and changes it under the turn that two windows take.
 
 pub mod agent;
+pub mod binding;
 pub mod boundary;
 pub mod file;
 pub mod id;
@@ -36,6 +38,8 @@ pub mod store;
 
 #[cfg(test)]
 mod agent_tests;
+#[cfg(test)]
+mod binding_tests;
 #[cfg(test)]
 mod boundary_tests;
 #[cfg(test)]
@@ -87,6 +91,10 @@ pub enum Fault {
     Stale { revision: u64 },
     /// The folder cannot be named for the assistant.
     Place(boundary::Denied),
+    /// The assistant has no binding with this id.
+    NoBinding(id::BindingId),
+    /// The binding is not for the use that was asked of it.
+    Binding(binding::Mismatch),
 }
 
 impl std::fmt::Display for Fault {
@@ -107,6 +115,8 @@ impl std::fmt::Display for Fault {
             Fault::NameWasUsed { .. } => out.write_str("another assistant here used to have that name: it has to let go of it first, or choose another"),
             Fault::Stale { .. } => out.write_str("the assistant was changed since it was opened: open it again and make the change once more"),
             Fault::Place(denied) => denied.fmt(out),
+            Fault::NoBinding(_) => out.write_str("the assistant has no such binding: it may have been let go of"),
+            Fault::Binding(mismatch) => mismatch.fmt(out),
         }
     }
 }

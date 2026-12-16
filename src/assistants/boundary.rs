@@ -13,6 +13,7 @@
 //! act. Only the folders of this Computer are looked at from here. A folder of another Computer is judged on that Computer and is never taken for allowed on the word of this one
 //! (`Denied::Unchecked`). A Project that moves is a new Project here, named by its new place; the ids that stand for Projects (`ProjectId`) are made in one place (`ProjectId::of`).
 
+use super::binding::Ended;
 use super::id::{AssistantId, ProjectId};
 use super::record::{Allowed, Assistant, FolderId, Scope};
 use super::snapshot::Snapshot;
@@ -236,6 +237,8 @@ impl Snapshot {
             one.revision += 1;
             one.changed = now;
         }
+        // What was tied to the Project is not carried to another grant of it: a new one is bound anew.
+        one.end_bindings_in(project, Ended::ProjectTakenBack, now);
         Ok(())
     }
 }

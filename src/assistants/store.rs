@@ -5,9 +5,11 @@
 //! a rule refuses writes nothing. A change that depends on what the caller saw (a form that was opened and is saved later) says the revision it was made from, and is
 //! refused as `Fault::Stale` when the assistant has changed since.
 
+use super::agent::Part;
+use super::binding::Identity;
 use super::boundary::{self, Cleared, Denied};
 use super::file;
-use super::id::{AssistantId, ProjectId};
+use super::id::{AssistantId, BindingId, ProjectId};
 use super::record::{Allowed, Draft};
 use super::snapshot::Snapshot;
 use super::Fault;
@@ -94,5 +96,30 @@ impl Store {
     /// Whether the assistant `id` may be used in `folder` of the Computer `host` now: the file is read again, and so is the disk (`boundary`).
     pub fn clear(&self, id: &AssistantId, host: &str, folder: &Path) -> Result<Cleared, Denied> {
         self.read().clear(id, host, folder)
+    }
+
+    /// Ties the assistant `id` to `who` for `part` in `project`, and says the binding: the one in use where it is for the same identity, else a new one that carries nothing of the old (`binding`).
+    pub fn bind(&self, id: &AssistantId, part: Part, project: &ProjectId, who: &Identity) -> Result<BindingId, Fault> {
+        self.change(|snapshot, now| snapshot.bind(id, part, project, who, now))
+    }
+
+    /// Records the agent's own name for the conversation of a binding.
+    pub fn attach_conversation(&self, id: &AssistantId, binding: &BindingId, conversation: &str) -> Result<(), Fault> {
+        self.change(|snapshot, _| snapshot.attach_conversation(id, binding, conversation))
+    }
+
+    /// Records a task that was given in a binding, and what the agent calls it where it says.
+    pub fn attach_task(&self, id: &AssistantId, binding: &BindingId, task: &str, native: Option<&str>) -> Result<(), Fault> {
+        self.change(|snapshot, now| snapshot.attach_task(id, binding, task, native, now))
+    }
+
+    /// Ends a binding on purpose.
+    pub fn close_binding(&self, id: &AssistantId, binding: &BindingId) -> Result<(), Fault> {
+        self.change(|snapshot, now| snapshot.close_binding(id, binding, now))
+    }
+
+    /// Ends every binding that was made on an account of an agent that is gone, for every assistant, and says how many ended.
+    pub fn end_account(&self, host: &str, agent: &str, account: &str) -> Result<usize, Fault> {
+        self.change(|snapshot, now| Ok(snapshot.end_account(host, agent, account, now)))
     }
 }

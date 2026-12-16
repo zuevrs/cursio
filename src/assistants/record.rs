@@ -97,6 +97,9 @@ pub struct Assistant {
     /// mention of it says who is called what now instead of going to anyone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub former_names: Vec<String>,
+    /// What ties it to the conversations and tasks that it has: one binding in use for each part and Project, and a few that ended (`binding`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bindings: Vec<super::binding::Binding>,
     /// Every key of the row that this build does not know, written back as it was.
     #[serde(flatten)]
     pub other: Map<String, Value>,
