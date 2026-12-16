@@ -793,10 +793,12 @@ usage: cursio                 open the window
                               what a person does with git before the work leaves
                               the machine, and the pull request of the branch
                               through gh (cursio git --help)
-       cursio project root|files|read|notes [--pane PANE] [--find NAME] [--limit N] [--from N] [--to N] [--json] [--machine NAME]
+       cursio project root|files|read|thread|notes|services [--pane PANE] [--find NAME] [--limit N] [--from N] [--to N] [--tail N] [--json] [--machine NAME]
                               the folders and files of the project that a pane is
-                              in, the text of one, and the notes that its Manager
-                              keeps of the work (cursio project --help)
+                              in, the text of one, the last rows of an earlier
+                              Thread of it, the notes that its Manager keeps of the
+                              work, and the commands it offers to run
+                              (cursio project --help)
        cursio --voice         whether dictation can work: the permissions it has,
                               and the language it would listen in
        cursio checkpoint save|list|diff|undo|prune [--scope S] [--root DIR] [--machine NAME] [--json]

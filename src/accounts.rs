@@ -38,17 +38,22 @@ pub const PRODUCTS: [Product; 6] = [
 ];
 
 const USAGE: &str = "\
-usage: cursio account [list|add|use|status] [AGENT] [PROFILE] [--json]
+usage: cursio account [list|add|use|status|rotate|auto-rotate] [AGENT] [PROFILE] [--json]
        cursio account list [AGENT] [--json]
        cursio account add <AGENT> <PROFILE> [--json]
        cursio account use <AGENT> <PROFILE> [--json]
        cursio account status [AGENT] [PROFILE] [--json]
+       cursio account rotate <AGENT> [PROFILE] [--json]
+       cursio account auto-rotate [on|off|status] [AGENT]
            named account profiles for Claude Code, Codex, Cursor Agent, OpenCode, omp and pi
-           list      list profiles and which one is active (all agents, or one)
-           add       create ~/.config/cursio/accounts/<agent>/<profile>/
-           use       switch the active profile for <agent> to <profile>
-           status    show rate-limit / quota status (ok, warning, exhausted) per profile
-           --json    print machine-readable JSON
+           list         list profiles and which one is active (all agents, or one)
+           add          create ~/.config/cursio/accounts/<agent>/<profile>/
+           use          switch the active profile for <agent> to <profile>
+           status       show rate-limit / quota status (ok, warning, exhausted) per profile
+           rotate       mark <profile> (the active one without it) as at its limit, and switch to the next ready one
+           auto-rotate  switch by itself when an agent runs into a limit: on or off for every agent or the one named,
+                        status says which
+           --json       print machine-readable JSON
            --machine NAME  on another computer
 ";
 
@@ -1828,7 +1833,12 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
             let profile_filter = parsed.words.get(2).map(String::as_str);
             let mut items = list_in(base, product, now);
             if let Some(filter) = profile_filter {
+                let had = items.len();
                 items.retain(|item| item.profile == filter);
+                // An agent that has profiles and not this one is not an agent with no profiles at all.
+                if items.is_empty() && had > 0 {
+                    return Err(no_such_profile(product, filter));
+                }
             }
             if json {
                 let next = product.and_then(|p| next_available_profile_in(base, p, now));
@@ -1846,6 +1856,10 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
             };
             let product = parse_product_arg(agent_word)?;
             let current = parsed.words.get(2).map(String::as_str).unwrap_or("");
+            // A name that is no profile's is not marked as at its limit: the store would keep it, and `list` would show an account that was never made.
+            if !current.is_empty() && !profile_names_in(base, &load_store(base), product).iter().any(|name| name == current) {
+                return Err(no_such_profile(Some(product), current));
+            }
             let next = rotate_on_limit_in(base, product, current, now)
                 .map_err(|why| could_not_save(&why))?
                 .ok_or_else(|| format!("no ready non-exhausted profile available for {}", product.name()))?;
@@ -1864,21 +1878,41 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
             match toggle {
                 "on" | "true" | "enable" => {
                     set_auto_rotate_in(base, product, true)?;
-                    Ok("auto-rotate: on\n".to_string())
+                    Ok(auto_rotate_words(base, product))
                 }
                 "off" | "false" | "disable" => {
                     set_auto_rotate_in(base, product, false)?;
-                    Ok("auto-rotate: off\n".to_string())
+                    Ok(auto_rotate_words(base, product))
                 }
-                "status" => {
-                    let enabled = auto_rotate_in(base, product.unwrap_or(Product::Claude));
-                    Ok(format!("auto-rotate: {}\n", if enabled { "on" } else { "off" }))
-                }
+                "status" => Ok(auto_rotate_words(base, product)),
                 other => Err(format!("`{other}` is not valid for `auto-rotate` (expected on, off, or status)")),
             }
         }
-        other => Err(format!("`{other}` is not an account command (expected list, add, use, or status)\n\n{usage}")),
+        other => Err(format!("`{other}` is not an account command (expected list, add, use, status, rotate, or auto-rotate)\n\n{usage}")),
     }
+}
+
+/// What is told of a profile that the agent does not have: the name, and where the profiles that it does have are listed.
+fn no_such_profile(product: Option<Product>, profile: &str) -> String {
+    match product {
+        Some(product) => format!("profile `{profile}` does not exist for {} (`cursio account list {}` shows the ones that do)", product.name(), product_slug(product)),
+        None => format!("profile `{profile}` does not exist"),
+    }
+}
+
+/// What `auto-rotate` says of the switch. For one agent, its value (its own setting, else the one for every agent). For none, the one for every
+/// agent, and a line for each agent whose own setting is the other: an `off` for every agent is not the last word while one of them goes on rotating.
+fn auto_rotate_words(base: &Path, product: Option<Product>) -> String {
+    let word = |on: bool| if on { "on" } else { "off" };
+    if let Some(product) = product {
+        return format!("auto-rotate: {}\n", word(auto_rotate_in(base, product)));
+    }
+    let all = load_store(base).auto_rotate;
+    let mut text = format!("auto-rotate: {}\n", word(all));
+    for own in PRODUCTS.into_iter().filter(|own| auto_rotate_in(base, *own) != all) {
+        text.push_str(&format!("{}: {} (its own setting)\n", product_slug(own), word(!all)));
+    }
+    text
 }
 
 fn parse_product_arg(word: &str) -> Result<Product, String> {
@@ -1986,6 +2020,8 @@ mod claude_credit_words_tests;
 // A limit that names one model is that model's: the account is not written off for it, and the words name the model.
 #[cfg(test)]
 mod model_limit_tests;
+#[cfg(test)]
+mod command_words_tests;
 
 #[cfg(test)]
 mod tests {

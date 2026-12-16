@@ -33,7 +33,7 @@ mod own_services_tests;
 mod merge_services_tests;
 
 pub const USAGE: &str = "\
-usage: cursio project [--pane PANE] [--json] [--machine NAME] VERB ...
+usage: cursio project VERB [--pane PANE] [--json] [--machine NAME] ...
 
   root                        the folder of the project that the pane is in
   files [PATH] [--find NAME] [--limit N]
@@ -48,6 +48,8 @@ usage: cursio project [--pane PANE] [--json] [--machine NAME] VERB ...
   notes [add TEXT...]         the notes that the Manager of the project keeps: what its workers did (Cursio adds a line when
                               one starts, finishes, fails or asks) and what the Manager wrote itself, kept across a restart;
                               `add` puts one line of yours at the end (a worker may not: only a Manager or a person adds)
+  services                    the commands that the project offers to run: your own [[service]] entries first, then what its
+                              package.json, Cargo.toml, Makefile, justfile and compose files give
 
 --pane is a pane of the window (a number or a name from `cursio ps`): the project it is in; without it, this folder's.
 A path is from the project's root, and stays inside it: `..` and links that lead out are refused. A file that is not
@@ -124,6 +126,17 @@ fn not_everything(root: &Path, home: Option<&Path>) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the project's folder can be opened. One that is gone (a pane left in a Worktree that was archived) or that cannot be read has no files
+/// to say, and is told so: an empty list would say that it is a project with nothing in it. `inside` says the same of a path that it is given.
+fn readable(root: &Path) -> Result<(), String> {
+    std::fs::read_dir(root).map(drop).map_err(|error| folder_unreadable(&error))
+}
+
+/// What is said of a project's folder that cannot be opened, one text for `readable` and for `inside`.
+fn folder_unreadable(error: &std::io::Error) -> String {
+    format!("the project's folder cannot be read: {}", crate::io_words::why(error))
+}
+
 /// A path that the project has, as the disk has it: from the project's root or an absolute one that is inside it, with no
 /// `..` in it, and not leading out by a link.
 pub fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
@@ -133,7 +146,7 @@ pub fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     if path.chars().any(char::is_control) {
         return Err("the path has a character in it that no file name has".to_string());
     }
-    let root = crate::os_fs::canonical(root).map_err(|error| format!("the project's folder cannot be read: {}", crate::io_words::why(&error)))?;
+    let root = crate::os_fs::canonical(root).map_err(|error| folder_unreadable(&error))?;
     let given = Path::new(path);
     if given.components().any(|part| part == Component::ParentDir) {
         return Err(format!("{path} goes up with `..`: give the path from the project's root"));
@@ -1127,13 +1140,14 @@ struct Said {
 }
 
 fn run(rest: &[String]) -> Result<(Said, bool), String> {
-    let Some((verb, rest)) = rest.split_first() else { return Err("cursio project: what is to be done? (root, files, read or thread)".to_string()) };
+    let Some((verb, rest)) = rest.split_first() else { return Err("cursio project: what is to be done? (root, files, read, thread, notes or services)".to_string()) };
     let args = crate::control::Args::read(rest, &["--json"], &["--pane", "--find", "--limit", "--from", "--to", "--tail"])?;
     let root = root_for(args.option(&["--pane"]))?;
     let said = match verb.as_str() {
         "root" => Said { json: json!({"ok": true, "root": root.to_string_lossy()}), text: format!("{}\n", root.display()) },
         "files" | "ls" => {
             let limit = number(&args, "--limit")?.unwrap_or(LISTED).clamp(1, LISTED_MOST);
+            readable(&root)?;
             let files = files_of(&root);
             if let Some(query) = args.option(&["--find"]) {
                 let query = query.trim();
@@ -1189,6 +1203,7 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
         "notes" => notes::said(&root, &args)?,
         "services" => {
             // The person's own `[[service]]` entries for this folder come first, and a wrong one is told, as `cursio schedule` tells a wrong schedule.
+            readable(&root)?;
             let (config, _) = crate::config::Config::load();
             for problem in &config.services.problems {
                 eprintln!("cursio: {problem}");
@@ -1216,7 +1231,8 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
             }
             Said { json: json!({"ok": true, "shell_pid": shell_pid, "processes": procs}), text }
         }
-        other => return Err(format!("cursio project {other}? (root, files, read or thread)")),
+        // The verbs that the usage lists (the parser also takes `ls` for `files` and `procs`, which the usage leaves out).
+        other => return Err(format!("cursio project {other}? (root, files, read, thread, notes or services)")),
     };
     Ok((said, args.flag(&["--json"])))
 }
@@ -1280,6 +1296,8 @@ mod hostile_fifth_tests;
 mod hostile_sixth_tests;
 #[cfg(test)]
 mod not_text_folder_tests;
+#[cfg(test)]
+mod folder_gone_tests;
 #[cfg(all(test, windows))]
 mod junction_tests;
 #[cfg(test)]
@@ -1474,8 +1492,8 @@ mod tests {
     #[test]
     fn project_the_command_says_what_is_wrong_in_plain_words() {
         for (words, why) in [
-            // Mended to the new fact (build58_at_past_thread): the verb `thread` is named in the list.
-            (vec!["nothing"], "root, files, read or thread"),
+            // Mended to the new fact: the list names every verb of the usage, `notes` and `services` too (before: root, files, read or thread).
+            (vec!["nothing"], "root, files, read, thread, notes or services"),
             (vec!["thread"], "name one Thread"),
             (vec!["thread", "a", "b"], "name one Thread"),
             (vec!["thread", "a", "--tail", "many"], "whole number"),
@@ -1491,6 +1509,28 @@ mod tests {
             assert!(wrong.contains(why), "{words:?}: {wrong}");
         }
         assert!(run(&[]).is_err());
+    }
+
+    #[test]
+    fn project_the_usage_opens_with_the_verb_and_every_verb_of_it_is_told_to_a_word_that_is_none() {
+        // `run` takes the first word as the verb: `cursio project --pane 3 files` is read as the verb `--pane`. A usage that opens with the
+        // options sends a person to that, and a verb that the usage lists but the error leaves out is a verb that a mistyped word does not lead to.
+        let first = USAGE.lines().next().unwrap_or_default();
+        let verb = first.find("VERB").unwrap_or(usize::MAX);
+        assert!(first.find("--").is_none_or(|option| verb < option), "the verb comes before the options: {first}");
+        let listed: Vec<&str> = USAGE
+            .lines()
+            .filter_map(|line| line.strip_prefix("  ").filter(|rest| rest.starts_with(|letter: char| letter.is_ascii_lowercase())))
+            .filter_map(|rest| rest.split_whitespace().next())
+            .collect();
+        assert!(listed.len() >= 6, "the verbs of the usage were not found: {listed:?}");
+        for words in [&[][..], &["nothing"]] {
+            let rest: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+            let wrong = run(&rest).err().unwrap_or_default();
+            for verb in &listed {
+                assert!(wrong.contains(verb), "{words:?}: `{verb}` is in the usage and not in what is told: {wrong}");
+            }
+        }
     }
 
     #[test]

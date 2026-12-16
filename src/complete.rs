@@ -1611,41 +1611,43 @@ fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<
             ("--json", "output structured JSON"),
             ("--machine", "run on remote SSH machine"),
         ],
+        // The verbs of the commands below are the ones that `completions::VERBS` says (`complete::cursio_verbs_tests` holds them to it).
         "worktree" => &[
+            ("new", "create a new task worktree"),
             ("list", "list task worktrees"),
-            ("create", "create a new task worktree"),
-            ("remove", "remove a task worktree"),
-            ("prune", "prune stale worktrees"),
+            ("archive", "archive a task worktree"),
+            ("clear-build", "clear the build output of a task worktree"),
             ("--json", "output structured JSON"),
             ("--machine", "run on remote SSH machine"),
         ],
         "checkpoint" => &[
+            ("save", "save a checkpoint of the files now"),
             ("list", "list saved checkpoints"),
-            ("create", "create a checkpoint"),
-            ("restore", "restore a checkpoint"),
-            ("undo", "undo the last turn's file changes"),
             ("diff", "diff against a checkpoint"),
+            ("undo", "undo the last turn's file changes"),
+            ("prune", "remove old checkpoints"),
             ("--json", "output structured JSON"),
             ("--machine", "run on remote SSH machine"),
         ],
         "schedule" => &[
             ("list", "list configured schedules"),
+            ("run", "run a schedule immediately"),
+            ("history", "show schedule run history"),
             ("add", "add a schedule"),
             ("edit", "change a schedule"),
             ("remove", "remove a schedule"),
-            ("run", "run a schedule immediately"),
             ("enable", "enable a schedule"),
             ("disable", "disable a schedule"),
-            ("runs", "show schedule run history"),
+            ("check", "show when a schedule would run"),
             ("--json", "output structured JSON"),
         ],
         "account" => &[
             ("list", "list configured accounts"),
             ("add", "add an account profile"),
             ("use", "switch active account"),
-            ("remove", "remove an account profile"),
             ("status", "show active account status"),
             ("rotate", "rotate to next non-rate-limited account"),
+            ("auto-rotate", "switch accounts by itself on a rate limit"),
             ("--json", "output structured JSON"),
         ],
         "acp" => &[
@@ -1653,17 +1655,16 @@ fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<
             ("--omp-rpc", "bridge Oh-My-Pi RPC mode"),
             ("--approve", "auto-approve level"),
             ("--cwd", "working directory"),
-            ("--session", "session identifier"),
+            ("--fork", "go on in a copy of a session"),
             ("--resume", "resume existing session"),
         ],
         "screen" => &[
-            ("list", "list open panes"),
-            ("read", "read screen text of a pane"),
-            ("send", "send text or keys to a pane"),
-            ("spawn", "spawn a new pane"),
-            ("close", "close a pane"),
-            ("ask", "ask a question in the rail"),
-            ("answer", "answer a pending question"),
+            ("windows", "list the windows on the screen"),
+            ("shot", "take a picture of a window"),
+            ("click", "click in a window"),
+            ("type", "type text into the window in front"),
+            ("key", "press a key"),
+            ("check", "check the permissions that these need"),
             ("--json", "output structured JSON"),
         ],
         "completions" => &[
@@ -1964,6 +1965,8 @@ mod link_tests;
 mod mode_tests;
 #[cfg(test)]
 mod git_verbs_tests;
+#[cfg(test)]
+mod cursio_verbs_tests;
 #[cfg(test)]
 mod shell_words_tests;
 #[cfg(test)]
