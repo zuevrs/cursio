@@ -1323,6 +1323,10 @@ impl Workspace {
                 // The words stay for the Thread's session (a tab that is brought back goes back to it); the number of a pane that is gone is nobody's.
                 chat.read(cx).draft_forget_pane_number(cx);
             }
+            // The prompt bar of the pane writes its words at a pause in the typing, and the pause goes with the view that is dropped below: the words typed in the last moments are written
+            // now, for the pane that is brought back or the next bar in the folder. A bar whose words are written already, or that is not open, writes nothing (`keep_drafts` asks the same
+            // of a window that is closed).
+            pane.view.update(cx, |view, cx| view.keep_prompt_words(cx));
             match letting {
                 Letting::End => pane.terminal.read(cx).close(),
                 // The server keeps the program; the pane's own closing word is not sent, and the window lets go of it (`Terminal` says `Detach` as it is dropped).

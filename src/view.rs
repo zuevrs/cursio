@@ -762,7 +762,8 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// The words that the prompt bar has not written yet are written now: the window that holds this pane is closed before the pause in the typing is over (`Workspace::keep_drafts`).
+    /// The words that the prompt bar has not written yet are written now: the window that holds this pane is closed (`Workspace::keep_drafts`), or the pane itself (`Workspace::drop_pane_as`),
+    /// before the pause in the typing is over.
     pub fn keep_prompt_words(&mut self, cx: &mut Context<Self>) {
         if let Some(bar) = &self.prompt_bar {
             bar.update(cx, |bar, cx| bar.keep_words(cx));

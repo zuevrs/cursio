@@ -918,3 +918,6 @@ mod computer_bar_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod draft_end_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_close_tests;
