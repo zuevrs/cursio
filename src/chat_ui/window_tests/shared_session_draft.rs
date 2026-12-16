@@ -100,6 +100,35 @@ fn two_threads_that_began_one_session_with_the_same_id_keep_their_own_words_as_t
     assert_eq!(b, ("words of B".to_string(), vec![files[1].clone()]));
 }
 
+/// The tab of the older Thread is closed while the other stays: what `Workspace::drop_pane` does with the draft of a Thread is to write it once more and let go of the number of its pane. Its
+/// words and its file stay under the session, where a pane that takes the session up finds them, and the Thread that stays has its own under its own number, at the next start as well.
+#[gpui_kit::test]
+fn when_the_older_of_two_threads_of_one_session_is_closed_its_words_and_file_wait_for_the_session_and_the_other_keeps_its_own(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("shared-session-older-closes");
+    let dir = crate::testkit::scratch::fresh("shared-session-older-closes-files");
+    let (a_file, b_file) = (file_in(&dir, "a.txt"), file_in(&dir, "b.txt"));
+    let (a_path, b_path) = (a_file.to_str().unwrap().to_string(), b_file.to_str().unwrap().to_string());
+    let (_guard, handle, _terminal, _first) = chat_window(cx, true, Vec::new());
+    let (a, b) = (thread_in(cx, handle, 61, "shared", true), thread_in(cx, handle, 62, "shared", true));
+    written(cx, handle, &b, "words of B", &b_file);
+    written(cx, handle, &a, "words of A", &a_file);
+    cx.update(|cx| {
+        a.read(cx).draft_save_now(cx);
+        a.read(cx).draft_forget_pane_number(cx);
+    });
+    let read = |key: &str| scrollsave::read_chat_draft_in(drafts.path(), &[key.to_string()]).map(|draft| (draft.text, draft.files));
+    assert_eq!(read("chat-pane::61"), None, "the number of a pane that is gone is nobody's");
+    assert_eq!(read("chat-session::shared"), Some(("words of A".to_string(), vec![a_path.clone()])), "what the older Thread wrote stays for the session");
+    assert_eq!(read("chat-pane::62"), Some(("words of B".to_string(), vec![b_path.clone()])), "the other Thread has its own under its own number");
+    // A pane that takes the session up finds what the closed tab had, files and all.
+    let new = thread_in(cx, handle, 63, "shared", true);
+    assert_eq!(held(cx, &new), ("words of A".to_string(), vec![a_path]));
+    // And the Thread that stayed has its own words at the next start, not the session's.
+    ChatView::carry_drafts_of_a_restart("", &[(62, 72)]);
+    let again = thread_in(cx, handle, 72, "shared", true);
+    assert_eq!(held(cx, &again), ("words of B".to_string(), vec![b_path]));
+}
+
 #[gpui_kit::test]
 fn a_new_pane_has_the_words_that_were_kept_for_the_session_and_a_pane_with_words_under_its_own_number_has_those(cx: &mut TestAppContext) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("shared-session-new-pane");
