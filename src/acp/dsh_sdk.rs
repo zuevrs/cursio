@@ -1060,7 +1060,7 @@ impl DshSdkBridge {
     fn marked(&mut self, session: &str, mark: Mark, said: &mut Said) {
         match mark {
             Mark::TurnOver(over) => self.turn_over(session, over, said),
-            Mark::CommandDone(ended) => self.query_over(session, ended, None, said),
+            Mark::CommandDone(ended, command) => self.query_over(session, ended, command.as_deref(), said),
             Mark::Read { id, said: words, person } => self.read(session, id.as_deref(), words.as_deref(), person, said),
             Mark::JobOpened(id) => {
                 if let Some(id) = id {

@@ -88,6 +88,25 @@ fn the_late_end_of_a_command_that_was_answered_is_no_end_of_the_query_that_waits
 }
 
 #[test]
+fn the_late_end_of_a_command_that_its_own_event_ended_first_is_no_end_of_the_query_that_waits_now() {
+    // The pages say that the lifecycle events of a command come before the answer to its query: `command/done` ends the query, the answer that follows finds nothing that waits, and the notice of the goal's
+    // end comes after its rounds. The id that the event names is what tells that notice from the end of a query that waits.
+    let (mut rig, session) = open_rig(Server::new().answer("session/query", Reply::Silence).answer("session/query", Reply::Silence));
+    rig.engine(&prompt_request(3, &session, "/goal keep the build green"));
+    let asked = rig.server.first_query_id().expect("the goal was asked of the server");
+    rig.server_says(&event(&session, "command/run", json!({"commandId": "c1", "name": "goal"})));
+    rig.server_says(&event(&session, "command/done", json!({"commandId": "c1", "kind": "success"})));
+    assert_eq!(rig.response_to(3), Some(Ok(json!({"stopReason": "end_turn", "stateFollows": ["goal_updated"]}))), "{:?}", rig.told);
+    rig.server_says(&json!({"jsonrpc": "2.0", "id": asked, "result": {"kind": "command", "execution": {"commandId": "c1", "result": {"kind": "text", "text": ""}}}}).to_string());
+    rig.engine(&prompt_request(4, &session, "/compact"));
+    rig.forget();
+    rig.server_says(&completed(&session, "c1", "completed", "The build is green."));
+    assert!(rig.told.is_empty(), "the goal's end is not the compaction's, though the event of its own end came first: {:?}", rig.told);
+    rig.server_says(&completed(&session, "c2", "completed", ""));
+    assert_eq!(rig.response_to(4), Some(Ok(end_turn())));
+}
+
+#[test]
 fn the_late_end_of_an_older_command_does_not_use_up_the_failure_that_the_command_answered_last_may_still_tell() {
     let (mut rig, session) = open_rig(Server::new().answer("session/query", settled("c1", "")).answer("session/query", settled("c2", "")));
     rig.engine(&prompt_request(3, &session, "/goal keep the build green"));

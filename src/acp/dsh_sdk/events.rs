@@ -129,8 +129,8 @@ pub(super) enum Over {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Mark {
     TurnOver(Over),
-    /// A command of the program's own is over (`command/done`): how it ended, for the query that waits for it.
-    CommandDone(commands::Ended),
+    /// A command of the program's own is over (`command/done`): how it ended, and the id that the server gave it where the event says one, for the query that waits for it.
+    CommandDone(commands::Ended, Option<String>),
     /// A message entered a step: the id it was queued under, its first words, and whether it is one of a person's (`source.kind` is `user`) and not a context that the program put in.
     Read { id: Option<String>, said: Option<String>, person: bool },
     JobOpened(Option<String>),
@@ -216,7 +216,7 @@ impl Tracker {
             "plan/mode" => self.plan_mode(data),
             "permission/preset" => self.preset(data),
             "goal/change" => commands::goal_update(data).map_or_else(Heard::default, Heard::update),
-            "command/done" => Heard::mark(Mark::CommandDone(commands::ended(data))),
+            "command/done" => Heard::mark(Mark::CommandDone(commands::ended(data), commands::command_id(data))),
             "user/message" => self.message(data),
             "job/registered" => Heard::mark(Mark::JobOpened(job_id_of(data))),
             "job/settled" => Heard::mark(Mark::JobSettled(job_id_of(data))),
