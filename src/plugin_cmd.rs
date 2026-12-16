@@ -362,6 +362,13 @@ fn invalid_manifest(id: &str, reason: &str) -> String {
     format!("plugin `{id}` has an invalid manifest ({})", crate::plugin_proto::shown(reason, crate::plugin_proto::MAX_MANIFEST_BYTES))
 }
 
+/// What the person read is what they turn on: the words that refuse the turn-on when the manifest or the program differs between the lines that were shown (`read`) and the folder as it is when the person has said yes (`now`).
+/// The host approves the folder as it finds it, so a plugin that is written again while its lines are read, or one that another plugin replaces under the same name, would be approved unread.
+fn changed_since_read(id: &str, read: &plugin_host::DiscoveredPlugin, now: &plugin_host::DiscoveredPlugin) -> Option<String> {
+    let same = read.manifest_sha256 == now.manifest_sha256 && read.run_sha256 == now.run_sha256;
+    (!same).then(|| format!("plugin `{id}` changed while you were reading it, so it was not enabled: read it again with `cursio plugin enable {id}`"))
+}
+
 fn enable(rest: &[String]) -> Result<i32, String> {
     if control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some() {
         return Err("only a person outside an agent pane may turn a plugin on".to_string());
@@ -434,6 +441,9 @@ fn enable(rest: &[String]) -> Result<i32, String> {
     if typed.trim() != id {
         return Err("confirmation did not match: plugin was not enabled".to_string());
     }
+    if let Some(words) = changed_since_read(id, &disc, &plugin_host::discover_one(id, &dir)) {
+        return Err(words);
+    }
 
     match Line::open(true) {
         Ok(mut line) => match line
@@ -454,14 +464,24 @@ fn enable(rest: &[String]) -> Result<i32, String> {
         Err(_) => {
             // When no session server can be started (e.g. headless offline setup), write approval and config directly.
             let data_dir = config::data_dir();
+            let mut earlier = None;
             if let Some(sha) = &disc.manifest_sha256 {
                 let mut approvals = ApprovalStore::load(&data_dir);
+                earlier = Some(approvals.plugins.get(id).cloned());
                 approvals.approve(id, sha, "cli", plugin_host::now_ms() / 1000);
                 // What was looked at above is what is approved: the program as it was when the person read the Run line.
                 approvals.look_at_files(id, Some(sha), disc.run_sha256.as_deref());
                 approvals.save(&data_dir).map_err(|e| format!("cannot save the approval: {}", crate::io_words::why(&e)))?;
             }
-            config_edit::set_plugin_enabled(id, true)?;
+            if let Err(why) = config_edit::set_plugin_enabled(id, true) {
+                // A turn-on that was not written down is not a turn-on: the approval that it gave is taken back.
+                if let Some(before) = earlier {
+                    let mut approvals = ApprovalStore::load(&data_dir);
+                    approvals.put_back(id, before);
+                    let _ = approvals.save(&data_dir);
+                }
+                return Err(why);
+            }
             if !manifest.is_luau()
                 && plugin_host::resolve_run_argv(manifest, &dir).is_err()
                 && (manifest.build.is_some() || dir.join("Cargo.toml").is_file())
@@ -867,6 +887,10 @@ fn new_plugin(rest: &[String]) -> Result<i32, String> {
     let [id] = args.words.as_slice() else {
         return Err("which plugin? `cursio plugin new ID [--rust | --python | --node] [--description TEXT]`".to_string());
     };
+    // A plugin of this name that was taken away by hand left its approval and its turn-on behind: the new one starts from nothing, as an installed one does.
+    if plugin_host::is_valid_plugin_id(id) && !config::plugins_dir().join(id).exists() {
+        crate::plugin_install::forget_earlier_turn_on(Some(&config::config_path()), &config::data_dir(), id)?;
+    }
     let dir = crate::plugin_scaffold::scaffold_plugin_in(
         &config::plugins_dir(),
         id,
@@ -1585,3 +1609,8 @@ mod plugin_cmd_luau_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_check_tests.rs"]
 mod plugin_cmd_check_tests;
+
+// What `enable` turns on: the plugin that was read, or nothing.
+#[cfg(test)]
+#[path = "plugin_cmd_activation_tests.rs"]
+mod plugin_cmd_activation_tests;

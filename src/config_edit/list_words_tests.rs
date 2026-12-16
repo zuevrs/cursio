@@ -50,9 +50,12 @@ fn a_plugin_that_the_file_names_with_blanks_is_found_by_the_id_that_the_window_s
     let text = "[plugins]\nenabled = [\" git-pulse \", \"ci-watch\"]\ndisabled = [\" git-pulse \"]\n";
     let config = Config::parse(text).unwrap();
     assert_eq!((config.plugins.enabled, config.plugins.disabled), (vec!["git-pulse".to_string(), "ci-watch".to_string()], vec!["git-pulse".to_string()]));
-    // Turned on, it is on already: no second id is written. Turned off, it is out of the list that the reader reads it from.
+    // Turned on, it is on already: no second id is written under `enabled`. What did change since this was first written: a turn-on is the person's latest word, so it also takes the id out of
+    // `disabled`, where an earlier no (here, one with blanks round it) would outweigh it (it was `assert_eq!(on, text)`). Turned off, it is out of the list that the reader reads it from.
     let on = apply(text, &[Change::SetPluginEnabled { id: "git-pulse".to_string(), enabled: true }]).unwrap();
-    assert_eq!(on, text, "the id is there, as the reader takes it: nothing is written");
+    let read_on = Config::parse(&on).unwrap();
+    assert_eq!(read_on.plugins.enabled, ["git-pulse", "ci-watch"], "the id is there, as the reader takes it: no second one is written: {on}");
+    assert!(read_on.plugins.disabled.is_empty(), "the earlier no does not outweigh the yes: {on}");
     let off = apply(text, &[Change::SetPluginEnabled { id: "git-pulse".to_string(), enabled: false }]).unwrap();
     assert_eq!(Config::parse(&off).unwrap().plugins.enabled, ["ci-watch"], "{off}");
     let forgotten = apply(text, &[Change::ForgetPlugin("git-pulse".to_string())]).unwrap();

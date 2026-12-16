@@ -37,6 +37,8 @@ mod former_names_tests;
 mod older_name_tests;
 #[cfg(test)]
 mod forward_names_tests;
+#[cfg(test)]
+mod plugin_choice_tests;
 // The table of every variant of `Pick` that one value says (b4922), and the test that holds it to the enum and to the config.
 #[cfg(test)]
 mod pick_table;
@@ -153,7 +155,8 @@ pub enum Change {
     UpdateSchedule { name: String, fields: ScheduleFields },
     /// Takes the `[[schedule]]` that is called `name` out, with the comment that stands over it; the last one takes the list with it.
     RemoveSchedule(String),
-    /// Adds or removes a plugin id in `[plugins] enabled`.
+    /// Turns a plugin on or off: a plugin of the person's own folder is added to or taken out of `[plugins] enabled` (and, when turned on, out of `disabled`);
+    /// one that comes with the app is on unless `[plugins] disabled` names it (`set_included_plugin_in_doc`).
     SetPluginEnabled { id: String, enabled: bool },
     /// Sets a key in `[plugin.<id>]`.
     SetPluginSetting { id: String, key: String, value: Setting },
@@ -1899,6 +1902,16 @@ fn set_plugin_enabled_in_doc(doc: &mut DocumentMut, id: &str, enabled: bool) -> 
     set_plugin_list_in_doc(doc, "enabled", id, enabled)
 }
 
+/// A plugin of the person's own folder: turning it on puts the id in `enabled` and takes it out of `disabled`, and turning it off takes it out of `enabled`. An id that both lists name is off (`plugin_included::on_ids`),
+/// so a `disabled` that stood from a time before (a plugin of the app's of that name, or a hand-written line) would hold the plugin off while the window and `cursio plugin enable` say that it is on.
+fn set_own_plugin_in_doc(doc: &mut DocumentMut, id: &str, enabled: bool) -> Result<(), String> {
+    set_plugin_enabled_in_doc(doc, id, enabled)?;
+    if enabled {
+        set_plugin_list_in_doc(doc, "disabled", id, false)?;
+    }
+    Ok(())
+}
+
 /// A plugin that comes with the app is on unless `[plugins] disabled` names it: turning it off writes its id there (and takes it out of `enabled`, where a person may have put it), and turning it on
 /// takes the id out of `disabled` and writes nothing else, because a file that says nothing of the plugin is how it is on.
 fn set_included_plugin_in_doc(doc: &mut DocumentMut, id: &str, on: bool) -> Result<(), String> {
@@ -2396,7 +2409,7 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
             Change::RemoveSchedule(name) => remove_schedule(&mut doc, name)?,
             // A plugin that comes with the app is turned off by naming it, not on by naming it: the file says nothing of one that is on.
             Change::SetPluginEnabled { id, enabled } if crate::plugin_included::Roots::here().is_included(id) => set_included_plugin_in_doc(&mut doc, id, *enabled)?,
-            Change::SetPluginEnabled { id, enabled } => set_plugin_enabled_in_doc(&mut doc, id, *enabled)?,
+            Change::SetPluginEnabled { id, enabled } => set_own_plugin_in_doc(&mut doc, id, *enabled)?,
             Change::SetPluginSetting { id, key, value } => set_plugin_setting_in_doc(&mut doc, id, key, value.value())?,
             Change::ForgetPlugin(id) => forget_plugin_in_doc(&mut doc, id)?,
             Change::SetForProject { folder, table, key, value } => set_for_project(&mut doc, folder, table, key, value.value())?,

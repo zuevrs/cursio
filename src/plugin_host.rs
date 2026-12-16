@@ -1212,6 +1212,18 @@ impl ApprovalStore {
         self.plugins.get(id).is_some_and(pins) || self.included.get(id).is_some_and(pins)
     }
 
+    /// Puts the record of `id` back as it was before an approval wrote it (`None`: there was none).
+    pub fn put_back(&mut self, id: &str, before: Option<ApprovalRecord>) {
+        match before {
+            Some(record) => {
+                self.plugins.insert(id.to_string(), record);
+            }
+            None => {
+                self.plugins.remove(id);
+            }
+        }
+    }
+
     /// Records an approval of the manifest whose hash is `sha256`. The files that it names to run are not on it yet: `look_at_files` puts
     /// their digest there, at once when the program is there to be looked at (the person's own turning on) or at the first look after.
     pub fn approve(&mut self, id: &str, sha256: &str, via: &str, now_secs: u64) {
@@ -4369,6 +4381,8 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                     let _ = reply.send(Err(format!("no plugin is called `{id}`")));
                     continue;
                 };
+                // What the table held of this plugin before the turn-on wrote its approval, kept so that a turn-on that does not complete can put it back.
+                let mut earlier: Option<Option<ApprovalRecord>> = None;
                 if enabled {
                     if let Err(reason) = &disc.manifest {
                         let _ = reply.send(Err(format!("plugin `{id}` has an invalid manifest ({reason})")));
@@ -4384,10 +4398,13 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                     // A plugin that comes with the app has the app's own record of it, so nothing is written for the person's turning it on.
                     if let Some(sha) = disc.manifest_sha256.as_ref().filter(|_| !crate::plugin_included::holds(&disc.dir)) {
                         let now_secs = now_ms() / 1000;
+                        earlier = Some(approvals.plugins.get(&id).cloned());
                         approvals.approve(&id, sha, &via, now_secs);
                         // The person turns on the program that is there now: its files are pinned with the manifest, at once.
                         approvals.look_at_files(&id, Some(sha), disc.run_sha256.as_deref());
                         if let Err(e) = approvals.save(&setup.data_dir) {
+                            // What is not on the disk is not approved: the table that this host holds goes back to what the file has.
+                            approvals.put_back(&id, earlier.take().flatten());
                             let _ = reply.send(Err(format!("failed to save approval: {}", crate::io_words::why(&e))));
                             continue;
                         }
@@ -4412,6 +4429,11 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                     }
                 }
                 if let Err(e) = setup.backend.set_enabled_in_config(&id, enabled) {
+                    // A turn-on that was not written down is not a turn-on: the approval that it gave is taken back, so that nothing starts on it later.
+                    if let Some(before) = earlier.take() {
+                        approvals.put_back(&id, before);
+                        let _ = approvals.save(&setup.data_dir);
+                    }
                     let _ = reply.send(Err(e));
                     continue;
                 }
@@ -5350,6 +5372,9 @@ mod script_approval_tests;
 mod script_plugin_tests;
 #[cfg(test)]
 mod script_live_tests;
+// The turn-on traced through the supervisor: an install is off and approved by nobody, only a person turns a plugin on, a removal takes the choice away.
+#[cfg(all(test, unix))]
+mod activation_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

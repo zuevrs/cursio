@@ -946,9 +946,47 @@ pub fn format_install_report(
     out
 }
 
+/// The settings file that goes with the folders of `opts`: this computer's own where they are its folders, and none where they are a test's.
+fn live_config_file(opts: &InstallOptions) -> Option<PathBuf> {
+    (opts.plugins_dir == config::plugins_dir()).then(config::config_path)
+}
+
+/// A plugin that is put where an earlier plugin of the same id stood does not take that one's approval over. A folder that was taken away by hand, and not with `cursio plugin remove` (which forgets
+/// the approval and the turn-on), leaves its approval behind, and a plugin of the same id whose files are the same would then start at once with nobody's word for it. So an approval that is found
+/// at an install is dropped, and with it the id's place in `[plugins] enabled` (the turn-on that went with it), so that the new plugin is off, as an installed plugin is. This is done before the new
+/// folder is in place, so that no round of the host sees the old choice. What the person wrote of the id in `[plugin.ID]` (what it is given, `watch`) and in `[plugins] disabled` is theirs and stays,
+/// and so does a name in `enabled` that no approval stood behind (a file that came from another computer): it asks, as every plugin that nobody approved does. The approval is dropped, and the id taken out of
+/// the list, or the install stops: a host that is running holds the approval that it was given in its memory, and the list is what keeps it from starting a plugin that nobody has turned on since. The settings
+/// file is read only when its text names the id, so a file that cannot be read stops the install of no plugin that it says nothing of.
+pub(crate) fn forget_earlier_turn_on(config_file: Option<&Path>, data_dir: &Path, id: &str) -> Result<(), String> {
+    forget_earlier_turn_on_beside(config_file, data_dir, id, crate::plugin_included::dir().as_deref())
+}
+
+/// `forget_earlier_turn_on` for the folder of the app's own plugins that is given (none where the app has none): the choices about a plugin that comes with the app are not tidied.
+fn forget_earlier_turn_on_beside(config_file: Option<&Path>, data_dir: &Path, id: &str, app_folder: Option<&Path>) -> Result<(), String> {
+    let mut approvals = plugin_host::ApprovalStore::load(data_dir);
+    if approvals.plugins.remove(id).is_none() {
+        return Ok(());
+    }
+    approvals
+        .save(data_dir)
+        .map_err(|error| format!("could not clear the approval that an earlier {id} left: {}", crate::io_words::why(&error)))?;
+    let app_has_it = app_folder.is_some_and(|root| root.join(id).join("plugin.toml").is_file());
+    if let Some(file) = config_file
+        && !app_has_it
+        && crate::os_fs::read_text(file).is_ok_and(|text| text.contains(id))
+    {
+        crate::config_edit::set_plugin_enabled_in(file, id, false)
+            .map_err(|why| format!("could not turn off the earlier {id} in the settings file, so it was not installed: {why}"))?;
+    }
+    Ok(())
+}
+
 /// Installs a plugin from `source_arg` (`https://...`, `ssh://...`, `git@host:path`, `owner/repo`,
 /// a local folder/repo, or a bare catalog `NAME`) into `<plugins_dir>/<id>/` and records
-/// `<data_dir>/plugins/<id>/source.json`. Never enables the plugin.
+/// `<data_dir>/plugins/<id>/source.json`. Never enables the plugin, and a plugin that is new here starts with
+/// no approval and no turn-on of an earlier plugin of the same id (`forget_earlier_turn_on`).
+/// An id that is installed already is refused before anything is changed.
 pub fn install_plugin(
     source_arg: &str,
     ref_arg: Option<&str>,
@@ -1047,6 +1085,10 @@ pub fn install_plugin(
 
     fs::create_dir_all(&opts.plugins_dir)
         .map_err(|e| format!("create {}: {}", opts.plugins_dir.display(), crate::io_words::why(&e)))?;
+    if let Err(why) = forget_earlier_turn_on(live_config_file(opts).as_deref(), &opts.data_dir, &manifest.id) {
+        let _ = fs::remove_dir_all(&staging_dir);
+        return Err(why);
+    }
     let dest_dir = opts.plugins_dir.join(&manifest.id);
     if let Err(e) = crate::os_fs::rename_over(&staging_dir, &dest_dir) {
         // Fallback if staging_dir and plugins_dir are on different filesystems.
@@ -1871,6 +1913,8 @@ mod failure_line_tests;
 mod catalog_clock_tests;
 #[cfg(all(test, windows))]
 mod links_tests;
+#[cfg(test)]
+mod activation_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
