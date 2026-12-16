@@ -1585,17 +1585,48 @@ mod translations {
         None
     }
 
+    /// Windows consumes these identifiers verbatim. The same words in a label still count against the translation budget.
+    fn speech_identifier(file: &str, line: &str, text: &str) -> bool {
+        match file {
+            "src/speech/windows/tag.rs" => line.trim_start().starts_with("(0x") && matches!(text.as_bytes(),
+                [b'a'..=b'z', b'a'..=b'z', b'-', b'A'..=b'Z', b'A'..=b'Z']),
+            "src/speech/windows/sapi.rs" => line.contains("w!(") && matches!(text, "Attributes" | "Language"),
+            "src/speech/windows/settings.rs" => match text {
+                "HasAccepted" => line.contains("number(HKEY_CURRENT_USER, ONLINE,"),
+                "Value" => line.contains("text(root, path,"),
+                r"{CONSENT}\NonPackaged" => line.contains("format!("),
+                _ => text.starts_with(r"SOFTWARE\Microsoft\") && line.starts_with("const "),
+            },
+            "src/speech/windows/trouble.rs" => text == "0x{:08X}" && line.contains("format!("),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn speech_keys_are_protocol_only_in_their_windows_calls() {
+        let file = "src/speech/windows/settings.rs";
+        assert!(speech_identifier(file, "text(root, path, \"Value\")", "Value"));
+        assert!(!speech_identifier(file, "label(\"Value\")", "Value"));
+        assert!(!speech_identifier("src/speech/windows/tag.rs", "(0x0419, \"Russian\")", "Russian"));
+    }
+
     /// How many texts of a source a person reads and that are not asked for through one of the macros of the layer: a text that is prose with words in it, that is not a
     /// command, a path or markup (`untranslatable`), and that stands in no `tr!`, `tr_f!`, `tr_n!` or `tr_const!`. What a test is made of is left out, as the other lints do.
     fn bare_in(source: &str) -> usize {
-        literals(&without_test_items(source)).iter().filter(|lit| lit.wrapped.is_none() && !not_read(lit) && has_words(&lit.text) && untranslatable(&lit.text).is_none()).count()
+        bare_in_file("", source)
+    }
+
+    fn bare_in_file(file: &str, source: &str) -> usize {
+        let lines: Vec<_> = source.lines().collect();
+        literals(&without_test_items(source)).iter().filter(|lit| lit.wrapped.is_none() && !not_read(lit) && has_words(&lit.text) && untranslatable(&lit.text).is_none()
+            && !speech_identifier(file, lines.get(lit.line - 1).copied().unwrap_or_default(), &lit.text)).count()
     }
 
     /// The English left outside `tr!` in each row of the plan, from the files of the window.
     fn bare_by_row() -> [usize; 7] {
         let mut now = [0; 7];
         for (file, source) in window_files() {
-            now[row_of(&file)] += bare_in(&source);
+            now[row_of(&file)] += bare_in_file(&file, &source);
         }
         now
     }
@@ -1625,7 +1656,9 @@ mod translations {
             return;
         }
         for (file, source) in window_files() {
-            for lit in literals(&without_test_items(&source)).iter().filter(|lit| lit.wrapped.is_none() && !not_read(lit) && has_words(&lit.text) && untranslatable(&lit.text).is_none()) {
+            let lines: Vec<_> = source.lines().collect();
+            for lit in literals(&without_test_items(&source)).iter().filter(|lit| lit.wrapped.is_none() && !not_read(lit) && has_words(&lit.text) && untranslatable(&lit.text).is_none()
+            && !speech_identifier(&file, lines.get(lit.line - 1).copied().unwrap_or_default(), &lit.text)) {
                 println!("{}\t{}:{}\t{}", BARE_ENGLISH[row_of(&file)].0, file, lit.line, lit.text.replace('\n', "\\n"));
             }
         }

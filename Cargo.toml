@@ -104,6 +104,7 @@ gui = [
     "dep:raw-window-handle",
     "dep:sys-locale",
     "dep:flate2",
+    "dep:windows",
 ]
 # The Luau engine that runs the window's plugins (`mlua`, above). It is a default feature beside `gui` and in no other feature, so that every build that takes the defaults (the app,
 # `--features offscreen`, `--features native-browser`) has it and `--no-default-features` stays what it was: Rust only. `--no-default-features --features gui` is the window with no
@@ -223,9 +224,10 @@ raw-window-handle = { version = "0.6", optional = true }
 # their graph. It is built on the same `windows` crate as GPUI Fast's Windows layer, so a handle that one makes is the type that the other asks for, and on MSVC it links the
 # web view's loader into the program as a static library, so no `WebView2Loader.dll` has to stand beside it. The version is exact: a newer one is a step to look at, as for `markdown`.
 webview2-com = { version = "=0.39.1", optional = true }
-# The `windows` crate itself: the one copy that GPUI Fast's Windows layer and `webview2-com` are built on (the lock has one `windows 0.62`), named here so that the layer's handle (an
-# `IUnknown`) and the window's own (an `HWND`) are written by their types, as the crates that make them give them. Only a Windows build with `native-browser` takes it in, and the
-# features are the ones that the graph of that build has already, so no package and no feature is new to it.
+# The `windows` crate itself: the one copy that GPUI's Windows layers and `webview2-com` are built on (the lock has one `windows 0.62`), named here so that the layer's handle (an
+# `IUnknown`) and the window's own (an `HWND`) are written by their types, as the crates that make them give them. The window's build takes it in too (`dep:windows` in `gui`), for what a
+# PC hears with (`src/speech/windows/`): the recognizers that Windows has for dictation, its online dictation, and the level of its microphone (the last block of features below). It
+# is the package that is in the lock already, so no package is new, and the features only switch on more of its own text.
 windows = { version = "0.62", optional = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
@@ -245,6 +247,17 @@ windows = { version = "0.62", optional = true, features = [
     "Win32_UI_Input_Pointer",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
+    # What a PC hears with, for the window's build (`src/speech/windows/`).
+    "Foundation",
+    "Foundation_Collections",
+    "Globalization",
+    "Media_SpeechRecognition",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Media_Speech",
+    "Win32_System_Registry",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
 ] }
 
 # On a Windows host only, and only for build.rs: the resource compiler's front end that puts the icon of the app (and, next to it, its version block and

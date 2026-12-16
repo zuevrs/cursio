@@ -10776,3 +10776,22 @@ It runs. Cursio cannot see whether it is signed in.	Запускается. Curs
 It runs. A sign-in was found, but nothing has confirmed it.	Запускается. Вход найден, но не подтверждён.
 Signed in, or no sign-in is needed.	Вход выполнен или не нужен.
 No longer saved	Больше не сохранено
+# src/speech/windows
+Windows does not let Cursio use the microphone: turn on Let desktop apps access your microphone in Settings, Privacy & security, Microphone	Windows не даёт Cursio пользоваться микрофоном: включите «Разрешить классическим приложениям доступ к микрофону» в Параметрах, Конфиденциальность и защита, Микрофон
+The microphone was unplugged or changed while it was listening	Микрофон отключили или сменили, пока он слушал
+Windows says the microphone is not available: another program may have it, or it is turned off	Windows сообщает, что микрофон недоступен: его могла занять другая программа, либо он выключен
+Windows has no speech recognition for `{language}` on this PC	В Windows на этом компьютере нет распознавания речи для языка `{language}`
+Windows online speech recognition is off: turn it on in Settings, Privacy & security, Speech	Онлайн-распознавание речи в Windows выключено: включите его в Параметрах, Конфиденциальность и защита, Речь
+Windows could not reach its online speech recognition: check the connection	Не удалось связаться с онлайн-распознаванием речи Windows: проверьте подключение
+`{name}` does not take free speech: it only follows phrases that it is given	`{name}` не принимает свободную речь, а только заданные ему фразы
+The sound was too poor to recognize: check the microphone	Звук слишком плохой для распознавания: проверьте микрофон
+The recognizer did not begin to listen in time	Распознаватель не начал слушать вовремя
+The recognizer did not give its last words in time	Распознаватель не выдал последние слова вовремя
+The talk went on too long and was stopped	Разговор шёл слишком долго и был остановлен
+Windows speech recognition failed ({code})	Распознавание речи Windows завершилось ошибкой ({code})
+Windows will send what you say to Microsoft's online speech service to turn it into text, as its own dictation does. Cursio keeps no recording. Allow this?	Windows отправит сказанное вами в онлайн-сервис распознавания речи Microsoft, чтобы превратить это в текст, как делает собственная диктовка Windows. Cursio не хранит запись. Разрешить?
+Windows does not say which language to listen in: choose one in the dictation settings	Windows не сообщает, на каком языке слушать: выберите язык в настройках диктовки
+This PC has no recognizer that takes free speech in `{language}` without a network. Windows online dictation has it, but it sends your voice to Microsoft	На этом компьютере нет распознавателя, который принимал бы свободную речь на языке `{language}` без сети. Онлайн-диктовка Windows его знает, но отправляет ваш голос в Microsoft
+This PC has no recognizer that takes free speech in `{language}` without a network, and Windows online dictation does not have it either	На этом компьютере нет распознавателя, который принимал бы свободную речь на языке `{language}` без сети, и онлайн-диктовка Windows его тоже не знает
+Windows would send your voice in `{language}` to Microsoft to turn it into words, and that is not allowed yet	Ваш голос на языке `{language}` ушёл бы в Microsoft для превращения в слова, но это пока не разрешено
+The microphone is already open for this talk	Микрофон для этого разговора уже открыт

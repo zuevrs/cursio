@@ -1,0 +1,121 @@
+//! The thread of one capture. Everything that can take time or wait on the system happens on it and nowhere else: reading what the PC can do, deciding the way, opening the microphone and the
+//! recognizer, listening to the recognizer, and closing. The window's thread only sends it a word (`stop`, `abort`) and reads what it told (`try_recv`); neither waits.
+//!
+//! The thread has a bounded life: it ends when the capture says its last word, when it is told to abort, when nobody is left to tell (the handle was dropped: the same as an abort), and at the
+//! latest when the capture's whole time (`Limits::whole`) is out. What it opened is dropped on its way out by whichever of these it is.
+
+use super::capture::{Capture, Limits};
+use super::facts::{Policy, decide};
+use super::provider::Provider;
+use super::tag::Tag;
+use crate::speech::Heard;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::time::{Duration, Instant};
+
+/// How long the thread waits for a word of the window between two looks at the recognizer.
+const TICK: Duration = Duration::from_millis(20);
+
+enum Command {
+    Stop,
+    Abort,
+}
+
+/// What a capture is asked to listen to and under what rules.
+pub struct Ask {
+    /// The language, where one was asked for: none is Windows' own.
+    pub language: Option<Tag>,
+    pub policy: Policy,
+}
+
+/// The window's end of a capture's thread.
+pub struct Worker {
+    commands: Sender<Command>,
+    heard: Receiver<Heard>,
+}
+
+impl Worker {
+    /// Starts the thread of capture `id`. Nothing is opened here: the thread decides the way first, and opens nothing that the decision does not allow.
+    pub fn spawn(provider: Arc<dyn Provider>, id: u64, ask: Ask, limits: Limits) -> Result<Worker, String> {
+        let (commands, command_rx) = channel();
+        let (out, heard) = channel();
+        std::thread::Builder::new()
+            .name("speech-windows".to_string())
+            .spawn(move || run(provider.as_ref(), id, &ask, limits, &command_rx, &out))
+            .map_err(|error| tr_f!("The microphone would not open: {why}", why = crate::io_words::why(&error)))?;
+        Ok(Worker { commands, heard })
+    }
+
+    /// Asks for the last words. A capture that is gone is no matter.
+    pub fn stop(&self) {
+        let _ = self.commands.send(Command::Stop);
+    }
+
+    /// Closes the capture at once and drops what it would say.
+    pub fn abort(self) {
+        let _ = self.commands.send(Command::Abort);
+    }
+
+    pub fn try_recv(&self) -> Result<Heard, TryRecvError> {
+        self.heard.try_recv()
+    }
+}
+
+fn run(provider: &dyn Provider, id: u64, ask: &Ask, limits: Limits, commands: &Receiver<Command>, out: &Sender<Heard>) {
+    // What the PC can do and what was allowed decide the way before anything is opened: a way that is not allowed is not tried, and a failure is told without a microphone having been touched.
+    let facts = provider.facts();
+    let way = match decide(&facts, ask.language.as_ref(), &ask.policy) {
+        Ok(way) => way,
+        Err(missing) => {
+            let _ = out.send(Heard::Failed(missing.say()));
+            return;
+        }
+    };
+    // A word that came while the PC was read: an abort ends it here, and a request for the last words is kept for when there is a recognizer to ask.
+    let mut finish_at_once = false;
+    loop {
+        match commands.try_recv() {
+            Ok(Command::Abort) | Err(TryRecvError::Disconnected) => return,
+            Ok(Command::Stop) => finish_at_once = true,
+            Err(TryRecvError::Empty) => break,
+        }
+    }
+    let mut recognizer = match provider.open(id, &way) {
+        Ok(recognizer) => recognizer,
+        Err(trouble) => {
+            let _ = out.send(Heard::Failed(trouble.say()));
+            return;
+        }
+    };
+    let mut capture = Capture::new(id, limits, Instant::now());
+    if finish_at_once && capture.finishing(Instant::now()) {
+        recognizer.finish();
+    }
+    let mut events = Vec::new();
+    loop {
+        match commands.recv_timeout(TICK) {
+            Ok(Command::Stop) => {
+                if capture.finishing(Instant::now()) {
+                    recognizer.finish();
+                }
+            }
+            Ok(Command::Abort) | Err(RecvTimeoutError::Disconnected) => {
+                recognizer.abort();
+                return;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        recognizer.poll(&mut events);
+        for heard in capture.step(Instant::now(), std::mem::take(&mut events)) {
+            if out.send(heard).is_err() {
+                // Nobody is left to hear it.
+                recognizer.abort();
+                return;
+            }
+        }
+        if capture.is_done() {
+            recognizer.abort();
+            return;
+        }
+    }
+}

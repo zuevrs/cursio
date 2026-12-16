@@ -53,6 +53,12 @@ pub enum Access {
     Refused(String),
 }
 
+/// The microphone and the speech recognition of Windows for a spoken conversation: a port of its own (`WindowsMic`) beside the Mac's, which nothing else in this file calls. Its
+/// surface is wider than what the window takes of it until the conversation takes the port in, so the build says so for the rest.
+#[cfg(any(windows, test))]
+#[cfg_attr(not(test), expect(dead_code, unused_imports, reason = "the conversation takes this port in when both of its devices are in the build: until then only its tests read the rest"))]
+pub mod windows;
+
 /// What dictation would do on this Mac, for `cursio --voice`: asks the system
 /// nothing it would show a dialog for.
 pub fn report(language: &str) -> String {
