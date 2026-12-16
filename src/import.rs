@@ -1271,7 +1271,7 @@ fn backup_of(config_file: &Path, bytes: &[u8], unix_seconds: u64) -> Result<Path
 }
 
 /// Puts the config back as it was before the last import, and takes the look that came with it away. A config that was
-/// changed since is kept first, in a copy of its own.
+/// changed since is kept first, in a copy of its own. A look or a record of the undo that cannot be taken away is told after what was done, as the error.
 pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     let record_path = undo_file(undo_dir);
     let record: serde_json::Value = std::fs::read_to_string(&record_path)
@@ -1281,6 +1281,8 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     let config = path_of("config").ok_or("what was kept for the undo has no config")?;
     let after = record.get("after").and_then(|value| value.as_str()).map(str::to_string);
     let mut said = Vec::new();
+    // What could not be taken away after the settings file was put back.
+    let mut left = Vec::new();
     match path_of("backup") {
         Some(backup) => {
             let text = std::fs::read_to_string(&backup).map_err(|error| crate::io_words::cannot("read", backup.display(), &error))?;
@@ -1323,12 +1325,26 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
         if changed {
             said.push(format!("The look {} was changed since the import, so it is left as it is.", crate::install::shown(&file)));
         } else {
-            let _ = std::fs::remove_file(&file);
-            said.push(format!("The look {} is taken away.", crate::install::shown(&file)));
+            match std::fs::remove_file(&file) {
+                // A look that is gone already is as good as taken away.
+                Ok(()) => said.push(format!("The look {} is taken away.", crate::install::shown(&file))),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => said.push(format!("The look {} is taken away.", crate::install::shown(&file))),
+                Err(error) => left.push(format!("The look {} could not be taken away: {}.", crate::install::shown(&file), crate::io_words::why_at(&file, &error))),
+            }
         }
     }
-    let _ = std::fs::remove_file(&record_path);
-    Ok(said.join(" "))
+    // What was kept for the undo goes with it: one that stays would run the undo again, and say that it had put the settings file back once more.
+    if let Err(error) = std::fs::remove_file(&record_path)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        left.push(format!("What was kept for the undo is still there ({}), so the undo would run again.", crate::io_words::why_at(&record_path, &error)));
+    }
+    if left.is_empty() {
+        return Ok(said.join(" "));
+    }
+    // The settings file is back, and that is told with what is left: an undo with a look or its record behind is not one that is done.
+    said.extend(left);
+    Err(said.join(" "))
 }
 
 /// Takes away the config that the import made when it is still what the import left, which `after` (the record's hash) is of: whether it went. The look and the removal are one step, as the write of the
@@ -1939,6 +1955,8 @@ mod disk_failure_tests;
 mod undo_look_tests;
 #[cfg(test)]
 mod scheme_undo_tests;
+#[cfg(test)]
+mod undo_stuck_tests;
 #[cfg(test)]
 mod palette_index_tests;
 #[cfg(test)]
