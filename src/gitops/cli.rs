@@ -908,13 +908,14 @@ fn execute(args: &[String]) -> Result<Said, Told> {
                 let base = line.value("--base")?;
                 let (body, body_file) = (line.value("--body")?, line.value("--body-file")?);
                 let draft = line.flag("--draft");
+                // A word that is left is refused before the body file (or standard input) is read, as in `pr edit`.
+                line.none("pr create")?;
                 let body = match (body, body_file) {
                     (Some(_), Some(_)) => return Err(Told::Usage("pr create: say the body with --body or with --body-file, not both".to_string())),
                     (Some(body), None) => body,
                     (None, Some(file)) => read_text(&file)?,
                     (None, None) => String::new(),
                 };
-                line.none("pr create")?;
                 let url = pr_create(root, &title, &body, base.as_deref(), draft)?;
                 Ok(said(format!("{url}\n"), "url", url))
             } else {
@@ -1072,8 +1073,10 @@ fn execute(args: &[String]) -> Result<Said, Told> {
 
 /// What the command line answers: how it ended, what goes to standard output and what to standard error.
 pub fn answer(args: &[String]) -> (i32, String, String) {
-    let json = args.iter().take_while(|arg| *arg != "--").any(|arg| arg == "--json");
-    if args.first().is_some_and(|arg| matches!(arg.as_str(), "help" | "-h")) || args.iter().any(|arg| arg == "--help") {
+    // What follows `--` is words, `--help` among them (a file that is called so asks for nothing), as it is in the other verbs of the program.
+    let options = || args.iter().take_while(|arg| *arg != "--");
+    let json = options().any(|arg| arg == "--json");
+    if args.first().is_some_and(|arg| matches!(arg.as_str(), "help" | "-h")) || options().any(|arg| arg == "--help") {
         return (0, USAGE.to_string(), String::new());
     }
     match execute(args) {
