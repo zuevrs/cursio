@@ -357,6 +357,8 @@ fn a_result_with_no_stop_reason_or_a_new_one_ends_its_turn_and_the_next_turn_goe
         (json!({}), chat::How::Fine),
         (json!({"stopReason": null}), chat::How::Fine),
         (json!({"stopReason": 7}), chat::How::Fine),
+        (json!({"stopReason": ""}), chat::How::Fine),
+        (json!({"stopReason": "  "}), chat::How::Fine),
         (json!({"stopReason": "pause_turn"}), chat::How::Stopped),
         (json!({"stopReason": "a_reason_from_the_future", "extra": {"x": [1]}}), chat::How::Stopped),
     ];

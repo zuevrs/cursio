@@ -431,6 +431,7 @@ fn an_answer_with_no_reason_is_an_ordinary_end_and_a_reason_nobody_knows_is_a_st
         for (what, result, how, state) in [
             ("no reason", json!({}), chat::How::Fine, AgentState::Done),
             ("a null reason", json!({"stopReason": null}), chat::How::Fine, AgentState::Done),
+            ("a blank reason", json!({"stopReason": ""}), chat::How::Fine, AgentState::Done),
             ("a reason of a later protocol", json!({"stopReason": "paused"}), chat::How::Stopped, AgentState::Done),
         ] {
             let (ways, told, left) = told_end(vendor, result);

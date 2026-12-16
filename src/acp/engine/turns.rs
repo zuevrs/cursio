@@ -265,7 +265,7 @@ impl Engine {
         // is answered as given up, whether the turn is over or is sent again (`retry`).
         self.keep_answers_held(out);
         // What the agent did in the turn is read before `try_again` lets go of it: a line that began with a command and that the agent ended well with no word, thought or call is one it answered with nothing.
-        let answered_nothing = matches!(&result, Ok(value) if text(value, "stopReason").unwrap_or("end_turn") == "end_turn")
+        let answered_nothing = matches!(&result, Ok(value) if stop_reason_of(value) == "end_turn")
             && !self.again.did_something()
             && !self.compacting
             && self.cancelling.is_none();
@@ -333,7 +333,7 @@ impl Engine {
         // A steer that was not answered before the turn ended. Claude Code's adapter answers `promptRequired` to one that comes after the turn is
         // settled, and the answer comes behind the end of the turn: a turn that ended by itself had nothing to take the message into, which is
         // no fault, and the message is the next in line. A turn that was stopped or failed may or may not have taken it: that is the plain note.
-        let by_itself = matches!(&result, Ok(value) if text(value, "stopReason").unwrap_or("end_turn") == "end_turn");
+        let by_itself = matches!(&result, Ok(value) if stop_reason_of(value) == "end_turn");
         for steer in std::mem::take(&mut self.pending_steers).into_iter().rev() {
             if steer.way == SteerWay::Session && by_itself {
                 self.give_back_steer(steer, out);
@@ -364,7 +364,7 @@ impl Engine {
                 {
                     self.learn_usage(value, out);
                 }
-                let reason = text(value, "stopReason").unwrap_or("end_turn").to_string();
+                let reason = stop_reason_of(value).to_string();
                 // An agent that ends its turn as one that went well, after the Stop answered a request that waited for the person with `cancelled`, was stopped all the same: the turn is the
                 // person's Stop, and what the agent said after the cancelled request (`Answers: cancelled.`) is not quoted as its answer.
                 let reason = if reason == "end_turn" && self.stop_cancelled_ask && self.stopped_by_person() { "cancelled".to_string() } else { reason };
@@ -1845,6 +1845,12 @@ impl Engine {
         let words = self.with_first_printed(words);
         self.fatal(words, out);
     }
+}
+
+/// Why the agent says that the turn is over: `end_turn` where its answer names no reason, or a blank one, which is what an agent that leaves the field unset writes. A turn that
+/// it ended is not a stopped one for that.
+fn stop_reason_of(result: &Value) -> &str {
+    text(result, "stopReason").map(str::trim).filter(|reason| !reason.is_empty()).unwrap_or("end_turn")
 }
 
 /// Whether the package that a launcher is told to run is ONE version: `@alpha/agent@1.2.3` for `npx`, `kimi-cli==1.9.0` for `uvx`. The package is the
