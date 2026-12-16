@@ -1,6 +1,8 @@
-//! What a drag inside a block of code selects (`CodePick`): the lines between the press and the pointer, as they were written; a press that goes nowhere selects nothing.
+//! What a drag inside a block of code selects (`CodePick`): the lines between the press and the pointer, as they were written; a press that goes nowhere selects nothing. The lines are the rows
+//! that the block is drawn in (`highlight::Growing`, which `code_plan` reads them from), so that the line under the pointer and the line that is copied are the same one.
 
 use super::*;
+use crate::highlight::{Growing, Lang};
 
 /// Five lines: the second has a tab, the third is blank, and the fourth ends the way a Windows file does.
 fn block() -> Arc<str> {
@@ -9,6 +11,38 @@ fn block() -> Arc<str> {
 
 fn press(line: usize) -> CodePick {
     CodePick::press(7, block(), line, 1, (10.0, 10.0))
+}
+
+/// What a hand does: the press in line `from` of `code`, the pointer over line `to` (and a little along it, so that a drag that stays in its line selects it) and the button let go.
+fn dragged(code: &str, from: usize, to: usize) -> CodePick {
+    let mut pick = CodePick::press(7, Arc::from(code), from, 1, (10.0, 10.0));
+    pick.dragged_to(to, (10.0 + SLOP, 10.0 + 20.0 * to as f32));
+    pick.released();
+    pick
+}
+
+/// The rows that a block of `code` is drawn in, as `code_plan` makes them: the lines that `Growing` cuts, of a block that names `lang` or of one that names none.
+fn rows_of(code: &str, lang: Option<Lang>) -> Vec<String> {
+    let mut growing = lang.map_or_else(Growing::unlit, Growing::new);
+    growing.update(code);
+    (0..growing.len()).filter_map(|at| growing.line(at)).map(|(text, _)| text.to_string()).collect()
+}
+
+/// Every text of up to `most` characters made of a letter, a tab, a carriage return and a line feed: each way that lines can end, begin and be blank.
+fn every_text(most: usize) -> Vec<String> {
+    let mut texts = vec![String::new()];
+    let mut longest = texts.clone();
+    for _ in 0..most {
+        longest = longest.iter().flat_map(|text| ['a', '\t', '\r', '\n'].map(|ch| format!("{text}{ch}"))).collect();
+        texts.extend(longest.iter().cloned());
+    }
+    texts
+}
+
+/// `words` of a pick that reaches the end of `code`, as the row has them. The one place where a line of a text and its row differ: a text that stops on a carriage return that no line feed has followed yet
+/// (a stream that stopped between the two) has it in its last line and the row leaves it out. The bar trims the end of the words it is given (`selection::words`), so it never gets as far as a quote.
+fn as_the_row_has_it<'a>(words: &'a str, code: &str, reaches_the_end: bool) -> &'a str {
+    if reaches_the_end && code.ends_with('\r') { words.strip_suffix('\r').unwrap_or(words) } else { words }
 }
 
 #[test]
@@ -77,4 +111,58 @@ fn the_bar_is_given_the_lines_only_once_the_button_is_up() {
     assert!(pick.released());
     assert_eq!(pick.held_words(), Some("fn a() {}\n\tfn b() {}\n".to_string()));
     assert_eq!(press(0).held_words(), None, "and a press that went nowhere has none");
+}
+
+#[test]
+fn the_lines_of_a_pick_are_the_rows_that_the_block_is_drawn_in() {
+    for code in every_text(5) {
+        for lang in [None, Lang::from_fence("rust")] {
+            let rows = rows_of(&code, lang);
+            let last = rows.len().saturating_sub(1);
+            // The third press takes all the lines of the block: there are as many as there are rows, whatever the text ends in.
+            let all = CodePick::press(7, Arc::from(code.as_str()), 0, 3, (0.0, 0.0));
+            assert_eq!(all.lines(), 0..=last, "the lines of {code:?}");
+            // The second press takes one line: it is the text of the row that the pointer is over.
+            for (at, row) in rows.iter().enumerate() {
+                let words = CodePick::press(7, Arc::from(code.as_str()), at, 2, (0.0, 0.0)).words();
+                assert_eq!(as_the_row_has_it(&words, &code, at == last), row, "line {at} of {code:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_drag_takes_the_rows_between_its_ends_whichever_end_is_the_earlier_and_wherever_the_ends_are() {
+    for code in every_text(4) {
+        let rows = rows_of(&code, None);
+        let last = rows.len().saturating_sub(1);
+        for from in 0..rows.len() + 2 {
+            for to in 0..rows.len() + 2 {
+                let pick = dragged(&code, from, to);
+                let (first, end) = (from.min(to).min(last), from.max(to).min(last));
+                let wanted = rows.get(first..=end).map(|rows| rows.join("\n")).unwrap_or_default();
+                let at = format!("{code:?}, from line {from} to line {to}");
+                assert_eq!(pick.lines(), first..=end, "{at}");
+                assert_eq!(as_the_row_has_it(&pick.words(), &code, end == last), wanted, "{at}");
+                assert_eq!(pick.held_words(), Some(pick.words()), "{at}: the bar is given what was picked once the button is up");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_drag_up_gives_what_the_same_drag_down_gives_and_the_line_of_the_press_stays_an_end_of_it() {
+    let (down, up) = (dragged(&block(), 1, 3), dragged(&block(), 3, 1));
+    assert_eq!((up.lines(), up.words()), (1..=3, "\tfn b() {}\n\nfn d() {}".to_string()));
+    assert_eq!((down.lines(), down.words()), (up.lines(), up.words()));
+    assert_eq!(up.held_words(), down.held_words());
+    assert_eq!(dragged(&block(), 4, 0).lines(), 0..=4, "from the last line up to the first is all of them");
+    // The pointer goes down past the line of the press and then up past it: the line of the press is an end of the range all along.
+    let mut pick = press(2);
+    assert!(pick.dragged_to(4, (10.0, 70.0)));
+    assert_eq!(pick.lines(), 2..=4);
+    assert!(pick.dragged_to(0, (10.0, -10.0)));
+    assert_eq!(pick.lines(), 0..=2);
+    assert!(pick.released());
+    assert_eq!(pick.words(), "fn a() {}\n\tfn b() {}\n");
 }
