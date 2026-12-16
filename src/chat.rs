@@ -2181,7 +2181,7 @@ pub struct ChatLog {
     /// The levels of effort that each of the agent's models says it has, for the models that say any (`Event::Efforts`).
     pub efforts: Vec<ModelEfforts>,
     /// The questions that the agent asked and does not wait for, `(id, how many questions, the first)` (`Event::Later`): one capsule in the working line stands for them until they are
-    /// opened, taken back or the turn ends. No part of what waits for the person: `asked` never says them.
+    /// opened, taken back, the turn ends or the program begins again (its numbers are its own). No part of what waits for the person: `asked` never says them.
     pub later: Vec<(u64, usize, String)>,
     /// The last link that was to be opened `(seq, url)` (`Event::OpenUrl`); the window opens a link whose `seq` it has not seen.
     pub open_url: Option<(u64, String)>,
@@ -2845,6 +2845,9 @@ impl ChatLog {
                 // The program began again: what it asks from now on is asked of it afresh, and an ask of a number that was asked before is another ask, though it says the same words.
                 if !ready {
                     self.ended_asks.extend(self.items.iter().filter_map(|item| if let Item::Ask(ask) = item { Some(ask.id) } else { None }));
+                    // The questions that the old program did not wait for went with it. The new one numbers its own from 1, and a capsule of an old number that stayed would stand in front of
+                    // the new ones, where a press opens the first: the program holds nothing under that number, and the question that it does hold could not be opened.
+                    self.later.clear();
                 }
                 // What was said about how it goes with starting (that it waits for a session to be let go of) is not of
                 // the conversation once the agent is up; what went wrong (`bad`) and what the window put itself stay. An agent that was
@@ -4779,6 +4782,10 @@ mod preview_hostile_times_tests;
 
 #[cfg(test)]
 mod interactions_tests;
+
+// The capsule of a question that the agent does not wait for: what it is known by, the ways it goes and what they leave alone.
+#[cfg(test)]
+mod later_capsule_tests;
 
 #[cfg(test)]
 mod scans_tests;

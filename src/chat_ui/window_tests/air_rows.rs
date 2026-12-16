@@ -245,6 +245,19 @@ fn the_question(shape: crate::chat::Shape) -> Event {
     }
 }
 
+/// What the Thread is told, taken up as the window takes it up (`sync`, and the card that asks docked by `ask_sync`), and the window drawn after it.
+fn told_and_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, told: &[Event]) -> Boxes {
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(told, cx));
+        view.update(cx, |view, cx| {
+            view.sync(cx);
+            view.ask_sync(window, cx);
+        });
+        drawn_at(window, cx, 760.0)
+    })
+    .expect("the window is open")
+}
+
 #[gpui_kit::test]
 fn a_question_that_is_not_waited_for_is_a_capsule_in_the_working_line_with_no_card_and_a_press_opens_it(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_work_with_a_capsule(Vec::new()));
@@ -292,4 +305,59 @@ fn the_card_of_a_question_that_was_not_waited_for_says_that_the_agent_can_keep_w
         assert!(boxes.contains_key("chat-ask-7"), "the card stands: {:?}", names_with(&boxes, "chat-"));
         assert_eq!(boxes.contains_key("chat-ask-7-later"), says, "later {later}: {:?}", names_with(&boxes, "chat-ask-7"));
     }
+}
+
+#[gpui_kit::test]
+fn a_press_that_comes_after_the_capsule_has_gone_makes_no_card_and_brings_no_capsule_back(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work_with_a_capsule(Vec::new()));
+    let boxes = drawn(cx, handle, &view);
+    assert!(boxes.contains_key("chat-later"), "the capsule stands first: {:?}", names_with(&boxes, "chat-"));
+    // The agent takes the question back, and the press that was made on the drawing before the window heard it is handled after it (the capsule is told the number that it was drawn under).
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::LaterGone { id: 7 }], cx)));
+    forget_told();
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.open_later(7, cx))).expect("the window is open");
+    let said = said_so();
+    let boxes = drawn(cx, handle, &view);
+    let names = names_with(&boxes, "chat-");
+    assert!(!boxes.contains_key("chat-later"), "no capsule comes back: {names:?}");
+    assert!(!boxes.keys().any(|name| name.starts_with("chat-ask-")), "the window makes no card of its own: {names:?}");
+    let (waits, held) = cx
+        .update_window(handle, |_, _, cx| terminal.read(cx).chat().map(|log| (log.asked().is_some(), log.later.len())).expect("a conversation"))
+        .expect("the window is open");
+    assert!(!waits && held == 0, "nothing waits and no capsule is held: waits {waits}, held {held}");
+    // The agent is the one that knows what it still holds: the window says no more than the one word about it, and nothing else.
+    assert!(said.len() <= 1 && said.iter().all(|input| *input == crate::chat::Input::OpenLater { ask: 7 }), "{said:?}");
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_capsule_opens_the_first_question_of_its_thread_and_the_next_one_is_there_when_that_card_is_answered(cx: &mut TestAppContext) {
+    let second = Event::Later { id: 8, count: 1, title: "Keep it reversible?".into() };
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work_with_a_capsule(vec![second]));
+    let boxes = drawn(cx, handle, &view);
+    assert!(boxes.contains_key("chat-later"), "one capsule for both questions: {:?}", names_with(&boxes, "chat-"));
+    // The press opens the first, by the number that it was drawn under, and says it for the Thread whose window it is.
+    let said = cx
+        .update_window(handle, |_, window, cx| {
+            forget_told();
+            click_named(window, cx, "chat-later");
+            said_by_threads()
+        })
+        .expect("the window is open");
+    assert_eq!(said, vec![(Some("s1".to_string()), crate::chat::Input::OpenLater { ask: 7 })]);
+    // The agent opens it: the capsule goes with the card's coming, and no capsule is drawn over a card that waits.
+    let opened = [Event::LaterGone { id: 7 }, the_question(crate::chat::Shape { later: true, step: Some((0, 2)), ..crate::chat::Shape::default() })];
+    let boxes = told_and_drawn(cx, handle, &terminal, &view, &opened);
+    assert!(boxes.contains_key("chat-ask-7") && !boxes.contains_key("chat-later"), "{:?}", names_with(&boxes, "chat-"));
+    // The card is answered: the second question is still held, and the capsule is there for it.
+    let answered = [Event::Answered { id: 7, label: Some("Staging".into()), ok: true }];
+    let boxes = told_and_drawn(cx, handle, &terminal, &view, &answered);
+    assert!(boxes.contains_key("chat-later") && !boxes.contains_key("chat-ask-7"), "{:?}", names_with(&boxes, "chat-"));
+    let said = cx
+        .update_window(handle, |_, window, cx| {
+            forget_told();
+            click_named(window, cx, "chat-later");
+            said_so()
+        })
+        .expect("the window is open");
+    assert_eq!(said, vec![crate::chat::Input::OpenLater { ask: 8 }], "the one that is left is the one that is opened");
 }

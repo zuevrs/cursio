@@ -2,8 +2,8 @@
 //!
 //! It stands at the end of the working line over the field, quiet: `? 2 questions`, and the agent goes on. The field stays free and nothing says that the turn waits
 //! (`ChatLog::asked` does not see it, so the live line, the rail and the dot of the tab do not say `Needs you`). A press opens the question as the card of any ask
-//! (`Input::OpenLater`: the engine answers with the ask, and the card says that the agent can keep working). The capsule goes when the turn ends (`ChatLog::apply`) and
-//! when the agent takes the question back.
+//! (`Input::OpenLater`: the engine answers with the ask, and the card says that the agent can keep working). The capsule goes when the turn ends or the program begins
+//! again (`ChatLog::apply`) and when the agent takes the question back.
 
 use super::*;
 
