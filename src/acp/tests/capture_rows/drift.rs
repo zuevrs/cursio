@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::wire::AgentState;
+use std::collections::HashSet;
 
 /// The field that a later protocol may add to any object, and that nothing here has a name for.
 const LATER: &str = "zzLater";
@@ -14,8 +15,16 @@ const LATER: &str = "zzLater";
 /// The fields of an object where the agent writes what it likes: its own words of a call's input and output, and its notes. A field added there is a change of the agent's own words.
 const FREE: [&str; 4] = ["rawInput", "rawOutput", "_meta", "data"];
 
-/// What a change makes of one step of a recording, given the session that the recording began: the steps that stand where the step stood.
-type Drift = fn(&Step, &str) -> Vec<Step>;
+/// What a change is told of the recording that it is made in.
+struct Recording {
+    /// The session that the recording began.
+    main: String,
+    /// The calls that the agent's own requests name, its asks: the Thread holds each of them from its ask on, whichever session the agent's words about it name (`Engine::holds_asked_call`).
+    asked: HashSet<String>,
+}
+
+/// What a change makes of one step of a recording, given the recording: the steps that stand where the step stood.
+type Drift = fn(&Step, &Recording) -> Vec<Step>;
 
 /// A step, as it is (a step is not `Clone`).
 fn kept(step: &Step) -> Step {
@@ -30,14 +39,43 @@ fn kept(step: &Step) -> Step {
 }
 
 /// No change at all.
-fn as_recorded(step: &Step, _: &str) -> Vec<Step> {
+fn as_recorded(step: &Step, _: &Recording) -> Vec<Step> {
     vec![kept(step)]
+}
+
+/// The ids of the calls that the agent's requests name: what an ask is about is told in the request, as a call with an id, wherever in the request it stands.
+fn asked_calls(steps: &[Step]) -> HashSet<String> {
+    fn named(value: &Value, ids: &mut HashSet<String>) {
+        match value {
+            Value::Object(fields) => {
+                for (key, inner) in fields {
+                    match inner.as_str() {
+                        Some(id) if key == "toolCallId" => {
+                            ids.insert(id.to_string());
+                        }
+                        _ => named(inner, ids),
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| named(item, ids)),
+            _ => {}
+        }
+    }
+    let mut ids = HashSet::new();
+    for step in steps {
+        if let Step::Agent(line) = step {
+            if line["method"] != "session/update" {
+                named(line, &mut ids);
+            }
+        }
+    }
+    ids
 }
 
 /// The steps of a recording with `drift` made in each.
 fn drifted(steps: &[Step], drift: Drift) -> Vec<Step> {
-    let main = main_session(steps);
-    steps.iter().flat_map(|step| drift(step, &main)).collect()
+    let recording = Recording { main: main_session(steps), asked: asked_calls(steps) };
+    steps.iter().flat_map(|step| drift(step, &recording)).collect()
 }
 
 /// The steps as text, to say whether a change changed any of them.
@@ -116,13 +154,21 @@ fn with_later(value: &mut Value) {
     }
 }
 
-/// The field in the objects that are about the protocol itself: the line, its parameters or its result, and the update.
-fn at_the_top(step: &Step, _: &str) -> Vec<Step> {
+/// Whether `update` is a word for a call (`tool_call_update`), which is left out of the change at its top: a word for a call that its turn did not make (an agent says again how a call of the turn
+/// before stands, once the next message has begun another turn) is no call of this turn when it says nothing but the call and how it stands, or nothing that the call did not say before, and a
+/// field that nothing here knows is something more that it says (`Transcript::tool_call`). The protocol has the same ten fields for a call in each version of `schema/`, and a later field of an
+/// agent's own goes in `_meta`; the unit tests of `drift_turns.rs` hold the words of a call at work to the change, and what the call holds is changed here as everywhere.
+fn is_word_for_call(update: &Value) -> bool {
+    update["sessionUpdate"] == "tool_call_update"
+}
+
+/// The field in the objects that are about the protocol itself: the line, its parameters or its result, and the update (but not a word for a call, `is_word_for_call`).
+fn at_the_top(step: &Step, _: &Recording) -> Vec<Step> {
     let mut step = kept(step);
     if let Step::Agent(line) | Step::Reply { body: line, .. } = &mut step {
         for key in ["params", "result"] {
             if let Some(inner) = line.get_mut(key) {
-                if let Some(update) = inner.get_mut("update") {
+                if let Some(update) = inner.get_mut("update").filter(|update| !is_word_for_call(update)) {
                     with_later(update);
                 }
                 with_later(inner);
@@ -133,7 +179,7 @@ fn at_the_top(step: &Step, _: &str) -> Vec<Step> {
     vec![step]
 }
 
-/// The field in `value` and in every object under it, but not in what the agent writes as it likes (`FREE`).
+/// The field in `value` and in every object under it, but not in what the agent writes as it likes (`FREE`), and not at the top of a word for a call (`is_word_for_call`).
 fn sprinkle(value: &mut Value) {
     match value {
         Value::Object(fields) => {
@@ -142,7 +188,9 @@ fn sprinkle(value: &mut Value) {
                     sprinkle(inner);
                 }
             }
-            fields.insert(LATER.to_string(), later());
+            if fields.get("sessionUpdate").and_then(Value::as_str) != Some("tool_call_update") {
+                fields.insert(LATER.to_string(), later());
+            }
         }
         Value::Array(items) => items.iter_mut().for_each(sprinkle),
         _ => {}
@@ -150,7 +198,7 @@ fn sprinkle(value: &mut Value) {
 }
 
 /// The field in every object of every line of the agent: the blocks of a call's content, its places, the steps of a plan, the offers of a question, the settings and what an answer holds.
-fn everywhere(step: &Step, _: &str) -> Vec<Step> {
+fn everywhere(step: &Step, _: &Recording) -> Vec<Step> {
     let mut step = kept(step);
     if let Step::Agent(line) | Step::Reply { body: line, .. } = &mut step {
         sprinkle(line);
@@ -187,12 +235,12 @@ fn told_twice(kinds: &[&str], step: &Step) -> Vec<Step> {
 }
 
 /// Each call and each word of a call, said again at once.
-fn calls_twice(step: &Step, _: &str) -> Vec<Step> {
+fn calls_twice(step: &Step, _: &Recording) -> Vec<Step> {
     told_twice(&["tool_call", "tool_call_update"], step)
 }
 
 /// Each report of how things stand (the plan, the count, the commands, the mode, the settings, the title), said again at once.
-fn states_twice(step: &Step, _: &str) -> Vec<Step> {
+fn states_twice(step: &Step, _: &Recording) -> Vec<Step> {
     told_twice(&["plan", "usage_update", "available_commands_update", "current_mode_update", "config_option_update", "session_info_update"], step)
 }
 
@@ -210,7 +258,7 @@ fn a_report_of_how_things_stand_told_twice_makes_no_row_more_in_any_recording() 
 
 /// Each piece of what the agent says or thinks, cut in two where its middle is: a stream of words has no fixed place to be cut at. A piece that carries a note of its own, a picture or
 /// a link is left whole: what is made of it is made of the piece (`separated` tells a picture from the words about it).
-fn in_pieces(step: &Step, _: &str) -> Vec<Step> {
+fn in_pieces(step: &Step, _: &Recording) -> Vec<Step> {
     let Step::Agent(line) = step else { return vec![kept(step)] };
     if !update_of(line, &["agent_message_chunk", "agent_thought_chunk"]) {
         return vec![kept(step)];
@@ -239,14 +287,26 @@ fn words_that_come_in_other_pieces_are_the_same_rows_in_any_recording() {
 // ---- another session, and none
 
 /// Whether `line` is an update of the session that the recording began.
-fn of_the_main_session(line: &Value, main: &str) -> bool {
-    line["method"] == "session/update" && line["params"]["sessionId"] == main
+fn of_the_main_session(line: &Value, recording: &Recording) -> bool {
+    line["method"] == "session/update" && line["params"]["sessionId"] == recording.main.as_str()
+}
+
+/// Whether `line` is a word for a call that an ask of the agent was about. The Thread holds such a call from the ask: what the agent says of it, whichever session it names, is what ends its row
+/// (`Engine::updated`). That is the engine's way and no crossing of Threads, so a change of session leaves it where it stands.
+fn of_an_asked_call(line: &Value, recording: &Recording) -> bool {
+    let update = &line["params"]["update"];
+    matches!(update["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update")) && update["toolCallId"].as_str().is_some_and(|id| recording.asked.contains(id))
+}
+
+/// Whether `line` is an update that a change of session moves: one of the session of the recording that is no word for an asked call.
+fn is_moved_by_a_change_of_session(line: &Value, recording: &Recording) -> bool {
+    of_the_main_session(line, recording) && !of_an_asked_call(line, recording)
 }
 
 /// Each update of the session, said of a session that is not this Thread's.
-fn as_another_thread(step: &Step, main: &str) -> Vec<Step> {
+fn as_another_thread(step: &Step, recording: &Recording) -> Vec<Step> {
     match step {
-        Step::Agent(line) if of_the_main_session(line, main) => {
+        Step::Agent(line) if is_moved_by_a_change_of_session(line, recording) => {
             let mut other = line.clone();
             other["params"]["sessionId"] = json!("zzAnotherThread");
             vec![Step::Agent(other)]
@@ -256,17 +316,17 @@ fn as_another_thread(step: &Step, main: &str) -> Vec<Step> {
 }
 
 /// Each update of the session, not said at all.
-fn dropped(step: &Step, main: &str) -> Vec<Step> {
+fn dropped(step: &Step, recording: &Recording) -> Vec<Step> {
     match step {
-        Step::Agent(line) if of_the_main_session(line, main) => Vec::new(),
+        Step::Agent(line) if is_moved_by_a_change_of_session(line, recording) => Vec::new(),
         _ => vec![kept(step)],
     }
 }
 
 /// Each update of the session, with no session named: an update that names none is the Thread's own.
-fn unnamed(step: &Step, main: &str) -> Vec<Step> {
+fn unnamed(step: &Step, recording: &Recording) -> Vec<Step> {
     match step {
-        Step::Agent(line) if of_the_main_session(line, main) => {
+        Step::Agent(line) if of_the_main_session(line, recording) => {
             let mut bare = line.clone();
             if let Some(params) = bare["params"].as_object_mut() {
                 params.remove("sessionId");

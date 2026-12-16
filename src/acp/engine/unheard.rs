@@ -61,8 +61,8 @@ const EXTRA: &[&str] = &[
     "todo_state",
 ];
 
-/// The kinds that real agents send (Grok's and the unified Cursor Agent's bookkeeping of a turn, of a schedule and of a question) and that no row of the Thread is made of: known, so
-/// that they are not counted as new. A card reads some of them for its own ends (`vendors/grok.rs`, `vendors/cursor.rs`).
+/// The kinds that real agents send and that no row of the Thread is made of: Grok's and the unified Cursor Agent's bookkeeping of a turn, of a schedule and of a question, and the messages that one
+/// session sends another, which ACP names (`session_message`). They are known, so that they are not counted as new. A card reads some of them for its own ends (`vendors/grok.rs`, `vendors/cursor.rs`).
 const LEFT_UNREAD: &[&str] = &[
     "hook_execution",
     "interaction_resolved",
@@ -71,6 +71,8 @@ const LEFT_UNREAD: &[&str] = &[
     "response_completed",
     "scheduled_task_created",
     "scheduled_task_fired",
+    "session_message",
+    "session_message_chunk",
     "session_summary_generated",
     "subagent_finished",
     "tool_call_delta_chunk",
@@ -186,6 +188,29 @@ mod tests {
         for kind in ["helper_settled", "Agent_Message_Chunk", "", "agent_message_chunk "] {
             assert!(!is_known(kind), "{kind:?}");
         }
+    }
+
+    /// Every kind of `session/update` that a JSON schema of ACP names: the objects whose `properties.sessionUpdate` is a constant.
+    fn kinds_in(schema: &Value, kinds: &mut Vec<String>) {
+        match schema {
+            Value::Object(fields) => {
+                let named = fields.get("properties").and_then(|properties| properties.get("sessionUpdate")).and_then(|field| field.get("const")).and_then(Value::as_str);
+                kinds.extend(named.map(str::to_string));
+                fields.values().for_each(|inner| kinds_in(inner, kinds));
+            }
+            Value::Array(items) => items.iter().for_each(|inner| kinds_in(inner, kinds)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn every_kind_that_the_kept_schema_of_the_protocol_names_for_an_update_is_known() {
+        let schema: Value = serde_json::from_str(include_str!("../schema/v1.schema.sdk-2.12.0.json")).expect("the schema is JSON");
+        let mut kinds = Vec::new();
+        kinds_in(&schema, &mut kinds);
+        assert!(kinds.len() >= 14, "the schema names the kinds of an update: {kinds:?}");
+        let unknown: Vec<&String> = kinds.iter().filter(|kind| !is_known(kind)).collect();
+        assert!(unknown.is_empty(), "an agent that follows the schema would be counted as one that sends kinds nobody here has a name for: {unknown:?}");
     }
 
     #[test]

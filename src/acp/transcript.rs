@@ -2008,9 +2008,9 @@ impl Transcript {
         // A bare word for a call that this turn never saw begin makes no call: it is the echo of a call of the turn before (an agent says again how it stands once the
         // person's next message has begun another turn), and a word with nothing in it of what the call is could only draw a card called "tool call" in a turn that did
         // not make the call. Nor does a word that has the call's words in it but says nothing that the call did not say in an earlier turn (`Said::covers`): the same title, input and
-        // output again are the call told again, and a card for it in this turn would say that this turn made it. A call that BEGINS is never taken for an echo: an agent may number its calls
-        // afresh in each turn and run the same command twice.
-        if !self.tools.contains_key(id) && (is_bare_word(update) || self.earlier.get(id).is_some_and(|said| said.covers(update))) {
+        // output again are the call told again, and a card for it in this turn would say that this turn made it. Nor does a late word that names nothing of a call that the person's Stop cut
+        // (`Said::is_late_word_of_stopped`). A call that BEGINS is never taken for an echo: an agent may number its calls afresh in each turn and run the same command twice.
+        if !self.tools.contains_key(id) && (is_bare_word(update) || self.earlier.get(id).is_some_and(|said| said.covers(update) || said.is_late_word_of_stopped(update))) {
             return Vec::new();
         }
         // A call (and the question that is asked about one: it comes this way too) is drawn after a plan that was sent as a document.
@@ -2738,7 +2738,7 @@ impl Transcript {
         if self.earlier.len() + self.tools.len() > MOST_EARLIER {
             self.earlier.clear();
         }
-        let said = self.tools.iter().filter(|(_, tool)| tool.said != Said::default()).take(MOST_EARLIER).map(|(id, tool)| (id.clone(), tool.said));
+        let said = self.tools.iter().filter(|(_, tool)| tool.said != Said::default()).take(MOST_EARLIER).map(|(id, tool)| (id.clone(), Said { stopped: tool.stopped, ..tool.said }));
         self.earlier.extend(said);
         self.tools.clear();
         self.reused.clear();
@@ -2905,9 +2905,20 @@ struct Said {
     output: u64,
     content: u64,
     places: u64,
+    /// Whether the person's Stop ended the call. Set when the call goes into `Transcript::earlier` with its turn, never on the call's own record.
+    stopped: bool,
 }
 
 impl Said {
+    /// Whether `update` is a late word of a call that the person's Stop cut in a turn before: an update of the call that says nothing of what the call is (no title, name, kind, input or place). What a
+    /// command says as it dies can come after the Stop, and by then the person's next message may have begun another turn, which did not make the call: a card for the word would be called "tool call"
+    /// in the middle of that turn. A word that names the call still makes it, as does the beginning of a call under the same id.
+    fn is_late_word_of_stopped(&self, update: &Value) -> bool {
+        self.stopped
+            && text(update, "sessionUpdate") == Some("tool_call_update")
+            && ["title", "name", "kind", "rawInput", "locations"].iter().all(|key| update.get(*key).is_none_or(is_empty_word))
+    }
+
     /// Whether `update` is a word of a call with words in it and each of them is, word for word, what the call said of itself: it says again how the call stands and nothing that is new.
     /// A word that is not an update of a call, one that has a field that the call did not say (a note of its own, a field that is not known here), and one that says another title, input,
     /// output or content than the call had, is not that; and nor is one with no words in it at all, which is `is_bare_word`'s to know.

@@ -1443,6 +1443,8 @@ mod text_id;
 mod stop_cancelled_ask;
 // The whole words of a call of the turn before, told again in the next turn, draw no second row; a word that says anything new of the call, and a call that begins, still do.
 mod echo_of_earlier_call_text;
+// The turns of a Thread when an agent's words come late after a Stop, twice, in pieces, with no ids or from another session: the rows around the odd one and the turn after it are whole.
+mod drift_turns;
 // A command that the person stopped says the same live and when the session is loaded: stopped, with the words that the agent ended it with.
 mod stopped_command_words;
 // What a command printed that one event cannot hold is filed whole, and the window is told where.
