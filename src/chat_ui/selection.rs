@@ -153,18 +153,39 @@ pub(super) fn bar_for(item: &Item) -> bool {
 /// The words a bar works on: what was selected, less the blanks round it (the room that his box leaves at the end of its last line for the
 /// buttons of its corner is blanks too). None where no word is left of it. Over more than one line the blanks that stand before the first
 /// word are kept (the blank lines above it go, its own way in does not): the lines of a block of code that were picked from the start of
-/// the first one come back with the lines under them where they were, and the copy of them runs.
+/// the first one come back with the lines under them where they were, and the copy of them runs. A blank that a mark stands on (a space with an accent, a joiner after a space) and a mark that
+/// goes before the letter after it (the Arabic number sign, with a blank after it) are one letter to the pointer: the trim stops at the edge of a letter and keeps that blank, so that what is
+/// copied is never half of one.
 pub(super) fn words(selected: &str) -> Option<String> {
-    let words = selected.trim_end();
-    let bare = words.trim_start();
-    if bare.is_empty() {
+    let trimmed = selected.trim_end();
+    let first = trimmed.len() - trimmed.trim_start().len();
+    if first == trimmed.len() {
         return None;
     }
-    if !bare.contains('\n') {
-        return Some(bare.to_string());
+    let (first, last) = (letter_start(selected, first), letter_end(selected, trimmed.len()));
+    if !selected[first..last].contains('\n') {
+        return Some(selected[first..last].to_string());
     }
-    let lead = &words[..words.len() - bare.len()];
-    Some(words[lead.rfind('\n').map_or(0, |at| at + 1)..].to_string())
+    let lead = &selected[..first];
+    Some(selected[lead.rfind('\n').map_or(0, |at| at + 1)..last].to_string())
+}
+
+/// Where the letter that holds the byte place `at` of `text` begins: `at` itself where a letter begins there. A line break is a letter of its own, so this never goes back over one.
+fn letter_start(text: &str, at: usize) -> usize {
+    let mut cursor = unicode_segmentation::GraphemeCursor::new(at, text.len(), true);
+    match cursor.is_boundary(text, 0) {
+        Ok(false) => cursor.prev_boundary(text, 0).ok().flatten().unwrap_or(0),
+        _ => at,
+    }
+}
+
+/// Where the letter that holds the byte place `at` of `text` ends: `at` itself where a letter ends there.
+fn letter_end(text: &str, at: usize) -> usize {
+    let mut cursor = unicode_segmentation::GraphemeCursor::new(at, text.len(), true);
+    match cursor.is_boundary(text, 0) {
+        Ok(false) => cursor.next_boundary(text, 0).ok().flatten().unwrap_or(text.len()),
+        _ => at,
+    }
 }
 
 // ---- his words, as something that can be selected -------------------------------------------------------------------------------
@@ -718,4 +739,12 @@ mod tests {
 }
 
 #[cfg(test)]
+mod clusters_tests;
+#[cfg(test)]
+mod code_blocks_tests;
+#[cfg(test)]
 mod shapes_tests;
+#[cfg(test)]
+mod source_range_tests;
+#[cfg(test)]
+mod stale_tests;
