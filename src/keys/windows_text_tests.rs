@@ -74,8 +74,9 @@ fn a_chord_on_another_layout_is_still_the_key_that_it_stands_on() {
 
 #[test]
 fn a_mac_names_the_key_by_what_it_types_and_is_told_as_it_was() {
-    // Not a PC (a test is a Mac's window): the key of `ф` says `ф`, and the Shift of a digit is the modifier that it is.
+    // Not a PC (a test is a Mac's window): the key of `ф` says `ф`, and the Shift of a digit is the sign that it makes (`!`, with no Shift held: a Mac takes Shift into the key, as it does for every
+    // key that is not a lower case letter). The digit with Shift held is a PC's press, and a Mac that was given it would tell it as text (`types_beside_its_key`).
     let told_on_a_mac = |keystroke: &Keystroke| encode_event(keystroke, flags(9), true, Event::Press).map(|bytes| String::from_utf8(bytes).unwrap());
     assert_eq!(told_on_a_mac(&press("\u{444}", "\u{444}", false)).as_deref(), Some("\x1b[1092u"));
-    assert_eq!(told_on_a_mac(&press("1", "!", true)).as_deref(), Some("\x1b[49;2u"));
+    assert_eq!(told_on_a_mac(&press("!", "!", false)).as_deref(), Some("\x1b[33u"));
 }
