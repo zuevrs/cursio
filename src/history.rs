@@ -833,6 +833,8 @@ mod read_once_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod hostile_more_tests;
+#[cfg(all(test, unix))]
+mod changed_place_tests;
 #[cfg(test)]
 mod windows_names_tests;
 #[cfg(test)]

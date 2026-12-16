@@ -136,6 +136,18 @@ fn load_within(kind: Kind, path: PathBuf) -> Result<std::io::Result<Vec<String>>
     received.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))).map_err(|_| "it waits for the file for ever".to_string())
 }
 
+/// Whether `error` is the loop itself, which is what the system says of a link that leads round to itself, of two that lead to each other and of a path that goes through one (`ELOOP`),
+/// and is told in words and not as the number that the system gave. It is the number that says it is a loop, so that the loop is told from every other failure (a place that is not there, a
+/// folder, a file that is shut) whatever words `io_words` has for it: those words are `io_words`'s to change, and `io_words`'s own tests hold them.
+#[cfg(unix)]
+fn is_a_loop(error: &std::io::Error) -> Result<(), String> {
+    if error.raw_os_error() != Some(libc::ELOOP) {
+        return Err(format!("a loop is told as {error:?}"));
+    }
+    let words = crate::io_words::why(error);
+    (!words.is_empty() && !words.contains("os error")).then_some(()).ok_or_else(|| format!("a loop is told as {words:?}"))
+}
+
 #[cfg(unix)]
 #[test]
 fn what_is_not_a_file_where_the_history_is_said_to_be_is_told_in_words_and_never_waited_for() {
@@ -150,15 +162,50 @@ fn what_is_not_a_file_where_the_history_is_said_to_be_is_told_in_words_and_never
             other => Err(format!("a folder is told as {other:?}")),
         }
     });
+    // Mended to the new fact: `io_words` now tells a loop in words of its own, so the system's sentence that this cell looked for (`symbolic links`, `loop`) is gone. What the cell holds is that
+    // the loader comes back with the loop itself, which is the number that the system gave (`is_a_loop`), and not with another failure; the words are held by `io_words::kinds_tests`.
     matrix.cell("a link that leads to itself", 0, || {
         let scratch = Scratch::new("hostile-history");
         let path = scratch.create().join("history");
         symlink(&path, &path).unwrap();
         let error = load_within(Kind::Bash, path)?.err().ok_or("a loop is read as a history")?;
-        match crate::io_words::why(&error).as_str() {
-            words if words.contains("symbolic links") || words.contains("loop") => Ok(()),
-            other => Err(format!("a loop is told as {other:?}")),
+        is_a_loop(&error)
+    });
+    matrix.cell("two links that lead to each other", 0, || {
+        let scratch = Scratch::new("hostile-history");
+        let dir = scratch.create();
+        // A link that is not whole is read from the folder of the link, so the ring closes wherever the folder is.
+        symlink("other", dir.join("history")).unwrap();
+        symlink("history", dir.join("other")).unwrap();
+        let error = load_within(Kind::Zsh, dir.join("history"))?.err().ok_or("a ring of links is read as a history")?;
+        is_a_loop(&error)
+    });
+    matrix.cell("a path that goes through a link that leads to itself", 0, || {
+        let scratch = Scratch::new("hostile-history");
+        let dir = scratch.create();
+        symlink("home", dir.join("home")).unwrap();
+        let error = load_within(Kind::Fish, dir.join("home").join("history"))?.err().ok_or("a path through a loop is read as a history")?;
+        is_a_loop(&error)
+    });
+    matrix.cell("a link that leads to the folder it is in", 0, || {
+        let scratch = Scratch::new("hostile-history");
+        let dir = scratch.create();
+        symlink(".", dir.join("history")).unwrap();
+        let error = load_within(Kind::Bash, dir.join("history"))?.err().ok_or("a folder is read as a history")?;
+        (error.kind() == std::io::ErrorKind::IsADirectory).then_some(()).ok_or_else(|| format!("it is told as {error:?}"))
+    });
+    matrix.cell("a link to a history that is there", 0, || {
+        let scratch = Scratch::new("hostile-history");
+        let dir = scratch.create();
+        std::fs::write(dir.join("kept"), good(Kind::Zsh)).unwrap();
+        symlink("kept", dir.join("history")).unwrap();
+        let read = load_within(Kind::Zsh, dir.join("history"))?.map_err(|error| format!("cannot read: {}", crate::io_words::why(&error)))?;
+        for command in REQUIRED {
+            if !read.iter().any(|read| read == command) {
+                return Err(format!("{command:?} is not among the {} commands read through the link", read.len()));
+            }
         }
+        Ok(())
     });
     matrix.cell("a link that leads nowhere", 0, || {
         let scratch = Scratch::new("hostile-history");
