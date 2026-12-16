@@ -15,14 +15,14 @@ use crate::chat_ui::scroller::page::SLACK;
 const STEP: f32 = 40.0;
 
 /// A window over `history`, at the end of the Thread, that asks for less motion. The flag is the process's and is given back before the window lock goes: `quiet` is dropped first.
-fn open(cx: &mut TestAppContext, history: Vec<Event>) -> (Opened, Quiet) {
+pub(super) fn open(cx: &mut TestAppContext, history: Vec<Event>) -> (Opened, Quiet) {
     let opened = Scene { name: "send_and_wheel", history, later: Vec::new(), front: true, find: false }.open(cx, (860.0, 640.0));
     let quiet = Quiet::on(cx);
     (opened, quiet)
 }
 
 /// He writes `go` and sends it, the agent tells the message back with the first paragraph of its answer, and the frames are drawn until the list is at rest. Returns the item of the message.
-fn send(opened: &Opened, cx: &mut TestAppContext) -> usize {
+pub(super) fn send(opened: &Opened, cx: &mut TestAppContext) -> usize {
     let ask = cx.update(|cx| opened.terminal.read(cx).chat().map_or(0, |log| log.items.len()));
     cx.update_window(opened.handle, |_, window, cx| {
         opened.view.update(cx, |view, cx| {
@@ -37,7 +37,7 @@ fn send(opened: &Opened, cx: &mut TestAppContext) -> usize {
 }
 
 /// The answer grows by the paragraph `n`, and the first frame that draws it.
-fn tell_more(opened: &Opened, cx: &mut TestAppContext, n: usize) {
+pub(super) fn tell_more(opened: &Opened, cx: &mut TestAppContext, n: usize) {
     hear(cx, opened.handle, &opened.terminal, &opened.view, vec![said(paragraph(n), false)]);
 }
 

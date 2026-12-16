@@ -7,7 +7,8 @@
 //!
 //! * the message that sticks is the last one whose row begins at or above the top of the list, as Cursor's `sticky.ts` has it (`pinned_item`);
 //! * its card is on once the card covers all that is left of its row over the list, and stands at the top of the list; the next message pushes it up as it comes, so the card's top is the smaller
-//!   of the top of the list and the top of that row less the card's own height (`pin_of`): a continuous function of where the list is, with no step in it.
+//!   of the top of the list and the top of that row less the card's own height and less the room that the list keeps over a row at rest (`pin_of`): a continuous function of where the list is,
+//!   with no step in it, and nothing left of the card over a message that was brought to the top, which rests under that room and not at the very top.
 //!
 //! Nothing here asks the frame before, so nothing here can come, go and come back because that frame was late.
 
@@ -43,7 +44,8 @@ pub(super) fn pinned_item(items: &[Item], rows: &[(usize, f32, f32)], top: f32) 
 pub(super) struct Pin {
     /// The top of the card with the air over it, in the window's points: the top of the list, and higher while the next message pushes the card away.
     pub(super) top: f32,
-    /// How much of the card and its air is over the list: all of it, and less while it is pushed away.
+    /// How much of the stand is over the list, from the top of the list down: all of the card with its air, and less while the next message pushes it away. The ground of the stand goes on
+    /// down to the row of that message while the card is out of the list, so that the rows that the list keeps over a row at rest do not show there.
     pub(super) visible: f32,
 }
 
@@ -52,17 +54,22 @@ pub(super) struct Pin {
 ///
 /// None while the row can be read where it stands: it begins under the top of the list, or what is left of it over the list is more than the card would cover (the card is the first lines
 /// of a long message, and the rest of the row would show beside them), or the message is as tall as the list (Cursor's rule: a row that is not shorter than the viewport never sticks).
-/// Else the card is at the top of the list, or, when the next message is coming up, as far above it as that row has come up into the room that the card takes: `next - whole`. Nothing
-/// here depends on the frame before the one that drew the rows: for one list, where the card stands is a function of where the list is.
-pub(super) fn pin_of(top: f32, height: f32, row: Option<(f32, f32)>, next: Option<f32>, card: f32, air: f32) -> Option<Pin> {
+/// Else the card is at the top of the list, or, when the next message is coming up, as far above it as that row has come up into the room that the card takes and the room that the list keeps
+/// over a row at rest: `next - rest - whole`. Nothing here depends on the frame before the one that drew the rows: for one list, where the card stands is a function of where the list is.
+///
+/// `rest` is how far under the top of the list a row that is brought to the top comes to rest: the padding that the list keeps over its first row. A message that was sent, or jumped to, is
+/// put there and not at the very top. With that room left out, the card of the message before it was pushed only until the air under it touched the row, so while the row rested the foot
+/// of that card stayed over the list, a thin rounded strip with nothing in it above the card of the message that stood there. With it, the card is out of the list by the time the row rests,
+/// and the ground that it stood on goes on to the row, as it did: what is over the row at rest is as bare as it was with the strip in it.
+pub(super) fn pin_of(top: f32, height: f32, row: Option<(f32, f32)>, next: Option<f32>, card: f32, air: f32, rest: f32) -> Option<Pin> {
     let whole = air + card + air;
     if let Some((row_top, row_bottom)) = row {
         if row_top > top + EDGE || row_bottom > top + air + card || row_bottom - row_top >= height {
             return None;
         }
     }
-    let at = next.map_or(top, |next| top.min(next - whole));
-    let visible = (at + whole - top).clamp(0.0, whole);
+    let at = next.map_or(top, |next| top.min(next - rest - whole));
+    let visible = (at + whole + rest - top).clamp(0.0, whole);
     (visible > 0.0).then_some(Pin { top: at, visible })
 }
 
@@ -158,7 +165,9 @@ impl Element for Stand {
         if let Some((item, words, row, next)) = chosen {
             let mut made = self.view.update(cx, |this, cx| this.pinned_card(item, &words, crate::scale::design(column), window, cx));
             let high = f32::from(made.layout_as_root(one_column, window, cx).height);
-            if let Some(pin) = pin_of(top, height, row, next, high, air) {
+            // Where a message that is brought to the top rests: the list's own padding over its first row, which this frame's list has just set.
+            let rest = self.view.read(cx).list.read(cx).top_padding();
+            if let Some(pin) = pin_of(top, height, row, next, high, air, rest) {
                 card = Some((made, pin, high));
                 placed.item = Some(item);
             }
@@ -172,10 +181,11 @@ impl Element for Stand {
             Some((_, pin, high)) => (pin.top + air + high + gap).max(top + air),
             None => top + air,
         };
-        // Where the stand ends. The air under the card goes with the card as it goes: all of it while the card is whole, none once it is gone, and none where nothing sticks.
+        // Where the stand ends. With the card alone it is as far down as the stand is in the list (`Pin::visible`): the card with its air while it is whole, and, while the next message pushes it
+        // away, as far as that message's row, so that the rows that the list keeps over a row at rest stay hidden; and none where nothing sticks.
         let foot_at = match (&card, todos_high) {
             (Some((_, pin, high)), Some(drawer)) => todos_top + drawer + air * ((pin.top + air + high - top) / (air + high)).clamp(0.0, 1.0),
-            (Some((_, pin, high)), None) => pin.top + air + high + air,
+            (Some((_, pin, _)), None) => top + pin.visible,
             (None, Some(drawer)) => todos_top + drawer,
             (None, None) => top,
         };
@@ -283,24 +293,25 @@ mod tests {
     fn the_card_is_where_the_rows_of_the_frame_put_it() {
         let (top, height, card) = (100.0, 500.0, 48.0);
         let whole = AIR + card + AIR;
+        // A list that keeps no room over its first row: a row that is brought to the top stands at the very top of it.
         // The row is under the top of the list: it is read where it stands.
-        assert_eq!(pin_of(top, height, Some((120.0, 160.0)), None, card, AIR), None);
+        assert_eq!(pin_of(top, height, Some((120.0, 160.0)), None, card, AIR, 0.0), None);
         // The row begins above the top, and what is left of it is more than the card covers.
-        assert_eq!(pin_of(top, height, Some((60.0, top + AIR + card + 1.0)), None, card, AIR), None, "the rest of a long row would show beside the card");
+        assert_eq!(pin_of(top, height, Some((60.0, top + AIR + card + 1.0)), None, card, AIR, 0.0), None, "the rest of a long row would show beside the card");
         // What is left is covered: the card is on, at the top of the list.
-        assert_eq!(pin_of(top, height, Some((60.0, top + AIR + card)), None, card, AIR), Some(Pin { top, visible: whole }));
+        assert_eq!(pin_of(top, height, Some((60.0, top + AIR + card)), None, card, AIR, 0.0), Some(Pin { top, visible: whole }));
         // The row was not drawn at all: it is far above.
-        assert_eq!(pin_of(top, height, None, None, card, AIR), Some(Pin { top, visible: whole }));
+        assert_eq!(pin_of(top, height, None, None, card, AIR, 0.0), Some(Pin { top, visible: whole }));
         // The next message comes up under the card: it pushes the card up by as much as it has come into the room that the card takes, and takes none of it before.
-        assert_eq!(pin_of(top, height, None, Some(top + whole + 30.0), card, AIR), Some(Pin { top, visible: whole }));
-        let pushed = pin_of(top, height, None, Some(top + whole - 20.0), card, AIR).expect("still over the list");
+        assert_eq!(pin_of(top, height, None, Some(top + whole + 30.0), card, AIR, 0.0), Some(Pin { top, visible: whole }));
+        let pushed = pin_of(top, height, None, Some(top + whole - 20.0), card, AIR, 0.0).expect("still over the list");
         assert_eq!(pushed.top, top - 20.0);
         assert_eq!(pushed.visible, whole - 20.0);
         // It is gone once the next message stands at the top.
-        assert_eq!(pin_of(top, height, None, Some(top), card, AIR), None);
-        assert_eq!(pin_of(top, height, None, Some(top - 30.0), card, AIR), None);
+        assert_eq!(pin_of(top, height, None, Some(top), card, AIR, 0.0), None);
+        assert_eq!(pin_of(top, height, None, Some(top - 30.0), card, AIR, 0.0), None);
         // A message that is as tall as the list does not stick.
-        assert_eq!(pin_of(top, 40.0, Some((90.0, 140.0)), None, card, AIR), None);
+        assert_eq!(pin_of(top, 40.0, Some((90.0, 140.0)), None, card, AIR, 0.0), None);
     }
 
     #[test]
@@ -311,7 +322,7 @@ mod tests {
         let mut last: Option<f32> = None;
         for step in 0..=((whole as i32) + 20) {
             let next = top + whole + 10.0 - step as f32;
-            let at = pin_of(top, height, None, Some(next), card, AIR).map_or(-whole, |pin| pin.top);
+            let at = pin_of(top, height, None, Some(next), card, AIR, 0.0).map_or(-whole, |pin| pin.top);
             if let Some(before) = last {
                 assert!((before - at).abs() <= 1.0 + f32::EPSILON, "the card went from {before} to {at} for one point of the list, at {next}");
             }
@@ -327,7 +338,7 @@ mod tests {
         for step in 0..400 {
             let row_top = 120.0 - step as f32;
             let row = Some((row_top, row_top + 200.0));
-            let on = pin_of(top, height, row, None, card, AIR).is_some();
+            let on = pin_of(top, height, row, None, card, AIR, 0.0).is_some();
             match (on, on_since) {
                 (true, None) => on_since = Some(step),
                 (false, Some(since)) => panic!("the card went off at step {step} after it was on from step {since}"),
@@ -335,5 +346,89 @@ mod tests {
             }
         }
         assert!(on_since.is_some(), "a row that has gone by has a card");
+    }
+
+    /// How far under the top of the list a row that is brought to the top rests: in a plain Thread (`S4`, 16 points), with the room of the head of a tray of to-dos added, and with the room of
+    /// the tray open added.
+    const RESTS: [f32; 3] = [16.0, 48.0, 154.0];
+
+    #[test]
+    fn nothing_of_the_card_is_over_the_list_where_the_next_message_rests() {
+        // A fault that was seen: a message that was sent is put at the top of the list and rests there, under the room that the list keeps over its first row, and the card of the message
+        // before it was pushed only until the air under it touched that row: a strip of its foot stood over the list for as long as the message rested, idle and while the agent worked.
+        let (top, height, card) = (100.0, 500.0, 48.0);
+        let whole = AIR + card + AIR;
+        for rest in RESTS {
+            // At rest the card and the air under it are wholly over the top of the list; what stands there is the ground, which goes on to the row as it always did.
+            let rested = pin_of(top, height, None, Some(top + rest), card, AIR, rest).expect("the ground goes on to the row");
+            assert!(rested.top + whole <= top + 0.001, "the row is at rest, {rest} under the top: the card and its air are over the top of the list, not in it: {rested:?}");
+            assert_eq!(rested.visible, rest.min(whole), "and what is of the stand in the list is the room over the row, as far as the stand is high");
+            // A row that is a little above its place of rest has less of that, and still no part of the card.
+            let above = pin_of(top, height, None, Some(top + rest - 6.0), card, AIR, rest).expect("the ground goes on to the row");
+            assert!(above.top + whole <= top + 0.001, "rest {rest}: {above:?}");
+            assert_eq!(above.visible, (rest - 6.0).min(whole));
+            // Where the row has gone to the top of the list, or above it, nothing of the message before it stands.
+            assert_eq!(pin_of(top, height, None, Some(top), card, AIR, rest), None, "rest {rest}");
+            assert_eq!(pin_of(top, height, None, Some(top - 30.0), card, AIR, rest), None, "rest {rest}");
+            // A row that has not come to rest by a few points leaves the card out of the list while those points are less than the air under it, and that many more of the stand in it.
+            let coming = pin_of(top, height, None, Some(top + rest + 3.0), card, AIR, rest).expect("the row has not come to rest");
+            assert_eq!(coming.visible, (rest + 3.0).min(whole), "rest {rest}");
+            assert_eq!(coming.top, top - whole + 3.0, "rest {rest}");
+            assert!(coming.top + AIR + card <= top, "rest {rest}: the card itself is not over the list for the first {AIR} points");
+            // A row that is out of the room that the card and its rest take leaves the card whole at the top.
+            assert_eq!(pin_of(top, height, None, Some(top + rest + whole), card, AIR, rest), Some(Pin { top, visible: whole }), "rest {rest}");
+            assert_eq!(pin_of(top, height, None, Some(top + rest + whole + 80.0), card, AIR, rest), Some(Pin { top, visible: whole }), "rest {rest}");
+        }
+    }
+
+    #[test]
+    fn the_card_is_out_of_the_list_where_the_next_message_rests_whatever_the_card_the_scale_and_the_room_are() {
+        // The next message walks past the list in half points, up and down, for the card of one line and of a long prompt, at the scales of the Thread (the air is 8 points at one, and is
+        // laid at half points): the stand is in the list as far as the next message is under its top, never as far as that row itself, the card is not over the list at any place where the row
+        // is no more than its rest and the air under the card from the top, and what is over the list moves by no more than the list does.
+        let (top, height) = (60.0, 700.0);
+        for (air, card) in [(8.0, 36.0), (8.0, 108.0), (10.0, 45.0), (12.0, 36.0), (12.0, 132.5), (16.0, 72.0)] {
+            let whole = air + card + air;
+            for rest in RESTS {
+                let walk: Vec<(f32, Option<Pin>)> =
+                    (0..=((whole + rest + 40.0) * 2.0) as i32).map(|half| top + rest + whole + 20.0 - half as f32 / 2.0).map(|next| (next, pin_of(top, height, None, Some(next), card, air, rest))).collect();
+                let mut before: Option<(f32, Option<f32>, f32)> = None;
+                for (next, pin) in &walk {
+                    let (at, visible) = (pin.map(|pin| pin.top), pin.map_or(0.0, |pin| pin.visible));
+                    let said = format!("air {air} card {card} rest {rest}, the next message at {next}");
+                    assert!((visible - (next - top).clamp(0.0, whole)).abs() < 0.001, "{said}: {visible} of the stand is in the list");
+                    assert!(visible == 0.0 || top + visible <= next + 0.001, "{said}: the stand reaches {} and the row is at {next}", top + visible);
+                    if let Some(at) = at {
+                        if *next <= top + rest + air {
+                            assert!(at + air + card <= top + 0.001, "{said}: the card is over the list, from {} to {}", at + air, at + air + card);
+                        }
+                        assert!(at + whole <= next - rest + 0.001 || at == top, "{said}: the card and its air reach {} and the row rests at {}", at + whole, next - rest);
+                    }
+                    if let Some((was_next, was_at, was)) = before {
+                        let by = (was_next - next).abs() + 0.001;
+                        assert!((was - visible).abs() <= by, "{said}: the stand went from {was} to {visible} for {by} of the list");
+                        if let (Some(was_at), Some(at)) = (was_at, at) {
+                            assert!((was_at - at).abs() <= by, "{said}: the card went from {was_at} to {at} for {by} of the list");
+                        }
+                    }
+                    before = Some((*next, at, visible));
+                }
+                // Up and down are one function of where the list is: the walk the other way gives the same places.
+                for (next, pin) in walk.iter().rev() {
+                    assert_eq!(*pin, pin_of(top, height, None, Some(*next), card, air, rest), "air {air} card {card} rest {rest}: the place of the card at {next} is not the same on the way back");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_room_over_a_row_at_rest_changes_where_the_card_goes_away_and_nothing_of_when_it_is_on() {
+        // A message whose own row is read where it stands has no card, at rest or not, and the card of one that has gone by is whole at the top while the next message is far.
+        let (top, height, card) = (0.0, 500.0, 48.0);
+        for rest in RESTS {
+            assert_eq!(pin_of(top, height, Some((top + rest, top + rest + 40.0)), Some(top + rest + 200.0), card, AIR, rest), None, "the row of the message at rest is read where it stands");
+            let whole = AIR + card + AIR;
+            assert_eq!(pin_of(top, height, Some((top - 30.0, top + AIR + card)), Some(top + rest + whole + 10.0), card, AIR, rest), Some(Pin { top, visible: whole }));
+        }
     }
 }

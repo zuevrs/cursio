@@ -294,6 +294,12 @@ impl MessageScrollerState {
         self.list_state.item_count()
     }
 
+    /// How far under the top of its box the list stands a row that is brought to the top, in points: the padding that it keeps over its first row, and where a message that was sent, or
+    /// jumped to, comes to rest (`hold_page`).
+    pub(in crate::chat_ui) fn top_padding(&self) -> f32 {
+        self.padding_top
+    }
+
     /// The row at the top of the list and how far into it the list is scrolled.
     pub fn logical_scroll_top(&self) -> ListOffset {
         self.list_state.logical_scroll_top()

@@ -445,6 +445,8 @@ mod msg_menu_keyboard;
 mod family_question_lines;
 mod line_clamp_kit;
 mod sticky_card_corners;
+// What stands over the list while a message that was sent rests at the top of it: none of the card before it, and the card coming and going as the reader goes (`sticky_after_send.rs`).
+mod sticky_after_send;
 mod instruction_note;
 mod refused_open_note;
 mod thought_line;
