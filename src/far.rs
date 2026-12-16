@@ -412,8 +412,8 @@ pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told 
     told
 }
 
-/// How many questions are answered at once; another waits for one of them.
-const AT_ONCE: usize = 8;
+/// How many questions are answered at once; another waits for one of them. A window that asks about many folders keeps no more out than this.
+pub(crate) const AT_ONCE: usize = 8;
 
 /// The most sessions that are told of at once.
 const MOST_EARLIER: usize = 40;
@@ -2148,3 +2148,8 @@ mod tests {
 #[cfg(test)]
 #[path = "far_link_tests.rs"]
 mod far_link_tests;
+
+// What a window gets from a Computer whose folders answer slowly or fast, asked all at once and asked one by one.
+#[cfg(test)]
+#[path = "far_folders_tests.rs"]
+mod far_folders_tests;

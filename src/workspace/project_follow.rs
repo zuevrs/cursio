@@ -1,8 +1,53 @@
 use super::*;
 use crate::config::NewTabOpens;
+use crate::far::Told;
+use futures::StreamExt as _;
+use futures::channel::mpsc::UnboundedSender;
+use std::sync::Weak;
+
+mod asks;
 
 /// The folders under a person's home that code is usually kept in: looked at for projects when none was named.
 const USUAL_FOLDERS: [&str; 6] = ["Projects", "Developer", "Code", "repos", "src", "work"];
+
+/// What a Computer's window has asked about the folders of its panes and is still waiting for (`asks.rs`), where the answers come in (`tell`), and the Computer they were asked of.
+#[derive(Default)]
+pub(super) struct FarPass {
+    asks: asks::FarAsks,
+    tell: Option<UnboundedSender<asks::Arrived<Told>>>,
+    of: Option<Weak<Far>>,
+}
+
+impl FarPass {
+    /// Whether the questions that are out went to this Computer.
+    fn is_of(&self, far: &Arc<Far>) -> bool {
+        self.of.as_ref().is_some_and(|of| Weak::ptr_eq(of, &Arc::downgrade(far)))
+    }
+}
+
+/// What a Computer said of a folder, as the window keeps it.
+struct FolderSaid {
+    project: Option<Found>,
+    home: Option<String>,
+}
+
+/// The project that a far end's answer names: the main root with the copy it works in, when the folder is in a linked Worktree copy. Telling a copy may look at a disk of this
+/// Mac (`infer_copy_root`), so it is done away from the window's thread, as it was when the whole pass was.
+fn settled(told: Told) -> FolderSaid {
+    let Told { root, branch, home, project_copy, .. } = told;
+    let project = root.map(|root| {
+        let root_path = PathBuf::from(&root);
+        let copy = project_copy.map(PathBuf::from);
+        if copy.is_some() {
+            Found::with_copy(root_path, branch, copy)
+        } else if let Some((main_root, copy_root)) = projects::infer_copy_root(&root_path) {
+            Found::with_copy(main_root, branch, Some(copy_root))
+        } else {
+            Found::new(root_path, branch)
+        }
+    });
+    FolderSaid { project, home }
+}
 
 impl Workspace {
     // ---- projects ------------------------------------------------------------
@@ -32,7 +77,9 @@ impl Workspace {
                 }
             }));
         }
-        if self.projects.reading.is_some() {
+        // This Mac's folders are looked at in one pass, which a new look waits for. A Computer's are asked one by one and each answer is taken as it comes, so a look may
+        // begin while questions of an earlier one are still out (`FarPass`).
+        if self.far.is_none() && self.projects.reading.is_some() {
             return;
         }
         let front = self.tabs.get(self.active).map(|tab| tab.focused);
@@ -45,6 +92,8 @@ impl Workspace {
         if at == self.projects.front && !due {
             return;
         }
+        // A look that was asked for (a folder changed under a pane) and not only due.
+        let demanded = self.projects.at.is_none();
         self.projects.front = at;
         self.projects.at = Some(Instant::now());
         let asked: Vec<(PaneId, PathBuf)> = self
@@ -55,6 +104,10 @@ impl Workspace {
                 terminal.cwd.clone().filter(|_| terminal.exited.is_none()).map(|cwd| (*id, cwd))
             })
             .collect();
+        if let Some(far) = self.far.clone() {
+            self.ask_far(&far, asked, front, demanded, cx);
+            return;
+        }
         let home = crate::procinfo::home();
         let known_roots: Vec<PathBuf> = self.projects.recents.list().to_vec();
         #[cfg(feature = "offscreen")]
@@ -66,47 +119,16 @@ impl Workspace {
             self.note_projects(found, front, cx);
             return;
         }
-        let far = self.far.clone();
         self.projects.reading = Some(cx.spawn(async move |this, cx| {
-            let (found, far_home) = cx
+            let found = cx
                 .background_executor()
                 .spawn(async move {
-                    let Some(far) = far else {
-                        // Two hundred panes are in a few dozen folders: each folder is looked at once, not once for each pane. A folder that does not answer is left alone, with its pane as it was, and holds none of the others.
-                        return (projects::find_each(asked, &known_roots, home.as_deref(), crate::stuck_disk::PATIENCE_ASKED), None);
-                    };
-                    // Over there: all the folders are asked at once. A pane that could not be asked
-                    // about is left as it was.
-                    let questions = asked.iter().map(|(_, cwd)| Question::Project { dir: far::text_of(cwd) }).collect();
-                    let mut far_home = None;
-                    let found = asked
-                        .into_iter()
-                        .zip(far.ask_all(questions))
-                        .filter_map(|((id, _), answer)| {
-                            let told = answer.ok()?;
-                            far_home = far_home.take().or(told.home.clone());
-                            let project = told.root.map(|root| {
-                                let root_path = PathBuf::from(&root);
-                                let copy = told.project_copy.map(PathBuf::from);
-                                if copy.is_some() {
-                                    Found::with_copy(root_path, told.branch, copy)
-                                } else if let Some((main_root, copy_root)) = projects::infer_copy_root(&root_path) {
-                                    Found::with_copy(main_root, told.branch, Some(copy_root))
-                                } else {
-                                    Found::new(root_path, told.branch)
-                                }
-                            });
-                            Some((id, project))
-                        })
-                        .collect::<Vec<_>>();
-                    (found, far_home)
+                    // Two hundred panes are in a few dozen folders: each folder is looked at once, not once for each pane. A folder that does not answer is left alone, with its pane as it was, and holds none of the others.
+                    projects::find_each(asked, &known_roots, home.as_deref(), crate::stuck_disk::PATIENCE_ASKED)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.projects.reading = None;
-                if let Some(home) = far_home {
-                    this.projects.far_home = Some(PathBuf::from(home));
-                }
                 this.note_projects(found, front, cx);
                 // Frames that came while the folders were being looked at did
                 // nothing; if what they would have looked at is different
@@ -116,6 +138,102 @@ impl Workspace {
                 }
             });
         }));
+    }
+
+    /// A look at the folders of the panes of a Computer's window. Each folder is asked once, however many panes are in it, and each answer is put on its panes as it comes
+    /// (`far_arrived`): a branch is ready when its own folder has answered, not when the slowest has. A pane whose folder has not answered keeps the project it had, and
+    /// the window is waiting for folders (`reading`, which the strip and the tabs already read) until every question is over. See `asks.rs`.
+    fn ask_far(&mut self, far: &Arc<Far>, asked: Vec<(PaneId, PathBuf)>, front: Option<PaneId>, demanded: bool, cx: &mut Context<Self>) {
+        let mut asked = asked;
+        asked.sort_by_key(|(id, _)| *id);
+        let front_dir = front.and_then(|front| asked.iter().find(|(id, _)| *id == front)).map(|(_, cwd)| far::text_of(cwd));
+        let wanted = asks::distinct(asked.iter().map(|(_, cwd)| far::text_of(cwd)));
+        let pass = &mut self.projects.far_pass;
+        // Questions that went to a Computer that was changed since, or that nothing listens for any more, are let go of: what comes for them is nobody's.
+        if self.projects.reading.is_none() || !pass.is_of(far) {
+            pass.asks.forget_all();
+            pass.tell = None;
+            pass.of = Some(Arc::downgrade(far));
+            self.projects.reading = None;
+        }
+        let plan = pass.asks.look(front_dir.as_deref(), &wanted, asks::MOST_OUT);
+        // A folder that has a question out is not asked again: a look that was asked for is made once its answer is in.
+        if plan.busy && demanded {
+            self.projects.at = None;
+        }
+        if plan.ask.is_empty() {
+            return;
+        }
+        let tell = match self.projects.far_pass.tell.clone() {
+            Some(tell) => tell,
+            None => self.listen(cx),
+        };
+        asks::ask_folders(far, plan.ask, move |arrived| {
+            let _ = tell.unbounded_send(arrived);
+        });
+    }
+
+    /// Starts taking in what the Computer says of folders, one answer at a time, until no question is out. The answers come into the returned channel from the
+    /// connection's thread; what each says is turned into a project away from the window's thread, as a pass of this Mac's folders does it.
+    fn listen(&mut self, cx: &mut Context<Self>) -> UnboundedSender<asks::Arrived<Told>> {
+        let (tell, mut told) = futures::channel::mpsc::unbounded::<asks::Arrived<Told>>();
+        self.projects.far_pass.tell = Some(tell.clone());
+        self.projects.reading = Some(cx.spawn(async move |this, cx| {
+            while let Some(arrived) = told.next().await {
+                let arrived = cx.background_executor().spawn(async move { arrived.map(settled) }).await;
+                if !this.update(cx, |this, cx| this.far_arrived(arrived, cx)).unwrap_or(false) {
+                    break;
+                }
+            }
+        }));
+        tell
+    }
+
+    /// What a Computer said of one folder, taken in. The panes that are in that folder now are given its project, or told they are in none; an answer that is no longer
+    /// waited for, or a question that ended with no answer, changes no pane. Whether the window is still waiting for folders is the answer.
+    fn far_arrived(&mut self, arrived: asks::Arrived<FolderSaid>, cx: &mut Context<Self>) -> bool {
+        let Some(far) = self.far.clone().filter(|far| self.projects.far_pass.is_of(far)) else {
+            // The Computer was changed since these questions were asked: nothing that the old one says counts, and the next look asks the new one.
+            self.projects.far_pass.asks.forget_all();
+            self.projects.far_pass.tell = None;
+            self.projects.reading = None;
+            self.projects.at = None;
+            cx.notify();
+            return false;
+        };
+        let dir = arrived.dir.clone();
+        if let asks::Taken::Said(said) = self.projects.far_pass.asks.take_in(arrived) {
+            if let Some(home) = said.home {
+                self.projects.far_home = Some(PathBuf::from(home));
+            }
+            let front = self.tabs.get(self.active).map(|tab| tab.focused);
+            let there = asks::panes_in(
+                &dir,
+                self.panes.iter().map(|(id, pane)| {
+                    let terminal = pane.terminal.read(cx);
+                    (*id, terminal.exited.is_some(), terminal.cwd.as_deref().map(far::text_of))
+                }),
+            );
+            let found = there.into_iter().map(|id| (id, said.project.clone())).collect::<Vec<_>>();
+            self.note_projects(found, front, cx);
+        }
+        // The folders that waited for room are asked now that there is some: the same look going on, not a new one.
+        if let Some(tell) = self.projects.far_pass.tell.clone() {
+            let ask = self.projects.far_pass.asks.top_up(asks::MOST_OUT);
+            asks::ask_folders(&far, ask, move |arrived| {
+                let _ = tell.unbounded_send(arrived);
+            });
+        }
+        let waiting = self.projects.far_pass.asks.waiting();
+        if !waiting {
+            self.projects.reading = None;
+            self.projects.far_pass.tell = None;
+        }
+        // Frames that came while questions were out did nothing; if what they would have looked at is different now, one more is asked for.
+        if self.projects.at.is_none() || self.front_folder(cx) != self.projects.front {
+            cx.notify();
+        }
+        waiting
     }
 
     /// Looks for the projects in the folders that the config names (the

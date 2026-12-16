@@ -2903,6 +2903,8 @@ struct Projects {
     /// are to be looked at now.
     at: Option<Instant>,
     reading: Option<Task<()>>,
+    /// What the window of a Computer has asked about the folders of its panes and still waits for.
+    far_pass: project_follow::FarPass,
     /// Looks at the folders every little while, so that a branch that was
     /// changed is seen in a window that nothing else is drawing.
     watch: Option<Task<()>>,

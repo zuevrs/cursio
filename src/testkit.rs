@@ -38,6 +38,8 @@ pub mod text_folding_pairs;
 pub mod child_runs;
 pub mod quiet_child;
 pub mod computers;
+/// A Computer in this process whose folders answer as a test says, at once, late or not until it lets them (the tests of a window that asks a Computer about its folders).
+pub mod far_computer;
 pub mod mac_words;
 pub mod os_lines;
 pub mod picture_heads;
