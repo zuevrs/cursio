@@ -36,11 +36,12 @@ impl ListedShell {
     }
 
     /// What a tab that opens in `folder` is started with: `words`, and for a distribution of WSL the folder as `--cd FOLDER`, so that the shell in it begins in the project and not in the
-    /// home folder of the distribution. A folder that is not there, or none, is not asked for. Any other shell is given the folder where it is started, and is told nothing.
+    /// home folder of the distribution. A folder that is not there, one that does not answer in a moment (`is_a_folder`), or none, is not asked for. Any other shell is given the folder where it
+    /// is started, and is told nothing.
     pub(crate) fn words_in(&self, folder: Option<&std::path::Path>) -> Vec<String> {
         let mut words = self.words();
         if let Some(distribution) = &self.distribution
-            && let Some(folder) = folder.filter(|folder| folder.is_dir())
+            && let Some(folder) = folder.filter(|folder| is_a_folder(folder))
         {
             words.push("--cd".to_string());
             // A project that stands inside this distribution (`\\wsl.localhost\Ubuntu\home\me\project`) is entered by the path that the distribution has for it.
@@ -68,6 +69,15 @@ impl ListedShell {
     pub(crate) fn stem(&self) -> String {
         self.program.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
     }
+}
+
+/// Whether `folder` is a folder, as the disk says it within a moment (`stuck_disk::PATIENCE_ASKED`, the time that a press of a person waits for a folder): a tab in a distribution is opened on the
+/// thread that draws the window, and the folder of the pane in front may stand on a share that does not answer (a distribution that is stopped, a server that is gone), which holds a plain look
+/// for half a minute. One that does not answer is not known to be a folder, and a tab is not told to start in it. The look is asked under the folder that holds `folder`, as the others of a mount are.
+fn is_a_folder(folder: &std::path::Path) -> bool {
+    let asked = folder.to_path_buf();
+    let place = crate::stuck_disk::place_of("shell_folder", folder.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(folder));
+    crate::stuck_disk::within(&place, crate::stuck_disk::PATIENCE_ASKED, move || asked.is_dir()).unwrap_or(false)
 }
 
 /// The path that a distribution of WSL has for a folder that stands inside it, when the folder is a share of that distribution (`\\wsl.localhost\Ubuntu\home\me\project` is `/home/me/project` to

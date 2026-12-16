@@ -106,6 +106,9 @@ pub fn wsl_text(printed: &[u8]) -> String {
         [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
         // No mark: a letter and a zero byte after it is UTF-16 (little-endian) with an ASCII name first, which is what `wsl.exe` writes.
         [first, 0, ..] if *first != 0 => utf16(printed, false),
+        // A name first that is in other letters has no zero byte in its units; what says the coding then is the end of its line, a carriage return or a line feed that is a unit of its own
+        // (`\r\0\n\0`), where a text of UTF-8 has no zero byte after a line end.
+        _ if printed.as_chunks::<2>().0.iter().any(|unit| matches!(unit, [b'\r' | b'\n', 0])) => utf16(printed, false),
         _ => String::from_utf8_lossy(printed).into_owned(),
     }
 }

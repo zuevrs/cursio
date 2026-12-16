@@ -51,6 +51,23 @@ fn the_names_are_read_in_each_coding_that_wsl_writes_and_each_is_listed_once_in_
 }
 
 #[test]
+fn a_list_that_has_no_mark_keeps_every_name_when_the_first_one_is_in_other_letters() {
+    // The program writes UTF-16 with no mark, and the default distribution stands first: a name that was imported may begin in any alphabet, and its first unit has no zero byte in it.
+    let fedora = "\u{424}\u{435}\u{434}\u{43e}\u{440}\u{430}";
+    assert_eq!(names(&utf16(&format!("{fedora}\r\nUbuntu\r\nDebian\r\n"), false)), [fedora, "Ubuntu", "Debian"]);
+    assert_eq!(names(&utf16("\u{65e5}\u{672c}\u{8a9e}\r\nopenSUSE-Leap-15.5\r\n", false)), ["\u{65e5}\u{672c}\u{8a9e}", "openSUSE-Leap-15.5"]);
+    assert_eq!(names(&utf16(&format!("{fedora} (Default)\r\nUbuntu\r\n"), false)), [fedora, "Ubuntu"], "with the mark of the default");
+    assert_eq!(names(&utf16(&format!("{fedora}\r\n"), false)), [fedora], "one name, and nothing else listed");
+    // What is read as UTF-8 stays UTF-8: a name in other letters has no zero byte in it, and neither has a line end, though a buffer may be padded with zeros after the last one.
+    assert_eq!(names(format!("{fedora}\r\nUbuntu\r\n").as_bytes()), [fedora, "Ubuntu"]);
+    let mut padded = format!("{fedora}\r\nUbuntu\r\n").into_bytes();
+    padded.extend([0, 0, 0]);
+    assert_eq!(names(&padded), [fedora, "Ubuntu"]);
+    // And the message of a PC with no list, in other letters and with no mark, is still no list.
+    assert!(names(&utf16("\u{41f}\u{43e}\u{434}\u{441}\u{438}\u{441}\u{442}\u{435}\u{43c}\u{430} Windows \u{434}\u{43b}\u{44f} Linux \u{43d}\u{435} \u{43d}\u{430}\u{439}\u{434}\u{435}\u{43d}\u{430}.\r\n", false)).is_empty());
+}
+
+#[test]
 fn what_a_pc_with_no_wsl_prints_in_place_of_a_list_is_no_list_in_any_language_and_a_line_that_is_no_name_is_dropped() {
     for message in [
         "Windows Subsystem for Linux has no installed distributions.\r\nYou can resolve this by installing a distribution with the instructions below:\r\n\r\nUse 'wsl.exe --list --online' to list available distributions\r\nand 'wsl.exe --install <Distro>' to install.\r\n",
@@ -139,6 +156,28 @@ fn a_tab_in_a_distribution_is_told_the_folder_of_the_project_and_no_other_shell_
     let cmd = ListedShell { name: "Command Prompt".to_string(), program: PathBuf::from(r"C:\Windows\System32\cmd.exe"), args: Vec::new(), default: false, distribution: None };
     assert_eq!(cmd.words_in(Some(&project)), cmd.words());
     assert!(!folder.is_empty());
+}
+
+#[test]
+fn a_tab_in_a_distribution_does_not_wait_for_a_folder_that_does_not_answer() {
+    use crate::stuck_disk::place_of;
+    use crate::testkit::stuck_disk::{hold_out, until_back};
+    let project = crate::testkit::scratch::fresh_project("os-shell-wsl-stuck");
+    let wsl = PathBuf::from(r"C:\Windows\System32\wsl.exe");
+    let ubuntu = rows(&wsl, &words(&["Ubuntu"])).remove(0);
+    let folder = project.to_string_lossy().into_owned();
+    let asked_of = place_of("shell_folder", project.parent().expect("a folder of its own"));
+    // A look that is out for the folder that holds the project stands in for a share that does not answer (a distribution that is stopped, a server that is gone): the project is there and
+    // could be read at once, so a press that reads it all the same is the one that fails. The press is made on the thread that draws the window, which must not wait for a folder.
+    let release = hold_out(&asked_of);
+    assert_eq!(ubuntu.words_in(Some(&project)), ubuntu.words(), "a folder that does not answer is not asked for, and the tab opens in the home folder of the distribution");
+    release.send(()).unwrap();
+    until_back(&asked_of);
+    assert_eq!(
+        ubuntu.words_in(Some(&project)),
+        [wsl.to_string_lossy().into_owned(), "-d".to_string(), "Ubuntu".to_string(), "--cd".to_string(), folder],
+        "asked again once it has come back"
+    );
 }
 
 #[test]

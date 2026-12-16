@@ -46,6 +46,17 @@ fn a_name_is_read_with_the_mark_of_its_coding_the_mark_of_the_default_and_the_bl
 }
 
 #[test]
+fn a_list_with_no_mark_is_read_whatever_letters_its_first_name_is_written_in() {
+    // `wsl.exe` writes UTF-16 with no mark, and the name that stands first (the one that starts with no name) may be in any alphabet: the first unit of such a name has no zero byte in it.
+    let fedora = "\u{424}\u{435}\u{434}\u{43e}\u{440}\u{430}";
+    let japanese = "\u{65e5}\u{672c}\u{8a9e}";
+    assert_eq!(wsl_distributions(&utf16(&format!("{fedora}\r\nUbuntu\r\n"), false)), [fedora, "Ubuntu"]);
+    assert_eq!(wsl_distributions(&utf16(&format!("{japanese} (Default)\r\nDebian\r\n"), false)), [japanese, "Debian"]);
+    assert_eq!(wsl_distributions(&utf16("\u{100}bc\r\nUbuntu\r\n", false)), ["\u{100}bc", "Ubuntu"], "a first unit that has the zero byte first");
+    assert_eq!(wsl_distributions(&utf16(&format!("{fedora}\r\n"), false)), [fedora], "one name");
+}
+
+#[test]
 fn the_card_says_it_needs_wsl_where_no_distribution_is_listed_and_says_nothing_where_one_is() {
     let card = OnWindows::NEEDS_WSL;
     assert_eq!(card.words_when(false), Some(NEEDS_WSL), "none listed");
