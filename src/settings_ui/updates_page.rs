@@ -27,6 +27,9 @@ use std::path::Path;
 
 /// The fold of the page: the settings of the look, which are set once and not looked at again. Its name to the scripts is `settings-advanced-updates-more`.
 pub(super) const MORE_ID: &str = "updates-more";
+/// What the box of the line under the name of Cursio's row and of the session server's is called to the tests and scripts that read how wide it came out.
+pub(super) const LINE_CURSIO: &str = "updates-line-cursio";
+pub(super) const LINE_SERVER: &str = "updates-line-server";
 /// The fold of the agents that are up to date and did not fit the card, and what its line is called: `Up to date (3)`. Its name to the scripts is `settings-advanced-updates-quiet`.
 pub(super) const QUIET_ID: &str = "updates-quiet";
 const QUIET_TITLE: &str = tr_const!("Up to date");
@@ -125,12 +128,6 @@ impl Says {
         }
     }
 
-    /// Whether the word cannot say why its thing stands as it does, so that the line under the name (the reason, the wait, the step that is left) is drawn and not left as a tip: every state but the ones that
-    /// say it whole (`Up to date`, `Update available` and `Downloaded` have the versions under them, which are no reason) or have nothing to say yet.
-    fn wants_its_line(self) -> bool {
-        matches!(self, Says::NotChecked | Says::Offline | Says::Waiting | Says::Updating | Says::Ready | Says::NeedsYou | Says::Failed)
-    }
-
     /// The ink of the word: what waits for the person is the colour of a state that reads as text, what went wrong is the fault's, and what is at rest is quiet.
     fn ink(self, theme: &Theme) -> Hsla {
         match self {
@@ -154,18 +151,20 @@ pub(super) fn newer_hint(newer: &AgentNewer) -> String {
     }
 }
 
-/// What this page says under an agent's name where a newer version is out: what the page of the agent says, and what a person who is about to press needs to know. A copy that no line of its card reaches
-/// is updated by the agent itself, and an update that runs under sessions that are open does not reach them: they keep the build they began with until they are started again. Where the line already says
-/// what to do (a jump to a newer major line, a copy that the card's line does not simply update) it says no more.
+/// What this page says under an agent's name where a newer version is out: what the page of the agent says (the two versions, and for a copy that the card's line does not simply update, or a jump to a
+/// newer major line, what to do), and where no line of the card reaches the copy, that it is updated by the agent itself: there is no button, so the line is the way.
 fn available_hint(newer: &AgentNewer) -> String {
     let said = newer_hint(newer);
-    if newer.major().is_some() || (newer.give.words().is_some() && newer.line.is_some()) {
+    if newer.major().is_some() || newer.line.is_some() {
         return said;
     }
-    match newer.line {
-        None => format!("{said} \u{b7} {}", tr!(NO_LINE_HINT)),
-        Some(_) => format!("{said} \u{b7} {}", tr!(SESSIONS_KEEP_HINT)),
-    }
+    format!("{said} \u{b7} {}", tr!(NO_LINE_HINT))
+}
+
+/// What a person who rests on the word of an agent's row is told besides the versions: an update that runs under sessions that are open does not reach them, they keep the build they began with until they
+/// are started again. It was said after the versions, which made the line too long to stand beside the word and the button; where the line already says what to do it says no more.
+fn available_note(newer: &AgentNewer) -> Option<&'static str> {
+    (newer.line.is_some() && newer.major().is_none() && newer.give.words().is_none()).then(|| tr!(SESSIONS_KEEP_HINT))
 }
 
 /// The version that runs and the one that is offered, as ONE line that never has a hole in it: both with an arrow between them, or the one that is known, said as what it is.
@@ -266,6 +265,8 @@ pub(super) struct Thing {
     /// The one line under the name.
     hint: String,
     says: Says,
+    /// What a person who rests on the word is told besides the line: what a press does to what is open. It would have made the line too long to stand beside the word and the button.
+    note: Option<&'static str>,
     /// Its buttons, in the order they stand at the end of the row.
     buttons: Vec<AnyElement>,
 }
@@ -297,6 +298,8 @@ pub(super) struct AgentRow {
     pub(super) going: bool,
     /// What `Copy details` copies, for a line that failed.
     pub(super) copy: Option<String>,
+    /// What a person who rests on the word is told besides the line (`Thing::note`).
+    pub(super) note: Option<&'static str>,
 }
 
 impl SettingsView {
@@ -390,10 +393,11 @@ impl SettingsView {
                 let standing = self.about.download().clone();
                 let said = standing.said(self.about.trust, &newest).unwrap_or_default();
                 match &standing {
-                    Standing::Nothing => (Says::Available, self.cursio_available_hint(&installed, &newest)),
+                    Standing::Nothing => (Says::Available, versions_said(&installed, &newest)),
                     Standing::Waiting => (Says::Waiting, tr!(WAITING_HINT).to_string()),
                     Standing::Going => (Says::Updating, said),
-                    Standing::Whole(_) => (Says::Downloaded, said),
+                    // A file that is whole is for the newest, so the row says between which two versions it stands before it says what was checked, as a newer one that was not fetched does.
+                    Standing::Whole(_) => (Says::Downloaded, format!("{} \u{b7} {said}", versions_said(&installed, &newest))),
                     Standing::Failed(_) => (Says::Failed, said),
                 }
             }
@@ -409,11 +413,11 @@ impl SettingsView {
         }
     }
 
-    /// What the row of Cursio says under its name while a newer version is out and nothing was begun: the two versions and, where this build brings the new one in beside itself, that it needs a
-    /// restart and that nothing is ended without asking. Where the page of the release is the way, the person installs it, and the row says no more than the versions.
-    fn cursio_available_hint(&self, installed: &str, newest: &str) -> String {
-        let versions = versions_said(installed, newest);
-        if installs_itself() { format!("{versions} \u{b7} {}", tr!(NEEDS_RESTART_HINT)) } else { versions }
+    /// What a person who rests on the word of the row of Cursio is told while a newer version is out and nothing was begun, where this build brings the new one in beside itself: that it needs a restart
+    /// and that nothing is ended without asking. It was said after the two versions, which made the line too long to stand beside the word and the button; where the page of the release is the way,
+    /// the person installs it, and there is nothing to add.
+    fn cursio_available_note(&self) -> Option<&'static str> {
+        installs_itself().then(|| tr!(NEEDS_RESTART_HINT))
     }
 
     /// Cursio's own row: what runs, the newest where it is another, how the download of it stands and the one act that goes with that: `Update`, which does what the button of the card does where
@@ -421,6 +425,7 @@ impl SettingsView {
     /// whatever the pause after a failure says: `Act::Download`) and `Copy details`. Where the page of the release is the way, the file that came is shown in the folder (`Show in Finder`).
     fn updates_cursio(&self, cx: &mut Context<Self>) -> Thing {
         let (says, hint) = self.cursio_state();
+        let note = if says == Says::Available { self.cursio_available_note() } else { None };
         let mut buttons = Vec::new();
         let inside = self.about_newer().and_then(|(newest, _)| self.inside_stage(newest)).cloned();
         if let Some(stage) = inside {
@@ -459,7 +464,7 @@ impl SettingsView {
                 ));
             }
         }
-        Thing { key: "cursio", name: tr!(CURSIO_NAME), hint, says, buttons }
+        Thing { key: "cursio", name: tr!(CURSIO_NAME), hint, says, note, buttons }
     }
 
     /// The line under the name of the row of the session server, which is there where the window knows that the server is not of its own build, and once where the server has turned into it in place
@@ -488,7 +493,7 @@ impl SettingsView {
         let says = server_says(server_row(self.about.server.as_ref(), crate::BUILD).apart, &self.about.turn, self.about.turns);
         // Nothing to press while the server turns into this build or once it did, or while the panes end: the word and the line are the row.
         if !self.about.offers_to_end() || self.about.end == End::Going {
-            return Some(Thing { key: "server", name: tr!(SERVER_NAME), hint, says, buttons: Vec::new() });
+            return Some(Thing { key: "server", name: tr!(SERVER_NAME), hint, says, note: None, buttons: Vec::new() });
         }
         let asking = matches!(self.about.end, End::Asking(_));
         let mut buttons = Vec::new();
@@ -512,7 +517,7 @@ impl SettingsView {
             );
             buttons.push(end.into_any_element());
         }
-        Some(Thing { key: "server", name: tr!(SERVER_NAME), hint, says, buttons })
+        Some(Thing { key: "server", name: tr!(SERVER_NAME), hint, says, note: None, buttons })
     }
 
     /// How the row of one agent stands and what it offers: what runs and, where it is another, the newest; or what the window says of the update it follows; or, for an agent whose update
@@ -527,22 +532,32 @@ impl SettingsView {
                 let going = says == Says::Updating;
                 let (button, terminal) = (said.status.has_button(), said.status.opens_a_terminal());
                 let press = (button && (newer.is_some_and(|newer| newer.line.is_some()) || terminal)).then_some(if terminal { Press::Terminal } else { Press::Update });
-                AgentRow { says, hint: said.words.clone(), press, going, copy: (says == Says::Failed).then(|| said.words.clone()) }
+                // What the window says of an update that goes or waits is the word of the row again (`Updating…`, `Waiting`), which is no line: the line keeps what it said before the press, the two versions
+                // (what runs where nothing newer is known any more), so that the row has the height that it had and what the person pressed does not move.
+                let hint = if said.words != says.word() {
+                    said.words.clone()
+                } else if let Some(newer) = newer {
+                    versions_said(version_word(&newer.installed), version_word(&newer.newest))
+                } else {
+                    let runs = self.about.looks.iter().find(|look| look.key == key).map(|look| version_word(&look.installed)).filter(|version| !version.is_empty());
+                    runs.map_or_else(|| said.words.clone(), str::to_string)
+                };
+                AgentRow { says, hint, press, going, copy: (says == Says::Failed).then(|| said.words.clone()), note: None }
             }
             (None, Some(newer)) => {
                 let press = newer.line.is_some().then_some(if newer.major().is_some() || newer.give.is_terminal() { Press::Terminal } else { Press::Update });
-                AgentRow { says: Says::Available, hint: available_hint(newer), press, going: false, copy: None }
+                AgentRow { says: Says::Available, hint: available_hint(newer), press, going: false, copy: None, note: available_note(newer) }
             }
             (None, None) => {
                 if let Some((_, still)) = self.about.stuck.iter().find(|(one, _)| *one == vendor) {
                     let press = vendor.spec().update_line.is_some().then_some(Press::Terminal);
-                    return AgentRow { says: Says::NeedsYou, hint: crate::agent_update_run::still_on(version_word(still)), press, going: false, copy: None };
+                    return AgentRow { says: Says::NeedsYou, hint: crate::agent_update_run::still_on(version_word(still)), press, going: false, copy: None, note: None };
                 }
                 if let Some((_, words)) = self.about.held.iter().find(|(one, _)| *one == vendor) {
-                    return AgentRow { says: Says::Waiting, hint: words.clone(), press: None, going: false, copy: None };
+                    return AgentRow { says: Says::Waiting, hint: words.clone(), press: None, going: false, copy: None, note: None };
                 }
                 match self.about.newest_bad.iter().find(|(one, _)| *one == vendor) {
-                    Some((_, newest)) => AgentRow { says: Says::Waiting, hint: tr_f!("The newest, {newest}, is known not to work yet", newest = version_word(newest)), press: None, going: false, copy: None },
+                    Some((_, newest)) => AgentRow { says: Says::Waiting, hint: tr_f!("The newest, {newest}, is known not to work yet", newest = version_word(newest)), press: None, going: false, copy: None, note: None },
                     None => {
                         let installed = self.about.looks.iter().find(|look| look.key == key).map(|look| look.installed.clone()).unwrap_or_default();
                         let version = match version_word(&installed) {
@@ -558,7 +573,7 @@ impl SettingsView {
                         } else {
                             (Says::UpToDate, version)
                         };
-                        AgentRow { says, hint, press: None, going: false, copy: None }
+                        AgentRow { says, hint, press: None, going: false, copy: None, note: None }
                     }
                 }
             }
@@ -587,7 +602,7 @@ impl SettingsView {
         if let Some(words) = row.copy {
             buttons.push(self.updates_copy_button(key, words, cx));
         }
-        Thing { key, name: spec.display_name, hint: row.hint, says: row.says, buttons }
+        Thing { key, name: spec.display_name, hint: row.hint, says: row.says, note: row.note, buttons }
     }
 
     /// The agents that the look found on this computer: the ones with something to say first (a newer version, a line that changed nothing, an update that goes or took), each in its place in the
@@ -622,17 +637,55 @@ impl SettingsView {
         things
     }
 
+    /// How wide `text` is set on one line at the size of the words under a name, in design points, as the window draws it: what a line needs is a fact of its letters (Russian runs wider than English,
+    /// and a number is wide), not a count of them.
+    pub(super) fn line_width(window: &Window, text: &str) -> f32 {
+        let run = window.text_style().to_run(text.len());
+        crate::scale::design(f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(calm::HINT_SIZE), &[run], None).width))
+    }
+
+    /// The room that the words under a name ask for before the word and the buttons of their row may stand beside them, where the row does not wrap: the whole line, measured, and no more than the line of
+    /// a row. A line that does not fit beside its controls is read whole with the controls under it, as in a narrow window, and is not cut at the room that the controls leave. None where the rows wrap
+    /// (a narrow window, or a column that is short): there a line takes a second line and its room is the page's own rule (`calm::hint_room`).
+    fn line_room(&self, window: &Window, words: &str) -> Option<f32> {
+        if self.rows_wrap.get() || self.rows_in_column.get() {
+            return None;
+        }
+        let row = self.row_room().max(ROW_WORDS_LEAST);
+        Some((Self::line_width(window, words).ceil() + 1.0).clamp(ROW_WORDS_LEAST, row))
+    }
+
     /// The row of a thing: its name, the line under it, and at its end the word and the buttons.
-    fn updates_thing_row(&self, thing: Thing) -> Item {
+    fn updates_thing_row(&self, thing: Thing, window: &Window) -> Item {
         let theme = self.theme;
         let key = thing.key;
-        let word = named(div().flex_none().text_size(px(13.0)).text_color(thing.says.ink(&theme)).child(thing.says.word()), move || format!("updates-state-{key}"));
+        // What a press does to what is open is told to a person who rests on the word, and is no part of the line, which would have been too long to stand beside the buttons.
+        let word = div()
+            .id(SharedString::from(format!("updates-note-{key}")))
+            .flex_none()
+            .text_size(px(13.0))
+            .text_color(thing.says.ink(&theme))
+            .when_some(thing.note, |word, note| word.tooltip(widgets::tip_of(note.to_string(), None, theme)))
+            .child(thing.says.word());
+        let word = named(word, move || format!("updates-state-{key}"));
         let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(word).children(thing.buttons);
         let words = if thing.key == "cursio" { CURSIO_WORDS } else if thing.key == "server" { SERVER_WORDS } else { "" };
-        // A line that only says the word again is no reason, and stays where it was.
-        let drawn = thing.says.wants_its_line() && thing.hint != thing.says.word();
-        // A reason that failed is a hint like any other: its words keep the room their own letters need (`calm::hint_room`) and the word and buttons stay beside them while that is left.
-        calm::drawn_if(self.calm_told(thing.name, Some((thing.hint, theme.text_dim)), words, control), drawn)
+        // The line under the name is drawn for every state that has one: the reason where the word cannot say why (a failure, a wait, a step that is left) and, where the thing is at rest, the versions
+        // (what runs, and the newest where that is another; `Version not known` where they are not known), which are what the page is for and stood only as a tip on the name. A line that only says the
+        // word again is no line, and stays where it was.
+        let drawn = !thing.hint.is_empty() && thing.hint != thing.says.word();
+        let room = if drawn { self.line_room(window, &calm::cut_hint(&thing.hint)) } else { None };
+        let row = calm::drawn_if(self.calm_told(thing.name, Some((thing.hint, theme.text_dim)), words, control), drawn);
+        let row = match thing.key {
+            "cursio" => words_named(row, LINE_CURSIO),
+            "server" => words_named(row, LINE_SERVER),
+            _ => row,
+        };
+        // A line keeps the room its own letters need, so that its word and buttons stand beside it while that is left (`calm::hint_room` says the same for a narrow window).
+        match room {
+            Some(least) => words_room(row, least),
+            None => row,
+        }
     }
 
     /// The sentence that a press of `Check now` came to, for the line under `Last checked`: none where it only says what the row of Cursio says in its own word (`Up to date`, `Update available`,
@@ -759,7 +812,7 @@ impl SettingsView {
     /// The items of the page. While the look is on: when it last ran with `Check now`, then each thing that can be updated, and behind `More` the choice of how far Cursio goes by itself and the channel.
     /// While the look is off: the choice alone, which is the one thing there is to do. A card shows seven rows at most (`calm::ROWS_BEFORE_MORE`): a thing that has something to say always stays in it,
     /// and an agent that is up to date, where there are more than fit (the list puts the ones with something to say first), stands under the fold `Up to date (n)`, before `More`, which is the settings.
-    pub(super) fn updates_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    pub(super) fn updates_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         if !self.config.check_updates() {
             return self.calm_group(calm::Group::untitled(), vec![self.updates_automation_row(cx)]);
         }
@@ -769,7 +822,7 @@ impl SettingsView {
             let said = self.about.said.iter().any(|said| said.key == thing.key);
             let stays = stays_in_the_card(shown, thing.says, said);
             let key = thing.key;
-            let row = self.updates_thing_row(thing);
+            let row = self.updates_thing_row(thing, window);
             if !stays {
                 quiet.push(row);
                 continue;

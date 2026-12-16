@@ -257,7 +257,8 @@ fn cursio_has_one_word_for_how_it_stands_and_the_line_under_its_name_says_where_
         assert_eq!(boxes.has("updates-retry-cursio") && boxes.has("updates-copy-cursio"), says == Says::Failed, "{line}");
     }
     tell(cx, &view, Standing::Whole(the_file()));
-    assert_eq!(cursio(cx, &view), (Says::Downloaded, "Downloaded and checked".to_string()));
+    // MENDED to the new fact: the row says between which two versions the file stands before it says what was checked, as the row of a newer one that was not fetched does.
+    assert_eq!(cursio(cx, &view), (Says::Downloaded, format!("{versions} \u{b7} Downloaded and checked")));
     let boxes = drawn(cx, handle);
     assert!(boxes.has("about-update-show") && boxes.has("about-update"), "the whole file has its button, and the page of the release is the quieter one beside it");
     assert!(boxes.at("about-update").right() <= boxes.at("about-update-show").x + 0.5, "the page of the release first, the file after it");

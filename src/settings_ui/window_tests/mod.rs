@@ -559,6 +559,8 @@ mod updates_restart_later;
 // What the Updates page keeps apart, and what it says a restart or an end of the panes would end.
 mod updates_scopes;
 mod updates_row_room;
+// The versions that stand under the names of the Updates page, and the room that a line of them takes in a wide window.
+mod updates_versions;
 mod updates_rows;
 mod small_job_model;
 mod model_rows_row;
@@ -1036,6 +1038,8 @@ mod updates_read_again;
 mod diagnostics_resets;
 // The first card of the Diagnostics page lists what is not as it should be, above the checks, with one button for each fault that changes nothing by itself; the report is read before it is copied.
 mod diagnostics_attention;
+// The look again at the head of the Diagnostics page.
+mod diagnostics_head;
 mod diagnostics_report;
 // The lines that a search found take the chords of the ends and the pages from the field above them, and the field keeps its caret.
 mod list_ends;

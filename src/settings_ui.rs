@@ -4527,7 +4527,7 @@ impl SettingsView {
             Page::Diagnostics => self.diagnostics_items(window, cx),
             Page::Permissions => self.permissions_items(cx),
             Page::PcSetup => self.pc_setup_items(cx),
-            Page::Updates => self.updates_items(cx),
+            Page::Updates => self.updates_items(window, cx),
         };
         mac_only::left_out(mac_only::hides_rows(), page, items)
     }

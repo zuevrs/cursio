@@ -1,5 +1,6 @@
 //! The Diagnostics page of the settings (b2609): what `cursio doctor` and `cursio plugin doctor` say, in the window. It reads in the order a person needs it. `Needs attention` comes first and is there only
-//! while something is not as it should be: each fault has its one line and one button (`diagnostics_attention.rs`). Then `Checks` (the session server, and `Agents and plugins` with the button `Check again`),
+//! while something is not as it should be: each fault has its one line and one button (`diagnostics_attention.rs`). `Check again` stands at the head of the page, at the right of the name of its first
+//! card. Then `Checks` (the session server, and `Agents and plugins` while nothing is wrong with them: what is wrong stands above and is not counted a second time),
 //! `Logs & storage` (the logs with the buttons that open the log and show its folder, the config file the settings are kept in, what Cursio keeps on the disk) and `Report`, the card that shows the
 //! report for an issue before it is copied (`diagnostics_report.rs`). Behind `More` stand the rest of what the doctor knows: the agents that are on this computer with their version and how their hooks stand,
 //! the plugins as the plugin doctor tells them, the kinds of data that Cursio keeps, the level of the window's log and the live cards.
@@ -35,6 +36,8 @@ const LOGS_TITLE: &str = tr_const!("Logs");
 const LEVEL_TITLE: &str = tr_const!("Log level");
 const PLUGINS_TITLE: &str = tr_const!("Plugin check");
 const AGAIN_TITLE: &str = tr_const!("Agents and plugins");
+/// What the button at the head of the page is called to a search, and says.
+const HEAD_TITLE: &str = tr_const!("Check again");
 const FILE_TITLE: &str = tr_const!("Settings file");
 const FILE_ABOUT: &str = tr_const!("Where these settings are kept; paste the path into an editor");
 const FOLDER_TITLE: &str = tr_const!("Server folder");
@@ -68,7 +71,9 @@ const LOGS_WORDS: &str =
     "logs log folder window server file show finder explorer size diagnostics doctor window log open output channel text editor started ended panic";
 const LEVEL_WORDS: &str = "log logs level verbosity verbose debug warn warning warnings error errors info libraries diagnostics";
 const PLUGIN_WORDS: &str = "plugins plugin doctor status running off needs approval build failed diagnosis diagnostics";
-const AGAIN_WORDS: &str = "agents plugins look again check refresh reload rescan scan retry diagnostics doctor";
+const AGAIN_WORDS: &str = "agents plugins diagnostics doctor";
+/// What finds the button at the head of the page besides its name.
+const HEAD_WORDS: &str = "look again check refresh reload rescan scan retry agents plugins diagnostics doctor";
 // `is` stays in the words: a search wants every typed word somewhere, and `where is the config` has lost the one that the longer line under the row used to give.
 const FILE_WORDS: &str = "settings file config file path copy config toml location where is folder cursio editor open find paste clipboard diagnostics";
 const FOLDER_WORDS: &str = "session server folder address path connection where diagnostics";
@@ -531,17 +536,21 @@ impl SettingsView {
             };
             checks.push(row(tr!(SERVER_TITLE), server.0, SERVER_WORDS, server.1));
         }
-        // The agents and the plugins, as one verdict and the button that looks again. A session server that does not host the plugins leaves them unsaid: they were not looked at.
-        let verdict = seen.map(|_| {
-            let bad = faults.iter().filter(|fault| fault.key != "server").count();
-            match (bad, self.plugins.known) {
-                (0, true) => (tr!(ALL_WELL).to_string(), Ink::Good),
-                (0, false) => (tr!(AGENTS_WELL).to_string(), Ink::Quiet),
-                (bad, _) => (tr_n!(bad, "{n} needs a look", "{n} need a look"), Ink::Care),
-            }
-        });
-        checks.push(row(tr!(AGAIN_TITLE), verdict.or_else(looking), AGAIN_WORDS, Control::Again));
-        sections.push(Section { title: CHECKS_GROUP, parts: checks });
+        // The agents and the plugins, as one verdict while nothing is wrong with them. What is wrong stands above, each with its button, and is not counted a second time here. A session server that does not
+        // host the plugins leaves them unsaid: they were not looked at. The button that looks again stands at the head of the page (`diagnostics_head`).
+        let wrong = faults.iter().filter(|fault| fault.key != "server").count();
+        let verdict = match seen {
+            None => looking(),
+            Some(_) if wrong > 0 => None,
+            Some(_) if self.plugins.known => Some((tr!(ALL_WELL).to_string(), Ink::Good)),
+            Some(_) => Some((tr!(AGENTS_WELL).to_string(), Ink::Quiet)),
+        };
+        if verdict.is_some() {
+            checks.push(row(tr!(AGAIN_TITLE), verdict, AGAIN_WORDS, Control::Nothing));
+        }
+        if !checks.is_empty() {
+            sections.push(Section { title: CHECKS_GROUP, parts: checks });
+        }
         // The logs, the file of the settings, and what Cursio keeps on the disk once the count was asked for (the page asks when it is opened): the whole is in the card and each kind that a person may
         // want to clear is behind `More`.
         let logs = match seen {
@@ -740,8 +749,8 @@ impl SettingsView {
             Part::About(about) => Item::About(about),
             Part::Trouble(words) => Item::Trouble(SharedString::from(words)),
             Part::Row(planned) => {
-                // The two rows whose line IS the value (how many agents are here, where the server keeps its files) are drawn under the name; a quiet line that only says what a row does is a tip on it.
-                let drawn = planned.words == AGENT_WORDS || planned.words == FOLDER_WORDS;
+                // The rows whose line IS the value (how many agents are here, where the server keeps its files, that nothing needs a look) are drawn under the name; a quiet line that only says what a row does is a tip on it.
+                let drawn = planned.words == AGENT_WORDS || planned.words == FOLDER_WORDS || planned.words == AGAIN_WORDS;
                 let detail = planned.detail.map(|(words, ink)| (one_line(&words), self.diagnostics_ink(ink)));
                 let control = self.diagnostics_control(planned.control, cx);
                 calm::drawn_if(self.calm_told(planned.title, detail, planned.words, control), drawn)
@@ -761,13 +770,42 @@ impl SettingsView {
         }
     }
 
+    /// The name of the first card with `Check again` at its right, on one line: where the page begins is where its one button that asks is, with the name of the card as it is drawn over every card
+    /// (`rhythm::group_label`, which keeps its name to the scripts). The line is as tall as the button, and takes back the room that a card after a block leaves (`room_over`) less the step of a name from its
+    /// card, so that the card stands under it as it stands under a name.
+    fn diagnostics_head(&self, title: &'static str, cx: &mut Context<Self>) -> Item {
+        let theme = self.theme;
+        let name = rhythm::group_label(tr!(title), "", &theme).into_any_element();
+        let name = if self.stops.reading.get() { reader::heading(name, "settings-heading-diagnostics", tr!(title), reader::GROUP_LEVEL) } else { name };
+        let again = self.diagnostics_control(Control::Again, cx);
+        let head = div()
+            .w_full()
+            .flex_none()
+            .min_h(px(controls::CONTROL))
+            .mb(px(rhythm::LABEL_TO_CARD - controls::LG))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(controls::MD))
+            .child(div().flex_1().min_w_0().child(name))
+            .child(div().flex_none().pr(px(controls::MD)).child(again));
+        Item::Block { label: tr!(HEAD_TITLE), #[cfg(test)] words: HEAD_WORDS, body: head.into_any_element() }
+    }
+
     /// The items of the page: its cards under their titles, and `More` with the rest.
     pub(super) fn diagnostics_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let Plan { sections, more } = self.diagnostics_plan();
         let mut items = Vec::new();
-        for Section { title, parts } in sections {
-            let rows = parts.into_iter().map(|part| self.diagnostics_item(part, window, cx)).collect();
-            items.extend(self.calm_group(calm::Group { title }, rows));
+        for (at, Section { title, parts }) in sections.into_iter().enumerate() {
+            let rows: Vec<Item> = parts.into_iter().map(|part| self.diagnostics_item(part, window, cx)).collect();
+            if at == 0 {
+                // The first card has its name and `Check again` on one line: the button stands where the page begins, and not in a row of a card below.
+                items.push(self.diagnostics_head(title, cx));
+                items.extend(rows);
+                items.push(Item::Break);
+            } else {
+                items.extend(self.calm_group(calm::Group { title }, rows));
+            }
         }
         let behind = more.into_iter().map(|part| self.diagnostics_item(part, window, cx)).collect();
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, behind, cx));
@@ -792,7 +830,9 @@ impl SettingsView {
                 })
                 .collect()
         };
-        let mut entries: Vec<_> = sections.into_iter().flat_map(|section| found(section.parts, None)).collect();
+        // The button at the head of the page is found by what it does.
+        let mut entries = vec![(tr!(HEAD_TITLE), String::new(), HEAD_WORDS, None)];
+        entries.extend(sections.into_iter().flat_map(|section| found(section.parts, None)));
         entries.extend(found(more, Some(MORE_ID)));
         entries
     }

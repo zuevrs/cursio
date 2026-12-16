@@ -50,17 +50,18 @@ trait Tap: Sized {
 impl Tap for Look {}
 
 #[gpui_kit::test]
-fn faults_stand_above_the_checks_and_the_checks_above_the_logs_and_the_report(cx: &mut TestAppContext) {
+fn the_look_again_heads_the_page_and_the_faults_stand_above_the_logs_and_the_report(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
     plugins_are(cx, handle, &view, vec![plugin("waiting", "", PluginStatus::NeedsApproval)], true);
     found(cx, handle, &view, troubled());
     let boxes = drawn(cx, handle);
+    // MENDED to the new fact: `Check again` is the first control of the page, on the line of the name of the first card, and no row of the checks (that card has none while something needs attention).
     let order = [
+        "diagnostics-check-again",
         "diagnostics-fix-server",
         "diagnostics-fix-claude",
         "diagnostics-fix-codex",
         "diagnostics-fix-plugin-waiting",
-        "diagnostics-check-again",
         "diagnostics-open-log",
         "about-copy-settings-path",
         "diagnostics-report-preview",
@@ -118,7 +119,8 @@ fn the_line_that_mends_the_server_is_copied_and_never_run(cx: &mut TestAppContex
     assert_eq!(clipboard(cx).as_deref(), Some("cursio --kill-server"), "the line is for the person to read and run");
     assert_eq!(crate::files::opened().len(), opened, "the press opened and started nothing");
     assert_eq!(cx.update(|cx| view.read(cx).diagnostics.fix_copied.clone()).as_deref(), Some("server"), "and its button says so");
-    // The line that mends it stands under the row, where the button copies it from.
+    // The line that mends it stands under the row, where the button copies it from; the look again is at the head of the page, which the press on the fix scrolled away from.
+    super::cursor_rows::into_view(cx, handle, &view, "diagnostics-check-again");
     click(cx, handle, "diagnostics-check-again");
     drawn(cx, handle);
     assert_eq!(cx.update(|cx| view.read(cx).diagnostics.fix_copied.clone()), None, "a look at the computer again says `Copy command` again");
@@ -174,19 +176,22 @@ fn the_button_of_a_plugin_that_is_not_as_it_should_be_opens_the_page_of_the_plug
 }
 
 #[gpui_kit::test]
-fn the_verdict_of_the_agents_and_plugins_counts_what_is_wrong_with_them_and_not_the_server(cx: &mut TestAppContext) {
+fn the_verdict_of_the_agents_and_plugins_is_given_while_nothing_is_wrong_with_them_and_what_is_wrong_is_not_counted_a_second_time(cx: &mut TestAppContext) {
     use crate::settings_ui::diagnostics_page::{ALL_WELL, AGENTS_WELL};
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
-    let verdict = |cx: &mut TestAppContext| rows(cx, &view).into_iter().find(|(title, _)| *title == "Agents and plugins").map(|(_, said)| said).unwrap_or_default();
+    let verdict = |cx: &mut TestAppContext| rows(cx, &view).into_iter().find(|(title, _)| *title == "Agents and plugins").map(|(_, said)| said);
     let nothing_wrong = |known: bool, cx: &mut TestAppContext| {
         plugins_are(cx, handle, &view, Vec::new(), known);
         found(cx, handle, &view, troubled().tap(|look| look.agents.retain(|agent| !agent.here())));
         drawn(cx, handle);
         verdict(cx)
     };
-    assert_eq!(nothing_wrong(true, cx), tr!(ALL_WELL), "the server is in trouble and the agents and plugins are not");
-    assert_eq!(nothing_wrong(false, cx), tr!(AGENTS_WELL), "plugins that were not looked at are not said to be well");
+    assert_eq!(nothing_wrong(true, cx).as_deref(), Some(tr!(ALL_WELL)), "the server is in trouble and the agents and plugins are not");
+    assert_eq!(nothing_wrong(false, cx).as_deref(), Some(tr!(AGENTS_WELL)), "plugins that were not looked at are not said to be well");
+    // MENDED to the new fact: two agents need a look, and the card above (`Needs attention`) names them with a button each; the row of the checks that counted them a second time ("2 need a look") is gone,
+    // so the page says it once.
     found(cx, handle, &view, sample_look_at(&home()));
-    let two = verdict(cx);
-    assert!(two.starts_with('2') && two != tr!(ALL_WELL), "two agents need a look: {two:?}");
+    drawn(cx, handle);
+    assert_eq!(verdict(cx), None, "what needs a look is told by the card of faults, not by a count under the checks as well");
+    assert_eq!(fixes(&drawn(cx, handle)), ["diagnostics-fix-claude", "diagnostics-fix-codex"]);
 }

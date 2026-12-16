@@ -1475,9 +1475,8 @@ Needs attention	Нужно внимание
 Checks	Проверки
 Logs & storage	Журналы и хранилище
 Report	Отчёт
-No agent or plugin needs a look	Агенты и плагины в порядке
+No agent or plugin needs a look	Всё в порядке
 No agent needs a look	Агенты в порядке
-{n} needs a look	{n} требует внимания	{n} требуют внимания	{n} требуют внимания
 Exactly this text is copied	Будет скопирован ровно этот текст
 # Settings, Diagnostics: the live views, the connections and the console of the session server (src/settings_ui/diagnostics_live.rs, src/diag_live/)
 Kept in memory only.	Только в памяти.

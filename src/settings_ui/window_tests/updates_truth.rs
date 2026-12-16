@@ -83,8 +83,9 @@ fn an_agent_that_update_all_has_not_come_to_waits_and_has_nothing_to_press(cx: &
     told(cx, &view, vec![queued], &behind);
     let (says, press, hint) = row(cx, &view);
     assert_eq!((says, press), (Says::Waiting, None));
-    // The line under its name would only say the word again, so none is drawn: the rows keep one height while the batch goes from one to the next.
-    assert_eq!(hint, Says::Waiting.word());
+    // MENDED to the new fact: every name of the page has the versions under it, so the line of a row that waits would only say the word again; it keeps the two versions instead, and the rows keep one
+    // height while the batch goes from one to the next.
+    assert_eq!(hint, crate::settings_ui::updates_page::versions_said("2.1.2", "2.1.9"));
     assert!(!drawn(cx, handle).has("updates-update-claude"), "no button on a row that waits for its turn");
     assert_eq!(runnable(cx, &view), 0, "and it is not counted for a second `Update all`");
     // Its turn came and went: the batch says nothing of it, and the row has its press again.

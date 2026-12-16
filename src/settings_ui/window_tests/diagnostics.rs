@@ -64,9 +64,11 @@ fn the_page_has_a_row_in_the_list_between_plugins_and_about_and_says_it_is_looki
     let live = LiveView::ALL.map(LiveView::title);
     assert_eq!(
         looking.iter().map(|(title, _)| *title).collect::<Vec<_>>(),
-        // Mended to the NEW fact (the page in four cards): the checks (the session server, then the agents and plugins with the look again), the logs and the settings file, and the report; the rest
-        // stands behind `More` (what is on this computer, the plugin check, the level of the log, the two resets that come after it, the server log and the four live cards).
+        // Mended to the NEW fact (the look again at the head of the page): `Check again` stands first, on the line of the first card's name, and is no row of a card; then the checks (the session server, then
+        // the agents and plugins while the look is out), the logs and the settings file, and the report; the rest stands behind `More` (what is on this computer, the plugin check, the level of the log,
+        // the two resets that come after it, the server log and the four live cards).
         [
+            "Check again",
             "Session server",
             "Agents and plugins",
             "Logs",
@@ -84,7 +86,7 @@ fn the_page_has_a_row_in_the_list_between_plugins_and_about_and_says_it_is_looki
             live[3]
         ]
     );
-    assert!(looking[0].1.starts_with("Looking at this computer"), "{looking:?}");
+    assert!(looking[1].1.starts_with("Looking at this computer"), "{looking:?}");
 }
 
 #[gpui_kit::test]
@@ -101,14 +103,15 @@ fn once_the_look_is_in_each_agent_that_is_here_has_a_row_with_its_version_and_it
     assert!(!boxes.has("diagnostics-hooks-omp"), "an agent that is not on this computer has no row");
     let table = rows(cx, &view);
     let titles: Vec<&str> = table.iter().map(|(title, _)| *title).collect();
-    // Mended to the NEW fact (the page in four cards): the checks, the logs and the settings file, and the report; behind `More` stand what is on this computer, the folder of the server, the plugin check,
-    // the agents that are here, the level of the log, the two resets that come after it, the server log and the four live cards.
+    // Mended to the NEW fact (the look again at the head of the page, and what needs a look told once, in the card above): `Check again` first, the session server, no verdict of the agents and plugins
+    // while some need a look (the card above says which, and a count here said it a second time), the logs and the settings file, and the report; behind `More` stand what is on this computer, the folder of
+    // the server, the plugin check, the agents that are here, the level of the log, the two resets that come after it, the server log and the four live cards.
     let live = LiveView::ALL.map(LiveView::title);
     assert_eq!(
         titles,
         [
+            "Check again",
             "Session server",
-            "Agents and plugins",
             "Logs",
             "Settings file",
             "Issue report",
@@ -272,7 +275,7 @@ fn the_rows_are_found_by_the_search_by_the_words_a_person_would_type(cx: &mut Te
         ("session server", "Session server"),
         ("log folder", "Logs"),
         ("plugin doctor", "Plugin check"),
-        ("look again", "Agents and plugins"),
+        ("look again", "Check again"),
         ("issue report", "Issue report"),
         ("copy report", "Issue report"),
     ] {
