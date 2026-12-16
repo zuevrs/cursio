@@ -228,7 +228,8 @@ fn the_row_of_tabs_has_the_one_door_to_the_agents_that_are_not_ready_the_termina
     let boxes = open(cx);
     assert!(boxes.contains_key("chat-model-tab-more"), "the `+` is the last of the tabs: {:?}", names_with(&boxes, "chat-model-tab"));
     assert!(!boxes.contains_key("chat-model-row-agent"), "no row `All agents` says the tabs again: {:?}", names_with(&boxes, "chat-model-row-"));
-    let tabs = names_with(&boxes, "chat-model-tab-").into_iter().filter(|name| !name.ends_with("-lit")).collect::<Vec<_>>();
+    // The lit tab's own mark and name are probes inside it (`chat-model-tab-named-*`) and no tabs of the row.
+    let tabs = names_with(&boxes, "chat-model-tab-").into_iter().filter(|name| !name.ends_with("-lit") && !name.starts_with("chat-model-tab-named-")).collect::<Vec<_>>();
     assert_eq!(tabs.last().map(String::as_str), Some("chat-model-tab-more"), "{tabs:?}");
     // Under the `+`: the Terminal, the agent that waits for a sign-in, and the way to add one.
     click(cx, handle, "chat-model-tab-more");

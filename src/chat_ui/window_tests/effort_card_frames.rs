@@ -28,10 +28,6 @@ fn settings_of(levels: &[(&str, &str, &str)], current: &str) -> Vec<chat::Settin
     ]
 }
 
-fn settings_with(current: &str) -> Vec<chat::Setting> {
-    settings_of(&FIVE, current)
-}
-
 /// Time goes by on the executor's clock, which the card lives by, a refresh at a time (`step`): the next frame is delivered to the window, as the
 /// display does it (the callbacks that were asked for run), and the window is drawn, where the card asks again from the frame that it is given.
 fn pass_at(cx: &mut TestAppContext, handle: AnyWindowHandle, by: Duration, step: Duration) {
@@ -95,12 +91,7 @@ pub(super) fn card_open(cx: &mut TestAppContext, handle: AnyWindowHandle, termin
 }
 
 /// The agent says the level that it is at now, as an engine does a moment after it has taken a choice (the card's own ask waits for that for
-/// three seconds and then goes back to the level in use, which a test that lasts longer than that must not meet).
-pub(super) fn confirm(cx: &mut TestAppContext, terminal: &Entity<Terminal>, level: &str) {
-    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: settings_with(level) }], cx)));
-}
-
-/// The same for a card over `levels`.
+/// three seconds and then goes back to the level in use, which a test that lasts longer than that must not meet), for a card over `levels`.
 fn confirm_over(cx: &mut TestAppContext, terminal: &Entity<Terminal>, levels: &[(&str, &str, &str)], level: &str) {
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: settings_of(levels, level) }], cx)));
 }

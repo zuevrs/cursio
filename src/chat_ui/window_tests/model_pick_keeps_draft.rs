@@ -3,7 +3,7 @@
 //! the menu open or not (`ModelMenu::keep_the_next`, `AgentTabs::press`). No agent runs: what the Thread says to its agent is recorded by the window's tests.
 
 use super::menus_and_slash::{close_menu, names_with};
-use super::model_agent_tabs::{click, opened, press, seen, tell, three_ready, window_of};
+use super::model_agent_tabs::{click, opened, press, seen, settled, tell, three_ready, window_of};
 use super::*;
 
 const DRAFT: &str = "a draft that stays where it is";
@@ -44,6 +44,17 @@ fn field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatVie
         let keyboard = gpui_kit::Focusable::focus_handle(&composer, cx).is_focused(window);
         let state = composer.read(cx);
         (state.value().to_string(), state.cursor_position(), keyboard)
+    })
+    .unwrap()
+}
+
+/// Where the keyboard is: in the Thread's field, in the field that heads the menu (`ChatView::model_search`), or in neither (the card's own handle).
+fn keys_at(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> (bool, bool) {
+    cx.update_window(handle, |_, window, cx| {
+        let composer = view.read(cx).composer.clone();
+        let in_field = gpui_kit::Focusable::focus_handle(&composer, cx).is_focused(window);
+        let in_search = view.read(cx).model_search.as_ref().and_then(gpui_kit::WeakEntity::upgrade).is_some_and(|field| field.read(cx).focus.is_focused(window));
+        (in_field, in_search)
     })
     .unwrap()
 }
@@ -90,6 +101,7 @@ fn a_press_or_return_on_a_model_ends_the_menu_and_leaves_the_draft_the_caret_and
         with_a_draft(cx, handle, &view, end_of(BEFORE_CARET));
         let before = field(cx, handle, &view);
         assert_eq!(before, (DRAFT.to_string(), end_of(BEFORE_CARET), true), "{way}: the field is set up as a person leaves it");
+        settled(cx, handle);
         opened(cx, handle, &terminal, &view);
         forget_told();
         if way == "a press" {
@@ -115,19 +127,24 @@ fn shift_with_a_press_or_with_return_chooses_once_and_the_menu_stays_until_escap
     let files = attached(cx, &view);
     with_a_draft(cx, handle, &view, end_of(BEFORE_CARET));
     let before = field(cx, handle, &view);
+    settled(cx, handle);
     opened(cx, handle, &terminal, &view);
     forget_told();
     click_with_shift(cx, handle, "chat-setting-model-sonnet");
     let after = seen(cx, handle);
     assert!(after.contains_key("chat-model-menu"), "Shift and a press: the menu stays: {:?}", names_with(&after, "chat-model"));
     assert_eq!(said_so(), [set("sonnet")], "and the agent is told once");
+    // The press took the keyboard to the card's own handle, as every press in the card does, and it is given back to the field of the menu, where it was: what is typed next is searched.
+    assert_eq!(keys_at(cx, handle, &view), (false, true), "after Shift and a press the keyboard is in the field of the menu, not the Thread's (in the Thread's field, in the menu's)");
     // Shift and Return on the row that the words light.
     typed_in_the_menu(cx, handle, &view, "haiku");
     let kept = press(cx, handle, "shift-enter");
     assert!(kept.contains_key("chat-model-menu"), "Shift and Return: the menu stays: {:?}", names_with(&kept, "chat-model"));
     assert_eq!(said_so(), [set("sonnet"), set("haiku")], "one choice for each, none twice, and nothing is sent");
     // Escape ends it and chooses nothing more; the draft, the caret and the keyboard are where they were.
-    let gone = press(cx, handle, "escape");
+    // The frame that a press hands back is drawn inside the update that makes the press, before the menu is told to shut: the window is read again after the update, as the test above reads it.
+    press(cx, handle, "escape");
+    let gone = seen(cx, handle);
     assert!(!gone.contains_key("chat-model-menu"), "Escape ends the menu: {:?}", names_with(&gone, "chat-model"));
     assert_eq!(said_so(), [set("sonnet"), set("haiku")], "and chooses nothing");
     assert_eq!(field(cx, handle, &view), before, "the draft and the caret are as they were, and the keyboard is in the field again");

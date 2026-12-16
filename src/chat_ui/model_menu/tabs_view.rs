@@ -436,6 +436,12 @@ impl AgentTabs {
         cx.notify();
     }
 
+    /// The keyboard is in the field again, where a press on a row took it to the card's own handle (a press anywhere in the card does): what is typed next is searched, and Shift and Return
+    /// choose again. The lit row and the words stay as they were.
+    pub(in crate::chat_ui) fn retake_keyboard(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.read(cx).focus.clone().focus(window, cx);
+    }
+
     /// The keyboard went to the menu's rows: no row of the list is lit.
     pub(in crate::chat_ui) fn leave(&mut self, cx: &mut Context<Self>) {
         if self.lit.take().is_some() {

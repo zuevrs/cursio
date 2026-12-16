@@ -59,12 +59,24 @@ fn watch(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (Rc<RefCell<Vec<St
     (asked, listening)
 }
 
-/// The tabs of the strip from the left, each by what follows `chat-model-tab-` (`star`, an agent's slug, `more`) with its box. The lit tab has two names for one box and is counted once.
+/// The tabs of the strip from the left, each by what follows `chat-model-tab-` (`star`, an agent's slug, `more`) with its box. The lit tab has two names for one box and is counted once, and the
+/// mark and the name that stand inside it (`chat-model-tab-named-*`) are no tabs.
 fn strip(boxes: &Boxes) -> Vec<(String, (f32, f32, f32, f32))> {
-    let mut tabs: Vec<(String, (f32, f32, f32, f32))> =
-        boxes.iter().filter(|(name, _)| name.starts_with("chat-model-tab-") && !name.ends_with("-lit")).map(|(name, at)| (name["chat-model-tab-".len()..].to_string(), *at)).collect();
-    tabs.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
+    let mut tabs: Vec<(String, (f32, f32, f32, f32))> = boxes
+        .iter()
+        .filter(|(name, _)| name.starts_with("chat-model-tab-") && !name.ends_with("-lit") && !name.starts_with("chat-model-tab-named-"))
+        .map(|(name, at)| (name["chat-model-tab-".len()..].to_string(), *at))
+        .collect();
+    tabs.sort_by(|a, b| a.1.0.total_cmp(&b.1.0).then(a.1.1.total_cmp(&b.1.1)));
     tabs
+}
+
+/// The tabs of `strip` by line, from the top: the tabs that stand at one height (to a point) are one line, each from the left.
+fn lines_of(tabs: &[(String, (f32, f32, f32, f32))]) -> Vec<Vec<&(String, (f32, f32, f32, f32))>> {
+    let mut tops: Vec<f32> = tabs.iter().map(|(_, tab)| tab.1).collect();
+    tops.sort_by(f32::total_cmp);
+    tops.dedup_by(|a, b| (*a - *b).abs() < 1.0);
+    tops.into_iter().map(|top| tabs.iter().filter(|(_, tab)| (tab.1 - top).abs() < 1.0).collect()).collect()
 }
 
 /// The numbers of the stand-in agents among `names`, in the order given.
@@ -92,8 +104,11 @@ fn every_tab_of_the_strip_stands_inside_the_card_for_fifteen_agents_and_for_thir
                 assert!(tab.0 + tab.2 <= card.0 + card.2 + 0.5, "{at}: the tab {name} ends inside the card: {tab:?} in {card:?}");
                 assert!(tab.2 >= MARK, "{at}: the tab {name} is as wide as its mark at least: {tab:?}");
             }
-            for pair in tabs.windows(2) {
-                assert!(pair[0].1.0 + pair[0].1.2 <= pair[1].1.0 + 0.5, "{at}: {} ends before {} begins: {:?} {:?}", pair[0].0, pair[1].0, pair[0].1, pair[1].1);
+            // The tabs of a line stand one after another; where the lit tab has no room beside the others it has a line of its own under them, as wide as the row (`Strip::own_line`).
+            for line in lines_of(&tabs) {
+                for pair in line.windows(2) {
+                    assert!(pair[0].1.0 + pair[0].1.2 <= pair[1].1.0 + 0.5, "{at}: {} ends before {} begins: {:?} {:?}", pair[0].0, pair[1].0, pair[0].1, pair[1].1);
+                }
             }
             let own = format!("stand-in-{count:02}");
             assert_eq!(lit_tab(&boxes), std::slice::from_ref(&own), "{at}: the Thread's own agent is the lit tab: {tabs:?}");
@@ -185,7 +200,12 @@ fn the_lit_tab_stays_a_tab_when_the_card_gets_narrower_and_the_agents_that_it_ma
     for (name, tab) in strip(&narrow) {
         assert!(tab.0 + tab.2 <= card.0 + card.2 - PAD + 0.5, "the tab {name} stands inside the narrower card: {tab:?} in {card:?}");
     }
-    let still = numbers(&strip(&narrow).into_iter().map(|(name, _)| name).collect::<Vec<_>>(), "stand-in-");
-    assert!(still.len() < drawn.len() && still.contains(&15) && still.contains(&last), "fewer tabs, and the Thread's own agent and the lit one among them: {still:?} against {drawn:?}");
+    // MENDED to the new fact: a lit tab that has no room beside the others stands on a line of its own under them (`Strip::own_line`) and is still a tab, so the card that is narrower holds fewer
+    // tabs in the row that has the plus, and the whole count of tabs may stay what it was.
+    let tabs = strip(&narrow);
+    let row_top = tabs.iter().find(|(name, _)| name == "more").map(|(_, tab)| tab.1).expect("the plus is drawn");
+    let in_row = numbers(&tabs.iter().filter(|(_, tab)| (tab.1 - row_top).abs() < 1.0).map(|(name, _)| name.clone()).collect::<Vec<_>>(), "stand-in-");
+    let still = numbers(&tabs.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>(), "stand-in-");
+    assert!(in_row.len() < drawn.len() && still.contains(&15) && still.contains(&last), "fewer tabs in the row, and the Thread's own agent and the lit one among all of them: {in_row:?} of {still:?} against {drawn:?}");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }

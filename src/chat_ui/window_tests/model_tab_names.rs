@@ -110,12 +110,19 @@ fn the_lit_tab_says_its_whole_name_inside_its_box_at_every_width_and_interface_s
                 the_strip_holds(&own, "claude-code", &format!("Claude Code lit, {width} wide, {percent} per cent"));
                 // OpenCode and the agent with the long name are lit by a press on their tabs, where they have one, and by the keys where they have not.
                 for (slug, name) in list.rows.iter().skip(1).take(2).map(|row| (row.id.clone(), row.name.clone())) {
-                    if !own.contains_key(&format!("chat-model-tab-{slug}")) {
+                    // Each press is made on a menu as it opens, with Claude Code lit: a tab that the row had room for beside the lit Claude Code may have none once another tab says its whole name,
+                    // and a press on a tab that is not drawn is no press.
+                    let fresh = opened_at(cx, handle, &terminal, &view, width, percent);
+                    if !fresh.contains_key(&format!("chat-model-tab-{slug}")) {
                         continue;
                     }
-                    click(cx, handle, &format!("chat-model-tab-{slug}"));
+                    // Where the press is made, said with the failure of a menu that the press ends: the tab and the card as they stood.
+                    let target = format!("chat-model-tab-{slug}");
+                    let room = cx.update_window(handle, |_, window, _| window.bounds().size).unwrap();
+                    let place = format!("pressed at {:?} on {:?} in the card {:?} of a window {room:?}", crate::probe::centre(&target), fresh.get(&target), fresh.get("chat-model-menu"));
+                    click(cx, handle, &target);
                     let lit = seen(cx, handle);
-                    the_strip_holds(&lit, &slug, &format!("{name} lit, {width} wide, {percent} per cent"));
+                    the_strip_holds(&lit, &slug, &format!("{name} lit, {width} wide, {percent} per cent ({place})"));
                 }
                 cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
             }
@@ -163,11 +170,14 @@ fn the_plus_lists_what_the_row_has_no_room_for_and_a_press_on_an_agent_lights_it
     let list = seen(cx, handle);
     let rows = names_with(&list, "agent-list-stand-in-");
     assert!(!rows.is_empty(), "the agents with no tab are rows of the plus: {list:?}");
-    let last = rows.last().cloned().expect("a row");
-    click(cx, handle, &last);
+    // The first row of the plus, which the card shows at once: a press that lands outside the card (where a row that the list has scrolled out of it stands) ends the menu.
+    let first = rows.first().cloned().expect("a row");
+    let (card, row) = (list["chat-model-menu"], list[first.as_str()]);
+    assert!(row.1 >= card.1 && row.1 + row.3 <= card.1 + card.3, "the row that is pressed is inside the card: {row:?} in {card:?}");
+    click(cx, handle, &first);
     cx.run_until_parked();
     let lit = seen(cx, handle);
-    let slug = last.trim_start_matches("agent-list-").to_string();
+    let slug = first.trim_start_matches("agent-list-").to_string();
     the_strip_holds(&lit, &slug, "an agent of the plus lit by a press");
     assert!(lit.contains_key(&format!("chat-model-continue-{slug}")) || !names_with(&lit, "chat-setting-model-").is_empty(), "its tab lists its models or the row that goes on with it: {lit:?}");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();

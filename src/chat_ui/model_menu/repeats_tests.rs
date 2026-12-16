@@ -98,10 +98,11 @@ fn omps_recorded_list_has_one_name_twice_and_the_two_rows_say_which_model_each_i
     assert_eq!(model.rows.len(), 4, "the recorded list has four models");
     let titles: Vec<&str> = model.rows.iter().map(|row| row.title.as_str()).collect();
     assert_eq!(titles.iter().filter(|title| **title == titles[2]).count(), 2, "two rows share a name: {titles:?}");
-    assert_eq!(
-        notes(&model.rows),
-        [None, None, said(&model.rows[2].value), said(&model.rows[3].value)],
-        "the two rows of the shared name say their ids and the two others say nothing"
-    );
-    assert_ne!(model.rows[2].value, model.rows[3].value, "the ids are what tells them apart");
+    // MENDED to the new fact: omp's models stand under a label of their provider, and a row under a label that names its provider does not say the provider again (`id_note`), so each of the
+    // two rows says the rest of its id: the ids are still what tells them apart.
+    let (first, second) = (&model.rows[2], &model.rows[3]);
+    assert!(!first.group.is_empty() && first.group == second.group, "the two rows stand under one label of their provider: {first:?} {second:?}");
+    let rest = |row: &ModelRow| said(row.value.strip_prefix(&format!("{}/", row.group)).expect("the id of a row under a provider's label begins with the provider"));
+    assert_eq!(notes(&model.rows), [None, None, rest(first), rest(second)], "the two rows of the shared name say the rest of their ids and the two others say nothing");
+    assert_ne!(rest(first), rest(second), "the ids are what tells them apart");
 }

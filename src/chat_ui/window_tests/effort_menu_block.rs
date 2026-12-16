@@ -3,13 +3,11 @@
 //! the menu has no row of `Effort` and no card beside it. The body of the card (the head with the level's name, `Faster` and `Smarter`, the track
 //! with a stop for each level, `Recommended` under the agent's own default) stands under the rows, after a hairline, in the one panel, which is as
 //! wide as that body needs. An agent whose levels are not an order keeps its row and its list. These read what the window draws (the names that a
-//! script knows the parts by and where each stands), how wide the panel is, and when the show of the top stop asks for a frame.
+//! script knows the parts by and where each stands), and how wide the panel is. When the cells ask for a frame is `effort_card_frames`.
 
 use super::effort_card::{FIVE, settings_with, without_motion};
-use super::effort_card_frames::{bring_to_front, confirm, pass};
 use super::*;
-use crate::chat_ui::effort_card::{CARD_W, frames_asked};
-use std::time::Duration;
+use crate::chat_ui::effort_card::CARD_W;
 
 /// Two levels are not a track: the agent keeps its row of `Effort` and the list that the row opens.
 const TWO: [(&str, &str, &str); 2] = [("low", "Low", ""), ("high", "High", "")];
@@ -156,48 +154,4 @@ fn an_agent_whose_levels_are_not_an_order_for_a_track_keeps_its_row_of_effort_an
             shut(cx, handle);
         }
     });
-}
-
-/// How many frames the block asked for while `span` went by.
-fn frames_in(cx: &mut TestAppContext, handle: AnyWindowHandle, span: Duration) -> u32 {
-    let before = frames_asked();
-    pass(cx, handle, span);
-    frames_asked() - before
-}
-
-#[gpui_kit::test]
-fn the_show_asks_for_frames_only_while_the_menu_is_open_and_the_handle_is_at_the_top_stop(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
-    bring_to_front(cx, handle);
-    first_menu(cx, handle, &terminal, &view, &FIVE, "high");
-    // The block has just come: what moves while it settles is over after half a second, and a block at a lower stop then asks for nothing.
-    pass(cx, handle, Duration::from_millis(500));
-    assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "at a lower stop, at rest, the block asks for no frame at all");
-
-    // A press on the top stop: the handle goes there, the agent takes it, and the show asks for a frame at the pace of the display (a display of
-    // 120 Hz gets every second refresh: 62 or 63 frames a second, never more than 66).
-    cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-effort-stop-4")).unwrap();
-    confirm(cx, &terminal, "max");
-    pass(cx, handle, Duration::from_millis(600));
-    let shown = frames_in(cx, handle, Duration::from_secs(2));
-    assert!((118..=132).contains(&shown), "sixty frames a second for two seconds at the top stop on a display of 120 Hz: {shown}");
-
-    // A press on the first stop: the handle leaves the top and the show is called off with every frame it asked for.
-    cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-effort-stop-0")).unwrap();
-    confirm(cx, &terminal, "default");
-    // MENDED for build64 (s4): the card asks for frames for half a second after the handle last moved, so that the trail thins out and the press
-    // settles; a move from the top to the first stop takes a third of a second, so the quiet begins a second after the press, not 0.6.
-    pass(cx, handle, Duration::from_millis(1000));
-    assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "off the top stop, after the short moves, no frame is asked for");
-
-    // At the top again, and then the menu is shut: nothing asks for a frame after it.
-    cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-effort-stop-4")).unwrap();
-    confirm(cx, &terminal, "max");
-    pass(cx, handle, Duration::from_millis(600));
-    assert!(frames_in(cx, handle, Duration::from_secs(1)) >= 50, "the show runs again at the top stop");
-    shut(cx, handle);
-    cx.run_until_parked();
-    let boxes = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
-    assert!(!boxes.contains_key("chat-model-menu") && !boxes.contains_key("chat-effort-card"), "the menu is shut: {:?}", names_with(&boxes, "chat-"));
-    assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "a menu that is shut asks for no frame, and the callback that asked goes with the block");
 }

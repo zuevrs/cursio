@@ -96,7 +96,7 @@ pub(super) fn seen(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
 }
 
 /// What is drawn once what eases in (about 200 ms of the wall clock) has come to rest.
-fn settled(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+pub(super) fn settled(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     cx.executor().advance_clock(std::time::Duration::from_millis(400));
     crate::widgets::advance_clock(std::time::Duration::from_millis(400));
     seen(cx, handle)
@@ -420,7 +420,7 @@ fn the_plan_of_the_tabbed_menu_is_never_shorter_than_the_menu_that_is_drawn_and_
         // Every tab is as tall as its rows (`AgentTabs::list`) and its foot (the Thread's own under its tab, what the agent said last under another: `model_menu::next_foot`), and the plan is made for the
         // tallest of them (`ChatView::other_feet`): the menu opens upward from its chip, so its foot stays where it is and only its top edge follows the rows (a list that is blank at the foot to keep the
         // strip put was the fault of `83_models_rows`).
-        let tabs: Vec<String> = names_with(&open, "chat-model-tab-").into_iter().filter(|name| !name.ends_with("-lit")).collect();
+        let tabs: Vec<String> = names_with(&open, "chat-model-tab-").into_iter().filter(|name| !name.ends_with("-lit") && !name.starts_with("chat-model-tab-named-")).collect();
         assert!(tabs.len() >= 3, "{who}: the star and two agents at least: {tabs:?}");
         for name in &tabs {
             click(cx, handle, name);

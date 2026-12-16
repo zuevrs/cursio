@@ -1730,6 +1730,7 @@ mod tests {
         use super::*;
 
         // 1. omp with reasoning: false (DeepSeek-V4.1-Flash, 2 thinking options: Off, Auto)
+        // MENDED to the new fact: omp names its models `provider/model`, and each row is listed under its provider (`providers::grouped`).
         let omp_off = footer("omp", &fixtures::learned(&fixtures::omp_non_reasoning()));
         assert_eq!(
             omp_off,
@@ -1746,7 +1747,7 @@ mod tests {
                             title: "DeepSeek-V4.1-Flash (auto, off-peak)".into(),
                             tip: None,
                             thinks: false,
-                            group: String::new(),
+                            group: "llm-router".into(),
                             current: true,
                         },
                         ModelRow {
@@ -1754,7 +1755,7 @@ mod tests {
                             title: "GLM-5.3-FlashX (llm-router)".into(),
                             tip: None,
                             thinks: false,
-                            group: String::new(),
+                            group: "llm-router".into(),
                             current: false,
                         },
                         ModelRow {
@@ -1762,7 +1763,7 @@ mod tests {
                             title: "Claude Sonnet 4.5".into(),
                             tip: None,
                             thinks: false,
-                            group: String::new(),
+                            group: "anthropic".into(),
                             current: false,
                         },
                     ],

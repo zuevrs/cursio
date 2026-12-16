@@ -1186,6 +1186,10 @@ impl ModelMenu {
             // A choice with Shift held: the menu stays, and what the agent says of the model now is read at the next draw (`read_values`).
             TabsEvent::Kept => {
                 self.stay = true;
+                // The press that chose the model took the keyboard to the card's own handle; where it was in the head's field it goes back there, so that the words typed next are searched.
+                if let Some(head) = self.head.clone().filter(|_| self.in_head) {
+                    head.update(cx, |head, cx| head.retake_keyboard(window, cx));
+                }
                 cx.notify();
             }
             // The arrows came off an end of the head's list: the keyboard is the rows', and the walk goes on from where it came. Where the rows are not drawn there is nowhere to go.

@@ -480,7 +480,8 @@ mod tests {
             let mut last = 0.0;
             for step in 1..=10 {
                 let now = alpha_of(light, step as f32 / 10.0, false);
-                assert!(now > last && now <= 1.0, "light {light}: the alpha rises with the level and stays whole: {now} after {last}");
+                // MENDED to the real fact: at the crest of the light the top levels are all whole (the alpha is held at 1), so a level is brighter than the one under it until it is whole.
+                assert!(now >= last && now <= 1.0 && (now > last || now == 1.0), "light {light}: the alpha rises with the level until it is whole: {now} after {last}");
                 last = now;
             }
         }

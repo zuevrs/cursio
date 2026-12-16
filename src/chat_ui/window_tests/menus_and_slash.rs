@@ -281,7 +281,14 @@ fn a_group_of_models_is_told_once_by_a_quiet_label_before_its_first_row_and_a_me
         let boxes = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, &id));
         let labels = names_with(&boxes, "chat-model-group-");
         if who != "dsh" {
-            assert!(labels.is_empty(), "{agent}: its models are not in groups, so no label is told: {labels:?}");
+            // MENDED to the new fact: OpenCode and pi name their models `provider/model`, and the menu puts the rows of a provider under one label of it, one provider alone named too
+            // (`chat_options::providers::grouped`); an agent whose models are in no group and name no provider tells no label.
+            let providers: &[&str] = match who {
+                "OpenCode" => &["chat-model-group-anthropic", "chat-model-group-openai"],
+                "Pi" => &["chat-model-group-anthropic"],
+                _ => &[],
+            };
+            assert_eq!(labels, providers, "{agent}: a label for each provider that its models name, once, and none for an agent whose models are in no group");
             continue;
         }
         // dsh groups its models in DeepSeek (V3, R1) and Anthropic (Sonnet): each label stands once, above the first row of its group.
