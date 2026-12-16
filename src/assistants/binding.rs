@@ -65,6 +65,8 @@ pub enum Ended {
     AccountGone,
     /// The Project was taken back from the assistant.
     ProjectTakenBack,
+    /// Another agent was set up for the part: a conversation of the old agent is not one of the new.
+    AgentChanged,
 }
 
 /// When and why a binding ended.
@@ -128,6 +130,7 @@ impl std::fmt::Display for Mismatch {
             Mismatch::Retired(Ended::Replaced) => "the binding was replaced by a newer one: use that one",
             Mismatch::Retired(Ended::AccountGone) => "the account that the binding was made on is gone: bind again on the account in use",
             Mismatch::Retired(Ended::ProjectTakenBack) => "the Project was taken back from the assistant: allow it again, then bind again",
+            Mismatch::Retired(Ended::AgentChanged) => "another agent was set up for this part: bind again, and nothing of the old agent's conversation comes along",
             Mismatch::Project => "the binding is of another Project",
             Mismatch::Host => "the binding is of another Computer",
             Mismatch::Agent => "the binding is of another agent",
@@ -181,6 +184,13 @@ impl Assistant {
     /// Ends every binding in use for `project`, as the moment `now`.
     pub(super) fn end_bindings_in(&mut self, project: &ProjectId, why: Ended, now: u64) {
         for one in self.bindings.iter_mut().filter(|one| one.is_active() && &one.project == project) {
+            one.retired = Some(Retired { at: now, why });
+        }
+    }
+
+    /// Ends every binding in use for `part`, as the moment `now`.
+    pub(super) fn end_bindings_of(&mut self, part: Part, why: Ended, now: u64) {
+        for one in self.bindings.iter_mut().filter(|one| one.is_active() && one.part == part) {
             one.retired = Some(Retired { at: now, why });
         }
     }

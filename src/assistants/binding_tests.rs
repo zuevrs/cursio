@@ -342,6 +342,7 @@ fn the_words_of_a_binding_that_cannot_be_used_say_what_to_do() {
         Mismatch::Retired(Ended::Replaced),
         Mismatch::Retired(Ended::AccountGone),
         Mismatch::Retired(Ended::ProjectTakenBack),
+        Mismatch::Retired(Ended::AgentChanged),
         Mismatch::Project,
         Mismatch::Host,
         Mismatch::Agent,

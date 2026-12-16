@@ -10,6 +10,7 @@ use super::binding::Identity;
 use super::boundary::{self, Cleared, Denied};
 use super::file;
 use super::id::{AssistantId, BindingId, ProjectId};
+use super::lifecycle::Edit;
 use super::record::{Allowed, Draft};
 use super::snapshot::Snapshot;
 use super::Fault;
@@ -121,5 +122,25 @@ impl Store {
     /// Ends every binding that was made on an account of an agent that is gone, for every assistant, and says how many ended.
     pub fn end_account(&self, host: &str, agent: &str, account: &str) -> Result<usize, Fault> {
         self.change(|snapshot, now| Ok(snapshot.end_account(host, agent, account, now)))
+    }
+
+    /// Changes the assistant `id`, as it was seen at revision `seen`, as the form `edit` says (`lifecycle`).
+    pub fn edit(&self, id: &AssistantId, seen: u64, edit: Edit) -> Result<(), Fault> {
+        self.change(|snapshot, now| snapshot.edit(id, edit, seen, now))
+    }
+
+    /// Puts the assistant `id`, as it was seen at revision `seen`, away: it is kept whole and is out of every list and use until it is brought back.
+    pub fn archive(&self, id: &AssistantId, seen: u64) -> Result<(), Fault> {
+        self.change(|snapshot, now| snapshot.archive(id, seen, now))
+    }
+
+    /// Brings the assistant `id` back, with its name or with `rename` (`lifecycle`).
+    pub fn restore(&self, id: &AssistantId, seen: u64, rename: Option<&str>) -> Result<(), Fault> {
+        self.change(|snapshot, now| snapshot.restore(id, seen, rename, now))
+    }
+
+    /// Lets go of the assistant `id`, that was put away, and what it held. No session of an agent or of a Thread is touched.
+    pub fn let_go(&self, id: &AssistantId, seen: u64) -> Result<(), Fault> {
+        self.change(|snapshot, _| snapshot.let_go(id, seen))
     }
 }

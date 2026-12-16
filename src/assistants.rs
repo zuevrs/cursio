@@ -21,17 +21,34 @@
 //! - `boundary`: which Projects and folders an assistant may be used in, looked at on the disk when it is looked up and when it is used.
 //! - `agent`: whether the agent that was set up for it can be used now, from facts in hand (installed, signed in, what its session can do, its models); no other agent takes its place.
 //! - `binding`: what ties an assistant to a conversation and to tasks, with the Project that owns them and who they are for; a new account is a new binding and carries nothing of the old.
+//! - `lifecycle`: changing what an assistant is set up with, putting it away, bringing it back, and letting go of one that was put away.
+//! - `permit`: the one question asked at each use: the assistant, the folder, the agent and the account that a use is for, all read again now.
 //! - `record`: the data of an assistant.
 //! - `snapshot`: one read of the file in memory, with every rule of what may be changed.
 //! - `store`: reads the file, and changes it under the turn that two windows take.
+//!
+//! ## Who asks what
+//!
+//! Three kinds of caller come here, each with a short list, and none reads the file or writes a field of an assistant itself (the fields are public to be read).
+//!
+//! - The window (the list, the form, `@` completion): `Store::read` gives a `Snapshot`, and `active`, `all`, `get`, `mention` and `suggest` answer from it; `Assistant::allowed_state` says what each Project's
+//!   folder is now and `Assistant::standing` whether the agent can be used. A change is `Store::create`, `edit`, `rename`, `release_former_name`, `allow_folder`, `revoke_project`, `archive`, `restore` or
+//!   `let_go`, made from the `revision` that the form was opened at; a `Fault` is shown in its own words.
+//! - Memory (whatever an assistant remembers): it is kept under the `AssistantId`, and what belongs to one conversation (a note, a permission that was answered `always`) under its `BindingId`, never under
+//!   a name and never under the id alone, so that a new account starts with none of it. `Snapshot::get` says whether the assistant is still there, and `owner_of_conversation` and `owner_of_task` whose a
+//!   conversation or a task is.
+//! - Dispatch (what hands an assistant work and starts its Thread): `Snapshot::permit` is asked at each use and again before a conversation is gone back to. Once the agent has said its conversation,
+//!   `Store::bind` ties it to who it ran as, `attach_conversation` and `attach_task` record the ids, and `close_binding` and `end_account` say when they end.
 
 pub mod agent;
 pub mod binding;
 pub mod boundary;
 pub mod file;
 pub mod id;
+pub mod lifecycle;
 pub mod names;
 pub mod naming;
+pub mod permit;
 pub mod record;
 pub mod snapshot;
 pub mod store;
@@ -47,7 +64,11 @@ mod file_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
 mod naming_tests;
+#[cfg(test)]
+mod permit_tests;
 #[cfg(test)]
 mod record_tests;
 
