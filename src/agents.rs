@@ -426,7 +426,9 @@ fn tools_scope_of(command: &str) -> Option<&str> {
 /// running it again starts a fresh session of the same agent. The message that a fork was made at (`--fork-point`) goes with its `--fork`: left alone, a line kept for a later start would be refused
 /// as a point with nothing to fork, or would fork at the old message again. A first message that came in a file (`--prompt-file`, `start_prompt`) is taken out
 /// too: the file is gone once it was read, and it was the first message of that Thread and of no other. The folders that were added for a Thread (`--add-dir`) are
-/// of that Thread and of no other, as the menu line says (`Add folder to next Thread…`).
+/// of that Thread and of no other, as the menu line says (`Add folder to next Thread…`). The word of a return to an agent that was in the Thread (`--held`: the window holds every row of the
+/// session that `--resume` went back to) is of that start as the session is, and goes with it: it takes no word after it, `cursio acp` refuses it where no `--resume` is, and a session put on the
+/// line later (`Resume thread`, the way back from the agent's own screen) is one that the new pane holds no row of.
 pub fn fresh_chat_command(command: &str) -> Option<String> {
     let command = command.trim();
     acp_command_of(command)?;
@@ -440,7 +442,58 @@ pub fn fresh_chat_command(command: &str) -> Option<String> {
             head.replace_range(pos..pos + flag.len() + arg_len, "");
         }
     }
+    let head = without_bare_flag(&head, "--held");
     Some(format!("{head}{tail}"))
+}
+
+/// `head`, Cursio's own words of a chat line (the text before its ` -- `), without each word `flag` that takes no word of its own, and the white space that stood before it. The words are cut as
+/// `cursio acp` cuts them (`acp::walk_options`), so a quoted value with the letters of the flag in it, a word that only begins as the flag does, and the word that another option takes
+/// (`--name --held`) are left where they stand. A line that has none of it is given back as it was.
+fn without_bare_flag(head: &str, flag: &str) -> String {
+    cut_bare_flag(head, flag).unwrap_or_else(|| head.to_string())
+}
+
+fn cut_bare_flag(head: &str, flag: &str) -> Option<String> {
+    // Cursio's own options begin after the program, which may follow shell variables, and its `acp` (`acp_command_of` finds them the same way).
+    let mut rest = head;
+    loop {
+        let (word, quoted, after) = first_word(rest)?;
+        rest = after;
+        if quoted || !is_assignment(word) {
+            break;
+        }
+    }
+    let from = head.len() - first_word(rest)?.2.len();
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut at = from;
+    while at < head.len() {
+        at += head[at..].len() - head[at..].trim_start().len();
+        if at >= head.len() {
+            break;
+        }
+        let end = at + word_len(&head[at..]);
+        spans.push((at, end));
+        at = end;
+    }
+    let words: Vec<String> = spans.iter().map(|&(start, end)| head[start..end].to_string()).collect();
+    let (mut place, mut found) = (0, Vec::new());
+    for (word, taken) in crate::acp::walk_options(&words).own {
+        if word == flag && taken.is_none() {
+            found.push(place);
+        }
+        place += 1 + usize::from(taken.is_some());
+    }
+    if found.is_empty() {
+        return None;
+    }
+    let (mut cut, mut copied) = (String::new(), 0);
+    for place in found {
+        let before = if place == 0 { from } else { spans[place - 1].1 };
+        cut.push_str(&head[copied..before]);
+        copied = spans[place].1;
+    }
+    cut.push_str(&head[copied..]);
+    Some(cut)
 }
 
 /// How many bytes of `text` the word of the shell at its start takes: up to the first white space that is not inside quotes and not after a backslash. A path that `quoted` wrote is
@@ -1526,6 +1579,8 @@ mod first_words_tests;
 mod chat_cell_tests;
 #[cfg(test)]
 mod extra_folders_tests;
+#[cfg(test)]
+mod held_rows_tests;
 #[cfg(test)]
 mod node_dirs_tests;
 #[cfg(test)]
