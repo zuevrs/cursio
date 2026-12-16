@@ -143,7 +143,7 @@ fn a_pull_request_that_is_given_a_word_is_refused_before_its_body_file_is_read()
     let file = repo.join("body.md");
     std::fs::write(&file, "Why, from a file.\n").unwrap();
     let (file, gone) = (file.display().to_string(), repo.join("gone.md").display().to_string());
-    // A file that is not there would end the line with a one, in words about the file; the word that was not wanted is what the line is refused for.
+    // A file that is not there is refused in words about the file; the word that was not wanted is what the line is refused for, whichever file it names.
     for body in [&file, &gone] {
         let (code, out, err) = git_in(&repo, &["pr", "create", "--title", "T", "--body-file", body.as_str(), "extra"]);
         assert_eq!((code, out.as_str()), (2, ""), "{body}: {err}");
@@ -232,4 +232,34 @@ fn a_word_after_two_dashes_that_looks_like_an_option_is_a_path_that_git_is_never
     let (code, out, err) = git_in(&repo, &["stage", "--", "a.txt"]);
     assert_eq!((code, out.as_str(), err.as_str()), (0, "staged 1 path\n", ""));
     assert!(place.git(&repo, &["status", "--porcelain"]).contains("M  a.txt"));
+}
+
+#[test]
+fn a_verb_that_names_one_thing_refuses_two_before_anything_is_done() {
+    // The folder is no repository: a verb that began its work would end with a one.
+    let root = folder("two-things");
+    for words in [
+        &["stage"][..],
+        &["unstage"],
+        &["stage", "--all", "a.txt"],
+        &["stage-hunk", "--head", "h", "a.txt", "b.txt"],
+        &["unstage-hunk", "--head", "h", "a.txt", "b.txt"],
+        &["revert-hunk", "--head", "h", "a.txt", "b.txt"],
+        &["switch", "a", "b"],
+        &["branches", "restore", "a", "b"],
+        &["stash", "apply", "0", "1"],
+        &["stash", "drop", "0", "1", "--yes"],
+        &["tag", "new", "a", "b"],
+        &["tag", "delete", "a", "b", "--yes"],
+        &["log", "a", "b"],
+        &["diff", "a", "b"],
+        &["clone", "a", "b", "c"],
+        &["pr", "merge", "1", "2", "--yes"],
+        &["pr", "ready", "1", "2"],
+        &["pr", "edit", "1", "2", "--title", "x"],
+        &["issue", "1", "2"],
+    ] {
+        let (code, out, err) = git_in(&root, words);
+        assert_eq!((code, out.as_str()), (2, ""), "{words:?}: {err}");
+    }
 }
