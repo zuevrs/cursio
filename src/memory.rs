@@ -41,17 +41,15 @@ pub(crate) fn given_back() -> usize {
     GIVEN_BACK.with(std::cell::Cell::get)
 }
 
-/// A program that has just let go of a lot (a tab was closed, a Thread was replaced) does not look smaller until the allocator is asked for its free pages (`give_back`): what
-/// the pane held was freed a piece at a time, and the pieces stay with the process. Asking each time something goes would be a call for every one of a burst of closes, so it is
-/// asked once the going has stopped for `QUIET`, and never later than `AT_MOST` after the first thing that went, however steadily more goes.
-#[cfg(any(feature = "gui", test))]
+/// A program that has just let go of a lot (a tab was closed, a Thread was replaced, a pane of the standing server was closed) does not look smaller until the allocator is asked for
+/// its free pages (`give_back`): what the pane held was freed a piece at a time, and the pieces stay with the process. Asking each time something goes would be a call for every one
+/// of a burst of closes, so it is asked once the going has stopped for `QUIET`, and never later than `AT_MOST` after the first thing that went, however steadily more goes.
 #[derive(Debug, Default)]
 pub struct GiveBackSoon {
     /// When the first of what went was seen, and when the last was: none while nothing has gone since the allocator was asked.
     went: Option<(std::time::Instant, std::time::Instant)>,
 }
 
-#[cfg(any(feature = "gui", test))]
 impl GiveBackSoon {
     /// How long nothing may go before the allocator is asked.
     pub const QUIET: std::time::Duration = std::time::Duration::from_secs(10);

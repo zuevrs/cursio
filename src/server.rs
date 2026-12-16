@@ -6969,7 +6969,7 @@ fn keep_scrollback_in(server: &Server, state_dir: &std::path::Path, lines: usize
 /// (`checkpoint::prune_shadows`), and the compile cache of the adapters (`adapters::tidy_compile_cache`). What its start did is the first.
 const DISK_TIDY_EVERY: Duration = Duration::from_secs(6 * 3600);
 
-/// What a round of the housekeeping keeps from one round to the next: the settings it read, when it last did what it does now and then, and how long the server has had nothing to keep.
+/// What a round of the housekeeping keeps from one round to the next: the settings it read, when it last did what it does now and then, which panes the server had, and how long the server has had nothing to keep.
 /// Whoever makes a round holds it (`Housekeeping`): the thread of `start_saving`, or the watch of the panes on its own tick while the rounds are short.
 struct Keeping {
     server: Arc<Server>,
@@ -6985,6 +6985,10 @@ struct Keeping {
     log_looked: Instant,
     disk_tidied: Instant,
     empty_since: Option<Instant>,
+    /// The numbers of the panes the server had at the last round, to see which have gone since (`give_back_once_panes_went`).
+    panes_held: Vec<u32>,
+    /// When panes went, so that the allocator is asked for what they held once the going has stopped.
+    panes_gone: crate::memory::GiveBackSoon,
 }
 
 impl Keeping {
@@ -7002,12 +7006,35 @@ impl Keeping {
             log_looked: Instant::now(),
             disk_tidied: Instant::now(),
             empty_since: None,
+            panes_held: Vec::new(),
+            panes_gone: crate::memory::GiveBackSoon::default(),
         }
+    }
+
+    /// A pane that is closed frees what it held a piece at a time (the rows of its history are thousands of small blocks) and the pages stay with the process until the allocator is asked
+    /// for them, so a server that has closed ten Threads looks no smaller until it ends. This asks once the closing has stopped (`GiveBackSoon::QUIET`, long enough for the threads that
+    /// still held a closed pane to have let it go), as the window does for what its own tabs held, and no later than `AT_MOST` after the first of a steady run of closings. A round in which
+    /// no pane has gone only compares the numbers of the panes with those of the last. Says whether it asked.
+    fn give_back_once_panes_went(&mut self, now: Instant) -> bool {
+        {
+            let panes = lock(&self.server.panes);
+            if self.panes_held.iter().any(|id| !panes.contains_key(id)) {
+                self.panes_gone.something_went(now);
+            }
+            self.panes_held.clear();
+            self.panes_held.extend(panes.keys().copied());
+        }
+        let due = self.panes_gone.is_due(now);
+        if due {
+            crate::memory::give_back();
+        }
+        due
     }
 
     /// One round: what the housekeeping does every second. `last_round` is told how long it took, for the watch to give the next one to whoever it costs the process the fewest wakes (`pace::who_takes`).
     fn round(&mut self, last_round: &AtomicU64) {
         let began = Instant::now();
+        self.give_back_once_panes_went(began);
         let server = &self.server;
         // A server that runs for weeks tidies again and again what grows behind it: the one tidy of its start was all it made, while a snapshot that comes to nothing leaves
         // its objects at any time, and the programs that an agent runs add to the compile cache. It has a thread of its own for it, for a store of a few hundred megabytes takes
@@ -7905,6 +7932,11 @@ mod light_attached_tests;
 #[cfg(test)]
 #[path = "server_scrollback_memory_tests.rs"]
 mod scrollback_memory;
+
+/// What the housekeeping does about the memory of panes that were closed: it asks the allocator for the free pages once, when the closing has stopped, and never while no pane goes.
+#[cfg(all(test, feature = "gui"))]
+#[path = "server_gone_panes_tests.rs"]
+mod gone_panes_tests;
 
 /// The loop that looks at the panes holds its server only for a look, so a server that nobody else holds is dropped and its plugin host ends.
 #[cfg(test)]
