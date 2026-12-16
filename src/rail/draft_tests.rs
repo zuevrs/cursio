@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::rail::{Gone, Look, Outside};
+use std::collections::HashMap;
 
 fn agent(host: Option<&str>, pane: u32, name: &str) -> Agent {
     Agent {
@@ -433,6 +434,9 @@ fn a_long_walk_over_cards_rosters_and_threads_never_gives_a_reply_to_the_wrong_c
     let mut drafts = Drafts::default();
     // The card that is shown, and what its field holds.
     let mut shown: Option<(Target, Reply)> = None;
+    // For each reply that was typed (by its number), the card it was last typed in or given back to. A Thread that comes back in another pane takes its reply
+    // there, and the cards of that pane may be given it from then on: the pane it was first typed in says nothing about them.
+    let mut last: HashMap<usize, Target> = HashMap::new();
     let mut served = 0;
     for step in 0..4000 {
         match walk.below(10) {
@@ -451,7 +455,10 @@ fn a_long_walk_over_cards_rosters_and_threads_never_gives_a_reply_to_the_wrong_c
                 let from = shown.take().map(|(was, field)| {
                     let field = match walk.below(4) {
                         0 => Reply::default(),
-                        1 | 2 => tagged(&was, step),
+                        1 | 2 => {
+                            last.insert(step, was.clone());
+                            tagged(&was, step)
+                        }
                         _ => field,
                     };
                     (was, field)
@@ -466,16 +473,16 @@ fn a_long_walk_over_cards_rosters_and_threads_never_gives_a_reply_to_the_wrong_c
                     Turn::Clear => Reply::default(),
                     Turn::Set(reply) => {
                         served += 1;
-                        let (origin, number) = reply.text().split_once('#').expect("a reply that was typed in a card");
-                        assert!(number.parse::<usize>().is_ok());
-                        let mut parts = origin.split('/');
-                        let (host, pane, session) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap());
-                        assert_eq!(host, format!("{:?}", to.host), "a reply is never carried to another computer: {origin} for {to:?}");
-                        if pane != to.pane.to_string() {
-                            assert!(to.thread.is_some(), "a reply moves to another pane only for a Thread that says its session: {origin} for {to:?}");
+                        let (_, number) = reply.text().split_once('#').expect("a reply that was typed in a card");
+                        let number: usize = number.parse().expect("the number of a reply");
+                        // What was last known of the card it was in, and from now on it is in this one.
+                        let origin = last.insert(number, to.clone()).expect("a reply that was typed in a card");
+                        assert_eq!(origin.host, to.host, "a reply is never carried to another computer: {origin:?} for {to:?}");
+                        if origin.pane != to.pane {
+                            assert!(to.thread.is_some(), "a reply moves to another pane only for a Thread that says its session: {origin:?} for {to:?}");
                         }
-                        if session != "None" && to.thread.is_some() {
-                            assert_eq!(session, format!("{:?}", to.thread), "a reply is never carried to another Thread: {origin} for {to:?}");
+                        if let (Some(was), Some(now)) = (&origin.thread, &to.thread) {
+                            assert_eq!(was, now, "a reply is never carried to another Thread: {origin:?} for {to:?}");
                         }
                         assert!(reply.text().is_char_boundary(reply.caret()));
                         reply
