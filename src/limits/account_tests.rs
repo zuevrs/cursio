@@ -210,3 +210,33 @@ fn a_writer_that_cannot_say_whose_reading_it_tells_takes_a_file_of_which_nothing
     assert_eq!((named(&usage), chip(&usage, later + 9)), (Some("team".to_string()), Some((None, window(4.0, THREE_DAYS)))));
     let _ = fs::remove_dir_all(&usage);
 }
+
+/// The windows that the card of a reading says, in the order that presses most first, each with its period and its whole percent (`Said::ranked`), and the one that presses (`Said::pressing`).
+fn card_of(usage: &Path, now: i64) -> Option<(Vec<(Period, u32)>, Option<(Period, u32)>)> {
+    let card = said(&read_claude(usage, now)?, now, 0)?;
+    Some((card.ranked().iter().map(|share| (share.period, share.part.percent)).collect(), card.pressing().map(|share| (share.period, share.part.percent))))
+}
+
+#[test]
+fn after_a_switch_a_zero_that_the_new_account_just_told_and_the_windows_of_the_old_that_are_over_are_told_apart() {
+    let usage = folder("switch-zero");
+    let (work, team) = (usage.join("claude").join("work"), usage.join("claude").join("team"));
+    // `work` has used much of both windows, and its week is what presses.
+    save_claude_on(&usage, &both(55.0, 70.0, NOW), Some(work.as_path()), NOW).unwrap();
+    assert_eq!(card_of(&usage, NOW), Some((vec![(Period::Week, 70), (Period::Five, 55)], Some((Period::Week, 70)))));
+    // The person switches to `team`, whose 5 hours were just renewed: its 0% is a figure and the only one, and the 70% of the week of `work` is not behind it.
+    save_claude_on(&usage, &five(0.0, NOW + 60), Some(team.as_path()), NOW + 60).unwrap();
+    assert_eq!(card_of(&usage, NOW + 60), Some((vec![(Period::Five, 0)], Some((Period::Five, 0)))), "a zero that was told is a window, and it presses when it is all there is");
+    // Where the new account told a week as well, the zero ranks under it, and when both are zero the card's order (the 5 hours first) says which presses.
+    save_claude_on(&usage, &both(0.0, 12.0, NOW + 90), Some(team.as_path()), NOW + 90).unwrap();
+    assert_eq!(card_of(&usage, NOW + 90), Some((vec![(Period::Week, 12), (Period::Five, 0)], Some((Period::Week, 12)))));
+    save_claude_on(&usage, &both(0.0, 0.0, NOW + 100), Some(work.as_path()), NOW + 100).unwrap();
+    assert_eq!(card_of(&usage, NOW + 100), Some((vec![(Period::Five, 0), (Period::Week, 0)], Some((Period::Five, 0)))), "work's own fresh zeros: neither is the other account's 12");
+    // A window that is over is not a zero: when the 5 hours of `team` are past, its week is all that is told, and where nothing is left there is no card, and no 0%.
+    save_claude_on(&usage, &both(0.0, 12.0, NOW + 110), Some(team.as_path()), NOW + 110).unwrap();
+    let over = NOW + 2 * 3600 + 1;
+    assert_eq!(card_of(&usage, over), Some((vec![(Period::Week, 12)], Some((Period::Week, 12)))), "the 5 hours that were over are no 0% beside the week");
+    let gone = NOW + THREE_DAYS + 1;
+    assert_eq!(card_of(&usage, gone), None, "every window is over: nothing is told, which is not the same as a figure of 0");
+    let _ = fs::remove_dir_all(&usage);
+}

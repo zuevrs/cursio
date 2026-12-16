@@ -2524,6 +2524,10 @@ mod provider_period_tests;
 #[cfg(test)]
 mod account_tests;
 
+/// A reading of Codex is an account's only by the folder it was read in; an account that told none is unknown, and a figure that is over is not a zero.
+#[cfg(test)]
+mod codex_account_tests;
+
 /// How old a reading is, and what a clock that is behind, ahead or set back says of the windows.
 #[cfg(test)]
 mod clock_tests;
