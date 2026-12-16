@@ -2062,7 +2062,11 @@ impl Transcript {
         {
             tool.title = title.to_string();
         }
-        if let Some(kind) = text(update, "kind") {
+        // A kind that the agent says again is no news: the call was read as the kind it said (`canonical_kind` below made it of the title and the input), and the title that the call has by now says no more
+        // which kind it is, so taking the same word over again would take the call back to `other`, which is what an agent that names every call by its tool says of them all.
+        if let Some(kind) = text(update, "kind")
+            && tool.said.kind != hash_of_text(kind)
+        {
             tool.kind = kind.to_string();
             tool.said.kind = hash_of_text(kind);
         }

@@ -1367,6 +1367,8 @@ mod gemini_mode_words;
 mod grok_own_prompts;
 // A line that begins with the agent's command and that the agent ends with no frame at all (Grok's `/context`) is one quiet note, `NAME answered nothing to /context`; a sentence, a compaction, a stop and a failure are not.
 mod answered_nothing;
+// What the agent says of a session that is not the Thread's is no answer to a line: a command that it answers with nothing in the Thread's own session is still answered with nothing.
+mod answered_nothing_sessions;
 // The call that hands work to a helper is a helper row for Antigravity (`invoke_subagent`, its frames' `name`) and for Devin (`run_subagent`, in `_meta`), and no other call of theirs is.
 mod helper_names;
 // The usage ring of Grok Build, which says no `usage_update`: the count of tokens beside each update over the window that each model says in `session/new`, and no ring where either is not known.
@@ -1479,6 +1481,8 @@ mod chaos;
 mod droid_command_marks;
 // The two calls that Hermes Agent makes for its own books: the answer of its search for tools is not a row's output, and the call that writes its list of tasks is no row (`hermes_bookkeeping_rows`).
 mod hermes_bookkeeping_rows;
+// A call that the agent tells again with the words it began with is the kind that it was read as, and what it gave back is shown as that kind is shown.
+mod call_told_twice_kind;
 // Devin's reconnect: each try is said once, the next word of the agent takes the words back, and the failure after the last try is told as it was (`engine/reconnect.rs`).
 mod devin_reconnect;
 // What a window's ring of the context says through the turns of a real run of an agent: the reading holds against the requests that begin with a count of nothing, a window that flips and a cost that is not said (`chat::readout`).

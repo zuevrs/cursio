@@ -263,9 +263,7 @@ impl Engine {
             && mine != theirs
         {
             let standard = theirs.starts_with(&format!("{mine}:subagent:"));
-            let known_child = standard
-                || self.chat.roster.agents().iter().any(|agent| agent.id == theirs)
-                || self.transcript.tools.contains_key(theirs);
+            let known_child = self.knows_session(mine, theirs);
             // What an unknown session says is left out, except of a call whose ask the Thread showed (Grok's goal helper asks in a session of its own and says nothing else of itself): that call has its row,
             // and what the agent says of it is what ends the row.
             if !known_child && !self.holds_asked_call(update) {
@@ -952,6 +950,23 @@ impl Engine {
         if child_session.is_none() {
             self.learn_background(update, out);
         }
+    }
+
+    /// Whether `theirs` is the session of a helper that the Thread knows: one that the agent names as a child of the Thread's own session `mine` (`ROOT:subagent:ID`), one of its roster, or the id of one of
+    /// its calls.
+    fn knows_session(&self, mine: &str, theirs: &str) -> bool {
+        theirs.starts_with(&format!("{mine}:subagent:"))
+            || self.chat.roster.agents().iter().any(|agent| agent.id == theirs)
+            || self.transcript.tools.contains_key(theirs)
+    }
+
+    /// Whether the session that an update names is one that the Thread does not hold: another one than its own, no helper that it knows, and not the session of a call that it holds (`holds_asked_call`). What
+    /// such a session says is left out of the Thread (`updated`). An update that names no session is the Thread's own.
+    pub(super) fn is_of_unheld_session(&self, params: &Value) -> bool {
+        let (Some(mine), Some(theirs)) = (self.session.as_deref(), text(params, "sessionId")) else {
+            return false;
+        };
+        mine != theirs && !self.knows_session(mine, theirs) && !params.get("update").is_some_and(|update| self.holds_asked_call(update))
     }
 
     /// Whether `update` is a frame of a call that the Thread already holds: the ask about it was put to the person (`permission` makes the row of the call that an ask is about, whichever session asked), so the

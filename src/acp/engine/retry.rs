@@ -625,6 +625,9 @@ pub(super) struct Again {
     busy_tried: u32,
     /// Whether the agent said or did anything since the last send.
     did: bool,
+    /// Whether it did so in a session that the Thread holds: its own, a helper's that it knows, or one that an update does not name. What the agent says of a session that the Thread does not hold is left
+    /// out of the Thread (`Engine::updated`): it keeps the turn from being sent again (`did`), but it is no answer, and a turn that has nothing else in it was answered with nothing.
+    did_here: bool,
     pub(super) waiting: Option<Wait>,
 }
 
@@ -650,9 +653,10 @@ impl Again {
         self.saying.as_ref().map(|saying| saying.text.as_str())
     }
 
-    /// Whether the agent said or did anything in the turn that is at work (a word, a thought, a call, a plan, a question): a turn that ends well and has not is one that the agent answered with nothing.
+    /// Whether the agent said or did anything in the turn that is at work, in a session that the Thread holds (a word, a thought, a call, a plan, a question): a turn that ends well and has not is one that the
+    /// agent answered with nothing.
     pub(super) fn did_something(&self) -> bool {
-        self.did
+        self.did_here
     }
 }
 
@@ -694,6 +698,10 @@ impl Engine {
         }
         // What comes after the adapter's last word that its tries are over is what the tries were for (`failed.rs`, b739).
         self.adapter.tries_over = false;
+        // What is said of a session that the Thread does not hold is left out of it: it shows that the agent is alive, and the turn is not sent again, but the Thread has nothing of it to show as an answer.
+        if !matches!(message, Message::Notice { method, params } if method == "session/update" && self.is_of_unheld_session(params)) {
+            self.again.did_here = true;
+        }
         if self.again.did {
             return;
         }
@@ -811,6 +819,7 @@ impl Engine {
             self.again.tried = attempt;
         }
         self.again.did = false;
+        self.again.did_here = false;
         let id = self.next_id();
         self.enter(Phase::Turn(id));
         self.agent_turn_id = None;
