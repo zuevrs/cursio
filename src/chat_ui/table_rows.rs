@@ -285,8 +285,9 @@ fn tally(row: &str) -> Tally {
 }
 
 /// The cells of a delimiter row (`| --- | :-: |`, `---|---`): in each a dash or more with a colon at either end, parted by pipes, a
-/// pipe at either end of the row if it likes, blanks anywhere round them. It needs a pipe (a row of dashes alone is a rule or the
-/// underline of a heading), and it is no row if it is a list item (`- | -`): that is what the line is then.
+/// pipe at either end of the row if it likes, blanks anywhere round them. It needs a pipe or a colon, as the parser has it (a row of
+/// dashes alone is a rule or the underline of a heading, and `:--` with no pipe is the delimiter row of a table of one column), and it is
+/// no row if it is a list item (`- | -`): that is what the line is then.
 fn delimiter_cells(line: &str) -> Option<usize> {
     let row = &line[indent_of(line)?..];
     let bytes = row.as_bytes();
@@ -299,23 +300,27 @@ fn delimiter_cells(line: &str) -> Option<usize> {
         }
     };
     let (mut at, mut cells) = (0, 0);
-    let mut piped = bytes.first() == Some(&b'|');
-    at += usize::from(piped);
+    let mut marked = bytes.first() == Some(&b'|');
+    at += usize::from(marked);
     loop {
         skip(&mut at);
-        at += usize::from(bytes.get(at) == Some(&b':'));
+        let colon = bytes.get(at) == Some(&b':');
+        at += usize::from(colon);
+        marked |= colon;
         let dashes = bytes[at..].iter().take_while(|byte| **byte == b'-').count();
         if dashes == 0 {
             return None;
         }
         at += dashes;
-        at += usize::from(bytes.get(at) == Some(&b':'));
+        let colon = bytes.get(at) == Some(&b':');
+        at += usize::from(colon);
+        marked |= colon;
         cells += 1;
         skip(&mut at);
         match bytes.get(at) {
             None => break,
             Some(b'|') => {
-                piped = true;
+                marked = true;
                 at += 1;
                 skip(&mut at);
                 if at == bytes.len() {
@@ -325,7 +330,7 @@ fn delimiter_cells(line: &str) -> Option<usize> {
             Some(_) => return None,
         }
     }
-    piped.then_some(cells)
+    marked.then_some(cells)
 }
 
 /// Whether a row begins as another block does, with the mark of a quotation or of a list item: its words are then that block's, and not a
@@ -465,3 +470,5 @@ mod tests;
 mod grid_tests;
 #[cfg(test)]
 mod cuts_tests;
+#[cfg(test)]
+mod cells_tests;
