@@ -206,8 +206,9 @@ fn a_folder_that_is_a_link_to_nowhere_is_told_as_not_there_and_nothing_is_made_w
 #[test]
 fn a_name_of_255_bytes_is_written_and_one_of_1024_is_told_in_words_and_nothing_is_made() {
     let dir = Place::new("long-names");
-    // A Unix says it in the words of the system, and Windows gives it no kind of its own (error 123), so the path says it.
-    let too_long = if cfg!(windows) { "the name is too long" } else { "file name too long" };
+    // Every system says it in the same words: a Unix by a number of its own (`ENAMETOOLONG`, which was told as the system's `File name too long` before it had words here), and Windows gives it
+    // no kind of its own (error 123), so the path says it.
+    let too_long = "the name is too long";
     // 255 bytes is what the file system takes for a name; the piece of the write has the name and a little more, and must still fit.
     let longest = dir.join("n".repeat(255));
     write(&longest, b"one\n", PRIVATE).unwrap();
@@ -408,9 +409,10 @@ fn the_failures_that_a_disk_gives_a_write_have_plain_words() {
         (libc::EPERM, "permission was denied", true),
         (libc::ENOTDIR, "part of the path is not a folder", true),
         (libc::EISDIR, "it is a folder, not a file", true),
+        // A name that is too long has words of its own, the same as on Windows: the system's `File name too long` is no longer passed on.
+        (libc::ENAMETOOLONG, "the name is too long", true),
         (libc::EDQUOT, "quota exceeded", false),
         (libc::EFBIG, "file too large", false),
-        (libc::ENAMETOOLONG, "file name too long", false),
         (libc::EXDEV, "cross-device link", false),
         (libc::EIO, "input/output error", false),
         (libc::EMFILE, "too many open files", false),

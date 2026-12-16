@@ -568,9 +568,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!("cursio-make-entry-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        // A name that is longer than any disk takes: a Unix says so in the words of the system, and Windows gives it no kind of its own (error 123), so the path says it.
+        // A name that is longer than any disk takes is told in the same words on every system: a Unix gives it a number of its own (`ENAMETOOLONG`, which was told as the system's `File name too long`
+        // before it had words here), and Windows gives it no kind of its own (error 123), so the path says it.
         let long = "n".repeat(300);
-        let words = if cfg!(windows) { "the name is too long" } else { "file name too long" };
+        let words = "the name is too long";
         assert_eq!(make_entry(&root, &root.join(&long), Make::File), Err(format!("The file was not made: {words}")));
         assert_eq!(make_entry(&root, &root.join(&long), Make::Folder), Err(format!("The folder was not made: {words}")));
         // A file where the folders have to be made.

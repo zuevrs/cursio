@@ -24,7 +24,8 @@ const ERRNOS: [(i32, &str, &str); 7] = [
     (libc::EACCES, "EACCES", "permission was denied"),
     (libc::ENOSPC, "ENOSPC", "the disk is full"),
     (libc::EROFS, "EROFS", "the disk is read-only"),
-    (libc::ENAMETOOLONG, "ENAMETOOLONG", "file name too long"),
+    // A name that is too long has words of its own, the same as on Windows: the system's `File name too long` is no longer passed on.
+    (libc::ENAMETOOLONG, "ENAMETOOLONG", "the name is too long"),
     (libc::EEXIST, "EEXIST", "it is there already"),
 ];
 
