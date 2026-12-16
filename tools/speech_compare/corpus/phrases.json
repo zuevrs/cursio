@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "about": "Synthetic speech for comparing recognizers. Nobody is recorded: every phrase is read by a system voice. `say` is what is spoken: a voice tag and its words, or a pause in milliseconds. `keep` lists what must survive as text (kind and written form). `numbers` pairs a spoken number of the phrase with its digits. `dev` phrases are for trying the tools; `heldout` phrases give the numbers that are reported and are never used to tune an engine.",
+  "voices": {"ru": "Milena", "en": "Samantha", "en2": "Daniel", "en3": "Karen"},
+  "lead_ms": 350,
+  "tail_ms": 600,
+  "phrases": [
+    {"id": "ru_d1", "split": "dev", "lang": "ru", "kind": "plain", "say": [["ru", "Добавь в список задач ещё один пункт про обновление зависимостей"]]},
+    {"id": "ru_d2", "split": "dev", "lang": "ru", "kind": "pause", "say": [["ru", "Сначала запусти проверку"], ["pause", 900], ["ru", "потом покажи мне, что изменилось в проекте"]]},
+    {"id": "ru_d3", "split": "dev", "lang": "ru", "kind": "numbers", "say": [["ru", "Поставь порт восемь тысяч восемьдесят и ограничение тридцать секунд"]], "numbers": [["восемь тысяч восемьдесят", "8080"], ["тридцать", "30"]], "keep": [["number", "8080"], ["number", "30"]]},
+    {"id": "ru_d4", "split": "dev", "lang": "ru", "kind": "correction", "say": [["ru", "Открой первую вкладку, нет, подожди, вторую вкладку справа"]]},
+
+    {"id": "ru_h1", "split": "heldout", "lang": "ru", "kind": "plain", "say": [["ru", "Перенеси эту задачу в другую ветку и сообщи мне, когда закончишь"]]},
+    {"id": "ru_h2", "split": "heldout", "lang": "ru", "kind": "plain", "say": [["ru", "Объясни, почему тесты упали на последнем шаге"]]},
+    {"id": "ru_h3", "split": "heldout", "lang": "ru", "kind": "numbers", "say": [["ru", "В отчёте двадцать три ошибки и сто двадцать предупреждений"]], "numbers": [["двадцать три", "23"], ["сто двадцать", "120"]], "keep": [["number", "23"], ["number", "120"]]},
+    {"id": "ru_h4", "split": "heldout", "lang": "ru", "kind": "numbers", "say": [["ru", "Версия ноль точка один точка ноль выйдет в пятницу"]], "numbers": [["ноль", "0"], ["один", "1"]], "keep": [["version", "0.1.0"]]},
+    {"id": "ru_h5", "split": "heldout", "lang": "ru", "kind": "pause", "say": [["ru", "Прочитай описание задачи"], ["pause", 1300], ["ru", "и предложи короткий план"], ["pause", 700], ["ru", "без лишних подробностей"]]},
+    {"id": "ru_h6", "split": "heldout", "lang": "ru", "kind": "correction", "say": [["ru", "Назови ветку по номеру задачи, нет, лучше по названию функции"]]},
+    {"id": "ru_h7", "split": "heldout", "lang": "ru", "kind": "numbers", "say": [["ru", "Покажи последние пять сообщений в этой ветке"]], "numbers": [["пять", "5"]], "keep": [["number", "5"]]},
+    {"id": "ru_h8", "split": "heldout", "lang": "ru", "kind": "plain", "say": [["ru", "Закрой все вкладки кроме той, где идёт сборка"]]},
+    {"id": "ru_n1", "split": "heldout", "lang": "ru", "kind": "noisy", "noise_dbfs": -38, "say": [["ru", "Сохрани изменения и закрой окно"]]},
+
+    {"id": "en_d1", "split": "dev", "lang": "en", "kind": "plain", "say": [["en", "Add one more item about updating dependencies to the task list"]]},
+    {"id": "en_d2", "split": "dev", "lang": "en", "kind": "command", "say": [["en", "Run cargo test and show me the failures"]], "keep": [["command", "cargo test"]]},
+    {"id": "en_d3", "split": "dev", "lang": "en", "kind": "command", "say": [["en", "Open the file S R C slash main dot R S and find the entry point"]], "keep": [["path", "src/main.rs"]]},
+    {"id": "en_d4", "split": "dev", "lang": "en", "kind": "numbers", "say": [["en", "Set the port to eight thousand eighty and the timeout to thirty seconds"]], "numbers": [["eight thousand eighty", "8080"], ["thirty", "30"]], "keep": [["number", "8080"], ["number", "30"]]},
+
+    {"id": "en_h1", "split": "heldout", "lang": "en", "kind": "command", "say": [["en2", "Run git rebase main and then push the branch"]], "keep": [["command", "git rebase main"]]},
+    {"id": "en_h2", "split": "heldout", "lang": "en", "kind": "command", "say": [["en3", "Read the file readme dot M D and summarize the install steps"]], "keep": [["file", "README.md"]]},
+    {"id": "en_h3", "split": "heldout", "lang": "en", "kind": "command", "say": [["en", "Build it with cargo check dash dash release first"]], "keep": [["command", "cargo check --release"]]},
+    {"id": "en_h4", "split": "heldout", "lang": "en", "kind": "numbers", "say": [["en2", "Update the version in package dot J S O N to zero dot one dot two"]], "numbers": [["zero", "0"], ["one", "1"], ["two", "2"]], "keep": [["file", "package.json"], ["version", "0.1.2"]]},
+    {"id": "en_h5", "split": "heldout", "lang": "en", "kind": "agent", "say": [["en3", "Ask Claude Code to review the change and then ask Codex to run the tests"]], "keep": [["agent", "Claude Code"], ["agent", "Codex"]]},
+    {"id": "en_h6", "split": "heldout", "lang": "en", "kind": "pause", "say": [["en", "First run the linter"], ["pause", 1100], ["en", "then open the report"], ["pause", 600], ["en", "and tell me what failed"]]},
+    {"id": "en_h7", "split": "heldout", "lang": "en", "kind": "correction", "say": [["en2", "Rename the file to main dot R S, no wait, to lib dot R S"]], "keep": [["file", "lib.rs"]]},
+    {"id": "en_h8", "split": "heldout", "lang": "en", "kind": "numbers", "say": [["en3", "There are twenty three errors and one hundred twenty warnings"]], "numbers": [["twenty three", "23"], ["one hundred twenty", "120"]], "keep": [["number", "23"], ["number", "120"]]},
+    {"id": "en_n1", "split": "heldout", "lang": "en", "kind": "noisy", "noise_dbfs": -38, "say": [["en", "Save the changes and close the window"]]},
+
+    {"id": "mx_d1", "split": "dev", "lang": "mix", "kind": "command", "say": [["ru", "Запусти"], ["en", "cargo test"], ["ru", "и покажи ошибки"]], "keep": [["command", "cargo test"]]},
+    {"id": "mx_d2", "split": "dev", "lang": "mix", "kind": "command", "say": [["ru", "Открой файл"], ["en", "S R C slash main dot R S"], ["ru", "и найди там точку входа"]], "keep": [["path", "src/main.rs"]]},
+    {"id": "mx_d3", "split": "dev", "lang": "mix", "kind": "agent", "say": [["ru", "Пусть"], ["en", "Claude Code"], ["ru", "проверит изменения, а"], ["en", "Codex"], ["ru", "запустит тесты"]], "keep": [["agent", "Claude Code"], ["agent", "Codex"]]},
+    {"id": "mx_d4", "split": "dev", "lang": "mix", "kind": "numbers", "say": [["ru", "Подними сервер на порту восемь тысяч восемьдесят и открой"], ["en", "Cargo dot T O M L"]], "numbers": [["восемь тысяч восемьдесят", "8080"]], "keep": [["number", "8080"], ["file", "Cargo.toml"]]},
+
+    {"id": "mx_h1", "split": "heldout", "lang": "mix", "kind": "command", "say": [["ru", "Сделай"], ["en2", "git rebase main"], ["ru", "и отправь ветку на проверку"]], "keep": [["command", "git rebase main"]]},
+    {"id": "mx_h2", "split": "heldout", "lang": "mix", "kind": "command", "say": [["ru", "Прочитай файл"], ["en2", "readme dot M D"], ["ru", "и перескажи установку"]], "keep": [["file", "README.md"]]},
+    {"id": "mx_h3", "split": "heldout", "lang": "mix", "kind": "command", "say": [["ru", "Собери проект командой"], ["en", "cargo check dash dash release"]], "keep": [["command", "cargo check --release"]]},
+    {"id": "mx_h4", "split": "heldout", "lang": "mix", "kind": "agent", "say": [["ru", "Попроси"], ["en2", "Gemini"], ["ru", "найти ошибку в файле"], ["en2", "app dot T S"]], "keep": [["agent", "Gemini"], ["file", "app.ts"]]},
+    {"id": "mx_h5", "split": "heldout", "lang": "mix", "kind": "numbers", "say": [["ru", "В версии"], ["en", "zero dot one dot two"], ["ru", "исправлено двадцать три ошибки"]], "numbers": [["zero", "0"], ["one", "1"], ["two", "2"], ["двадцать три", "23"]], "keep": [["version", "0.1.2"], ["number", "23"]]},
+    {"id": "mx_h6", "split": "heldout", "lang": "mix", "kind": "pause", "say": [["ru", "Сначала запусти"], ["en", "N P M run build"], ["pause", 1000], ["ru", "потом покажи результат"]], "keep": [["command", "npm run build"]]},
+    {"id": "mx_h7", "split": "heldout", "lang": "mix", "kind": "correction", "say": [["ru", "Открой файл"], ["en2", "main dot R S"], ["ru", "нет, подожди, файл"], ["en2", "lib dot R S"]], "keep": [["file", "lib.rs"]]},
+    {"id": "mx_h8", "split": "heldout", "lang": "mix", "kind": "agent", "say": [["ru", "Переключи агента на"], ["en", "OpenCode"], ["ru", "и вернись в"], ["en", "Cursor"]], "keep": [["agent", "OpenCode"], ["agent", "Cursor"]]},
+    {"id": "mx_n1", "split": "heldout", "lang": "mix", "kind": "noisy", "noise_dbfs": -38, "say": [["ru", "Закрой вкладку и открой"], ["en", "Claude Code"]], "keep": [["agent", "Claude Code"]]},
+
+    {"id": "any_s1", "split": "dev", "lang": "any", "kind": "silence", "silence_ms": 3000},
+    {"id": "any_s2", "split": "heldout", "lang": "any", "kind": "silence", "silence_ms": 3000, "noise_dbfs": -50},
+    {"id": "any_s3", "split": "heldout", "lang": "any", "kind": "silence", "silence_ms": 3000, "noise_dbfs": -40}
+  ]
+}

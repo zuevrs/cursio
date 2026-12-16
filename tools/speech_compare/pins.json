@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "about": "The exact public things the local-engine arm of the comparison uses. Nothing here is fetched by these tools: whoever stages the files downloads them once, checks them with `speech_compare.py stage verify`, and copies them next to the audio.",
+  "engine": {
+    "name": "transcribe.cpp",
+    "repository": "https://github.com/handy-computer/transcribe.cpp",
+    "commit": "fcdf11ce393741db1bf7a84c9d3b6d74c6684866",
+    "commit_date": "2026-12-07",
+    "release": "0.6.0",
+    "licence": "MIT (the ggml tree it carries is MIT too)",
+    "rust_crates": {"transcribe-cpp": "0.6.0", "transcribe-cpp-sys": "0.6.0", "transcribe-cpp-types": "0.6.0", "rustc_at_least": "1.82", "build_needs": "cmake and a C++17 compiler (the sys crate builds the C++ tree itself), or a prebuilt prefix named by TRANSCRIBE_DIR"},
+    "build": {
+      "macos_arm64": [
+        "cmake -S SRC -B BUILD -DCMAKE_BUILD_TYPE=Release -DTRANSCRIBE_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DTRANSCRIBE_BUILD_EXAMPLES=ON -DTRANSCRIBE_BUILD_TESTS=OFF -DGGML_NATIVE=OFF",
+        "cmake --build BUILD -j 6 --target transcribe-cli"
+      ],
+      "windows_x64": [
+        "cmake -S SRC -B BUILD",
+        "cmake --build BUILD --target transcribe-cli --config Release"
+      ],
+      "result": "BUILD/bin/transcribe-cli (macOS) or BUILD/bin/Release/transcribe-cli.exe (Windows): one self-contained program; on Windows it needs only the Visual C++ runtime",
+      "needs": {"macos": "Xcode command line tools and CMake 3.16 or newer", "windows": "Visual Studio Build Tools 2022 (C++ workload) and CMake 3.16 or newer"}
+    },
+    "checked_on_macos": {
+      "cmake": "4.4.3",
+      "clean_build_seconds": 104,
+      "binary_bytes": 10379760,
+      "binary_sha256": "0c366f7b5d4eb33cfad402d2dbc2ad7fb2df6687c7577b106f0feac5ca9cd04a",
+      "same_binary_from_two_builds": true,
+      "links": "system frameworks only (Accelerate, Metal, MetalKit, Foundation, libc++)"
+    },
+    "not_checked_offline": ["that the tag v0.6.0 points at this commit", "the checksums of the three crates on the crate registry", "a digest of a source archive of the commit (the local copy is a partial clone, so an archive of the whole commit cannot be made from it)", "a build on Windows"]
+  },
+  "model": {
+    "name": "parakeet-tdt-0.6b-v3",
+    "format": "GGUF",
+    "quant": "Q8_0",
+    "file": "parakeet-tdt-0.6b-v3-Q8_0.gguf",
+    "repository": "handy-computer/parakeet-tdt-0.6b-v3-gguf",
+    "revision": "85ac09ea12fc4b1112fa76810059364bc6adc9de",
+    "url": "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/85ac09ea12fc4b1112fa76810059364bc6adc9de/parakeet-tdt-0.6b-v3-Q8_0.gguf",
+    "size": 739508576,
+    "sha256": "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7",
+    "licence": "CC-BY-4.0 (attribution to NVIDIA is required where it is redistributed)",
+    "source_model": "nvidia/parakeet-tdt-0.6b-v3",
+    "source_revision": "6d590f77001d318fb17a0b5bf7ee329a91b52598",
+    "languages": ["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "ru", "sk", "sl", "es", "sv", "uk"],
+    "streaming": false,
+    "note": "Offline model: it answers once per clip, so it has no first partial. Size and digest agree in two independent public catalogs; the engine's own catalog agrees on the size."
+  },
+  "stage": {
+    "assets": [
+      {"id": "model", "path": "parakeet-tdt-0.6b-v3-Q8_0.gguf", "size": 739508576, "sha256": "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7"}
+    ],
+    "free_space_factor": 2.0
+  }
+}

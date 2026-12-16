@@ -1,0 +1,537 @@
+#!/usr/bin/env python3
+"""Unit tests of the speech comparison tools. Run: python3 tools/speech_compare/test_speech_compare.py
+
+They use no real recognizer and no system voice: audio is a made-up tone, engines are stand-ins, and the
+adapter of the local engine is run against a stand-in program that prints what the real one prints.
+"""
+
+import array
+import contextlib
+import io
+import json
+import math
+import os
+import re
+import stat
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import corpus  # noqa: E402
+import measure  # noqa: E402
+import report  # noqa: E402
+import speech_compare  # noqa: E402
+import stage  # noqa: E402
+import textnorm  # noqa: E402
+import wavtools  # noqa: E402
+
+STANDIN = [sys.executable, "-B", os.path.join(HERE, "adapters", "standin.py")]
+POSIX = os.name == "posix"
+
+
+def tone(voice, text):
+    """A made-up voice: 120 ms of tone for each word, loud enough to count as speech."""
+    count = max(1, len(text.split())) * 1920
+    return array.array("h", (int(8000 * math.sin(i * 0.2)) for i in range(count)))
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def wav(path, seconds=0.2):
+    wavtools.write(path, array.array("h", [1000] * int(16000 * seconds)))
+
+
+class Normalization(unittest.TestCase):
+    def same(self, spoken, written, numbers=None):
+        self.assertEqual(textnorm.canon(spoken, numbers), textnorm.canon(written, numbers), (spoken, written))
+
+    def test_spoken_symbols_meet_written_ones(self):
+        self.same("Open the file S R C slash main dot R S now", "Open the file src/main.rs now.")
+        self.same("readme dot M D", "README.md")
+        self.same("cargo check dash dash release first", "cargo check --release first")
+        self.same("git commit dash m", "git commit -m")
+        self.same("Прочитай файл main точка rs", "Прочитай файл main.rs")
+
+    def test_case_edges_and_the_letter_yo_do_not_count(self):
+        self.same("Что ещё нужно?", "что еще нужно")
+        self.same("«Запусти» тесты!", "запусти тесты")
+
+    def test_numbers_of_a_phrase_are_digits_on_both_sides(self):
+        numbers = [["восемь тысяч восемьдесят", "8080"], ["тридцать", "30"]]
+        self.same("порт восемь тысяч восемьдесят и тридцать секунд", "порт 8080 и 30 секунд", numbers)
+        version = [["ноль", "0"], ["один", "1"]]
+        self.same("версия ноль точка один точка ноль", "Версия 0.1.0", version)
+
+    def test_a_wrong_word_is_still_wrong(self):
+        self.assertNotEqual(textnorm.canon("cargo test"), textnorm.canon("cargo tests"))
+        self.assertNotEqual(textnorm.canon("src slash main dot rs"), textnorm.canon("src slash lib dot rs"))
+
+    def test_the_paired_interval_is_the_gap_between_two_arms_on_the_same_clips(self):
+        self.assertEqual(textnorm.paired_bootstrap([(2, 0, 5)] * 10), (0.4, 0.4))
+        self.assertEqual(textnorm.paired_bootstrap([(1, 1, 5)] * 10), (0.0, 0.0))
+        self.assertIsNone(textnorm.paired_bootstrap([]))
+        clips = [(1, 0, 4), (0, 1, 4), (1, 0, 4), (0, 1, 4), (0, 0, 4), (0, 0, 4)]
+        low, high = textnorm.paired_bootstrap(clips)
+        self.assertLess(low, 0.0)
+        self.assertGreater(high, 0.0)
+        self.assertEqual(textnorm.paired_bootstrap(clips), textnorm.paired_bootstrap(clips))
+
+    def test_edit_counts(self):
+        self.assertEqual(textnorm.edit_counts(list("abc"), list("abc")), (0, 0, 0))
+        self.assertEqual(textnorm.edit_counts(list("abc"), list("abd")), (1, 0, 0))
+        self.assertEqual(textnorm.edit_counts(list("abc"), list("ac")), (0, 1, 0))
+        self.assertEqual(textnorm.edit_counts(list("ac"), list("abc")), (0, 0, 1))
+        self.assertEqual(textnorm.edit_counts([], list("ab")), (0, 0, 2))
+        got = textnorm.score("open the file now", "open a file")
+        self.assertEqual((got["words"], got["sub"], got["del"], got["ins"]), (4, 1, 1, 0))
+
+    def test_keeping_is_exact_or_loose(self):
+        self.assertTrue(textnorm.kept_exactly("cargo test", "Please run cargo test, then stop."))
+        self.assertFalse(textnorm.kept_exactly("cargo test", "Please run cargo tests"))
+        self.assertFalse(textnorm.kept_exactly("README.md", "open readme.md"))
+        self.assertTrue(textnorm.kept_loosely("README.md", "open readme dot m d please"))
+        self.assertFalse(textnorm.kept_loosely("README.md", "open the readme"))
+        self.assertTrue(textnorm.kept_exactly("30", "в 30 секунд"))
+        self.assertFalse(textnorm.kept_exactly("30", "в 300 секунд"))
+
+    def test_statistics(self):
+        self.assertEqual(textnorm.percentile([5, 1, 3, 2, 4], 0.5), 3)
+        self.assertEqual(textnorm.percentile([1, 2, 3, 4], 0.95), 4)
+        self.assertIsNone(textnorm.percentile([], 0.5))
+        self.assertAlmostEqual(textnorm.error_rate([(1, 10), (3, 10)]), 0.2)
+        self.assertIsNone(textnorm.error_rate([]))
+        pairs = [(0, 10), (2, 10), (1, 10), (4, 10), (0, 10)]
+        first = textnorm.bootstrap(pairs)
+        self.assertEqual(first, textnorm.bootstrap(pairs))
+        self.assertLessEqual(first[0], textnorm.error_rate(pairs))
+        self.assertGreaterEqual(first[1], textnorm.error_rate(pairs))
+
+
+class Phrases(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = corpus.load()
+        cls.phrases = cls.doc["phrases"]
+
+    def test_the_committed_file_is_valid(self):
+        self.assertEqual(corpus.check(self.doc), [])
+
+    def test_what_must_survive_was_spoken(self):
+        """A `keep` item that the voice never says could never be kept: a typo in the table would pass silently."""
+        for phrase in self.phrases:
+            for kind, written in phrase.get("keep", []):
+                self.assertTrue(textnorm.kept_loosely(written, report.said(phrase), phrase.get("numbers")), "%s: %s is not in what is said" % (phrase["id"], written))
+
+    def test_every_group_has_phrases_to_try_and_phrases_to_report(self):
+        for bucket in ("ru", "en", "mix"):
+            for split in ("dev", "heldout"):
+                self.assertTrue([p for p in self.phrases if p["lang"] == bucket and p["split"] == split], (bucket, split))
+        self.assertTrue([p for p in self.phrases if p["kind"] == "silence"])
+
+    def test_no_phrase_is_in_both_splits(self):
+        texts = {}
+        for phrase in self.phrases:
+            if "say" in phrase:
+                texts.setdefault(report.said(phrase), set()).add(phrase["split"])
+        self.assertTrue(all(len(splits) == 1 for splits in texts.values()))
+
+    def test_russian_phrases_are_russian_and_english_ones_are_not(self):
+        for phrase in self.phrases:
+            if phrase["lang"] == "ru":
+                self.assertTrue(re.search("[а-яё]", report.said(phrase), re.I), phrase["id"])
+            if phrase["lang"] == "en":
+                self.assertIsNone(re.search("[а-яё]", report.said(phrase), re.I), phrase["id"])
+
+    def test_check_names_each_fault(self):
+        bad = {"voices": {"ru": "X"}, "phrases": [{"id": "a", "split": "x", "lang": "ru", "kind": "plain", "say": [["fr", "bonjour"]]}, {"id": "a", "split": "dev", "lang": "ru", "kind": "plain", "say": [["pause", 100]]}]}
+        problems = " ".join(corpus.check(bad))
+        for part in ("used twice", "split must be", "no voice tagged fr", "nothing is said"):
+            self.assertIn(part, problems)
+
+
+class Audio(unittest.TestCase):
+    def test_build_makes_files_a_manifest_without_words_and_a_lock_that_catches_a_change(self):
+        with tempfile.TemporaryDirectory() as folder:
+            doc = corpus.load()
+            manifest = corpus.build(folder, doc, speak=tone, only={"ru_d1", "en_d2", "any_s1", "ru_n1"})
+            self.assertEqual(len(manifest["samples"]), 4)
+            raw = read_text(os.path.join(folder, "manifest.json"))
+            self.assertNotIn("cargo", raw)
+            self.assertNotIn("Добавь", raw)
+            lock = os.path.join(folder, "lock.json")
+            with open(lock, "w", encoding="utf-8") as handle:
+                json.dump(corpus.lock_for(manifest), handle)
+            full = corpus.verify(folder, lock_path=lock)
+            self.assertEqual([line for line in full if "missing" not in line], [])
+            with open(os.path.join(folder, "audio", "ru_d1.wav"), "ab") as handle:
+                handle.write(b"\0\0")
+            self.assertTrue(any("ru_d1" in line and "not the one" in line for line in corpus.verify(folder, lock_path=lock)))
+            self.assertTrue(corpus.verify(folder, lock_path=os.path.join(folder, "none.json")))
+
+    def test_the_same_phrase_makes_the_same_audio(self):
+        doc = corpus.load()
+        phrase = [p for p in doc["phrases"] if p["id"] == "en_n1"][0]
+        first = corpus.render(phrase, doc, speak=tone)
+        self.assertEqual(first, corpus.render(phrase, doc, speak=tone))
+
+    def test_silence_is_silent_noise_is_at_its_level_and_speech_has_a_lead_and_a_tail(self):
+        doc = corpus.load()
+        by_id = {p["id"]: p for p in doc["phrases"]}
+        quiet = corpus.render(by_id["any_s1"], doc, speak=tone)
+        self.assertEqual(wavtools.rms_dbfs(quiet), float("-inf"))
+        self.assertEqual(len(quiet), 3 * 16000)
+        hiss = corpus.render(by_id["any_s3"], doc, speak=tone)
+        self.assertAlmostEqual(wavtools.rms_dbfs(hiss), -40.0, delta=1.0)
+        speech = corpus.render(by_id["ru_d2"], doc, speak=tone)
+        lead = wavtools.rms_dbfs(speech[: 16000 * 3 // 10])
+        self.assertEqual(lead, float("-inf"))
+        pause_ms = by_id["ru_d2"]["say"][1][1]
+        self.assertGreater(len(speech), 16 * (350 + pause_ms + 600))
+
+    def test_a_voice_that_gives_nothing_is_an_error_not_a_quiet_file(self):
+        doc = corpus.load()
+        phrase = [p for p in doc["phrases"] if p["id"] == "ru_d1"][0]
+        with self.assertRaises(ValueError):
+            corpus.render(phrase, doc, speak=lambda voice, text: array.array("h", [0] * 16000))
+
+
+class Runner(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.paths = []
+        for name in ("a", "b", "c"):
+            path = os.path.join(self.folder.name, name + ".wav")
+            wav(path)
+            self.paths.append(path)
+        self.script = os.path.join(self.folder.name, "script.json")
+        with open(self.script, "w", encoding="utf-8") as handle:
+            json.dump({"a": "text a", "b": "text b", "c": "text c"}, handle)
+
+    def run_standin(self, *extra, **limits):
+        return measure.run(STANDIN + ["--script", self.script] + list(extra), "en", self.paths, **limits)
+
+    def test_a_good_run_reports_every_sample_and_what_only_an_observer_can_say(self):
+        record = self.run_standin("--partials")
+        self.assertEqual([item["status"] for item in record["results"]], ["ok"] * 3)
+        self.assertEqual([item["text"] for item in record["results"]], ["text a", "text b", "text c"])
+        self.assertEqual(record["header"]["provenance"], "simulated")
+        self.assertEqual(record["exit_code"], 0)
+        self.assertFalse(record["timed_out"])
+        self.assertIsNotNone(record["spawn_to_header_ms"])
+        arrivals = [item["arrival_ms"] for item in record["results"]]
+        self.assertEqual(arrivals, sorted(arrivals))
+        self.assertIsNotNone(record["results"][0]["first_partial_ms"])
+        if POSIX:
+            self.assertGreater(record["peak_rss_mb"], 1.0)
+            self.assertGreaterEqual(record["cpu_user_s"], 0.0)
+
+    def test_a_failed_sample_is_a_failure_and_the_run_goes_on(self):
+        record = self.run_standin("--fail", "b")
+        self.assertEqual([item["status"] for item in record["results"]], ["ok", "error", "ok"])
+        self.assertEqual(record["results"][1]["error"], "asked to fail")
+
+    def test_a_program_that_dies_leaves_the_rest_missing_and_is_not_retried(self):
+        record = self.run_standin("--crash-after", "1")
+        self.assertEqual([item["status"] for item in record["results"]], ["ok", "missing", "missing"])
+        self.assertEqual(record["exit_code"], 3)
+
+    def test_a_program_that_hangs_is_stopped_and_says_so(self):
+        record = self.run_standin("--hang-after", "1", idle_s=1.5)
+        self.assertTrue(record["timed_out"])
+        self.assertEqual([item["status"] for item in record["results"]], ["ok", "missing", "missing"])
+        self.assertLess(record["wall_ms"], 15000)
+
+    def test_an_engine_that_is_not_here_makes_every_sample_unavailable(self):
+        record = self.run_standin("--unavailable", "no model")
+        self.assertEqual(record["unavailable"], "no model")
+        self.assertEqual({item["status"] for item in record["results"]}, {"unavailable"})
+        found = measure.probe(STANDIN + ["--unavailable", "no model"], "en")
+        self.assertFalse(found["available"])
+
+    def test_a_program_that_does_not_exist_is_unavailable_not_a_crash(self):
+        record = measure.run([os.path.join(self.folder.name, "nothing-here")], "en", self.paths)
+        self.assertIn("did not start", record["unavailable"])
+        found = measure.probe([os.path.join(self.folder.name, "nothing-here")], "en")
+        self.assertFalse(found["available"])
+
+    def test_lines_that_are_not_protocol_are_counted_and_ignored(self):
+        record = self.run_standin("--stray")
+        self.assertEqual(record["stray_lines"], 1)
+        self.assertEqual([item["status"] for item in record["results"]], ["ok"] * 3)
+
+    def test_an_adapter_sees_only_a_few_neutral_variables(self):
+        os.environ["SPEECH_COMPARE_TEST_SECRET"] = "x"
+        self.addCleanup(os.environ.pop, "SPEECH_COMPARE_TEST_SECRET", None)
+        env = measure.clean_env({"ONE": "1"})
+        self.assertNotIn("SPEECH_COMPARE_TEST_SECRET", env)
+        self.assertEqual(env["ONE"], "1")
+        self.assertTrue(set(env) <= set(measure.SAFE_ENV) | {"ONE"})
+
+
+class Stage(unittest.TestCase):
+    def pins(self, size, digest, factor=2.0):
+        return {"stage": {"assets": [{"id": "model", "path": "m.gguf", "size": size, "sha256": digest}], "free_space_factor": factor}}
+
+    def test_a_pinned_file_is_checked_for_presence_size_and_digest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "m.gguf")
+            self.assertEqual(stage.verify(folder, self.pins(4, "0" * 64))["rows"][0]["status"], "missing")
+            with open(path, "wb") as handle:
+                handle.write(b"data")
+            digest = wavtools.sha256(path)
+            self.assertEqual(stage.verify(folder, self.pins(4, digest))["rows"][0]["status"], "ok")
+            self.assertEqual(stage.verify(folder, self.pins(5, digest))["rows"][0]["status"], "wrong size")
+            self.assertEqual(stage.verify(folder, self.pins(4, "0" * 64))["rows"][0]["status"], "wrong digest")
+
+    def test_room_is_checked_for_what_is_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertTrue(stage.verify(folder, self.pins(10, "0" * 64))["room"])
+            self.assertFalse(stage.verify(folder, self.pins(10**18, "0" * 64))["room"])
+            self.assertTrue(stage.verify(os.path.join(folder, "not", "yet"), self.pins(10, "0" * 64))["room"])
+
+    def test_the_pins_agree_with_themselves(self):
+        pins = stage.load_pins()
+        model = pins["model"]
+        self.assertRegex(model["sha256"], r"^[0-9a-f]{64}$")
+        self.assertRegex(pins["engine"]["commit"], r"^[0-9a-f]{40}$")
+        self.assertIn(model["revision"], model["url"])
+        self.assertTrue(model["url"].endswith(model["file"]))
+        asset = pins["stage"]["assets"][0]
+        self.assertEqual((asset["size"], asset["sha256"], asset["path"]), (model["size"], model["sha256"], model["file"]))
+        self.assertTrue({"ru", "en"} <= set(model["languages"]))
+        text = "\n".join(stage.plan("/x", pins))
+        self.assertIn(model["sha256"], text)
+        self.assertIn("curl", text)
+
+
+@unittest.skipUnless(POSIX, "the stand-in program is a script")
+class LocalEngineAdapter(unittest.TestCase):
+    """The adapter of the local engine, against a program that prints what the real command line prints."""
+
+    FAKE = (
+        "#!%s\n"
+        "import json, sys\n"
+        "args = sys.argv[1:]\n"
+        "paths = [l.strip() for l in open(args[args.index('--batch') + 1]) if l.strip()]\n"
+        "print(json.dumps({'type': 'batch_header', 'load_ms': 12.5}), flush=True)\n"
+        "for p in paths:\n"
+        "    if p.endswith('bad.wav'):\n"
+        "        print(json.dumps({'file': p, 'text': '', 'error': 'wav: not 16 kHz'}), flush=True)\n"
+        "    else:\n"
+        "        print(json.dumps({'file': p, 'text': ' heard ' + p.split('/')[-1] + ' ', 'mel_ms': 1.0, 'encode_ms': 2.0, 'decode_ms': 3.0}), flush=True)\n"
+    ) % sys.executable
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.cli = os.path.join(self.folder.name, "fake-cli")
+        with open(self.cli, "w", encoding="utf-8") as handle:
+            handle.write(self.FAKE)
+        os.chmod(self.cli, os.stat(self.cli).st_mode | stat.S_IXUSR)
+        self.model = os.path.join(self.folder.name, "m.gguf")
+        with open(self.model, "wb") as handle:
+            handle.write(b"12345")
+        self.paths = []
+        for name in ("one.wav", "bad.wav"):
+            path = os.path.join(self.folder.name, name)
+            wav(path)
+            self.paths.append(path)
+
+    def argv(self, model=None, size=5):
+        return [sys.executable, "-B", os.path.join(HERE, "adapters", "transcribe_cli.py"), "--cli", self.cli, "--model", model or self.model, "--expect-size", str(size)]
+
+    def test_samples_texts_errors_and_load_time_come_through(self):
+        record = measure.run(self.argv(), "ru", self.paths)
+        self.assertEqual(record["header"]["provenance"], "native")
+        self.assertEqual(record["header"]["load_ms"], 12.5)
+        self.assertEqual([item["status"] for item in record["results"]], ["ok", "error"])
+        self.assertEqual(record["results"][0]["text"], "heard one.wav")
+        self.assertEqual(record["results"][0]["engine_ms"], 6.0)
+        self.assertIn("not 16 kHz", record["results"][1]["error"])
+        self.assertIsNone(record["results"][0]["first_partial_ms"])
+
+    def test_a_missing_model_or_a_model_of_another_size_is_not_run(self):
+        absent = measure.probe(self.argv(model=os.path.join(self.folder.name, "none.gguf")), "ru")
+        self.assertFalse(absent["available"])
+        self.assertIn("not staged", absent["reason"])
+        wrong = measure.probe(self.argv(size=6), "ru")
+        self.assertFalse(wrong["available"])
+        self.assertIn("5 bytes", wrong["reason"])
+        record = measure.run(self.argv(size=6), "ru", self.paths)
+        self.assertEqual({item["status"] for item in record["results"]}, {"unavailable"})
+
+    def test_a_language_the_model_was_not_pinned_for_is_not_run(self):
+        self.assertFalse(measure.probe(self.argv(), "de")["available"])
+
+    def test_the_probe_names_the_program_by_digest(self):
+        found = measure.probe(self.argv(), "en")
+        self.assertTrue(found["available"])
+        self.assertRegex(found["details"]["cli_sha256"], r"^[0-9a-f]{64}$")
+
+
+class EndToEnd(unittest.TestCase):
+    """The whole path with stand-ins: audio, a run, a results file, a score."""
+
+    def test_perfect_answers_score_zero_errors_and_the_report_says_plumbing_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            doc = corpus.load()
+            manifest = corpus.build(folder, doc, speak=tone)
+            lock = os.path.join(folder, "lock.json")
+            with open(lock, "w", encoding="utf-8") as handle:
+                json.dump(corpus.lock_for(manifest), handle)
+            script = os.path.join(folder, "script.json")
+            with open(script, "w", encoding="utf-8") as handle:
+                json.dump({p["id"]: report.said(p) for p in doc["phrases"]}, handle, ensure_ascii=False)
+            out = os.path.join(folder, "results.json")
+            saved = corpus.LOCK
+            corpus.LOCK = lock
+            self.addCleanup(setattr, corpus, "LOCK", saved)
+            code = speech_compare.main(
+                ["run", "--audio", folder, "--adapter", "standin", "--adapter-args", "--partials --script " + script, "--label", "stand-in", "--out", out, "--cold", "1", "--passes", "2"]
+            )
+            self.assertEqual(code, 0)
+            results = json.loads(read_text(out))
+            arm = results["arms"]["stand-in"]
+            self.assertEqual(arm["provenance"], "simulated")
+            self.assertEqual({run["mode"] for run in arm["runs"]}, {"cold", "warm"})
+            self.assertEqual(arm["probes"]["ru"]["available"], True)
+            phrases = {p["id"]: p for p in doc["phrases"]}
+            summary = report.summarize_arm(arm, phrases)
+            for key, cell in summary["scores"].items():
+                if cell["samples"]:
+                    self.assertEqual(cell["wer"], 0.0, key)
+                    self.assertEqual(cell["failed"], 0, key)
+                    for kind, (exact, loose, total) in cell["keep"].items():
+                        self.assertEqual(loose, total, (key, kind))
+                else:
+                    self.assertEqual(cell["silence_nonempty"], 0, key)
+            self.assertEqual(summary["drift"]["ru"][0], 0)
+            text = report.render(results, phrases, split="heldout")
+            self.assertIn("PLUMBING ONLY", text)
+            self.assertIn("| ru | ru | heldout |", text)
+            self.assertIn("0.0%", text)
+
+    def test_wrong_and_lost_answers_are_counted_and_a_missing_engine_is_unknown_not_zero(self):
+        doc = corpus.load()
+        phrases = {p["id"]: p for p in doc["phrases"]}
+        said = report.said(phrases["en_h1"])
+        good = {"index": 0, "id": "en_h1", "pass": 1, "status": "ok", "text": said, "final_ms": 10.0, "audio_ms": 5000.0}
+        wrong = dict(good, id="en_h1", index=1, text="run get rebase main and then push the branch")
+        lost = dict(good, id="en_h2", index=2, status="missing", text="")
+        silent = {"index": 3, "id": "any_s2", "pass": 1, "status": "ok", "text": "thank you", "final_ms": 5.0, "audio_ms": 3000.0}
+        record = {"mode": "warm", "lang": "en", "results": [good, wrong, lost, silent], "wall_ms": 1.0, "spawn_to_header_ms": 1.0, "header": {"provenance": "native"}, "cpu_user_s": 0.1, "cpu_sys_s": 0.0, "peak_rss_mb": 10.0, "timed_out": False, "exit_code": 0, "unavailable": None}
+        summary = report.summarize_arm({"runs": [record]}, phrases)
+        cell = summary["scores"][("en", "en", "heldout")]
+        self.assertEqual((cell["samples"], cell["failed"], cell["ok"]), (3, 1, 2))
+        self.assertGreater(cell["wer"], 0.0)
+        self.assertEqual(cell["keep"]["command"], (1, 1, 2))
+        self.assertEqual(cell["keep"]["file"], (0, 0, 1))
+        quiet = summary["scores"][("en", "any", "heldout")]
+        self.assertEqual((quiet["silence_nonempty"], quiet["silence_words"]), (1, 2))
+        text = report.render({"meta": {}, "arms": {"nothing": {"adapter": "x", "probes": {"ru": {"available": False, "reason": "not here"}}, "runs": []}}}, phrases)
+        self.assertIn("NOT available", text)
+        self.assertIn("Nothing was run.", text)
+        self.assertNotIn("PLUMBING ONLY", text)
+
+    def test_a_recognizer_that_cannot_run_is_a_gap_and_the_others_are_scored_alone_then_side_by_side(self):
+        """A built-in arm held back by system Dictation (a fixture says so; no setting is read or changed)."""
+        doc = corpus.load()
+        phrases = {p["id"]: p for p in doc["phrases"]}
+        with tempfile.TemporaryDirectory() as folder:
+            manifest = corpus.build(folder, doc, speak=tone)
+            lock = os.path.join(folder, "lock.json")
+            with open(lock, "w", encoding="utf-8") as handle:
+                json.dump(corpus.lock_for(manifest), handle)
+            saved = corpus.LOCK
+            corpus.LOCK = lock
+            self.addCleanup(setattr, corpus, "LOCK", saved)
+            perfect = os.path.join(folder, "perfect.json")
+            with open(perfect, "w", encoding="utf-8") as handle:
+                json.dump({p["id"]: report.said(p) for p in doc["phrases"]}, handle, ensure_ascii=False)
+            slipped = os.path.join(folder, "slipped.json")
+            with open(slipped, "w", encoding="utf-8") as handle:
+                answers = {p["id"]: report.said(p) for p in doc["phrases"]}
+                answers["en_h1"] = "run get rebase main and then push the branch"
+                json.dump(answers, handle, ensure_ascii=False)
+            made = {}
+            for label, script, more in (("local", perfect, ""), ("other", slipped, " --fail en_h2")):
+                made[label] = os.path.join(folder, label + ".json")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    code = speech_compare.main(
+                        ["run", "--audio", folder, "--adapter", "standin", "--adapter-args", "--script " + script + more, "--label", label, "--out", made[label], "--cold", "0", "--passes", "1"]
+                    )
+                self.assertEqual(code, 0)
+            arms = {label: json.loads(read_text(path))["arms"][label] for label, path in made.items()}
+        reason = "system Dictation is turned off, so this recognizer cannot run; no setting is changed here"
+        gap = {"available": False, "gap": "dictation_off", "reason": reason, "details": {"dictation": "off", "dictation_source": "fixture"}}
+        arms["built-in"] = {"adapter": "mac-sfspeech", "provenance": "none", "probes": {"ru": gap, "en": gap}, "runs": []}
+        text = report.render({"meta": {}, "arms": arms}, phrases, split="heldout")
+        self.assertRegex(text, r"\| built-in \| en \| no \| dictation_off \|")
+        self.assertIn("System Dictation is OFF (a test fixture said so", text)
+        self.assertRegex(text, r"\| built-in \| ru \| no \| dictation_off \|")
+        for label in ("local", "other"):
+            self.assertRegex(text, r"\| %s \| en \| yes \| - \|" % label)
+        section = text.split("## Same clips")[1]
+        self.assertNotIn("built-in", section)
+        row = re.search(r"\| en \| local \| other \| (\d+) \| 1 \| 0\.0% \| ([0-9.]+)% \| ([+-][0-9.]+) to ([+-][0-9.]+) points \|", section)
+        self.assertIsNotNone(row, section)
+        self.assertGreater(float(row.group(2)), 0.0)
+        self.assertLessEqual(float(row.group(3)), float(row.group(4)))
+
+    def test_with_no_two_arms_on_the_same_clips_nothing_is_set_side_by_side(self):
+        phrases = {p["id"]: p for p in corpus.load()["phrases"]}
+        nothing = {"adapter": "x", "provenance": "none", "probes": {"en": {"available": False, "gap": "model_not_staged", "reason": "no model"}}, "runs": []}
+        text = report.render({"meta": {}, "arms": {"a": nothing, "b": nothing}}, phrases)
+        self.assertIn("model_not_staged", text)
+        self.assertIn("Unknown: no two arms answered the same clips", text)
+
+    def test_the_computer_is_named_once_when_it_is_the_same_and_under_each_arm_when_not(self):
+        phrases = {p["id"]: p for p in corpus.load()["phrases"]}
+
+        def arm(computer):
+            return {"adapter": "x", "provenance": "native", "machine": computer, "probes": {}, "runs": []}
+
+        same = report.render({"meta": {}, "arms": {"a": arm("Apple M4, macOS"), "b": arm("Apple M4, macOS")}}, phrases)
+        self.assertEqual(same.count("Apple M4, macOS"), 1)
+        apart = report.render({"meta": {}, "arms": {"a": arm("Apple M4, macOS"), "b": arm("Core i7, Windows")}}, phrases)
+        self.assertEqual((apart.count("Apple M4, macOS"), apart.count("Core i7, Windows")), (1, 1))
+        unnamed = report.render({"meta": {}, "arms": {"a": {"adapter": "x", "probes": {}, "runs": []}}}, phrases)
+        self.assertIn("unknown", unnamed)
+
+
+class Safety(unittest.TestCase):
+    """What the tools must never do, read from their own text."""
+
+    def test_the_built_in_helper_never_asks_downloads_or_listens(self):
+        source = read_text(os.path.join(HERE, "adapters", "builtin_mac.swift"))
+        code = "\n".join(line for line in source.splitlines() if not line.strip().startswith("//"))
+        for word in ("requestAuthorization", "assetInstallationRequest", "downloadAndInstall", "AVAudioEngine", "AVCaptureDevice", "URLSession", "reserve(locale"):
+            self.assertNotIn(word, code)
+        self.assertIn("requiresOnDeviceRecognition = true", code)
+
+    def test_the_built_in_helper_reads_system_dictation_and_never_changes_a_setting(self):
+        source = read_text(os.path.join(HERE, "adapters", "builtin_mac.swift"))
+        code = "\n".join(line for line in source.splitlines() if not line.strip().startswith("//"))
+        for word in ("CFPreferencesSet", "CFPreferencesSynchronize", "UserDefaults", "Process(", "NSTask", "NSAppleScript", "/usr/bin/defaults"):
+            self.assertNotIn(word, code)
+        self.assertEqual(code.count("CFPreferencesCopyAppValue"), 1)
+
+    def test_no_tool_touches_the_network(self):
+        banned = re.compile(r"^\s*(import|from)\s+(socket|ssl|urllib|http|ftplib|smtplib|requests|xmlrpc)\b", re.M)
+        for root, _, files in os.walk(HERE):
+            for name in files:
+                if name.endswith(".py") and name != os.path.basename(__file__):
+                    text = read_text(os.path.join(root, name))
+                    self.assertIsNone(banned.search(text), name)
+
+
+if __name__ == "__main__":
+    unittest.main()
