@@ -278,8 +278,11 @@ fn alive_after_window_closes(cx: &mut TestAppContext, pane: PaneId, told: Vec<Ev
     watch(&mut made, "the model of the window", &workspace);
     cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
     drop(workspace);
+    // What an entity owned is let go of when the app next flushes its effects, and a window that is closed with a Thread that is not at work has nothing left that would update the app
+    // (no timer, no frame): the model of the window reads as gone while its panes are still held by it. So each tick of the clock is followed by an update, which is that flush.
     for _ in 0..8 {
         settle_clock(cx);
+        cx.update(|_| ());
     }
     made.into_iter().filter(|(_, alive)| alive()).map(|(name, _)| name).collect()
 }
@@ -326,4 +329,93 @@ fn a_window_of_nothing_that_is_closed_lets_go_of_its_view(cx: &mut TestAppContex
         settle_clock(cx);
     }
     assert!(made.iter().all(|(_, alive)| !alive()), "the test platform keeps the view of a window that was closed");
+}
+
+/// Windows opened and closed one after another, as a person opens one for a Thread and closes it all day: each lets go of what it made, whatever the ones before it left, and the terminal of
+/// its Thread that something else still holds (the card of another window, a script) stays what it is without keeping a view of the closed window alive. Once that holder lets go, so does the terminal.
+#[gpui_kit::test]
+fn windows_opened_and_closed_one_after_another_each_let_go_and_a_terminal_held_elsewhere_keeps_only_itself(cx: &mut TestAppContext) {
+    let mut held = Vec::new();
+    for round in 0..4 {
+        let pane: PaneId = 8300 + 10 * round;
+        let (_guard, handle, workspace) = scene(cx, pane, spoken());
+        settle(cx, handle);
+        settle(cx, handle);
+        let mut made = made_by(cx, &workspace, pane);
+        // The terminal of the Thread is the one that something else holds, so it is alive for as long as that does, and what is asked is what it takes along.
+        made.retain(|(name, _)| *name != "its terminal");
+        made.extend(made_by(cx, &workspace, pane + 1));
+        watch(&mut made, "the model of the window", &workspace);
+        held.push(cx.update(|cx| workspace.read(cx).panes[&pane].terminal.clone()));
+        cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
+        drop(workspace);
+        for _ in 0..8 {
+            settle_clock(cx);
+            cx.update(|_| ());
+        }
+        let alive: Vec<&'static str> = made.into_iter().filter(|(_, alive)| alive()).map(|(name, _)| name).collect();
+        assert!(alive.is_empty(), "round {round}: a terminal that is held elsewhere keeps alive: {alive:?}");
+    }
+    let weak: Vec<_> = held.iter().map(|terminal| terminal.downgrade()).collect();
+    assert!(weak.iter().all(|terminal| terminal.upgrade().is_some()), "what is held is still there");
+    drop(held);
+    for _ in 0..4 {
+        settle_clock(cx);
+        cx.update(|_| ());
+    }
+    assert!(weak.iter().all(|terminal| terminal.upgrade().is_none()), "a terminal that nothing holds any more is still alive");
+}
+
+/// A 1 x 1 picture of a colour of its own for each `n`, as the bytes that an answer carries inline.
+fn picture(n: usize) -> std::sync::Arc<gpui_kit::Image> {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(1, 1, image::Rgba([(n % 256) as u8, (n / 256) as u8, 7, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    std::sync::Arc::new(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png))
+}
+
+/// The pictures that Threads draw from bytes are held in one room for the whole window, and nothing says whose each one was, so the picture that a Thread drew stays when the Thread is closed. The frames of
+/// the Thread beside it give back what is over the room, the one drawn longest ago first, and that is the picture of the Thread that is gone: GPUI lets go of its pixels and its texture with it.
+#[gpui_kit::test]
+fn the_picture_that_a_closed_thread_drew_is_given_back_once_more_come_than_the_room_holds(cx: &mut TestAppContext) {
+    use crate::picture_cache::{ROOM_OF_BYTES, noted, source_of_bytes, start_over};
+    let _clock = crate::widgets::step_clock_in_test();
+    start_over();
+    let shown = picture(900);
+    let words = format!("Here it is:\n\n![shot](data:image/png;base64,{})", crate::mcp::base64(&shown.bytes));
+    let drew: Vec<Event> = hello()
+        .into_iter()
+        .chain([
+            Event::User { text: "Show me".into(), queued: false, files: Vec::new() },
+            Event::Said { text: words, fresh: true },
+            Event::Done { how: How::Fine, words: "Done".into(), secs: 1 },
+        ])
+        .collect();
+    let (_guard, handle, workspace) = window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[7401, 7402], "threads", window, cx);
+        ws.active = 0;
+        for (pane, told) in [(7401, drew), (7402, hello())] {
+            ws.panes[&pane].terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
+            ws.chat_changed(pane, window, cx);
+        }
+        ws
+    });
+    for _ in 0..3 {
+        settle(cx, handle);
+    }
+    assert!(noted().contains(&shown.id), "the Thread that said it draws its picture from bytes: {:?}", noted());
+    assert!(cx.update(|cx| shown.is_asset_cached(cx)), "and GPUI holds the picture");
+    with(cx, handle, &workspace, |ws, window, cx| ws.request_close_pane(7401, false, window, cx));
+    // Pictures that others drew, more than the room holds, and the time for the closed Thread's to be the one drawn longest ago and not drawn lately.
+    for n in 0..ROOM_OF_BYTES.most + 4 {
+        source_of_bytes(&picture(n));
+    }
+    for _ in 0..8 {
+        settle(cx, handle);
+    }
+    assert!(!noted().contains(&shown.id), "the picture of the Thread that was closed is still held among {} pictures", noted().len());
+    assert!(!cx.update(|cx| shown.is_asset_cached(cx)), "and GPUI still holds its pixels");
+    assert_eq!(noted().len(), ROOM_OF_BYTES.most, "what is held is no more than the room");
+    // The room is kept for the thread that runs the tests, so it is left empty for the test that comes next.
+    start_over();
 }

@@ -24,7 +24,9 @@ fn a_git_that_says_without_end_is_ended_where_its_words_are_cut_and_not_at_its_t
 #[test]
 fn what_git_says_to_the_bound_exactly_is_whole_and_one_byte_more_is_cut() {
     for (bytes, cut) in [(0, false), (GIT_MOST - 1, false), (GIT_MOST, false), (GIT_MOST + 1, true)] {
-        let (said, was_cut) = read_within(&mut shell(&format!("head -c {bytes} /dev/zero")), Duration::from_secs(60)).unwrap();
+        // The `head` of a Mac refuses a count of nothing as a fault of its own, so a git that says nothing is a program that ends well and says nothing.
+        let script = if bytes == 0 { "true".to_string() } else { format!("head -c {bytes} /dev/zero") };
+        let (said, was_cut) = read_within(&mut shell(&script), Duration::from_secs(60)).unwrap();
         assert_eq!((was_cut, said.len() as u64), (cut, bytes.min(GIT_MOST)), "{bytes} bytes said");
     }
 }

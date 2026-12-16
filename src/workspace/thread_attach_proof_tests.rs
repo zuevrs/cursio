@@ -269,7 +269,9 @@ fn a_project_under_the_home_folder_is_gone_on_in_when_the_program_tells_its_fold
     scene.stand_in.comes_up_in(cx, &terminal, begun, &Way::Ignores(told)).expect("up");
     look(cx, 3);
     assert_eq!(front_of(cx, &scene.workspace, scene.tab), begun, "the Thread went on: the folder it told is the folder that was chosen");
-    assert_eq!(folder_of(cx, &scene.workspace, begun), Some(place), "and the Thread works in the project, as the chip of its Thread says it");
+    // The chip says the folder as the program told it, and this home lies under the temporary folder, which a Mac keeps behind a link (`/tmp`): it is the project where the disk names both alike.
+    let chip = folder_of(cx, &scene.workspace, begun).map(|folder| crate::os_fs::canonical(&folder).unwrap_or(folder));
+    assert_eq!(chip, Some(place), "and the Thread works in the project, as the chip of its Thread says it");
 }
 
 #[gpui_kit::test]

@@ -1512,6 +1512,16 @@ mod tests {
         forget_in(&mut all, WindowId::from(2_u64));
         assert!(all.is_empty());
     }
+
+    #[test]
+    fn the_glass_behind_a_window_is_found_by_the_window_that_made_it_even_when_the_system_has_reused_the_number() {
+        // The same for the glass behind everything: the entry under a number is the second window's, and the late close of the first window of that number must not take it.
+        let mut all = HashMap::from([(10, Glassed { window: WindowId::from(2_u64), view: 8 })]);
+        forget_glass_in(&mut all, WindowId::from(1_u64));
+        assert!(all.contains_key(&10), "the number is the second window's now");
+        forget_glass_in(&mut all, WindowId::from(2_u64));
+        assert!(all.is_empty());
+    }
 }
 
 
