@@ -128,6 +128,10 @@ mod unhappy_repos_tests;
 #[cfg(test)]
 mod halfway_tests;
 #[cfg(test)]
+mod revert_line_ends_tests;
+#[cfg(test)]
+mod legacy_text_tests;
+#[cfg(test)]
 mod head_file_tests;
 #[cfg(test)]
 mod unhappy_repos2_tests;
@@ -279,6 +283,8 @@ mod standing_env_tests;
 /// A clone rooted in the person's home says what it tracks, and not what the person keeps beside it.
 #[cfg(test)]
 mod home_top_tests;
+/// The line ends that a file keeps when a hunk is taken back from it: `git apply` writes every line as git writes a file, and a file of another kind comes back changed in every line.
+mod line_ends;
 /// The top of the working tree that a project's folder is in: where the files that `status` names are found (b4014). The window alone asks it.
 mod top;
 #[allow(unused_imports)]
@@ -1945,6 +1951,11 @@ pub fn diff_text(root: &Path, path: &str, scope: Scope) -> Result<String, Error>
     diff_all(root, Some(path), scope)
 }
 
+/// `diff_text` as git wrote it, in bytes: what a patch of one hunk is made of (`patch_bytes_for`).
+fn diff_bytes(root: &Path, path: &str, scope: Scope) -> Result<Vec<u8>, Error> {
+    diff_ran(root, Some(path), scope, context::USUAL, None).map(|ran| ran.stdout)
+}
+
 /// What git writes for the whole project, or with a `path` for that one, in a scope: for a person or an agent to read.
 /// A file that git does not track yet is not in a diff (`status` lists it).
 pub fn diff_all(root: &Path, path: Option<&str>, scope: Scope) -> Result<String, Error> {
@@ -1965,6 +1976,12 @@ pub fn diff_against(root: &Path, path: Option<&str>, base: &str, lines: usize) -
 
 /// `diff_in`, with the branch that a person picked as the base for the part that differs from the base (none: the usual one).
 fn diff_from(root: &Path, path: Option<&str>, scope: Scope, lines: usize, picked: Option<&str>) -> Result<String, Error> {
+    diff_ran(root, path, scope, lines, picked).map(|ran| ran.out())
+}
+
+/// What git said for `diff_from`, as it said it. A letter of a file that is not UTF-8 (Windows-1251, Windows-1252, Shift-JIS) is its bytes in it, where the text of `diff_from` has U+FFFD for each
+/// of them: a patch is made of the bytes.
+fn diff_ran(root: &Path, path: Option<&str>, scope: Scope, lines: usize, picked: Option<&str>) -> Result<Ran, Error> {
     let spec = path.map(spec).transpose()?;
     let base_oid = match (scope, picked) {
         (Scope::BranchBase, Some(picked)) => Some(merge_base_against(root, picked)?),
@@ -1993,7 +2010,7 @@ fn diff_from(root: &Path, path: Option<&str>, scope: Scope, lines: usize, picked
         args.push(spec);
         args.extend(before.as_deref());
     }
-    git_ok(root, &args, QUICK, true, None).map(|ran| ran.out())
+    git_ok(root, &args, QUICK, true, None)
 }
 
 /// The name that the file `path` had at `base` when the branch renamed it to `path`: none for a file that was not renamed.
@@ -2028,42 +2045,45 @@ fn starts_new(start: usize, old: usize, new: usize) -> usize {
 /// taking out). The patch has that hunk and no other, so it is made to be applied to the index as it is: the lines are
 /// counted again and the place is where the hunk is in the index and not where it was among the hunks before it, so
 /// that a hunk that is staged alone is not put where the same lines are elsewhere. What a line ends with (a
-/// carriage return too) is as it was. None when the file has no hunk with that head.
-pub fn patch_for(path: &str, text: &str, head: &str, undo: bool) -> Option<String> {
-    let same = |line: &str| line.trim_end_matches('\r') == head.trim_end_matches('\r');
-    let lines: Vec<&str> = text.strip_suffix('\n').unwrap_or(text).split('\n').collect();
-    let first = lines.iter().position(|line| line.starts_with("@@ ") && same(line))?;
-    let body: Vec<&str> = lines[first + 1..].iter().copied().take_while(|line| !line.starts_with('@') && !line.starts_with("diff --git ")).collect();
-    let (old_start, new_start, rest) = head_starts(lines[first])?;
+/// carriage return too) is as it was, and so is every byte of a line: a file that is not UTF-8 (Windows-1251, Windows-1252, Shift-JIS) has its letters in the patch as it has them, and no
+/// letter of it is the replacement character of a text that was read from it. The head is the text of that line, as `diff::Hunk::head` has it (the words after its numbers, which git does not read
+/// in a patch, are written as that text too). None when the file has no hunk with that head.
+pub fn patch_bytes_for(path: &str, text: &[u8], head: &str, undo: bool) -> Option<Vec<u8>> {
+    let same = |line: &[u8]| String::from_utf8_lossy(line).trim_end_matches('\r') == head.trim_end_matches('\r');
+    let lines: Vec<&[u8]> = text.strip_suffix(b"\n").unwrap_or(text).split(|byte| *byte == b'\n').collect();
+    let first = lines.iter().position(|line| line.starts_with(b"@@ ") && same(line))?;
+    let body: Vec<&[u8]> = lines[first + 1..].iter().copied().take_while(|line| !line.starts_with(b"@") && !line.starts_with(b"diff --git ")).collect();
+    let head_line = String::from_utf8_lossy(lines[first]);
+    let (old_start, new_start, rest) = head_starts(&head_line)?;
     // What the patch that is made takes out of the file it is applied to (the index), and what it puts there.
     let (mut taken, mut put) = (0, 0);
-    let mut out = String::new();
+    let mut out: Vec<u8> = Vec::new();
     for line in &body {
-        match line.chars().next() {
-            Some(sign @ ('+' | '-')) => {
+        match line.first() {
+            Some(sign @ (b'+' | b'-')) => {
                 // A line that the hunk puts in is, when the hunk is taken out instead, a line that is taken out.
-                let puts = (sign == '+') != undo;
+                let puts = (*sign == b'+') != undo;
                 if puts {
                     put += 1;
                 } else {
                     taken += 1;
                 }
-                out.push(if puts { '+' } else { '-' });
-                out.push_str(&line[1..]);
+                out.push(if puts { b'+' } else { b'-' });
+                out.extend_from_slice(&line[1..]);
             }
-            Some('\\') => out.push_str(line),
+            Some(b'\\') => out.extend_from_slice(line),
             first => {
                 taken += 1;
                 put += 1;
                 // A blank line of context that an editor took the space from (`""`, or `"\r"` in a file with
                 // carriage returns) is given it back.
-                if first != Some(' ') {
-                    out.push(' ');
+                if first != Some(&b' ') {
+                    out.push(b' ');
                 }
-                out.push_str(line);
+                out.extend_from_slice(line);
             }
         }
-        out.push('\n');
+        out.push(b'\n');
     }
     // It begins where the hunk is in the index: the index is the file that was for putting in, and the file that is
     // for taking out.
@@ -2076,9 +2096,15 @@ pub fn patch_for(path: &str, text: &str, head: &str, undo: bool) -> Option<Strin
     } else {
         format!("--- a/{path}\n+++ b/{path}")
     };
-    Some(format!(
-        "diff --git a/{path} b/{path}\n{file_header}\n@@ -{at},{taken} +{place},{put} @@{rest}\n{out}"
-    ))
+    let mut patch = format!("diff --git a/{path} b/{path}\n{file_header}\n@@ -{at},{taken} +{place},{put} @@{rest}\n").into_bytes();
+    patch.extend_from_slice(&out);
+    Some(patch)
+}
+
+/// `patch_bytes_for` of a diff that is text, with the patch as text: for the tests that read a patch.
+#[cfg(test)]
+pub fn patch_for(path: &str, text: &str, head: &str, undo: bool) -> Option<String> {
+    patch_bytes_for(path, text.as_bytes(), head, undo).and_then(|patch| String::from_utf8(patch).ok())
 }
 
 /// A path that a patch can name as it is, with no quoting: a file that has a tab, a quote, a backslash or a line
@@ -2092,11 +2118,11 @@ fn hunk_apply(root: &Path, path: &str, head: &str, undo: bool) -> Result<(), Err
     if path.ends_with('/') || !plain_name(&path) {
         return Err(Error::BadPath { path });
     }
-    let text = diff_text(root, &undashed(&path), if undo { Scope::Staged } else { Scope::Unstaged })?;
-    let patch = patch_for(&path, &text, head, undo).ok_or(Error::Stale)?;
+    let text = diff_bytes(root, &undashed(&path), if undo { Scope::Staged } else { Scope::Unstaged })?;
+    let patch = patch_bytes_for(&path, &text, head, undo).ok_or(Error::Stale)?;
     // Not `--reverse`, and not `--recount`: the patch says exactly where it goes and how long it is. The index only:
     // the folder is as it is.
-    git_ok(root, &["apply", "--cached", "--whitespace=nowarn", "-"], WRITE, false, Some(patch.as_bytes())).map(|_| ())
+    git_ok(root, &["apply", "--cached", "--whitespace=nowarn", "-"], WRITE, false, Some(patch.as_slice())).map(|_| ())
 }
 
 /// Puts one hunk of a file in the next commit: the one whose head is `head` in the diff of `Scope::Unstaged`.
@@ -2110,15 +2136,23 @@ pub fn unstage_hunk(root: &Path, path: &str, head: &str) -> Result<(), Error> {
     hunk_apply(root, path, head, true)
 }
 
-/// Reverts one unstaged hunk of a file in the working tree: the one whose head is `head` in `Scope::Unstaged`.
+/// Reverts one unstaged hunk of a file in the working tree: the one whose head is `head` in `Scope::Unstaged`. The lines that the hunk does not touch end as they did: `git apply` writes the
+/// whole file as git writes a file (`core.autocrlf`, the attributes), and the file is given its line ends back (`line_ends`).
 pub fn revert_hunk(root: &Path, path: &str, head: &str) -> Result<(), Error> {
     let path = clean(path)?;
     if path.ends_with('/') || !plain_name(&path) {
         return Err(Error::BadPath { path });
     }
-    let text = diff_text(root, &undashed(&path), Scope::Unstaged)?;
-    let patch = patch_for(&path, &text, head, true).ok_or(Error::Stale)?;
-    git_ok(root, &["apply", "--whitespace=nowarn", "-"], WRITE, false, Some(patch.as_bytes())).map(|_| ())
+    let text = diff_bytes(root, &undashed(&path), Scope::Unstaged)?;
+    let patch = patch_bytes_for(&path, &text, head, true).ok_or(Error::Stale)?;
+    // Git names the file from the top of the tree, whatever folder `root` is in.
+    let file = top::top_of(root).join(&path);
+    let before = line_ends::read(&file);
+    git_ok(root, &["apply", "--whitespace=nowarn", "-"], WRITE, false, Some(patch.as_slice()))?;
+    if let Some(before) = before {
+        line_ends::put_back(&file, &before);
+    }
+    Ok(())
 }
 
 /// Every hunk of a file in a scope, to choose from: what `diff` says, read.
