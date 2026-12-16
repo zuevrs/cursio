@@ -31,6 +31,10 @@ mod agents;
 mod agents_health;
 mod ask;
 mod asked;
+// The assistants a person keeps, and the file they are kept in (`assistants.rs`). Nothing in the window asks for them yet, so the window's own build leaves them out; the session
+// server and the tests build them, and what asks for them first in the window takes the gate off.
+#[cfg(any(test, not(feature = "gui")))]
+mod assistants;
 mod browser;
 mod build_stamp;
 mod chat;
