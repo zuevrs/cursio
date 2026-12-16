@@ -50,6 +50,26 @@ fn reading_what_a_helper_asks_is_still_an_answer_and_not_an_error() {
 }
 
 #[test]
+fn a_choice_that_found_nothing_asked_is_an_error_and_a_choice_that_was_pressed_is_not() {
+    // Exit 1 of `answer` is "nothing is being asked": an answer to a read, but where an option was given no key was pressed, and the call
+    // must not look like one that chose.
+    let nothing = "cursio: nothing is being asked in pane 7 (what it shows is in `cursio read 7`)\n";
+    for arguments in [json!({ "pane": 7, "option": 2 }), json!({ "pane": 7, "choice": "yes" })] {
+        let fake = Fake::giving(move |_| outcome(1, "", nothing));
+        let srv = server(&Options::default(), &fake);
+        let answer = call_tool(&srv, "agent_answer", arguments.clone());
+        assert_eq!(answer["result"]["isError"], true, "{arguments}: nothing was pressed: {answer}");
+        assert!(text_of(&answer).starts_with("nothing is being asked in pane 7"), "{arguments}: {answer}");
+
+        let fake = Fake::giving(|_| outcome(0, "chose 2. Reject\n", ""));
+        let srv = server(&Options::default(), &fake);
+        let answer = call_tool(&srv, "agent_answer", arguments.clone());
+        assert_eq!(answer["result"]["isError"], false, "{arguments}: {answer}");
+        assert_eq!(text_of(&answer), "chose 2. Reject", "{arguments}");
+    }
+}
+
+#[test]
 fn the_tools_say_that_an_agent_answers_a_helpers_questions_and_that_what_it_asks_to_be_allowed_is_the_users() {
     let tools = all_tools(&Options::default());
     let about = |name: &str| tools.iter().find(|tool| tool.name == name).unwrap_or_else(|| panic!("{name}")).about;

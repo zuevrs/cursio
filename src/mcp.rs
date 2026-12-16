@@ -1144,13 +1144,9 @@ pub fn pane_tools() -> Vec<Tool> {
                     .whole("option")
                     .map(|option| option.to_string())
                     .or_else(|| params.some("choice").map(str::to_string));
-                Ok(Argv::of(&["answer"])
-                    .machine(params)
-                    .word("--")
-                    .word(params.pane()?)
-                    .word_if(option.as_deref())
-                    .done(30)
-                    .answering(&[0, 1]))
+                let call = Argv::of(&["answer"]).machine(params).word("--").word(params.pane()?).word_if(option.as_deref()).done(30);
+                // "Nothing is being asked" (exit 1) is what a read is answered with; a choice that exits 1 pressed no key, and is a failure.
+                Ok(if option.is_some() { call } else { call.answering(&[0, 1]) })
             },
         ),
         Tool::new(
