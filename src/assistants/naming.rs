@@ -109,7 +109,7 @@ impl Snapshot {
     pub fn rename(&mut self, id: &AssistantId, raw: &str, seen: u64, now: u64) -> Result<(), Fault> {
         let name = names::clean(raw).map_err(Fault::Name)?;
         let (scope, current) = {
-            let one = self.to_change(id, seen)?;
+            let one = self.open_for_change(id, seen)?;
             (one.scope.clone(), one.name.clone())
         };
         if current == name {
@@ -120,7 +120,7 @@ impl Snapshot {
             self.name_is_free(&scope, &name, Some(id))?;
         }
         let key = names::key(&name);
-        let one = self.to_change(id, seen)?;
+        let one = self.open_for_change(id, seen)?;
         if !same_name {
             // A name that it is called again is no former name of it any more.
             one.former_names.retain(|old| names::key(old) != key);

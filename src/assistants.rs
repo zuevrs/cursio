@@ -18,10 +18,12 @@
 //! - `id`: the ids of an assistant, of a binding and of a Project. Random, and never made of a name, an owner or a scope.
 //! - `names`: how a name is cleaned and compared.
 //! - `naming`: finding an assistant by the name that was typed, and renaming one without giving its name to another by chance.
+//! - `boundary`: which Projects and folders an assistant may be used in, looked at on the disk when it is looked up and when it is used.
 //! - `record`: the data of an assistant.
 //! - `snapshot`: one read of the file in memory, with every rule of what may be changed.
 //! - `store`: reads the file, and changes it under the turn that two windows take.
 
+pub mod boundary;
 pub mod file;
 pub mod id;
 pub mod names;
@@ -30,6 +32,8 @@ pub mod record;
 pub mod snapshot;
 pub mod store;
 
+#[cfg(test)]
+mod boundary_tests;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]
@@ -77,6 +81,8 @@ pub enum Fault {
     NameWasUsed { by: id::AssistantId },
     /// The assistant was changed after the caller read it: this is its revision now.
     Stale { revision: u64 },
+    /// The folder cannot be named for the assistant.
+    Place(boundary::Denied),
 }
 
 impl std::fmt::Display for Fault {
@@ -96,6 +102,7 @@ impl std::fmt::Display for Fault {
             Fault::NameTaken { .. } => out.write_str("another assistant here has that name: choose another"),
             Fault::NameWasUsed { .. } => out.write_str("another assistant here used to have that name: it has to let go of it first, or choose another"),
             Fault::Stale { .. } => out.write_str("the assistant was changed since it was opened: open it again and make the change once more"),
+            Fault::Place(denied) => denied.fmt(out),
         }
     }
 }

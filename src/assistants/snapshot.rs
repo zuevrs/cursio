@@ -4,6 +4,7 @@
 //! Whoever changes assistants does it through `Store::change`, which reads again under the turn to change the file, makes the change to the newest copy and writes it whole.
 //! Nothing here touches a disk, so every rule of what may be done is tested on data alone.
 
+use super::boundary::names_its_folder;
 use super::file::{Doc, Found, Loaded};
 use super::id::AssistantId;
 use super::names;
@@ -90,7 +91,7 @@ impl Snapshot {
         let host = names::line(&host, "Computer's name", true)?;
         let talks = seat(talks, "agent it talks with")?;
         let works = works.map(|works| seat(works, "agent it works with")).transpose()?;
-        scope_agrees(&scope, &allowed)?;
+        scope_agrees(&host, &scope, &allowed)?;
         self.name_is_free(&scope, &name, None)?;
         let id = AssistantId::fresh(|id| self.get(id).is_some()).ok_or(Fault::NoId)?;
         self.assistants.push(Assistant {
@@ -114,7 +115,7 @@ impl Snapshot {
 
     /// The assistant `id` for a change that the caller made from a view of it at revision `seen`: it has to be there, in use, and not changed since that view. A change that is made to what
     /// it was not made from would take away what another made in between.
-    pub(super) fn to_change(&mut self, id: &AssistantId, seen: u64) -> Result<&mut Assistant, Fault> {
+    pub(super) fn open_for_change(&mut self, id: &AssistantId, seen: u64) -> Result<&mut Assistant, Fault> {
         let one = self.assistants.iter_mut().find(|one| &one.id == id).ok_or_else(|| Fault::Unknown(id.clone()))?;
         if !one.is_active() {
             return Err(Fault::Archived(id.clone()));
@@ -136,10 +137,14 @@ pub(super) fn seat(raw: Seat, what: &'static str) -> Result<Seat, Fault> {
     Ok(Seat { agent, model })
 }
 
-/// A Project's own assistant is allowed in that Project and no other, a personal one in the Projects that are named (each once, and no more than `MOST_ALLOWED`).
-fn scope_agrees(scope: &Scope, allowed: &[Allowed]) -> Result<(), Fault> {
+/// A Project's own assistant is allowed in that Project and no other, a personal one in the Projects that are named (each once, and no more than `MOST_ALLOWED`), and each
+/// Project says by its id which folder of the Computer `host` it is.
+fn scope_agrees(host: &str, scope: &Scope, allowed: &[Allowed]) -> Result<(), Fault> {
     if allowed.len() > MOST_ALLOWED {
         return Err(Fault::Full { what: "Projects for one assistant", most: MOST_ALLOWED });
+    }
+    if allowed.iter().any(|one| !names_its_folder(host, one)) {
+        return Err(Fault::Scope("the Project is not the one at that folder"));
     }
     let twice = allowed.iter().enumerate().any(|(at, one)| allowed[..at].iter().any(|before| before.project == one.project));
     if twice {

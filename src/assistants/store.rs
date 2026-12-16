@@ -5,12 +5,13 @@
 //! a rule refuses writes nothing. A change that depends on what the caller saw (a form that was opened and is saved later) says the revision it was made from, and is
 //! refused as `Fault::Stale` when the assistant has changed since.
 
+use super::boundary::{self, Cleared, Denied};
 use super::file;
-use super::id::AssistantId;
-use super::record::Draft;
+use super::id::{AssistantId, ProjectId};
+use super::record::{Allowed, Draft};
 use super::snapshot::Snapshot;
 use super::Fault;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// A handle on the file of the assistants. It holds no copy of what is in it: every call reads the file, so a window that was opened long ago sees what another changed since.
 #[derive(Clone, Debug)]
@@ -72,5 +73,26 @@ impl Store {
     /// Lets the assistant `id` go of a name that it had before, so that another assistant of its scope may be given it.
     pub fn release_former_name(&self, id: &AssistantId, name: &str) -> Result<(), Fault> {
         self.change(|snapshot, now| snapshot.release_former_name(id, name, now))
+    }
+
+    /// Allows the assistant `id`, as it was seen at revision `seen`, in the Project at `folder` of its Computer: the folder is looked at now, and what the system calls it is kept with it (`boundary`).
+    /// Says what was allowed.
+    pub fn allow_folder(&self, id: &AssistantId, seen: u64, folder: &Path) -> Result<Allowed, Fault> {
+        self.change(|snapshot, now| {
+            let host = snapshot.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?.host.clone();
+            let allowed = boundary::grant(&host, folder, now).map_err(Fault::Place)?;
+            snapshot.grant(id, seen, allowed.clone(), now)?;
+            Ok(allowed)
+        })
+    }
+
+    /// Takes the Project `project` back from the assistant `id`, as it was seen at revision `seen`.
+    pub fn revoke_project(&self, id: &AssistantId, seen: u64, project: &ProjectId) -> Result<(), Fault> {
+        self.change(|snapshot, now| snapshot.revoke(id, seen, project, now))
+    }
+
+    /// Whether the assistant `id` may be used in `folder` of the Computer `host` now: the file is read again, and so is the disk (`boundary`).
+    pub fn clear(&self, id: &AssistantId, host: &str, folder: &Path) -> Result<Cleared, Denied> {
+        self.read().clear(id, host, folder)
     }
 }

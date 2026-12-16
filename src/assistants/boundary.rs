@@ -1,0 +1,241 @@
+//! Where an assistant may be used: the Project, the folder and the Computer, looked at when assistants are looked up and again at the moment one is used.
+//!
+//! Being a person's own assistant is no leave to go into all of their folders. A personal assistant is allowed in the Projects that were named for it and in no other, and a Project's own
+//! is allowed in that Project alone. A Project is a folder that the person named. It is found again on the disk by where it lies and by what the system calls it (`FolderId`), so that:
+//!
+//! - a folder that is gone is denied as missing, and one that was moved is not the Project that was allowed: the new place was never named (`Denied::NotAllowed`),
+//! - one that was taken away and made again is another folder, and says so (`Denied::ProjectChanged`),
+//! - a link in a Project that leads out of it carries no one out of it: a folder is looked at after every link in it is followed (`os_fs::canonical`), so it is judged where it really lies,
+//! - a grant that is taken back is gone at the next use, and nothing is remembered of it, and
+//! - the home folder, and what holds it, is never one Project: everything that the person has would be in it (`Denied::TooWide`).
+//!
+//! Nothing is remembered between two questions: each answer is read from the disk at the moment it is asked, so a `Cleared` is true of that moment and whoever acts on it asks again when they
+//! act. Only the folders of this Computer are looked at from here. A folder of another Computer is judged on that Computer and is never taken for allowed on the word of this one
+//! (`Denied::Unchecked`). A Project that moves is a new Project here, named by its new place; the ids that stand for Projects (`ProjectId`) are made in one place (`ProjectId::of`).
+
+use super::id::{AssistantId, ProjectId};
+use super::record::{Allowed, Assistant, FolderId, Scope};
+use super::snapshot::Snapshot;
+use super::{Fault, MOST_ALLOWED};
+use std::path::{Path, PathBuf};
+
+/// Why an assistant may not be used in a folder, or a folder may not be named for it. Each says what is the matter, so that a person can mend it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Denied {
+    /// No assistant has this id.
+    NoSuchAssistant,
+    /// The assistant is archived: it is brought back before it is used.
+    Archived,
+    /// The assistant belongs to another Computer than the one that was asked about.
+    OtherComputer,
+    /// The folder is on another Computer, which cannot be looked at from here: it is judged there.
+    Unchecked,
+    /// The folder is not there, or is no folder.
+    FolderMissing,
+    /// No Project that the assistant was allowed in holds the folder.
+    NotAllowed,
+    /// The folder of a Project that the assistant was allowed in is no longer the folder that was allowed (it was taken away and made again, or a link lies in its place): the folder is named again.
+    ProjectChanged { root: String },
+    /// The folder is the home folder or holds it: it is no Project.
+    TooWide,
+    /// The disk would not say (the words say why).
+    Unreadable(String),
+}
+
+impl std::fmt::Display for Denied {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Denied::NoSuchAssistant => out.write_str("there is no such assistant"),
+            Denied::Archived => out.write_str("the assistant is archived: bring it back first"),
+            Denied::OtherComputer => out.write_str("the assistant belongs to another Computer"),
+            Denied::Unchecked => out.write_str("the folder is on another Computer, which cannot be looked at from here"),
+            Denied::FolderMissing => out.write_str("the folder is not there"),
+            Denied::NotAllowed => out.write_str("the assistant is not allowed in this folder: allow its Project first"),
+            Denied::ProjectChanged { root } => write!(out, "the folder {root} is not the one that was allowed (it was taken away and made again): allow it again"),
+            Denied::TooWide => out.write_str("that folder holds the home folder, so it cannot be one Project: name a folder inside it"),
+            Denied::Unreadable(why) => write!(out, "the folder could not be looked at: {why}"),
+        }
+    }
+}
+
+/// What a use may rely on at the moment that it was cleared: the Project, and the real place of its folder and of the folder that was asked about, each with every link in it followed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cleared {
+    pub project: ProjectId,
+    pub root: PathBuf,
+    pub folder: PathBuf,
+}
+
+/// What the folder of a Project that an assistant was allowed in is on the disk now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RootState {
+    /// It is there and is the folder that was allowed: this is where it lies now, links followed.
+    Here(PathBuf),
+    /// It is not there: it was moved or taken away.
+    Missing,
+    /// What lies there is not the folder that was allowed: it was taken away and made again, or the place now leads to another folder.
+    Changed,
+    /// The disk would not say.
+    Unreadable(String),
+    /// It is a folder of another Computer: it is looked at there.
+    Elsewhere,
+}
+
+fn read_fault(error: &std::io::Error) -> Denied {
+    match error.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => Denied::FolderMissing,
+        _ => Denied::Unreadable(crate::io_words::why(error)),
+    }
+}
+
+/// `folder` as the system really has it (every link followed) and what it says of it, for a folder that is there.
+fn real_folder(folder: &Path) -> Result<(PathBuf, std::fs::Metadata), Denied> {
+    let real = crate::os_fs::canonical(folder).map_err(|error| read_fault(&error))?;
+    let meta = std::fs::metadata(&real).map_err(|error| read_fault(&error))?;
+    if meta.is_dir() { Ok((real, meta)) } else { Err(Denied::FolderMissing) }
+}
+
+/// What the system calls the folder at `real` (`meta` is what it said of it): the device and the number of a Unix, the volume and the number of a Windows. None where the system gives no
+/// number (a volume of Windows that numbers nothing), and the place alone says which folder it is then.
+fn identity_of(real: &Path, meta: &std::fs::Metadata) -> Option<FolderId> {
+    #[cfg(unix)]
+    {
+        let _ = real;
+        crate::os_fs::file_identity(meta).map(|(dev, ino)| FolderId { dev, ino })
+    }
+    #[cfg(windows)]
+    {
+        let _ = meta;
+        crate::os_query::file_identity(real).map(|(dev, ino)| FolderId { dev, ino })
+    }
+}
+
+/// Whether `real`, a real place, is the home folder or holds it, or is the root of a disk.
+fn too_wide(real: &Path) -> bool {
+    real.parent().is_none()
+        || crate::procinfo::home().is_some_and(|home| {
+            let home = crate::os_fs::canonical(&home).unwrap_or(home);
+            home.starts_with(real)
+        })
+}
+
+/// Whether `one` says by its id what its folder is: the Project is the one of this Computer and that folder (`ProjectId::of`), as an allowance that was made by `grant` always is.
+pub(super) fn names_its_folder(host: &str, one: &Allowed) -> bool {
+    ProjectId::of(host, Path::new(&one.root)) == one.project
+}
+
+/// The allowance for the Project at `folder` of the Computer `host`, made from the folder as it is NOW: its real place, what the system calls it and the moment `now`. A folder that is not there, is no folder,
+/// is the home folder or holds it, or is on another Computer than this one is refused. The same folder named twice, by whatever way to it, is the same Project.
+pub fn grant(host: &str, folder: &Path, now: u64) -> Result<Allowed, Denied> {
+    if !host.is_empty() {
+        return Err(Denied::Unchecked);
+    }
+    let (real, meta) = real_folder(folder)?;
+    if too_wide(&real) {
+        return Err(Denied::TooWide);
+    }
+    let root = real.to_str().ok_or_else(|| Denied::Unreadable("the folder has a name that is not text".to_string()))?;
+    Ok(Allowed { project: ProjectId::of(host, &real), root: root.to_string(), folder: identity_of(&real, &meta), since: now })
+}
+
+impl Assistant {
+    /// What the folder of `one`, a Project that this assistant was allowed in, is on the disk now.
+    fn look_at(&self, one: &Allowed) -> RootState {
+        if !self.host.is_empty() {
+            return RootState::Elsewhere;
+        }
+        let (real, meta) = match real_folder(Path::new(&one.root)) {
+            Ok(found) => found,
+            Err(Denied::Unreadable(why)) => return RootState::Unreadable(why),
+            Err(_) => return RootState::Missing,
+        };
+        let same_folder = match (one.folder, identity_of(&real, &meta)) {
+            (Some(then), Some(now)) => then == now,
+            (None, _) => real == Path::new(&one.root),
+            (Some(_), None) => false,
+        };
+        if same_folder && names_its_folder(&self.host, one) { RootState::Here(real) } else { RootState::Changed }
+    }
+
+    /// What each Project that this assistant was allowed in is on the disk now: for a person to see, and mend, before a use is refused for it.
+    pub fn allowed_state(&self) -> Vec<(&Allowed, RootState)> {
+        self.allowed.iter().map(|one| (one, self.look_at(one))).collect()
+    }
+
+    /// Whether this assistant may be used in `folder` of the Computer `host` (empty for this one), now: it is in use, belongs to that Computer, and the folder is in a Project that it was allowed in
+    /// and that is still the folder that was allowed. Never answered from what was found before: the disk is asked each time.
+    pub fn check_use(&self, host: &str, folder: &Path) -> Result<Cleared, Denied> {
+        if !self.is_active() {
+            return Err(Denied::Archived);
+        }
+        if self.host != host {
+            return Err(Denied::OtherComputer);
+        }
+        if !host.is_empty() {
+            return Err(Denied::Unchecked);
+        }
+        let (real, _) = real_folder(folder)?;
+        let mut changed = None;
+        for one in &self.allowed {
+            match self.look_at(one) {
+                RootState::Here(root) if real.starts_with(&root) => return Ok(Cleared { project: one.project.clone(), root, folder: real }),
+                RootState::Changed if real.starts_with(&one.root) => changed = Some(one.root.clone()),
+                _ => {}
+            }
+        }
+        Err(match changed {
+            Some(root) => Denied::ProjectChanged { root },
+            None => Denied::NotAllowed,
+        })
+    }
+}
+
+impl Snapshot {
+    /// Whether the assistant `id` may be used in `folder` of the Computer `host` now (`Assistant::check_use`).
+    pub fn clear(&self, id: &AssistantId, host: &str, folder: &Path) -> Result<Cleared, Denied> {
+        self.get(id).ok_or(Denied::NoSuchAssistant)?.check_use(host, folder)
+    }
+
+    /// The assistants in use that may be used in `folder` of the Computer `host` now, in the order they were made, each with what cleared it. The reason that one is left out is `clear`'s.
+    pub fn usable_in(&self, host: &str, folder: &Path) -> Vec<(&Assistant, Cleared)> {
+        self.assistants.iter().filter_map(|one| one.check_use(host, folder).ok().map(|cleared| (one, cleared))).collect()
+    }
+
+    /// Allows the assistant `id`, as the caller saw it at revision `seen`, in the Project that `allowed` says (`grant` makes it from a folder). A Project that is allowed again has its folder
+    /// looked at again: the allowance is replaced. A Project's own assistant is allowed in that Project alone.
+    pub fn grant(&mut self, id: &AssistantId, seen: u64, allowed: Allowed, now: u64) -> Result<(), Fault> {
+        let one = self.open_for_change(id, seen)?;
+        if !names_its_folder(&one.host, &allowed) {
+            return Err(Fault::Scope("the Project is not the one at that folder"));
+        }
+        if let Scope::Project { project } = &one.scope
+            && project != &allowed.project
+        {
+            return Err(Fault::Scope("a Project's assistant is allowed in that Project and in no other"));
+        }
+        match one.allowed.iter().position(|have| have.project == allowed.project) {
+            Some(at) => one.allowed[at] = allowed,
+            None if one.allowed.len() >= MOST_ALLOWED => return Err(Fault::Full { what: "Projects for one assistant", most: MOST_ALLOWED }),
+            None => one.allowed.push(allowed),
+        }
+        one.revision += 1;
+        one.changed = now;
+        Ok(())
+    }
+
+    /// Takes the Project `project` back from the assistant `id`, as the caller saw it at revision `seen`: it may not be used there from now on. A Project that it was not allowed in changes nothing, and a
+    /// Project's own assistant keeps its Project (it is archived, not made to give it up).
+    pub fn revoke(&mut self, id: &AssistantId, seen: u64, project: &ProjectId, now: u64) -> Result<(), Fault> {
+        let one = self.open_for_change(id, seen)?;
+        if one.scope.project() == Some(project) {
+            return Err(Fault::Scope("a Project's assistant keeps its Project: archive it instead"));
+        }
+        let before = one.allowed.len();
+        one.allowed.retain(|have| &have.project != project);
+        if one.allowed.len() != before {
+            one.revision += 1;
+            one.changed = now;
+        }
+        Ok(())
+    }
+}
