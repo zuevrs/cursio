@@ -4803,6 +4803,8 @@ mod subagent_end_tests;
 #[cfg(test)]
 mod replayed_calls_tests;
 #[cfg(test)]
+mod replay_cost_tests;
+#[cfg(test)]
 mod helper_end_in_a_later_turn_tests;
 #[cfg(test)]
 mod instruction_note_tests;
