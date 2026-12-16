@@ -267,3 +267,33 @@ fn a_navigation_that_ends_puts_its_page_in_the_history_once_and_lights_back(cx: 
     assert_eq!(arrows, Arrows { back: true, forward: false, reload: true }, "Back is lit: there is a page behind");
     agree(cx, &ws, &host, "after the navigation");
 }
+
+#[gpui_kit::test]
+fn back_and_forward_are_asked_of_the_page_in_front_and_each_page_has_its_own_history(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, host) = open(cx);
+    let first = loaded_first_page(cx, &ws);
+    say(cx, &ws, first, Change::History { back: true, forward: false });
+    let second = open_tab(cx, handle, &ws, Some("https://two.test/"));
+    for change in [Change::Loading(false), Change::History { back: false, forward: false }] {
+        say(cx, &ws, second, change);
+    }
+    let can = |cx: &mut TestAppContext| cx.update(|cx| ws.read(cx).arrows_can());
+    let ask = |cx: &mut TestAppContext, cmd: Cmd| assert!(cx.update(|cx| ws.read(cx).native_send(&cmd)), "the person's pages take it");
+    assert_eq!(can(cx), Arrows { back: false, forward: false, reload: true }, "the page in front has nothing behind it");
+    select_tab(cx, handle, &ws, first);
+    assert_eq!(can(cx), Arrows { back: true, forward: false, reload: true }, "the page that has one behind it lights Back when it is in front");
+    let mark = host.mark();
+    ask(cx, Cmd::Back);
+    assert_eq!(host.since(mark), vec![Call::Go(first, Go::Back)], "Back is asked of the page in front and of no other");
+    // The page went back: it says the address it is at now and that a page is ahead of it.
+    say(cx, &ws, first, Change::Url("https://example.com/older".to_string()));
+    say(cx, &ws, first, Change::History { back: false, forward: true });
+    assert_eq!(can(cx), Arrows { back: false, forward: true, reload: true });
+    select_tab(cx, handle, &ws, second);
+    assert_eq!(can(cx), Arrows { back: false, forward: false, reload: true }, "the other page has the history it had");
+    select_tab(cx, handle, &ws, first);
+    let mark = host.mark();
+    ask(cx, Cmd::Forward);
+    assert_eq!(host.since(mark), vec![Call::Go(first, Go::Forward)], "and Forward too");
+    agree(cx, &ws, &host, "after the history was walked");
+}

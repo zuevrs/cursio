@@ -16,6 +16,8 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Bounds, Pixels, TestAppContext};
 use std::cell::RefCell;
 
+mod moves;
+
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, Rc<Seen>);
 
 const SHELL: PaneId = 7800;

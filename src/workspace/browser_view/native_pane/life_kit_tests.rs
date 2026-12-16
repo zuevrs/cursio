@@ -56,9 +56,16 @@ pub(super) struct Record {
     pub(super) shown: Cell<Option<TabId>>,
     /// The next `open` is refused, as the system refuses a page that it cannot make.
     pub(super) refuse: Cell<bool>,
+    /// The host ended: nothing of the window holds it any more.
+    ended: Cell<bool>,
 }
 
 impl Record {
+    /// Whether the host ended, and with it every view that it held.
+    pub(super) fn ended(&self) -> bool {
+        self.ended.get()
+    }
+
     /// The tabs whose view is alive, in the order that they were opened.
     pub(super) fn alive(&self) -> Vec<TabId> {
         self.made.borrow().iter().filter(|(_, view)| view.strong_count() > 0).map(|(tab, _)| *tab).collect()
@@ -144,6 +151,7 @@ impl Drop for Lifeline {
     /// The system takes its views away as the host ends.
     fn drop(&mut self) {
         self.0.views.borrow_mut().clear();
+        self.0.ended.set(true);
     }
 }
 

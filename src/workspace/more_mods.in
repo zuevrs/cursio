@@ -27,3 +27,4 @@ mod closed_kept;
 #[cfg(all(test, feature = "offscreen"))] mod update_look_again_window_tests;
 // What a person typed in the Changes panel and nobody took yet (review comments, the message of a commit) is kept in files, as a Thread's draft is (`typed_keep.rs`).
 mod typed_keep;
+#[cfg(all(test, feature = "offscreen"))] mod browser_tab_return_tests;

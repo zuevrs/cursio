@@ -98,6 +98,10 @@ mod life_kit_tests;
 mod tab_life_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_switch_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_bar_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod sleep_cycles_tests;
 
 /// Whose pages the pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -887,12 +891,27 @@ impl Workspace {
         self.touch(cx);
         let blank = self.native_tab().is_none_or(|tab| is_blank(&tab.page));
         if blank {
-            self.browser_edit_address(window, cx);
+            self.native_blank_address(window, cx);
         } else {
             let focus = self.browser.focus.clone();
             window.focus(&focus, cx);
         }
         cx.notify();
+    }
+
+    /// A blank page is in front: the address bar is empty and has the keyboard. A bar that has the keyboard already was being typed in for the page that was in front before, so what stands in
+    /// it is that page's and not this one's: it is emptied too (`browser_edit_address` leaves a bar that is typed in as it is, for a second press of its key), and the rows that offered
+    /// words for it go with it.
+    fn native_blank_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let field = self.browser_field(window, cx);
+        if !field.read(cx).focus.is_focused(window) {
+            self.browser_edit_address(window, cx);
+            return;
+        }
+        field.update(cx, |field, cx| field.preset("", window, cx));
+        if let Some(native) = self.browser.native.as_mut() {
+            native.suggest.put_away();
+        }
     }
 
     // ---- going somewhere ----------------------------------------------------------------------------------------------------------
