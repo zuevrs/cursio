@@ -71,6 +71,40 @@ mod tests {
         assert_eq!(allowed(), here());
     }
 
+    /// The program's own call, asked of the system itself and not told what the system would say: where an account may make a link, a link to a folder and a link to a file are both made and lead
+    /// where they were told; where it may not (an ordinary account of a Windows with Developer Mode off) both are refused in the words of the Developer Mode and leave nothing behind. Which of
+    /// the two happens is the machine's, and the line on the error stream says which it was.
+    #[cfg(windows)]
+    #[test]
+    fn the_system_makes_a_link_or_refuses_it_in_the_words_of_the_developer_mode_and_leaves_nothing() {
+        let dir = std::env::temp_dir().join(format!("cursio-link-real-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("folder")).unwrap();
+        std::fs::write(dir.join("file.txt"), "x").unwrap();
+        let mut outcomes = Vec::new();
+        for (original, name) in [(dir.join("folder"), "link-to-folder"), (dir.join("file.txt"), "link-to-file")] {
+            let link = dir.join(name);
+            let outcome = match crate::os_fs::symlink(original, &link) {
+                Ok(()) => {
+                    assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "{name} is a link");
+                    assert!(link.exists(), "{name} leads to what it was told");
+                    "made".to_string()
+                }
+                Err(error) => {
+                    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied, "{name}: {error:?}");
+                    assert_eq!(crate::io_words::why(&error), "needs Developer Mode or an administrator on Windows", "{name}");
+                    assert!(std::fs::symlink_metadata(&link).is_err(), "{name}: a link that was refused leaves nothing");
+                    format!("refused with {:?}: {error}", error.kind())
+                }
+            };
+            outcomes.push(format!("{name} {outcome}"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        eprintln!("SYMLINK-OUTCOME: {}; the helper of the tests says a link is allowed: {}", outcomes.join("; "), here());
+        assert_eq!(outcomes[0].contains(" made"), outcomes[1].contains(" made"), "a link to a folder and a link to a file go the same way: {outcomes:?}");
+        assert_eq!(here(), outcomes[0].contains(" made"), "the helper that the other tests ask says what the system did");
+    }
+
     /// Where a link is allowed, it is made: the answer is the truth and not a habit of the helper. (Where it is refused there is nothing to try.)
     #[test]
     fn where_a_link_is_allowed_one_is_made() {

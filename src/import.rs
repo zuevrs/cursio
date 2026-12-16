@@ -1870,6 +1870,29 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("config.toml.cursio-backup-20261013-140321")).unwrap(), now);
     }
 
+    /// A config that was saved by Notepad after the import has a CR before each line end and, in the older Notepad, the mark of UTF-8 in front. Taking the import back keeps that edit whole
+    /// in a copy of its own, with its line ends (the mark is the editor's and not the person's words, which `os_fs::read_text` reads past), and puts the config back as the very bytes it was.
+    #[test]
+    fn an_edit_saved_with_windows_line_ends_after_the_import_is_kept_when_it_is_taken_back() {
+        let dir = folder("undo-crlf");
+        let config = dir.join("config.toml");
+        let mine = "[font]\r\nsize = 11\r\n";
+        std::fs::write(&config, mine).unwrap();
+        let data = dir.join("data");
+        apply_in(&config, &data, &typical(), 1_791_900_000).unwrap();
+        let imported = std::fs::read_to_string(&config).unwrap();
+        let edited = format!("\u{feff}{}glass = true\r\n", imported.replace("\r\n", "\n").replace('\n', "\r\n"));
+        std::fs::write(&config, &edited).unwrap();
+
+        let said = undo_in(&data, 1_791_900_100).unwrap();
+        assert!(said.contains("had been changed since"), "{said}");
+        assert_eq!(std::fs::read(&config).unwrap(), mine.as_bytes(), "the config is the bytes it was before the import");
+        let kept = std::fs::read(dir.join("config.toml.cursio-backup-20261013-140141")).expect("the edit is kept in a copy with the time of the undo in its name");
+        let kept = String::from_utf8(kept).unwrap();
+        assert_eq!(kept.trim_start_matches('\u{feff}'), edited.trim_start_matches('\u{feff}'), "what the person saved is kept whole, with its line ends");
+        assert!(kept.ends_with("glass = true\r\n"), "the line that the person added is the last: {kept:?}");
+    }
+
     #[test]
     fn with_no_config_there_is_none_to_put_back_and_the_one_made_goes() {
         let dir = folder("undo-new");

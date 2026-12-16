@@ -224,6 +224,49 @@ fn old_versions_go_but_the_one_that_a_running_program_was_started_from_stays_wit
     assert!(!there("claude-7.99.0"));
 }
 
+/// A file of an old version that another program has open (a virus scan, an editor: nothing of it is in a command line, so `in_use` does not see it) keeps the folder it is in, and the removal
+/// says why in the window's words; the old folder that nothing holds goes, and once the file is let go the next removal takes the rest. The program that holds the file is the test: it
+/// shares the file for reading and not for deleting, as a program that reads a file does.
+#[cfg(windows)]
+#[test]
+fn an_old_version_with_a_file_that_is_open_stays_and_says_why_and_goes_once_the_file_is_let_go() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    // `FILE_SHARE_READ`: others may read the file while it is open, and may not delete it.
+    const SHARE_READ: u32 = 1;
+    let scratch = Scratch::new("adapters-remove-old-held");
+    let home = scratch.create().to_path_buf();
+    for name in ["claude-7.99.0", "claude-7.113.0", "claude-7.115.1"] {
+        made(&home, name);
+    }
+    write_pointer(&home, "claude", "current", "claude-7.115.1").unwrap();
+    let held_file = home.join("claude-7.99.0").join("node_modules").join("index.js");
+    let held = fs::OpenOptions::new().read(true).share_mode(SHARE_READ).open(&held_file).expect("a file that is open");
+    let there = |name: &str| home.join(name).is_dir();
+
+    let told = super::prune::remove_old_told(&home);
+    assert_eq!(told.gone, 1, "the old folder that nothing holds went: {:?}", told.why);
+    assert!(told.why.as_deref().is_some_and(|why| why.contains("another program is using it")), "the folder that stayed says why: {:?}", told.why);
+    assert!(there("claude-7.99.0"), "the folder with the open file stays");
+    assert!(!there("claude-7.113.0"), "the old one that nothing holds goes");
+    assert!(there("claude-7.115.1"), "the one that starts stays");
+    assert_eq!(fs::read(&held_file).unwrap().len(), 4096, "the file that is open is whole");
+
+    drop(held);
+    // A virus scan that looks at a file as it is closed may have it for a moment more: the removal is asked again for as long as that takes.
+    let mut again = super::prune::remove_old_told(&home);
+    for _ in 0..50 * crate::testkit::slack() {
+        if again.why.is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        again = super::prune::remove_old_told(&home);
+    }
+    assert!(again.why.is_none(), "with the file let go nothing stays: {:?}", again.why);
+    assert!(!there("claude-7.99.0"), "the folder goes at the next removal");
+    assert!(there("claude-7.115.1"), "and the one that starts is still there");
+    assert_eq!(remove_old(&home), 0, "nothing is left to take");
+}
+
 /// The Windows twin of the test above: the program that runs is `cmd` waiting on `ping`, and the path is in the line that it was started with.
 #[cfg(windows)]
 #[test]
