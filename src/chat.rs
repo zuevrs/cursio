@@ -2985,7 +2985,10 @@ impl ChatLog {
             }
             Event::Said { text, fresh } => {
                 let told_fresh = fresh;
-                let fresh = fresh || std::mem::take(&mut self.after_hushed);
+                // The first words after a call that is no row begin a message of their own whether or not the agent marks them as new, and the mark of the call is spent by those first words:
+                // left unspent by words that came marked, it parted the next piece of the same message from them (one answer, two rows).
+                let after_hush = std::mem::take(&mut self.after_hushed);
+                let fresh = fresh || after_hush;
                 match self.last_mut() {
                     Some(Item::Said(said)) if !fresh => said.push_str(&text),
                     // Codex tells the finding of `/review` and `/review-branch` twice: as the message that holds it and again as the last message of the turn, the same words as a
@@ -4958,6 +4961,10 @@ mod over_footer_tests;
 /// The finding of Codex's review told twice is read once.
 #[cfg(test)]
 mod said_twice_tests;
+
+/// The words after a call that updates the to-do list are one message, whatever the pieces they come in.
+#[cfg(test)]
+mod said_after_todo_tests;
 
 /// The line that the agent printed last while it starts is held for the line of the start.
 #[cfg(test)]
