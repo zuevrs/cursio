@@ -1,0 +1,143 @@
+//! The file that the chip reads (`claude-limits.json` in the shared folder) is one for all the accounts of Claude Code, and it holds what ONE of them told: the windows of two accounts begin and end at
+//! their own times, and the adapter tells a window at a time, so the merge that puts what is told with what was known (`merge`) must never be a merge of two people's. Every test has a folder of its
+//! own and clocks that it sets, and nothing asks a program or an account: the readings are made up.
+
+use super::*;
+
+const NOW: i64 = 1_790_000_000;
+const THREE_DAYS: i64 = 3 * 86_400;
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-limits-account-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn window(used: f32, resets_in: i64) -> Option<Window> {
+    Some(Window { used, resets_at: NOW + resets_in })
+}
+
+/// What the adapter tells of the 5 hours at `at`: it tells one window at a time.
+fn five(used: f32, at: i64) -> Limits {
+    Limits { five_hour: window(used, 2 * 3600), week: None, month: None, seen_at: at, plan: None }
+}
+
+/// What the adapter tells of the week at `at`.
+fn week(used: f32, at: i64) -> Limits {
+    Limits { five_hour: None, week: window(used, THREE_DAYS), month: None, seen_at: at, plan: None }
+}
+
+/// The two windows that a status line tells together.
+fn both(five_used: f32, week_used: f32, at: i64) -> Limits {
+    Limits { five_hour: window(five_used, 2 * 3600), week: window(week_used, THREE_DAYS), month: None, seen_at: at, plan: None }
+}
+
+/// The 5 hours and the week of what the shared folder holds, as the chip reads them at `at`.
+fn chip(usage: &Path, at: i64) -> Option<(Option<Window>, Option<Window>)> {
+    read_claude(usage, at).map(|kept| (kept.five_hour, kept.week))
+}
+
+#[test]
+fn what_two_accounts_told_is_never_put_together_in_the_file_that_the_chip_reads() {
+    let usage = folder("two");
+    // `work` tells its 5 hours; then `team` tells its week. The 5 hours that the file has are not team's.
+    save_claude_as(&usage, &five(30.0, NOW), Some("work"), NOW).unwrap();
+    assert_eq!(chip(&usage, NOW), Some((window(30.0, 2 * 3600), None)));
+    save_claude_as(&usage, &week(10.0, NOW + 5), Some("team"), NOW + 5).unwrap();
+    assert_eq!(chip(&usage, NOW + 5), Some((None, window(10.0, THREE_DAYS))), "team's week, and no 5 hours that team did not tell");
+    // And back: the week that the file has is not work's.
+    save_claude_as(&usage, &five(35.0, NOW + 10), Some("work"), NOW + 10).unwrap();
+    assert_eq!(chip(&usage, NOW + 10), Some((window(35.0, 2 * 3600), None)), "work's 5 hours, and no week that work did not tell");
+    // Two readings of one window of two accounts: the later takes the file, and the figure is its own (the merge would keep the larger).
+    save_claude_as(&usage, &five(5.0, NOW + 20), Some("team"), NOW + 20).unwrap();
+    assert_eq!(chip(&usage, NOW + 20), Some((window(5.0, 2 * 3600), None)));
+    let _ = fs::remove_dir_all(&usage);
+}
+
+#[test]
+fn one_account_that_tells_a_window_at_a_time_has_them_put_together_as_before() {
+    let usage = folder("one");
+    save_claude_as(&usage, &five(30.0, NOW), Some("work"), NOW).unwrap();
+    save_claude_as(&usage, &week(40.0, NOW + 5), Some("work"), NOW + 5).unwrap();
+    assert_eq!(chip(&usage, NOW + 5), Some((window(30.0, 2 * 3600), window(40.0, THREE_DAYS))), "both windows of the one account");
+    // A window of the same reset that is told again says what is used so far, and a window never gives back.
+    save_claude_as(&usage, &five(20.0, NOW + 9), Some("work"), NOW + 9).unwrap();
+    assert_eq!(chip(&usage, NOW + 9).map(|(five, _)| five), Some(window(30.0, 2 * 3600)));
+    // A window that is over is gone from what is read, and it does not come back with a reading of the other.
+    assert_eq!(chip(&usage, NOW + 2 * 3600 + 1), Some((None, window(40.0, THREE_DAYS))));
+    let _ = fs::remove_dir_all(&usage);
+}
+
+#[test]
+fn a_writer_that_says_no_account_and_a_file_that_says_none_are_taken_for_each_other_as_they_were() {
+    let usage = folder("own");
+    let label = |usage: &Path| serde_json::from_str::<Value>(&fs::read_to_string(usage.join(CLAUDE_FILE)).unwrap()).unwrap().get("account").cloned();
+    // Writers that do not say put their windows together, as they did, and leave no name in the file.
+    save_claude(&usage, &five(30.0, NOW), NOW).unwrap();
+    save_claude(&usage, &week(40.0, NOW + 5), NOW + 5).unwrap();
+    assert_eq!(chip(&usage, NOW + 5), Some((window(30.0, 2 * 3600), window(40.0, THREE_DAYS))));
+    assert_eq!(label(&usage), None);
+    // A file that says nobody's is taken up by the first account that names itself, which puts its window with what was known and says the name.
+    save_claude_as(&usage, &five(35.0, NOW + 9), Some("work"), NOW + 9).unwrap();
+    assert_eq!(chip(&usage, NOW + 9), Some((window(35.0, 2 * 3600), window(40.0, THREE_DAYS))));
+    assert_eq!(label(&usage), Some(json!("work")));
+    // A writer that does not say whose it is (a Thread keeps what it is told in its account's own folder as well) adds its window and does not take the name away.
+    save_claude(&usage, &week(45.0, NOW + 12), NOW + 12).unwrap();
+    assert_eq!(chip(&usage, NOW + 12), Some((window(35.0, 2 * 3600), window(45.0, THREE_DAYS))));
+    assert_eq!(label(&usage), Some(json!("work")));
+    // Another account that names itself takes the file whole, and the file says its name.
+    save_claude_as(&usage, &week(7.0, NOW + 15), Some("team"), NOW + 15).unwrap();
+    assert_eq!(chip(&usage, NOW + 15), Some((None, window(7.0, THREE_DAYS))));
+    assert_eq!(label(&usage), Some(json!("team")));
+    let _ = fs::remove_dir_all(&usage);
+}
+
+#[test]
+fn what_a_file_says_of_whose_it_is_is_no_business_of_whoever_reads_the_windows() {
+    let usage = folder("label");
+    let told = both(23.9, 41.2, NOW);
+    save_claude_as(&usage, &told, Some("work"), NOW).unwrap();
+    let path = usage.join(CLAUDE_FILE);
+    let text = fs::read_to_string(&path).unwrap();
+    assert_eq!(parse_claude_statusline(&text), Some(told.clone()), "the reader of the shape that Claude Code tells in reads the same windows, and the same time");
+    assert_eq!(read_saved(&path), Some(told.clone()));
+    assert_eq!(read_saved_of(&path), Some((told.clone(), Some("work".to_string()))));
+    // The account's own folder has no name in it: it is one account's by where it is.
+    let own = folder("label-own");
+    save_claude(&own, &told, NOW).unwrap();
+    assert_eq!(read_saved_of(&own.join(CLAUDE_FILE)), Some((told, None)));
+    // A name that is not text is no name, and a file that has none says nobody's.
+    fs::write(&path, r#"{"seen_at":1790000000,"account":5,"rate_limits":{"five_hour":{"used_percentage":1,"resets_at":1790007200}}}"#).unwrap();
+    assert_eq!(read_saved_of(&path).map(|(_, account)| account), Some(None));
+    let _ = fs::remove_dir_all(&usage);
+    let _ = fs::remove_dir_all(&own);
+}
+
+/// What Claude Code gives its status line, as it says it: both windows.
+fn report(five_used: f32, week_used: Option<f32>) -> String {
+    let week = week_used.map_or(String::new(), |used| format!(r#","seven_day":{{"used_percentage":{used},"resets_at":{}}}"#, NOW + THREE_DAYS));
+    format!(r#"{{"session_id":"s","workspace":{{"current_dir":"/w"}},"rate_limits":{{"five_hour":{{"used_percentage":{five_used},"resets_at":{}}}{week}}}}}"#, NOW + 2 * 3600)
+}
+
+/// A status line that is run on a profile of the store (`CLAUDE_CONFIG_DIR` is the profile's folder) tells the shared file whose it is, and one that is run on no profile says nobody's: two
+/// terminals on two accounts do not give the chip a 5 hours of the one and a week of the other. The reports are stand-ins' (the words Claude Code writes on the command's input), never a real run.
+#[test]
+fn a_status_line_run_on_an_account_says_whose_reading_it_keeps_and_the_accounts_own_folders_stay_as_they_were() {
+    let store = folder("store");
+    let work = crate::accounts::add_in(&store, Product::Claude, "work", NOW).unwrap();
+    let spare = crate::accounts::add_in(&store, Product::Claude, "spare", NOW).unwrap();
+    let usage = store.join("usage");
+    let _ = statusline(report(23.9, Some(41.2)).as_bytes(), &usage, Some(work.dir.as_path()), NOW);
+    assert_eq!(chip(&usage, NOW), Some((window(23.9, 2 * 3600), window(41.2, THREE_DAYS))));
+    // The other account tells its 5 hours alone: the file is its, and has no week.
+    let _ = statusline(report(3.0, None).as_bytes(), &usage, Some(spare.dir.as_path()), NOW + 60);
+    assert_eq!(chip(&usage, NOW + 60), Some((window(3.0, 2 * 3600), None)));
+    // Each account's own folder has what that account told, and not what the other did.
+    assert_eq!(read_claude(&work.dir, NOW + 60).map(|kept| (kept.five_hour, kept.week)), Some((window(23.9, 2 * 3600), window(41.2, THREE_DAYS))));
+    assert_eq!(read_claude(&spare.dir, NOW + 60).map(|kept| (kept.five_hour, kept.week)), Some((window(3.0, 2 * 3600), None)));
+    // A status line on no profile of the store names no account, and is taken for the file's as it always was: it puts its windows with what the file has (a window of the same reset keeps the larger figure).
+    let _ = statusline(report(1.0, Some(61.0)).as_bytes(), &usage, None, NOW + 120);
+    assert_eq!(chip(&usage, NOW + 120), Some((window(3.0, 2 * 3600), window(61.0, THREE_DAYS))));
+    let _ = fs::remove_dir_all(&store);
+}

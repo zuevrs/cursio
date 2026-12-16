@@ -20,7 +20,7 @@ fn told(used: f32) -> Limits {
 fn the_file_that_the_status_line_keeps_what_claude_code_told_in_stays_a_link_when_it_is_written_again() {
     let dir = kit::folder("limits-links");
     let usage = dir.join("usage");
-    let before = saved_text(&told(10.0));
+    let before = saved_text(&told(10.0), None);
     kit::links_stay_links(&usage.join(CLAUDE_FILE), before.as_bytes(), || {
         let _ = save_claude(&usage, &told(40.0), NOW);
     });

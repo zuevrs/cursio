@@ -271,7 +271,13 @@ fn codex_rates(rates: &serde_json::Map<String, Value>, seen_at: i64) -> Option<L
             },
         };
         let minutes = number(first(one, &["window_minutes", "windowDurationMins", "window_duration_mins"]));
-        let slot = match slot_of(minutes, place) {
+        let mut period = slot_of(minutes, place);
+        // With no length a window is the 5 hours only for being the first, and the first window of an account that has the week alone is the week: a reset further off than the 5 hours can reach says
+        // so, and a 5-hour limit is not made up for a plan that has none. (Where the time of the event is not known the reset cannot be measured, and the place stands.)
+        if minutes.is_none() && period == Period::Five && seen_at > 0 {
+            period = Period::by_reach(resets_at - seen_at);
+        }
+        let slot = match period {
             Period::Five => &mut limits.five_hour,
             Period::Week => &mut limits.week,
             Period::Month => &mut limits.month,
@@ -474,7 +480,14 @@ pub fn usage_dir_in(data: &Path) -> PathBuf {
 
 /// What was told last, from a file that `cursio statusline` wrote: with a window that has reset left out.
 fn read_saved(path: &Path) -> Option<Limits> {
-    parse_claude_statusline(&fs::read_to_string(path).ok()?)
+    read_saved_of(path).map(|(limits, _)| limits)
+}
+
+/// The same, and whose it is where the file says (`save_claude_as`): the name of the profile's folder, none for a file that does not say (the person's own login, or a file that an older Cursio wrote).
+fn read_saved_of(path: &Path) -> Option<(Limits, Option<String>)> {
+    let text = fs::read_to_string(path).ok()?;
+    let account = serde_json::from_str::<Value>(&text).ok().and_then(|root| root.get("account").and_then(Value::as_str).map(str::to_string));
+    Some((parse_claude_statusline(&text)?, account))
 }
 
 /// What a reading says, once there was one before it. An agent in a session that has been idle tells what it knew
@@ -491,8 +504,8 @@ pub fn merge(old: &Limits, new: Limits, now: i64) -> Limits {
     Limits { five_hour: pick(old.five_hour, new.five_hour), week: pick(old.week, new.week), month: pick(old.month, new.month), ..new }
 }
 
-/// What is kept: the shape that Claude Code tells it in, with when.
-fn saved_text(limits: &Limits) -> String {
+/// What is kept: the shape that Claude Code tells it in, with when and, where it is known, whose (`account`, which a reader of the shape that Claude Code tells does not look at).
+fn saved_text(limits: &Limits, account: Option<&str>) -> String {
     let mut rates = serde_json::Map::new();
     let mut put = |key: &str, window: Option<Window>| {
         if let Some(window) = window {
@@ -501,7 +514,11 @@ fn saved_text(limits: &Limits) -> String {
     };
     put("five_hour", limits.five_hour);
     put("seven_day", limits.week);
-    let mut text = json!({ "seen_at": limits.seen_at, "rate_limits": rates }).to_string();
+    let mut kept = json!({ "seen_at": limits.seen_at, "rate_limits": rates });
+    if let Some(account) = account {
+        kept["account"] = json!(account);
+    }
+    let mut text = kept.to_string();
     text.push('\n');
     text
 }
@@ -522,14 +539,22 @@ pub(crate) fn read_claude(usage: &Path, now: i64) -> Option<Limits> {
     read_saved(&usage.join(CLAUDE_FILE)).and_then(|limits| limits.live(now))
 }
 
-/// Keeps what Claude Code told, with what was known.
+/// Keeps what Claude Code told, with what was known, for a writer that does not say whose it is (`save_claude_as`): a folder that is one account's alone, or a writer that does not know.
 pub(crate) fn save_claude(usage: &Path, told: &Limits, now: i64) -> std::io::Result<()> {
+    save_claude_as(usage, told, None, now)
+}
+
+/// Keeps what Claude Code told, with what was known of the same account. `account` is the name of the profile's folder that Claude Code ran on, none where the writer does not say (the person's own
+/// login, or a writer that does not know). What the file holds of ANOTHER account is not merged: two accounts have windows that begin and end at their own times, and the merge (the later window
+/// stays, and so does a window that this reading left out) would give one account the other's 5 hours or week, so the reading of the account that told last takes the file whole. A writer that does
+/// not say whose it is, and a file that does not say, are taken for each other, as they were before accounts were told apart: only two writers that name two accounts are kept apart.
+pub(crate) fn save_claude_as(usage: &Path, told: &Limits, account: Option<&str>, now: i64) -> std::io::Result<()> {
     let target = usage.join(CLAUDE_FILE);
-    let kept = match read_saved(&target) {
-        Some(old) => merge(&old, told.clone(), now),
-        None => told.clone(),
+    let (kept, whose) = match read_saved_of(&target) {
+        Some((old, held)) if held.is_none() || account.is_none() || held.as_deref() == account => (merge(&old, told.clone(), now), account.map(str::to_string).or(held)),
+        _ => (told.clone(), account.map(str::to_string)),
     };
-    write_private(&target, &saved_text(&kept))
+    write_private(&target, &saved_text(&kept, whose.as_deref()))
 }
 
 /// The status line that the user had, when it is a command that can be run: Cursio's goes in its place (see
@@ -823,7 +848,7 @@ pub fn statusline(input: &[u8], usage: &Path, account: Option<&Path>, now: i64) 
     let input = crate::os_fs::without_mark(input);
     let told = parse_claude_statusline(&String::from_utf8_lossy(input)).map(|limits| Limits { seen_at: now, ..limits });
     if let Some(told) = &told {
-        let _ = save_claude(usage, told, now);
+        let _ = save_claude_as(usage, told, account.and_then(|dir| dir.file_name()).and_then(|name| name.to_str()), now);
         // The page of the accounts reads the bars of an account from its own folder (`accounts::probe_profile_limits`), where a Thread puts them too.
         if let Some(account) = account {
             let _ = save_claude(account, told, now);
@@ -1808,10 +1833,10 @@ mod tests {
     #[test]
     fn what_is_kept_reads_back_as_it_was_told_with_when() {
         let kept = told(23.5, 41.0, NOW);
-        let back = parse_claude_statusline(&saved_text(&kept)).unwrap();
+        let back = parse_claude_statusline(&saved_text(&kept, None)).unwrap();
         assert_eq!(back, kept);
         let only = Limits { five_hour: None, ..kept };
-        assert_eq!(parse_claude_statusline(&saved_text(&only)).unwrap(), only);
+        assert_eq!(parse_claude_statusline(&saved_text(&only, None)).unwrap(), only);
     }
 
     #[test]
@@ -2462,3 +2487,23 @@ mod status_line_shim_tests;
 /// Which window of a plan presses most, and the period that goes with its figure.
 #[cfg(test)]
 mod period_tests;
+
+/// A window that used nothing is a figure of 0, and one that was not told, was told wrong or is over is none and never a zero.
+#[cfg(test)]
+mod zero_tests;
+
+/// The period of a window, by what Codex and Antigravity say of it: the week alone, the window that says no length, the two groups that used nothing.
+#[cfg(test)]
+mod provider_period_tests;
+
+/// The file that the chip reads holds one account's reading, and two accounts' windows are never put together in it.
+#[cfg(test)]
+mod account_tests;
+
+/// How old a reading is, and what a clock that is behind, ahead or set back says of the windows.
+#[cfg(test)]
+mod clock_tests;
+
+/// A read that comes back late or with an older answer does not move the window that presses.
+#[cfg(test)]
+mod race_tests;
