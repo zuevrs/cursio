@@ -47,6 +47,11 @@ pub(super) fn everything_on() -> Config {
     .expect("a config with everything on")
 }
 
+/// `everything_on` with the tabs in a list at the side: the three rows that only a list uses (`Resize with list`, `Wheel switches tabs`, `Button order`, `hung.rs`) are drawn here, and `Stretch tabs` is not.
+pub(super) fn everything_on_in_a_list() -> Config {
+    Config { tabs: crate::config::TabsLayout::Vertical, ..everything_on() }
+}
+
 /// What a page lists: the title of each row and the group of advanced settings that it sits behind.
 type Planned = Vec<(&'static str, Option<&'static str>)>;
 
@@ -278,20 +283,19 @@ fn the_words_that_find_a_row_besides_its_name_are_few_short_and_in_lower_case() 
 /// What a person types for a row that the name does not say finds it: each of the first words of each row that has some is searched for, and the row is among what is found.
 #[gpui_kit::test]
 fn a_synonym_finds_its_row_in_the_search_of_the_window(cx: &mut TestAppContext) {
-    let (_guard, _handle, view) = settings_window(cx, Page::General, &everything_on());
-    let mut missed = Vec::new();
-    let mut tried = 0;
-    for door in rows::doors().iter().filter(|door| !door.synonyms.is_empty()) {
-        // A title on two pages is known by the first of them, and a row that this system does not draw has no hit.
-        if cfg!(not(target_os = "macos")) && A_MACS.iter().any(|line| line.ends_with(door.title)) {
-            continue;
-        }
-        let first = door.synonyms.split(',').next().unwrap_or("").trim();
-        let found = cx.update(|cx| view.read(cx).found_rows(first));
-        tried += 1;
-        if !found.iter().any(|hit| hit.title == door.title) {
-            missed.push(format!("{} / {} is not found by {first:?}", door.page.name(), door.title));
+    // Mended to the new fact (`hung.rs`): the rows of the list at the side are left out while the tabs stand in a strip, and the row that stretches the tabs of a strip while they stand in a list, so the
+    // words are tried in a window of each kind and a row is found when the window that draws it finds it.
+    // A title on two pages is known by the first of them, and a row that this system does not draw has no hit.
+    let doors: Vec<_> = rows::doors().iter().filter(|door| !door.synonyms.is_empty()).filter(|door| !(cfg!(not(target_os = "macos")) && A_MACS.iter().any(|line| line.ends_with(door.title)))).collect();
+    let first_of = |door: &rows::Door| door.synonyms.split(',').next().unwrap_or("").trim().to_string();
+    let mut found_by_one = vec![false; doors.len()];
+    for config in [everything_on(), everything_on_in_a_list()] {
+        let (_guard, _handle, view) = settings_window(cx, Page::General, &config);
+        for (at, door) in doors.iter().enumerate() {
+            let found = cx.update(|cx| view.read(cx).found_rows(&first_of(door)));
+            found_by_one[at] |= found.iter().any(|hit| hit.title == door.title);
         }
     }
-    assert!(tried >= 60 && missed.is_empty(), "{tried} tried; {missed:#?}");
+    let missed: Vec<String> = doors.iter().zip(&found_by_one).filter(|(_, found)| !**found).map(|(door, _)| format!("{} / {} is not found by {:?}", door.page.name(), door.title, first_of(door))).collect();
+    assert!(doors.len() >= 60 && missed.is_empty(), "{} tried; {missed:#?}", doors.len());
 }

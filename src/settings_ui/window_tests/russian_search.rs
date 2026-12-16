@@ -101,24 +101,27 @@ fn the_list_of_agents_and_the_card_of_the_tools_are_laid_out_by_the_name_that_th
 fn a_synonym_finds_its_row_in_the_search_of_a_window_that_speaks_russian(cx: &mut TestAppContext) {
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let _guard = lock_window();
-    let (_handle, view) = settings_window_held(cx, Page::General, &super::setting_doors::everything_on());
     let doors = rows::doors();
-    let (mut missed, mut tried) = (Vec::new(), 0);
-    for door in doors.iter().filter(|door| !door.synonyms.is_empty()) {
-        if cfg!(not(target_os = "macos")) && super::setting_doors::A_MACS.iter().any(|line| line.ends_with(door.title)) {
-            continue;
-        }
+    // Mended to the new fact (`hung.rs`): the rows of the list at the side are left out while the tabs stand in a strip, and the row that stretches the tabs of a strip while they stand in a list, so the
+    // words are tried in a window of each kind and a row is found when the window that draws it finds it.
+    let tried: Vec<_> = doors
+        .iter()
+        .filter(|door| !door.synonyms.is_empty())
+        .filter(|door| !(cfg!(not(target_os = "macos")) && super::setting_doors::A_MACS.iter().any(|line| line.ends_with(door.title))))
         // A title that two rows have is known by the first of them: the other has no hit of its own.
-        let said = tr!(door.title);
-        if doors.iter().filter(|other| tr!(other.title) == said).count() > 1 {
-            continue;
+        .filter(|door| doors.iter().filter(|other| tr!(other.title) == tr!(door.title)).count() == 1)
+        .collect();
+    let first_of = |door: &rows::Door| door.synonyms.split(',').next().unwrap_or("").trim().to_string();
+    let mut found_by_one = vec![false; tried.len()];
+    for config in [super::setting_doors::everything_on(), super::setting_doors::everything_on_in_a_list()] {
+        let (handle, view) = settings_window_held(cx, Page::General, &config);
+        for (at, door) in tried.iter().enumerate() {
+            let said = tr!(door.title);
+            let found = cx.update(|cx| view.read(cx).found_rows(&first_of(door)));
+            found_by_one[at] |= found.iter().any(|hit| hit.title == said);
         }
-        let first = door.synonyms.split(',').next().unwrap_or("").trim();
-        let found = cx.update(|cx| view.read(cx).found_rows(first));
-        tried += 1;
-        if !found.iter().any(|hit| hit.title == said) {
-            missed.push(format!("{} / {} is not found by {first:?}", door.page.name(), door.title));
-        }
+        cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
     }
-    assert!(tried >= 60 && missed.is_empty(), "{tried} tried; {missed:#?}");
+    let missed: Vec<String> = tried.iter().zip(&found_by_one).filter(|(_, found)| !**found).map(|(door, _)| format!("{} / {} is not found by {:?}", door.page.name(), door.title, first_of(door))).collect();
+    assert!(tried.len() >= 60 && missed.is_empty(), "{} tried; {missed:#?}", tried.len());
 }

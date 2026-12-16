@@ -1,4 +1,4 @@
-//! The pages and the template of a new config file name a row of Settings by its title, in backticks: `Settings, Terminal has the row `Fade inactive panes``, `(Settings, Notifications, `Events`)` and
+//! The pages, the template of a new config file and the notes over the keys name a row of Settings by its title, in backticks: `Settings, Terminal has the row `Fade inactive panes``, `(Settings, Notifications, `Events`)` and
 //! `the row `Trackpad gestures` of Settings, General`. A row that is renamed or joined with another leaves its older title in a page that no row has now, and the reader looks for what is not there:
 //! the pages of Settings were made shorter after the reference was written, and a dozen of the longer titles stayed in it. Every title that is named in one of these three ways is a text that the
 //! window says, and the table of Russian words (`i18n/ru.tsv`) has a row for each text that the code asks for (a test makes sure of it), so a title with no row there is one that went away. The
@@ -67,6 +67,9 @@ fn every_row_of_settings_and_every_switch_command_that_a_page_or_the_template_na
     let said = said();
     let mut texts: Vec<(String, String)> = documents().into_iter().map(|(path, text)| (path.display().to_string(), text)).collect();
     texts.push(("the template of a config file".to_string(), crate::config::TEMPLATE.to_string()));
+    // The notes over the keys name rows in the same ways, and the notes are what a person reads when a key is not in the template.
+    let notes = root().join("src/config.rs");
+    texts.push(("the notes over the keys".to_string(), std::fs::read_to_string(&notes).unwrap_or_else(|error| panic!("{}: {error}", notes.display()))));
     let (mut read, mut missing) = (0, Vec::new());
     for (place, text) in &texts {
         for (number, line) in text.lines().enumerate() {

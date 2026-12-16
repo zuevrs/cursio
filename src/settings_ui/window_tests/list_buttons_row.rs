@@ -6,9 +6,14 @@ use super::keyboard_page::touch;
 use super::*;
 use crate::config::ListButtons;
 
+/// The file `text` with the tabs in a list at the side: the row is of the list, so it is drawn only there (`hung::HUNG`).
+fn in_a_list(text: &str) -> Config {
+    Config::parse(&format!("tabs = \"vertical\"\n{text}")).unwrap()
+}
+
 #[gpui_kit::test]
 fn the_row_is_the_one_after_the_rows_about_the_list_and_has_a_probe_name_and_its_two_words(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &in_a_list(""));
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
     // Mended to the new fact (the row `Project order`, key `project_order`): it stands right after `Model under Threads`, for both are about what the list shows, and `Button order` follows it.
@@ -23,7 +28,7 @@ fn the_row_is_the_one_after_the_rows_about_the_list_and_has_a_probe_name_and_its
 
 #[gpui_kit::test]
 fn a_press_picks_that_word_and_the_file_it_writes_says_it_back(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &in_a_list(""));
     let (picked, _listening) = listen(cx, &view);
     for (name, word) in [("list-buttons-reversed", ListButtons::Reversed), ("list-buttons-standard", ListButtons::Standard)] {
         touch(cx, handle, &view, name);
@@ -38,7 +43,7 @@ fn a_press_picks_that_word_and_the_file_it_writes_says_it_back(cx: &mut TestAppC
 #[gpui_kit::test]
 fn the_readout_says_the_word_the_file_has(cx: &mut TestAppContext) {
     for (text, word) in [("", "standard"), ("list_buttons = \"reversed\"\n", "reversed")] {
-        let (_guard, _handle, view) = settings_window(cx, Page::Appearance, &Config::parse(text).unwrap());
+        let (_guard, _handle, view) = settings_window(cx, Page::Appearance, &in_a_list(text));
         assert!(said(cx, &view).contains(&format!("list buttons: {word}\n")), "{text:?}: {}", said(cx, &view));
         // The other rows of the page say what they said.
         assert!(said(cx, &view).contains("pane style: comfortable"), "{}", said(cx, &view));
@@ -47,7 +52,7 @@ fn the_readout_says_the_word_the_file_has(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_search_finds_the_row_by_what_a_person_who_wants_the_buttons_the_other_way_round_would_type(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &in_a_list(""));
     for query in ["button order", "reverse buttons", "flip buttons", "mirror", "list head foot"] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
@@ -61,4 +66,17 @@ fn the_search_finds_the_row_by_what_a_person_who_wants_the_buttons_the_other_way
         let found = cx.update(|cx| view.read(cx).results_shown.clone());
         assert!(found.iter().any(|(page, title, ..)| *page == Page::Appearance && *title == "Button order"), "{query:?}: {found:?}");
     }
+}
+
+#[gpui_kit::test]
+fn with_the_tabs_along_the_top_the_page_has_no_such_row_and_the_search_does_not_find_one(cx: &mut TestAppContext) {
+    let strip = Config::parse("tabs = \"horizontal\"\n").unwrap();
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &strip);
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
+    assert!(
+        !items.iter().any(|item| matches!(item, Item::Row(row) if row.title == "Button order")),
+        "a list that is not there has no buttons to put in order"
+    );
+    let titles: Vec<&str> = cx.update(|cx| view.read(cx).searchable_of(Page::Appearance)).into_iter().map(|(title, ..)| title).collect();
+    assert!(!titles.contains(&"Button order"), "and the search does not find a row that is not drawn: {titles:?}");
 }

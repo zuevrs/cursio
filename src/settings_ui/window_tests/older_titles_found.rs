@@ -11,13 +11,16 @@ fn title_of(hit: &str) -> &str {
 
 #[gpui_kit::test]
 fn every_older_title_of_a_joined_row_finds_the_row_that_took_its_place(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let mut lost = Vec::new();
-    for (older, now) in rows::RENAMED {
-        let hits = super::agent_list::found(cx, handle, &view, older);
-        if !hits.iter().any(|hit| title_of(hit) == *now) {
-            lost.push(format!("{older:?} should find {now:?}: {hits:?}"));
+    // Mended to the new fact (`hung.rs`): a row of the list at the side is drawn only while the tabs stand in a list, and the row of a strip only while they stand in a strip, so the older title is
+    // typed in a window of each kind and finds its row in the one that draws it.
+    let mut found = vec![false; rows::RENAMED.len()];
+    for config in [Config::default(), Config::parse("tabs = \"vertical\"\n").expect("a config with the tabs at the side")] {
+        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
+        for (at, (older, now)) in rows::RENAMED.iter().enumerate() {
+            let hits = super::agent_list::found(cx, handle, &view, older);
+            found[at] |= hits.iter().any(|hit| title_of(hit) == *now);
         }
     }
+    let lost: Vec<String> = rows::RENAMED.iter().zip(&found).filter(|(_, found)| !**found).map(|((older, now), _)| format!("{older:?} should find {now:?}")).collect();
     assert!(lost.is_empty(), "an older title that finds nothing of the row that took its place:\n{}", lost.join("\n"));
 }

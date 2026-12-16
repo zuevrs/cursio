@@ -79,6 +79,11 @@ fn tabs_stand_in_a_strip(config: &Config) -> bool {
     config.tabs == TabsLayout::Horizontal
 }
 
+/// The width of the list that makes the window follow it, the wheel over it and the order of its buttons are of the list at the side: with the tabs along the top there is no list to act on.
+fn tabs_stand_in_a_list(config: &Config) -> bool {
+    config.tabs == TabsLayout::Vertical
+}
+
 /// What the palette says when it will not turn a switch that hangs on a setting that stands the other way: the setting, as the page names it.
 pub(super) const PALETTE_IS_FORCED: Needs = Needs { on: palette_is_not_forced, words: tr_const!("Force theme palette is on") };
 pub(super) const SCROLLING_IS_NOT_SMOOTH: Needs = Needs { on: scrolling_is_smooth, words: tr_const!("Smooth scrolling is off") };
@@ -100,6 +105,9 @@ pub(super) const HUNG: &[Hung] = &[
     Hung { page: Page::Terminal, title: tr_const!("Sheet lines"), stands: panes_stand_on_a_sheet },
     Hung { page: Page::Appearance, title: tr_const!("Tab icon color"), stands: agent_icons_are_colour },
     Hung { page: Page::Appearance, title: tr_const!("Stretch tabs"), stands: tabs_stand_in_a_strip },
+    Hung { page: Page::Appearance, title: tr_const!("Resize with list"), stands: tabs_stand_in_a_list },
+    Hung { page: Page::Appearance, title: tr_const!("Wheel switches tabs"), stands: tabs_stand_in_a_list },
+    Hung { page: Page::Appearance, title: tr_const!("Button order"), stands: tabs_stand_in_a_list },
     Hung { page: Page::Appearance, title: tr_const!("Glass amount"), stands: look_is_glass },
     Hung { page: Page::Appearance, title: tr_const!("Pane glass"), stands: look_is_glass },
 ];
@@ -116,13 +124,30 @@ pub(super) fn left_in(config: &Config, page: Page, items: Vec<Item>) -> Vec<Item
     items.into_iter().filter(|item| !matches!(item, Item::Row(row) | Item::Pointer(row) if !drawn(config, page, row.title))).collect()
 }
 
-/// The settings that make every row of the table drawn: the masters that stand the wrong way at the start are put right, and the rest are as they come (the tests of the pages ask for it).
+/// The masters that stand the wrong way at the start put right, with the tabs where `tabs` says: the rest are as they come.
 #[cfg(test)]
-pub(super) fn every_row_drawn() -> Config {
-    Config::parse("pane_surface = \"sheet\"\ninterface_style = \"glass\"\ntabs = \"horizontal\"\nagent_icons = \"colour\"\n[terminal]\nsmooth_scroll = true\ncursor_blink = \"on\"\nmatch_program_background = true\n").expect("a valid file")
+fn masters_right(tabs: &str) -> Config {
+    Config::parse(&format!(
+        "pane_surface = \"sheet\"\ninterface_style = \"glass\"\ntabs = \"{tabs}\"\nagent_icons = \"colour\"\n[terminal]\nsmooth_scroll = true\ncursor_blink = \"on\"\nmatch_program_background = true\n"
+    ))
+    .expect("a valid file")
 }
 
-/// The settings that leave out every row of the table at once: each master of a row stands the other way.
+/// The settings that make every row of the table drawn but three (the tests of the pages ask for it): the masters that stand the wrong way at the start are put right, and the rest are as they come. The tabs
+/// stand in a strip, which the row that stretches them needs, so the three rows of the list at the side are the ones left out: no layout of the tabs draws both kinds.
+#[cfg(test)]
+pub(super) fn every_row_drawn() -> Config {
+    masters_right("horizontal")
+}
+
+/// The same with the tabs in a list at the side: every row is drawn but the one that stretches the tabs of a strip.
+#[cfg(test)]
+pub(super) fn every_row_drawn_in_a_list() -> Config {
+    masters_right("vertical")
+}
+
+/// The settings that leave out every row of the table at once, but the three of the list at the side: each master of a row stands the other way, and the tabs stand in a list, which is what leaves
+/// out the row that stretches the tabs of a strip and draws the three that are of the list.
 #[cfg(test)]
 pub(super) fn every_row_left_out() -> Config {
     Config::parse(
@@ -142,26 +167,36 @@ mod tests {
         HUNG.iter().filter(|hung| !drawn(config, hung.page, hung.title)).map(|hung| hung.title).collect()
     }
 
+    /// The rows that belong to the list at the side.
+    const OF_THE_LIST: [&str; 3] = ["Resize with list", "Wheel switches tabs", "Button order"];
+
     #[test]
-    fn at_the_start_eight_rows_are_left_out_and_with_their_settings_right_none_is() {
+    fn at_the_start_the_rows_whose_master_is_off_are_left_out_and_each_layout_of_the_tabs_leaves_out_only_the_rows_of_the_other() {
         // Mended to the NEW fact: the two rows of a sheet are called `Sheet lines` and `Sheet line tone` now (names of three words at most, `calm.rs`). Mended again: the two rows of the glass on the
         // Appearance page (`Glass amount`, `Pane glass`) hang on the style of the interface, which is Classic in a file that says nothing, so they are left out at the start as well, and
         // `every_row_drawn` sets the style to Glass. Mended once more: the cursor's `Blink interval` waits for the blink like `Fade` does, so it is left out too (the marks and the folded prompts wait
         // on the shell's integration, which is on). And once more: the colour of a tab icon waits for the agent icons to be in colour, and they start plain. The tabs of a window that a test opens
         // stand in a strip, so the row that stretches them is drawn. Mended to the NEW fact once more: the tone of a sheet's lines is a control of the one row `Sheet lines` now, and the amount of
-        // the fade and the four settings of the line round the pane are controls of their rows, which stay drawn to say they are off; eight rows are left out, not nine.
+        // the fade and the four settings of the line round the pane are controls of their rows, which stay drawn to say they are off; eight rows are left out, not nine. Mended to the NEW fact once more:
+        // the width that the window follows, the wheel over the list and the order of the list's buttons are of the list at the side, so they wait on the tabs standing in a list and are left out
+        // at the start as well; eleven rows, and `every_row_drawn` (a strip) leaves out those three while `every_row_drawn_in_a_list` leaves out the row that stretches the tabs of a strip.
         assert_eq!(
             titles_left_out(&Config::default()),
-            ["Overscroll", "Blink interval", "Fade", "Match the head", "Sheet lines", "Tab icon color", "Glass amount", "Pane glass"],
+            ["Overscroll", "Blink interval", "Fade", "Match the head", "Sheet lines", "Tab icon color", "Resize with list", "Wheel switches tabs", "Button order", "Glass amount", "Pane glass"],
             "the rows whose master is off at the start; the fold of the Terminal page counts the others (`settings_kit_rules::LATER_CARDS`)"
         );
-        assert!(titles_left_out(&every_row_drawn()).is_empty(), "{:?}", titles_left_out(&every_row_drawn()));
+        assert_eq!(titles_left_out(&every_row_drawn()), OF_THE_LIST, "the tabs in a strip leave out the rows of the list and nothing else");
+        assert_eq!(titles_left_out(&every_row_drawn_in_a_list()), ["Stretch tabs"], "the tabs in a list leave out the row of the strip and nothing else");
     }
 
     #[test]
-    fn with_every_setting_the_other_way_every_row_of_the_table_is_left_out_and_no_other_row_is() {
+    fn with_every_setting_the_other_way_every_row_of_the_table_but_those_of_the_list_is_left_out_and_no_other_row_is() {
         let config = every_row_left_out();
-        assert_eq!(titles_left_out(&config).len(), HUNG.len(), "{:?}", titles_left_out(&config));
+        assert_eq!(titles_left_out(&config).len(), HUNG.len() - OF_THE_LIST.len(), "{:?}", titles_left_out(&config));
+        // The tabs of that file stand in a list, which is what the three rows of the list wait on.
+        for title in OF_THE_LIST {
+            assert!(drawn(&config, Page::Appearance, title), "{title} is of the list at the side and the tabs stand in a list");
+        }
         // The masters are drawn whatever they are set to, and so is a row of the same title on another page.
         for title in ["Copy on select", "Scroll speed", "Smooth scrolling", "Blink", "Force theme palette", "Panes stand on", "Highlight active pane", "Pane head", "Interface style", "Agent icons", "Tab position"] {
             for page in [Page::Terminal, Page::Appearance] {

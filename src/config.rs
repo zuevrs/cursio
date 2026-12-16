@@ -4767,8 +4767,7 @@ impl<'de> Deserialize<'de> for KeysConfig {
     }
 }
 
-/// How the change over the panes (the diff) puts the two versions of a file: one under the other, or side by side. Only the
-/// kit's viewer (`diff_kit`) draws it side by side.
+/// How the change over the panes (the diff) puts the two versions of a file: one under the other, or side by side.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum DiffView {
@@ -5403,8 +5402,8 @@ pub struct Config {
     /// `unified` (the default) or `split`: how the change over the panes shows a file's two versions. The head of the change
     /// switches it and the file remembers it.
     pub diff_view: DiffView,
-    /// A prototype, off unless asked for: the change over the panes is drawn by the kit's `Diff` (virtual list, split view,
-    /// selection and copy) and not by Cursio's own rows. The study `diffkit` (the kit's against ours) says why it is not the default.
+    /// Read and ignored: the change over the panes is drawn by Cursio's own rows, side by side too (`diff_view`), and the prototype that drew it with the kit's viewer, which
+    /// this key turned on, is gone. A file that still has the key is not wrong.
     pub diff_kit: bool,
     /// `auto` (the default) or `manual`: whether a tab of the Browser comes up by itself when an agent opens a page with
     /// `cursio browser open`. `auto` never takes the keyboard (the tab is behind the one in front, and a note says so); `manual` opens nothing by itself.
@@ -5437,7 +5436,7 @@ pub struct Config {
     /// Whether every bar of a plan's limits says how much is LEFT (`58% left`, the bar as full as what is left) and not how much is used (b2780; the row `Show what's left` of Settings,
     /// Agents). Off: the bars say what is used, as they always did. The windows that are told, when they reset and the levels that colour a bar go by what is used either way.
     pub limits_left: bool,
-    /// Whether a window of a plan that is 80 per cent used is said once in the Thread of its agent, before the limit is hit (b2780; the row `Warn when a limit is near` of Settings,
+    /// Whether a window of a plan that is 80 per cent used is said once in the Thread of its agent, before the limit is hit (b2780; the row `Limit warning` of Settings,
     /// Notifications). One plain line for each window of the limit: the next five hours are a window of their own. On unless the file says off: it is a line in a Thread that the person
     /// is looking at, and it makes no sound and no banner.
     pub limit_near: bool,
@@ -5447,9 +5446,9 @@ pub struct Config {
     /// (the row `Ask before closing` of Settings, General, and the line `Don't ask again` of the card). On unless the file says off: closing a tab ended work with no word. Off: the close
     /// is made at once and the line at the foot says what became of what ran. A pinned tab asks whatever this says.
     pub ask_before_close_running: bool,
-    /// Whether taking the pin off a tab asks first, the same press again being the answer (the row `Ask before unpinning a tab` of Settings, General). Off unless the file says on.
+    /// Whether taking the pin off a tab asks first, the same press again being the answer (the row `Ask before unpinning` of Settings, General). Off unless the file says on.
     pub ask_before_unpin: bool,
-    /// Whether Archive on a row of the Sessions panel asks first, the same press again putting the session away (the row `Ask before archiving a session` of Settings, General). Off
+    /// Whether Archive on a row of the Sessions panel asks first, the same press again putting the session away (the row `Ask before archiving` of Settings, General). Off
     /// unless the file says on: archiving says so afterwards, with an Undo.
     pub ask_before_archive: bool,
     /// Whether the foot of the tab list holds one quiet line of limits for each agent that is switched on and has told its plan (b2837; the row `Limits under tabs` of Settings, Agents
@@ -5536,7 +5535,7 @@ pub struct Config {
     /// build that runs and the new program is asked who it is with no press of `Update`, and when the new build speaks the language of the panes that run and the window cannot be seen (minimized, hidden or behind
     /// every other window), it is made current and started and this window ends as `Quit` ends it, so the panes and the agents in them keep running. It waits for a quiet moment, so that it never cuts a turn in half:
     /// while a turn runs, an agent asks for an answer, a command of an agent runs, a message waits in a queue, or the person pressed a key or clicked in the last three minutes, nothing is started (`workspace/update_window.rs`,
-    /// `Busy`). A build that would end the panes still asks first, and an update that stopped waits for the person's press (`Auto`). Settings, General has the switch `Install updates automatically`.
+    /// `Busy`). A build that would end the panes still asks first, and an update that stopped waits for the person's press (`Auto`). Settings, Updates, More has the row `Update automatically`, and this is its last step.
     pub install_updates: bool,
     /// Whether `Update` on the row of an agent presses Return for the person (`agent_update_return()` is the answer: off unless this says `true`; the file's
     /// own word is kept so that a default is not written out). Off, Update only TYPES the agent's own update line into a new tab and the person runs it.
@@ -5682,11 +5681,11 @@ pub struct Config {
     /// (`workspace/sidebar_swipe.rs`). Off until the file says otherwise. Settings has no row for it since his A980b: while `tabs_hide` is `auto` the swipe is on
     /// whatever this says (`Workspace::swipe_mode`), and with `never` the file's word is read as it always was.
     pub sidebar_swipe: SidebarSwipe,
-    /// Whether the window listens to the gestures of a trackpad at all (b3489, after Rex Beta's `Use trackpad gestures`; the row `Use trackpad gestures` of Settings, General): the pinch of two
+    /// Whether the window listens to the gestures of a trackpad at all (b3489, after Rex Beta's `Use trackpad gestures`; the row `Trackpad gestures` of Settings, General): the pinch of two
     /// fingers that zooms the pane in front (`workspace/pinch_zoom.rs`) and the swipe that puts the list of the tabs away (`workspace/sidebar_swipe.rs`). On unless the file says off; off, neither is
     /// heard, whatever `sidebar_swipe` and `tabs_hide` say, and no layer is drawn to hear them. With it on, the swipe is as `sidebar_swipe` and `tabs_hide` say.
     pub trackpad_gestures: bool,
-    /// Whether the window is put on the screen when Cursio starts (b3493, after Rex Beta's `Show window on launch`; the row `Show window on launch` of Settings, General). On unless the file says
+    /// Whether the window is put on the screen when Cursio starts (b3493, after Rex Beta's `Show window on launch`; the row `Window on launch` of Settings, General). On unless the file says
     /// off; off, Cursio starts in the background with the icons that `Show app icon` names, and the window comes with a click on one, the shortcut, or a folder or a link that is opened with
     /// it. A Mac's key: a PC always opens the window, and so does the first start, which has the welcome to show (`shell/launch.rs`).
     pub show_window_on_launch: bool,
@@ -5876,7 +5875,7 @@ pub enum ReduceMotion {
 }
 
 impl ReduceMotion {
-    /// The word the file has for it, which the row `Reduce motion` of Settings writes.
+    /// The word the file has for it. No row of Settings writes it now: the row that did was joined with `Animation style`, and a press on a word of that row takes `on` out of the file.
     pub fn word(self) -> &'static str {
         match self {
             ReduceMotion::Auto => "auto",
@@ -8032,11 +8031,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # switch_carries = "everything"
 
 # How the change over the panes (a file in Changes) shows its two versions: "unified"
-# (the default: one under the other) or "split" (side by side, in the kit's viewer
-# only: see diff_kit). The head of the change switches it and remembers it here.
+# (the default: one under the other) or "split" (side by side). The head of the change
+# switches it and remembers it here.
 # diff_view = "unified"
-# Whether that change is drawn by the kit's viewer: a prototype, off (false) unless asked for.
-# diff_kit = false
 
 # Whether the Browser (the page an agent drives with `cursio browser`, shown live in a tab
 # or a pane, where you can click and type in it too) comes up by itself when an agent opens
@@ -8128,7 +8125,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # not locked, no tab open in it), and the branch stays with its commits. 0 (the default) cleans nothing by
 # itself. Settings, Projects has the same switch and number; what it did is in worktree-clean.jsonl in
 # Cursio's data folder.
-# worktree_clean_days = 7
+# worktree_clean_days = 0
 # A Task whose Worktree has not been used for this many days (used: a commit, a checkout or a reset was made in
 # it) has it cleaned away the same way, merged or not, and the window says so once. The same care: nothing
 # uncommitted, no commit that no remote has, not locked, no tab open in it; the branch stays with its commits.
@@ -8195,7 +8192,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # place where that agent publishes its newest version (npm, GitHub or the agent's own download page: one
 # request each, made by curl) and runs the agent's own --version, one agent at a time, to learn which one
 # you have. When a newer one is out the top bar shows a mark. The look installs nothing (the next key is
-# the download). false asks nothing and shows nothing; Settings, General has the same switch.
+# the download). false asks nothing and shows nothing; Settings, Updates, More, "Update automatically"
+# at Off is the same.
 # check_updates = true
 
 # When a newer Cursio is out (the look above found it), Cursio downloads it in the background: the dmg of
@@ -8222,7 +8220,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # minutes, it is started (on a Mac put in the place of the app first), and this window closes; the
 # panes and the agents in them keep running. A version that would end the panes still asks first.
 # false leaves each step to the card: Update opens the new version and Restart to update starts it.
-# Settings, General, "Install updates automatically" writes this.
+# Settings, Updates, More, "Update automatically" writes this, at its last step.
 # install_updates = true
 
 # Update on the row of an agent (the mark's list, the Agents page) types the agent's own update line, such as
@@ -10719,6 +10717,13 @@ mod tests {
     }
 
     #[test]
+    fn the_key_of_the_prototype_viewer_that_is_gone_is_still_read_and_the_template_no_longer_offers_it() {
+        assert!(Config::parse("diff_kit = true").unwrap().diff_kit, "a file that still has the key keeps parsing");
+        assert!(Config::parse("diff_kit = \"no\"").is_err(), "and a word that is not a switch is still a mistake");
+        assert!(!TEMPLATE.lines().any(|line| line.contains("diff_kit")), "the template says nothing of it");
+    }
+
+    #[test]
     fn the_key_of_the_switch_that_is_gone_is_still_read_and_the_template_no_longer_offers_it() {
         assert_eq!(Config::parse("new_page = false").unwrap().new_page, Some(false), "a file that still has the key keeps parsing");
         assert!(Config::parse("new_page = \"no\"").is_err(), "and a word that is not a switch is still a mistake");
@@ -11685,9 +11690,9 @@ mod tests {
     #[test]
     fn the_diff_is_one_under_the_other_unless_the_config_says_split() {
         let config = Config::parse("").unwrap();
-        assert_eq!((config.diff_view, config.diff_kit), (DiffView::Unified, false));
+        // MENDED to the new fact: the pin of the prototype's key (default false, `true` read) left this test with the prototype; the next test holds what is left of the key.
+        assert_eq!(config.diff_view, DiffView::Unified);
         assert_eq!(Config::parse("diff_view = \"split\"").unwrap().diff_view, DiffView::Split);
-        assert!(Config::parse("diff_view = \"unified\"\ndiff_kit = true").unwrap().diff_kit);
         assert!(Config::parse("diff_view = \"diagonal\"").is_err());
         assert_eq!((DiffView::Unified.word(), DiffView::Split.word()), ("unified", "split"));
         // What the sidebar keeps is in the layout only once it differs from what it starts as.
@@ -12512,6 +12517,14 @@ mod windows_template;
 
 #[cfg(test)]
 mod windows_template_tests;
+
+// Every key of `Config` is read by something outside the config, or is listed there with the reason it is only read and ignored.
+#[cfg(test)]
+mod readers_tests;
+
+// The example line of the template for a key with a default is that default: taking the comment off it changes nothing.
+#[cfg(test)]
+mod template_example_tests;
 
 // The two lines of the file of Windows that name the family of the panes (b4257).
 #[cfg(test)]

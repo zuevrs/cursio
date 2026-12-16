@@ -30,6 +30,9 @@ const NO_LINE_IN_THE_NEW_FILE: &[&str] = &[
     // MENDED to the new fact: the switch `New message at the top` is gone from the settings and the new file says nothing of it (a test of `config` pins that the template has no word of it).
     // The reference keeps the row, because a file that still has the key is read and is not wrong, so the key has a row there and no line here.
     "new_page",
+    // MENDED to the new fact: the prototype viewer that this key turned on is gone, and the new file says nothing of it (a test of `config` pins that). The reference keeps the row,
+    // because a file that still has the key is read and is not wrong, so the key has a row there and no line here.
+    "diff_kit",
 ];
 
 /// A word that the pages quote from the windows, and the file of the code that has it as a string. A rename in the code fails here, and
