@@ -227,6 +227,7 @@ mod undrawable;
 mod still;
 // The beat of a second that counts the seconds of a turn, of a program left running and of a port that is old: it runs only while one of them is there.
 mod time_keeping;
+mod in_front;
 mod view_draft;
 // A draft put aside in one slot with Control-S in any Thread, and brought back once the next message is sent.
 mod draft_front;

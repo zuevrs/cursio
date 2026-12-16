@@ -46,6 +46,8 @@ mod pacer;
 mod long_answer_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod behind_tests;
 
 use super::*;
 pub(super) use fade::{given_to, mark as fade_mark, motion_for};
@@ -94,6 +96,9 @@ pub(super) struct Outcome {
 pub(super) struct Reveal {
     /// The window cannot be seen (covered, minimised, on a sleeping display): nothing is paced, as nobody would see it (`ChatView::window_seen`).
     hidden: bool,
+    /// The Thread is in a tab behind the one in front (`ChatView::set_in_front`): it is paced for nobody either, and it is a reason of its own, so that a window that is seen
+    /// again does not pace a Thread that is still behind.
+    behind: bool,
     epoch: Option<Instant>,
     active: Option<Active>,
     /// The answer whose pace ended in the last look, and how many bytes of it were in view then (all that came). The
@@ -134,6 +139,16 @@ impl Reveal {
         std::mem::replace(&mut self.hidden, hidden) != hidden
     }
 
+    /// Tells that the Thread is in a tab behind the one in front, or in front again; whether that is a change.
+    pub(super) fn set_behind(&mut self, behind: bool) -> bool {
+        std::mem::replace(&mut self.behind, behind) != behind
+    }
+
+    /// Whether the Thread is in a tab behind the one in front: nobody sees its seconds or its answer.
+    pub(super) fn is_behind(&self) -> bool {
+        self.behind
+    }
+
     /// Looks at the log at `now`: begins to pace the answer that is being written, tells the pace of the words that came, ends it when the
     /// turn is over or the answer is left, and sets the cut that the rows are made by. `away` is the reader being somewhere else than the
     /// end of the list: what is written there is not seen, and is not worth a frame.
@@ -143,8 +158,8 @@ impl Reveal {
         let before = cache.cut();
         let ended = self.ended.take();
         let looked = self.looked.replace((log.swaps, log.items.len())).filter(|(swaps, _)| *swaps == log.swaps).map(|(_, len)| len);
-        // A window that cannot be seen is a reader who is away: what comes is shown as it comes, and nothing is asked of the clock.
-        let away = away || self.hidden;
+        // A window that cannot be seen, and a Thread in a tab behind the one in front, are a reader who is away: what comes is shown as it comes, and nothing is asked of the clock.
+        let away = away || self.hidden || self.behind;
         // The answer that is being written: the last item of a turn that is at work, while the reader is at the end (a message that waits behind it is not its end: `ChatLog::writing_item`).
         let writing = log.writing_item().filter(|_| allowed && !away);
         if !allowed {

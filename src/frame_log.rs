@@ -118,6 +118,25 @@ fn take() -> BTreeMap<&'static str, u32> {
     COUNTS.with(|counts| counts.borrow_mut().as_mut().map(std::mem::take)).unwrap_or_default()
 }
 
+/// Tests: the views begin to count the frames they draw, as they do where the log is asked for, so that a test of a window can read how many frames a
+/// stretch of seconds cost each view. The counts are of this thread, which is the test's own.
+#[cfg(test)]
+pub(crate) fn count_in_test() {
+    COUNTS.with(|counts| *counts.borrow_mut() = Some(BTreeMap::new()));
+}
+
+/// Tests: what the views drew since the last call (or since `count_in_test`); the counting goes on.
+#[cfg(test)]
+pub(crate) fn drawn_in_test() -> BTreeMap<&'static str, u32> {
+    take()
+}
+
+/// Tests: the views count no more, so that the next test on this thread begins with a log that was not asked for.
+#[cfg(test)]
+pub(crate) fn stop_counting_in_test() {
+    COUNTS.with(|counts| *counts.borrow_mut() = None);
+}
+
 /// Appends a line to the file. A line that cannot be written is let go: a log never stops the window.
 fn append(path: &std::path::Path, text: &str) {
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {

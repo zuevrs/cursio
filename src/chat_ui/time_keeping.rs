@@ -63,9 +63,10 @@ impl ChatView {
         terminal.chat().is_some_and(|log| super::live_line::start_is_counted(log, terminal.chat_command()))
     }
 
-    /// Starts the beat of a second when something is counted by it and it is not running; it ends itself at the first beat that has nothing left to count.
+    /// Starts the beat of a second when something is counted by it and it is not running; it ends itself at the first beat that has nothing left to count. A Thread in a tab behind the
+    /// one in front keeps none: nobody sees its seconds, and the window asks for it again when the Thread is in front (`set_in_front`).
     pub(super) fn keep_time(&mut self, cx: &mut Context<Self>) {
-        if self.clock || !self.counts_time(cx) {
+        if self.clock || self.reveal.is_behind() || !self.counts_time(cx) {
             return;
         }
         self.clock = true;
@@ -75,6 +76,11 @@ impl ChatView {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 second = second.wrapping_add(1);
                 let more = this.update(cx, |this, cx| {
+                    // The Thread went behind the tab in front while the beat ran: it ends here, with no draw, and begins again where the Thread comes to the front.
+                    if this.reveal.is_behind() {
+                        this.clock = false;
+                        return false;
+                    }
                     // A Thread that is kept as a picture counts nothing (`still`). One that stands at rest is drawn again when what it knows of the server of its chip is old (`port_watch`).
                     // The quiet notice of a helper counts minutes, so a third second is often enough to draw it in the second it is due. How long a command has been there is said only by the list
                     // of what was left running, so it is drawn again for that only while that list is open.

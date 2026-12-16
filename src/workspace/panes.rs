@@ -1516,6 +1516,12 @@ impl Workspace {
             if let Ok(mut images) = pane.terminal.read(cx).images.lock() {
                 images.set_seen(shown.contains(id));
             }
+            // A Thread in a tab behind the one in front keeps no beat of a second and paces no answer for a screen that nobody has; the one that comes to the front begins them again in
+            // the change of focus that brought it there (`ChatView::set_in_front`, which does nothing where the Thread stands as it was told).
+            if let Some(chat) = pane.chat.as_ref() {
+                let in_front = shown.contains(id);
+                chat.update(cx, |chat, cx| chat.set_in_front(in_front, cx));
+            }
             match history_step(shown.contains(id), &mut pane.hidden_since, now, after) {
                 HistoryStep::Restore => pane.terminal.update(cx, |terminal, _| terminal.restore()),
                 HistoryStep::Wait => pane.view.update(cx, |view, cx| view.end_composition(cx)),
@@ -3239,5 +3245,9 @@ mod lighten_tests;
 #[cfg(test)]
 #[path = "rows_filed_window_tests.rs"]
 mod rows_filed_window_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "hidden_threads_tests.rs"]
+mod hidden_threads_tests;
 
 
