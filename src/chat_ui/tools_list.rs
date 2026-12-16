@@ -611,4 +611,35 @@ mod tests {
         assert_eq!(servers(&tool_rows(ChatTools::All, &calls, None)), vec!["cursio", "github", "exa"]);
         assert_eq!(servers(&tool_rows(ChatTools::None, &[], None)), vec!["cursio"]);
     }
+
+    #[test]
+    fn rows_that_replace_the_ones_that_were_read_are_read_from_the_first() {
+        let mut rows = Rows::new(vec![call("mcp__a__x"), call("mcp__a__y")]);
+        let mut tally = Tally::default();
+        tally.read(&rows);
+        assert_eq!(tally.seen(), seen(&[("a", 2)]));
+        // The rows that were shown while the session was asked for are taken out and the session's own are put in (`ChatLog` does it when the agent's replay comes): more of them, and none the same.
+        drop(std::mem::take(&mut rows));
+        rows.extend([call("mcp__b__x"), call("mcp__b__y"), call("mcp__b__z")]);
+        tally.read(&rows);
+        assert_eq!(tally.seen(), seen(&[("b", 3)]));
+        // Rows of another Thread that are fewer than the ones that were read.
+        rows = Rows::new(vec![call("mcp__c__x")]);
+        tally.read(&rows);
+        assert_eq!(tally.seen(), seen(&[("c", 1)]));
+    }
+
+    #[test]
+    fn rows_taken_back_and_grown_to_the_length_they_had_are_read_again() {
+        let mut rows = Rows::new(vec![call("mcp__a__x"), call("mcp__b__x"), call("mcp__a__y")]);
+        let mut tally = Tally::default();
+        tally.read(&rows);
+        assert_eq!(tally.seen(), seen(&[("a", 2), ("b", 1)]));
+        // A message is edited: the Thread is cut back to its first row and what the agent does next is other calls, as many rows as there were.
+        rows.truncate(1);
+        rows.push(call("mcp__c__x"));
+        rows.push(call("mcp__c__y"));
+        tally.read(&rows);
+        assert_eq!(tally.seen(), seen(&[("a", 1), ("c", 2)]));
+    }
 }
