@@ -417,8 +417,16 @@ fn run(args: &[String], file: &Path, out: &mut dyn Write, err: &mut dyn Write) -
                     2
                 }
                 "set" => set(id, more, json, file, out, err),
-                "get" => get(id, json || more.iter().any(|word| word == "--json"), file, out, err),
-                _ => reset(id, json || more.iter().any(|word| word == "--json"), file, out, err),
+                _ => {
+                    // One setting, and `--json` after it as it has always been taken: any other word is a mistake of the line, said and not dropped (`reset ID 5` is no `set ID 5`).
+                    if let Some(extra) = more.iter().find(|word| *word != "--json") {
+                        let said = if extra.starts_with("--") { format!("unknown option {extra}") } else { format!("{verb} takes one setting, and {extra} is not wanted") };
+                        let _ = writeln!(err, "cursio setting: {said}\n{USAGE}");
+                        return 2;
+                    }
+                    let json = json || !more.is_empty();
+                    if verb == "get" { get(id, json, file, out, err) } else { reset(id, json, file, out, err) }
+                }
             }
         }
         other => {
@@ -568,5 +576,7 @@ mod template_walk_tests;
 mod non_finite_tests;
 #[cfg(test)]
 mod older_keys_tests;
+#[cfg(test)]
+mod extra_words_tests;
 #[cfg(test)]
 mod template_tests;
