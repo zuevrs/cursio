@@ -57,6 +57,8 @@ mod own_tool_rows;
 mod gemini_topic_card;
 // What the Thread shows of the shell that Codex's helper put in the background after a Stop: the roster's job, and no row called "tool call".
 mod helper_after_stop;
+// What the protocol of an agent may change on every recording (a field that nothing knows, a call told twice, words in other pieces, another session) without a row of the Thread changing.
+mod drift;
 
 /// The folder of the recordings.
 fn folder() -> PathBuf {
