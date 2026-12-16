@@ -22,9 +22,10 @@ pub(crate) fn target_of(agent: &Agent) -> Option<Target> {
     Target::of(agent, rail::thread_of(&agent.key).as_deref())
 }
 
-/// Whether the field of this card is for a person's own answer to a question (omp's `Other (type your own)`), and not for a reply.
+/// Whether the field of this card is for a person's own answer to a question (omp's `Other (type your own)`, and the choices of a Thread that takes words
+/// as well), and not for a reply.
 pub(crate) fn is_own_answer(card: &Card) -> bool {
-    card.menu.as_ref().is_some_and(|menu| menu.kind == MenuKind::Text)
+    card.menu.as_ref().is_some_and(|menu| matches!(menu.kind, MenuKind::Text | MenuKind::OfferedOrWords))
 }
 
 /// Whose reply the field of `card` holds: the agent's, or nobody's while the field is for an own answer, or there is no field (an answer is held, or an approval waits). An own answer is

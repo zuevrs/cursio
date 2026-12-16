@@ -131,7 +131,8 @@ fn a_thread_whose_line_is_down_is_not_told_and_nothing_waits_to_be_sent_later(cx
     a_draft(cx, handle, &view);
     forget_told();
     assert_eq!(said_by_voice(cx, &view, WORDS), Err(Refusal::LinkDown));
-    assert!(said_so().is_empty(), "{:?}", said_so());
+    // What the Thread is recorded to have been asked to say is the ask before the line answers: the line took nothing, and the ask was made once and not made again.
+    assert_eq!(said_so().len(), 1, "{:?}", said_so());
     assert_eq!(kept(cx, &view), (DRAFT.to_string(), 1, 0), "the words are not put into the field, and the field is not touched");
     assert!(!terminal.read_with(cx, |terminal, _| terminal.has_lost_send()), "no message of the person's is in the book of the lost ones");
 }

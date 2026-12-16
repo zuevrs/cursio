@@ -48,8 +48,8 @@ impl Command {
     }
 }
 
-/// Why a yes or a no from a banner was not given to the Thread. The window says it in a line of its own (`words`), and nothing was said to the
-/// agent.
+/// Why a yes or a no from a banner, or a press on a choice of a card of the rail, was not given to the Thread. It is said in a line of its own
+/// (`words`), and nothing was said to the agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Declined {
     /// The Thread asks nothing now, or asks another ask: this one was answered here, or the agent let it go.
@@ -65,6 +65,8 @@ pub(crate) enum Declined {
     Moved,
     /// A `Continue all` is going on and has these Threads still to tell: a second press does not tell them twice.
     Going,
+    /// The person has begun an answer in the Thread's own card (words, the row for words, files): a press on the rail is not made over it.
+    Begun,
 }
 
 impl Declined {
@@ -76,6 +78,7 @@ impl Declined {
             Declined::NotSent(why) => why,
             Declined::Moved => tr!("That Thread has gone on since"),
             Declined::Going => tr!("Already going on"),
+            Declined::Begun => tr!("An answer is begun in its Thread"),
         }
     }
 }
@@ -152,6 +155,23 @@ impl Workspace {
             self.notice(declined.words(), true, cx);
         }
         outcome
+    }
+
+    /// What a card of the rail draws of the question that the Thread of `pane` asks, when it is ask `ask`: the choices of the Thread's own card
+    /// (`ChatView::rail_offers`). None for a pane with no Thread, and for an ask that no press can answer whole.
+    pub(crate) fn rail_offers(&self, pane: PaneId, ask: u64, cx: &App) -> Option<crate::chat_ui::RailOffers> {
+        let chat = self.panes.get(&pane)?.chat.clone()?;
+        chat.read(cx).rail_offers(ask, cx)
+    }
+
+    /// A press on the row at `at` of that card, for ask `ask` of the Thread of `pane`, which said `label` when the card was drawn. It is the Thread's own answer,
+    /// given only if the Thread asks that very ask with that very row (`ChatView::answer_from_rail`); what comes back is the offer that was told, or why not.
+    /// The window says nothing of a press that is declined: it was made on the rail, and the rail says why.
+    pub(crate) fn answer_from_rail(&mut self, pane: PaneId, ask: u64, at: usize, label: &str, cx: &mut Context<Self>) -> Result<usize, Declined> {
+        let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.clone()) else {
+            return Err(Declined::Gone);
+        };
+        chat.update(cx, |view, cx| view.answer_from_rail(ask, at, label, cx))
     }
 
     /// `Continue` that was pressed on the banner of a limit's reset, for the Thread of `pane`, which held the conversation `thread` when the

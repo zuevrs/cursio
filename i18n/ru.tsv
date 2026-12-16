@@ -5661,6 +5661,7 @@ That ask changed. Open it to see	Этот запрос изменился. От�
 Already answered	Уже отвечено
 That Thread has gone on since	Этот Тред с тех пор продолжился
 Already going on	Уже идёт
+An answer is begun in its Thread	Ответ уже начат в его Треде
 # src/workspace/open_from_outside.rs
 this window shows another Computer: a path of {} is not opened in it	это окно показывает другой Компьютер: путь ({}) в нём не открывается
 {shown}: it cannot be shown in the viewer	{shown}: это нельзя показать в просмотрщике

@@ -99,6 +99,11 @@ mod rail_words;
 // What the shell does with the words typed on a card of the rail, over stand-in Threads.
 #[cfg(all(test, feature = "offscreen"))]
 mod rail_words_tests;
+// The choices of a question that a Thread asks, on the card of the rail: what the card draws of them and what a press on one does.
+mod thread_offers;
+// What the shell does with a press on such a choice, over stand-in Threads.
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_offers_tests;
 // The folder of the looks that a person writes by hand is listened to while the window is open (build101 t3).
 mod schemes_heard;
 // The windows that follow the system between two looks of the person's own (`build104` t1).
@@ -479,6 +484,9 @@ pub struct Shell {
     asks: crate::waiting::Queue,
     /// The ask that the answer held on the rail was picked for, and the pane it is of: it goes to that ask, or to none.
     rail_asked: Option<(rail::Key, crate::waiting::Id)>,
+    /// What the card of the pane showed when the answer held on the rail was pressed, where it was the choices of a question that a Thread asks
+    /// (`thread_offers`): the press goes to a question that still shows exactly that, or to none.
+    rail_asked_as: Option<(rail::Key, menu::Menu)>,
     /// How many asks the counts were last told of (those of a muted tab are not counted, `counted_asks`), how many were answered from the
     /// rail, and the last answer that was refused.
     asks_counted: usize,
@@ -781,6 +789,7 @@ impl Shell {
             dock: crate::dock_menu::Kept::default(),
             asks: crate::waiting::Queue::default(),
             rail_asked: None,
+            rail_asked_as: None,
             asks_counted: 0,
             asks_kept: Vec::new(),
             asks_answered: 0,
@@ -3478,7 +3487,12 @@ impl Shell {
             .workspace_of(&key.0)
             .and_then(|workspace| workspace.read(cx).pane_ask(key.1, cx))
             .and_then(|ask| ask.menu());
-        let menu = tsp_menu.or_else(|| (agent.look == Look::Waiting).then(|| menu::find(&asked)).flatten());
+        // A question that a Thread asks is told by the Thread (the queue knows it by its road), not read off a screen: no look is waited for, and
+        // the program under the Thread may print what it likes. Only what no Thread tells is read from the program's own dialog or its screen.
+        let menu = self
+            .thread_offers_menu(key, cx)
+            .or(tsp_menu)
+            .or_else(|| (agent.look == Look::Waiting).then(|| menu::find(&asked)).flatten());
         // A chat shows its conversation, not the screen of the program under it: its card has no screen to show.
         let chat = self.workspace_of(&key.0).is_some_and(|workspace| workspace.read(cx).pane_chats(key.1));
         let tail = if chat { Vec::new() } else { rail::tail_of(&screen, rail::TAIL) };
@@ -3835,8 +3849,10 @@ impl Shell {
                 let menu = card.menu.as_ref()?;
                 // A choice that has no keys (where the cursor is is not known)
                 // cannot be made, and is not held out as if it could. What a computer that is not open asks was read
-                // there, and which keys it takes is for that computer to say when it is pressed.
-                if !far && menu::answer(menu, option).is_empty() {
+                // there, and which keys it takes is for that computer to say when it is pressed. What a Thread offers is
+                // answered by name and has no keys at all.
+                let by_name = matches!(menu.kind, menu::Kind::Offered | menu::Kind::OfferedOrWords);
+                if !far && !by_name && menu::answer(menu, option).is_empty() {
                     return None;
                 }
                 Some((menu.options.get(option)?.clone(), card.agent.title().to_string()))
@@ -3859,6 +3875,8 @@ impl Shell {
         let serial = self.rail_answers;
         // The ask that this is the answer to is the one that is shown now: a later ask of the same agent is not answered by it.
         self.rail_asked = self.ask_of(key).map(|ask| (key.clone(), ask));
+        // And, where it is the choices of a Thread's question, the card that was pressed: it goes to that very card or to none.
+        self.rail_asked_as = self.drawn_offers(key, cx).map(|menu| (key.clone(), menu));
         if hold <= 0.0 {
             if far {
                 let held = rail::Pending { key: key.clone(), title, option, label, hold, serial, stage: rail::Stage::Held };
@@ -3945,6 +3963,7 @@ impl Shell {
         }
         self.rail_pending_task = None;
         self.rail_asked = None;
+        self.rail_asked_as = None;
     }
 
     /// The inbox key: the card of the agent that wants the user most, with

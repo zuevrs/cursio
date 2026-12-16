@@ -1,7 +1,7 @@
 //! The window's part of a spoken conversation with an agent (`voice::turns`; the panel it draws is `call_panel`).
 //!
 //! The conversation itself decides what to do at each moment, and knows nothing of a window. This is what the window does for it: it begins one when a person asks at a Thread's microphone, gives it
-//! the key and the person's other asks, tells it what the Thread is and what the agent said, hands the words it has to the Thread by the way of its own (`Workspace::voice_say`, never the field), and
+//! the key and the person's other asks, tells it what the Thread is and what the agent said, hands the words it has to the Thread by the way of its own (`ChatView::say_by_voice`, never the field), and
 //! draws what it says of itself. It never answers an approval and never sends a thing twice: what the Thread does not take stays with the person.
 //!
 //! Dictation (`voice`) is left as it is. While a conversation is going on (not paused, not over) the key of dictation is the conversation's and a tap on the microphone says so; while dictation has the
@@ -203,10 +203,10 @@ impl Shell {
             }
         }
         workspace.update(cx, |workspace, cx| workspace.voice_tap(pane, true, cx));
+        // The engine begins in hands-free when it is allowed it, so a conversation that the person did not ask to be hands-free is put back to push to talk: the key that is held is
+        // their turn, and the microphone is not opened by anything but the key.
         let wants_hands_free = self.talk.seat.as_ref().is_some_and(|seat| seat.hands_free);
-        if wants_hands_free {
-            let _ = turns.hands_free(true, now);
-        }
+        let _ = turns.hands_free(wants_hands_free, now);
         self.talk.turns = Some(turns);
         if let Some(seat) = self.talk.seat.as_mut() {
             seat.intro = None;
@@ -341,9 +341,9 @@ impl Shell {
         self.call_do(window, cx, |turns, now| if down { turns.key_down(false, false, now) } else { turns.key_up(now) });
     }
 
-    /// The window came to the front or left it.
+    /// The window came to the front or left it, as the app counts that (`notify::window_active`, which a script may set).
     pub(super) fn call_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let active = window.is_window_active() && self.visible;
+        let active = crate::notify::window_active(window) && self.visible;
         let Some(seat) = self.talk.seat.as_mut() else { return };
         if seat.focus == Some(active) {
             return;
@@ -392,7 +392,14 @@ impl Shell {
             }
             let Some((workspace, pane)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane)) else { return };
             let now = self.call_clock();
-            match workspace.update(cx, |workspace, cx| workspace.voice_say(pane, &submission.text, cx)) {
+            // The Thread is asked outside an update of the window's model: it reads the model while it checks the words (where it would be started, which choice the first message has), and a
+            // model that is being updated cannot be read.
+            let chat = workspace.read(cx).voice_chat_to_say(pane, cx);
+            let said = match chat {
+                Some((chat, account_moved)) => chat.update(cx, |chat, cx| chat.say_by_voice(&submission.text, account_moved, cx)),
+                None => Err(Refusal::NoText),
+            };
+            match said {
                 Ok(attempt) => {
                     if let Some(seat) = self.talk.seat.as_mut() {
                         seat.followed = Some(Followed { turn: submission.turn, attempt });
@@ -617,7 +624,10 @@ impl Shell {
             CallPanelEvent::StopSpeaking => self.call_do(window, cx, |turns, now| turns.interrupt(now)),
             CallPanelEvent::StopTask => {
                 if let Some((workspace, pane)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane)) {
-                    workspace.update(cx, |workspace, cx| workspace.voice_stop_task(pane, cx));
+                    // Outside an update of the window's model, as the words are (`call_submit`).
+                    if let Some(chat) = workspace.read(cx).voice_chat_to_stop(pane) {
+                        chat.update(cx, |chat, cx| chat.stop_for_voice(cx));
+                    }
                 }
             }
             CallPanelEvent::Mute(on) => {

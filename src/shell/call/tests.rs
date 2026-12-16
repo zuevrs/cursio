@@ -586,6 +586,20 @@ fn leaving_the_window_stops_the_listening_and_coming_back_does_not_begin_it(cx: 
 }
 
 #[gpui_kit::test]
+fn a_window_that_the_app_counts_as_not_in_front_is_not_listened_behind(cx: &mut TestAppContext) {
+    let s = scene(cx, "Claude Code", true);
+    s.begin(cx, false);
+    s.key(cx, 1000, true);
+    let id = s.mic.borrow().last();
+    // What a script says of the window (`active no`) is what the call goes by, as the rest of the app does, and not only the system's word.
+    crate::notify::pretend_active(Some(false));
+    s.at(cx, 1200);
+    crate::notify::pretend_active(None);
+    assert!(s.mic.borrow().cancelled.contains(&id), "nothing is listened to behind the person's back");
+    assert_eq!(s.phase(cx), Phase::Idle);
+}
+
+#[gpui_kit::test]
 fn hands_free_that_loses_the_window_waits_to_be_resumed(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", true);
     s.begin(cx, true);
@@ -680,6 +694,12 @@ fn the_voices_stop_is_not_the_threads_stop(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_keyboard_goes_back_to_the_thread_when_the_panel_that_had_it_ends_the_call(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", true);
+    // A conversation is begun at the Thread's own microphone, so the Thread is in front.
+    ask(cx, &s.o, |shell, window, cx| {
+        shell.local().update(cx, |workspace, cx| {
+            workspace.voice_show(PANE, window, cx);
+        })
+    });
     s.begin(cx, false);
     let in_panel = Rc::new(Cell::new(false));
     let seen = in_panel.clone();
@@ -696,6 +716,62 @@ fn the_keyboard_goes_back_to_the_thread_when_the_panel_that_had_it_ends_the_call
     let seen = in_thread.clone();
     ask(cx, &s.o, move |shell, window, cx| seen.set(shell.local().read(cx).voice_pane_has_keyboard(PANE, window, cx)));
     assert!(in_thread.get(), "typing goes on in the Thread, and not nowhere");
+}
+
+#[gpui_kit::test]
+fn the_keyboard_goes_to_the_pane_in_front_when_the_thread_of_the_call_is_not_in_front(cx: &mut TestAppContext) {
+    let s = scene(cx, "Codex", true);
+    s.begin(cx, false);
+    // The person went on to another tab while the conversation went on: the panel is pressed there, and has the keyboard.
+    let front = Rc::new(Cell::new(None));
+    let behind = Rc::new(Cell::new(false));
+    let (seen_front, seen_behind) = (front.clone(), behind.clone());
+    ask(cx, &s.o, move |shell, window, cx| {
+        let panel = shell.talk.seat.as_ref().expect("a call is on").panel.clone();
+        panel.update(cx, |panel, cx| panel.take_keyboard(window, cx));
+        let workspace = shell.local();
+        let workspace = workspace.read(cx);
+        seen_front.set(workspace.front_pane_for_test());
+        seen_behind.set(!workspace.voice_pane_in_front(PANE));
+    });
+    assert!(behind.get(), "the Thread of the conversation is behind another tab");
+    let front = front.get().expect("a pane is in front");
+    s.press(cx, 2000, CallPanelEvent::End);
+    assert_eq!(s.seat_is(cx), None, "the call is over");
+    let has = Rc::new(Cell::new(false));
+    let still_behind = Rc::new(Cell::new(false));
+    let (seen_has, seen_behind) = (has.clone(), still_behind.clone());
+    ask(cx, &s.o, move |shell, window, cx| {
+        let workspace = shell.local();
+        let workspace = workspace.read(cx);
+        seen_has.set(workspace.voice_pane_has_keyboard(front, window, cx));
+        seen_behind.set(!workspace.voice_pane_in_front(PANE));
+    });
+    assert!(has.get(), "typing goes on in the pane that was in front, and not nowhere");
+    assert!(still_behind.get(), "no tab was changed to give the keyboard back");
+}
+
+// ---- how a conversation begins ------------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_conversation_that_was_not_asked_to_be_hands_free_is_push_to_talk_and_nothing_opens_the_microphone(cx: &mut TestAppContext) {
+    let s = scene(cx, "Codex", true);
+    s.begin(cx, false);
+    let shown = s.snapshot(cx);
+    assert_eq!(shown.mode, Mode::PushToTalk, "the key that is held is the person's turn");
+    assert!(s.mic.borrow().opened.is_empty(), "no microphone is opened by beginning");
+    // A key that is held is a turn, and one that is let go sends it: a hands-free conversation would have ignored the key coming up.
+    s.key(cx, 1000, true);
+    assert_eq!(s.phase(cx), Phase::Listening);
+    s.key(cx, 1700, false);
+    assert_ne!(s.phase(cx), Phase::Listening, "the key coming up ends the turn");
+}
+
+#[gpui_kit::test]
+fn a_conversation_that_was_asked_to_be_hands_free_is_so_from_its_first_moment(cx: &mut TestAppContext) {
+    let s = scene(cx, "Codex", true);
+    s.begin(cx, true);
+    assert_eq!(s.snapshot(cx).mode, Mode::HandsFree);
 }
 
 // ---- hands-free ---------------------------------------------------------------------------------------------------------------------------------

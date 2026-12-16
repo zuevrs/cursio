@@ -8,7 +8,7 @@ use super::*;
 use crate::chat_ui::voice_agent_of;
 use crate::session::{Attempt, Outcome};
 use crate::voice::call::{self, Target, Unavailable};
-use crate::voice::turns::{Binding, Facts, Look, Refusal};
+use crate::voice::turns::{Binding, Facts, Look};
 use gpui_kit::App;
 
 impl Workspace {
@@ -80,15 +80,11 @@ impl Workspace {
         self.panes.get(&pane).map(|found| found.terminal.update(cx, |terminal, _| terminal.take_tapped())).unwrap_or_default()
     }
 
-    /// The words go to the Thread the way a message of the person's does, and by no other way than that (`ChatView::say_by_voice`): nothing of the field, the files, the queue or the held words is
-    /// sent with them or touched by them.
-    pub(crate) fn voice_say(&self, pane: PaneId, words: &str, cx: &mut Context<Self>) -> Result<Attempt, Refusal> {
-        let Some(chat) = self.panes.get(&pane).filter(|found| found.shows_chat()).and_then(|found| found.chat.clone()) else {
-            return Err(Refusal::NoText);
-        };
-        // The store of accounts is looked at once for this message, here, where the window can: the Thread's own checks do not read the disk.
-        let account_moved = self.account_moved(pane, cx);
-        chat.update(cx, |chat, cx| chat.say_by_voice(words, account_moved, cx))
+    /// The Thread that words are handed to, if the pane shows one that takes them. The window hands them over (`ChatView::say_by_voice`, the way a message of the person's goes and by no
+    /// other: nothing of the field, the files, the queue or the held words is sent with them or touched by them) from outside an update of this model, because the Thread reads the model
+    /// while it checks them.
+    pub(crate) fn voice_chat_to_say(&self, pane: PaneId, cx: &App) -> Option<(Entity<ChatView>, bool)> {
+        self.panes.get(&pane).filter(|found| found.shows_chat()).and_then(|found| found.chat.clone()).map(|chat| (chat, self.account_moved(pane, cx)))
     }
 
     /// Whether the account that the agent of `pane` runs on is no longer the one in use for it, so that its next turn would begin it again in a new session (`acp::engine::account`). The
@@ -108,11 +104,10 @@ impl Workspace {
         self.panes.get(&pane).and_then(|found| found.terminal.read(cx).spoken_outcome(attempt))
     }
 
-    /// The Thread's own Stop, as its button and Escape do it: a request of the person, and never the voice's.
-    pub(crate) fn voice_stop_task(&self, pane: PaneId, cx: &mut Context<Self>) {
-        if let Some(chat) = self.panes.get(&pane).and_then(|found| found.chat.clone()) {
-            chat.update(cx, |chat, cx| chat.stop_for_voice(cx));
-        }
+    /// The Thread that has the Stop of the task, whether it shows now or the Terminal beside it does: the Stop is the Thread's own, as its button and Escape do it (`ChatView::stop_for_voice`),
+    /// a request of the person and never the voice's. It is pressed from outside an update of this model, as the words are.
+    pub(crate) fn voice_chat_to_stop(&self, pane: PaneId) -> Option<Entity<ChatView>> {
+        self.panes.get(&pane).and_then(|found| found.chat.clone())
     }
 
     /// The way back to the Thread that a conversation is with: its tab comes to the front and the keyboard goes to it. The conversation is not moved by it, and does not move by the person's going

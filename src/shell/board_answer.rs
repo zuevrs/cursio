@@ -24,6 +24,10 @@ impl Shell {
     /// that is gone, is not typed over). A step that leaves the dialog open (ticking a box, going on to the next page, opening the box for
     /// one's own words) is not the end of the ask: the ask stays in the queue until the choice that sends it.
     pub(super) fn answer_menu(&mut self, key: &rail::Key, option: usize, label: Option<&str>, cx: &mut Context<Self>) -> Typed {
+        // The choices of a Thread's question are answered by the Thread, by name: there is no dialog on a screen to read, nor keys to type.
+        if let Some(typed) = self.answer_thread_offer(key, option, label, cx) {
+            return typed;
+        }
         let Some(workspace) = self.workspace_of(&key.0) else {
             return Typed::Refused(tr!("Not sent: that computer is not open").to_string());
         };

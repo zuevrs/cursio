@@ -369,6 +369,7 @@ mod quote_source;
 mod side;
 mod banner_answer;
 mod banner_continue;
+mod rail_answer;
 mod retrying_line;
 mod carry_account;
 mod carry_too_long;

@@ -68,6 +68,35 @@ fn card_key(ask: &Ask) -> u64 {
     hasher.finish()
 }
 
+/// How many rows a card of the rail is given: the digits that pick by place (`rail_ui::keycaps`). A question with more is answered in its Thread.
+const RAIL_ROWS: usize = 9;
+
+/// What a card of the rail draws of a question that a Thread asks (`ChatView::rail_offers`): the question and the rows of the Thread's own card, in the
+/// agent's words and order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RailOffers {
+    pub question: String,
+    pub rows: Vec<String>,
+    /// The Thread's card takes words of the person's own as an answer as well, in a row that is none of `rows`: the card of the rail has its field for them.
+    pub words: bool,
+}
+
+/// The rows that a card of the rail may draw of this ask, when a press on one of them is the whole answer (`Spec::answers_by_pick`). None for every other
+/// ask: a permission, a plan and a sign-in have buttons of their own, a secret is written and never pressed, a set of questions and a choice of several are
+/// paged through and sent together, and more rows than a card has keys for are answered in the Thread. The select of an extension is asked as a permission
+/// (`ask_card::spec_of`) and keeps its own flow too. What a person reads is read from the left (`wire::is_turning`), as the banner of a permission is.
+fn rail_offers_of(ask: &Ask, spec: &Spec) -> Option<RailOffers> {
+    if ask.what != AskKind::Question || spec.sign_in || spec.secret || !spec.answers_by_pick() || spec.pager().is_some() || spec.rows.len() > RAIL_ROWS {
+        return None;
+    }
+    let words = |text: &str| crate::wire::without_turning(text).trim().to_string();
+    let rows: Vec<String> = spec.rows.iter().map(|row| words(&row.label)).collect();
+    if rows.iter().any(String::is_empty) {
+        return None;
+    }
+    Some(RailOffers { question: words(&spec.question), rows, words: spec.other.is_some() })
+}
+
 /// What the fold of the plan of this ask is called to the moves of the Thread (`motion::Disclosures`): one fold for each ask.
 fn plan_key(ask: &Ask) -> String {
     format!("ask-plan-{}", ask.id)
@@ -1261,6 +1290,50 @@ impl ChatView {
         }
         self.ask_act(act, window, cx);
         true
+    }
+
+    /// What a card of the rail draws of the question that this Thread asks, when it is ask `number` and a press on one of its rows is the whole answer: the
+    /// choices of its own card in the agent's words and order, and whether words are an answer too (`rail_offers_of`). Nothing is made up: a row of the rail
+    /// is a row that this card has, and an ask that this card answers by buttons, by a field or by steps has none.
+    pub(crate) fn rail_offers(&self, number: u64, cx: &App) -> Option<RailOffers> {
+        let (ask, ix) = self.ask_now(cx)?;
+        if ask.id != number {
+            return None;
+        }
+        rail_offers_of(&ask, &self.ask_spec(&ask, ix, cx))
+    }
+
+    /// A press on the row at `at` of a card of the rail (`rail_offers`) for ask `number`, which said `label` when the card was drawn. It does what a press on
+    /// that row of this Thread's own card does (`ask_act`): the one offer is told to the agent, and the card is shut to presses until the agent says it took
+    /// it. It is given only if the Thread asks that very ask now, with that row at that place in those words, and nothing of an answer is begun in the card
+    /// here (words in its field, the row for words picked, files put on it): what the person wrote is not answered over. A second press while the first is on
+    /// its way is not sent, and nothing is told to the agent for a press that is declined. What comes back is the offer that was told (the select of an
+    /// extension leaves one out of its rows), or why not.
+    pub(crate) fn answer_from_rail(&mut self, number: u64, at: usize, label: &str, cx: &mut Context<Self>) -> Result<usize, crate::workspace::notify_actions::Declined> {
+        use crate::workspace::notify_actions::Declined;
+        let Some((ask, ix)) = self.ask_now(cx) else {
+            return Err(Declined::Gone);
+        };
+        if ask.id != number {
+            return Err(Declined::Gone);
+        }
+        let spec = self.ask_spec(&ask, ix, cx);
+        self.ask_is_here(&ask, &spec);
+        if self.ask.draft.sent {
+            return Err(Declined::Answered);
+        }
+        let drawn = rail_offers_of(&ask, &spec).filter(|drawn| drawn.rows.get(at).is_some_and(|row| row.as_str() == label));
+        let Some(offer) = drawn.and_then(|_| spec.rows.get(at)).map(|row| row.offer) else {
+            return Err(Declined::Changed);
+        };
+        if !self.ask.field.read(cx).text().is_empty() || self.ask.draft.other || !self.ask.files.paths().is_empty() {
+            return Err(Declined::Begun);
+        }
+        // The press of the Thread's own card on that row, which sends the offer and lights the row for a moment.
+        self.ask.draft.press(&spec, at);
+        self.ask_send(&ask, &spec, cx);
+        cx.notify();
+        if self.ask.draft.sent { Ok(offer) } else { Err(self.ask.draft.failed.map_or(Declined::Changed, Declined::NotSent)) }
     }
 
     /// What a banner of the system may say whole of the ask that waits, when it is ask number `number` and a permission that a banner can be

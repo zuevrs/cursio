@@ -45,7 +45,7 @@ pub(super) struct Caps {
 pub(super) fn caps_of(card: &Card, keyed: bool) -> Caps {
     let (reply, answers) = match &card.menu {
         Some(menu) => match (menu.kind, menu.options.len()) {
-            (MenuKind::Text, many) => (Some(REPLY), Answers::Numbers(many.min(DIGITS))),
+            (MenuKind::Text | MenuKind::OfferedOrWords, many) => (Some(REPLY), Answers::Numbers(many.min(DIGITS))),
             (MenuKind::YesNo, _) => (None, Answers::YesNo),
             (_, many) => (None, Answers::Numbers(many.min(DIGITS))),
         },

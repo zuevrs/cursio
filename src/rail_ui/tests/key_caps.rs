@@ -42,4 +42,9 @@ fn the_keys_of_a_card_are_caps_on_what_they_press_and_esc_is_there_only_once_a_k
     // A prompt for words has the reply (the field takes them) and the one way back.
     let prompt = card(agent(7, Look::Waiting), Some(menu(MenuKind::Text, 1)));
     assert_eq!(caps_of(&prompt, false), Caps { reply: Some("R"), seen: None, answers: Answers::Numbers(1), esc: false });
+    // What a Thread offers is numbered as a list is; where the question takes words as well, the key of the field is there too.
+    let offered = card(agent(8, Look::Waiting), Some(menu(MenuKind::Offered, 2)));
+    assert_eq!(caps_of(&offered, false), Caps { reply: None, seen: None, answers: Answers::Numbers(2), esc: false });
+    let or_words = card(agent(9, Look::Waiting), Some(menu(MenuKind::OfferedOrWords, 2)));
+    assert_eq!(caps_of(&or_words, false), Caps { reply: Some("R"), seen: None, answers: Answers::Numbers(2), esc: false });
 }

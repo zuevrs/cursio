@@ -53,6 +53,12 @@ pub enum Kind {
     /// nothing to choose from, only text to type, which the reply of the card says. The one option is the way back to the
     /// choices.
     Text,
+    /// What a Thread asks, told by the Thread itself and not read off a screen: a question whose agent offered choices
+    /// (`chat::Ask::offers`), each of which is the whole answer. The card draws them as a list, and a press says which one by its place and its
+    /// words, which the Thread answers (`Shell::answer_thread_offer`): no key of a screen is typed for it, so `answer` has none.
+    Offered,
+    /// The same for a question that also takes words of the person's own: the field of the card is where they are written.
+    OfferedOrWords,
 }
 
 /// What a terminal's text has around the button on a row that is painted as
@@ -992,6 +998,8 @@ pub fn answer(menu: &Menu, option: usize) -> Vec<Press> {
         Kind::Confirm => vec![if option == 0 { Press::Enter } else { Press::Escape }],
         // Giving it up is the way back to the list; the words are not an option, they are typed in the reply.
         Kind::Text => vec![Press::Escape],
+        // A Thread is answered by its own words and not by keys: there is no screen to type into.
+        Kind::Offered | Kind::OfferedOrWords => Vec::new(),
         // The way is by the arrows from the picked button, the shortest way
         // that does not go round the end: not every program wraps.
         Kind::Row => match menu.cursor {
@@ -1328,6 +1336,19 @@ mod tests {
         let menu = find(screen).expect("a list");
         assert_eq!(menu.cursor, None);
         assert_eq!(answer(&menu, 1), [Press::Text("2".to_string())]);
+    }
+
+    #[test]
+    fn what_a_thread_offers_is_answered_by_name_and_no_key_is_typed_for_it() {
+        for kind in [Kind::Offered, Kind::OfferedOrWords] {
+            let menu = Menu { kind, question: Some("Which?".into()), options: vec!["A".into(), "B".into()], cursor: None, more: false };
+            for option in [0, 1, 9] {
+                assert!(answer(&menu, option).is_empty(), "{kind:?} {option}: a Thread has no screen to type into");
+            }
+            assert_eq!(choice_of(&menu, "2"), Some(1), "{kind:?}: a number still picks by place");
+            assert_eq!(choice_of(&menu, "3"), None, "{kind:?}: and a number past the choices picks nothing");
+            assert_eq!(choice_of(&menu, "y"), None, "{kind:?}: a letter is no answer to it");
+        }
     }
 
     #[test]

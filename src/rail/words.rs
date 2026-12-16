@@ -25,14 +25,15 @@ impl Typed {
 }
 
 /// What typed words are to an agent that shows `menu` on its screen and has `ask` in the queue of what waits for the person, either of which may be none. The
-/// menu is what the person is looking at, so it is read first: a prompt for words takes them, and a list to choose from does not. Where the screen has no
-/// menu (a Thread's questions are told by the Thread, not drawn on a screen) the queue's own account of the ask is the rule: a permission, a plan and a
+/// menu is what the person is looking at, so it is read first: a prompt for words takes them, and a list to choose from does not. The choices that a Thread
+/// told (`Offered`) are such a list, and where its question takes words as well (`OfferedOrWords`) they are the answer. Where there is no menu (a
+/// permission, a plan and a sign-in of a Thread have none) the queue's own account of the ask is the rule: a permission, a plan and a
 /// sign-in are for choosing (what a permission offers may not be known to the queue, and it is still not words), and a question takes words where it says
 /// it does or where it offers nothing to choose from.
 pub fn typed_for(menu: Option<&Menu>, ask: Option<&Waiting>) -> Typed {
     if let Some(menu) = menu {
         match menu.kind {
-            MenuKind::Text => return Typed::Answer,
+            MenuKind::Text | MenuKind::OfferedOrWords => return Typed::Answer,
             _ if !menu.options.is_empty() => return Typed::Choose,
             _ => {}
         }
@@ -77,7 +78,7 @@ mod tests {
 
     #[test]
     fn a_list_to_choose_from_is_not_answered_by_words_whatever_they_say() {
-        for kind in [MenuKind::List, MenuKind::YesNo, MenuKind::Row, MenuKind::Boxes, MenuKind::Confirm] {
+        for kind in [MenuKind::List, MenuKind::YesNo, MenuKind::Row, MenuKind::Boxes, MenuKind::Confirm, MenuKind::Offered] {
             let shown = menu(kind, &["Yes", "No"]);
             assert_eq!(typed_for(Some(&shown), None), Typed::Choose, "{kind:?}");
             assert!(!typed_for(Some(&shown), None).go());
@@ -93,6 +94,17 @@ mod tests {
         assert!(typed_for(Some(&own), None).go());
         // It is read before the queue: a permission standing in the queue does not make the person's own answer a refusal.
         assert_eq!(typed_for(Some(&own), Some(&ask(Asks::Permission, &["Allow once"], false))), Typed::Answer);
+    }
+
+    #[test]
+    fn the_choices_of_a_thread_that_takes_words_as_well_are_answered_by_them() {
+        let both = menu(MenuKind::OfferedOrWords, &["Tabs", "Spaces"]);
+        assert_eq!(typed_for(Some(&both), None), Typed::Answer);
+        assert!(typed_for(Some(&both), None).go());
+        // The menu is what the person sees: a permission standing in the queue does not turn the person's own answer into a refusal.
+        assert_eq!(typed_for(Some(&both), Some(&ask(Asks::Permission, &["Allow once"], false))), Typed::Answer);
+        // Choices alone are no place for words, and a digit or a yes in them must pick nothing.
+        assert_eq!(typed_for(Some(&menu(MenuKind::Offered, &["Tabs", "Spaces"])), Some(&ask(Asks::Question, &["Tabs", "Spaces"], false))), Typed::Choose);
     }
 
     #[test]
