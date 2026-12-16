@@ -91,6 +91,13 @@ mod restart_pages_tests;
 // What the pane never does whatever a page says: lose what was typed in the address, or leave a failed page with no card, no reason or no way out.
 #[cfg(all(test, feature = "offscreen"))]
 mod page_law_tests;
+// What a tab of the person's pages does from its opening to its closing, against a host that keeps what it was asked and the views it holds (`life_kit_tests` is the scene).
+#[cfg(all(test, feature = "offscreen"))]
+mod life_kit_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_life_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_switch_tests;
 
 /// Whose pages the pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -850,17 +857,30 @@ impl Workspace {
     }
 
     /// Another page is in front: what was picked on the one before is let go of, the search is cleared, and the page is where the window reads it. `left` is the page that was in front, where it
-    /// still is (none when it was closed): a pick that was on in it is ended there, because the window lets go of the pick here and the next frame speaks only to the page that is in front now.
+    /// still is (none when it was closed): what the window put into it is taken off it there (a pick that was on, the outlines of the elements picked, the marks of a search), because the window lets
+    /// go of all of it here and the next frame speaks only to the page that is in front now. The page that comes to the front has none of it, and is asked nothing.
     fn native_in_front_changed(&mut self, left: Option<TabId>, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.annotate.forget();
         if let Some(native) = self.browser.native.as_mut() {
-            if let (true, Some(left)) = (native.picking, left) {
-                native.host.script(left, picker::STOP);
+            // The last tab that is closed is replaced by a blank one, and that tab is `left` there: a page that is gone is told nothing.
+            let left = left.filter(|left| native.tabs.iter().any(|tab| tab.id == *left));
+            if let Some(left) = left {
+                // The outlines first and the end of the pick after them, so that the page's last word is the end of the pick, as it is where there are no outlines.
+                if !native.marked.is_empty() {
+                    native.host.script(left, &picker::keep_script(&[]));
+                }
+                if native.picking {
+                    native.host.script(left, picker::STOP);
+                }
+                // The marks of a search stand in the page that was searched, and only while the card is open (closing it takes them away): an empty text takes them off that page. What a web view
+                // answers to an empty search is no answer to anything that was looked for, so the page that is in front now is not asked one.
+                if native.finding.open {
+                    native.host.find(left, "", false);
+                }
             }
             native.picking = false;
             native.marked.clear();
             native.finding.found = None;
-            native.host.find(native.current, "", false);
         }
         self.native_mirror_at();
         // A tab was opened, or closed, or another is in front: the pages that the layout keeps are others (`browser_pages_saved`).
