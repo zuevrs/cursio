@@ -204,8 +204,9 @@ pub(in crate::workspace) struct Setup {
     pub(in crate::workspace) this_mac: String,
     pub(in crate::workspace) font_size: f32,
     pub(in crate::workspace) bounds: Bounds<Pixels>,
-    /// The screen that `bounds` is on, which the system is told as the first window tells it for its own place (`app::saved_place_on_windows`): Windows checks the place of a
-    /// new window against the main screen only, unless it is told which screen the place is on, and puts a window that does not fit there at a default place of the main one.
+    /// The screen that `bounds` is on, which the system is told as the first window tells it for its own place (`app::saved_place`): a Mac counts `bounds` from the corner of that
+    /// screen and opens the window on the main one where none is named, and Windows checks the place of a new window against the main screen only, unless it is told which screen the
+    /// place is on, and puts a window that does not fit there at a default place of the main one.
     pub(in crate::workspace) display: Option<gpui_kit::DisplayId>,
     pub(in crate::workspace) home: Home,
     /// What the first window keeps of how its chrome stands, that the new window begins with (`Workspace::chrome_for_a_window`): it is built as the first window is, with
@@ -368,8 +369,10 @@ impl Workspace {
         // As wide as this window is, and wider where the panel of files is open here and the new window would have no room for it.
         let width = here.size.width.max(gpui_kit::px(self.width_to_hold_the_panels(f32::from(here.size.width))));
         let bounds = Bounds::new(here.origin, gpui_kit::size(width, here.size.height));
-        // And all of it on the display it opens on, which that width or the step may have taken it off.
-        let bounds = window.display(cx).map_or(bounds, |display| fit_on_display(bounds, display.visible_bounds()));
+        // And all of it on the display it opens on, which that width or the step may have taken it off. A window whose display is no longer among the ones there are (a monitor was
+        // unplugged and the system has not yet said where the window went) is put on the main one, so that the new window is never fitted to a screen that is gone.
+        let display = window.display(cx).or_else(|| cx.primary_display());
+        let bounds = display.as_ref().map_or(bounds, |display| fit_on_display(bounds, display.visible_bounds()));
         Setup {
             scheme,
             config: self.config.clone(),
@@ -378,8 +381,10 @@ impl Workspace {
             this_mac: self.machines.read(cx).chips[0].name.to_string(),
             font_size: self.font_size,
             bounds,
-            // The screen is named where the system has to be told it, which is Windows (`app::saved_place_on_windows`); a Mac's first window names none (`app::saved_place`), and so does this one.
-            display: if cfg!(windows) { window.display(cx).map(|display| display.id()) } else { None },
+            // The screen is named on every system. A Mac counts the place of a window from the corner of the screen it is told to open on and opens it on the main screen where none is named,
+            // so a window of an agent that was taken out of a window on another monitor would open on the main one at a place worked out for that other; Windows checks a place against the
+            // main screen only unless it is told which one (`app::saved_place`).
+            display: display.map(|display| display.id()),
             home: Home { workspace: cx.entity().downgrade(), window: window.window_handle(), own: None },
             chrome: self.chrome_for_a_window(),
         }
@@ -487,7 +492,7 @@ impl Workspace {
             // Counted from where this window stands now (one that fills the screen is not at the place that it goes back to), with the size that the new window is made at, inside what the display leaves
             // of itself for windows (not under its task bar): `tear::window_corner`.
             let (now, size) = (window.bounds(), setup.bounds.size);
-            let room = window.display(cx).map(|display| display.visible_bounds()).map(|room| (f32::from(room.left()), f32::from(room.top()), f32::from(room.right()), f32::from(room.bottom())));
+            let room = window.display(cx).or_else(|| cx.primary_display()).map(|display| display.visible_bounds()).map(|room| (f32::from(room.left()), f32::from(room.top()), f32::from(room.right()), f32::from(room.bottom())));
             let (left, top) = crate::tabs::tear::window_corner(
                 (f32::from(now.origin.x), f32::from(now.origin.y)),
                 (f32::from(pointer.x), f32::from(pointer.y)),

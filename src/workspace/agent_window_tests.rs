@@ -89,18 +89,65 @@ pub(super) fn draw(cx: &mut gpui_kit::TestAppContext, handle: AnyWindowHandle) {
     }
 }
 
+/// Mended to the new fact (rule 8): this was `the_window_of_an_agent_is_asked_for_on_the_screen_of_the_window_it_comes_from_where_a_window_has_to_be_told_it`, which pinned that no screen
+/// was named on any system but Windows. A Mac counts the place of a new window from the corner of the screen it is told to open on, and opens it on the main screen where none is named, so the
+/// window of an agent that came out of a window on another monitor opened on the main one at a place worked out for the other. It is asked for on that screen on every system. (A test platform
+/// has the one screen and cannot show where the system puts a window, so this is what the window is asked for.)
 #[gpui_kit::test]
-fn the_window_of_an_agent_is_asked_for_on_the_screen_of_the_window_it_comes_from_where_a_window_has_to_be_told_it(cx: &mut gpui_kit::TestAppContext) {
-    // Windows checks the place of a new window against the main screen only, unless it is told which screen the place is on (`app::saved_place_on_windows` does it for the first window): a
-    // window that stands on another screen has the window of its agent put by the system at a default place of the main screen, and not down and to the right of itself. A test platform
-    // has the one screen and cannot show where the system puts a window, so this is what the window is asked for. Nothing is said on any other system (`app::saved_place`).
+fn the_window_of_an_agent_is_asked_for_on_the_screen_of_the_window_it_comes_from(cx: &mut gpui_kit::TestAppContext) {
     let (_guard, handle, first) = a_first_window(cx);
     let (setup, on) = handle
         .update(cx, |_, window, cx| (first.update(cx, |ws, cx| ws.agent_setup(window, cx)), window.display(cx).map(|display| display.id())))
         .expect("the first window is open");
     assert!(on.is_some(), "the window of the test is on a screen");
-    let asked = if cfg!(windows) { on } else { None };
-    assert_eq!(setup.display, asked, "the agent's window is asked for on the screen of the window it comes from, where the system has to be told it");
+    assert_eq!(setup.display, on, "the agent's window is asked for on the screen of the window it comes from");
+}
+
+/// A monitor that was unplugged leaves a window whose screen is none of the screens that there are (the system tells the window where it is now a moment later). The window of an agent that
+/// comes out of it is not worked out against a screen that is gone: it is made whole on the main screen and asked for on it, and not left at a place that reaches past the edge of the screen.
+#[gpui_kit::test]
+fn the_window_of_an_agent_from_a_window_whose_monitor_is_gone_is_made_whole_on_the_main_screen(cx: &mut gpui_kit::TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    let gone = handle.update(cx, |_, window, cx| window.display(cx).map(|display| display.id())).expect("the first window is open").expect("the window of the test is on a screen");
+    // The window fills its screen, another monitor is plugged in, and the one that the window is on goes: the window still names the one that went.
+    cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(1920.0), gpui_kit::px(1080.0)));
+    cx.simulate_display_added(gpui_kit::DisplayId::new(2), None);
+    cx.simulate_display_removed(gone);
+    let (setup, own, main) = handle
+        .update(cx, |_, window, cx| {
+            let setup = first.update(cx, |ws, cx| ws.agent_setup(window, cx));
+            (setup, window.display(cx).map(|display| display.id()), cx.primary_display().map(|display| (display.id(), display.visible_bounds())))
+        })
+        .expect("the first window is open");
+    assert_eq!(own, None, "the screen of the window is not among the screens now: that is the case under test");
+    let (main, room) = main.expect("a screen is left");
+    assert_ne!(main, gone, "the screen that is left is another one");
+    assert_eq!(setup.display, Some(main), "the agent's window is asked for on the main screen, the one that is there");
+    let bounds = setup.bounds;
+    assert!(
+        bounds.left() >= room.left() && bounds.top() >= room.top() && bounds.right() <= room.right() && bounds.bottom() <= room.bottom(),
+        "the agent's window is whole on the main screen: {bounds:?} in {room:?}"
+    );
+}
+
+/// A window that is moved to a screen of another scale keeps the place that it has in points: the scale says how many device pixels a point is, and what a new window is asked for is counted
+/// in points. A new window is asked for at the same place, the same size and on the same screen at each scale a screen can have.
+#[gpui_kit::test]
+fn the_place_that_the_window_of_an_agent_is_asked_for_does_not_change_with_the_scale_of_the_screen(cx: &mut gpui_kit::TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    let ask = |cx: &mut gpui_kit::TestAppContext| {
+        handle
+            .update(cx, |_, window, cx| {
+                let setup = first.update(cx, |ws, cx| ws.agent_setup(window, cx));
+                (setup.bounds, setup.display, window.bounds())
+            })
+            .expect("the first window is open")
+    };
+    let at_one = ask(cx);
+    for scale in [2.0, 1.5, 3.0, 1.0] {
+        cx.simulate_window_scale_factor_change(handle, scale);
+        assert_eq!(ask(cx), at_one, "the window of an agent is asked for as it was at a scale of {scale}");
+    }
 }
 
 #[gpui_kit::test]
