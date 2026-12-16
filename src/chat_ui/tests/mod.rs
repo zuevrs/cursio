@@ -13,6 +13,8 @@ mod history_rail;
 mod history_window;
 mod prompt_index;
 mod draft_read_order;
+// A draft kept with a mark of what stood in front, read back with files spelled as Windows has them (drives with spaces and Cyrillic, long spellings, shares, one name in many folders).
+mod draft_front_paths;
 // The messages that waited when a switch broke a turn off join the Thread's own words, read the way a Thread reads them: its pane's number before the session's key.
 mod waiting_carry_order;
 mod prompt_walk;

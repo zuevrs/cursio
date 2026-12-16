@@ -1113,3 +1113,5 @@ mod later_order_tests;
 mod close_save_order_tests;
 #[cfg(test)]
 mod front_tests;
+#[cfg(test)]
+mod front_paths_tests;
