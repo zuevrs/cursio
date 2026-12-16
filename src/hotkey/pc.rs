@@ -186,6 +186,9 @@ impl<O: Os> Keys<O> {
 mod keep_tests;
 
 #[cfg(test)]
+mod state_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::hotkey::parse;
