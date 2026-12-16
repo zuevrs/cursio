@@ -179,13 +179,18 @@ fn at_the_top(step: &Step, _: &Recording) -> Vec<Step> {
     vec![step]
 }
 
-/// The field in `value` and in every object under it, but not in what the agent writes as it likes (`FREE`), and not at the top of a word for a call (`is_word_for_call`).
+/// The field in `value` and in every object under it, but not in what the agent writes as it likes (`FREE`), not at the top of a word for a call (`is_word_for_call`), and not as one more
+/// name in the `properties` of a form: the keys of that object are the fields of the form, so a key added there is another question to the person, and no change of the protocol.
 fn sprinkle(value: &mut Value) {
     match value {
         Value::Object(fields) => {
             for (key, inner) in fields.iter_mut() {
-                if !FREE.contains(&key.as_str()) {
-                    sprinkle(inner);
+                if FREE.contains(&key.as_str()) {
+                    continue;
+                }
+                match (key.as_str(), inner) {
+                    ("properties", Value::Object(named)) => named.values_mut().for_each(sprinkle),
+                    (_, inner) => sprinkle(inner),
                 }
             }
             if fields.get("sessionUpdate").and_then(Value::as_str) != Some("tool_call_update") {
