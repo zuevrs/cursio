@@ -80,6 +80,37 @@ fn a_settings_file_that_another_program_holds_is_refused_in_words_and_nothing_is
 }
 
 #[test]
+fn a_new_settings_file_that_another_program_holds_when_the_rename_gives_up_is_taken_away_once_the_program_lets_go() {
+    let dir = kit::folder("install-win-held-new-file");
+    let path = dir.join("settings.json");
+    std::fs::write(&path, DARK).unwrap();
+    let mut held = None;
+    // The copy of the file is made and the new file is on the disk: a program that looks at what was just made (a virus scanner does) holds the new file, and it cannot be put in place.
+    let said = rewrite_pausing(&path, |_| Ok(Some(LIGHT.to_string())), Backup::First, &mut || {
+        held = Some(kit::hold_a_piece(&dir, |name| name.ends_with(".part")));
+    })
+    .expect_err("a new file that another program holds took the old one's place");
+    assert!(said.ends_with("; nothing was changed"), "{said}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), DARK, "the file was changed");
+    let pieces = || names_in(&dir).into_iter().filter(|name| name.ends_with(".part")).count();
+    assert_eq!(names_in(&dir).len(), 2, "the file and the new file that is held are all that is beside each other: the copy of a change that was not made is gone: {:?}", names_in(&dir));
+    assert_eq!(pieces(), 1, "the new file is held, so it is still there");
+    drop(held);
+    // The next write of this process, of whichever file, asks for it again, and the program has let go.
+    let mut later = 0;
+    while pieces() > 0 && later < 100 {
+        crate::atomic_file::write(&dir.join("other.json"), b"{}\n", crate::atomic_file::Mode::Usual).unwrap();
+        later += 1;
+        if pieces() > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    assert_eq!(names_in(&dir), ["other.json", "settings.json"], "the new file that was held is taken away once the program lets go ({later} writes later)");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn hooks_installed_into_a_settings_file_with_the_read_only_mark_say_so_and_change_nothing() {
     let dir = kit::folder("install-win-hooks-read-only");
     let path = dir.join("settings.json");

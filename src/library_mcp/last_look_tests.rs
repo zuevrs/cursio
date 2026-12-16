@@ -63,6 +63,38 @@ fn the_copy_that_a_change_made_is_taken_away_with_the_change_that_was_not_made()
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(windows)]
+#[test]
+fn a_new_list_that_a_program_holds_when_the_rename_gives_up_is_taken_away_once_the_program_lets_go() {
+    let dir = home("piece-held");
+    let file = dir.join("mcp.json");
+    std::fs::write(&file, HAD).unwrap();
+    let held = std::cell::RefCell::new(None);
+    let as_read = || {
+        // The new file is on the disk, and a program that looks at what was just made (a virus scanner does) holds it: it cannot be put in place.
+        *held.borrow_mut() = Some(crate::atomic_file::kit::hold_a_piece(&dir, |name| name.ends_with(".part")));
+        true
+    };
+    let said = replace_file(&file, WANTED.as_bytes(), 0o600, &as_read).expect_err("a new list that a program holds took the old one's place");
+    assert!(said.starts_with("cannot write "), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), HAD, "the list was changed");
+    let pieces = || names_in(&dir).into_iter().filter(|name| name.ends_with(".part")).count();
+    assert_eq!(pieces(), 1, "the new file is held, so it is still there");
+    drop(held.take());
+    // The next write of this process, of whichever file, asks for it again, and the program has let go.
+    let mut later = 0;
+    while pieces() > 0 && later < 100 {
+        crate::atomic_file::write(&dir.join("other.json"), b"{}\n", crate::atomic_file::Mode::Usual).unwrap();
+        later += 1;
+        if pieces() > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    assert_eq!(names_in(&dir), ["mcp.json", "other.json"], "the new file that was held is taken away once the program lets go ({later} writes later)");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), HAD);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_list_that_is_a_pipe_is_told_and_not_waited_for() {

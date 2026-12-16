@@ -737,7 +737,8 @@ fn rewrite_pausing(
         })
         .and_then(|backup| crate::os_fs::rename_over(&staging, &target).map(|()| backup).map_err(io));
     if done.is_err() {
-        let _ = std::fs::remove_file(&staging);
+        // A program that holds the new file (a virus scanner on Windows) keeps it from being taken away: it is asked for again at the next write.
+        crate::atomic_file::take_away(&staging);
         // A copy that this write made is the copy of a change that was not made: nothing is left beside the file, as the line says.
         if made_copy {
             let _ = std::fs::remove_file(backup_path(&target));

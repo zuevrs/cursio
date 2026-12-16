@@ -10010,7 +10010,8 @@ fn write_state_file(
         crate::os_fs::rename_over(&temporary, &target)
     })();
     if written.is_err() {
-        let _ = std::fs::remove_file(&temporary);
+        // A program that holds the new file (a virus scanner on Windows) keeps it from being taken away: it is asked for again at the next write.
+        crate::atomic_file::take_away(&temporary);
     }
     written
 }

@@ -48,6 +48,10 @@ mod windows_hold_tests;
 mod disk_failure_windows_tests;
 #[cfg(test)]
 mod odd_names_tests;
+#[cfg(all(test, windows))]
+mod windows_retry_tests;
+#[cfg(windows)]
+mod held_pieces;
 mod private;
 pub use private::{append_private, fresh_private_folder, make_private_folders};
 // Only the window's editor door, the pictures of banners and the tests ask it: the headless server makes its folders through `peer::private_folder`.
@@ -175,9 +179,20 @@ fn put_looking(path: &Path, mode: Mode, to_disk: bool, look_for_pieces: bool, fi
     let staging = staging_beside(&target);
     let written = stage(&staging, mode, to_disk, fill).and_then(|()| take_place(&staging, &target, to_disk));
     if written.is_err() {
-        let _ = std::fs::remove_file(&staging);
+        take_away(&staging);
     }
     written
+}
+
+/// Takes away the piece of a write that did not go through: the one of this module's writers, and the one that a writer makes for itself (`staging_beside`). A
+/// Windows does not let a program take a file away while another one holds it (a virus scanner that is looking at the new file): the piece is then kept for the
+/// next write of the process to ask for again (`clean_after_crashes`, which every writer calls first, asks), and is not left in the folder for as long as the
+/// process runs. Only a piece that no write will name again: a file that a later write goes by (a copy kept beside a file) is not for this.
+pub(crate) fn take_away(piece: &Path) {
+    #[cfg(windows)]
+    held_pieces::take_away(piece);
+    #[cfg(not(windows))]
+    let _ = std::fs::remove_file(piece);
 }
 
 /// What hears each write that `put` makes, on the thread that made it: the path and how long the write took. The window's own thread is
@@ -324,12 +339,15 @@ pub(crate) fn is_piece_of(name: &str, file: &str) -> bool {
 /// now), stay. Only the file's own pieces, and not every name of the shape in the folder: the folder may be a person's own (a hunk
 /// that is taken back is written into their project), and a file of theirs that looks like a piece (`report.2019-12.tmp`) is theirs.
 /// What a person reads is never a piece: no reader names one. `.tmp` is the ending of the state's own writer, which names its pieces
-/// the same way.
+/// the same way. Every write of a file begins here, so this is also where the pieces that an earlier write of THIS process could not take
+/// away, because a program held them, are asked for again (Windows alone: `held_pieces`).
 pub(crate) fn clean_after_crashes(target: &Path) {
     use std::collections::BTreeSet;
     use std::sync::Mutex;
     const LOOK_AT: usize = 5_000;
     static LOOKED_AT: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    #[cfg(windows)]
+    held_pieces::again();
     let Some(file) = target.file_name().and_then(|name| name.to_str()) else { return };
     let folder = target.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
     // By the plain spelling of the path: a file that is not there yet is told as it was written, and once it is there as its real place, which

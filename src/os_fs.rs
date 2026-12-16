@@ -1001,13 +1001,73 @@ mod windows_rename {
         std::fs::metadata(place).is_ok_and(|meta| meta.is_file() && meta.permissions().readonly())
     }
 
+    /// One try of the rename: the system's, and in a test first the refusal that the test lined up for its own thread (`refusals`).
+    fn try_once(from: &Path, to: &Path) -> io::Result<()> {
+        #[cfg(test)]
+        if let Some(code) = refusals::next() {
+            return Err(io::Error::from_raw_os_error(code));
+        }
+        std::fs::rename(from, to)
+    }
+
+    /// What a test gives the tries of its own thread before the system is asked: a program that holds a file for the first few tries and lets go, or
+    /// that never does, or a refusal that is not of the kind that a moment mends, without a program to hold a file for exactly that long.
+    #[cfg(test)]
+    pub(crate) mod refusals {
+        use std::cell::{Cell, RefCell};
+        use std::collections::VecDeque;
+
+        #[derive(Default)]
+        struct Plan {
+            /// The first tries of the thread are refused with these codes, one each.
+            first: VecDeque<i32>,
+            /// Every try after them is refused with this code, or goes to the system where there is none.
+            after: Option<i32>,
+        }
+
+        thread_local! {
+            static PLAN: RefCell<Plan> = RefCell::new(Plan::default());
+            static TRIES: Cell<usize> = const { Cell::new(0) };
+        }
+
+        /// Gives the plan back when it is dropped, so that a test that fails in the middle leaves nothing for the next test of its thread.
+        pub(crate) struct Lined;
+
+        impl Drop for Lined {
+            fn drop(&mut self) {
+                PLAN.with(|plan| *plan.borrow_mut() = Plan::default());
+            }
+        }
+
+        /// Refuses the first tries of this thread with `first`, one code each, and every try after them with `after` (the system's own answer where there is none),
+        /// and counts the tries from here.
+        pub(crate) fn line_up(first: &[i32], after: Option<i32>) -> Lined {
+            PLAN.with(|plan| *plan.borrow_mut() = Plan { first: first.iter().copied().collect(), after });
+            TRIES.with(|tries| tries.set(0));
+            Lined
+        }
+
+        /// How many tries this thread has made since `line_up`, the refused ones and the system's.
+        pub(crate) fn tries() -> usize {
+            TRIES.with(Cell::get)
+        }
+
+        pub(super) fn next() -> Option<i32> {
+            TRIES.with(|tries| tries.set(tries.get() + 1));
+            PLAN.with(|plan| {
+                let mut plan = plan.borrow_mut();
+                plan.first.pop_front().or(plan.after)
+            })
+        }
+    }
+
     /// `quick` is the rename of a write that is asked on the window's own thread: it waits `QUICK` and not `PATIENCE`, and asks more often in
     /// that time (a second writer that has the file for a moment is let go of in a millisecond, and the few tries of a short wait are all it has).
     pub fn over(from: &Path, to: &Path, quick: bool) -> io::Result<()> {
         let (patience, pause, held) = if quick { (QUICK, Duration::from_millis(1), HELD_QUICK) } else { (PATIENCE, Duration::from_millis(5), HELD) };
         let began = Instant::now();
         loop {
-            match std::fs::rename(from, to) {
+            match try_once(from, to) {
                 // A folder where the file should go is no program that holds it, and no moment mends it: a Unix says `it is a folder` at once.
                 Err(error) if error.kind() == io::ErrorKind::PermissionDenied && to.is_dir() => return Err(io::Error::from(io::ErrorKind::IsADirectory)),
                 // A file that is read-only is refused for as long as the mark is on it, so no wait is spent on it (a second at every write is a window
@@ -1021,6 +1081,10 @@ mod windows_rename {
         }
     }
 }
+
+/// The refusals that a test lines up for the rename of its own thread (`windows_rename::refusals`).
+#[cfg(all(test, windows))]
+pub(crate) use windows_rename::refusals as rename_refusals;
 
 /// The twins of the traits that a Unix has and a Windows has not, with the same method names. What each says is in its own comment.
 #[cfg(windows)]

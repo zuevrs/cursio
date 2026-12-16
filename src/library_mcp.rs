@@ -493,16 +493,17 @@ fn replace_file(target: &Path, bytes: &[u8], mode: u32, as_read: &dyn Fn() -> bo
         .open(&staging)
         .and_then(|mut file| file.write_all(bytes).and_then(|_| file.sync_all()))
         .and_then(|_| crate::os_fs::set_mode(&staging, mode));
+    // A program that holds the new file (a virus scanner on Windows) keeps it from being taken away: `take_away` asks for it again at the next write.
     if let Err(error) = written {
-        let _ = std::fs::remove_file(&staging);
+        crate::atomic_file::take_away(&staging);
         return Err(io(error));
     }
     if !as_read() {
-        let _ = std::fs::remove_file(&staging);
+        crate::atomic_file::take_away(&staging);
         return Err(format!("{} changed while it was being written: nothing was written, try again", shown(target)));
     }
     if let Err(error) = crate::os_fs::rename_over(&staging, target) {
-        let _ = std::fs::remove_file(&staging);
+        crate::atomic_file::take_away(&staging);
         return Err(io(error));
     }
     Ok(())

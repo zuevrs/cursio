@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 use std::path::PathBuf;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use std::path::Path;
 
 thread_local! {
@@ -108,6 +108,23 @@ pub fn folder(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+/// A program that is looking at a file that was just made, as a virus scanner does (Windows alone): the first file in `folder` whose name `is_it` accepts is opened for reading, with reading and writing
+/// shared and taking away not, so that it can be neither renamed nor deleted until the file that is given back is dropped.
+#[cfg(windows)]
+pub fn hold_a_piece(folder: &Path, is_it: impl Fn(&str) -> bool) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const SHARE_READ_AND_WRITE: u32 = 1 | 2;
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| is_it(name))
+        .collect();
+    names.sort();
+    let name = names.first().unwrap_or_else(|| panic!("there is no file in {} to hold", folder.display()));
+    std::fs::OpenOptions::new().read(true).share_mode(SHARE_READ_AND_WRITE).open(folder.join(name)).expect("the file is opened to be held")
 }
 
 /// Whether this process is root, which no file mode stops: a test that needs a mode to refuse a write has nothing to show then.

@@ -193,6 +193,42 @@ fn the_layout_file_of_a_computer_with_a_very_long_name_fits_the_name_that_a_file
     assert!(state_path_for(Some(&wide)).file_name().unwrap().len() <= 255);
 }
 
+#[cfg(windows)]
+#[test]
+fn a_new_layout_that_a_program_holds_when_the_save_gives_up_is_taken_away_once_the_program_lets_go() {
+    let dir = Folder::new("state-piece-held");
+    let path = dir.join("state.json");
+    layout(1).save_to(&path).unwrap();
+    let old = std::fs::read(&path).unwrap();
+    let mut held = None;
+    layout(2)
+        .save_to_with(&path, &mut |file, bytes| {
+            std::io::Write::write_all(file, bytes)?;
+            // A program that looks at what was just made (a virus scanner does) holds the new file: it cannot be put in place.
+            held = Some(kit::hold_a_piece(&dir, |name| name.ends_with(".tmp")));
+            Ok(())
+        })
+        .expect_err("a new layout that a program holds took the old one's place");
+    assert!(std::fs::read(&path).unwrap() == old, "the old layout is whole");
+    let pieces = || names_in(&dir).into_iter().filter(|name| name.ends_with(".tmp")).count();
+    assert_eq!(pieces(), 1, "the new file is held, so it is still there");
+    drop(held);
+    // The next write of this process, of whichever file, asks for it again, and the program has let go.
+    let mut later = 0;
+    while pieces() > 0 && later < 100 {
+        crate::atomic_file::write(&dir.join("other.json"), b"{}\n", crate::atomic_file::Mode::Usual).unwrap();
+        later += 1;
+        if pieces() > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    assert_eq!(names_in(&dir), ["other.json", "state.json"], "the new file that was held is taken away once the program lets go ({later} writes later)");
+    assert!(std::fs::read(&path).unwrap() == old, "and the old layout is still whole");
+    // The save that comes after is written.
+    layout(3).save_to(&path).unwrap();
+    assert_eq!(read_layout(&path).server_id, 3);
+}
+
 #[test]
 fn a_parent_folder_that_goes_while_the_layout_is_written_is_an_error_and_no_panic_and_nothing_is_made_again() {
     let dir = Folder::new("state-parent-goes");
