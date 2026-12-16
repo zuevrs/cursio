@@ -302,7 +302,8 @@ impl SettingsView {
             }
             None => div().id("plugins-install-field-box"),
         };
-        let add = self.field_row(tr!("Add a plugin"), None, GET_WORDS, well);
+        // Adding a plugin and turning it on are two steps: what is added waits off, and says so here where it is added.
+        let add = self.field_row(tr!("Add a plugin"), Some((tr!(ADD_HINT).to_string(), theme.text_dim)), GET_WORDS, well);
         let mut items = vec![add, self.plugins_new_row(cx)];
         // The plugins of the agents are theirs and are kept in Customize: a row that says so and opens it, where the page used to have a sentence.
         let agents = page_leads::after_lead(Page::Plugins, tr!(plugins_page::LEAD)).trim_end_matches('.');
@@ -335,6 +336,9 @@ impl SettingsView {
         items
     }
 }
+
+/// What the row that adds a plugin says under its name: that nothing is turned on by adding it.
+pub(super) const ADD_HINT: &str = tr_const!("Stays off until you turn it on");
 
 /// The words that find the row that adds a plugin, and the one that points to the plugins of the agents.
 pub(super) const GET_WORDS: &str = "plugins plugin add get install url github repository folder catalog catalogue";

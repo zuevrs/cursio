@@ -110,22 +110,19 @@ fn tools_here(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Se
 }
 
 #[gpui_kit::test]
-fn the_tools_switch_has_one_name_and_its_row_is_the_first_of_the_list_on_the_first_screen(cx: &mut TestAppContext) {
+fn the_tools_switch_has_one_name_and_its_row_is_the_card_that_holds_for_every_agent_under_the_three_levels(cx: &mut TestAppContext) {
     let name = mcp_setup::TOOLS_FOR_THREADS;
     let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
     tools_here(cx, handle, &view);
 
-    // the calm Tools page (build6_settings_pages2): the switch is the first row of the card that lists who has the tools, and not a row of the
-    // page's own, so the card is what the search lists (its words have the row's name); the row, the line that `cursio mcp config` prints and
-    // the words of the card read the one constant (`tests/tools_calm.rs` keeps the words true to it).
+    // The Tools page has two tabs: the switch is the row of a card of its own, in the group that holds for every agent, and not a row of what an agent may do; so the card is what the search lists, by
+    // the row's name; the row, the line that `cursio mcp config` prints and the card read the one constant (`tests/tools_calm.rs` keeps the words true to it).
     let has_the_card = cx
         .update_window(handle, |_, window, cx| {
-            view.update(cx, |view, cx| {
-                view.items(Page::Tools, window, cx).iter().any(|item| matches!(item, Item::Card { label, .. } if *label == page_words::AGENTS_WITH_THE_TOOLS))
-            })
+            view.update(cx, |view, cx| view.items(Page::Tools, window, cx).iter().any(|item| matches!(item, Item::Card { label, .. } if *label == name)))
         })
         .expect("the window is open");
-    assert!(has_the_card, "the page has the card of the list");
+    assert!(has_the_card, "the page has the card of the Threads' switch");
     assert!(mcp_setup::about_threads().contains(&format!("\"{name}\"")), "{}", mcp_setup::about_threads());
     // ...and no place of the settings calls it what it was called.
     for page in Page::ALL {
@@ -135,18 +132,19 @@ fn the_tools_switch_has_one_name_and_its_row_is_the_first_of_the_list_on_the_fir
             "{page:?}: {known:?}"
         );
     }
-    // Its row opens the list: it is above the first agent, under the three levels, and the switch is on the first screen of the page.
+    // Its row is under the three levels and after what the agent that is named may do, and the switch is in its row.
     let boxes = drawn(cx, handle);
-    let (body, threads, first_agent) = (boxes.at("settings-body"), boxes.at("tools-row-threads"), boxes.at("tools-row-claude-code"));
-    assert!(threads.y < first_agent.y && boxes.at("tools-set-also-the-screen").bottom() <= threads.y, "{threads:?} {first_agent:?}");
-    assert!(boxes.has("chat-tools") && boxes.at("chat-tools").y < body.bottom(), "the switch is on the first screen of the page");
+    let (threads, first_agent) = (boxes.at("tools-row-threads"), boxes.at("tools-row-claude-code"));
+    assert!(first_agent.y < threads.y && boxes.at("tools-set-also-the-screen").bottom() <= threads.y, "{threads:?} {first_agent:?}");
+    assert!(boxes.has("chat-tools"), "the switch is on the page");
     assert!(boxes.at("chat-tools").y >= threads.y && boxes.at("chat-tools").bottom() <= threads.bottom(), "the switch is in its row");
 
-    // A person who knows it from the Welcome ("Cockpit tools") finds it by that word, and by its own name first: the card that holds it.
+    // A person who knows it from the Welcome ("Cockpit tools") finds the row by that word, and by its own name first.
     for typed in [name, "cockpit"] {
         let found = search_titles(cx, handle, &view, typed);
-        assert_eq!(found.first(), Some(&(Page::Tools, page_words::AGENTS_WITH_THE_TOOLS)), "{typed:?} finds {found:?}");
+        assert!(found.contains(&(Page::Tools, name)), "{typed:?} finds {found:?}");
     }
+    assert_eq!(search_titles(cx, handle, &view, name).first(), Some(&(Page::Tools, name)), "its own name finds the row first");
 }
 
 /// The rows a search for `typed` lists, as page and title, the best first.
@@ -163,18 +161,17 @@ fn search_titles(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity
 }
 
 #[gpui_kit::test]
-fn the_card_that_lists_the_agents_has_no_heading_over_it_and_its_note_is_under_it(cx: &mut TestAppContext) {
+fn the_note_of_when_the_tools_apply_is_under_the_access_of_the_agent_that_is_named(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
     tools_here(cx, handle, &view);
     let boxes = drawn(cx, handle);
-    // the calm Tools page (build6_settings_pages2): one sentence stands over the two lists and says what to do with them, so no word is
-    // drawn over either of them (the card's words were `Which agents have the tools`; a search lists it as the Threads and each agent now).
-    // Mended to the new fact (b3783): the browser's rows are a card of their own under the two lists, with a head of its own; no word is over either list of agents.
+    // The first tab of the Tools page has a heading over what the agent that is named may do and one over what holds for every agent (the pins of the old page, that no word stood over either
+    // list and that the head of the browser's card was the one heading, are deleted: the page has two headings of its own now, and the browser's rows are the other tab).
     let headings: Vec<&str> = boxes.0.keys().filter(|name| name.starts_with("settings-header-")).map(|name| name.as_str()).collect();
-    assert_eq!(headings, ["settings-header-browser"], "no word over either list, and the head of the browser's card: {headings:?}");
+    assert!(!headings.iter().any(|name| name.contains("browser")), "the browser's head is not on the first tab: {headings:?}");
     let give = boxes.at("tools-give-claude-code");
-    // The line about when an agent finds the tools is a note under the card (P3-15 of the third audit), and no heading over nothing.
-    assert!(boxes.at("tools-restart-note").y >= give.bottom(), "the note is under the card");
+    // The line about when an agent finds the tools is a note under the card of the agent (P3-15 of the third audit), and no heading over nothing.
+    assert!(boxes.at("tools-restart-note").y >= give.bottom(), "the note is at the foot of the card, under the steps");
 }
 
 #[gpui_kit::test]

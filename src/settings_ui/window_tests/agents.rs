@@ -121,6 +121,11 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("tools-agent-*", "the name and the word of where it stands, inside the row of an agent on the Tools page (tools-row-*), which takes the press"),
     ("tools-threads-*", "the name and the word of where it stands, inside the row of the Threads on the Tools page (tools-row-threads), which takes the press"),
     ("tools-why-*", "the one line under the name of an agent that is here and cannot be given tools, saying why and what a person can do, inside its row (tools-row-*; A1061b): words, not a control"),
+    // MENDED to the new fact (the Tools page names one agent): how the agent that is named stands and what its own rules came to are words in the lines of the card of its access, each beside the menu or the
+    // button of its line, which take the press; the mark in the chip that names the agent is a picture inside the chip, which takes the press. The rule is not loosened for a control.
+    ("tools-state-*", "the word of how the agent that is named stands on its own list of tools (Has tools, No tools, Not installed ...), in its line of the card of its access, beside its steps, which take the press: words, not a control"),
+    ("tools-rules-value", "what the agent's own permission rules came to, in the line of its own rules, beside the button that opens its page, which takes the press: words, not a control"),
+    ("select-*-lead", "the mark at the left of a chip that chooses (the logo of the agent on the Tools page): a picture inside the chip, which takes the press, not a control"),
     ("terminal-app-links-*", "a segment: the pill of a tab whose root is 24 high (build186, l1: Ask first, Always and Never for a link that opens another program)"),
     ("terminal-web-links-*", "a segment: the pill of a tab whose root is 24 high (System or Cursio for where a click on a web link in a pane opens it)"),
     ("task-worktree-*", "a segment: the pill of a tab whose root is 24 high (fix377_worktree_is_a_choice: Ask, Always and Never for how a new Task starts)"),

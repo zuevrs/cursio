@@ -4,7 +4,7 @@
 //! person shuts stays shut for the rest of the visit, through a redraw and through another setting that saves, until the page is opened
 //! again. Nothing is started and nothing is written.
 
-use super::tools_calm::{press_on, tools_window};
+use super::tools_calm::{browser_window, press_on, tools_window};
 use super::*;
 
 /// Whether the window has the group open, as it keeps it.
@@ -67,15 +67,16 @@ fn the_more_of_tools_opens_for_limits_that_are_on_and_is_shut_for_the_rest_and_t
         for row in ["claude-limits", "region-now"] {
             assert!(!boxes.has(row), "{row} is drawn while More is shut");
         }
+        // Mended to the new fact: the browser's rows are the second tab of the page, so they are not drawn on the first and what is set there opens nothing here.
         for row in ["settings-browser-panel-auto", "settings-browser-panel-manual"] {
-            assert!(boxes.has(row), "{row} is in the card of the browser, which is not behind More");
+            assert!(!boxes.has(row), "{row} is the browser tab's");
         }
         assert!(!is_open(cx, &view, tools_page::ADVANCED_TOOLS) && said(cx, &view).contains("more shut"), "{}", said(cx, &view));
     }
     // The panel asked for by hand: the row that says so is drawn in the card, and More stays shut with what is in it.
     {
         let config = Config { browser_panel: config::BrowserPanel::Manual, ..Config::default() };
-        let (_guard, handle, view) = tools_window(cx, &config);
+        let (_guard, handle, view) = browser_window(cx, &config);
         let boxes = drawn(cx, handle);
         assert!(!is_open(cx, &view, tools_page::ADVANCED_TOOLS) && said(cx, &view).contains("more shut"), "{}", said(cx, &view));
         assert!(boxes.has("settings-browser-panel-manual") && boxes.has("settings-browser-panel-auto"), "{:?}", boxes.0.keys().collect::<Vec<_>>());

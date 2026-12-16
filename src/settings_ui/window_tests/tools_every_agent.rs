@@ -1,9 +1,10 @@
-//! The Tools page in a window, with a row for every agent that has a card (it listed Devin, which is not even installed, and not Antigravity and the rest):
-//! what is drawn for each card, in which order, and what a row says when Cursio cannot give that agent tools or when what the tools come to is said for it. Nothing is
+//! The Tools page in a window, with a line for every agent that has a card when that agent is chosen at the top (it listed Devin, which is not even installed, and not Antigravity and the rest):
+//! what is drawn for each card, in which order the chooser has them, and what the line says when Cursio cannot give that agent tools or when what the tools come to is said for it. Nothing is
 //! started and nothing is written; the agents that are on the Mac are set by hand, as the page reads the real Mac when it opens and a test must not depend on it.
 
-use super::tools_calm::press_on;
+use super::tools_calm::choose;
 use super::*;
+use crate::welcome::Agent as Chosen;
 use crate::vendors::VendorId;
 use mcp_setup::Standing;
 
@@ -46,25 +47,23 @@ fn the_page_draws_a_row_for_every_card_and_one_line_of_why_for_each_agent_that_i
     // in); everything else is not on this Mac.
     let here = |vendor: VendorId| matches!(vendor, VendorId::Claude | VendorId::Droid | VendorId::Grok | VendorId::Dsh);
     mac_with(cx, handle, &view, here, |_| false);
-    let boxes = drawn(cx, handle);
-    let page: Vec<&String> = boxes.0.keys().filter(|name| name.starts_with("tools-")).collect();
+    // Every card is a line of the page when that card is chosen, and the chooser lists every one of them.
+    let listed: Vec<_> = cx.update(|cx| view.read(cx).tools_listed().iter().map(|entry| entry.agent).collect());
+    assert_eq!(listed.len(), crate::testkit::vendors::all().len(), "the chooser has a place for every card");
     for card in crate::testkit::vendors::all() {
+        let boxes = choose(cx, handle, &view, Chosen::from(*card));
+        let page: Vec<&String> = boxes.0.keys().filter(|name| name.starts_with("tools-")).collect();
         let (slug, given) = (slug_of(*card), mcp_setup::Agent::try_from(*card).is_ok());
-        assert!(boxes.has(&format!("tools-row-{slug}")), "{card:?} has no row on the page: {page:?}");
-        // The line of why is for an agent that is here and takes none, and for no other row.
-        assert_eq!(boxes.has(&format!("tools-why-{slug}")), here(*card) && !given, "{card:?}: {page:?}");
-        // A row has its chevron, as every row of the page has, except the one of an agent that is here and cannot be given tools: nothing in that one is pressed.
-        assert_eq!(boxes.has(&format!("tools-more-{slug}")), given || !here(*card), "{card:?}: {page:?}");
-        assert!(!boxes.has(&format!("tools-take-{slug}")), "{card:?}: nothing is taken away from a row that is shut");
+        assert!(boxes.has(&format!("tools-row-{slug}")), "{card:?} has no line on the page: {page:?}");
+        // The sentence of where it stands is under the line of every agent, and nothing is taken away from an agent that has no tools of Cursio's.
+        assert!(boxes.has(&format!("tools-why-{slug}")), "{card:?}: {page:?}");
+        assert!(!boxes.has(&format!("tools-take-{slug}")), "{card:?}: nothing is taken away from a list that has none of Cursio's tools");
+        // An agent that is here and cannot be given tools has no step, and the page says why in the line that is the agent's.
         if !given {
             assert!(!boxes.has(&format!("tools-give-{slug}")), "{card:?} cannot be given tools and has a Give: {page:?}");
         }
-    }
-    // The line stands inside the row it belongs to, under the name.
-    // Mended to the new fact: a row is named by the card's name, which is Grok Build now (`tools-row-grok-build`), so the test takes the name from the card.
-    for slug in [slug_of(VendorId::Grok), "dsh".to_string()] {
-        let (row, why) = (boxes.at(&format!("tools-row-{slug}")), boxes.at(&format!("tools-why-{slug}")));
-        assert!(why.x >= row.x && why.right() <= row.right() + 1.0 && why.y >= row.y && why.bottom() <= row.bottom() + 1.0, "{slug}: {why:?} in {row:?}");
+        let told = said(cx, &view);
+        assert_eq!(told.contains(&format!("  tools apart: {}: ", card.spec().display_name)), here(*card) && !given, "{card:?}: {told}");
     }
 
     // The readout says them in the order of the page: the agents that are here first, each group in the order of the cards, and one `Not installed` for each that is not here.
@@ -93,7 +92,7 @@ fn the_page_draws_a_row_for_every_card_and_one_line_of_why_for_each_agent_that_i
 }
 
 #[gpui_kit::test]
-fn an_agent_that_takes_tools_says_what_they_come_to_for_it_when_its_row_is_open_and_one_that_takes_none_says_nothing(cx: &mut TestAppContext) {
+fn an_agent_that_takes_tools_says_what_they_come_to_for_it_when_it_is_chosen_and_one_that_takes_none_says_nothing(cx: &mut TestAppContext) {
     use mcp_setup::Agent;
     let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
     // Codex and pi have the chosen level, Devin is not here, Grok is here and takes none.
@@ -104,69 +103,65 @@ fn an_agent_that_takes_tools_says_what_they_come_to_for_it_when_its_row_is_open_
     let tools = crate::diff::thousands(served.tools);
     let tokens = crate::diff::thousands((served.tokens() + 50) / 100 * 100);
     let count = |told: &str| told.lines().find_map(|line| line.trim_start().strip_prefix("tools count: ").map(str::to_string));
+    let name = |cx: &mut TestAppContext, vendor: VendorId| choose(cx, handle, &view, Chosen::from(vendor));
 
-    assert_eq!(count(&said(cx, &view)), None, "a row that is shut says nothing of its count");
-    press_on(cx, handle, &view, "tools-row-codex");
+    name(cx, VendorId::Codex);
     let codex = count(&said(cx, &view)).unwrap_or_else(|| panic!("Codex has the tools and says no count: {}", said(cx, &view)));
     assert!(codex.contains(&tools) && codex.contains(&tokens), "{codex}");
     // pi finds its tools when it needs them, so what it says is the count and not what it would carry on every turn.
-    press_on(cx, handle, &view, "tools-row-pi");
+    name(cx, VendorId::Pi);
     let pi = count(&said(cx, &view)).unwrap_or_else(|| panic!("pi has the tools and says no count: {}", said(cx, &view)));
     assert!(pi.contains(&tools) && !pi.contains(&tokens), "{pi}");
     // An agent that is not here, and so takes none, has no count.
-    press_on(cx, handle, &view, "tools-row-devin");
+    name(cx, VendorId::Devin);
     assert_eq!(count(&said(cx, &view)), None, "Devin is not here: {}", said(cx, &view));
     // The count is the one of the line under the levels, which says it for the level that is chosen.
     let told = said(cx, &view);
     let cost = told.lines().find(|line| line.trim_start().starts_with("tools cost:")).unwrap_or_else(|| panic!("the page says no count under its levels: {told}"));
     assert!(cost.contains(&tools) && cost.contains(&tokens), "{cost}");
-    // An agent that is here and takes none has no panel to open, so no count anywhere.
-    let boxes = drawn(cx, handle);
-    let grok = slug_of(VendorId::Grok);
-    assert!(boxes.has(&format!("tools-why-{grok}")) && !boxes.has(&format!("tools-more-{grok}")));
+    // An agent that is here and takes none has no count anywhere, and its line says why.
+    let boxes = name(cx, VendorId::Grok);
+    assert_eq!(count(&said(cx, &view)), None, "Grok takes none: {}", said(cx, &view));
+    assert!(boxes.has(&format!("tools-why-{}", slug_of(VendorId::Grok))));
 }
 
 #[gpui_kit::test]
-fn the_card_that_only_the_test_build_has_is_a_row_like_the_others_and_is_given_tools(cx: &mut TestAppContext) {
+fn the_card_that_only_the_test_build_has_is_a_line_like_the_others_and_is_given_tools(cx: &mut TestAppContext) {
     crate::testkit::vendors::with_tenth(|| {
         let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
         mac_with(cx, handle, &view, |_| true, |_| false);
-        let boxes = drawn(cx, handle);
+        let boxes = choose(cx, handle, &view, Chosen::from(VendorId::Tenth));
         let slug = slug_of(VendorId::Tenth);
-        // Its card says how a server is put in, so it is given tools: it has a step, and no line of why.
+        // Its card says how a server is put in, so it is given tools: it has a step, and the readout has no line of why for it.
         assert!(boxes.has(&format!("tools-row-{slug}")) && boxes.has(&format!("tools-give-{slug}")), "{:?}", boxes.0.keys().filter(|name| name.starts_with("tools-")).collect::<Vec<_>>());
-        assert!(!boxes.has(&format!("tools-why-{slug}")));
-        // And the cards that are not given tools are rows with their line of why beside it.
+        assert!(!said(cx, &view).contains("tools apart: Tenth"), "{}", said(cx, &view));
+        // And the cards that are not given tools are lines with their step missing and their line of why in the readout.
         let grok = slug_of(VendorId::Grok);
-        assert!(boxes.has(&format!("tools-why-{grok}")) && boxes.has(&format!("tools-row-{grok}")));
+        let boxes = choose(cx, handle, &view, Chosen::from(VendorId::Grok));
+        assert!(boxes.has(&format!("tools-why-{grok}")) && boxes.has(&format!("tools-row-{grok}")) && !boxes.has(&format!("tools-give-{grok}")));
     });
 }
 
 #[gpui_kit::test]
-fn gemini_cli_says_in_one_line_under_its_row_that_it_uses_the_tools_only_in_a_folder_it_trusts_and_no_other_agent_says_it(cx: &mut TestAppContext) {
+fn gemini_cli_says_in_one_line_under_its_line_that_it_uses_the_tools_only_in_a_folder_it_trusts_and_no_other_agent_says_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
     // Gemini CLI, Codex and Claude Code are on this Mac with nothing of Cursio on their own lists.
     mac_with(cx, handle, &view, |vendor| matches!(vendor, VendorId::Claude | VendorId::Codex | VendorId::Gemini), |_| false);
-    let shut = drawn(cx, handle);
-    assert!(!shut.has("tools-note-gemini-cli") && !said(cx, &view).contains("tools note"), "a row that is shut draws and says nothing of what is behind it: {}", said(cx, &view));
+    // Another agent is the one that is named: the page draws and says nothing of what is behind Gemini CLI's line.
+    let other = choose(cx, handle, &view, Chosen::from(VendorId::Codex));
+    assert!(!other.has("tools-note-gemini-cli") && !other.has("tools-note-codex") && !said(cx, &view).contains("tools note"), "{}", said(cx, &view));
 
-    // Open, the panel has the line, and it is the program's own rule (a folder that it is told to trust) and not a fault of the entry.
-    let open = press_on(cx, handle, &view, "tools-row-gemini-cli");
-    assert!(open.has("tools-note-gemini-cli"), "Gemini CLI's panel has no line of it: {:?}", open.0.keys().filter(|name| name.starts_with("tools-")).collect::<Vec<_>>());
+    // Named, its line has the sentence, and it is the program's own rule (a folder that it is told to trust) and not a fault of the entry.
+    let open = choose(cx, handle, &view, Chosen::from(VendorId::Gemini));
+    assert!(open.has("tools-note-gemini-cli"), "Gemini CLI's line has no sentence of it: {:?}", open.0.keys().filter(|name| name.starts_with("tools-")).collect::<Vec<_>>());
     let told = said(cx, &view);
     let line = told.lines().find(|line| line.trim_start().starts_with("tools note:")).unwrap_or_else(|| panic!("the readout has no line of it: {told}"));
     assert!(line.contains("Gemini CLI"), "the line is Gemini CLI's own: {line}");
     assert!(!line.contains("trusted_folders") && !line.contains("settings.json"), "no file and no key of the program is for a person: {line}");
 
-    // The panel of another agent has no such line, and pi's line is not Gemini CLI's.
-    let other = press_on(cx, handle, &view, "tools-row-codex");
-    assert!(!other.has("tools-note-gemini-cli") && !other.has("tools-note-codex"), "{:?}", other.0.keys().filter(|name| name.starts_with("tools-")).collect::<Vec<_>>());
-    assert!(!said(cx, &view).contains("tools note"), "{}", said(cx, &view));
-
-    // Where Gemini CLI is not installed there is nothing to trust a folder with, and the row says only that it is not installed.
+    // Where Gemini CLI is not installed there is nothing to trust a folder with, and the line says only that it is not installed.
     mac_with(cx, handle, &view, |vendor| vendor == VendorId::Claude, |_| false);
-    drawn(cx, handle);
-    let away = press_on(cx, handle, &view, "tools-row-gemini-cli");
+    let away = choose(cx, handle, &view, Chosen::from(VendorId::Gemini));
     assert!(!away.has("tools-note-gemini-cli"), "{:?}", away.0.keys().filter(|name| name.starts_with("tools-")).collect::<Vec<_>>());
     assert!(!said(cx, &view).contains("tools note"), "{}", said(cx, &view));
 }

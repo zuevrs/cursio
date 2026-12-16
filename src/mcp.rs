@@ -299,35 +299,40 @@ impl Options {
     /// What an agent that starts `cursio mcp` with these options can do, in
     /// words that follow "it can".
     pub fn can(&self) -> String {
+        self.can_in(|phrase| phrase.to_string())
+    }
+
+    /// `can`, with every fixed phrase of it given to `say` first: a window says them in its own language, while what an agent is briefed with and what the diagnostics print stay the English of `can`.
+    /// A phrase that holds the name of a window is given with `{}` in its place, and the names are put there after `say` has spoken it.
+    pub fn can_in(&self, say: impl Fn(&'static str) -> String) -> String {
+        let named = self.screen_only.join(", ");
         let mut things: Vec<String> = self
             .groups
             .iter()
             .filter_map(|group| match (group, self.read_only) {
-                (Group::Panes, false) => Some("run agents in Cursio's panes".to_string()),
-                (Group::Panes, true) => Some("read Cursio's panes".to_string()),
-                (Group::Browser, false) => Some("use Cursio's browser".to_string()),
-                (Group::Browser, true) => Some("look at what Cursio's browser shows".to_string()),
-                (Group::Project, false) => Some("read the project's files and git state, and start and archive tasks".to_string()),
-                (Group::Project, true) => Some("read the project's files and git state".to_string()),
-                (Group::Publish, false) => Some("commit, push and open pull requests".to_string()),
-                (Group::Publish, true) => Some("see what the checks of a pull request say".to_string()),
-                (Group::Screen, read_only) => {
-                    let reach = if self.screen_only.is_empty() {
-                        "any window".to_string()
-                    } else {
-                        format!("the windows of {}", self.screen_only.join(", "))
-                    };
-                    Some(if read_only { format!("see {reach}") } else { format!("see and work {reach}") })
-                }
-                (Group::Plugins, false) if self.groups == [Group::Plugins] => Some("use plugin tools".to_string()),
-                (Group::Plugins, true) if self.groups == [Group::Plugins] => Some("use read-only plugin tools".to_string()),
+                (Group::Panes, false) => Some(say(tr_const!("run agents in Cursio's panes"))),
+                (Group::Panes, true) => Some(say(tr_const!("read Cursio's panes"))),
+                (Group::Browser, false) => Some(say(tr_const!("use Cursio's browser"))),
+                (Group::Browser, true) => Some(say(tr_const!("look at what Cursio's browser shows"))),
+                (Group::Project, false) => Some(say(tr_const!("read the project's files and git state, and start and archive tasks"))),
+                (Group::Project, true) => Some(say(tr_const!("read the project's files and git state"))),
+                (Group::Publish, false) => Some(say(tr_const!("commit, push and open pull requests"))),
+                (Group::Publish, true) => Some(say(tr_const!("see what the checks of a pull request say"))),
+                (Group::Screen, read_only) => Some(match (read_only, self.screen_only.is_empty()) {
+                    (true, true) => say(tr_const!("see any window")),
+                    (false, true) => say(tr_const!("see and work any window")),
+                    (true, false) => say(tr_const!("see the windows of {}")).replacen("{}", &named, 1),
+                    (false, false) => say(tr_const!("see and work the windows of {}")).replacen("{}", &named, 1),
+                }),
+                (Group::Plugins, false) if self.groups == [Group::Plugins] => Some(say(tr_const!("use plugin tools"))),
+                (Group::Plugins, true) if self.groups == [Group::Plugins] => Some(say(tr_const!("use read-only plugin tools"))),
                 (Group::Plugins, _) => None,
             })
             .collect();
         match things.pop() {
             Some(last) if things.is_empty() => last,
-            Some(last) => format!("{} and {last}", things.join(", ")),
-            None => "use Cursio's tools".to_string(),
+            Some(last) => format!("{} {} {last}", things.join(", "), say(tr_const!("and"))),
+            None => say(tr_const!("use Cursio's tools")),
         }
     }
 
@@ -4571,6 +4576,21 @@ mod tests {
             "read Cursio's panes, look at what Cursio's browser shows, see any window, read the project's files and git state \
              and see what the checks of a pull request say"
         );
+    }
+
+    /// A window says the sentence in its own words, phrase by phrase: each phrase goes through the one that speaks them, so none is left in English in the middle of another language, the names of
+    /// windows are put in where a phrase has `{}`, and `can` itself stays the English that an agent is briefed with.
+    #[test]
+    fn the_sentence_of_what_an_agent_can_do_is_spoken_phrase_by_phrase() {
+        let tagged = |phrase: &'static str| format!("<{phrase}>");
+        assert_eq!(
+            Options::default().can_in(tagged),
+            "<run agents in Cursio's panes>, <use Cursio's browser> <and> <read the project's files and git state, and start and archive tasks>"
+        );
+        let kept = Options::parse(&words(&["--screen-only", "Cursio,Notes"])).unwrap();
+        assert_eq!(kept.can_in(tagged), "<see and work the windows of Cursio, Notes>");
+        let careful = Options::parse(&words(&["--all", "--read-only"])).unwrap();
+        assert_eq!(careful.can_in(|phrase| phrase.to_string()), careful.can(), "spoken in English it is the sentence of `can`");
     }
 
     // ---- what the tools are ----

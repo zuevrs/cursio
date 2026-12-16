@@ -263,18 +263,19 @@ rail	rail-more	Undo an answer
 rail	rail-more	Tile keys
 rail	rail-more	Trackpad taps
 rail	rail-more	Peeks
-tools	-	What agents may do	permissions, access, read only, sandbox, approvals, allowlist
 tools	-	Tools per agent
-tools	-	Browser	web, chromium, built in browser, page, internet
-tools	-	Open browser panel	show browser, side panel, web view, panel, preview
-tools	tools	Search engine	google, duckduckgo, address bar, default search, bing
-tools	tools	Default zoom
-tools	tools	Browsers found
-tools	tools	Browser profile
+tools	-	What agents may do	permissions, access, read only, sandbox, approvals, allowlist
+tools	-	Threads in Cursio
 tools	tools	Try pointing
 tools	tools	Claude Code limits	show claude code's limits
 tools	tools	Thread briefing	tell a thread’s agent where it runs, tell the agent where it runs
 tools	tools	Plan without asking	enter plan mode, switch mode, auto approve, planning
+tools	-	Browser	web, chromium, built in browser, page, internet
+tools	-	Open browser panel	show browser, side panel, web view, panel, preview
+tools	-	Search engine	google, duckduckgo, address bar, default search, bing
+tools	-	Default zoom
+tools	-	Browsers found
+tools	-	Browser profile
 computers	-	Your computers	ssh, remote, servers, hosts, machines, boxes
 computers	-	Add a computer	new host, connect, ssh host, remote machine, add server
 computers	computers	Name this Mac

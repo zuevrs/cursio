@@ -84,6 +84,8 @@ fn sources() -> Vec<(String, String, Vec<Literal>)> {
         "src/settings_ui/theme_pair.rs",
         "src/settings_ui/this_mac_name_row.rs",
         "src/settings_ui/tools_page.rs",
+        "src/settings_ui/tools_page/access.rs",
+        "src/settings_ui/tools_page/tabs.rs",
         "src/settings_ui/trusted_links.rs",
         "src/settings_ui/visits.rs",
         "src/theme/custom.rs",
@@ -124,7 +126,7 @@ fn is_a_name_for_a_machine(text: &str) -> bool {
 #[test]
 fn no_probe_name_key_variable_or_word_of_a_file_of_the_group_is_put_behind_the_language() {
     let sources = sources();
-    assert_eq!(sources.len(), 29);
+    assert_eq!(sources.len(), 31);
     for (file, _, lits) in &sources {
         for lit in lits.iter().filter(|lit| lit.wrapped.is_some()) {
             assert!(!is_a_name_for_a_machine(&lit.text), "{file}:{}: {:?} is a name for a machine and stands behind the language", lit.line, lit.text);
@@ -145,7 +147,9 @@ fn no_probe_name_key_variable_or_word_of_a_file_of_the_group_is_put_behind_the_l
     bare("src/settings_ui/selection_rows.rs", "selection-colours-use");
     bare("src/settings_ui/teach_page.rs", "agents-name-tabs");
     bare("src/settings_ui/this_mac_name_row.rs", "this-mac-name-use");
-    bare("src/settings_ui/tools_page.rs", "tools-take");
+    // Mended to the new fact (the Tools page names one agent): the steps of an agent's line are drawn in `tools_page/access.rs` now, under names that are made of its slug, so the guard stands on
+    // the name of the menu of its level, which is a bare literal there; and the files of the page's tabs and of the agent are in the group.
+    bare("src/settings_ui/tools_page/access.rs", "tools-agent-level");
     bare("src/settings_ui/trusted_links.rs", "trusted-link-remove");
     bare("src/theme_editor_ui.rs", "theme-editor-save");
     bare("src/theme/custom/edit.rs", "(editing)");

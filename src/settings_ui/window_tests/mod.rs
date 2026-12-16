@@ -512,6 +512,8 @@ mod plugin_engines;
 // A plugin that comes with Cursio: its card says so, has no Remove and asks nothing when it is turned on.
 mod plugin_included;
 mod project_workers;
+// A plugin that was installed waits off: its line has the way to the card that says what it is and asks, and only that card turns it on.
+mod plugin_review;
 mod project_tools_card;
 mod row_in_sight;
 mod lit_rows_walk;

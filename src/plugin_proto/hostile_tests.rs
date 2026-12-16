@@ -17,6 +17,24 @@ fn a_revision_of_a_source_is_shown_by_its_first_seven_letters_whatever_they_are(
     }
 }
 
+/// The short label of where a plugin came from is drawn before the plugin is turned on, so a password or a token that a person typed into the address never reaches it.
+#[test]
+fn the_short_label_of_a_source_carries_no_password_and_no_token() {
+    for url in [
+        "https://me:hunter2@github.com/acme/tool.git",
+        "https://github.com/acme/tool.git?token=hunter2",
+        "https://github.com/acme/tool.git#hunter2",
+        "ssh://git:hunter2@github.com/acme/tool.git",
+        "https://me:hunter2@github.com/acme/tool.git?token=hunter2#hunter2",
+    ] {
+        let label = PluginSource { url: url.to_string(), rev: "0123456789".to_string(), ..PluginSource::default() }.summary_label();
+        assert_eq!(label, "acme/tool @ 0123456", "{url}");
+    }
+    // A folder keeps every letter of its name, a `?` or a `#` among them.
+    let folder = PluginSource { url: "/Users/me/plugins/what?-is#this".to_string(), rev: "folder".to_string(), ..PluginSource::default() };
+    assert_eq!(folder.summary_label(), "what?-is#this");
+}
+
 /// b2735: the action of a toast is read as the plugin's own words, without the characters that turn a line round (`wire::is_turning`): the label of its button is read without them, and is none when
 /// nothing is left of it; a command is a name of the plugin's, and a name that has one of them is no command of it.
 #[test]

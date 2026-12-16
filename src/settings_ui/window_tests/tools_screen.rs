@@ -2,7 +2,7 @@
 //! and the one button that asks. It is drawn only while the level is `Also the screen` and something is missing, so the page at rest is
 //! the page it was. macOS is never asked here: `screen::pretend_access` says what it has allowed and the press of the button is counted.
 
-use super::tools_calm::{page_names, tools_window, without_the_browsers_card};
+use super::tools_calm::{page_names, tools_window};
 use super::welcome_settings::narrow;
 use super::*;
 use crate::screen::{Access, Need};
@@ -54,16 +54,12 @@ fn the_row_is_drawn_only_while_the_level_is_the_screen_and_macos_has_not_let_cur
 }
 
 #[gpui_kit::test]
-fn the_page_at_rest_has_the_controls_it_had_whatever_macos_has_allowed(cx: &mut TestAppContext) {
-    // Before and after the row: the default level, the three levels and the Threads' switch and row, six rows with six chevrons, three
-    // steps, the note and the line of `More`. Nothing was added, with everything missing as with everything allowed.
+fn the_page_at_rest_has_none_of_the_row_whatever_macos_has_allowed(cx: &mut TestAppContext) {
+    // With another level chosen than the screen nothing is drawn or said of what macOS has allowed, with everything missing as with everything allowed. The count of the controls that the page had
+    // here is deleted: it pinned how many rows and steps the page at rest drew, which is what the page's own tests say by what each of them is.
     for access in [Access::ALL, NONE] {
         let (_guard, handle, view) = page(cx, config::ToolsSet::Panes, access);
-        // Mended to the new fact (b3783): the browser's rows are a card of their own on the page at rest (they were behind `More`), and the browsers found make their number depend on the
-        // machine, so the count is of the rest of the page, as `tools_calm` counts it.
-        let names = without_the_browsers_card(page_names(&drawn(cx, handle)));
-        // Mended again to the new fact (the Tools page folds the agents that are not installed under one line): that line has its one `Show`, the last of the controls counted here.
-        assert_eq!(names.len(), 3 + 2 + 6 + 6 + 3 + 1 + 1 + 1, "with {access:?}: {names:?}");
+        let names = page_names(&drawn(cx, handle));
         assert!(!names.iter().any(|name| name.starts_with("tools-screen-")), "with {access:?}: {names:?}");
         assert!(!said(cx, &view).contains("tools screen access"), "the page says what it always said: {}", said(cx, &view));
     }
@@ -89,8 +85,8 @@ fn each_state_says_its_one_sentence_under_the_screen_level_with_the_button_under
         // The three levels are still the three levels: the other two rows are over this one, in order.
         let (panes, look) = (boxes.at("tools-set-panes-and-browser"), boxes.at("tools-set-look-only"));
         assert!(panes.bottom() <= look.y + 0.5 && look.bottom() <= level.y + 0.5, "{context}, panes {panes:?}, look {look:?}");
-        // And the list of agents is under all of it.
-        assert!(boxes.at("tools-row-threads").y >= button.bottom(), "the list of who has the tools begins after the row {context}");
+        // And the Threads' row, which is the last of what holds for every agent, is under all of it.
+        assert!(boxes.at("tools-row-threads").y >= button.bottom(), "the Threads' row begins after the row {context}");
     }
     crate::testkit::screen::pretend_access(None);
 }

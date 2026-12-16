@@ -1,22 +1,23 @@
-//! The calm Tools page (the owner's choice A of `design6_settings_calm`, built by `build6_settings_pages2`), the parts that need a window:
-//! what is drawn at rest and what is not (the three levels, the Threads and each agent, one line for `More`), how a row opens and shuts,
-//! the Tab key, Enter, Space and Esc on a row, what a search finds behind `More`, the narrowest window and the size of every control.
-//! Nothing is started and nothing is written: a press is only heard from the window, and Give and Take away are never pressed here (they
-//! change an agent's own list), only reached.
+//! The Tools page in a window: two tabs, the first with ONE agent named at the top and what it may do (each line saying where it comes from) and under it what holds for every agent, the
+//! second with the browser's rows. What the chooser lists and what a choice does (nothing is written by it), the steps that each state of an agent has, a late answer of one agent's own
+//! rules that must not show under another, the Tab key, Enter, Space and Esc, what a search finds behind `More` and on the other tab, the narrowest window and the size of every control.
+//! Nothing is started and nothing is written: a press is only heard from the window, and Give and Take away are never pressed here (they change an agent's own list), only reached.
 
 use super::rows_keyboard::{keyboard_is, tab_to, tap};
 use super::welcome_settings::narrow;
 use super::*;
+use crate::vendors::VendorId;
 use crate::welcome::Agent;
+use catalogue_page::agent_page::allowed::Own;
 use mcp_setup::Standing;
-use std::collections::BTreeSet;
 
-/// The agents that the page lists, as their rows are named: the slug of what the row says.
+/// The agents that the page lists, as their controls are named: the slug of what the line says.
 const SLUGS: [&str; 6] = ["claude-code", "codex", "cursor-agent", "omp", "pi", "opencode"];
 
 /// The names that belong to the page itself and not to the window's chrome (the pages, the search, the head).
-const OURS: [&str; 9] = [
+const OURS: [&str; 10] = [
     "tools-",
+    "select-tools-",
     "chat-tools",
     "settings-advanced-tools",
     "region-now",
@@ -29,21 +30,28 @@ const OURS: [&str; 9] = [
 
 /// How the agents stand, by hand (the page reads the real lists of the Mac when it opens, and a test must not depend on them): one with
 /// no tools, one that has the chosen level, one that has another, one that starts a Cursio that is gone, one that is not installed and
-/// one whose list cannot be read. That is every word the page has for an agent, and every one of its steps. The agent that is not installed is LISTED here, as every
-/// test of a row wants it: where some agent is here the page folds the ones that are not behind one line, and `the_agents_that_are_not_installed_...` is the test of that.
-pub(super) fn agents_stand(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
+/// one whose list cannot be read. That is every word the page has for an agent, and every one of its steps.
+fn the_list() -> Vec<ToolEntry> {
     let (wanted, look) = (config::ToolsSet::Panes.options().words(), config::ToolsSet::Look.options().words());
+    vec![
+        ToolEntry { agent: Agent::Claude, here: true, standing: Standing::Absent },
+        ToolEntry { agent: Agent::Codex, here: true, standing: Standing::Current(wanted) },
+        ToolEntry { agent: Agent::Cursor, here: true, standing: Standing::Current(look) },
+        ToolEntry { agent: Agent::Omp, here: true, standing: Standing::Elsewhere { command: "/old/cursio".into(), gone: true } },
+        ToolEntry { agent: Agent::Pi, here: false, standing: Standing::Absent },
+        ToolEntry { agent: Agent::OpenCode, here: true, standing: Standing::Broken("its list is not valid JSON".into()) },
+    ]
+}
+
+/// The page is given `the_list`. The agent that is not installed is LISTED here, as every test of a line wants it: where some agent is here the chooser folds the ones that are not behind one line,
+/// and `the_agents_that_are_not_installed_...` is the test of that. What the page remembered (the tab, the agent that was chosen, what was read of the rules) is forgotten, as in a window that was
+/// just opened: it was made from the Mac's own list.
+pub(super) fn agents_stand(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
-            view.tools = vec![
-                ToolEntry { agent: Agent::Claude, here: true, standing: Standing::Absent },
-                ToolEntry { agent: Agent::Codex, here: true, standing: Standing::Current(wanted.clone()) },
-                ToolEntry { agent: Agent::Cursor, here: true, standing: Standing::Current(look.clone()) },
-                ToolEntry { agent: Agent::Omp, here: true, standing: Standing::Elsewhere { command: "/old/cursio".into(), gone: true } },
-                ToolEntry { agent: Agent::Pi, here: false, standing: Standing::Absent },
-                ToolEntry { agent: Agent::OpenCode, here: true, standing: Standing::Broken("its list is not valid JSON".into()) },
-            ];
+            view.tools = the_list();
             view.tools_missing_shown = true;
+            view.tools_memory = tools_page::tabs::Memory::default();
             cx.notify();
         })
     })
@@ -54,6 +62,20 @@ pub(super) fn tools_window(cx: &mut TestAppContext, config: &Config) -> (WindowG
     let (guard, handle, view) = settings_window(cx, Page::Tools, config);
     agents_stand(cx, handle, &view);
     (guard, handle, view)
+}
+
+/// The Tools page with its second tab on show, where the browser's rows are, pressed as a person presses it: the tests of the browser start from here.
+pub(super) fn browser_window(cx: &mut TestAppContext, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+    let (guard, handle, view) = tools_window(cx, config);
+    click(cx, handle, "tools-tab-browser");
+    drawn(cx, handle);
+    (guard, handle, view)
+}
+
+/// An agent is chosen at the top of the first tab as the chooser's list chooses it, and the page is drawn again.
+pub(super) fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, agent: Agent) -> Drawn {
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.tools_choose(agent, cx))).expect("the window is open");
+    drawn(cx, handle)
 }
 
 /// The page taken down to a control that is under the fold, as a script would scroll, and drawn again: what is below the window of the
@@ -81,27 +103,10 @@ pub(super) fn press_on(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &
     drawn(cx, handle)
 }
 
-/// What kind of control a name is: the name without the agent it is for (`tools-give-codex` is a `tools-give`), and the three levels
-/// together.
-fn kind_of(name: &str) -> String {
-    if name.starts_with("tools-set-") {
-        return "tools-set".to_string();
-    }
-    for slug in SLUGS.iter().chain(["threads"].iter()) {
-        if let Some(kind) = name.strip_suffix(&format!("-{slug}")) {
-            return kind.to_string();
-        }
-    }
-    name.to_string()
-}
+/// The words of the page that are text and not controls: a line that says how many agents are not installed, and the name and the word of the Threads' row.
+const WORDS: [&str; 2] = ["tools-agent-missing", "tools-threads-"];
 
-/// The words of a row that `name_and_rest` names for the tests since g5 (`tools-agent-name-3` and `tools-agent-rest-3`, `tools-threads-name-0`
-/// and `-rest-0`): a name and where it stands, drawn in ONE size. They are text and not controls, and the row round them takes the press
-/// (`tools-row-*`), as `catalogue-name-*` is for the Agents page; so they are not counted among the controls of the page (the pins that count
-/// the controls, their kinds and their hit sizes keep their numbers: this was mended to the new fact and nothing was loosened).
-const WORDS: [&str; 2] = ["tools-agent-", "tools-threads-"];
-
-/// What the page names, wherever it is drawn: the controls, and the other boxes the tests read (not the words of the rows, `WORDS`).
+/// What the page names, wherever it is drawn: the controls, and the other boxes the tests read (not the words of the lines, `WORDS`).
 pub(super) fn page_names(boxes: &Drawn) -> Vec<String> {
     boxes
         .0
@@ -111,9 +116,12 @@ pub(super) fn page_names(boxes: &Drawn) -> Vec<String> {
         .collect()
 }
 
-/// What the page names, less the browser's card (b3783): it is on the page at rest as the three levels are, and the counts of what the calm page draws are of the rest of it.
-pub(super) fn without_the_browsers_card(names: Vec<String>) -> Vec<String> {
-    names.into_iter().filter(|name| !name.starts_with("settings-browser-") && !name.starts_with("settings-row-")).collect()
+/// What the page names that is something a person presses or chooses with, as opposed to the lines and the words that stand in them.
+fn is_control(name: &str) -> bool {
+    // The mark inside the chip that names the agent is named for the tests, and is a picture of the chip, which takes the press.
+    !name.ends_with("-lead")
+        && (["tools-tab-", "select-tools-", "tools-give-", "tools-take-", "tools-rules-open", "tools-set-", "tools-missing-toggle"].iter().any(|start| name.starts_with(start))
+            || ["chat-tools", "settings-advanced-tools", "region-now", "link-point-at-the-screen", "claude-limits", "client-prompt"].contains(&name))
 }
 
 /// What the search lists for `typed`: page, title and the group of advanced settings the row is in.
@@ -143,88 +151,134 @@ fn count_closes(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<Ref
     (closes, listening)
 }
 
-#[gpui_kit::test]
-fn the_page_at_rest_is_the_levels_the_list_and_one_line_for_more_with_nothing_of_more_drawn(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = tools_window(cx, &Config::default());
-    let boxes = drawn(cx, handle);
-    let names = without_the_browsers_card(page_names(&boxes));
-
-    // the calm Tools page (build6_settings_pages2): at rest the page is the three levels (one kind of control), the switch of the Threads
-    // and one row for each agent with its step and its chevron, the note, and the line that opens `More`: seven kinds, as the design counted
-    // them (thirteen before). The pointing at the screen and Claude Code's limits are not drawn until `More` is open; the browser's card is, since b3783 (it is counted apart, below).
-    let kinds: BTreeSet<String> = names.iter().map(|name| kind_of(name)).collect();
-    let wanted: BTreeSet<String> =
-        ["tools-set", "chat-tools", "tools-row", "tools-give", "tools-more", "tools-restart-note", "settings-advanced-tools", "tools-missing-toggle"].map(String::from).into();
-    assert_eq!(kinds, wanted, "the kinds of control at rest: {names:?}");
-    // Three levels, the Threads' switch and its row, six rows with six chevrons, three steps, the note, the line of `More` and the button of the line of the agents that are not installed (here
-    // it says `Hide`: the helper lists them; MENDED to the new fact, one control more).
-    assert_eq!(names.len(), 3 + 2 + 6 + 6 + 3 + 1 + 1 + 1, "{names:?}");
-    for gone in ["region-now", "link-point-at-the-screen", "claude-limits"] {
-        assert!(!boxes.has(gone), "{gone} is drawn while More is shut: {names:?}");
-    }
-    // Mended to the new fact (the calm Tools page): the browser's status and the choice of its panel are a card of their own on the page, with a head; the rows that a person seldom changes (the
-    // engine, the zoom, the browsers found, the profile) are behind More.
-    for card in ["settings-row-browser", "settings-browser-panel-auto", "settings-browser-panel-manual"] {
-        assert!(boxes.has(card), "{card} is on the page with More shut: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    }
-    for behind in ["settings-row-search-engine", "settings-row-default-zoom", "settings-row-browsers-found", "settings-browser-reset"] {
-        assert!(!boxes.has(behind), "{behind} is behind More: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    }
-    let headings: Vec<&str> = boxes.0.keys().filter(|name| name.starts_with("settings-header-")).map(|name| name.as_str()).collect();
-    assert_eq!(headings, ["settings-header-browser"], "no word over either list, and the head of the browser's card");
-    // One step is left for the three rows that need it, and none for the rest; nothing can be taken away before a row is opened.
-    for (agent, step) in [("claude-code", true), ("codex", false), ("cursor-agent", true), ("omp", true), ("pi", false), ("opencode", false)] {
-        assert_eq!(boxes.has(&format!("tools-give-{agent}")), step, "{agent}: {names:?}");
-        assert!(boxes.has(&format!("tools-row-{agent}")) && boxes.has(&format!("tools-more-{agent}")), "{agent}");
-        assert!(!boxes.has(&format!("tools-take-{agent}")), "{agent}: Take away is behind the row");
-    }
-    // The page says how it stands, in words that a script can read.
-    let told = said(cx, &view);
-    assert!(
-        told.contains(concat!(
-            "  tools: level Panes and browser; Threads in Cursio Has tools; Claude Code No tools, Codex Has tools, Cursor Agent Other level, ",
-            "omp Points elsewhere, pi Not installed, OpenCode Cannot read its list; panel none; more shut\n"
-        )),
-        "{told}"
-    );
+/// What the stand-in's rules of an agent came to, in the words of the line that says them.
+fn rules_of(value: &str) -> Own {
+    Own { value: value.to_string(), says: "In its settings file".to_string(), fault: false, screen: None, place: String::new() }
 }
 
-/// Whether the agents that are not installed are listed, as the line `Not installed: N` says it.
-fn listing_the_missing(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, shown: bool) {
+/// What the line of the chosen agent's own rules says, as the readout has it.
+fn rules_said(told: &str) -> String {
+    told.lines().find_map(|line| line.trim_start().strip_prefix("tools rules: ")).unwrap_or_else(|| panic!("the page says nothing of the rules of the agent: {told}")).to_string()
+}
+
+#[gpui_kit::test]
+fn the_page_names_one_agent_with_what_it_may_do_and_under_it_what_holds_for_every_agent(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    let boxes = drawn(cx, handle);
+
+    // The first agent that is on this computer is the one named, on the first tab, with More shut; the readout says all of it in words that a script can read.
+    assert!(
+        said(cx, &view).contains(concat!(
+            "  tools: level Panes and browser; Threads in Cursio Has tools; Claude Code No tools, Codex Has tools, Cursor Agent Other level, ",
+            "omp Points elsewhere, pi Not installed, OpenCode Cannot read its list; panel Claude Code; more shut; tab permissions\n"
+        )),
+        "{}",
+        said(cx, &view)
+    );
+    for name in [
+        "tools-tab-permissions",
+        "tools-tab-browser",
+        "select-tools-chooser",
+        "select-tools-agent-level",
+        "tools-row-claude-code",
+        "tools-line-rules",
+        "tools-set-panes-and-browser",
+        "tools-set-look-only",
+        "tools-set-also-the-screen",
+        "tools-row-threads",
+        "chat-tools",
+        "settings-advanced-tools",
+    ] {
+        assert!(boxes.has(name), "{name} is on the first tab: {:?}", page_names(&boxes));
+    }
+    // What is not the first tab's is not drawn on it: the browser's rows, and what is behind More.
+    for name in ["settings-row-browser", "settings-browser-panel-auto", "region-now", "claude-limits", "client-prompt", "link-point-at-the-screen"] {
+        assert!(!boxes.has(name), "{name} is drawn on the first tab with More shut: {:?}", page_names(&boxes));
+    }
+    // One agent only: the steps and the line of the agent that is named, and none of another's.
+    for slug in SLUGS.iter().filter(|slug| **slug != "claude-code") {
+        assert!(!boxes.has(&format!("tools-row-{slug}")) && !boxes.has(&format!("tools-give-{slug}")) && !boxes.has(&format!("tools-take-{slug}")), "{slug} is not the agent that is named");
+    }
+    // What is chosen for the agent comes before what holds for all of them.
+    let (chooser, rules, levels) = (boxes.at("select-tools-chooser"), boxes.at("tools-line-rules"), boxes.at("tools-set-panes-and-browser"));
+    assert!(chooser.bottom() <= boxes.at("tools-line-level").y + 0.5 && rules.bottom() <= levels.y + 0.5, "{chooser:?} {rules:?} {levels:?}");
+}
+
+#[gpui_kit::test]
+fn each_agent_that_is_chosen_says_how_it_stands_and_has_only_the_steps_that_state_has(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    // (the agent, its title, the steps that its state has: Give or Update, and whether the tools can be taken away). Give and Take away are never pressed here: they change an agent's own list.
+    for (agent, title, slug, step, take) in [
+        (Agent::Claude, "Claude Code", "claude-code", true, false),
+        (Agent::Codex, "Codex", "codex", false, true),
+        (Agent::Cursor, "Cursor Agent", "cursor-agent", true, true),
+        (Agent::Omp, "omp", "omp", true, true),
+        (Agent::Pi, "pi", "pi", false, false),
+        (Agent::OpenCode, "OpenCode", "opencode", false, false),
+    ] {
+        let boxes = choose(cx, handle, &view, agent);
+        assert!(said(cx, &view).contains(&format!("; panel {title}; ")), "{title}: {}", said(cx, &view));
+        assert!(boxes.has(&format!("tools-row-{slug}")), "{title} has its line: {:?}", page_names(&boxes));
+        assert_eq!(boxes.has(&format!("tools-give-{slug}")), step, "{title}: {:?}", page_names(&boxes));
+        assert_eq!(boxes.has(&format!("tools-take-{slug}")), take, "{title}: {:?}", page_names(&boxes));
+        for other in SLUGS.iter().filter(|other| **other != slug) {
+            assert!(!boxes.has(&format!("tools-give-{other}")) && !boxes.has(&format!("tools-take-{other}")), "{title} is named and {other} has a step: {:?}", page_names(&boxes));
+        }
+        // Every control that is there is a hand wide, whatever the state.
+        for name in page_names(&boxes).into_iter().filter(|name| is_control(name)) {
+            let spot = boxes.at(&name);
+            assert!(spot.w >= 24.0 && spot.h >= 24.0, "{title}: {name} is squeezed to {spot:?}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn choosing_an_agent_from_the_list_changes_what_the_page_shows_and_writes_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    // The chip names the agent and its list names every agent that the page lists, the one that is not installed with the words that say so.
+    click(cx, handle, "select-tools-chooser");
+    let open = drawn(cx, handle);
+    for slug in ["claude-code", "codex", "cursor-agent", "omp", "opencode", "pi---not-installed"] {
+        assert!(open.has(&format!("tools-chooser-{slug}")), "{slug} is in the list: {:?}", open.0.keys().filter(|name| name.contains("chooser")).collect::<Vec<_>>());
+    }
+    click(cx, handle, "tools-chooser-codex");
+    let boxes = drawn(cx, handle);
+    assert!(said(cx, &view).contains("; panel Codex; "), "{}", said(cx, &view));
+    assert!(boxes.has("tools-row-codex") && !boxes.has("tools-row-claude-code"), "{:?}", page_names(&boxes));
+    // A choice of the agent is what the page is about and nothing in any file: no pick was made.
+    assert!(picked.borrow().is_empty(), "choosing an agent wrote {:?}", picked.borrow());
+}
+
+#[gpui_kit::test]
+fn the_agents_that_are_not_installed_stand_behind_one_line_and_an_agent_that_goes_behind_it_is_replaced(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    let listed = |cx: &mut TestAppContext| -> Vec<Agent> { cx.update(|cx| view.read(cx).tools_listed().iter().map(|entry| entry.agent).collect()) };
+    // The page as a person finds it: pi is the one that is not installed, and it stands behind its line, as the Agents list has its own.
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
-            view.tools_missing_shown = shown;
+            view.tools_missing_shown = false;
             cx.notify();
         })
     })
     .expect("the window is open");
-}
-
-#[gpui_kit::test]
-fn the_agents_that_are_not_installed_stand_behind_one_line_that_counts_them_and_lists_them_and_with_none_installed_every_row_is_there(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = tools_window(cx, &Config::default());
-    // The page as a person finds it: pi is the one that is not installed, and it stands behind its line, as the Agents list has its own.
-    listing_the_missing(cx, handle, &view, false);
     let boxes = drawn(cx, handle);
-    for slug in SLUGS.iter().filter(|slug| **slug != "pi") {
-        assert!(boxes.has(&format!("tools-row-{slug}")), "{slug} is installed and has its row: {:?}", page_names(&boxes));
-    }
-    assert!(!boxes.has("tools-row-pi") && !boxes.has("tools-more-pi") && !boxes.has("tools-give-pi"), "pi is not installed and has no row: {:?}", page_names(&boxes));
-    assert!(boxes.has("tools-agent-missing") && boxes.has("tools-missing-toggle"), "the line that counts them and its button: {:?}", boxes.0.keys().filter(|name| name.starts_with("tools-")).collect::<Vec<_>>());
-    // The readout still says how every agent stands, the one that is folded too: the fold is of what is drawn.
+    assert!(boxes.has("tools-agent-missing") && boxes.has("tools-missing-toggle"), "the line that counts them and its button: {:?}", page_names(&boxes));
+    assert_eq!(listed(cx), [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Omp, Agent::OpenCode], "pi is not listed");
+    // The readout still says how every agent stands, the one that is folded too: the fold is of what the chooser lists.
     assert!(said(cx, &view).contains("pi Not installed"), "{}", said(cx, &view));
     // The button lists it and folds it again.
-    let boxes = press_on(cx, handle, &view, "tools-missing-toggle");
-    assert!(boxes.has("tools-row-pi") && boxes.has("tools-more-pi"), "{:?}", page_names(&boxes));
-    let boxes = press_on(cx, handle, &view, "tools-missing-toggle");
-    assert!(!boxes.has("tools-row-pi"), "{:?}", page_names(&boxes));
-    // A panel that is open on a row that goes behind the line goes with it, so that the page never holds an open row that is not drawn.
     press_on(cx, handle, &view, "tools-missing-toggle");
-    press_on(cx, handle, &view, "tools-more-pi");
-    assert!(said(cx, &view).contains("panel pi;"), "{}", said(cx, &view));
+    assert!(listed(cx).contains(&Agent::Pi));
     press_on(cx, handle, &view, "tools-missing-toggle");
-    assert!(said(cx, &view).contains("panel none;"), "{}", said(cx, &view));
-    // Nothing installed: there is no short list to fold the rest behind, so every agent has its row and no line says `Not installed`.
+    assert!(!listed(cx).contains(&Agent::Pi));
+    // The agent that is named and goes behind the line goes with it: the page never names an agent that its list does not hold, and the first one that is here stands for it.
+    press_on(cx, handle, &view, "tools-missing-toggle");
+    choose(cx, handle, &view, Agent::Pi);
+    assert!(said(cx, &view).contains("; panel pi; "), "{}", said(cx, &view));
+    press_on(cx, handle, &view, "tools-missing-toggle");
+    assert!(said(cx, &view).contains("; panel Claude Code; "), "{}", said(cx, &view));
+    // Nothing installed: there is no short list to fold the rest behind, so every agent is listed and no line says `Not installed`.
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
             for entry in view.tools.iter_mut() {
@@ -235,40 +289,16 @@ fn the_agents_that_are_not_installed_stand_behind_one_line_that_counts_them_and_
     })
     .expect("the window is open");
     let boxes = drawn(cx, handle);
-    for slug in SLUGS {
-        assert!(boxes.has(&format!("tools-row-{slug}")), "{slug}: {:?}", page_names(&boxes));
-    }
+    assert_eq!(listed(cx).len(), SLUGS.len());
     assert!(!boxes.has("tools-agent-missing") && !boxes.has("tools-missing-toggle"), "there is nothing to fold: {:?}", page_names(&boxes));
+    // An agent is named all the same, and it is the one that the person chose (pi, which went behind the line and stood in for by Claude Code) now that the list holds it again.
+    assert!(boxes.has("tools-row-pi"), "an agent is named all the same: {:?}", page_names(&boxes));
 }
 
 #[gpui_kit::test]
-fn a_row_opens_by_its_chevron_and_by_a_press_on_its_words_and_one_is_open_at_a_time(cx: &mut TestAppContext) {
+fn the_agent_that_was_chosen_stays_while_the_page_is_left_and_is_replaced_when_the_list_has_no_such_agent(cx: &mut TestAppContext) {
     let (_guard, handle, view) = tools_window(cx, &Config::default());
-    // A row that has tools opens to what they are and `Take away`.
-    let boxes = press_on(cx, handle, &view, "tools-more-codex");
-    assert!(boxes.has("tools-take-codex"), "{:?}", page_names(&boxes));
-    assert!(said(cx, &view).contains("panel Codex; more shut"), "{}", said(cx, &view));
-    // The words of another row open that one and shut the first.
-    let boxes = press_on(cx, handle, &view, "tools-row-cursor-agent");
-    assert!(boxes.has("tools-take-cursor-agent") && !boxes.has("tools-take-codex"), "{:?}", page_names(&boxes));
-    assert!(said(cx, &view).contains("panel Cursor Agent;"), "{}", said(cx, &view));
-    // The same press shuts it.
-    let boxes = press_on(cx, handle, &view, "tools-row-cursor-agent");
-    assert!(!boxes.has("tools-take-cursor-agent"));
-    assert!(said(cx, &view).contains("panel none;"), "{}", said(cx, &view));
-    // A row that has none of the tools, or is not on this Mac, or cannot be read opens to what it says and has nothing to take away; the
-    // one that starts a Cursio that is gone has.
-    for (chevron, agent, take) in [
-        ("tools-more-claude-code", "claude-code", false),
-        ("tools-more-pi", "pi", false),
-        ("tools-more-opencode", "opencode", false),
-        ("tools-more-omp", "omp", true),
-    ] {
-        let boxes = press_on(cx, handle, &view, chevron);
-        assert_eq!(boxes.has(&format!("tools-take-{agent}")), take, "{agent}: {:?}", page_names(&boxes));
-        assert!(boxes.at(chevron).h >= 24.0 && boxes.at(chevron).w >= 24.0, "{agent}: the chevron is a hand wide");
-    }
-    // A change of page shuts the row: it is not left open for the next visit.
+    choose(cx, handle, &view, Agent::Cursor);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             view.go(Page::Terminal, window, cx);
@@ -276,20 +306,145 @@ fn a_row_opens_by_its_chevron_and_by_a_press_on_its_words_and_one_is_open_at_a_t
         })
     })
     .expect("the window is open");
-    assert!(said(cx, &view).contains("panel none;"), "{}", said(cx, &view));
+    // The page read the Mac's own list when it was opened again; the stand-in is put back, and what the page remembered is what it was.
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.tools = the_list();
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    assert!(said(cx, &view).contains("; panel Cursor Agent; "), "{}", said(cx, &view));
+    // The list is read again and the agent is not in it any more: the first one that is here stands in its place, and the choice is not kept for it.
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.tools.retain(|entry| entry.agent != Agent::Cursor);
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    assert!(said(cx, &view).contains("; panel Claude Code; "), "{}", said(cx, &view));
+    // With no agent in the list at all the page says it looks, names none, and keeps what holds for every agent.
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.tools.clear();
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    let boxes = drawn(cx, handle);
+    assert!(said(cx, &view).contains("; panel none; "), "{}", said(cx, &view));
+    assert!(!SLUGS.iter().any(|slug| boxes.has(&format!("tools-row-{slug}"))), "{:?}", page_names(&boxes));
+    assert!(boxes.has("tools-set-look-only") && boxes.has("chat-tools") && boxes.has("select-tools-chooser"), "{:?}", page_names(&boxes));
 }
 
 #[gpui_kit::test]
-fn tab_comes_to_each_steps_button_and_chevron_in_the_order_they_are_drawn_and_enter_space_and_esc_work_the_row(cx: &mut TestAppContext) {
+fn a_late_read_of_an_agents_own_rules_is_kept_for_that_agent_and_never_shown_under_another(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    // Nothing was read of Claude Code's rules: the line says it was not, and never that there are none.
+    assert_eq!(rules_said(&said(cx, &view)), "Not read yet");
+    // The answer for Codex lands while Claude Code is on show: Claude Code's line is as it was.
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.tools_rules_got(VendorId::Codex, Some(rules_of("2 allowed, 1 denied")), cx))).expect("the window is open");
+    drawn(cx, handle);
+    assert_eq!(rules_said(&said(cx, &view)), "Not read yet", "{}", said(cx, &view));
+    // Codex, chosen, has its own; the agent that was on show before has not got them.
+    choose(cx, handle, &view, Agent::Codex);
+    assert_eq!(rules_said(&said(cx, &view)), "2 allowed, 1 denied");
+    // Claude Code is chosen again: its rules were not asked for until now, so they are asked for, and the line says it reads them. Codex's answer is not shown under it.
+    choose(cx, handle, &view, Agent::Claude);
+    assert_eq!(rules_said(&said(cx, &view)), "Reading\u{2026}");
+    // An agent whose card holds no place for its rules says that it was not read, and the answer of nothing is not `None set`.
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.tools_rules_got(VendorId::Claude, None, cx))).expect("the window is open");
+    assert_eq!(rules_said(&said(cx, &view)), "Not read yet");
+    // Choosing an agent whose rules were not asked for asks for them, and says so while they are read.
+    choose(cx, handle, &view, Agent::Cursor);
+    assert_eq!(rules_said(&said(cx, &view)), "Reading\u{2026}");
+}
+
+#[gpui_kit::test]
+fn the_menu_of_an_agents_tools_writes_for_the_agent_it_was_drawn_for_and_for_no_other(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    // The row of the menu that is not the one that is ticked: a press on the ticked one writes nothing.
+    let other_row = |boxes: &Drawn| -> String {
+        let tick = boxes.at("select-tools-agent-level-tick");
+        boxes
+            .0
+            .keys()
+            .filter(|name| name.starts_with("tools-agent-level-") && !name.ends_with("-lead"))
+            .find(|name| {
+                let row = boxes.at(name);
+                !(tick.y >= row.y - 0.5 && tick.y <= row.bottom() + 0.5)
+            })
+            .cloned()
+            .unwrap_or_else(|| panic!("the menu has a row that is not ticked: {:?}", boxes.0.keys().filter(|name| name.contains("agent-level")).collect::<Vec<_>>()))
+    };
+    for (agent, vendor) in [(Agent::Codex, VendorId::Codex), (Agent::Claude, VendorId::Claude)] {
+        choose(cx, handle, &view, agent);
+        if !drawn(cx, handle).has("select-tools-agent-level-list") {
+            click(cx, handle, "select-tools-agent-level");
+        }
+        let name = other_row(&drawn(cx, handle));
+        picked.borrow_mut().clear();
+        click(cx, handle, &name);
+        let picks = picked.borrow().clone();
+        assert!(
+            matches!(&picks[..], [Pick::AgentStart(key, config::StartWord::Tools, _)] if *key == vendor.spec().key),
+            "a row of the menu of {agent:?} writes the tools of {agent:?} only: {picks:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn a_change_of_an_agents_tools_is_not_started_while_another_goes_and_nothing_is_said_for_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.tools_busy = Some(mcp_setup::Agent::Codex);
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    // The one that is changed says so, and the steps of the others are held.
+    assert!(said(cx, &view).contains("Codex Working\u{2026}"), "{}", said(cx, &view));
+    // A press that gets through anyway starts nothing: the change that goes is left as it is and no agent's list is touched for the second.
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.change_tools(mcp_setup::Agent::Claude, false, cx))).expect("the window is open");
+    let (busy, said_so) = cx.update(|cx| (view.read(cx).tools_busy, view.read(cx).tools_said.len()));
+    assert!(busy == Some(mcp_setup::Agent::Codex), "the change that goes was left as it was");
+    assert_eq!(said_so, 0, "nothing was said of an agent whose list was not changed");
+}
+
+#[gpui_kit::test]
+fn the_two_tabs_are_one_stop_that_the_arrows_choose_in_and_each_draws_its_own_rows_and_keeps_the_agent(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    choose(cx, handle, &view, Agent::Codex);
+    // A press on the second tab draws the browser's rows and none of the agent's.
+    click(cx, handle, "tools-tab-browser");
+    let browser = drawn(cx, handle);
+    assert!(said(cx, &view).contains("; tab browser\n"), "{}", said(cx, &view));
+    assert!(browser.has("settings-row-browser") && browser.has("settings-browser-panel-auto"), "{:?}", browser.0.keys().collect::<Vec<_>>());
+    assert!(!browser.has("select-tools-chooser") && !browser.has("tools-row-codex") && !browser.has("tools-set-look-only"), "{:?}", page_names(&browser));
+    // And the first brings the agent back as it was left.
+    click(cx, handle, "tools-tab-permissions");
+    let first = drawn(cx, handle);
+    assert!(said(cx, &view).contains("; panel Codex; more shut; tab permissions\n"), "{}", said(cx, &view));
+    assert!(first.has("tools-row-codex") && !first.has("settings-row-browser"), "{:?}", page_names(&first));
+    // The two are ONE stop of the Tab key and the arrows choose inside it, as they do in a segmented choice, with the keyboard staying on it.
+    assert!(tab_to(cx, handle, &view, "tools-tabs", 80), "Tab comes to the tabs");
+    tap(cx, handle, "end");
+    assert!(said(cx, &view).contains("; tab browser\n"), "{}", said(cx, &view));
+    assert_eq!(keyboard_is(cx, &view), ("tools-tabs".to_string(), true), "the keyboard stays on the tabs");
+    tap(cx, handle, "home");
+    assert!(said(cx, &view).contains("; tab permissions\n"), "{}", said(cx, &view));
+}
+
+#[gpui_kit::test]
+fn tab_comes_to_the_tabs_the_chooser_the_menu_the_levels_and_the_line_of_more_in_the_order_they_are_drawn(cx: &mut TestAppContext) {
     let (_guard, handle, view) = tools_window(cx, &Config::default());
     let (closes, _listening) = count_closes(cx, &view);
-
-    // The chevron of the first row is a stop with the ring; before it is the step of that row (a button, `other` to the window), and
-    // after it every row's stops follow in the order of the list, to the line of `More`.
-    assert!(tab_to(cx, handle, &view, "tools-more-claude-code", 80), "Tab comes to the chevron of the first agent");
-    assert_eq!(keyboard_is(cx, &view), ("tools-more-claude-code".to_string(), true), "the ring is drawn on it");
+    assert!(tab_to(cx, handle, &view, "tools-tabs", 80), "Tab comes to the tabs");
     let mut walk = vec![keyboard_is(cx, &view).0];
-    for _ in 0..40 {
+    for _ in 0..60 {
         tap(cx, handle, "tab");
         let now = keyboard_is(cx, &view);
         walk.push(now.0.clone());
@@ -298,61 +453,28 @@ fn tab_comes_to_each_steps_button_and_chevron_in_the_order_they_are_drawn_and_en
             break;
         }
     }
-    // Mended to the new fact (b3783): the controls of the browser's card are stops between the last agent and the line of `More`, so the walk is counted to the last agent and ends at the line.
-    let last_agent = walk.iter().position(|name| name == "tools-more-opencode").expect("Tab comes to the chevron of the last agent");
-    assert_eq!(
-        walk[..=last_agent].to_vec(),
-        [
-            "tools-more-claude-code",
-            "tools-more-codex",
-            "other",
-            "tools-more-cursor-agent",
-            "other",
-            "tools-more-omp",
-            "tools-more-pi",
-            "tools-more-opencode",
-        ],
-        "the steps are stops too: Update on Cursor Agent and on omp are `other`, and Give on Claude Code was before the first chevron"
-    );
-    assert_eq!(walk.last().map(String::as_str), Some("tools-fold"), "the browser's card is between the last agent and the line of More: {walk:?}");
-    // Shift-Tab goes back the same way and brings the keyboard to the step of the first row, which was before its chevron.
+    let at = |name: &str| walk.iter().position(|stop| stop == name).unwrap_or_else(|| panic!("Tab never came to {name}: {walk:?}"));
     assert!(
-        (0..40).any(|_| {
-            tap(cx, handle, "shift-tab");
-            keyboard_is(cx, &view).0 == "tools-more-claude-code"
-        }),
-        "Shift-Tab comes back to the first chevron"
+        at("tools-tabs") < at("tools-chooser") && at("tools-chooser") < at("tools-agent-level") && at("tools-agent-level") < at("tools-set") && at("tools-set") < at("tools-fold"),
+        "the stops are in the order they are drawn: {walk:?}"
     );
-    tap(cx, handle, "shift-tab");
-    assert_eq!(keyboard_is(cx, &view).0, "other", "the step of the first row is a stop, and is before its chevron");
 
-    // Enter on a chevron opens its row and the keyboard stays on it; Space shuts it; Enter opens it again.
-    assert!(tab_to(cx, handle, &view, "tools-more-codex", 80));
+    // Enter on the chooser opens its list and the keyboard stays on it; Down and Enter take the next agent; Esc puts the list away and the window stays.
+    assert!(tab_to(cx, handle, &view, "tools-tabs", 80) && tab_to(cx, handle, &view, "tools-chooser", 4), "Tab comes on to the chooser");
     tap(cx, handle, "enter");
-    assert!(said(cx, &view).contains("panel Codex;"), "{}", said(cx, &view));
-    assert_eq!(keyboard_is(cx, &view), ("tools-more-codex".to_string(), true), "the keyboard stays on the chevron that was pressed");
-    tap(cx, handle, "space");
-    assert!(said(cx, &view).contains("panel none;"), "{}", said(cx, &view));
+    assert!(drawn(cx, handle).has("select-tools-chooser-list"), "Enter opens the list");
+    assert_eq!(keyboard_is(cx, &view).0, "tools-chooser", "the keyboard stays on the chooser");
+    tap(cx, handle, "down");
     tap(cx, handle, "enter");
-    assert!(said(cx, &view).contains("panel Codex;"), "{}", said(cx, &view));
-    assert!(drawn(cx, handle).has("tools-take-codex"));
-
-    // What is under the open row is reached from the chevron by Tab, and Esc from there shuts the row and puts the keyboard back on the
-    // chevron: the window stays.
-    assert!(tab_to(cx, handle, &view, "tools-take-codex", 4), "Tab goes on into the panel: Take away");
-    tap(cx, handle, "escape");
-    assert!(said(cx, &view).contains("panel none;"), "{}", said(cx, &view));
-    assert_eq!(keyboard_is(cx, &view).0, "tools-more-codex", "Esc from the panel comes back to the row's chevron");
-    assert_eq!(*closes.borrow(), 0, "the first Esc shut the row and not the window");
-    // From the chevron itself the same Esc does the same, and the one after it, with nothing open, is the window's own.
+    assert!(said(cx, &view).contains("; panel Codex; "), "the next agent is taken: {}", said(cx, &view));
     tap(cx, handle, "enter");
-    assert!(said(cx, &view).contains("panel Codex;"));
+    assert!(drawn(cx, handle).has("select-tools-chooser-list"));
     tap(cx, handle, "escape");
-    assert!(said(cx, &view).contains("panel none;"), "{}", said(cx, &view));
-    assert_eq!(keyboard_is(cx, &view).0, "tools-more-codex");
-    assert_eq!(*closes.borrow(), 0);
+    assert!(!drawn(cx, handle).has("select-tools-chooser-list"), "Esc puts the list away");
+    assert_eq!(*closes.borrow(), 0, "the first Esc put the list away and not the window");
+    assert_eq!(keyboard_is(cx, &view).0, "tools-chooser");
     tap(cx, handle, "escape");
-    assert_eq!(*closes.borrow(), 1, "with no row open Esc is the window's");
+    assert_eq!(*closes.borrow(), 1, "with nothing open Esc is the window's");
 }
 
 #[gpui_kit::test]
@@ -371,31 +493,23 @@ fn the_line_of_more_is_a_stop_that_opens_with_enter_and_keeps_the_keyboard_and_s
 }
 
 #[gpui_kit::test]
-fn more_holds_the_pointing_and_the_limits_the_browser_has_a_card_on_the_page_and_a_search_finds_each(cx: &mut TestAppContext) {
-    // Open, `More` has the pointing at the screen, Claude Code's limits and the switch of where an agent runs; the browser's rows are the page's own card (b3783), drawn with `More` shut.
+fn more_holds_the_pointing_and_the_limits_and_the_browser_is_the_other_tab_and_a_search_finds_each_where_it_is(cx: &mut TestAppContext) {
+    // Open, `More` has the pointing at the screen, Claude Code's limits and the switches of what an agent is told and may do; nothing of the browser is in it.
     {
         let (_guard, handle, view) = tools_window(cx, &Config::default());
-        let shut = drawn(cx, handle);
-        for name in ["settings-header-browser", "settings-browser-panel-auto", "settings-browser-panel-manual"] {
-            assert!(shut.has(name), "{name} is on the page with More shut: {:?}", page_names(&shut));
-        }
-        assert!(!shut.has("settings-browser-reset"), "the profile's reset is behind More");
         let boxes = press_on(cx, handle, &view, "settings-advanced-tools");
-        for name in ["link-point-at-the-screen", "region-now", "claude-limits", "client-prompt", "settings-browser-reset", "select-settings-browser-search"] {
+        for name in ["link-point-at-the-screen", "region-now", "claude-limits", "client-prompt"] {
             assert!(boxes.has(name), "{name} is in More: {:?}", page_names(&boxes));
         }
-        // The card has its place after the list and before the line of `More`, which stays at the foot of the page, with the browser's other rows under it.
-        assert!(boxes.at("settings-header-browser").y > boxes.at("tools-restart-note").y);
-        assert!(boxes.at("settings-advanced-tools").y < boxes.at("settings-browser-reset").y);
+        for name in ["settings-browser-reset", "select-settings-browser-search", "settings-row-browser"] {
+            assert!(!boxes.has(name), "{name} is the browser's and is not in More: {:?}", page_names(&boxes));
+        }
+        assert!(boxes.at("settings-advanced-tools").y > boxes.at("tools-row-threads").y, "More is at the foot of the page, under what holds for every agent");
     }
 
     // Each row of `More` is found by a word of its own, from the page's search, which says the group it is in; the result opens `More` and the
     // row is drawn where the search went (the rows have the names that scripts read a page's rows by).
-    for (typed, title, drawn_as) in [
-        ("frame", "Try pointing", "region-now"),
-        ("weekly", "Claude Code limits", "claude-limits"),
-        ("where it runs", "Thread briefing", "client-prompt"),
-    ] {
+    for (typed, title, drawn_as) in [("frame", "Try pointing", "region-now"), ("weekly", "Claude Code limits", "claude-limits"), ("where it runs", "Thread briefing", "client-prompt")] {
         let (_guard, handle, view) = tools_window(cx, &Config::default());
         assert!(said(cx, &view).contains("more shut"), "{typed}: More is shut when the page opens");
         let hits = found(cx, handle, &view, typed);
@@ -408,42 +522,59 @@ fn more_holds_the_pointing_and_the_limits_the_browser_has_a_card_on_the_page_and
         assert!(said(cx, &view).contains("more open"), "{typed}: the result opens More: {}", said(cx, &view));
         let row = format!("settings-row-{}", crate::probe::slug(title, || title.to_string()));
         assert!(boxes.has(&row), "{typed}: {row} is drawn where the search went: {:?}", page_names(&boxes));
-        if !drawn_as.is_empty() {
-            assert!(boxes.has(drawn_as), "{typed}: {drawn_as}");
-        }
+        assert!(boxes.has(drawn_as), "{typed}: {drawn_as}");
     }
 
-    // The rows of the browser's card are found too: the status and the panel are in no fold and the result leaves `More` as it was; the profile and the browsers found are behind it and the result opens it.
-    for (typed, title, drawn_as, fold) in [
-        ("manual", "Open browser panel", "settings-browser-panel-manual", None),
-        ("cookies", "Browser profile", "settings-browser-reset", Some("tools")),
-        ("chromium", "Browsers found", "", Some("tools")),
-    ] {
+    // The rows of the browser are found too, and the result takes the page to the tab that has them, with no fold to open: it was behind `More` and is the other tab now. A result that is a row of the
+    // first tab takes the page back to it.
+    for (typed, title, drawn_as) in [("manual", "Open browser panel", "settings-browser-panel-manual"), ("cookies", "Browser profile", "settings-browser-reset"), ("chromium", "Browsers found", "")] {
         let (_guard, handle, view) = tools_window(cx, &Config::default());
+        assert!(said(cx, &view).contains("; tab permissions\n"));
         let hits = found(cx, handle, &view, typed);
         let at = hits
             .iter()
-            .position(|hit| *hit == (Page::Tools, title, fold))
-            .unwrap_or_else(|| panic!("{typed:?} does not find {title:?} in the browser's card: {hits:?}"));
+            .position(|hit| *hit == (Page::Tools, title, None))
+            .unwrap_or_else(|| panic!("{typed:?} does not find {title:?} in the browser's rows: {hits:?}"));
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).expect("the window is open");
         let boxes = drawn(cx, handle);
-        let more = if fold.is_some() { "more open" } else { "more shut" };
-        assert!(said(cx, &view).contains(more), "{typed}: the result of a row of the card leaves More as the row needs it ({more}): {}", said(cx, &view));
+        assert!(said(cx, &view).contains("; tab browser\n"), "{typed}: the result takes the page to the browser's tab: {}", said(cx, &view));
         let row = format!("settings-row-{}", crate::probe::slug(title, || title.to_string()));
-        assert!(boxes.has(&row), "{typed}: {row} is drawn where the search went: {:?}", page_names(&boxes));
+        assert!(boxes.has(&row), "{typed}: {row} is drawn where the search went: {:?}", boxes.0.keys().collect::<Vec<_>>());
         if !drawn_as.is_empty() {
             assert!(boxes.has(drawn_as), "{typed}: {drawn_as}");
         }
+        // And one that is the first tab's takes it back.
+        let hits = found(cx, handle, &view, "weekly");
+        let at = hits.iter().position(|hit| *hit == (Page::Tools, "Claude Code limits", Some("tools"))).expect("the limits are found");
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).expect("the window is open");
+        drawn(cx, handle);
+        assert!(said(cx, &view).contains("; tab permissions\n") && said(cx, &view).contains("more open"), "{}", said(cx, &view));
     }
 
-    // The two cards of the page are found as cards, by what the page said under its headings that are gone: the levels by `screen` and by
-    // `read only`, the list by the name of the Threads' row and by the Welcome's word for the tools. None of them opens More.
+    // The two cards of the first tab are found as cards, by what the page said under its headings that are gone: the levels by `screen` and by
+    // `read only`, the access of an agent by the name of the Threads' row and by the Welcome's word for the tools. None of them opens More.
     let (_guard, handle, view) = tools_window(cx, &Config::default());
     for (typed, card) in [("screen", "What agents may do"), ("read only", "What agents may do"), ("threads", page_words::AGENTS_WITH_THE_TOOLS), ("cockpit", page_words::AGENTS_WITH_THE_TOOLS)] {
         let hits = found(cx, handle, &view, typed);
         assert!(hits.contains(&(Page::Tools, card, None)), "{typed:?} does not find {card:?}: {hits:?}");
     }
     assert!(said(cx, &view).contains("more shut"));
+}
+
+/// A row of the browser's tab that was gone to is put back by Back on the tab that has it, whichever tab the page was left on since, and lit again.
+#[gpui_kit::test]
+fn back_to_a_row_of_the_browser_tab_puts_the_page_on_that_tab_again(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    let title = cx.update(|cx| view.read(cx).browser_searchable().first().map(|row| row.0)).expect("the browser's tab has rows");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_row(Page::Tools, title, window, cx))).expect("the window is open");
+    drawn(cx, handle);
+    assert!(said(cx, &view).contains("; tab browser\n"), "a row that is gone to is on its tab: {}", said(cx, &view));
+    click(cx, handle, "tools-tab-permissions");
+    click(cx, handle, "page-appearance");
+    assert!(said(cx, &view).contains("page: appearance"), "{}", said(cx, &view));
+    click(cx, handle, "settings-back");
+    assert!(said(cx, &view).contains("page: tools") && said(cx, &view).contains("; tab browser\n"), "Back comes to the tab that has the row: {}", said(cx, &view));
+    assert_eq!(cx.update(|cx| view.read(cx).flash.as_ref().map(|flash| flash.title)), Some(title), "and the row is lit where it stands");
 }
 
 #[gpui_kit::test]
@@ -458,11 +589,10 @@ fn the_levels_are_three_rows_one_stop_of_the_tab_key_and_the_arrows_choose_insid
         *picked.borrow(),
         [Pick::Tools(config::ToolsSet::Look), Pick::Tools(config::ToolsSet::Screen), Pick::Tools(config::ToolsSet::Panes)]
     );
-    // The three are drawn one under the other, each as wide as the card, and tall enough for what they say.
+    // The three are drawn one under the other.
     let boxes = drawn(cx, handle);
     let rows: Vec<Spot> = ["tools-set-panes-and-browser", "tools-set-look-only", "tools-set-also-the-screen"].map(|name| boxes.at(name)).into();
-    assert!(rows.windows(2).all(|pair| pair[0].bottom() <= pair[1].y + 0.5 && same(pair[0].w, pair[1].w)), "{rows:?}");
-    // The pin that a row is 60 points tall for its name, what an agent can do and an example is DELETED (a size, rule 8): the example line is gone from the rows.
+    assert!(rows.windows(2).all(|pair| pair[0].bottom() <= pair[1].y + 0.5), "{rows:?}");
     // The three are ONE stop, and the arrows choose inside it: the next level, the last, the first.
     assert!(tab_to(cx, handle, &view, "tools-set", 80), "Tab comes to the levels");
     picked.borrow_mut().clear();
@@ -499,43 +629,35 @@ fn the_threads_row_is_one_switch_and_a_press_on_its_words_is_a_press_on_the_swit
 }
 
 #[gpui_kit::test]
-fn the_page_at_the_narrowest_settings_window_shows_its_rows_whole_with_a_row_and_more_open(cx: &mut TestAppContext) {
+fn the_page_at_the_narrowest_settings_window_shows_its_controls_whole_with_an_agent_that_has_steps_and_more_open(cx: &mut TestAppContext) {
     let (_guard, handle, view) = tools_window(cx, &Config::default());
+    choose(cx, handle, &view, Agent::Omp);
     let rest = narrow(cx, handle, 560.0, 900.0);
-    press_on(cx, handle, &view, "tools-more-omp");
     let open = press_on(cx, handle, &view, "settings-advanced-tools");
     let body = rest.at("settings-body");
     assert!(body.w < 560.0 && body.w > 300.0, "the page is drawn in the narrow window: {body:?}");
-    for (label, boxes) in [("at rest", &rest), ("a row and More open", &open)] {
+    for (label, boxes) in [("at rest", &rest), ("More open", &open)] {
         for name in page_names(boxes) {
             let spot = boxes.at(&name);
             assert!(spot.x >= body.x - 0.5 && spot.right() <= body.right() + 0.5, "{label}: {name} {spot:?} is not whole in {body:?}");
-            assert!((spot.w >= 24.0 && spot.h >= 24.0) || name.starts_with("settings-browser-panel-") || name.starts_with("settings-row-"), "{label}: {name} is squeezed to {spot:?}");
+            if is_control(&name) {
+                assert!(spot.w >= 24.0 && spot.h >= 24.0, "{label}: {name} is squeezed to {spot:?}");
+            }
         }
     }
-    // Each agent's words end before its own buttons begin, and the chevrons stand in one column at the right of the card.
-    let chevrons: Vec<Spot> = SLUGS.iter().map(|slug| open.at(&format!("tools-more-{slug}"))).collect();
-    assert!(chevrons.windows(2).all(|pair| same(pair[0].right(), pair[1].right())), "{chevrons:?}");
-    for slug in SLUGS {
-        let (words, chevron) = (open.at(&format!("tools-row-{slug}")), open.at(&format!("tools-more-{slug}")));
-        assert!(words.right() <= chevron.x + 0.5, "the words of {slug} run under its chevron: {words:?} {chevron:?}");
-        if let Some(give) = open.0.get(&format!("tools-give-{slug}")) {
-            assert!(words.right() <= give.x + 0.5 && give.right() <= chevron.x + 0.5, "the step of {slug} is between its words and its chevron: {words:?} {give:?}");
-        }
-    }
-    // The switch of the Threads is at the right of its row, and the levels fill the card.
-    let (threads, switch) = (open.at("tools-row-threads"), open.at("chat-tools"));
-    assert!(threads.right() <= switch.x + 0.5, "{threads:?} {switch:?}");
-    let level = open.at("tools-set-look-only");
-    assert!(level.w > body.w - 100.0, "the level row fills the card: {level:?} in {body:?}");
+    // The agent's steps are inside its line, one beside the other and not over each other, and what holds for every agent is under what is chosen for the agent.
+    let (line, give, take) = (open.at("tools-row-omp"), open.at("tools-give-omp"), open.at("tools-take-omp"));
+    assert!(give.x >= line.x - 0.5 && take.right() <= line.right() + 0.5, "the steps are in the line: {line:?} {give:?} {take:?}");
+    assert!(give.right() <= take.x + 0.5 || take.right() <= give.x + 0.5 || give.bottom() <= take.y + 0.5 || take.bottom() <= give.y + 0.5, "the steps do not overlap: {give:?} {take:?}");
+    assert!(open.at("tools-line-rules").bottom() <= open.at("tools-set-panes-and-browser").y + 0.5);
     // What was opened is drawn, whole, in the same window.
-    assert!(open.has("tools-take-omp") && open.has("region-now"), "{:?}", page_names(&open));
+    assert!(open.has("region-now"), "{:?}", page_names(&open));
 }
 
 #[gpui_kit::test]
-fn every_control_of_the_page_is_a_hand_wide_with_a_row_and_more_open(cx: &mut TestAppContext) {
+fn every_control_of_the_page_is_a_hand_wide_with_an_agent_that_has_steps_and_more_open(cx: &mut TestAppContext) {
     let (_guard, handle, view) = tools_window(cx, &Config::default());
-    press_on(cx, handle, &view, "tools-more-omp");
+    choose(cx, handle, &view, Agent::Omp);
     let boxes = press_on(cx, handle, &view, "settings-advanced-tools");
     assert!(boxes.has("tools-take-omp") && boxes.has("tools-give-omp") && boxes.has("region-now"), "{:?}", page_names(&boxes));
     let misses = crate::controls::under_hit(super::agents::NOT_PRESSED);

@@ -1,9 +1,9 @@
-//! The browser's card on the Tools page (build259): how the browser stands on this computer in ONE sentence, the buttons that state can use
+//! The browser's card on the Tools page's second tab (build259): how the browser stands on this computer in ONE sentence, the buttons that state can use
 //! and none where nothing can be done, where the row stands on the page (the first row of the card, which is on the page whatever the browser says: it was behind `More` while the
 //! browser worked, until b3783), what each button does, and that the search finds the card by what a person would type. Nothing is started and nothing is
 //! opened: the standing is said by the test, `Test` answers what the test says, and the address of `Install Chrome` is only heard.
 
-use super::tools_calm::{press_on, tools_window};
+use super::tools_calm::{browser_window, press_on};
 use super::*;
 use crate::browser::Standing;
 use std::path::Path;
@@ -26,7 +26,7 @@ fn stands(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
 
 #[gpui_kit::test]
 fn the_card_says_how_the_browser_stands_in_one_sentence_and_offers_what_that_state_can_use(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    let (_guard, handle, view) = browser_window(cx, &Config::default());
     let more = "Choose a browser\u{2026}";
     for (standing, says, buttons) in [
         (ready(), format!("Google Chrome is used: {APP}"), format!("{more}, Test")),
@@ -44,26 +44,27 @@ fn the_card_says_how_the_browser_stands_in_one_sentence_and_offers_what_that_sta
 #[gpui_kit::test]
 fn a_choice_that_is_in_the_config_can_be_taken_back_and_one_of_the_variable_cannot(cx: &mut TestAppContext) {
     {
-        let (_guard, handle, view) = tools_window(cx, &Config { browser_path: Some("/gone/chrome".to_string()), ..Config::default() });
+        let (_guard, handle, view) = browser_window(cx, &Config { browser_path: Some("/gone/chrome".to_string()), ..Config::default() });
         stands(cx, handle, &view, Standing::ChosenMissing { path: "/gone/chrome".into() });
         assert!(said(cx, &view).contains("| buttons Choose a browser\u{2026}, Use the one Cursio finds |"), "{}", said(cx, &view));
     }
     // The same words with no key in the file (the browser was named by CURSIO_BROWSER): there is nothing of the card's to take out.
-    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    let (_guard, handle, view) = browser_window(cx, &Config::default());
     stands(cx, handle, &view, Standing::ChosenMissing { path: "/gone/chrome".into() });
     assert!(said(cx, &view).contains("| buttons Choose a browser\u{2026} |"), "{}", said(cx, &view));
 }
 
 #[gpui_kit::test]
 fn the_row_is_the_first_of_the_browsers_card_on_the_page_when_there_is_something_to_do_and_when_the_browser_works(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = tools_window(cx, &Config::default());
-    // Mended to the new fact (b3783): a browser that works has its row on the page too, first in the card of the browser and not behind `More`, with the buttons that state has.
+    let (_guard, handle, view) = browser_window(cx, &Config::default());
+    // Mended to the new fact (b3783): a browser that works has its row on the page too, first in the card of the browser and not behind `More`, with the buttons that state has. The rows of the browser are
+    // the second tab of the page now, which these tests start on.
     let at_rest = drawn(cx, handle);
     for name in ["settings-row-browser", "settings-browser-choose", "settings-browser-test", "settings-browser-panel-auto"] {
         assert!(at_rest.has(name), "{name} is on the page when the browser works: {:?}", at_rest.0.keys().collect::<Vec<_>>());
     }
     assert!(at_rest.at("settings-row-browser").y < at_rest.at("settings-row-open-browser-panel").y, "how it stands is the first row of the card");
-    assert!(said(cx, &view).contains("more shut"));
+    assert!(said(cx, &view).contains("; tab browser\n"));
 
     stands(cx, handle, &view, Standing::NotFound);
     let boxes = drawn(cx, handle);
@@ -71,11 +72,13 @@ fn the_row_is_the_first_of_the_browsers_card_on_the_page_when_there_is_something
         assert!(boxes.has(name), "{name} is on the page when no browser was found: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
     assert!(!boxes.has("settings-browser-test"), "there is nothing to try");
-    assert!(said(cx, &view).contains("more shut"), "it is on the page and More stays as it was");
+    assert!(said(cx, &view).contains("; tab browser\n"), "it is on the page and the page is on the browser's tab");
     let titles: Vec<_> = cx.update(|cx| view.read(cx).tools_searchable().into_iter().map(|(title, _, _, group)| (title, group)).collect());
     let at = |title: &str| titles.iter().position(|(one, _)| *one == title).unwrap_or_else(|| panic!("{title}: {titles:?}"));
-    assert_eq!(titles[at("Browser")].1, None, "the search says it is on the page itself");
-    assert!(at("Browser") < at("Try pointing"), "and it stands before the line of More: {titles:?}");
+    assert_eq!(titles[at("Browser")].1, None, "the search says it is on the page itself, in no fold");
+    // Mended to the new fact: the rows of the first tab (and what is behind its `More`) come before the browser's, as the tabs do, and the rows of the browser are in no fold at all.
+    assert!(at("Try pointing") < at("Browser"), "the search lists the first tab and then the browser: {titles:?}");
+    assert!(titles[at("Browser profile")].1.is_none() && titles[at("Search engine")].1.is_none(), "no row of the browser is behind a fold: {titles:?}");
 
     // Where the browser cannot run yet it is a sentence and nothing to press, still on the page.
     stands(cx, handle, &view, Standing::NotOnThisSystemYet);
@@ -95,7 +98,7 @@ fn the_row_is_the_first_of_the_browsers_card_on_the_page_when_there_is_something
 
 #[gpui_kit::test]
 fn the_search_finds_the_card_by_what_a_person_would_type(cx: &mut TestAppContext) {
-    let (_guard, _handle, view) = tools_window(cx, &Config::default());
+    let (_guard, _handle, view) = browser_window(cx, &Config::default());
     let rows = cx.update(|cx| view.read(cx).tools_searchable());
     let (_, detail, words, _) = rows.iter().find(|(title, ..)| *title == "Browser").expect("the card is searched");
     for word in ["browser", "chrome", "edge", "brave", "path", "setup", "install"] {
@@ -108,7 +111,7 @@ fn the_search_finds_the_card_by_what_a_person_would_type(cx: &mut TestAppContext
 /// search lists it by the same rule.
 #[gpui_kit::test]
 fn the_browsers_found_are_a_row_only_where_there_are_two_to_choose_between_and_the_search_agrees(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    let (_guard, handle, view) = browser_window(cx, &Config::default());
     let titles = |cx: &mut TestAppContext| -> Vec<&'static str> { cx.update(|cx| view.read(cx).tools_searchable().into_iter().map(|(title, ..)| title).collect()) };
     let found = |name: &str, path: &str| browser_card::Found { name: name.to_string(), path: path.into() };
     let says = |cx: &mut TestAppContext, browsers: Vec<browser_card::Found>, standing: Standing| {
@@ -116,8 +119,7 @@ fn the_browsers_found_are_a_row_only_where_there_are_two_to_choose_between_and_t
         cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.look_at_browser(cx))).expect("the window is open");
         (drawn(cx, handle).has("settings-row-browsers-found"), titles(cx).contains(&"Browsers found"))
     };
-    // The Mac of these tests has two browsers and Chrome is the one used: the row is drawn (behind More, which is pressed open first) and the search has it.
-    super::tools_calm::press_on(cx, handle, &view, "settings-advanced-tools");
+    // The Mac of these tests has two browsers and Chrome is the one used: the row is drawn and the search has it.
     let at_rest = drawn(cx, handle);
     assert!(at_rest.has("settings-row-browsers-found") && titles(cx).contains(&"Browsers found"), "two browsers: {:?}", at_rest.0.keys().collect::<Vec<_>>());
     // One browser, the one that is used: the row above names it, so there is nothing to add.
@@ -135,7 +137,7 @@ fn the_browsers_found_are_a_row_only_where_there_are_two_to_choose_between_and_t
 #[gpui_kit::test]
 fn choose_use_the_one_cursio_finds_and_install_do_what_they_say(cx: &mut TestAppContext) {
     let config = Config { browser_path: Some("/gone/chrome".to_string()), ..Config::default() };
-    let (_guard, handle, view) = tools_window(cx, &config);
+    let (_guard, handle, view) = browser_window(cx, &config);
     let (picked, _listening) = listen(cx, &view);
     stands(cx, handle, &view, Standing::ChosenMissing { path: "/gone/chrome".into() });
 
@@ -153,7 +155,7 @@ fn choose_use_the_one_cursio_finds_and_install_do_what_they_say(cx: &mut TestApp
 
 #[gpui_kit::test]
 fn a_test_says_in_the_row_what_the_browser_did_and_is_not_started_again_while_it_goes(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    let (_guard, handle, view) = browser_window(cx, &Config::default());
     browser_card::set_test_try(Some(Ok("Works: Chrome 131".to_string())));
     let go = |cx: &mut TestAppContext| cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.try_the_browser(cx))).expect("the window is open");
     go(cx);

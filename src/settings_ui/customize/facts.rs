@@ -141,6 +141,11 @@ pub(super) fn line_of(row: &Thing<'_>, agent: VendorId, library: Option<&Has>) -
             None => Line::Lacks,
         };
     }
+    // A row that is the agent's own alone (a list narrowed to one agent leaves the library's copy out of it) stands in the way of the library's thing of that name as much as in the whole list:
+    // the library's own check (`Has::Different`) is the one fact, whichever way the list is narrowed.
+    if own && row.source == Source::Own && matches!(sort, Sort::Skills | Sort::Servers) && matches!(library, Some(Has::Different(_))) {
+        return Line::Conflict;
+    }
     if own {
         Line::Own
     } else if reads {
@@ -165,6 +170,16 @@ pub(super) enum Fault {
     Broken,
     /// An agent has its own with the name of a thing of the library.
     Conflict,
+}
+
+impl Fault {
+    /// The fault in one word that does not change with the language, for the page's readout.
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            Fault::Broken => "broken",
+            Fault::Conflict => "conflict",
+        }
+    }
 }
 
 /// The fault of a thing, from the lines of the agents that are here.

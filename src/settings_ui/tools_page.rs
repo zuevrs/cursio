@@ -1,8 +1,8 @@
-//! The Tools page, as the owner chose it (`design6_settings_calm`, the way A): one sentence for a person who has never met the word
-//! "tools", the one decision (how much an agent may do) as three rows that each say what an agent can do and when that is what you
-//! want, then who has the tools (the Threads of Cursio first, then each agent that can be given them, with its state in a word and the
-//! one step that is left), then the browser's card (how it stands, the panel, the engine, the zoom, the reset: since b3783 it is on the page and not behind `More`),
-//! and everything else behind `More`: pointing at the screen, Claude Code's limits.
+//! The Tools page: two tabs. The first, `Agent permissions`, names ONE agent at the top and, under `Access`, says what that
+//! agent may do with Cursio and where each line comes from (`tools_page/access.rs`); under it, apart as `All agents`, what holds for every agent: the one decision of how much an
+//! agent may do as three rows that each say what an agent can do and when that is what you want (`design6_settings_calm`, the way A), and the switch of the Threads; and everything else
+//! behind `More`: pointing at the screen, Claude Code's limits. The second tab, `Browser`, holds the browser's rows (how it stands, the panel, the engine, the zoom, the reset), which were
+//! on this page and behind its `More`. What the page remembers (the tab, the agent that was chosen, what was read of the agents' own rules) is `tabs::Memory`.
 //!
 //! The levels' sentences are written by hand and guarded against what the level really gives (`ToolsSet::options`, `Options::can`) by
 //! the tests of `tests/tools_calm.rs`: a level that gains a power its sentence does not say fails there.
@@ -13,6 +13,9 @@ use crate::vendors::VendorId;
 use mcp_setup::Standing;
 use crate::design::{Form, Lit, Shaped};
 
+mod access;
+pub(super) mod tabs;
+
 /// The page's one sentence: it says what to do with the two lists, since the page has no heading over either.
 pub(super) const WHAT_IT_IS: &str = tr_const!("Tools let an agent use Cursio itself.");
 
@@ -22,8 +25,7 @@ pub(super) const LEVELS_WORDS: &str = "mcp tools panes browser screen look read 
 
 /// The fold that holds the rest of the page: its name to the scripts is `settings-advanced-tools`, its stop of the Tab key `tools-fold`.
 pub(super) const ADVANCED_TOOLS: &str = "tools";
-/// The parts of `More`: what is about the browser, what is about pointing at the screen, and the two lines that are about what an agent is told or shows.
-const BROWSER_PART: &str = tr_const!("Browser");
+/// The parts of `More`: what is about pointing at the screen, and the lines that are about what an agent is told or shows. What is about the browser is the other tab's.
 const SCREEN_PART: &str = tr_const!("Screen");
 const AGENTS_PART: &str = tr_const!("Agents");
 
@@ -302,10 +304,10 @@ impl Stands {
 
     /// The second line of what is behind the row: what the agent can do with the tools it has, or what Give would let it do.
     pub(super) fn can_line(&self, wanted: config::ToolsSet) -> Option<String> {
-        let says = |serve: &[String]| Options::parse(serve).ok().map(|options| options.can());
+        let says = |serve: &[String]| Options::parse(serve).ok().map(|options| options.can_in(|phrase| tr!(phrase).to_string()));
         match self {
             Stands::Holds(serve) | Stands::Other(serve) => says(serve).map(|can| tr_f!("It can {can}.", can = can)),
-            Stands::NoTools => Some(tr_f!("At \u{201c}{}\u{201d} it could {}.", level_name(wanted), wanted.options().can())),
+            Stands::NoTools => Some(tr_f!("At \u{201c}{}\u{201d} it could {}.", level_name(wanted), wanted.options().can_in(|phrase| tr!(phrase).to_string()))),
             Stands::Elsewhere { command, .. } => Some(tr_f!("It starts {command}.", command = command)),
             Stands::Working | Stands::NotHere | Stands::Cannot(_) | Stands::Apart(..) => None,
         }
@@ -387,41 +389,31 @@ pub(super) fn agents_words() -> &'static str {
     })
 }
 
-/// How the mark of a row stands: a dot of a colour at its corner, a quiet tile with a grey dot (it is not here), or no dot.
-#[derive(Clone, Copy, Debug)]
-enum Dot {
-    Ring(Hsla),
-    Absent,
-    Plain,
-}
-
 impl SettingsView {
-    /// The items of the Tools page: the sentence, the three levels, who has the tools, the browser's status and when its panel opens, and the rest behind `More`: the browser's other rows, pointing at the screen,
-    /// Claude Code's limits and what a Thread tells its agent.
+    /// The items of the Tools page: the sentence and the strip of the two tabs, and under them the tab that is on show. On the first, the agent that is chosen and what it may do, what holds for
+    /// every agent, and the rest behind `More` (pointing at the screen, Claude Code's limits and what a Thread tells its agent); on the second, the browser's rows.
     pub(super) fn tool_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items = vec![
-            Item::About(tr!(WHAT_IT_IS)),
-            Item::Card { label: tr!(LEVELS_LABEL), #[cfg(test)] words: LEVELS_WORDS, body: self.tools_levels(cx).into_any_element() },
-            Item::Card {
-                label: tr!(page_words::AGENTS_WITH_THE_TOOLS),
-                #[cfg(test)]
-                words: agents_words(),
-                body: self.tools_list(cx).into_any_element(),
-            },
-        ];
-        let (browser, browser_more) = self.browser_items(cx);
-        items.extend(browser);
-        let more = self.tools_more(browser_more, cx);
-        items.push(self.calm_more_stop(calm::MoreFold { id: ADVANCED_TOOLS }, "tools-fold", more, cx));
+        let mut items = vec![Item::About(tr!(WHAT_IT_IS)), self.tools_tab_strip(cx)];
+        match self.tools_memory.tab {
+            tabs::Tab::Permissions => {
+                items.extend(self.tools_permission_items(cx));
+                let more = self.tools_more(cx);
+                items.push(self.calm_more_stop(calm::MoreFold { id: ADVANCED_TOOLS }, "tools-fold", more, cx));
+            }
+            tabs::Tab::Browser => {
+                let (page, rest) = self.browser_items(cx);
+                items.extend(page);
+                items.extend(rest);
+            }
+        }
         items
     }
 
-    /// What `More` holds, in three parts: the browser's other rows (`browser`), the key for pointing at the screen and the button to try it, and Claude Code's limits with the switch that says where the agent runs.
-    fn tools_more(&self, browser: Vec<Item>, cx: &mut Context<Self>) -> Vec<Item> {
+    /// What `More` holds, in two parts: the key for pointing at the screen and the button to try it, and Claude Code's limits with the switch that says where the agent runs and the two that are
+    /// about what every agent is told or may do.
+    fn tools_more(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
-        let mut items = vec![calm::part_title(tr!(BROWSER_PART), &theme)];
-        items.extend(browser);
-        items.push(calm::part_title(tr!(SCREEN_PART), &theme));
+        let mut items = vec![calm::part_title(tr!(SCREEN_PART), &theme)];
         // The key for pointing at the screen, and talking after the frame, are set where the shortcuts are.
         items.push(calm::calmed(self.pointer(tr!(POINT_AT), tr!(POINTER_ABOUT), "link-point-at-the-screen", tr!("Open Shortcuts"), Page::Shortcuts, cx)));
         items.push(calm::calmed(self.row(
@@ -460,18 +452,36 @@ impl SettingsView {
         items
     }
 
-    /// What a search is given of the page: the title, what it says, the words that find it, and the fold the row is in. In step with
-    /// what `tool_items` lays out (`search_queries_give_the_same_rows_in_order_including_library_and_automations`).
+    /// What a search is given of the page: the title, what it says, the words that find it, and the fold the row is in. Both tabs are in it, the first's rows and then the browser's, so that a
+    /// search finds a row of the tab that is not on show and takes the page to it (`tools_tab_for_row`); the part that is on show is in step with what `tool_items` lays out
+    /// (`search_queries_give_the_same_rows_in_order_including_library_and_automations`).
     pub(super) fn tools_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let mut rows = self.tools_agents_searchable();
+        rows.extend(self.browser_searchable());
+        rows
+    }
+
+    /// The rows of the first tab as a search has them: the card of what the agent that is named may do, the three levels, the switch of the Threads, and what is behind `More`.
+    pub(super) fn tools_agents_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let inside = Some(ADVANCED_TOOLS);
         let limits_detail = match &self.limits_said {
             Some(problem) => problem.clone(),
             None => tr!(LIMITS_ABOUT).to_string(),
         };
-        // The browser's status and its panel stand on the page; the rest of its rows are behind `More`.
-        let mut rows = vec![
-            (tr!(LEVELS_LABEL), String::new(), LEVELS_WORDS, None),
+        vec![
             (tr!(page_words::AGENTS_WITH_THE_TOOLS), String::new(), agents_words(), None),
+            (tr!(LEVELS_LABEL), String::new(), LEVELS_WORDS, None),
+            (tr!(mcp_setup::TOOLS_FOR_THREADS), String::new(), access::THREADS_WORDS, None),
+            (tr!("Try pointing"), String::new(), TRY_WORDS, inside),
+            (tr!(CLAUDE_LIMITS), limits_detail, LIMITS_WORDS, inside),
+            (tr!(CLIENT_PROMPT), client_prompt_about(), CLIENT_PROMPT_WORDS, inside),
+            (tr!(MODE_SWITCH), tr!(MODE_SWITCH_ABOUT).to_string(), MODE_SWITCH_WORDS, inside),
+        ]
+    }
+
+    /// The rows of the browser tab as a search has them, in the order the tab lays them out.
+    pub(super) fn browser_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let mut rows = vec![
             (tr!("Browser"), self.browser_status_line().0, browser_card::BROWSER_WORDS, None),
             (
                 tr!("Open browser panel"),
@@ -479,27 +489,23 @@ impl SettingsView {
                 "browser panel auto manual open show agent page web chromium",
                 None,
             ),
-            self.browser_search_searchable(inside),
-            self.browser_zoom_searchable(inside),
+            self.browser_search_searchable(None),
+            self.browser_zoom_searchable(None),
         ];
         if self.browsers_are_listed() {
             rows.push((
                 tr!("Browsers found"),
                 tr!(browser_card::FOUND_ABOUT).to_string(),
                 "browser browsers found chrome chromium brave edge arc vivaldi detected installed",
-                inside,
+                None,
             ));
         }
         rows.push((
             tr!("Browser profile"),
             self.browser_reset_line().0,
             "browser reset profile cookies logins sign out clear forget cache stop",
-            inside,
+            None,
         ));
-        rows.push((tr!("Try pointing"), String::new(), TRY_WORDS, inside));
-        rows.push((tr!(CLAUDE_LIMITS), limits_detail, LIMITS_WORDS, inside));
-        rows.push((tr!(CLIENT_PROMPT), client_prompt_about(), CLIENT_PROMPT_WORDS, inside));
-        rows.push((tr!(MODE_SWITCH), tr!(MODE_SWITCH_ABOUT).to_string(), MODE_SWITCH_WORDS, inside));
         rows
     }
 
@@ -666,39 +672,29 @@ impl SettingsView {
         self.read_screen_access(cx);
     }
 
-    /// Who has the tools: the Threads of Cursio first, then each agent that can be given them, and the note that goes with the list. An agent that is not installed has nothing to give the tools
-    /// to: where some agent is here, the ones that are not stand behind ONE line, `Not installed: 6` with `Show`, as the Agents list has them.
-    fn tools_list(&self, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let mut rows = vec![self.tools_threads_row(cx)];
-        let (here, missing) = (self.tools.iter().filter(|entry| entry.here).count(), self.tools.iter().filter(|entry| !entry.here).count());
-        let folded = here > 0 && !self.tools_missing_shown;
-        rows.extend(self.tools.iter().enumerate().filter(|(_, entry)| entry.here || !folded).map(|(ix, entry)| self.tool_row(ix, entry, cx)));
-        if here > 0 && missing > 0 {
-            rows.push(self.tools_missing_line(missing, cx));
-        }
-        div().flex_none().flex().flex_col().gap(px(controls::SM)).child(self.list_card(rows)).child(named(
-            div()
-                .px(px(controls::MD))
-                .text_size(px(12.0))
-                .line_height(px(17.0))
-                .text_color(theme.text_dim)
-                .child(tr!(page_words::TOOLS_FOUND_AT_START)),
-            || "tools-restart-note".to_string(),
-        ))
-    }
-
-    /// The last line of the list while some agent is not installed (`calm_missing_line`, the line that the Agents list ends in too). A panel that was open on a row that goes away goes with it. The
-    /// text is named as the words of a row are (`WORDS` of the tests): it is a text and not a control.
+    /// The words beside the chooser while some agent is not installed, and the step that lists them: the agents that are not installed are in the chooser only while it is listed. The line is the one
+    /// that the Agents list ends in (`calm_missing_line`), set close to the chip it is about and not across the page from it. The agent that stands for the chooser may change with it (`chosen_of`),
+    /// so what it has is asked for again. The text is named as the words of a row are (`WORDS` of the tests): it is a text and not a control.
     fn tools_missing_line(&self, missing: usize, cx: &mut Context<Self>) -> Div {
-        self.calm_missing_line(missing, self.tools_missing_shown, "tools-agent-missing", "tools-missing-toggle", |this, cx| {
-            this.tools_missing_shown = !this.tools_missing_shown;
-            let open_one_is_away = this.tools_open.is_some_and(|agent| this.tools.iter().any(|entry| entry.agent == agent && !entry.here));
-            if !this.tools_missing_shown && open_one_is_away {
-                this.tools_open = None;
-            }
-            cx.notify();
-        }, cx)
+        let theme = self.theme;
+        let shown = self.tools_missing_shown;
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(controls::XS))
+            .child(named(
+                div().min_w_0().text_size(px(calm::HINT_SIZE)).line_height(px(calm::HINT_LINE)).text_color(theme.text_faint).child(SharedString::from(tr_f!("Not installed: {count}", count = missing))),
+                || "tools-agent-missing".to_string(),
+            ))
+            .child(named(
+                widgets::button("tools-missing-toggle", if shown { tr!("Hide") } else { tr!("Show") }, Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.tools_missing_shown = !this.tools_missing_shown;
+                    this.tools_rules_ask(cx);
+                    cx.notify();
+                })),
+                || "tools-missing-toggle".to_string(),
+            ))
     }
 
     /// The row of the Threads of Cursio: the one switch that is the master for them. It is a row of the list as an agent is, with the mark
@@ -767,204 +763,15 @@ impl SettingsView {
         row_stands(entry, self.tools_busy, &self.config.tools.set.options().words())
     }
 
-    /// The mark of an agent, as the first screen draws it: its logo on a tile of its own colour and one dot at the corner for how it
-    /// stands; one that is not here is a quiet tile with its logo faint and a grey dot.
-    fn tool_mark(&self, name: &str, dot: Dot) -> Div {
-        let theme = self.theme;
-        let logo = crate::mark::auto_logo(name);
-        if let Dot::Absent = dot {
-            let face = match logo {
-                Some(path) => glyph(path, controls::in_tile(MARK), theme.text_faint).into_any_element(),
-                None => div()
-                    .text_size(px(widgets::initials_size(MARK, 2)))
-                    .text_color(theme.text_faint)
-                    .child(SharedString::from(crate::rail::monogram(name)))
-                    .into_any_element(),
-            };
-            return div()
-                .relative()
-                .size(px(MARK))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .shaped(Form::of_side(MARK))
-                .tone(&theme, Tone::Sunken)
-                .child(face)
-                .child(widgets::dot(theme.text_faint, 6.0).absolute().top(px(-2.0)).right(px(-2.0)));
-        }
-        let ring = match dot {
-            Dot::Ring(color) => Some(color),
-            _ => None,
-        };
-        let face = match logo {
-            Some(path) => widgets::Face::Logo(path),
-            None => widgets::Face::Initials(crate::rail::monogram(name)),
-        };
-        widgets::brand_tile(MARK, crate::mark::auto_rgb(name), face, ring, theme)
-    }
-
-    /// The colour of a state's word, and of the dot at the corner of the mark.
-    fn tool_tone(&self, stands: &Stands) -> (Hsla, Dot) {
+    /// The colour of a state's word.
+    fn tool_tone(&self, stands: &Stands) -> Hsla {
         let theme = self.theme;
         match stands {
-            Stands::Working | Stands::NoTools | Stands::Apart(..) => (theme.text_dim, Dot::Plain),
-            Stands::NotHere => (theme.text_faint, Dot::Absent),
-            Stands::Holds(_) => (theme.text_dim, Dot::Ring(theme.ok)),
-            Stands::Other(_) | Stands::Elsewhere { .. } => (theme.warn, Dot::Ring(theme.warn)),
-            Stands::Cannot(_) => (theme.danger, Dot::Ring(theme.danger)),
+            Stands::Working | Stands::NoTools | Stands::Apart(..) | Stands::Holds(_) => theme.text_dim,
+            Stands::NotHere => theme.text_faint,
+            Stands::Other(_) | Stands::Elsewhere { .. } => theme.warn,
+            Stands::Cannot(_) => theme.danger,
         }
-    }
-
-    /// One agent in one row: its mark, its name and the word of where it stands, the one step that is left, and a chevron that opens what
-    /// is behind the row (what the agent can do with the tools it has, and `Take away`). A press on the words opens it too, with the
-    /// pointer; the Tab key reaches the step and the chevron.
-    fn tool_row(&self, ix: usize, entry: &ToolEntry, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let agent = entry.agent;
-        let slug = probe::slug(agent.title(), String::new);
-        let stands = self.tool_stands(entry);
-        if let Stands::Apart(..) = stands {
-            return self.tool_row_apart(ix, entry, &stands);
-        }
-        let (tone, dot) = self.tool_tone(&stands);
-        let open = self.tools_open == Some(agent);
-        let words = self.tool_words(agent.title(), stands.word(), if entry.here { theme.text } else { theme.text_dim }, tone, ("tools-agent", ix));
-        let give = entry.give();
-        let press = named(
-            self.press_area()
-                .id(("tools-row", ix))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_tools_panel(agent, cx)))
-                .child(self.tool_mark(agent.title(), dot))
-                .child(words),
-            {
-                let slug = slug.clone();
-                move || format!("tools-row-{slug}")
-            },
-        );
-        let step = stands.step().map(|label| {
-            let slug = slug.clone();
-            named(
-                widgets::button(("tools-give", ix), label, Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if let Some(give) = give {
-                        this.change_tools(give, false, cx);
-                    }
-                })),
-                move || format!("tools-give-{slug}"),
-            )
-        });
-        let more = format!("tools-more-{slug}");
-        let stop = self.stop(&more, cx);
-        let ring = self.ringed(&stop);
-        let chevron = named(
-            controls::icon_button(("tools-more", ix), if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, theme)
-                .on(Tone::Card)
-                .selected(open)
-                .track_focus(&stop.tab_stop(true))
-                .when(ring, move |button| button.shadow(controls::focus_ring(&theme)))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_tools_panel(agent, cx))),
-            move || more.clone(),
-        );
-        let head =
-            self.list_row_to_press().child(press).child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(step).child(chevron));
-        div().flex_none().flex().flex_col().child(head).children(open.then(|| self.tool_panel(&slug, ix, entry, &stands, cx)))
-    }
-
-    /// The row of an agent that is here and whose own list Cursio does not change: its mark, its name and the word of where it stands, and under
-    /// them the one line that says why and what a person can do. Nothing in it is pressed, so it has no step and no chevron and its line is
-    /// always drawn, as a person who looks for the agent reads it at once and not behind a press (`tools-why-NAME`, for the tests and the scripts).
-    fn tool_row_apart(&self, ix: usize, entry: &ToolEntry, stands: &Stands) -> Div {
-        let theme = self.theme;
-        let agent = entry.agent;
-        let slug = probe::slug(agent.title(), String::new);
-        let (tone, dot) = self.tool_tone(stands);
-        let words = self.tool_words(agent.title(), stands.word(), theme.text, tone, ("tools-agent", ix));
-        let why = named(
-            div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(stands.sentence(self.config.tools.set))),
-            {
-                let slug = slug.clone();
-                move || format!("tools-why-{slug}")
-            },
-        );
-        let text = div().flex_1().min_w_0().flex().flex_col().gap(px(2.0)).child(words).child(why);
-        let press = named(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(controls::MD))
-                .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
-                .child(self.tool_mark(agent.title(), dot))
-                .child(text),
-            move || format!("tools-row-{slug}"),
-        );
-        self.list_row_to_press().child(press)
-    }
-
-    /// What is behind an agent's row: what it has and can do, what the last change said, and `Take away` when there is something to take.
-    fn tool_panel(&self, slug: &str, ix: usize, entry: &ToolEntry, stands: &Stands, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let agent = entry.agent;
-        let wanted = self.config.tools.set;
-        let give = entry.give();
-        let said = self.tools_said.iter().find(|(said_of, ..)| Some(*said_of) == give);
-        let line = |text: String, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text));
-        // Take away has a place of its own that holds the keyboard when the button does: Esc puts it back on the chevron.
-        let take = stands.can_take().then(|| {
-            let slug = slug.to_string();
-            let place = self.stop(&format!("tools-take-{slug}"), cx);
-            div().flex().track_focus(&place).child(named(
-                widgets::button(("tools-take", ix), tr!("Take away"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if let Some(give) = give {
-                        this.change_tools(give, true, cx);
-                    }
-                })),
-                move || format!("tools-take-{slug}"),
-            ))
-        });
-        // The one line that an agent whose tools are kept and not handed on has (pi), in a box of its own for the tests and the scripts that look for it.
-        let note = tools_note(agent, entry.here).map(|text| {
-            let slug = slug.to_string();
-            named(line(text.to_string(), theme.text_dim), move || format!("tools-note-{slug}"))
-        });
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .pl(px(controls::MD + MARK + controls::MD))
-            .pr(px(controls::MD))
-            .pb(px(controls::MD))
-            .child(line(stands.sentence(wanted), theme.text_dim))
-            .children(stands.can_line(wanted).map(|text| line(text, theme.text_dim)))
-            .children(stands.count_line(wanted, entry.finds_tools_when_needed()).map(|text| line(text, theme.text_dim)))
-            .children(note)
-            .when_some(said, |panel, (_, text, bad)| panel.child(line(text.clone(), if *bad { theme.danger } else { theme.text_dim })))
-            .children(take)
-    }
-
-    /// A row's panel is opened by its chevron or by a press on its words, and shut by the same; one is open at a time.
-    pub(super) fn toggle_tools_panel(&mut self, agent: welcome::Agent, cx: &mut Context<Self>) {
-        self.tools_open = if self.tools_open == Some(agent) { None } else { Some(agent) };
-        cx.notify();
-    }
-
-    /// Esc shuts the panel that is open (the settings stay): it takes the keyboard back to the row's chevron when the keyboard was in the
-    /// panel or on the chevron. Whether there was a panel to shut.
-    pub(super) fn close_tools_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.page != Page::Tools {
-            return false;
-        }
-        let Some(agent) = self.tools_open.take() else { return false };
-        let slug = probe::slug(agent.title(), String::new);
-        let chevron = self.stop(&format!("tools-more-{slug}"), cx);
-        let take = self.stop(&format!("tools-take-{slug}"), cx);
-        if chevron.contains_focused(window, cx) || take.contains_focused(window, cx) {
-            window.focus(&chevron, cx);
-        }
-        cx.notify();
-        true
     }
 
     /// What the Tools page says of itself, for tests and scripts: the level, where the Threads and each agent stand, the panel that is
@@ -976,27 +783,33 @@ impl SettingsView {
         // The Threads' level is the project's where `This project` is chosen, as the row says it.
         let threads = if self.shown().chat_tools != config::ChatTools::None { tr!("Has tools") } else { tr!("No tools") };
         let agents: Vec<String> = self.tools.iter().map(|entry| format!("{} {}", entry.agent.title(), self.tool_stands(entry).word())).collect();
+        let chosen = self.tools_chosen().map(|entry| entry.agent);
         let mut line = format!(
-            "  tools: level {}; {} {threads}; {}; panel {}; more {}\n",
+            "  tools: level {}; {} {threads}; {}; panel {}; more {}; tab {}\n",
             self.card_level().map_or("none", level_name),
             mcp_setup::TOOLS_FOR_THREADS,
             if agents.is_empty() { "no agents".to_string() } else { agents.join(", ") },
-            self.tools_open.map_or("none", |agent| agent.title()),
+            chosen.map_or("none", |agent| agent.title()),
             if self.expanded_advanced.contains(ADVANCED_TOOLS) { "open" } else { "shut" },
+            self.tools_memory.tab.word(),
         );
-        // The line behind pi's row, while that panel is open (`tools_note`): it is the one thing that the panel of one agent says that the others do not.
-        let open_note = self.tools_open.and_then(|agent| self.tools.iter().find(|entry| entry.agent == agent).and_then(|entry| tools_note(agent, entry.here)));
+        // The line behind pi's row, for the agent that is chosen (`tools_note`): it is the one thing that the access of one agent says that the others do not.
+        let open_note = chosen.and_then(|agent| self.tools.iter().find(|entry| entry.agent == agent).and_then(|entry| tools_note(agent, entry.here)));
         if let Some(note) = open_note {
             line.push_str(&format!("  tools note: {note}\n"));
         }
-        // And what the open panel says that its agent's tools come to (`count_line`): a count for that agent and none for one that takes none.
-        let open_count = self.tools_open.and_then(|agent| self.tools.iter().find(|entry| entry.agent == agent)).and_then(|entry| {
+        // And what the chosen agent's tools come to (`count_line`): a count for that agent and none for one that takes none.
+        let open_count = chosen.and_then(|agent| self.tools.iter().find(|entry| entry.agent == agent)).and_then(|entry| {
             self.tool_stands(entry).count_line(self.config.tools.set, entry.finds_tools_when_needed())
         });
         if let Some(count) = open_count {
             line.push_str(&format!("  tools count: {count}\n"));
         }
-        // One line for each agent that is here and has no step, with the reason its row says (`tool_row_apart`).
+        // What the line of the chosen agent's own rules says, so that a late answer for another agent can be seen not to show under this one.
+        if let Some(agent) = chosen {
+            line.push_str(&format!("  tools rules: {}\n", self.tools_rules_shown(agent.id()).0));
+        }
+        // One line for each agent that is here and has no step, with the reason its line says (`tools_list_line`).
         for entry in &self.tools {
             let stands = self.tool_stands(entry);
             if let Stands::Apart(..) = stands {

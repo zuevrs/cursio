@@ -87,6 +87,30 @@ fn table_and_pages_drift(cx: &mut TestAppContext) -> Vec<String> {
                 let claude = crate::catalogue::merged(&Config::default()).entries.into_iter().find(|entry| entry.name == "Claude Code").expect("Claude Code is in the catalogue");
                 view.catalogue_stand_in(vec![(claude, crate::catalogue::State::Ready)]);
                 for page in Page::ALL {
+                    // Mended to the new fact (the two tabs of Tools): the page draws one tab at a time and its table holds both, so each tab is compared with the rows of the table that the tab has. The
+                    // rows of the browser's tab are `browser_searchable`; the tab that opens with the page is the first, which draws none of them.
+                    if page == Page::Tools {
+                        use crate::settings_ui::tools_page::tabs::Tab;
+                        for tab in [Tab::Permissions, Tab::Browser] {
+                            view.tools_show_tab(tab, cx);
+                            let items = view.items(page, window, cx);
+                            let mut from_items = Vec::new();
+                            super::searchable(&items, None, &mut from_items);
+                            let browser = view.browser_searchable();
+                            let mut from_table = view.searchable_of(page);
+                            from_table.retain(|row| browser.contains(row) == (tab == Tab::Browser));
+                            if from_table.len() != from_items.len() {
+                                drifted.push(format!("{which}, {page:?} tab {tab:?}: the table has {} rows and the page {}", from_table.len(), from_items.len()));
+                            }
+                            for (at, (table, page_row)) in from_table.iter().zip(&from_items).enumerate() {
+                                if table != page_row {
+                                    drifted.push(format!("{which}, {page:?} tab {tab:?} row {at}:\n  table {table:?}\n  page  {page_row:?}"));
+                                }
+                            }
+                        }
+                        view.tools_show_tab(Tab::Permissions, cx);
+                        continue;
+                    }
                     // The Agents page draws one tab at a time and its table holds all of them, so each tab that the page draws for every agent is compared with the rows of the table that the tab has. The tab of
                     // an agent is left out: the frames of a card are in the table so that a search finds them and opens the card, but the page that opens with the window is the list, which draws none of them.
                     let tabs: Vec<Option<crate::settings_ui::agent_card::Tab>> = if page == Page::Agents {

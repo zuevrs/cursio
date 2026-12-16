@@ -36,7 +36,9 @@ fn a_plugin_that_comes_with_cursio_says_so_has_no_remove_and_says_what_it_declar
     assert!(!boxes.has("plugin-remove-grounds") && boxes.has("plugin-remove-mine"), "a plugin of the app has no Remove and the person's has; drawn: {:?}", seen());
     assert!(boxes.has("plugin-toggle-grounds") && boxes.has("plugin-toggle-mine"), "both have the switch; drawn: {:?}", seen());
     assert!(boxes.has("plugin-declares-grounds") && boxes.has("plugin-places-grounds"), "what it declares stands under its name; drawn: {:?}", seen());
-    assert!(!boxes.has("plugin-declares-mine") && !boxes.has("plugin-places-mine"), "the person's own says it on the card that asks, not here; drawn: {:?}", seen());
+    // Mended to the new fact: every plugin says what it declares under its name, so that it is known before the plugin is turned on and not only on the card that asks; the plugin of the app said it here
+    // alone, and the person's own did not.
+    assert!(boxes.has("plugin-declares-mine") && boxes.has("plugin-places-mine"), "the person's own says what it declares under its name as well; drawn: {:?}", seen());
 
     let told = said(cx, &view);
     assert!(told.contains("plugin grounds included: yes, enabled yes"), "{told}");

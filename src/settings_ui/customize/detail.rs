@@ -4,7 +4,7 @@
 //! Give or Take back asked the library for is drawn at the top of it: next to the line that asked.
 
 use super::facts::{self, Group, Line};
-use super::rows::fault_words;
+use super::rows::{fault_who, fault_words};
 use super::*;
 
 /// How wide the place of the open thing is beside the list, in a window wide enough for both.
@@ -27,7 +27,15 @@ impl SettingsView {
         for row in rows {
             let lines = self.customize_lines(row, here);
             let Some(fault) = facts::fault_of(&lines, row) else { continue };
-            let agent = lines.iter().find(|(agent, line)| matches!(line, Line::Conflict) || facts::broken_of(row, *agent).is_some()).map(|(agent, _)| *agent);
+            let agents: Vec<VendorId> = lines
+                .iter()
+                .filter(|(agent, line)| match fault {
+                    facts::Fault::Broken => facts::broken_of(row, *agent).is_some(),
+                    facts::Fault::Conflict => matches!(line, Line::Conflict),
+                })
+                .map(|(agent, _)| *agent)
+                .collect();
+            let agent = agents.first().copied();
             let (sort, name) = (row.kind, row.name.clone());
             let id = format!("customize-fault-{}-{}", sort.slug(), crate::probe::slug(&row.name, || "thing".to_string()));
             let press = div()
@@ -55,7 +63,7 @@ impl SettingsView {
                                 .text_size(px(12.0))
                                 .line_height(px(17.0))
                                 .child(div().flex_none().text_color(theme.warn).child(fault_words(fault)))
-                                .children(agent.map(|agent| div().min_w_0().truncate().text_color(theme.text_faint).child(agent.spec().chip_label))),
+                                .children(fault_who(&agents).map(|who| div().min_w_0().truncate().text_color(theme.text_faint).child(who))),
                         ),
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -203,6 +211,11 @@ impl SettingsView {
             .text_color(if active { theme.text } else { theme.text_faint })
             .child(card.chip_label);
         let words = div().text_size(px(12.0)).line_height(px(17.0)).text_color(words_colour).child(SharedString::from(words));
+        // Under a conflict: what the library found at the agent's, in its own words.
+        let found = matches!(line, Line::Conflict).then(|| self.customize_conflict_why(row, agent)).flatten().map(|why| {
+            let id = format!("{line_id}-found");
+            named(div().text_size(px(11.5)).line_height(px(16.0)).text_color(theme.text_faint).child(SharedString::from(why)), move || id)
+        });
         let actions = div().flex_none().flex().items_center().gap(px(controls::XS)).children(mend).children(manage).children(button).children(flip);
         named(
             div()
@@ -214,7 +227,7 @@ impl SettingsView {
                 .items_center()
                 .gap(px(controls::MD))
                 .child(div().flex_none().child(mark(card, if active { LINE_MARK } else { 16.0 }, theme)))
-                .child(div().flex_1().min_w_0().flex().flex_col().child(name).child(words))
+                .child(div().flex_1().min_w_0().flex().flex_col().child(name).child(words).children(found))
                 .child(actions),
             move || line_id,
         )

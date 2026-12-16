@@ -163,7 +163,7 @@ impl SettingsView {
                 .shaped(Form::Control)
                 .when(!chosen, |tab| tab.lit_shaped(&theme, Lit::Tab))
                 .text_size(px(13.0))
-                .font_weight(if chosen { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL })
+                .font_weight(if chosen { crate::theme::medium() } else { gpui_kit::FontWeight::NORMAL })
                 .text_color(controls::ink(if chosen { controls::State::Active } else { controls::State::Rest }, &theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     let stop = this.stop("terminal-tabs", cx);
@@ -194,8 +194,8 @@ impl SettingsView {
 }
 
 /// How tall a tab of the strip is, and the room at each side of its word, in points.
-const TAB_HEIGHT: f32 = 34.0;
-const TAB_SIDE: f32 = 12.0;
+pub(super) const TAB_HEIGHT: f32 = 34.0;
+pub(super) const TAB_SIDE: f32 = 12.0;
 
 #[cfg(test)]
 mod tests {

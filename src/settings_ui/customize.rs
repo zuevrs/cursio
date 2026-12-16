@@ -525,6 +525,12 @@ impl SettingsView {
                             .filter_map(|&agent| manage_word(agent, *sort, &row.source, row.agents.contains(&agent)).map(|word| format!("{} {word}", agent.spec().key)))
                             .collect();
                         out.push_str(&format!("  customize manage: {}\n", if links.is_empty() { "none".to_string() } else { links.join(", ") }));
+                        // What the library found where an agent has a thing of this name that is not its own, as the open row says it under that agent's line.
+                        for &agent in &list.here {
+                            if let Some(why) = self.customize_conflict_why(row, agent) {
+                                out.push_str(&format!("  customize found: {} {why}\n", agent.spec().key));
+                            }
+                        }
                         out.push_str(&self.customize_trust_describe(&row.name));
                     }
                 }
@@ -547,7 +553,8 @@ impl SettingsView {
                         .map(|row| {
                             let marks: Vec<&str> = row.agents.iter().map(|id| id.spec().key).collect();
                             let scopes: Vec<&str> = row.scopes.iter().map(|scope| scope_key(*scope)).collect();
-                            format!("{} [{}; {}]", row.name, scopes.join("+"), marks.join(","))
+                            let wrong = facts::fault_of(&self.customize_lines(row, &list.here), row).map_or_else(String::new, |fault| format!(" !{}", fault.word()));
+                            format!("{} [{}; {}]{wrong}", row.name, scopes.join("+"), marks.join(","))
                         })
                         .collect();
                     out.push_str(&format!("  customize {}: {} ({})\n", sort.slug(), rows.len(), names.join(" | ")));
@@ -632,7 +639,7 @@ impl SettingsView {
             None => (Vec::new(), Sort::ALL.to_vec()),
         };
         let sorts = if sorts.is_empty() { Sort::ALL.to_vec() } else { sorts };
-        let rows: Vec<Thing<'_>> = list.as_ref().map(|list| look.rows(list, sort)).unwrap_or_default();
+        let rows: Vec<Thing<'_>> = list.as_ref().map(|list| self.customize_faults_first(look.rows(list, sort), &here)).unwrap_or_default();
         // A list that is narrowed to something else is looked at from its top, and not from where the last one was scrolled to.
         let narrowed = (sort, self.customize.filter, self.customize.ticks, look.query.clone());
         if self.customize.narrowed_by.borrow().as_ref() != Some(&narrowed) {
@@ -724,7 +731,8 @@ impl SettingsView {
 
     /// The rows of a kind that a person sees: the places that are ticked, the agent that is chosen, and what the search says.
     fn customize_things<'a>(&self, list: &'a Customize, sort: Sort, query: &str) -> Vec<Thing<'a>> {
-        Look { ticks: self.customize.ticks, only: self.customize.filter, query: query.to_string() }.rows(list, sort)
+        let rows = Look { ticks: self.customize.ticks, only: self.customize.filter, query: query.to_string() }.rows(list, sort);
+        self.customize_faults_first(rows, &list.here)
     }
 
     /// `Manage with WORD` on the line of an agent that manages this kind on its own screen: a new tab starts the agent, with Return left to the person, and the button says which word of its screen to
@@ -853,3 +861,6 @@ mod kind_line_tests;
 // A read of the page that never ends says so after a while, and Try again reads it once more.
 #[cfg(all(test, feature = "offscreen"))]
 mod stalled_tests;
+// What is a conflict and what is only a name kept twice: the same fact in the whole list and in one narrowed to an agent, first in the list, with the library's words under it.
+#[cfg(all(test, feature = "offscreen"))]
+mod conflict_tests;

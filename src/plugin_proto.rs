@@ -1020,6 +1020,10 @@ pub struct PluginManifest {
     /// (`plugin_host::places`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<String>,
+    /// Whether the manifest has the key `capabilities` at all: `capabilities = []` says that the plugin uses nothing, and a manifest with no such key says nothing, which the card tells apart.
+    /// Set where the text is read (`plugin_host::parse_manifest`), never by the file's own words.
+    #[serde(skip)]
+    pub declares_said: bool,
     /// What the plugin asks of the Cursio that runs it (`[engines] cursio = "0.2.0"`: the lowest build it runs on).
     #[serde(default, skip_serializing_if = "PluginEngines::is_empty")]
     pub engines: PluginEngines,
@@ -1920,6 +1924,10 @@ pub struct PluginSummary {
     /// plugin that says nothing, and for a server that does not say.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<String>,
+    /// The manifest has the key `capabilities`, whether or not it names a word: an empty list is the plugin saying that it uses nothing, and no key is it saying nothing, which the card tells apart
+    /// (`PluginManifest::declares_said`). False for a manifest with no such key, and for a server that does not say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub declares_said: bool,
     /// Why this Cursio will not turn the plugin on, in words that say which Cursio it needs (or what is wrong with its SDK stamp): the card says it and
     /// has no switch to press. None where the plugin can be turned on, where it is on already, and for a server that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2025,9 +2033,10 @@ impl PluginSource {
         })
     }
 
-    /// Short human-readable provenance (`"owner/repo @ abc1234"`) shown on a plugin card.
+    /// Short human-readable provenance (`"owner/repo @ abc1234"`) shown on a plugin card. Like `came_from_line` it never shows what a person typed into the URL that is a secret: the label is drawn
+    /// before a plugin is turned on, so it is the place that must stay clean.
     pub fn summary_label(&self) -> String {
-        let origin = short_source_url(&self.url, self.label.as_deref());
+        let origin = short_source_url(&without_secrets(&self.url), self.label.as_deref());
         let rev = self.rev.trim();
         if rev.is_empty() || rev == "folder" {
             origin

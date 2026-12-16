@@ -15,7 +15,8 @@ const ROW_MARK: f32 = 18.0;
 impl SettingsView {
     /// How an agent stands with a skill or a server of the library, by the last time they were read: none where the thing is not the library's or the agent is not one that it gives to.
     pub(super) fn customize_library_has(&self, row: &Thing<'_>, agent: VendorId) -> Option<Has> {
-        if row.source != Source::Library {
+        // The library says what it has of a name for every row that carries it: its own copy, and what an agent made itself with the name (the only row of it in a list narrowed to that agent).
+        if !matches!(row.source, Source::Library | Source::Own) {
             return None;
         }
         let kind = match row.kind {
@@ -24,6 +25,26 @@ impl SettingsView {
             _ => return None,
         };
         Who::try_from(agent).ok().and_then(|who| self.library_state_of(kind, &row.name, who))
+    }
+
+    /// The rows with what is wrong first: the conflicts that the library's own check found, then the files that could not be read, then the rest in the order they came. A name that is in two places is one row
+    /// (`customize::Customize::rows_where`) and is not wrong for that, so it stays where it was.
+    pub(super) fn customize_faults_first<'a>(&self, mut rows: Vec<Thing<'a>>, here: &[VendorId]) -> Vec<Thing<'a>> {
+        let rank = |row: &Thing<'a>| match facts::fault_of(&self.customize_lines(row, here), row) {
+            Some(Fault::Conflict) => 0u8,
+            Some(Fault::Broken) => 1,
+            None => 2,
+        };
+        rows.sort_by_cached_key(rank);
+        rows
+    }
+
+    /// What the library found at an agent's where the agent has a thing of the name of a row that is not the library's, in the library's words: none where it found nothing wrong.
+    pub(super) fn customize_conflict_why(&self, row: &Thing<'_>, agent: VendorId) -> Option<String> {
+        match self.customize_library_has(row, agent)? {
+            Has::Different(why) => Some(why),
+            _ => None,
+        }
     }
 
     /// The line of every agent that is here with one thing.
@@ -293,4 +314,11 @@ pub(super) fn fault_words(fault: Fault) -> &'static str {
         Fault::Broken => tr!("broken"),
         Fault::Conflict => tr!("conflict"),
     }
+}
+
+/// Which agents a fault is in, as much as a row has room for: the first by name and how many more there are, so that a thing that two agents
+/// each keep apart from the library is not told as one agent's.
+pub(super) fn fault_who(agents: &[VendorId]) -> Option<SharedString> {
+    let (first, rest) = agents.split_first()?;
+    Some(if rest.is_empty() { SharedString::from(first.spec().chip_label) } else { format!("{} +{}", first.spec().chip_label, rest.len()).into() })
 }

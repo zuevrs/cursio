@@ -63,6 +63,8 @@ pub(super) struct PluginsPage {
     pub(super) open: HashSet<String>,
     /// The plugin that the person is being asked about: the card that says what turning it on means is up.
     pub(super) asking: Option<String>,
+    /// What the card of `asking` showed when it opened (`plugins_review::Facts`): a list that says other words of that plugin puts the card away, so that a yes is for what was shown.
+    pub(super) asked: Option<plugins_review::Facts>,
     /// The plugin that the person is being asked about taking away: the card that says what that deletes is up (never together with `asking`).
     pub(super) removing: Option<String>,
     /// The removals that were confirmed and have not ended, or ended with the plugin staying, by plugin: its card says so where `Remove` is.
@@ -184,6 +186,28 @@ pub(super) fn declared_lines(theme: Theme, plugin: &PluginSummary, ids: [String;
     lines
 }
 
+/// The line for a plugin that names no word to declare (`declared_lines` has nothing for it): that it says it uses nothing, or that its manifest has no list at all, with quieter words that say what that is worth. A plugin
+/// whose manifest cannot be read has no such line: there is no list to speak of. `id` is the name that a script clicks or reads it by.
+pub(super) fn access_line(theme: Theme, plugin: &PluginSummary, id: String) -> Option<AnyElement> {
+    if matches!(plugin.status, PluginStatus::Invalid(_)) {
+        return None;
+    }
+    let access = plugins_review::Access::of(plugin);
+    let (line, aside) = (access.bare()?, access.aside()?);
+    Some(
+        named(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(6.0))
+                .child(div().min_w_0().child(SharedString::from(line)))
+                .child(div().text_color(theme.text_faint).child(SharedString::from(aside))),
+            move || id,
+        )
+        .into_any_element(),
+    )
+}
+
 impl SettingsView {
     /// The window says what the plugins are (and whether the server hosts them at all).
     pub fn set_plugins(&mut self, list: Vec<PluginSummary>, known: bool, cx: &mut Context<Self>) {
@@ -192,6 +216,16 @@ impl SettingsView {
             && !list.iter().any(|plugin| &plugin.id == asking && !matches!(plugin.status, PluginStatus::Running | PluginStatus::Building))
         {
             self.plugins.asking = None;
+        }
+        // A card whose plugin now says other words (a new version, another list of what it uses, a place that was not recorded before) was read for the old ones: it is put away, and the next look is at the new.
+        if let Some(asking) = &self.plugins.asking
+            && let Some(shown) = &self.plugins.asked
+            && list.iter().find(|plugin| &plugin.id == asking).is_some_and(|plugin| &plugins_review::Facts::of(plugin) != shown)
+        {
+            self.plugins.asking = None;
+        }
+        if self.plugins.asking.is_none() {
+            self.plugins.asked = None;
         }
         // A card that asks about taking a plugin away has nothing to ask once the plugin is gone from the list.
         if let Some(removing) = &self.plugins.removing
@@ -240,18 +274,21 @@ impl SettingsView {
             self.plugins.asking = None;
             self.plugin_do(PluginDo::Enable(id.to_string()), cx);
         } else if on {
+            self.plugins.asked = self.plugins.list.iter().find(|plugin| plugin.id == id).map(plugins_review::Facts::of);
             self.plugins.asking = Some(id.to_string());
             self.plugins.removing = None;
             self.scroll.set_offset(point(px(0.0), px(0.0)));
             cx.notify();
         } else {
             self.plugins.asking = None;
+            self.plugins.asked = None;
             self.plugin_do(PluginDo::Disable(id.to_string()), cx);
         }
     }
 
     /// `Turn on` on the card: the only way a plugin is turned on from here.
     fn plugin_confirm(&mut self, cx: &mut Context<Self>) {
+        self.plugins.asked = None;
         if let Some(id) = self.plugins.asking.take() {
             self.plugin_do(PluginDo::Enable(id), cx);
         }
@@ -260,6 +297,7 @@ impl SettingsView {
 
     fn plugin_cancel(&mut self, cx: &mut Context<Self>) {
         self.plugins.asking = None;
+        self.plugins.asked = None;
         cx.notify();
     }
 
@@ -376,16 +414,29 @@ impl SettingsView {
                 Some(Removal::Stayed(why)) => out.push_str(&format!("  plugin {} removal: stayed, {why}\n", plugin.id)),
                 None => {}
             }
-            // What a plugin that comes with Cursio shows in place of the card that asks: the word, and what it declares.
+            // What a plugin that comes with Cursio shows in place of the card that asks: the word.
             if plugin.included {
                 out.push_str(&format!("  plugin {} included: yes, enabled {}\n", plugin.id, if plugin.enabled { "yes" } else { "no" }));
-                let unkept = crate::plugin_host::needs::not_enforced(&plugin.capabilities);
-                if !unkept.is_empty() {
-                    out.push_str(&format!("  plugin {} declares: {} ({})\n", plugin.id, unkept.join(", "), crate::plugin_host::needs::NOT_ENFORCED));
+            }
+            // What every plugin says under its name, before it is turned on or after: what it declares, and that no record says where it came from.
+            let unkept = crate::plugin_host::needs::not_enforced(&plugin.capabilities);
+            if !unkept.is_empty() {
+                out.push_str(&format!("  plugin {} declares: {} ({})\n", plugin.id, unkept.join(", "), crate::plugin_host::needs::NOT_ENFORCED));
+            }
+            if crate::plugin_host::needs::declares_places(&plugin.capabilities) {
+                out.push_str(&format!("  plugin {} places: {} ({})\n", plugin.id, crate::plugin_host::places::words_of_places().join(", "), crate::plugin_host::needs::ENFORCED));
+            }
+            if !matches!(plugin.status, PluginStatus::Invalid(_)) {
+                let access = plugins_review::Access::of(plugin);
+                if let (Some(line), Some(aside)) = (access.bare(), access.aside()) {
+                    out.push_str(&format!("  plugin {} access: {line} ({aside})\n", plugin.id));
                 }
-                if crate::plugin_host::needs::declares_places(&plugin.capabilities) {
-                    out.push_str(&format!("  plugin {} places: {} ({})\n", plugin.id, crate::plugin_host::places::words_of_places().join(", "), crate::plugin_host::needs::ENFORCED));
-                }
+            }
+            if plugins_review::Origin::of(plugin) == plugins_review::Origin::NotRecorded {
+                out.push_str(&format!("  plugin {} origin: not recorded\n", plugin.id));
+            }
+            if plugins_review::needs_review(plugin) {
+                out.push_str(&format!("  plugin {} waits: review access\n", plugin.id));
             }
         }
         if let Some(asking) = &self.plugins.asking {
@@ -399,12 +450,23 @@ impl SettingsView {
                 if let Some(words) = &plugin.build_words {
                     out.push_str(&format!("  plugins asking build: {words}\n"));
                 }
-                if let Some(words) = &plugin.came_from {
+                if !plugin.version.trim().is_empty() {
+                    out.push_str(&format!("  plugins asking version: {}\n", plugin.version.trim()));
+                }
+                let origin = plugins_review::Origin::of(plugin);
+                if let Some(words) = origin.recorded() {
                     out.push_str(&format!("  plugins asking from: {words}\n"));
+                }
+                if origin == plugins_review::Origin::NotRecorded {
+                    out.push_str("  plugins asking origin: not recorded\n");
                 }
                 let unkept = crate::plugin_host::needs::not_enforced(&plugin.capabilities);
                 if !unkept.is_empty() {
                     out.push_str(&format!("  plugins asking declares: {} ({})\n", unkept.join(", "), crate::plugin_host::needs::NOT_ENFORCED));
+                }
+                let access = plugins_review::Access::of(plugin);
+                if let (Some(line), Some(aside)) = (access.bare(), access.aside()) {
+                    out.push_str(&format!("  plugins asking access: {line} ({aside})\n"));
                 }
                 if crate::plugin_host::needs::declares_places(&plugin.capabilities) {
                     out.push_str(&format!("  plugins asking places: {} ({})\n", crate::plugin_host::places::words_of_places().join(", "), crate::plugin_host::needs::ENFORCED));
@@ -546,10 +608,18 @@ impl SettingsView {
         );
         let changed = matches!(plugin.status, PluginStatus::NeedsApproval);
         let luau = plugin.kind == crate::plugin_proto::PluginKind::Luau;
+        let origin = plugins_review::Origin::of(plugin);
         self.ask_card(tr_f!("Turn on \u{201c}{name}\u{201d}?", name = name))
             .when(changed, |card| {
                 let words = if luau { tr!("Its manifest or its code changed since you turned it on.") } else { tr!("Its manifest or its program changed since you turned it on.") };
                 card.child(div().text_size(px(12.5)).text_color(theme.warn).child(words))
+            })
+            // What it does, in its own words: the row that was pressed says where it came from and what it uses, and this says what for.
+            .when(!plugin.description.trim().is_empty(), |card| {
+                card.child(named(
+                    div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text).child(SharedString::from(plugin_words::cut(plugin.description.trim(), 240))),
+                    || "plugin-confirm-about".to_string(),
+                ))
             })
             .when(!luau, |card| {
                 card.child(named(
@@ -573,25 +643,25 @@ impl SettingsView {
                     || "plugin-confirm-luau".to_string(),
                 ))
             })
-            // How turning it on builds it, where it came from and what it declares: dim lines, each only where its data is (`o5`, L5 of fix103).
-            .when(plugin.build_words.is_some() || plugin.came_from.is_some() || !plugin.capabilities.is_empty() || plugin.checks_turns, |card| {
-                let line = |id: &'static str, label: &str, words: &str| {
-                    named(div().child(SharedString::from(format!("{label}: {words}"))), move || id.to_string())
-                };
-                card.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .text_size(px(12.0))
-                        .line_height(px(17.0))
-                        .text_color(theme.text_dim)
-                        .when_some(plugin.build_words.as_deref(), |lines, words| lines.child(line("plugin-confirm-build", tr!("Build"), words)))
-                        .when_some(plugin.came_from.as_deref(), |lines, words| lines.child(line("plugin-confirm-from", tr!("From"), words)))
-                        .children(declared_lines(theme, plugin, ["plugin-confirm-declares".to_string(), "plugin-confirm-places".to_string()]))
-                        // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508): it may hold Done with a reason, and allows nothing.
-                        .when(plugin.checks_turns, |lines| lines.child(named(div().child(crate::turn_check::CHECKS_TURNS_LINE), || "plugin-confirm-checks".to_string()))),
-                )
+            // What it is and what it asks, before a yes: the version, where it came from (or that no record says), how turning it on builds it and what it declares (a list that says nothing, or no list, is
+            // said as it is), each as the plugin or the record of its install says it and never as something that Cursio checked (`plugins_review`).
+            .child({
+                let line = |id: &'static str, label: &str, words: &str| named(div().child(SharedString::from(format!("{label}: {words}"))), move || id.to_string());
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .text_size(px(12.0))
+                    .line_height(px(17.0))
+                    .text_color(theme.text_dim)
+                    .when(!plugin.version.trim().is_empty(), |lines| lines.child(line("plugin-confirm-version", tr!("Version"), plugin.version.trim())))
+                    .when_some(origin.recorded(), |lines, words| lines.child(line("plugin-confirm-from", tr!("From"), words)))
+                    .when(origin == plugins_review::Origin::NotRecorded, |lines| lines.child(line("plugin-confirm-unrecorded", tr!("From"), tr!("not recorded"))))
+                    .when_some(plugin.build_words.as_deref(), |lines, words| lines.child(line("plugin-confirm-build", tr!("Build"), words)))
+                    .children(declared_lines(theme, plugin, ["plugin-confirm-declares".to_string(), "plugin-confirm-places".to_string()]))
+                    .children(access_line(theme, plugin, "plugin-confirm-access".to_string()))
+                    // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508): it may hold Done with a reason, and allows nothing.
+                    .when(plugin.checks_turns, |lines| lines.child(named(div().child(crate::turn_check::CHECKS_TURNS_LINE), || "plugin-confirm-checks".to_string())))
             })
             .child(
                 div()

@@ -3237,6 +3237,7 @@ mod tests {
             build_words: None,
             came_from: None,
             capabilities: vec!["panes.read".into()],
+            declares_said: true,
             cannot_turn_on: Some("needs a newer Cursio".into()),
             checks_turns: true,
             kind: crate::plugin_proto::PluginKind::Luau,

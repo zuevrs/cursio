@@ -148,9 +148,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // The new fact (the calm Permissions page): the group `Window capture` is its switch alone while the capture is off; its key and the switch of the words are drawn only while it is on, and a row that a switch
     // turns on is never dimmed (it is not drawn), so the card at the default settings is one row.
     ("Permissions", "Window capture", 1, "the switch of the capture of the window in front stands alone while it is off: the key and the words that belong to it are drawn only while it is on, and are two rows more"),
-    // MENDED to the NEW fact (the switch `Plan without asking`, key `agents_may_switch_mode`): it stands last in `More` of the Tools page, after `Thread briefing`, and with the two browsers that the Mac of the tests has
-    // the fold holds nine rows, the eight that it had and this one.
-    ("Tools", "fold tools", 9, "the fold More of the Tools page: the rows of the browser, the key for pointing at the screen and the button to try it, Claude Code's limits and the two seldom wanted switches that end it, Thread briefing and Plan without asking"),
+    // Mended to the new fact (the Tools page has two tabs): the browser's rows are the second tab and no longer stand in `More`, which holds five rows now (the pointer to the key for the screen, `Try pointing`,
+    // Claude Code's limits and the two seldom wanted switches that end it), within the rule, so the line that listed `fold tools` at nine is taken out.
 ];
 
 // ---- the cards of a page ------------------------------------------------------------------------------------------------------------

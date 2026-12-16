@@ -268,6 +268,10 @@ impl SettingsView {
                 window.focus(&typing, cx);
             }
         } else if let Some(title) = place.target {
+            // Tools is two tabs: a row is put back on the tab that has it, whichever tab the page was left on since.
+            if place.page == Page::Tools {
+                self.tools_tab_for_row(title);
+            }
             let group = self.searchable_of(place.page).into_iter().find(|(shown, ..)| *shown == title).map(|(_, _, _, group)| group);
             if let Some(group) = group {
                 self.expanded_advanced.extend(group);

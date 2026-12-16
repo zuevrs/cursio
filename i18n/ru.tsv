@@ -10635,3 +10635,40 @@ The words are too long to be sent as one message	Слова слишком дл�
 Talk with {agent}	Поговорить с {agent}
 Talk with {agent}, hands-free	Поговорить с {agent} без рук
 Sends in {time}. Press {key} or Cancel to drop it, or keep talking	Отправится через {time}. Нажмите {key} или «Отмена», чтобы сбросить, или продолжайте говорить
+
+# The Tools page: its two tabs, the agent whose access is shown, and what holds for every agent (src/settings_ui/tools_page/)
+Agent permissions	Разрешения агентов
+For {agent} only. Each line says where it comes from	Только для {agent}. Каждая строка говорит, откуда она берётся
+These hold for all agents. What is chosen for one agent above comes first	Это действует для всех агентов. Выбор для одного агента выше важнее
+Looking for the agents on this computer…	Ищем агентов на этом компьютере…
+run agents in Cursio's panes	запускать агентов в панелях Cursio
+read Cursio's panes	читать панели Cursio
+use Cursio's browser	пользоваться браузером Cursio
+look at what Cursio's browser shows	смотреть, что показывает браузер Cursio
+read the project's files and git state, and start and archive tasks	читать файлы проекта и состояние git, запускать и архивировать задачи
+read the project's files and git state	читать файлы проекта и состояние git
+commit, push and open pull requests	делать коммиты, отправлять их и открывать пулл-реквесты
+see what the checks of a pull request say	видеть, что говорят проверки пулл-реквеста
+see any window	видеть любое окно
+see and work any window	видеть любое окно и работать в нём
+see the windows of {}	видеть окна {}
+see and work the windows of {}	видеть окна {} и работать в них
+use plugin tools	пользоваться инструментами плагинов
+use read-only plugin tools	пользоваться инструментами плагинов только для чтения
+and	и
+use Cursio's tools	пользоваться инструментами Cursio
+Tools on its own list	Свой список инструментов
+Open its page	Открыть его страницу
+Cursio does not read this agent's rules yet. Its own settings hold them	Cursio пока не читает правила этого агента. Они хранятся в его собственных настройках
+From its own list of tools	Из собственного списка инструментов агента
+Cursio does not change its list	Cursio не меняет его список
+Another change is going on	Сейчас идёт другое изменение
+Review access	Проверить доступ
+Not turned on	Не включён
+Comes with Cursio	Входит в состав Cursio
+Source not recorded	Источник не записан
+not recorded	не записано
+not stated	не указано
+its manifest does not say	в манифесте этого нет
+Installing it does not turn it on.	Установка не включает плагин.
+Stays off until you turn it on	Остаётся выключенным, пока вы не включите

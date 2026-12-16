@@ -445,8 +445,8 @@ impl SettingsView {
         calm::calmed(words_room(drawn(self.row_told(tr!("Browser"), Some((SharedString::from(text), self.browser_colour(tone))), BROWSER_WORDS, control)), STATUS_ROOM))
     }
 
-    /// The browser's rows, in two lists: what stands on the page under a head of its own (how the browser stands, with the buttons that state can use, and when the panel opens), and
-    /// what a person seldom changes and that goes behind `More` (what the address field searches with, how far a page is zoomed, what browsers there are, and the reset).
+    /// The browser's rows, in two lists that the Browser tab lays out one after the other: how the browser stands, with the buttons that state can use, and when the panel opens, and then what a
+    /// person seldom changes (what the address field searches with, how far a page is zoomed, what browsers there are, and the reset).
     pub(super) fn browser_items(&self, cx: &mut Context<Self>) -> (Vec<Item>, Vec<Item>) {
         let theme = self.theme;
         let browser = &self.browser;
@@ -476,8 +476,8 @@ impl SettingsView {
             || "settings-browser-reset".to_string(),
         );
 
+        // The head of the page's second tab is the tab's own name, so no word stands over the rows.
         let page = vec![
-            Item::Heading(tr!("Browser")),
             Item::About(tr!("Agents use a profile of their own.")),
             self.browser_status_item(cx),
             calm::calmed(self.row(

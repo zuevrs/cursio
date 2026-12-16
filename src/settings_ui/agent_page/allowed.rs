@@ -51,7 +51,7 @@ impl Told {
 
 /// How an agent's own rules stand, as their line says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Own {
+pub(in crate::settings_ui) struct Own {
     /// At the right: how many the file allows and denies in the card's words, `None set`, or `Not read yet`.
     pub value: String,
     /// Under the title: where the rules are, or why they are not read and where the agent lists them.
@@ -65,7 +65,7 @@ pub(super) struct Own {
 }
 
 /// The agent's own rules as the page says them, or none where nothing is known of them and so nothing is said. `file` and `facts` are what the page read of the agent's settings.
-pub(super) fn own_of(vendor: VendorId, file: Option<&FileFact>, facts: Option<&Facts>) -> Option<Own> {
+pub(in crate::settings_ui) fn own_of(vendor: VendorId, file: Option<&FileFact>, facts: Option<&Facts>) -> Option<Own> {
     let card = vendor.spec();
     let key = card.settings_sheet.and_then(|sheet| sheet.keys.iter().find(|key| key.kind == KeyKind::PermissionRules));
     let (screen, thread) = (card.own_screen.allowed.on_screen(), if let Way::Thread(word) = card.own_screen.allowed { Some(word) } else { None });

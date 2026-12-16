@@ -504,6 +504,8 @@ pub fn parse_manifest(raw: &str, folder_name: &str) -> Result<PluginManifest, St
     // A layer of a scene that is like an earlier one (`like = N`) gets that layer's table before the manifest is read from the text's tables.
     backgrounds::share_tables(&mut table, raw)?;
 
+    // An empty list is the plugin saying that it uses nothing; no key is it saying nothing (the card tells them apart).
+    let declares_said = table.contains_key("capabilities");
     let json_val = serde_json::to_value(&table).map_err(|e| format!("line 1: {e}"))?;
     let mut manifest: PluginManifest = serde_json::from_value(json_val).map_err(|err| {
         let msg = err.to_string();
@@ -515,6 +517,7 @@ pub fn parse_manifest(raw: &str, folder_name: &str) -> Result<PluginManifest, St
         format!("line {line}: {msg}")
     })?;
     manifest.unknown = unknown;
+    manifest.declares_said = declares_said;
     // What a plugin calls itself and says of itself is shown as it comes, so it is cut here, once, to what the window can show (b4901): the plugin is not refused for the length of a word.
     manifest.name = crate::graphemes::head(&manifest.name, MAX_NAME_LETTERS).to_string();
     manifest.description = crate::graphemes::head(&manifest.description, MAX_DESCRIPTION_LETTERS).to_string();
@@ -1955,6 +1958,7 @@ impl PluginSlot {
                     build_words: if m.is_luau() { None } else { crate::plugin_build::build_words(m.build.as_deref(), &self.dir) },
                     came_from: self.source_info.as_ref().and_then(PluginSource::came_from_line),
                     capabilities: needs::declared(m),
+                    declares_said: m.declares_said,
                     // A plugin that is on has been through the turn-on, so only one that is off is looked at.
                     cannot_turn_on: if self.enabled { None } else { needs::turn_on_refusal(m, &self.dir, needs::RUNNING) },
                     checks_turns: m.checks_turns,
@@ -1990,6 +1994,7 @@ impl PluginSlot {
                 build_words: None,
                 came_from: None,
                 capabilities: Vec::new(),
+                declares_said: false,
                 cannot_turn_on: None,
                 checks_turns: false,
                 kind: PluginKind::Process,
@@ -5280,6 +5285,9 @@ mod kept_tests;
 mod source_record_tests;
 #[cfg(test)]
 mod approval_files_tests;
+// A plugin that is only installed starts nothing, a change after the approval asks again, and a restart keeps what was said and invents none.
+#[cfg(test)]
+mod inert_install_tests;
 #[cfg(test)]
 mod windows_path_tests;
 // What the host keeps of a plugin's manifest between its looks: a file that was left alone is read and parsed once, one that was written again is what it holds now.

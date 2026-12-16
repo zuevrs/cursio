@@ -64,6 +64,7 @@ mod library_page;
 pub(crate) mod plugins_get;
 mod plugins_list;
 pub(crate) mod plugins_page;
+mod plugins_review;
 mod schedules;
 mod schedule_form;
 mod schedule_when;
@@ -1381,8 +1382,8 @@ pub struct SettingsView {
     /// What was done for an agent, in a few words, and whether it went wrong:
     /// until the page is left.
     tools_said: Vec<(mcp_setup::Agent, String, bool)>,
-    /// The agent whose row of the Tools page is open (what it has and can do, and `Take away`): one at a time.
-    tools_open: Option<welcome::Agent>,
+    /// What the Tools page remembers: its tab, the agent chosen on the first tab, and what each agent's own permission rules came to (`tools_page::tabs`).
+    tools_memory: tools_page::tabs::Memory,
     /// Whether the agents that are not installed are listed on the Tools page, or stand behind its one line `Not installed: N`: the Agents page's list is folded the same way.
     tools_missing_shown: bool,
     /// Whether Claude Code's status line is Cursio's, which is how Cursio is told its limits, and whether that is
@@ -1660,7 +1661,7 @@ impl SettingsView {
             tools: if initial_page == Page::Tools { read_tools() } else { Vec::new() },
             tools_busy: None,
             tools_said: Vec::new(),
-            tools_open: None,
+            tools_memory: tools_page::tabs::Memory::default(),
             tools_missing_shown: false,
             claude_limits: initial_page == Page::Tools && tools_page::limits_now(),
             limits_busy: false,
@@ -1756,6 +1757,10 @@ impl SettingsView {
         }
         if view.page == Page::Customize {
             view.library_refresh(cx);
+        }
+        // The page of the tools may be the one that opens first: the agent that is chosen has its own rules read at once.
+        if view.page == Page::Tools {
+            view.tools_rules_ask(cx);
         }
         view.look_at_ssh_hosts(cx);
         view
@@ -1905,6 +1910,10 @@ impl SettingsView {
         if page == Page::Terminal {
             self.show_terminal_tab_of(title, group);
         }
+        // Tools is two tabs: the tab that has the row is the one that stands when it is lit.
+        if page == Page::Tools {
+            self.tools_tab_for_row(title);
+        }
         self.expanded_advanced.extend(group);
         self.light_row(page, title, window, cx);
     }
@@ -2009,7 +2018,10 @@ impl SettingsView {
             // What an agent has of the tools may have been changed from outside.
             self.tools = read_tools();
             self.tools_said.clear();
-            self.tools_open = None;
+            // What the agents' own rules say may have been changed from outside as well: they are read again, for the agent that is chosen.
+            self.tools_memory.rules.clear();
+            self.tools_memory.reads.clear();
+            self.tools_rules_ask(cx);
         }
         if page == Page::Tools && !self.limits_busy {
             self.claude_limits = tools_page::limits_now();
@@ -2997,10 +3009,7 @@ impl SettingsView {
                 // What went wrong is told as it was; what went right in a few words, once the list that was read again says so.
                 let after = this.tools.iter().find(|entry| entry.give() == Some(agent)).map(|entry| &entry.standing);
                 let said = tools_page::tools_verdict(remove, &lines, after);
-                // A change that went wrong opens the row that says why: the word on the row has not changed, and nothing else would tell.
-                if said.1 {
-                    this.tools_open = Some(welcome::Agent::from(agent.id()));
-                }
+                // What was said is kept under the agent it is about, and is drawn under that agent's line and no other's: the chooser is where the person left it.
                 this.tools_said.push((agent, said.0, said.1));
                 cx.notify();
             });
@@ -3109,8 +3118,6 @@ impl SettingsView {
                     // The tray of this visit's changes, or what an Undo said, was put away.
                 } else if self.customize_escape(window, cx) {
                     // Something of the Customize page was put away: the words in its search, the menu of places, the form, the open row.
-                } else if self.close_tools_panel(window, cx) {
-                    // A row of the Tools page was open: it is shut, and the settings stay.
                 } else {
                     // The window goes, unless the form of an Automation holds words that no Save has kept: that asks first.
                     self.schedule_way_out(true, cx);
@@ -5285,7 +5292,7 @@ impl SettingsView {
                 } else {
                     entries.push((tr!(plugins_list::INSTALLED_TITLE), String::new(), plugins_list::INSTALLED_WORDS, None));
                 }
-                entries.push((tr!("Add a plugin"), String::new(), plugins_get::GET_WORDS, None));
+                entries.push((tr!("Add a plugin"), tr!(plugins_get::ADD_HINT).to_string(), plugins_get::GET_WORDS, None));
                 entries.push((tr!("Write one"), tr!("An agent writes it for you").to_string(), plugins_list::NEW_WORDS, None));
                 if !self.plugins.catalog_entries.is_empty() {
                     entries.push((tr!(plugins_list::CATALOGUE_TITLE), String::new(), plugins_list::CATALOGUE_WORDS, None));

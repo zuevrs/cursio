@@ -13,7 +13,8 @@ use crate::workspace::plugins::{self as plugin_words, PluginProgressState};
 
 /// The words that find the list of the installed plugins, and the line that does.
 pub(super) const INSTALLED_TITLE: &str = tr_const!("Installed plugins");
-pub(super) const INSTALLED_WORDS: &str = "plugins installed running off failed needs approval invalid safe mode reload logs switch settings update rollback";
+pub(super) const INSTALLED_WORDS: &str =
+    "plugins installed running off failed needs approval invalid safe mode reload logs switch settings update rollback review access permissions source version declares";
 
 /// The catalogue's title and the words that find it.
 pub(super) const CATALOGUE_TITLE: &str = tr_const!("Catalog");
@@ -77,6 +78,10 @@ impl SettingsView {
         if let Some(words) = plugin.cannot_turn_on.as_deref() {
             return Some((SharedString::from(plugin_words::cut(words, calm::HINT_CHARS_MOST)), theme.warn));
         }
+        // A plugin that waits for a look says that it is not on, where it came from and what it says it uses, in place of what it does: its open line and its card say that.
+        if plugins_review::needs_review(plugin) {
+            return Some((SharedString::from(plugin_words::cut(&plugins_review::row_hint(plugin), calm::HINT_CHARS_MOST)), theme.text_dim));
+        }
         let description = plugin.description.trim();
         (!description.is_empty()).then(|| (SharedString::from(plugin_words::cut(description, calm::HINT_CHARS_MOST)), theme.text_dim))
     }
@@ -105,6 +110,9 @@ impl SettingsView {
             })
         });
         let flip_id = id.clone();
+        // The switch would turn a plugin that was never looked at on in one press, so a plugin that waits for a look has the way to the card that says what it is and what it asks instead (`plugins_review`);
+        // the name that a script clicks stays the same, and the card is what the press opens.
+        let review = plugins_review::needs_review(plugin);
         let toggle = named(
             // The press on the switch is the switch's: it does not open the line.
             div()
@@ -112,12 +120,17 @@ impl SettingsView {
                 .flex()
                 .flex_none()
                 .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
-                .child(
+                .child(if review {
+                    widgets::button(SharedString::from(format!("plugin-review-btn-{id}")), tr!("Review access"), Kind::Secondary, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_flip(&flip_id, true, cx)))
+                        .into_any_element()
+                } else {
                     Switch::new(SharedString::from(format!("plugin-toggle-switch-{id}")))
                         .checked(on)
                         .disabled(!can_flip)
-                        .on_click(cx.listener(move |this, flipped: &bool, _, cx| this.plugin_flip(&flip_id, *flipped, cx))),
-                ),
+                        .on_click(cx.listener(move |this, flipped: &bool, _, cx| this.plugin_flip(&flip_id, *flipped, cx)))
+                        .into_any_element()
+                }),
             {
                 let name = format!("plugin-toggle-{id}");
                 move || name
@@ -193,22 +206,31 @@ impl SettingsView {
                 },
             )
         });
-        if !plugin.version.is_empty() || included.is_some() {
+        // No record names where the plugin came from (it was put in the folder by hand, or by an install that kept none): said as it is, and never guessed.
+        let unrecorded = (plugins_review::Origin::of(plugin) == plugins_review::Origin::NotRecorded).then(|| {
+            named(div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(tr!("Source not recorded"))), {
+                let name = format!("plugin-unrecorded-{id}");
+                move || name
+            })
+        });
+        if !plugin.version.is_empty() || included.is_some() || unrecorded.is_some() {
             detail = detail.child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(8.0))
                     .when(!plugin.version.is_empty(), |row| row.child(div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(plugin.version.clone()))))
-                    .children(included),
+                    .children(included)
+                    .children(unrecorded),
             );
         }
-        // A plugin that comes with Cursio is turned on without a card that asks, so what it declares is said here, as the card that asks would.
-        if plugin.included {
-            let declared = plugins_page::declared_lines(theme, plugin, [format!("plugin-declares-{id}"), format!("plugin-places-{id}")]);
-            if !declared.is_empty() {
-                detail = detail.child(div().flex().flex_col().gap(px(2.0)).children(declared));
-            }
+        // What a plugin declares is said under its name for every plugin, so that it is known before the plugin is turned on and after, and not only on the card that asks; a plugin that comes with Cursio is turned on
+        // with no card, so here is the one place that says it.
+        let mut declared = plugins_page::declared_lines(theme, plugin, [format!("plugin-declares-{id}"), format!("plugin-places-{id}")]);
+        declared.extend(plugins_page::access_line(theme, plugin, format!("plugin-access-{id}")));
+        if !declared.is_empty() {
+            detail = detail.child(div().flex().flex_col().gap(px(2.0)).children(declared));
         }
         // What went wrong stands under the name already, and here whole only when that line had to be cut; then what a plugin that changed has to say, and why this Cursio will not turn it on.
         if let Some(line) = plugin_words::failure_line(&plugin.status).filter(|line| cut_under_the_name(line)) {
@@ -392,7 +414,14 @@ impl SettingsView {
                     .line_height(px(17.0))
                     .text_color(theme.text_dim)
                     .child(SharedString::from(entry.description.clone()))
-                    .child(div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(crate::plugin_proto::short_source_url(&entry.source, None)))),
+                    .child(div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(crate::plugin_proto::short_source_url(&entry.source, None))))
+                    // Installing and turning on are two steps: what is installed waits off, and its row in the list above is where it is looked at and turned on.
+                    .when(!installed, |lines| {
+                        lines.child(named(div().text_size(px(11.5)).text_color(theme.text_faint).child(tr!("Installing it does not turn it on.")), {
+                            let name = format!("catalog-note-{id}");
+                            move || name
+                        }))
+                    }),
                 {
                     let name = format!("catalog-detail-{id}");
                     move || name
