@@ -1938,6 +1938,17 @@ pub(crate) fn options_ok(args: &[String]) -> Result<(), String> {
     crate::control::check_options("cursio adapters", args, &["--json", "--help", "-h"])
 }
 
+/// The first word that the verb of `words` has no use for: `install`, `update` and `path` take one name, and `list` and `help` none. A second name is not read, and
+/// `install claude codex` would install the first and say nothing of the second. A word that is no verb is left to the match in `command`, which says so.
+pub(crate) fn surplus_word<'a>(words: &[&'a String]) -> Option<&'a String> {
+    let names = match words.first()?.as_str() {
+        "install" | "update" | "path" => 1,
+        "list" | "help" => 0,
+        _ => return None,
+    };
+    words.get(1 + names).copied()
+}
+
 pub fn command(args: &[String]) -> i32 {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print!("{USAGE}");
@@ -1947,9 +1958,13 @@ pub fn command(args: &[String]) -> i32 {
         eprintln!("{message}");
         return 2;
     }
+    let words: Vec<&String> = args.iter().filter(|arg| !arg.starts_with("--")).collect();
+    if let Some(extra) = surplus_word(&words) {
+        eprintln!("cursio adapters {}: {extra} is not wanted here (`cursio adapters --help` says what each word takes)", words[0]);
+        return 2;
+    }
     let w = Where::here();
     let json = args.iter().any(|arg| arg == "--json");
-    let words: Vec<&String> = args.iter().filter(|arg| !arg.starts_with("--")).collect();
     let (verb, name) = (words.first().map(|word| word.as_str()), words.get(1).copied());
     let say_progress = |adapter: &Adapter, what: &str| eprintln!("cursio adapters: {what} {}", adapter.display);
     match verb {
@@ -2035,6 +2050,10 @@ mod warm_tests;
 #[cfg(test)]
 #[path = "adapters_pin_tests.rs"]
 mod pin_tests;
+
+#[cfg(test)]
+#[path = "adapters_words_tests.rs"]
+mod words_tests;
 
 #[cfg(test)]
 #[path = "adapters_lock_tests.rs"]

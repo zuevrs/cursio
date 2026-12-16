@@ -1391,6 +1391,23 @@ pub fn find_machine(config: &Config, name: &str) -> Result<MachineConfig, String
         .ok_or_else(|| format!("no machine is called {} ({})", remote::one_line(name), remote::one_line(&config.machine_names())))
 }
 
+/// The config for a command whose answer is made of what the person has set: `agent list` names their profiles and the agents they added, and `agent start`
+/// takes one of them. A config that cannot be read whole is read as far as it goes, or not at all (the defaults), and an answer that is smaller for it would pass
+/// for their whole config (a profile that is there, and "none is set" said of it). What is wrong is said on `err` first, as `machine list`, `schedule list` and
+/// `worktree new` say it, unless `said_already`: `--machine` said it when it took the computer (`use_machine`).
+fn config_said(loaded: (Config, Option<String>), said_already: bool, err: &mut dyn std::io::Write) -> Config {
+    let (config, problem) = loaded;
+    if let Some(problem) = problem.filter(|_| !said_already) {
+        let _ = writeln!(err, "cursio: {problem}");
+    }
+    config
+}
+
+/// `config_said` for the config that this command line reads, on the error output.
+fn config_of_the_person() -> Config {
+    config_said(Config::load(), machine().is_some(), &mut std::io::stderr())
+}
+
 /// Makes the commands that follow be about a machine.
 fn use_machine(name: &str) -> Result<(), String> {
     let (config, problem) = Config::load();
@@ -1448,6 +1465,16 @@ pub fn panes_of(line: &mut Line) -> Result<Vec<PaneInfo>, String> {
         Reply::Panes(panes) => Ok(panes),
         Reply::Error { message, .. } => Err(message),
         _ => Err("the server answered something else".into()),
+    }
+}
+
+/// A command about ONE pane or tab is given one word to name it. A second was never read: `close 3 4` closed pane 3 and said nothing of 4, which stayed open and
+/// went on working, `tab close 2 3` closed tab 2 alone, and a name typed in pieces (`close my pane`) was taken for the pane that begins with `my`. It is refused before
+/// the server is asked anything.
+fn only_one(args: &Args, verb: &str, what: &str) -> Result<(), String> {
+    match args.words.get(1) {
+        Some(extra) => Err(format!("{verb} is about one {what}: {extra} is not wanted here (one command for each {what})")),
+        None => Ok(()),
     }
 }
 
@@ -2191,6 +2218,7 @@ fn start(line: &mut Line, launch: &Launch) -> Result<u32, String> {
 
 fn read(rest: &[String]) -> Done {
     let args = Args::read(rest, &[], &["-n", "--lines", "--at"])?;
+    only_one(&args, "read", "pane")?;
     let lines = args
         .number(&["-n", "--lines"])?
         .map_or(0, |number| number as usize);
@@ -2824,6 +2852,7 @@ fn name(rest: &[String]) -> Done {
 
 fn close(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--subtree"], &[])?;
+    only_one(&args, "close", "pane")?;
     let mut line = connect(false)?;
     let pane = target(&mut line, args.words.first())?;
     let req = if args.flag(&["--subtree"]) {
@@ -2926,6 +2955,7 @@ fn restarted_json(old: u32, new: u32) -> Value {
 /// door, since an agent never restarts a pane for itself.
 fn restart(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--json"], &[])?;
+    only_one(&args, "restart", "pane")?;
     let mut line = connect(false)?;
     let pane = target(&mut line, args.words.first())?;
     if !line.serves(crate::wire::READS_RESTART) {
@@ -3060,6 +3090,7 @@ fn show_tab(line: &mut Line, tab: u32) -> Result<u32, String> {
 
 fn tab_go(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--json"], &[])?;
+    only_one(&args, "tab go", "tab")?;
     let wanted = args.words.first().ok_or("which tab? (`cursio tab ls` lists them)")?;
     let mut line = connect(false)?;
     let panes = panes_of(&mut line)?;
@@ -3410,6 +3441,7 @@ fn find_tab<'a>(tabs: &'a [TabSummary], wanted: &str) -> Result<&'a TabSummary, 
 
 fn tab_close(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--subtree"], &[])?;
+    only_one(&args, "tab close", "tab")?;
     let wanted = args.words.first().ok_or("which tab? (`cursio tab ls` lists them)")?;
     let mut line = connect(false)?;
     let panes = panes_of(&mut line)?;
@@ -3653,6 +3685,7 @@ pub(crate) fn interrupt_pane_and_wait(
 
 fn agent_stop(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--json"], &["--timeout"])?;
+    only_one(&args, "agent stop", "pane")?;
     let timeout = args.seconds(&["--timeout"])?;
     let mut line = connect(false)?;
     let pane = target(&mut line, args.words.first())?;
@@ -3667,6 +3700,7 @@ fn agent_stop(rest: &[String]) -> Done {
 
 fn agent_explain(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--json"], &["--stalled-after"])?;
+    only_one(&args, "agent explain", "pane")?;
     let stalled_after = args
         .number(&["--stalled-after"])?
         .unwrap_or(DEFAULT_STALLED_AFTER_SECS);
@@ -3975,7 +4009,7 @@ fn agent_list(rest: &[String]) -> Done {
     if !args.words.is_empty() {
         return Err("usage: cursio agent list [--json]".into());
     }
-    let config = Config::load().0;
+    let config = config_of_the_person();
     let roster = crate::catalogue::agent_roster(&config);
     if args.flag(&["--json"]) {
         println!("{}", serde_json::to_string_pretty(&agent_list_json(&config, &roster)).unwrap_or_default());
@@ -4099,7 +4133,7 @@ fn agent_start(rest: &[String]) -> Done {
     if args.words.is_empty() && profile.is_none() {
         return Err("which agent? (cursio agent start claude)".into());
     }
-    let config = Config::load().0;
+    let config = config_of_the_person();
     let model = args.option(&["--model"]);
     // A profile (`[[profile]]`, `agent_list` names them) is the agent and its model, effort and mode in one word: the line is made from it, and the
     // power of its mode is read from that line by the same rule as every other start (`vendors::power`: a start in a mode that gives more than
@@ -5591,6 +5625,14 @@ mod start_prompt_line_tests;
 /// The depth that `cursio whoami` says is left, for a limit of the largest number.
 #[cfg(test)]
 mod whoami_depth_tests;
+
+/// A config that could not be read whole is said before the answers that are made of it (`agent list`, `agent start --profile`).
+#[cfg(test)]
+mod config_said_tests;
+
+/// A command about one pane or tab is given one word, and a second is refused.
+#[cfg(test)]
+mod only_one_tests;
 
 /// What a shell of Windows says of a program that it did not find is a failed start, as the words of the other shells are.
 #[cfg(test)]

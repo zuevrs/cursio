@@ -751,9 +751,14 @@ pub fn change_one(agent: Agent, remove: bool, dry: bool, all: bool, serve: &[Str
     out
 }
 
-/// `cursio mcp status` takes no option: one that is given is said (the old way was to list the agents and say nothing of it).
+/// `cursio mcp status` takes no option and no word: one that is given is said (the old way was to list the agents and say nothing of it, and a name after it
+/// read as the one agent that was asked about while all of them were listed).
 pub(crate) fn status_options_ok(args: &[String]) -> Result<(), String> {
-    crate::control::check_options("cursio mcp status", args, &[])
+    crate::control::check_options("cursio mcp status", args, &[])?;
+    match args.iter().find(|word| word.as_str() != "--") {
+        Some(word) => Err(format!("cursio mcp status: {word} is not wanted here (it lists every agent and takes no name: `cursio mcp --help` says what each word takes)")),
+        None => Ok(()),
+    }
 }
 
 /// `cursio mcp status`.
@@ -809,6 +814,9 @@ pub fn config(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod scope_tests;
+
+#[cfg(test)]
+mod status_words_tests;
 
 #[cfg(test)]
 mod first_copy_tests;

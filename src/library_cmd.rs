@@ -139,6 +139,10 @@ pub fn run_with(library: &Library, folders: &Folders, args: &[String], said: &mu
         said.out.push_str(HELP);
         return if opts.has("--help") { 0 } else { 2 };
     }
+    if let Some(why) = surplus(&opts.words) {
+        said.problem(why);
+        return 2;
+    }
     let verb = opts.words[0].as_str();
     let result = match verb {
         "list" => list(library, folders, &opts, said),
@@ -181,6 +185,18 @@ fn kind_of(opts: &Opts, at: usize) -> Result<Kind, (i32, String)> {
 
 fn name_of(opts: &Opts, at: usize, what: &str) -> Result<String, (i32, String)> {
     opts.words.get(at).cloned().map_or_else(|| usage(format!("which {what}? give its name")), Ok)
+}
+
+/// The first word after the ones that a verb takes, told before anything is done: `remove skill a b` took `a` away and said nothing of `b`, which stayed in the library
+/// and in every agent. `install` and `uninstall` take several names and `import` reads its own words, so they have none to refuse.
+fn surplus(words: &[String]) -> Option<String> {
+    let takes = match words.first()?.as_str() {
+        "list" => 2,
+        "show" | "add" | "remove" => 3,
+        _ => return None,
+    };
+    let extra = words.get(takes)?;
+    Some(format!("`{extra}` is not wanted after `{}` (cursio library --help)", words[..takes].join(" ")))
 }
 
 /// The agents asked for with `--agent`, or all that there are.
@@ -712,6 +728,9 @@ mod json_path_tests;
 
 #[cfg(test)]
 mod remove_problem_tests;
+
+#[cfg(test)]
+mod surplus_tests;
 
 #[cfg(test)]
 mod take_in_tests;
