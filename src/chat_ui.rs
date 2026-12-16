@@ -1054,16 +1054,51 @@ fn paths_on(item: &ClipboardItem) -> Option<Vec<PathBuf>> {
     })
 }
 
-/// What a paste puts on the quick-entry bar when the clipboard holds files or a picture: the files that were copied in the Finder, or a
-/// copied picture kept as a file among the pasted ones. None where it holds neither, and the field pastes words as it does.
-pub(crate) fn files_on(item: &ClipboardItem) -> Option<Vec<PathBuf>> {
+/// What a paste on the quick-entry bar comes to (`bar_paste`).
+#[derive(Debug, PartialEq)]
+pub(crate) enum BarPaste {
+    /// Files that were copied in the Finder, or a copied picture kept as a file among the pasted ones: they go on the bar.
+    Files(Vec<PathBuf>),
+    /// A picture that cannot go with the message, and the line that says why. The key was the picture's: the clipboard holds no words, so
+    /// the field would paste nothing after it, and without the line nothing would show that the paste did anything.
+    Refused(String),
+    /// Neither: words, or nothing that the bar takes. The field pastes them as it does.
+    Words,
+}
+
+/// What a paste on the quick-entry bar makes of the clipboard: the files that were copied in the Finder, or a copied picture kept as a file among the
+/// pasted ones, or the line that says why a picture is not (it is over the most that goes with a message, or no file could be made of it). Words win over a
+/// picture, and files over both, as the Thread's field has it.
+pub(crate) fn bar_paste(item: &ClipboardItem) -> BarPaste {
+    bar_paste_by(item, |picture| keep_picture(picture, &pasted_dir()))
+}
+
+/// `bar_paste` with the way that a picture is kept as a file given, so that a test says a write that fails, or none at all.
+fn bar_paste_by(item: &ClipboardItem, keep: impl FnOnce(&Picture) -> std::io::Result<PathBuf>) -> BarPaste {
     if let Some(paths) = paths_on(item) {
-        return Some(paths);
+        return BarPaste::Files(paths);
     }
-    // A picture over the most that goes with a message is not written to the disk: it is weighed before it is copied.
-    picture_size_on(item).filter(|size| *size <= chat::MOST_FILE)?;
-    let picture = picture_on(item)?;
-    keep_picture(&picture, &pasted_dir()).ok().map(|path| vec![path])
+    let Some(size) = picture_size_on(item) else { return BarPaste::Words };
+    // A picture over the most that goes with a message is not written to the disk: it is weighed before it is copied, and refused in the same words as the Thread's field has.
+    if let Some(said) = heavy_picture_words(size) {
+        return BarPaste::Refused(said);
+    }
+    let Some(picture) = picture_on(item) else { return BarPaste::Words };
+    match keep(&picture) {
+        Ok(path) => BarPaste::Files(vec![path]),
+        Err(why) => BarPaste::Refused(not_kept_words(&why)),
+    }
+}
+
+/// Why a picture of `size` bytes does not go with a message: it is over the most that goes with any message. None where it does, at that most and below it.
+fn heavy_picture_words(size: u64) -> Option<String> {
+    refusal_words(tr!("Pasted image"), size, false, "")
+}
+
+/// What the line says of a pasted picture that no file could be made of: `Pasted image: it could not be kept for the message: the disk is full`.
+fn not_kept_words(why: &std::io::Error) -> String {
+    let lead = tr!("Pasted image");
+    tr_f!("{lead}: it could not be kept for the message: {}", crate::io_words::why(why), lead = lead)
 }
 
 /// Paths as words of a message, as a paste of them is: one after the other with a space between, a path that has a space or a quote in it in double quotes, with each quote of it

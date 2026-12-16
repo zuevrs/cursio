@@ -5,6 +5,7 @@
 //! sends nothing: it tells the shell what was asked as a `QuickEvent`, and the shell answers with a note when something could not be sent.
 
 use crate::whole_letters::WholeLetters as _;
+use crate::chat_ui::BarPaste;
 use crate::design::{self, Lit, Surface as _, Tone};
 use crate::probe;
 use crate::quick_entry::{self, Act, Added, Agent, Chip, Chips, Groups, Mods, Target};
@@ -215,13 +216,20 @@ impl QuickEntryView {
     }
 
     /// A paste with files or a picture on the clipboard (a screenshot) puts them on the bar. Whether it did: where the clipboard holds words,
-    /// the field pastes them.
+    /// the field pastes them. A picture that cannot go with the message is said in the bar's one line, and the words and the files already on the bar are as they were.
     fn paste_files(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(files) = cx.read_from_clipboard().as_ref().and_then(crate::chat_ui::files_on) else {
-            return false;
-        };
-        self.add_files(&files, window, cx);
-        true
+        match cx.read_from_clipboard().as_ref().map(crate::chat_ui::bar_paste) {
+            Some(BarPaste::Files(files)) => {
+                self.add_files(&files, window, cx);
+                true
+            }
+            Some(BarPaste::Refused(said)) => {
+                self.note = Some(said);
+                cx.notify();
+                true
+            }
+            Some(BarPaste::Words) | None => false,
+        }
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {

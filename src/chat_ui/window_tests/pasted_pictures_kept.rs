@@ -31,7 +31,10 @@ fn a_picture_of_its_own(tag: &str) -> Vec<u8> {
 /// The picture pasted into a field, as a paste does it: the file that the window keeps for it.
 fn pasted(bytes: &[u8]) -> PathBuf {
     let item = ClipboardItem::new_image(&gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, bytes.to_vec()));
-    files_on(&item).expect("a picture on the clipboard is a file of the message").remove(0)
+    match bar_paste(&item) {
+        BarPaste::Files(mut files) => files.remove(0),
+        other => panic!("a picture on the clipboard is a file of the message: {other:?}"),
+    }
 }
 
 /// What the system does to its temporary folder in time: what lies in it goes. Cursio's folder of data is not in it where a person runs it.

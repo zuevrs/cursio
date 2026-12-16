@@ -104,6 +104,7 @@ mod empty_turn;
 mod waits_rule;
 mod head_starts;
 mod paste_file_rules;
+mod bar_paste;
 mod head_parts;
 mod model_name;
 mod ask_letter_ink;
