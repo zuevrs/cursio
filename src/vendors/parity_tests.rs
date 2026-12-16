@@ -9,6 +9,7 @@
 //! that every cell that is empty says why, and that the list of owed cells only shrinks. The table is printed as markdown (`cargo test parity -- --nocapture`) and written to the file that the
 //! variable `PARITY_TABLE_OUT` names where it is set, for whoever reads the sweep.
 
+use super::effort_look_tests::ON_THE_DEFAULT_LOOK;
 use super::wake::Wake;
 use super::{DEFAULT_EFFORT_LOOK, MarkInk, SignInRoute, VendorId, settings_door};
 use std::fmt::Write as _;
@@ -263,7 +264,9 @@ fn cells(id: VendorId) -> Vec<Cell> {
         Some(row) => Cell::has(format!("`{}`: {}", spec.sign_in, row.ways.iter().map(|way| way.words()).collect::<Vec<_>>().join(", "))),
         None => Cell::empty(&format!("`{}`: no row", spec.sign_in), ""),
     };
-    let effort = if spec.effort_look == DEFAULT_EFFORT_LOOK { typed(id, "effort", "default") } else { Cell::has("own look") };
+    // The cards that have no show of their own are on one list, with the reason for each (`effort_look_tests::ON_THE_DEFAULT_LOOK`). The value of a look cannot say it: dsh and Devin name the calm
+    // comet on a knob themselves, and with the agents' colours gone that is the default look too, so a card is empty here where the list says so and not where its look happens to equal the default.
+    let effort = if ON_THE_DEFAULT_LOOK.contains(&id) { typed(id, "effort", "default") } else { Cell::has("own look") };
     let power = if spec.power.is_known() {
         // The floor is a part of what a card knows (pi has no word and no mode and still says it is always at the top), so it is said in the cell.
         Cell::has(format!("floor {:?}, {} words, {} modes", spec.power.floor, spec.power.words.len(), spec.power.mode_power.len()))
@@ -381,6 +384,29 @@ fn droids_effort_is_owed_for_the_reason_that_was_seen_and_the_card_writes_no_wor
     assert!(!why.contains("no saved page"), "the old reason said that no page lists the names, and the help says where they are: {why}");
     assert!(VendorId::Droid.spec().effort_look == DEFAULT_EFFORT_LOOK, "no word of its own for a top stop and no art of its own");
     assert!(VendorId::Droid.spec().forced_effort.is_none(), "and no setting that forces a level is named");
+}
+
+/// The effort cell is empty for the cards that have no show of their own and for no other. dsh and Devin name the calm comet themselves, which is the default look too since the agents' colours
+/// are one accent: that made their two cells empty with no reason, and neither card says that it has no effort, so no reason is written for them. What the test does not say is what a look is:
+/// only whether the cell is empty.
+#[test]
+fn the_effort_cell_is_empty_only_for_the_cards_that_have_no_show_of_their_own_and_says_why_for_each() {
+    let at = COLUMNS.iter().position(|column| *column == "effort").expect("the table has an effort column");
+    for id in VendorId::ALL {
+        let name = id.spec().display_name;
+        let cell = &cells(id)[at];
+        let line = OWED.iter().find(|(card, column, ..)| *card == id && *column == "effort");
+        if ON_THE_DEFAULT_LOOK.contains(&id) {
+            let why = cell.hole.as_deref().unwrap_or_else(|| panic!("{name} has no show of its own, so its effort cell is empty"));
+            assert!(line.is_some() && why.len() > 40, "{name}: the empty effort cell says why: {why}");
+        } else {
+            assert!(cell.hole.is_none() && cell.text == "own look", "{name}: a card that names a look is not empty because the look equals the default: {:?}", cell.hole);
+            assert!(line.is_none(), "{name}: a card with a look of its own has no line of OWED for its effort");
+        }
+    }
+    for id in [VendorId::Dsh, VendorId::Devin] {
+        assert!(cells(id)[at].hole.is_none(), "{}: its effort cell is not empty", id.spec().display_name);
+    }
 }
 
 #[test]

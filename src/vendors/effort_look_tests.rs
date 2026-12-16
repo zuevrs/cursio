@@ -10,8 +10,9 @@ use std::collections::HashSet;
 /// The cards that take the default look, the look of an agent with no card, because no show of their own was drawn for them. The list only shrinks: a card that is given a
 /// look of its own leaves it, and every rule below holds for that card from then on. Mended to the new fact (the cards of Droid and Antigravity), which are the two so far:
 /// Droid, because the names of its effort levels are the account's (its `-r` takes the levels of its model, and `droid exec --help` lists them for each model of a signed-in account; none was seen,
-/// mended to the new fact on 2026-11-21); Antigravity, because every kind of show that the card draws is already some agent's.
-const ON_THE_DEFAULT_LOOK: &[VendorId] = &[VendorId::Droid, VendorId::Antigravity];
+/// mended to the new fact on 2026-11-21); Antigravity, because every kind of show that the card draws is already some agent's. The table of what the cards say (`parity_tests`) reads its
+/// empty effort cells from this list, since a look that equals the default no longer tells a card with no show of its own from one that names the calm comet itself (dsh and Devin).
+pub(super) const ON_THE_DEFAULT_LOOK: &[VendorId] = &[VendorId::Droid, VendorId::Antigravity];
 
 fn looks() -> Vec<(VendorId, EffortLook)> {
     all().iter().map(|&vendor| (vendor, vendor.spec().effort_look)).collect()

@@ -94,7 +94,7 @@ pub static SPEC: VendorSpec = VendorSpec {
         source: "DeepSeek's blue #4D6BFE, read from DSH Desktop.app/Contents/Resources/app/build/tray-icon.svg, @deepseek-ai/dsh-skill-badge/assets/dsh-badge.md and @deepseek-ai/dsh-client-ui-attachment/lib/client.js (--dsw-alias-brand-primary); the app icon itself (icon.icns and @deepseek-ai/dsh-web-frontend's favicon.svg) is a black whale (#090909) on a #F7F7F8 tile",
     },
     settings_sheet: Some(&SHEET),
-    // dsh: DeepSeek's blue of its mark (see `mark`), darker on a light ground; a comet.
+    // dsh: the calm comet on a knob, named here though it is also the default look; the colour is the theme's one accent for every agent.
     effort_look: EffortLook {
         word: None,
         show: Show::Comet,
