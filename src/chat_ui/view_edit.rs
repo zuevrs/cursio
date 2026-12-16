@@ -286,7 +286,7 @@ impl ChatView {
         if let Some(log) = self.terminal.read(cx).chat() {
             super::view_hunks::marks_before(&mut self.hunk_states, &log.items, keep);
         }
-        self.cached_mcp_servers = (0, Vec::new());
+        self.tool_calls = super::tools_list::Tally::default();
         self.terminal.update(cx, |terminal, cx| {
             terminal.chat_spent(chat::ChatLog::TRUNCATE_TAG + keep, cx);
         });

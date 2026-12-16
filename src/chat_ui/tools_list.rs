@@ -6,6 +6,7 @@
 //! the Thread was started with and how many tools that serves; for every other server the calls that the Thread has seen of it, and nothing of how it stands, because the window is not told.
 
 use super::*;
+use crate::chat::{Rows, RowsMark};
 use crate::config::ChatTools;
 
 /// A server that the agent has called a tool of in this Thread, as its calls name it, and how many calls there were. What the window SAW: it is no state of the server.
@@ -43,14 +44,80 @@ pub(super) fn is_cursio(server: &str) -> bool {
     server.trim().eq_ignore_ascii_case(crate::mcp_setup::NAME)
 }
 
-/// The calls that titles say, added to what was seen: a server is a row once, in the order of its first call, with the count of its calls. The window gives it only the rows of the log
-/// that it has not read yet.
-pub(super) fn note_calls<'a>(seen: &mut Vec<Seen>, titles: impl IntoIterator<Item = &'a str>) {
-    for title in titles {
-        let Some((server, _)) = chat_tools::server_of(title) else { continue };
-        match seen.iter_mut().find(|one| one.server == server) {
-            Some(one) => one.calls += 1,
-            None => seen.push(Seen { server, calls: 1 }),
+/// What the rows of a Thread say of the servers its agent called a tool of: a server is one entry, in the order of its first call, with the count of its calls. The window asks on every
+/// frame, so the rows are read once and then only what changed in them: a Thread grows at its end, but a call made while a message waits in the queue is put in BEFORE that message
+/// (`ChatLog::add`), and a call that is told again may bring a new title. `Rows::first_changed_since` says from which row to look again; the calls counted from there on are taken back and
+/// counted anew, so that what is held is always what reading every row from the first would give, in the same order.
+#[derive(Default)]
+pub(super) struct Tally {
+    seen: Vec<Seen>,
+    /// The rows that were counted as a call of a server, in order, with the server's place in `seen`: what taking back from a row on needs.
+    counted: Vec<(usize, usize)>,
+    /// How many rows were read, and the rows they were (none before the first look).
+    upto: usize,
+    mark: Option<RowsMark>,
+}
+
+impl Tally {
+    /// The servers that were called, in the order of their first call.
+    pub(super) fn seen(&self) -> &[Seen] {
+        &self.seen
+    }
+
+    /// How many rows were read.
+    #[cfg(test)]
+    pub(super) fn upto(&self) -> usize {
+        self.upto
+    }
+
+    /// Brings what is held up to the rows as they are now. Rows that are as they were are not read again, and a Thread that was not changed is not read at all.
+    pub(super) fn read(&mut self, rows: &Rows) {
+        let first = self.mark.map_or(0, |mark| rows.first_changed_since(mark));
+        let len = rows.len();
+        self.mark = Some(rows.mark());
+        if first >= self.upto && len == self.upto {
+            return;
+        }
+        let items: &[Item] = rows;
+        self.read_from(first, len, |at| match &items[at] {
+            Item::Tool(tool) => Some(tool.title.as_str()),
+            _ => None,
+        });
+    }
+
+    /// The rows from `first` on (all that there are, `len`, where that is further) are read again: `title_at` gives the title of the call that a row is, none for a row that is no call.
+    fn read_from<'a>(&mut self, first: usize, len: usize, title_at: impl Fn(usize) -> Option<&'a str>) {
+        let keep = first.min(self.upto).min(len);
+        self.take_back(keep);
+        for row in keep..len {
+            let Some((server, _)) = title_at(row).and_then(chat_tools::server_of) else { continue };
+            let at = match self.seen.iter().position(|one| one.server == server) {
+                Some(at) => at,
+                None => {
+                    self.seen.push(Seen { server, calls: 0 });
+                    self.seen.len() - 1
+                }
+            };
+            self.seen[at].calls += 1;
+            self.counted.push((row, at));
+        }
+        self.upto = len;
+    }
+
+    /// What was counted from row `keep` on is not counted. A server whose calls all stood there was not called before them, so it is no entry any more: those are always the last ones, for
+    /// the entries are in the order of the first call.
+    fn take_back(&mut self, keep: usize) {
+        while let Some(&(row, at)) = self.counted.last() {
+            if row < keep {
+                break;
+            }
+            self.counted.pop();
+            if let Some(one) = self.seen.get_mut(at) {
+                one.calls = one.calls.saturating_sub(1);
+            }
+        }
+        while self.seen.last().is_some_and(|one| one.calls == 0) {
+            self.seen.pop();
         }
     }
 }
@@ -185,6 +252,7 @@ pub(super) fn tools_menu(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat::{ChatLog, Event};
 
     fn seen(calls: &[(&str, usize)]) -> Vec<Seen> {
         calls.iter().map(|(server, calls)| Seen { server: server.to_string(), calls: *calls }).collect()
@@ -260,13 +328,203 @@ mod tests {
         assert_eq!(rows[1].kind, Kind::Other, "a word of the engine about Cursio's tools is no state of another server");
     }
 
+    /// A tally that read `titles` as the rows of a Thread from the first: none stands for a row that is no call.
+    fn tally_of(titles: &[Option<&str>]) -> Tally {
+        let mut tally = Tally::default();
+        tally.read_from(0, titles.len(), |at| titles[at]);
+        tally
+    }
+
+    // Mended to the new fact: the rows are read by a `Tally` (`note_calls`, which was handed titles one after the other, is gone); what is counted and what it is counted for is as it was.
     #[test]
     fn calls_are_counted_by_server_from_the_titles_of_both_ways_agents_word_them() {
-        let mut found = Vec::new();
-        note_calls(&mut found, ["mcp__github__search_issues", "Run ls", "Tool: github/get_issue", "mcp__cursio__panes_list", "mcp__github__search_issues", "mcp____x"]);
-        assert_eq!(found, seen(&[("github", 3), ("cursio", 1)]));
-        // What is read later is added to what was read.
-        note_calls(&mut found, ["mcp__exa__web_search", "mcp__cursio__pane_read"]);
-        assert_eq!(found, seen(&[("github", 3), ("cursio", 2), ("exa", 1)]));
+        let mut titles = vec![
+            Some("mcp__github__search_issues"),
+            Some("Run ls"),
+            Some("Tool: github/get_issue"),
+            Some("mcp__cursio__panes_list"),
+            None,
+            Some("mcp__github__search_issues"),
+            Some("mcp____x"),
+        ];
+        let mut tally = tally_of(&titles);
+        assert_eq!(tally.seen(), seen(&[("github", 3), ("cursio", 1)]));
+        // The rows that came later are added to what was read, and the ones that were read are not asked again.
+        let before = titles.len();
+        titles.extend([Some("mcp__exa__web_search"), Some("mcp__cursio__pane_read")]);
+        let asked = std::cell::RefCell::new(Vec::new());
+        tally.read_from(usize::MAX, titles.len(), |at| {
+            asked.borrow_mut().push(at);
+            titles[at]
+        });
+        assert_eq!(tally.seen(), seen(&[("github", 3), ("cursio", 2), ("exa", 1)]));
+        assert_eq!(*asked.borrow(), (before..titles.len()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_row_changed_in_the_middle_is_read_again_with_what_stands_after_it() {
+        let mut titles = vec![Some("mcp__a__x"), Some("mcp__b__x"), Some("mcp__c__x"), Some("mcp__b__y")];
+        let mut tally = tally_of(&titles);
+        assert_eq!(tally.seen(), seen(&[("a", 1), ("b", 2), ("c", 1)]));
+        // The first call of `b` is told again as a call of `d`: `b` is now first called by its last row, so it comes after `c`.
+        titles[1] = Some("mcp__d__x");
+        tally.read_from(1, titles.len(), |at| titles[at]);
+        assert_eq!(tally.seen(), seen(&[("a", 1), ("d", 1), ("c", 1), ("b", 1)]));
+        // A row that is no call any more takes its count with it, and a server with no call left is no entry.
+        titles[0] = None;
+        tally.read_from(0, titles.len(), |at| titles[at]);
+        assert_eq!(tally.seen(), seen(&[("d", 1), ("c", 1), ("b", 1)]));
+        titles.truncate(2);
+        tally.read_from(2, titles.len(), |at| titles[at]);
+        assert_eq!(tally.seen(), seen(&[("d", 1)]));
+        assert_eq!(tally.seen(), tally_of(&titles).seen());
+    }
+
+    fn began(id: &str, title: &str) -> Event {
+        Event::ToolBegan { id: id.into(), title: title.into(), kind: "other".into(), parent: None, agent: None, args: None }
+    }
+
+    fn said(text: &str, queued: bool) -> Event {
+        Event::User { text: text.into(), queued, files: Vec::new() }
+    }
+
+    fn log_of(events: Vec<Event>) -> ChatLog {
+        let mut log = ChatLog::default();
+        for event in events {
+            log.apply(event);
+        }
+        log
+    }
+
+    /// What reading every row of a Thread from the first says: what a tally that was kept up must always say.
+    fn from_the_first(rows: &Rows) -> Vec<Seen> {
+        let mut tally = Tally::default();
+        tally.read(rows);
+        tally.seen().to_vec()
+    }
+
+    #[test]
+    fn calls_made_while_a_message_waits_in_the_queue_are_counted() {
+        let mut log = log_of(vec![said("one", false), said("two", true)]);
+        let mut tally = Tally::default();
+        tally.read(&log.items);
+        assert!(tally.seen().is_empty());
+        // The calls of the turn that goes on are put in before the message that waits, so what came since the last look is not at the end of the rows.
+        for (id, title) in [("a", "mcp__github__search_issues"), ("b", "mcp__exa__web_search"), ("c", "Tool: github/get_issue"), ("d", "Run ls")] {
+            log.apply(began(id, title));
+            tally.read(&log.items);
+        }
+        assert!(matches!(log.items.last(), Some(Item::User { queued: true, .. })), "the message still waits at the end: {:?}", log.items);
+        assert_eq!(tally.seen(), seen(&[("github", 2), ("exa", 1)]));
+        assert_eq!(tally.upto(), log.items.len());
+        assert_eq!(tally.seen(), from_the_first(&log.items));
+    }
+
+    #[test]
+    fn a_call_that_is_told_again_with_another_name_is_counted_by_the_name_it_has_now() {
+        let mut log = log_of(vec![said("one", false), began("a", "Run ls"), began("b", "mcp__exa__web_search")]);
+        let mut tally = Tally::default();
+        tally.read(&log.items);
+        assert_eq!(tally.seen(), seen(&[("exa", 1)]));
+        log.apply(began("a", "mcp__github__get_issue"));
+        log.apply(began("c", "mcp__exa__web_search"));
+        tally.read(&log.items);
+        assert_eq!(tally.seen(), seen(&[("github", 1), ("exa", 2)]));
+        assert_eq!(tally.seen(), from_the_first(&log.items));
+    }
+
+    /// The titles that a call may have: both ways of wording a call of a tool of a server, aliases of Cursio's own, a name that is no server's and a title that says none.
+    const TITLES: [&str; 11] = [
+        "mcp__github__search_issues",
+        "Tool: github/get_issue",
+        "mcp__exa__web_search",
+        "mcp__cursio__panes_list",
+        "Tool: Cursio/screen_read",
+        "mcp__  figma  __get_file",
+        "Tool:  linear /list_issues",
+        "mcp__github",
+        "mcp____x",
+        "Run ls",
+        "",
+    ];
+
+    fn call(title: &str) -> Item {
+        Item::Tool(crate::chat::Tool {
+            id: String::new(),
+            title: title.to_string(),
+            kind: "other".to_string(),
+            state: crate::chat::ToolState::Done,
+            details: Vec::new(),
+            whole: Vec::new(),
+            parent: None,
+            agent: None,
+            args: None,
+            purpose: None,
+        })
+    }
+
+    /// The servers of the rows as the first reading of the window had them: every title asked in turn, a server added where it is first called.
+    fn by_asking_each(rows: &Rows) -> Vec<Seen> {
+        let mut found: Vec<Seen> = Vec::new();
+        for item in rows.iter() {
+            let Item::Tool(tool) = item else { continue };
+            let Some((server, _)) = chat_tools::server_of(&tool.title) else { continue };
+            match found.iter_mut().find(|one| one.server == server) {
+                Some(one) => one.calls += 1,
+                None => found.push(Seen { server, calls: 1 }),
+            }
+        }
+        found
+    }
+
+    /// Rows that are put in, changed, moved and taken out anywhere, with a look now and then (sometimes after a burst of changes that is more than a reader is told of), and what a
+    /// tally holds after each look is what asking every title in turn says.
+    #[test]
+    fn a_tally_kept_up_is_what_reading_all_the_rows_says_whatever_was_done_to_them() {
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut pick = |below: usize| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            ((state >> 33) as usize) % below
+        };
+        for round in 0..40 {
+            let mut rows = Rows::new(Vec::new());
+            let mut tally = Tally::default();
+            for step in 0..300 {
+                let len = rows.len();
+                match pick(10) {
+                    0 | 1 | 2 => rows.push(if pick(4) == 0 { Item::Said("words".into()) } else { call(TITLES[pick(TITLES.len())]) }),
+                    3 | 4 => rows.insert(pick(len + 1), call(TITLES[pick(TITLES.len())])),
+                    5 if len > 0 => {
+                        let at = pick(len);
+                        if let Some(Item::Tool(tool)) = rows.get_mut(at) {
+                            tool.title = TITLES[pick(TITLES.len())].to_string();
+                        }
+                    }
+                    6 if len > 0 => drop(rows.remove(pick(len))),
+                    7 if len > 1 => rows.swap(pick(len), pick(len)),
+                    8 if len > 0 && pick(6) == 0 => rows.truncate(pick(len)),
+                    9 if len > 0 && pick(5) == 0 => {
+                        // A change that nobody placed: the reader is told nothing of where it was.
+                        for item in rows.iter_mut() {
+                            if let Item::Tool(tool) = item && pick(3) == 0 {
+                                tool.title = TITLES[pick(TITLES.len())].to_string();
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                // Most looks come after a few changes, some after a burst, some after none.
+                if pick(3) == 0 || (step % 97 == 96) {
+                    if step % 97 == 96 {
+                        for _ in 0..70 {
+                            rows.push(call(TITLES[pick(TITLES.len())]));
+                        }
+                    }
+                    tally.read(&rows);
+                    assert_eq!(tally.seen(), by_asking_each(&rows), "round {round}, step {step}");
+                    assert_eq!(tally.upto(), rows.len(), "round {round}, step {step}");
+                }
+            }
+        }
     }
 }

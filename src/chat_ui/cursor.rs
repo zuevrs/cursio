@@ -1535,15 +1535,14 @@ impl ChatView {
     }
 
     /// Where the session works and how it is doing. The branch is asked of git once for each folder, and the servers of tools are read
-    /// from the tools that the log has gained since the last time.
+    /// from the rows that the log has gained or changed since the last time.
     pub(super) fn surroundings(&mut self, cx: &mut Context<Self>) -> Option<Surroundings> {
         let cwd = self.branch_folder(cx);
-        let (items_len, link) = {
+        let link = {
             let term = self.terminal.read(cx);
             let log = term.chat()?;
             let mending = term.link_says() == Some(crate::terminal::LinkWord::Mending);
-            let link_state = super::strip::LinkState::from_flags(term.lost, mending, log.over, log.working.is_some());
-            (log.items.len(), link_state)
+            super::strip::LinkState::from_flags(term.lost, mending, log.over, log.working.is_some())
         };
         if self.local && !cwd.is_empty() {
             match &self.cached_branch {
@@ -1554,22 +1553,11 @@ impl ChatView {
                 }
             }
         }
-        // What the log has gained since the last frame is read once; a log that is shorter than it was read (rows taken back) is read again from its start.
-        if items_len < self.cached_mcp_servers.0 {
-            self.cached_mcp_servers = (0, Vec::new());
+        // The rows that were put in or changed since the last frame are read, wherever in the Thread they are.
+        if let Some(log) = self.terminal.read(cx).chat() {
+            self.tool_calls.read(&log.items);
         }
-        if items_len > self.cached_mcp_servers.0 {
-            let scanned = self.cached_mcp_servers.0;
-            if let Some(log) = self.terminal.read(cx).chat() {
-                let calls = log.items[scanned..items_len.min(log.items.len())].iter().filter_map(|item| match item {
-                    Item::Tool(tool) => Some(tool.title.as_str()),
-                    _ => None,
-                });
-                super::tools_list::note_calls(&mut self.cached_mcp_servers.1, calls);
-            }
-            self.cached_mcp_servers.0 = items_len;
-        }
-        Some(Surroundings { mcp_servers: self.cached_mcp_servers.1.clone(), link })
+        Some(Surroundings { mcp_servers: self.tool_calls.seen().to_vec(), link })
     }
 
     /// The footer of the last turn when that turn was stopped and nothing has been said since: its line (`chat-stopped-line`) is the one

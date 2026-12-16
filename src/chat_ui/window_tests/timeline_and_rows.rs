@@ -832,10 +832,11 @@ fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppConte
         .update(cx, |_, window, cx| {
             window.render_frame(cx);
             assert_eq!(view.read(cx).cached_branch.as_ref().map(|(cwd, _)| cwd.as_str()), Some("/w"));
-            assert_eq!(view.read(cx).cached_mcp_servers.0, 1);
-            assert_eq!(view.read(cx).cached_mcp_servers.1, vec![seen("github", 1)]);
+            // Mended to the new fact: the view keeps a tally of the rows (`tools_list::Tally`), whose count of rows read stands where the old cache's length did.
+            assert_eq!(view.read(cx).tool_calls.upto(), 1);
+            assert_eq!(view.read(cx).tool_calls.seen(), vec![seen("github", 1)]);
 
-            // Appending another MCP tool scans only the newly appended slice.
+            // Appending another MCP tool reads only the newly appended row.
             terminal.update(cx, |term, cx| {
                 term.hears(
                     &[Event::ToolBegan {
@@ -850,8 +851,8 @@ fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppConte
                 );
             });
             window.render_frame(cx);
-            assert_eq!(view.read(cx).cached_mcp_servers.0, 2);
-            assert_eq!(view.read(cx).cached_mcp_servers.1, vec![seen("github", 1), seen("exa", 1)]);
+            assert_eq!(view.read(cx).tool_calls.upto(), 2);
+            assert_eq!(view.read(cx).tool_calls.seen(), vec![seen("github", 1), seen("exa", 1)]);
 
             // Mended to the new fact: what the cache holds is what the calls named and nothing else (the seed `cursio mcp` that made Cursio's own server two rows is gone);
             // Cursio's server is the first row of the list because of the level of the Thread, and a server is a row once. The old pin of the list's height (three rows of 28 points) was
@@ -862,7 +863,7 @@ fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppConte
             });
             let boxes = drawn_boxes(window, cx);
             assert!(boxes.contains_key("chat-footer-tools"));
-            assert_eq!(view.read(cx).cached_mcp_servers.1, vec![seen("github", 1), seen("exa", 1)]);
+            assert_eq!(view.read(cx).tool_calls.seen(), vec![seen("github", 1), seen("exa", 1)]);
             click_on(window, cx, "chat-footer-tools");
             let boxes = drawn_boxes(window, cx);
             let (own, github, exa) = (boxes["chat-footer-tools-cursio"], boxes["chat-footer-tools-github"], boxes["chat-footer-tools-exa"]);

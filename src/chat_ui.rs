@@ -1769,8 +1769,8 @@ pub struct ChatView {
     family: family_bar::Roster,
     /// Cached `(cwd, branch)` for `surroundings` so rendering does not hit the filesystem on every frame.
     cached_branch: Option<(String, Option<String>)>,
-    /// Cached `(items_len, servers the agent's calls named)` for `surroundings` so rendering only scans new items.
-    cached_mcp_servers: (usize, Vec<tools_list::Seen>),
+    /// The servers that the agent's calls named, read from the rows by `surroundings` so that a frame does not walk the Thread.
+    tool_calls: tools_list::Tally,
     /// What the thread is given of Cursio's own tools, in words for the tip of the pill under the field; none where it is given none. Read when
     /// the thread is made: a thread that runs keeps the tools it began with.
     tools: Option<String>,
@@ -2585,7 +2585,7 @@ impl ChatView {
             subs: subagent_list::Hold::default(),
             family: family_bar::Roster::default(),
             cached_branch: None,
-            cached_mcp_servers: (0, Vec::new()),
+            tool_calls: tools_list::Tally::default(),
             tools,
             tools_level,
             plain_tools,
