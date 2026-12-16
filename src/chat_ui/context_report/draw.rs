@@ -177,13 +177,18 @@ fn header(f: &Frame<'_>) -> Div {
         }),
         || "chat-report-close".to_string(),
     );
+    // Where the figures are from, and when they were measured: a snapshot is not a reading of now, and the header says how old it is.
+    let source = match model::moment_words(f.said.at, std::time::SystemTime::now()) {
+        Some(moment) => format!("{} \u{b7} {}", f.said.caption, moment),
+        None => f.said.caption.clone(),
+    };
     let title = div()
         .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
         .child(named(div().text_size(px(15.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(tr!("Context report"))), || "chat-report-title".to_string()))
-        .child(named(div().truncate().text_size(px(12.0)).text_color(dim(theme)).child(SharedString::from(f.said.caption.clone())), || "chat-report-source".to_string()));
+        .child(named(div().truncate().text_size(px(12.0)).text_color(dim(theme)).child(SharedString::from(source)), || "chat-report-source".to_string()));
     let mut row = div().flex_none().w_full().flex().items_center().gap(px(S2)).px(px(S3)).pt(px(S3)).pb(px(S2)).child(back).child(title);
     // Refresh asks the agent again, as the tray's links do, and only where the agent can be asked and nothing stands in the way.
     if let Parts::Row { wait } = f.door {
@@ -312,7 +317,7 @@ fn summary(f: &Frame<'_>, colours: &[Hsla], lit: Option<&str>, ids: &[String], s
         facts = facts.child(named(div().text_size(px(13.0)).text_color(dim(theme)).child(SharedString::from(full)), || "chat-report-full".to_string()));
     }
     facts = facts.child(div().h(px(S2)));
-    if let Some(free) = shape.free {
+    if let Some(free) = shape.free_apart() {
         facts = facts.child(fact("chat-report-free", Some(theme.pill_hover), tr!("Free space").to_string(), crate::chat::compact(free), theme));
     }
     if let Some(buffer) = shape.buffer {
@@ -476,7 +481,7 @@ fn room_rows(f: &Frame<'_>) -> Vec<AnyElement> {
     let theme = f.theme;
     let shape = &f.said.shape;
     let mut rows = Vec::new();
-    if let Some(free) = shape.free {
+    if let Some(free) = shape.free_apart() {
         rows.push(fact("chat-report-room-free", Some(theme.pill_hover), tr!("Free space").to_string(), crate::chat::compact(free), theme).px(px(S2)).into_any_element());
     }
     if let Some(buffer) = shape.buffer {

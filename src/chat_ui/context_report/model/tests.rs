@@ -201,3 +201,19 @@ fn the_turns_are_listed_with_the_latest_first_and_each_is_headed_by_what_the_per
     assert!(words.contains("4 turns") && words.contains(&chat::compact(turns.total)), "{words}");
     assert_eq!(estimate_words(&turns_of(&Estimate::default())), None, "an empty Thread has nothing to say");
 }
+
+#[test]
+fn the_report_says_when_its_figures_were_measured_and_totals_say_none() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let mut snapshot = study();
+    snapshot.at = 1_000_000;
+    let report = report_of(Some(&held(snapshot, Fresh::Current)), Some(&usage(253_200, 300_000)), "Claude Code", ASKABLE, Look::Idle);
+    assert_eq!(report.at, Some(1_000_000), "the moment of the snapshot is the report's");
+    let later = |secs: u64| UNIX_EPOCH + Duration::from_millis(1_000_000 + secs * 1_000);
+    assert_eq!(moment_words(report.at, later(5)).as_deref(), Some("just now"));
+    assert_eq!(moment_words(report.at, later(5 * 60)).as_deref(), Some("5m ago"));
+    assert_eq!(moment_words(report.at, later(2 * 3_600)).as_deref(), Some("2h ago"));
+    assert_eq!(moment_words(report.at, UNIX_EPOCH).as_deref(), Some("just now"), "a moment that is ahead of this clock is not a time to come");
+    let totals = report_of(None, Some(&usage(90_000, 400_000)), "Codex", Parts::No, Look::Idle);
+    assert_eq!((totals.at, moment_words(totals.at, later(0))), (None, None), "an agent's totals carry no moment, and none is made up for them");
+}

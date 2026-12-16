@@ -182,6 +182,25 @@ fn what_the_source_says_of_the_room_is_held_against_the_window() {
 }
 
 #[test]
+fn the_free_room_beside_the_reserve_does_not_hold_the_reserve_so_that_used_free_and_reserve_make_the_window_once() {
+    let mut snapshot = study();
+    let plain = Shape::of(&snapshot, None);
+    assert_eq!((plain.free, plain.free_apart()), (Some(46_800), Some(46_800)), "where no reserve is kept all that is left is free");
+    snapshot.free = Some(16_800);
+    snapshot.buffer = Some(30_000);
+    let kept = Shape::of(&snapshot, None);
+    assert_eq!((kept.free, kept.buffer), (Some(46_800), Some(30_000)), "what is left of the window still holds the reserve");
+    assert_eq!(kept.free_apart(), Some(16_800), "and the free room beside it is what the source calls its free space");
+    assert_eq!(kept.total + kept.free_apart().unwrap_or(0) + kept.buffer.unwrap_or(0), 300_000, "what is used, what is free and the reserve are the window, each counted once");
+    // A reserve that is more than the room left (the window passed, or a count that moved after the table was made) leaves no free room, and never a count under nothing.
+    snapshot.total = Some(290_000);
+    let tight = Shape::of(&snapshot, None);
+    assert_eq!((tight.free, tight.free_apart()), (Some(10_000), Some(0)));
+    snapshot.window = None;
+    assert_eq!(Shape::of(&snapshot, None).free_apart(), None, "a window that is not known has no room to say");
+}
+
+#[test]
 fn a_category_listed_twice_is_one_slice_and_the_weaker_measure_stands() {
     let mut snapshot = study();
     let mut again = category(Known::TOOLS, "System tools", Some(800));

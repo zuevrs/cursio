@@ -9,6 +9,7 @@ use super::palette::{Hue, hues};
 use super::*;
 use crate::controls::key_stop;
 use gpui_kit::Stateful;
+use gpui_kit::base::actions::{Confirm, SelectDown, SelectUp};
 
 /// How high a row of the legend is, and how big the swatch before its name.
 const LEG_ROW: f32 = 24.0;
@@ -48,12 +49,23 @@ fn pointer_of(id: &str, ui: &TrayUi, doors: &Doors) -> impl Fn(&bool, &mut Windo
     }
 }
 
-fn press_of(id: &str, doors: &Doors) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+fn open_at(id: &str, doors: &Doors) -> impl Fn(&mut Window, &mut App) + 'static {
     let (id, view, menu) = (id.to_string(), doors.view.clone(), doors.menu.clone());
-    move |_, window, cx| {
+    move |window, cx| {
         menu.update(cx, |_, cx| cx.emit(DismissEvent)).ok();
         view.update(cx, |this, cx| this.open_context_report(Some(id.clone()), window, cx)).ok();
     }
+}
+
+fn press_of(id: &str, doors: &Doors) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let open = open_at(id, doors);
+    move |_, window, cx| open(window, cx)
+}
+
+/// Where the arrows take the keyboard from the row `from`: one row along `order`, and nowhere past either end, so that the keyboard stays among the rows.
+fn along(order: &[String], from: &str, step: isize) -> Option<usize> {
+    let here = order.iter().position(|name| name == &stop_name(from))?;
+    here.checked_add_signed(step).filter(|at| *at < order.len())
 }
 
 /// What a tip of a part says: its name over a line each of what the leg knows of it.
@@ -121,18 +133,34 @@ fn leg_row(leg: &Leg, colour: gpui_kit::Hsla, active: Option<&str>, order: &[Str
         .child(value)
         .on_hover(pointer_of(&leg.id, ui, doors))
         .on_click(press_of(&leg.id, doors))
-        .on_key_down(move |event: &KeyDownEvent, window, cx| {
-            // The arrows go from one row to the next, and stop at the ends: the keyboard stays among the rows.
-            let step: isize = match event.keystroke.key.as_str() {
-                "down" => 1,
-                "up" => -1,
-                _ => return,
-            };
-            let Some(here) = order.iter().position(|name| name == &stop_name(&probe)) else { return };
-            let Some(next) = here.checked_add_signed(step).and_then(|at| order.get(at)) else { return };
-            window.focus(&ui_keys.stop(next, cx), cx);
-            menu.update(cx, |_, cx| cx.notify()).ok();
-            cx.stop_propagation();
+        // The keys of the menu that the tray is in (up, down and Enter) are actions that are dispatched before any listener of a key is asked, so a row that listens for the keys never hears them: it takes
+        // the actions instead, and the menu does not get them.
+        .on_action({
+            let (order, probe, ui, menu) = (order.clone(), probe.clone(), ui_keys.clone(), menu.clone());
+            move |_: &SelectDown, window, cx| {
+                if let Some(next) = along(&order, &probe, 1).and_then(|at| order.get(at)) {
+                    window.focus(&ui.stop(next, cx), cx);
+                    menu.update(cx, |_, cx| cx.notify()).ok();
+                }
+                cx.stop_propagation();
+            }
+        })
+        .on_action({
+            let (order, probe, ui, menu) = (order.clone(), probe.clone(), ui_keys, menu);
+            move |_: &SelectUp, window, cx| {
+                if let Some(next) = along(&order, &probe, -1).and_then(|at| order.get(at)) {
+                    window.focus(&ui.stop(next, cx), cx);
+                    menu.update(cx, |_, cx| cx.notify()).ok();
+                }
+                cx.stop_propagation();
+            }
+        })
+        .on_action({
+            let open = open_at(&leg.id, doors);
+            move |_: &Confirm, window, cx| {
+                open(window, cx);
+                cx.stop_propagation();
+            }
         })
         .tooltip(tip_of_leg(leg, theme));
     key_stop(row, &handle, name, &theme)
@@ -272,4 +300,21 @@ pub(super) fn caption_line(caption: &str, door: Parts, look: Look, theme: Theme,
         line = line.child(link("chat-usage-parts", ask.to_string(), wait.is_none(), "/context", theme, move |_, cx| drop(view.update(cx, |this, cx| this.press_context_parts(cx))), doors, true));
     }
     line
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_arrows_go_one_row_along_the_legend_and_stop_at_its_ends() {
+        let order: Vec<String> = ["system_prompt", "tools", "rules"].iter().map(|id| stop_name(id)).collect();
+        assert_eq!(along(&order, "system_prompt", 1), Some(1));
+        assert_eq!(along(&order, "tools", 1), Some(2));
+        assert_eq!(along(&order, "tools", -1), Some(0));
+        assert_eq!(along(&order, "system_prompt", -1), None, "nothing is above the first row");
+        assert_eq!(along(&order, "rules", 1), None, "nothing is under the last row");
+        assert_eq!(along(&order, "no_such_part", 1), None, "a row that the legend does not have has no neighbour");
+        assert_eq!(along(&[], "tools", 1), None);
+    }
 }

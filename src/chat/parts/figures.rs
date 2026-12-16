@@ -144,6 +144,12 @@ impl Shape {
         self.window.unwrap_or(0).max(self.total)
     }
 
+    /// The room that is free beside the reserve: `free` less what the source keeps of it for its own compaction. It is what Claude Code calls its free space and omp its free, so that what is used,
+    /// this and the reserve are the window, as the source's own table and the ring of the report have them; `free` itself still holds the reserve, and listed beside it the two would count it twice.
+    pub fn free_apart(&self) -> Option<u64> {
+        self.free.map(|free| free.saturating_sub(self.buffer.unwrap_or(0)))
+    }
+
     /// The share of `tokens` in the whole that a share is told of, in tenths of a percent and cut down: of the window where it is known, else of the total. Never past a thousand.
     pub fn share_tenths(&self, tokens: u64) -> u64 {
         let whole = self.denominator();

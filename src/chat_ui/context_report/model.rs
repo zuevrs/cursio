@@ -129,6 +129,13 @@ pub(in crate::chat_ui) struct Report {
     pub at: Option<u64>,
 }
 
+/// When the figures were measured, as the header of the report says it beside where they are from (`just now`, `5m ago`, `2h ago`): `at` is `Report::at` and `now` the clock of the window. None for
+/// figures that carry no moment (an agent's totals say none). A moment that is ahead of this clock (two clocks that differ) is just now.
+pub(in crate::chat_ui) fn moment_words(at: Option<u64>, now: std::time::SystemTime) -> Option<String> {
+    let then = std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_millis(at?))?;
+    Some(crate::elapsed::ago_at(now, then))
+}
+
 /// What a part is, in a sentence; the same for each agent that has it. The agent's own parts say who reported them.
 pub(in crate::chat_ui) fn explain_of(id: &str, residual: bool, who: &str) -> String {
     let words: &str = match id {
