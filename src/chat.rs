@@ -4960,6 +4960,9 @@ mod sender_words_tests;
 pub(crate) mod filed_output;
 #[cfg(test)]
 mod filed_output_tests;
+/// What a Thread that is told again does to those files: which it makes, which it asks for again, and how often it looks through the folder.
+#[cfg(test)]
+mod filed_output_files_tests;
 
 /// The words of the note of a folder that macOS keeps from the app: said by the engine, known again by the window, which gives the note its button.
 pub mod closed_folder;

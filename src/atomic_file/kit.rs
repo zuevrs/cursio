@@ -19,9 +19,25 @@ thread_local! {
     pub(super) static RENAME_FAILS: Cell<Option<i32>> = const { Cell::new(None) };
 }
 
+thread_local! {
+    /// How many times this thread has looked through a whole folder to keep it in order: for what a crash left, at the first write of a file in each process
+    /// (`atomic_file::clean_after_crashes`), in the sweep of the filed outputs (`chat::filed_output`), and in holding a folder of pictures to its cap (`kept_pictures`).
+    static LOOKS: Cell<usize> = const { Cell::new(0) };
+}
+
 /// How many writes on this thread have waited for the disk so far: a test reads it before and after, and the difference is its own.
 pub fn synced_here() -> usize {
     SYNCED.with(Cell::get)
+}
+
+/// Counts one look through a whole folder on this thread.
+pub fn note_look() {
+    LOOKS.with(|looks| looks.set(looks.get() + 1));
+}
+
+/// How many looks through a whole folder this thread has made so far: a test reads it before and after, and the difference is its own.
+pub fn looks_here() -> usize {
+    LOOKS.with(Cell::get)
 }
 
 /// The variable that tells this test binary it was started by `run_child` for one test, and names the folder that the test works in.

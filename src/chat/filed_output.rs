@@ -11,9 +11,10 @@
 //! Thread: they are a cache of what the agents printed, a file is the same name for the same text, and the oldest go (`sweep`).
 
 use super::Detail;
-use std::io::{Read as _, Seek as _, SeekFrom};
+use std::collections::BTreeSet;
+use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 /// How many rows a card sets of what a command printed, at most: its first lines, its last, and the one row that says how many lie between them.
@@ -50,9 +51,27 @@ fn name_of(text: &str) -> String {
     format!("{:016x}.out", hasher.finish())
 }
 
+/// Makes the file as young as this telling is, so that the sweep does not take a file that a Thread still reads from. False where the file is not there any more (the sweep of another
+/// window took it after it was looked at): it is to be written again. A file that cannot be opened for writing is there still, and is read as it is.
+pub(super) fn touched(path: &Path) -> bool {
+    match std::fs::OpenOptions::new().write(true).open(path) {
+        Ok(file) => {
+            let _ = file.set_modified(SystemTime::now());
+            true
+        }
+        Err(error) => error.kind() != ErrorKind::NotFound,
+    }
+}
+
 /// Files the lines that a call printed, all of them, one to a line of the file. The name of the file and how many lines it holds, or none where the lines could not
 /// be kept (a window then has the part that was told, as it had before).
 pub fn file_away(printed: &[Detail]) -> Option<(String, usize)> {
+    file_into(&folder(), printed)
+}
+
+/// `file_away` into the folder that is given: what is there already is asked for again and not written again (a Thread that is told again from its session files the same texts
+/// at each open), and the folder is looked through once for what is too old and for what a crash left (`sweep_once`), at the first file that is made in it, and not at each.
+pub(super) fn file_into(folder: &Path, printed: &[Detail]) -> Option<(String, usize)> {
     let mut text = String::new();
     let mut count = 0usize;
     for line in printed {
@@ -70,17 +89,13 @@ pub fn file_away(printed: &[Detail]) -> Option<(String, usize)> {
         return None;
     }
     let name = name_of(&text);
-    let folder = folder();
     let path = folder.join(&name);
-    let held = std::fs::metadata(&path).is_ok_and(|seen| seen.len() == text.len() as u64);
-    if held {
-        // Asked for again: it is as young as this telling is, so that the sweep does not take a file that a Thread still reads from.
-        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&path) {
-            let _ = file.set_modified(SystemTime::now());
-        }
-    } else {
-        crate::atomic_file::write_quick(&path, text.as_bytes(), crate::atomic_file::PRIVATE).ok()?;
-        sweep_once(&folder);
+    // A file of the length of the text is the text (the name is made of it): it is asked for again, and is as young as this telling is. One that is new, or is cut or is another text that came to
+    // the same name, or is gone since it was looked at, is written, whole.
+    let whole = std::fs::metadata(&path).is_ok_and(|seen| seen.len() == text.len() as u64);
+    if !whole || !touched(&path) {
+        crate::atomic_file::write_quick_in_swept_folder(&path, text.as_bytes(), crate::atomic_file::PRIVATE).ok()?;
+        sweep_once(folder);
     }
     Some((name, count))
 }
@@ -89,10 +104,15 @@ pub fn file_away(printed: &[Detail]) -> Option<(String, usize)> {
 /// counts the lines between, and the last `LAST`. None for a name that `file_away` did not make, a file that is not here (it is on another computer, or it went with the
 /// sweep), and one that cannot be read or does not hold what the event said.
 pub fn whole_of_file(name: &str, told: usize) -> Option<Vec<Detail>> {
+    whole_in(&folder(), name, told)
+}
+
+/// `whole_of_file` for the folder that is given.
+pub(super) fn whole_in(folder: &Path, name: &str, told: usize) -> Option<Vec<Detail>> {
     if !is_name(name) {
         return None;
     }
-    let mut file = std::fs::File::open(folder().join(name)).ok()?;
+    let mut file = std::fs::File::open(folder.join(name)).ok()?;
     let length = file.metadata().ok()?.len();
     let rows = |lines: &[&str]| -> Vec<Detail> { lines.iter().map(|line| Detail::Output((*line).to_string())).collect() };
     if length <= READ_FIRST + READ_LAST {
@@ -135,10 +155,13 @@ pub fn whole_of_file(name: &str, told: usize) -> Option<Vec<Detail>> {
     Some(whole)
 }
 
-/// Takes the files that are too old, and then the oldest while the folder holds too much, out of the folder. Looked for once in each process, at its first file.
+/// Takes the files that are too old, and then the oldest while the folder holds too much, out of the folder, and the pieces that a crash left (`sweep_to`). Looked for once in each process
+/// for a folder, at the first file that is made in it: the files that a Thread is told again with are there already and make no look, and a folder is never looked through for each of them.
 fn sweep_once(folder: &Path) {
-    static SWEPT: OnceLock<()> = OnceLock::new();
-    SWEPT.get_or_init(|| sweep(folder, SystemTime::now()));
+    static SWEPT: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    if SWEPT.lock().unwrap_or_else(PoisonError::into_inner).insert(folder.to_path_buf()) {
+        sweep(folder, SystemTime::now());
+    }
 }
 
 /// The sweep of `sweep_once`, for a folder and a time that a test chooses.
@@ -146,17 +169,25 @@ pub(super) fn sweep(folder: &Path, now: SystemTime) {
     sweep_to(folder, now, MOST_BYTES);
 }
 
-/// The sweep with the size that the folder may hold: the files are kept from the newest on until they come to `most` bytes, and the rest go with those that are too old.
+/// The sweep with the size that the folder may hold: the files are kept from the newest on until they come to `most` bytes, and the rest go with those that are too old. The one look at the
+/// folder also takes away the pieces that writers that are gone left of any file of it (`atomic_file::is_dead_piece`), which no write looks for any more.
 pub(super) fn sweep_to(folder: &Path, now: SystemTime, most: u64) {
+    #[cfg(test)]
+    crate::atomic_file::kit::note_look();
     let Ok(entries) = std::fs::read_dir(folder) else { return };
-    let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
-        .flatten()
-        .filter(|entry| entry.file_name().to_str().is_some_and(is_name))
-        .filter_map(|entry| {
-            let seen = entry.metadata().ok()?;
-            Some((seen.modified().ok()?, seen.len(), entry.path()))
-        })
-        .collect();
+    let mut files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
+        if is_name(&name) {
+            if let Ok(seen) = entry.metadata()
+                && let Ok(modified) = seen.modified()
+            {
+                files.push((modified, seen.len(), entry.path()));
+            }
+        } else if crate::atomic_file::is_dead_piece(&name, is_name) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
     files.sort_by_key(|file| std::cmp::Reverse(file.0));
     let mut held = 0u64;
     for (time, size, path) in files {

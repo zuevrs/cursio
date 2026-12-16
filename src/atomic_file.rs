@@ -117,6 +117,14 @@ pub fn write_quick_in_parts(path: &Path, mode: Mode, fill: impl FnOnce(&mut dyn 
     put(path, mode, false, |file| fill(file))
 }
 
+/// `write_quick` for one of a great many files that are made one after another in a folder of Cursio's own that holds nothing of a person's (the filed outputs of a long Thread). It does not
+/// look through the folder for the pieces that a crash left of THIS file (`clean_after_crashes`): that is a visit of every name in the folder at the first write of each file, and a Thread
+/// of twenty thousand rows that files six hundred outputs at its first open visited some two hundred thousand names. The caller takes the pieces of dead writers away in one look at the
+/// folder (`is_dead_piece`), and a piece is never a file that anyone reads.
+pub fn write_quick_in_swept_folder(path: &Path, bytes: &[u8], mode: Mode) -> Result<()> {
+    put_looking(path, mode, false, false, |file| file.write_all(bytes))
+}
+
 /// The copy of a file that is kept at `copy` before `file` is replaced or taken away. `bytes` is what `file` holds, as the caller read
 /// it (and found still there: the copy is of these, not of what a second read would say). The copy has the mode that `file` has (what a
 /// link at `file` points at has) from its first byte, as the file may hold a token and a copy made with the usual mode is readable by
@@ -149,6 +157,11 @@ pub fn edit_keeping_line_ends<E>(text: &str, edit: impl FnOnce(&str) -> std::res
 /// `fill` puts what the file is to hold into the new file, which is not at `path` until it has all of it: a copy of a big file is
 /// streamed in, never read into memory first.
 fn put(path: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
+    put_looking(path, mode, to_disk, true, fill)
+}
+
+/// `put`, with the look through the folder for the pieces of this file that a crash left (`clean_after_crashes`) made or left to the caller (`write_quick_in_swept_folder`).
+fn put_looking(path: &Path, mode: Mode, to_disk: bool, look_for_pieces: bool, fill: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
     let _timed = Timed::start(path);
     let target = resolved(path)?;
     if target.is_dir() {
@@ -156,7 +169,9 @@ fn put(path: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> R
     }
     let folder = target.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
     make_folder(folder)?;
-    clean_after_crashes(&target);
+    if look_for_pieces {
+        clean_after_crashes(&target);
+    }
     let staging = staging_beside(&target);
     let written = stage(&staging, mode, to_disk, fill).and_then(|()| take_place(&staging, &target, to_disk));
     if written.is_err() {
@@ -323,6 +338,8 @@ pub(crate) fn clean_after_crashes(target: &Path) {
     if !first {
         return;
     }
+    #[cfg(test)]
+    kit::note_look();
     let Ok(entries) = std::fs::read_dir(folder) else { return };
     for entry in entries.flatten().take(LOOK_AT) {
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
@@ -331,6 +348,14 @@ pub(crate) fn clean_after_crashes(target: &Path) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
+}
+
+/// Whether `name` is what a write of one of Cursio's own files left when its process was killed: `NAME.<process>-<n>.part` (what `piece_suffix` makes), where `is_of_ours` says that `NAME` is a
+/// file of the folder and the process is gone. The pieces of this process and of any that still runs stay, and so does a name of a person's that only has the shape of one. It is for a folder
+/// that is looked through once for all of its files (`write_quick_in_swept_folder`), where `clean_after_crashes` would look through it again for each file.
+pub(crate) fn is_dead_piece(name: &str, is_of_ours: impl Fn(&str) -> bool) -> bool {
+    split_piece(name, ".part")
+        .is_some_and(|(stem, process)| is_of_ours(stem) && process.parse::<u32>().is_ok_and(|process| process != std::process::id() && !is_running(process)))
 }
 
 /// What a crash leaves of a writer that names its pieces itself, beside the files of a person's folder (the piece that an Undo makes before it moves it into place, the part of a file that is fetched from

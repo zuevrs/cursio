@@ -48,3 +48,43 @@ fn only_the_name_that_the_writer_makes_is_a_piece() {
     // A file of no name has no pieces that can be told from another's.
     assert!(!is_piece_of(".4242-3.part", ""), "an empty name would name the pieces of every file");
 }
+
+#[test]
+fn only_a_piece_of_a_file_that_is_ours_and_of_a_process_that_is_gone_is_taken_for_dead() {
+    let ours = |stem: &str| stem == "0123456789abcdef.out" || stem == "fedcba9876543210.out";
+    for (name, dead) in [
+        ("0123456789abcdef.out.3999999-1.part".to_string(), true),
+        ("fedcba9876543210.out.3999999-77.part".to_string(), true),
+        // The piece of a write that is going on now: this process's own, and one of a process that runs (the first of the machine is there, and is not this account's).
+        (format!("0123456789abcdef.out{}", piece_suffix(std::process::id(), 5)), false),
+        (format!("0123456789abcdef.out{}", piece_suffix(1, 1)), false),
+        // What only has the shape of a piece, or is the piece of a file that is not one of ours, is a person's.
+        ("report.2019-12.part".to_string(), false),
+        ("notes.3999999-1.part".to_string(), false),
+        ("0123456789abcdef.out.x.3999999-1.part".to_string(), false),
+        ("0123456789abcdef.out.3999999-1.tmp".to_string(), false),
+        ("0123456789abcdef.out.3999999-1.part.bak".to_string(), false),
+        ("0123456789abcdef.out".to_string(), false),
+    ] {
+        assert_eq!(is_dead_piece(&name, ours), dead, "{name}");
+    }
+}
+
+#[test]
+fn a_write_in_a_folder_that_its_caller_looks_through_itself_makes_the_file_and_looks_at_nothing() {
+    let dir = folder("swept-write");
+    let file = dir.join("0123456789abcdef.out");
+    let crashed = dir.join(format!("0123456789abcdef.out{}", piece_suffix(3_999_999, 1)));
+    std::fs::write(&crashed, b"half").unwrap();
+    let looks = kit::looks_here();
+    write_quick_in_swept_folder(&file, b"whole\n", PRIVATE).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"whole\n");
+    assert_eq!(kit::looks_here(), looks, "the folder is not looked through for the pieces of this file");
+    assert!(crashed.exists(), "taking the pieces away is the caller's, in the one look that it makes");
+    // The write that does look takes the piece of the crash away at its first write of the file in this process.
+    write_quick(&file, b"whole again\n", PRIVATE).unwrap();
+    assert_eq!(kit::looks_here(), looks + 1);
+    assert!(!crashed.exists());
+    assert_eq!(std::fs::read(&file).unwrap(), b"whole again\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
