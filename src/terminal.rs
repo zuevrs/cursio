@@ -1641,6 +1641,16 @@ impl Terminal {
         }
     }
 
+    /// What was read for a press of the way to the lines that the card of the call `id` leaves out, put into the card (`ChatLog::middle_given`). True where the card changed; nothing is
+    /// notified where the Thread has changed since the press and the read is let go of.
+    pub fn chat_middle(&mut self, id: &str, ask: &chat::filed_output::Ask, read: Option<Vec<chat::Detail>>, cx: &mut Context<Self>) -> bool {
+        if !self.chat.as_mut().is_some_and(|log| log.middle_given(id, ask, read)) {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
     /// The line of how the checks of a pull request ended (`ChatLog::put_ci`), where what is new goes. Nothing is notified where the Thread says it already.
     pub fn chat_put_ci(&mut self, line: chat::CiLine, cx: &mut Context<Self>) {
         if self.chat.as_mut().is_some_and(|log| log.put_ci(line)) {

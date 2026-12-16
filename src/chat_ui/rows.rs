@@ -2716,8 +2716,9 @@ fn ruled(rows: Vec<AnyElement>, row: usize, run: usize, ink: gpui_kit::Hsla) -> 
 /// always wrapped to the next row where one is longer than the box (Cursor's `white-space: pre-wrap`: nothing that was printed is cut, and the setting `wrap_code` does not ask), with no ground of their own, no rule down their edge and no column for signs (the box has the ground, and a
 /// line stands at its left edge, under the `$`). A line that is no output, the code that a command ended with or the lines that a print left out, is a line of the same ink. `ink` is the row of the
 /// card and the table of the lines that the command said in colour (`ChatLog::inks`): a line that says the same words as one of the table is drawn in the runs of that line, read on `ground`, and is
-/// named `chat-ink-ROW-N` as `details_ink` names it, which is how a test or a script knows that the colours are drawn.
-pub(super) fn printed_ink(lines: &[Detail], most: usize, theme: Theme, quiet: gpui_kit::Hsla, ground: gpui_kit::Hsla, ink: Option<(usize, &[Inked])>) -> Div {
+/// named `chat-ink-ROW-N` as `details_ink` names it, which is how a test or a script knows that the colours are drawn. `way` is what stands after the words of the row of the lines that the card leaves out
+/// (`Detail::Left`): the way to read them (`middle_control`), where the card has one.
+pub(super) fn printed_ink(lines: &[Detail], most: usize, theme: Theme, quiet: gpui_kit::Hsla, ground: gpui_kit::Hsla, ink: Option<(usize, &[Inked])>, mut way: Option<AnyElement>) -> Div {
     let (row, coloured): (usize, HashMap<&str, &Inked>) = ink.map_or_else(|| (0, HashMap::new()), |(row, table)| (row, table.iter().map(|line| (line.text.as_str(), line)).collect()));
     let shown = lines.iter().filter(|line| !matches!(line, Detail::At(_))).take(most);
     let rows = shown.enumerate().map(|(place, line)| {
@@ -2736,9 +2737,39 @@ pub(super) fn printed_ink(lines: &[Detail], most: usize, theme: Theme, quiet: gp
             _ => SharedString::from(text).into_any_element(),
         };
         // An empty line is a line high all the same.
-        div().w_full().min_h(px(well::line())).px(px(S3)).child(body).into_any_element()
+        let row = div().w_full().min_h(px(well::line())).px(px(S3));
+        match if matches!(line, Detail::Left(_)) { way.take() } else { None } {
+            Some(way) => row.flex().items_center().gap(px(S2)).child(body).child(way).into_any_element(),
+            None => row.child(body).into_any_element(),
+        }
     });
     div().w_full().flex().flex_col().text_color(quiet).children(rows)
+}
+
+/// The way to the next lines of those that a card leaves out between its first lines and its last (`filed_output::Place`), in the row of the gap that says how many they are: the accent word of the other
+/// ways to more lines (`all_control`, and the control of a block of code). `id` is the call, `root` the row of the list that is measured again when lines come in, and `words` say how many the press reads.
+/// A script finds it by `chat-tool-middle-ROW`.
+pub(super) fn middle_control(ix: usize, root: usize, id: String, words: String, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let press = view.clone();
+    let control = crate::controls::fade_fill(
+        div()
+            .id(("tool-middle", ix))
+            .flex_none()
+            .px(px(S2))
+            .py(px(S1))
+            .shaped(Form::Chip)
+            .cursor_pointer()
+            .text_size(px(THREAD_META))
+            // accent: press — the word button that reads the lines that the card of a command leaves out
+            .text_color(legible(theme.accent, theme)),
+        theme.pill_hover,
+    )
+    .child(SharedString::from(words))
+    .on_click(move |_: &ClickEvent, _, cx| {
+        let id = id.clone();
+        press.update(cx, |this, cx| this.read_middle(id, root, cx)).ok();
+    });
+    named(control, move || format!("chat-tool-middle-{ix}")).into_any_element()
 }
 
 /// Whether the full view of a tool card (`whole` when told, else `shown`) has at least one line that the card at rest

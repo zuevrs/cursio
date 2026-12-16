@@ -939,14 +939,16 @@ fn command(look: &Look, cx: &App) -> AnyElement {
             let left_out = following.then(|| chat::live_left_out(&tool.whole));
             // What the command printed in colour, read only for a card that is open.
             let ink = inks_of(look, cx);
+            // And what the card was given of the lines that it leaves out, and the way to the next of them.
+            let given = if all_open { given_of(look, cx) } else { Given::default() };
             let output = (!source.is_empty()).then(|| match &binary {
                 Some(words) => binary_line(words.clone(), look),
-                None => scrolled(printed(source, if all_open || following { usize::MAX } else { MOST_DETAIL }, look, &ink), ix, all_open, box_ground(look.theme), look.view, left_out, cx),
+                None => scrolled(printed(source, if all_open || following { usize::MAX } else { MOST_DETAIL }, look, &ink, given), ix, all_open, box_ground(look.theme), look.view, left_out, cx),
             });
             // The code is under the box that scrolls and not the last of its lines: a print of more than the 200 points that the box shows would keep it behind its scroll.
             let foot = code.map(|code| {
                 let ground = box_ground(look.theme);
-                printed_ink(&[Detail::Exit(code)], 1, look.theme, quiet_on(look.theme, ground), ground, None).into_any_element()
+                printed_ink(&[Detail::Exit(code)], 1, look.theme, quiet_on(look.theme, ground), ground, None, None).into_any_element()
             });
             let output = match (output, foot) {
                 (Some(lines), Some(foot)) => Some(div().w_full().flex().flex_col().child(lines).child(foot).into_any_element()),
@@ -978,26 +980,49 @@ fn quiet_on(theme: Theme, ground: gpui_kit::Hsla) -> gpui_kit::Hsla {
 
 /// What a command printed, set for its box (`rows::printed_ink`): the lines, in the colours that the command said them in where it did, with the pictures that the call sent under them. The
 /// quiet ink is the box's own (`quiet_on`), the same for the `$` above them.
-fn printed(lines: &[Detail], most: usize, look: &Look, ink: &[Inked]) -> AnyElement {
+fn printed(lines: &[Detail], most: usize, look: &Look, ink: &[Inked], given: Given) -> AnyElement {
     let (theme, ground) = (look.theme, box_ground(look.theme));
     let quiet = quiet_on(theme, ground);
     #[cfg(test)]
     agent_row::note_inks(&format!("chat-raw-output-{}", look.ix), quiet, None);
     let row = Some((look.ix, ink));
+    // A box sets at most `MOST_CARD` rows of what it was opened to, and the lines that it was given of the gap since (`ChatLog::middle_given`) besides.
+    let most = most.min(MOST_CARD + given.rows);
     if !pictures::carries(lines) {
-        return printed_ink(lines, most.min(MOST_CARD), theme, quiet, ground, row).into_any_element();
+        return printed_ink(lines, most, theme, quiet, ground, row, given.way).into_any_element();
     }
     let (addresses, words) = pictures::split_pictures(lines);
-    printed_ink(&words, most.min(MOST_CARD), theme, quiet, ground, row)
+    printed_ink(&words, most, theme, quiet, ground, row, given.way)
         .child(pictures::tool_pictures(&addresses, look.ix, look.theme, !words.is_empty(), look.view))
         .into_any_element()
+}
+
+/// What the card of a call that is open to all of its lines holds beyond what it was opened to: how many of the lines that it leaves out it has been given (the box sets that many rows more
+/// than `MOST_CARD`), and what stands after the words of the row of the lines that are still left out: the way to read the next of them, or the words that say that the file is gone.
+#[derive(Default)]
+struct Given {
+    rows: usize,
+    way: Option<AnyElement>,
+}
+
+/// The `Given` of this call's card (`ChatLog::filed`): nothing where the call has no file to read from, or its place is not this card's (a call of another turn that has the same number).
+fn given_of(look: &Look, cx: &App) -> Given {
+    let place = look.view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| log.filed.get(&look.tool.id).cloned())).ok().flatten();
+    let Some(place) = place.filter(|place| place.item() == look.ix) else { return Given::default() };
+    let way = if place.lost() {
+        Some(div().flex_none().text_color(dim(look.theme)).child(tr!("No longer saved")).into_any_element())
+    } else {
+        let page = place.page();
+        (page > 0).then(|| middle_control(look.ix, look.root, look.tool.id.clone(), tr_n!(page, "Show {n} more line", "Show {n} more lines", n = crate::diff::thousands(page)), look.theme, look.view))
+    };
+    Given { rows: place.given(), way }
 }
 
 /// `binary_el` for the box of a command: the one quiet line that says that bytes were printed and no text, with no well round it. Named `chat-binary-…` as it is there.
 fn binary_line(words: String, look: &Look) -> AnyElement {
     let (ix, theme) = (look.ix, look.theme);
     let ground = box_ground(theme);
-    named(printed_ink(&[Detail::Output(words)], 1, theme, quiet_on(theme, ground), ground, None), move || format!("chat-binary-{ix}")).into_any_element()
+    named(printed_ink(&[Detail::Output(words)], 1, theme, quiet_on(theme, ground), ground, None, None), move || format!("chat-binary-{ix}")).into_any_element()
 }
 
 /// The three dots at the top right of the box of a command: they open the menu that the right button opens on its row (`row_menu`: `Copy command` and `Open in Terminal pane`, which Cursor keeps behind
@@ -1098,7 +1123,7 @@ fn tail_under(look: &Look, cx: &App) -> Option<AnyElement> {
     }
     let ix = look.ix;
     // Named `chat-tail-…` and not `chat-tool-…`: what counts the boxes of that prefix counts the rows. It is the box that the card of the row is (`shell_card`) with the lines alone and no dots.
-    Some(shell_card(None, Some(printed(&lines, lines.len(), look, &[])), look, cx, false, format!("chat-tail-{ix}")))
+    Some(shell_card(None, Some(printed(&lines, lines.len(), look, &[], Given::default())), look, cx, false, format!("chat-tail-{ix}")))
 }
 
 /// The last five lines that a command at work has printed, as the tail of its shut row shows them: none for a call that is over or has printed nothing yet.

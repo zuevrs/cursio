@@ -258,6 +258,8 @@ mod archive_stop;
 mod view_swap;
 // What the arrow up of a new Thread brings back from the project's earlier sessions: read from the agent's own files (`sessions::earlier_prompts`).
 mod recall_earlier;
+// The lines that a card of a command leaves out between its first lines and its last: read from their file when the person presses the way to them.
+mod filed_middle;
 mod view_thoughts;
 mod view_calls;
 mod view_links;

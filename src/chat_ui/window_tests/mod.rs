@@ -496,6 +496,8 @@ mod start_table;
 mod hunk_head_narrow;
 mod model_list_edge;
 mod find_all_fold;
+// The row of the lines that the card of a long command leaves out has a way to read them, and what is read comes in in its order (`filed_middle_window.rs`).
+mod filed_middle_window;
 mod table_cells;
 // A table of an answer takes the two edges of the box that the person wrote in, as a block of code does (b4543).
 mod table_edges;

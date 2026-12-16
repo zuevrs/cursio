@@ -2331,6 +2331,10 @@ pub struct ChatLog {
     /// rows, so a preview that stands does not hold it back; it is gone when the conversation is told again from its beginning, and it keeps at most `MOST_INKED_CALLS`
     /// calls.
     pub inks: std::collections::HashMap<String, Vec<crate::escapes::Inked>>,
+    /// Where the lines that the card of each call leaves out are, by the call's id (`Event::Filed`): the file that holds them and how far the card has been given them (`filed_output::Place`), which is
+    /// what the way to them in the card reads (`middle_ask`). As `inks`, it is no part of the rows, so a preview that stands does not hold it back; a call that is told again (its end or its
+    /// output) has none until it is filed again, it is gone when the conversation is told again from its beginning, and it keeps at most `MOST_FILED_CALLS` calls, the latest.
+    pub(crate) filed: std::collections::HashMap<String, filed_output::Place>,
     /// The files that each call made, by the call's id and the path that its diff says (`Event::Made`, b2595): undoing a turn from its diffs takes them away. As `assigned`, it is no
     /// part of the rows, so a preview that stands does not hold it back; it is gone when the conversation is told again from its beginning (the files are all there then, and a file
     /// that is there is not told as made), and it keeps at most `MOST_MADE_CALLS` calls and `MOST_MADE_FILES` files of each.
@@ -2348,6 +2352,8 @@ const MOST_MADE_CALLS: usize = 400;
 const MOST_MADE_FILES: usize = 64;
 /// How many calls keep the lines that they printed in colour (`ChatLog::inks`): a Thread that ran more keeps the first of them.
 pub(crate) const MOST_INKED_CALLS: usize = 200;
+/// How many calls keep the way to the lines that their cards leave out (`ChatLog::filed`): a Thread that ran more keeps the latest of them.
+const MOST_FILED_CALLS: usize = 400;
 /// The most calls that update the to-do list that a log tells apart (`ChatLog::hushes`): a Thread of more of them shows the rest as the calls they are.
 const MOST_HUSHED: usize = 4096;
 
@@ -3040,6 +3046,8 @@ impl ChatLog {
                 let mut words_of = None;
                 // The end that was not told is told after all: how the call ended is known.
                 self.unknown_ends.remove(&id);
+                // What it printed is told again after its end, and its lines are filed again with it (`Event::Filed`).
+                self.filed.remove(&id);
                 match self.tool_ending_mut(&id) {
                     Some(tool) => {
                         if !title.trim().is_empty()
@@ -3065,6 +3073,8 @@ impl ChatLog {
                 }
             }
             Event::Output { id, lines } => {
+                // The rows that the card holds are what was told, and not what a file gave: the way to the lines of a file is made again where it is filed again.
+                self.filed.remove(&id);
                 if let Some(tool) = self.tool_mut(&id) {
                     if tool.state == ToolState::Failed && crate::acp::omp_rpc::is_aborted_details(&lines) {
                         tool.state = ToolState::Stopped;
@@ -3073,11 +3083,16 @@ impl ChatLog {
                 }
             }
             Event::Filed { id, name, lines } => {
-                // The rows that a card can open to, from the file where the call's lines are all of them: where the file is not on this computer the part that `Output` told stays.
+                // The rows that a card can open to, from the file where the call's lines are all of them: where the file is not on this computer, cannot be read, or does not hold what
+                // was told (it is cut, or has fewer lines or more), the part that `Output` told stays, and so do the lines that the card already has.
+                let item = self.tool_at(&id);
                 if let Some(tool) = self.tool_mut(&id)
                     && let Some(whole) = filed_output::whole_of_file(&name, lines)
+                    && filed_output::keeps_the_lines(&tool.whole, &whole)
                 {
+                    let place = item.and_then(|item| filed_output::Place::of(item, &name, lines, &whole));
                     tool.whole = whole;
+                    self.keep_place(id, place);
                 }
             }
             Event::Usage { .. } => self.usage = self.readout.shown().cloned(),
@@ -4061,6 +4076,39 @@ impl ChatLog {
         }
     }
 
+    /// The place of the lines that the card of the call `id` leaves out, where it has some (an output that fits the card has none, and keeps no way to a file). A Thread that has more calls with
+    /// such a place than `MOST_FILED_CALLS` keeps the latest of them: the oldest gives its place up, and a call older than all of those kept has none.
+    fn keep_place(&mut self, id: String, place: Option<filed_output::Place>) {
+        let Some(place) = place else {
+            self.filed.remove(&id);
+            return;
+        };
+        if self.filed.len() >= MOST_FILED_CALLS && !self.filed.contains_key(&id) {
+            let oldest = self.filed.iter().min_by_key(|(_, held)| held.item()).map(|(id, held)| (id.clone(), held.item()));
+            match oldest {
+                Some((oldest, item)) if item < place.item() => {
+                    self.filed.remove(&oldest);
+                }
+                _ => return,
+            }
+        }
+        self.filed.insert(id, place);
+    }
+
+    /// What a press of the way to the lines that the card of the call `id` leaves out reads, where it has some to read (`filed_output::Place::ask`).
+    pub(crate) fn middle_ask(&self, id: &str) -> Option<filed_output::Ask> {
+        self.filed.get(id)?.ask()
+    }
+
+    /// What was read for `ask`, put into the card of the call `id` in the place of the row of the lines left out (`filed_output::Place::spread`). True where the card changed (it was given lines, or its
+    /// lines are lost and it says so); false where the Thread has changed since the press, and the read is let go of.
+    pub(crate) fn middle_given(&mut self, id: &str, ask: &filed_output::Ask, read: Option<Vec<Detail>>) -> bool {
+        let Some(place) = self.filed.get_mut(id) else { return false };
+        // The card is looked for where the place was made, and is the call of that id or none: a call of another turn that has the same number is not the one that was asked about.
+        let Some(Item::Tool(tool)) = self.items.get_mut(place.item()) else { return false };
+        tool.id == id && place.spread(ask, &mut tool.whole, read)
+    }
+
     /// A tool of this turn: what an agent numbers its tools by is its own, and may begin again with the next
     /// turn, which is not the same tool. When a follow-up message was steered into the turn while a tool was still
     /// running, `turn_start()` moves past that steered message, so a running tool after the last turn footer is also
@@ -4991,6 +5039,12 @@ mod filed_output_tests;
 /// What a Thread that is told again does to those files: which it makes, which it asks for again, and how often it looks through the folder.
 #[cfg(test)]
 mod filed_output_files_tests;
+/// A file that holds less or more than the event said, is cut or cannot be opened is not read, and the lines that a card has are kept.
+#[cfg(test)]
+mod filed_output_short_tests;
+/// The lines that a card leaves out between its first lines and its last: read a page at a time by their numbers, and put into the card in their places.
+#[cfg(test)]
+mod filed_output_middle_tests;
 
 /// The words of the note of a folder that macOS keeps from the app: said by the engine, known again by the window, which gives the note its button.
 pub mod closed_folder;
