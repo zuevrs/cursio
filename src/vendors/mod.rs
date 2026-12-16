@@ -2485,6 +2485,16 @@ impl VendorSpec {
         }
     }
 
+    /// Whether the files of the card's sign-in check that stand in the agent's own folder (`default_home_rel`) are looked for in the folder that the agent READS: the one a variable of the card moved it
+    /// to, where the person moved it (`home_given`), and not in the default one below the home folder. A card that says nothing here is looked at below the home folder, as every card was; pi says it so far.
+    /// A method and not a field, as `home_variable` is, so that the cards that say nothing are not touched by it.
+    pub const fn sign_in_is_in_its_folder(&self) -> bool {
+        match self.id {
+            VendorId::Pi => pi::SIGN_IN_IN_ITS_FOLDER,
+            _ => false,
+        }
+    }
+
     /// The agent's folder for an environment that `var` answers for (what a variable of `config_env_vars` says; none, or an empty word, is no word) and for the person's home `home`: the value
     /// of the first of those variables that is set, taken as the folder itself or as the home that holds it (`home_variable`); else `default_home_rel` below `home`.
     pub fn home_given(&self, var: impl Fn(&str) -> Option<std::ffi::OsString>, home: Option<PathBuf>) -> PathBuf {

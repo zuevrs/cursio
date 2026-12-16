@@ -157,7 +157,7 @@ pub fn read(card: &VendorSpec, w: &Where) -> Found {
         broken: None,
         version: program.map(PathBuf::as_path).and_then(version_at).or_else(|| ran_version(card, w, program, place.as_ref())),
         place,
-        signed_in: if here { evidence(card, w) } else { None },
+        signed_in: if here { evidence(card, w, &folder) } else { None },
         // Only the agent says that none is needed, and it is not asked here.
         no_sign_in_needed: false,
         hooks: hooks_standing(card, &folder),
@@ -191,9 +191,10 @@ fn place_of(first: &Path, others: &[PathBuf]) -> Option<Place> {
 }
 
 /// Whether a file or a variable of the card says that the agent is signed in. Nothing else says anything: the agent is not asked.
-fn evidence(card: &VendorSpec, w: &Where) -> Option<bool> {
+fn evidence(card: &VendorSpec, w: &Where, folder: &Path) -> Option<bool> {
     let var_set = |name: &str| w.var_is_set(name);
-    let file_there = |file: &str| crate::firstrun::sign_in_file_there(w.home.as_deref(), file);
+    // Where the agent reads its files from is the folder that its hooks and its sessions are read in (`folder_of`), so that the list says of an agent what the folder it really uses says.
+    let file_there = |file: &str| crate::firstrun::sign_in_file_in(card, Some(folder), w.home.as_deref(), file);
     crate::firstrun::signed_in_from(&card.first_screen.signed_in, &var_set, &file_there, None)
 }
 

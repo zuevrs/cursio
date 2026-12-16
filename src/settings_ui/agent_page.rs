@@ -467,14 +467,13 @@ impl SettingsView {
                     || "agent-page-name".to_string(),
                 ))
                 .children(word_says.then(|| {
-                    named(
-                        div()
-                            .max_w_full()
-                            .min_w_0()
-                            .text_color(rows::tone_of(stand, working.is_some(), &theme))
-                            .child(self.agent_page_word(row, stand, working)),
-                        || "agent-page-word".to_string(),
-                    )
+                    let word = self.agent_page_word(row, stand, working);
+                    let mut said = div().id("agent-page-word").max_w_full().min_w_0().text_color(rows::tone_of(stand, working.is_some(), &theme)).child(word.clone());
+                    // The sentence that the tip on the same word has in the list of the agents, so that the two never say it differently.
+                    if let Some(meaning) = list::stand_meaning(stand, working, self.agent_signed_in_by_files(agent)) {
+                        said.interactivity().tooltip(widgets::tip_with(word.to_string(), meaning.to_string(), theme));
+                    }
+                    named(said, || "agent-page-word".to_string())
                 })),
         );
         // The words and the button are ONE flow that wraps: where the column has not the room for both side by side the button goes under the words, so that the sentence of what to do
@@ -768,6 +767,13 @@ impl SettingsView {
         Some(Item::Block { label: "", #[cfg(test)] words: "", body: body.into_any_element() })
     }
 
+    /// Whether the look at the computer found a sign-in of this agent, for an agent whose card has no command that says it: a file of the card that is there, or a variable of it that is set (`agents_health`;
+    /// never what is in them). The page of the agent says `Signed in. A sign-in was found` then, and the sentence that the word of its line has says that one was found and not confirmed (`list::stand_meaning`).
+    pub(in crate::settings_ui) fn agent_signed_in_by_files(&self, agent: welcome::Agent) -> bool {
+        let check = agent.spec().first_screen.signed_in;
+        check.command.is_none() && (!check.files.is_empty() || !check.vars.is_empty()) && self.catalogue.health.get(&agent.id()).is_some_and(|found| found.signed_in == Some(true))
+    }
+
     /// What the door `Sign in` says first of whether the agent is signed in, and nothing where the head already says it. What the agent's own status command said stands first, `Signed in` or
     /// `Not signed in` (Cursor Agent and Devin have one that their cards say how to read: `firstrun::ask_signed_in`); then, for an agent whose card has no command, a sign-in that its files or
     /// variables show (`Signed in`, with what showed it), and where nothing says, that Cursio cannot see it. An agent whose command has not answered yet, and Claude Code and Codex (whose
@@ -775,14 +781,13 @@ impl SettingsView {
     fn agent_page_sign_in_first(&self, row: &Listed<'_>, stand: Stand) -> Option<(SignInSaid, String)> {
         let (agent, name) = (row.agent, row.agent.title());
         let check = agent.spec().first_screen.signed_in;
-        // What the look at the computer found (`agents_health`: a file of the card that is there, or a variable of it that is set; never what is in them).
-        let seen_by_files = (!check.files.is_empty() || !check.vars.is_empty()) && self.catalogue.health.get(&agent.id()).is_some_and(|found| found.signed_in == Some(true));
+        let seen_by_files = self.agent_signed_in_by_files(agent);
         let unseen = || (SignInSaid::Unseen, tr_f!("Cursio cannot see whether {name} is signed in.", name = name));
         match self.catalogue_status_of(&row.entry.id) {
             Some(Some(true)) => Some((SignInSaid::Signed, tr!("Signed in.").to_string())),
             _ if stand == Stand::SignIn => None,
             Some(Some(false)) => Some((SignInSaid::NotSigned, tr!("Not signed in.").to_string())),
-            _ if check.command.is_none() && seen_by_files => Some((
+            _ if seen_by_files => Some((
                 SignInSaid::Signed,
                 crate::os_words::by_system(|| tr_f!("Signed in. A sign-in of {name} was found on this Mac.", name = name), || tr_f!("Signed in. A sign-in of {name} was found on this PC.", name = name)),
             )),
@@ -961,6 +966,7 @@ impl SettingsView {
         let listed: Vec<String> = lines.iter().map(|row| format!("{} {}", row.agent.spec().key, self.row_stand(row.entry, &row.state, &row.line).word())).collect();
         let tab = self.agent_tab_shown(&lines);
         let mut out = format!("  agent page: {}\n", listed.join(", "));
+        out.push_str(&self.agent_list_describe());
         let selected = self.catalogue.agent_page.selected_vendor().map_or("none", |vendor| vendor.spec().key);
         out.push_str(&format!("  agent tab: {} | selected: {selected}\n", tab.word()));
         let Some(at) = self.agent_page_at(&lines).filter(|_| tab == agent_card::Tab::Agent) else {

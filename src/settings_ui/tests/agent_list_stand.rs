@@ -153,10 +153,11 @@ fn a_line_says_how_an_agent_stands_once_by_its_word_or_by_its_button_and_not_by_
     use Hears::{Not, Other, Part};
     // (stand, how much is heard, the Set up of the line failed, the line has a button, the line says its word)
     let table = [
-        // Where nothing can be pressed the word is the whole of what is said, except for an agent that was only found: the lead of the page says that of every line.
+        // Where nothing can be pressed the word is the whole of what is said, and every listed agent has one. MENDED to the new fact: `Installed` (it runs, a sign-in is unknown) and `Found` (only seen) said
+        // nothing here, on the ground that the lead of the page said it of every line, and a list of agents with no word at all left a person to guess what each of its lines was.
         (Stand::Ready, Other, false, false, true),
-        (Stand::Found, Other, false, false, false),
-        (Stand::Seen, Other, false, false, false),
+        (Stand::Found, Other, false, false, true),
+        (Stand::Seen, Other, false, false, true),
         (Stand::SignIn, Other, false, false, true),
         (Stand::Update, Other, false, false, true),
         (Stand::NotInstalled, Other, false, false, true),

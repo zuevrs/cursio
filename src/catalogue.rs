@@ -1738,7 +1738,7 @@ pub fn signed_in_evidence(entry: &Entry, home: Option<&Path>) -> bool {
         return false;
     };
     let var_set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-    let file_there = |file: &str| firstrun::sign_in_file_there(home, file);
+    let file_there = firstrun::sign_in_file_of(agent, home);
     firstrun::signed_in_from(&firstrun::check_of(agent), &var_set, &file_there, None) == Some(true)
 }
 
@@ -1824,7 +1824,7 @@ fn known_models_for(vendor: crate::vendors::VendorId, home: Option<&Path>) -> Op
     (!models.is_empty()).then_some(models)
 }
 
-fn signed_in_for_roster(
+pub(crate) fn signed_in_for_roster(
     vendor: crate::vendors::VendorId,
     binary_path: Option<&Path>,
     version_responded: bool,
@@ -1834,7 +1834,7 @@ fn signed_in_for_roster(
     let agent = welcome::Agent::from(vendor);
     let check = firstrun::check_of(agent);
     let var_set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-    let file_there = |file: &str| firstrun::sign_in_file_there(home, file);
+    let file_there = firstrun::sign_in_file_of(agent, home);
     if firstrun::signed_in_from(&check, &var_set, &file_there, None) == Some(true) {
         return "yes";
     }

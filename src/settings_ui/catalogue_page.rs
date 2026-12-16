@@ -435,7 +435,7 @@ impl SettingsView {
             return;
         }
         let dirs = agents::search_dirs_within();
-        let asks: Vec<(String, crate::firstrun::Check, std::path::PathBuf)> = self
+        let asks: Vec<(String, welcome::Agent, std::path::PathBuf)> = self
             .catalogue
             .merged
             .entries
@@ -445,7 +445,7 @@ impl SettingsView {
                 let spec = crate::vendors::by_name(&entry.name)?.spec();
                 let check = spec.first_screen.signed_in;
                 let program = agents::find(spec.tui_binary, &dirs)?;
-                (check.command.is_some() && check.reads != crate::vendors::first_hour::Reads::ExitCode).then(|| (entry.id.clone(), check, program))
+                (check.command.is_some() && check.reads != crate::vendors::first_hour::Reads::ExitCode).then(|| (entry.id.clone(), welcome::Agent::from(spec.id), program))
             })
             .collect();
         if asks.is_empty() {
@@ -458,7 +458,7 @@ impl SettingsView {
             let said = cx
                 .background_executor()
                 .spawn(async move {
-                    crate::firstrun::asked_a_few_at_a_time(asks, |(id, check, program)| (id, crate::firstrun::ask_signed_in(&check, &program, home.as_deref())))
+                    crate::firstrun::asked_a_few_at_a_time(asks, |(id, agent, program)| (id, crate::firstrun::ask_signed_in_of(agent, &program, home.as_deref())))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -485,6 +485,12 @@ impl SettingsView {
     #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn catalogue_told_status(&mut self, said: Vec<(String, Option<bool>)>, cx: &mut Context<Self>) {
         self.catalogue_status_told(said, cx);
+    }
+
+    /// A test's page, told what the programs said when they were asked their version (by id): `Ok` where one ran, and the reason where one did not.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn catalogue_told_runs(&mut self, ran: Vec<(String, Result<(), String>)>, cx: &mut Context<Self>) {
+        self.catalogue_runs_told(ran, cx);
     }
 
     /// Whether the program of this agent has been run and ran: when it was asked its version, or when Check talked to it. `Installed` is true of such a program, and of one that was only seen the

@@ -43,7 +43,8 @@ impl KnownBad {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SignedIn {
     /// Files under the home folder whose being there says so (they are not opened, and one with next to nothing in it, such as `{}`, does not
-    /// count: `firstrun::sign_in_file_there`).
+    /// count: `firstrun::sign_in_file_there`). Where the card says that they stand in the agent's own folder (`VendorSpec::sign_in_is_in_its_folder`), they are looked for in the folder that the agent
+    /// reads, which the person may have moved (`firstrun::sign_in_file_in`).
     pub files: &'static [&'static str],
     /// Variables of the environment whose being set says so (their values are not read).
     pub vars: &'static [&'static str],

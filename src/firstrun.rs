@@ -131,14 +131,24 @@ pub fn signed_in_said(check: &Check, var_set: &dyn Fn(&str) -> bool, file_there:
 /// Whether an agent's program says that it is signed in: a file or a variable of its card that says yes ends the question (the program is not run), else its own
 /// status command is run, within `SIGN_IN_WITHIN`, and read as the card says. None where nothing says, where the card has no command and no file or variable, and where the
 /// program says nothing it is known to mean. What it printed is read and let go: it may name an account, and nothing keeps it.
+#[cfg(test)]
 pub fn ask_signed_in(check: &Check, program: &Path, home: Option<&Path>) -> Option<bool> {
-    let file_there = |file: &str| sign_in_file_there(home, file);
+    ask_signed_in_where(check, program, &|file: &str| sign_in_file_there(home, file))
+}
+
+/// `ask_signed_in` for an agent of the cards, with its files looked for where that agent reads them (`sign_in_file_of`): the first run, the list of the agents and the catalogue ask this one.
+pub fn ask_signed_in_of(agent: Agent, program: &Path, home: Option<&Path>) -> Option<bool> {
+    ask_signed_in_where(&check_of(agent), program, &sign_in_file_of(agent, home))
+}
+
+/// The question of `ask_signed_in`, with the files of the check looked for by `file_there`.
+fn ask_signed_in_where(check: &Check, program: &Path, file_there: &dyn Fn(&str) -> bool) -> Option<bool> {
     // A file or a variable that already says "signed in" is enough: the agent's own command is not asked.
-    if signed_in_from(check, &env_is_set, &file_there, None) == Some(true) {
+    if signed_in_from(check, &env_is_set, file_there, None) == Some(true) {
         return Some(true);
     }
     let asked = check.command.map(|args| run_said(program, args, limit(SIGN_IN_WITHIN)));
-    signed_in_said(check, &env_is_set, &file_there, asked.as_ref().map(|(ran, said)| (ran, said.as_str())))
+    signed_in_said(check, &env_is_set, file_there, asked.as_ref().map(|(ran, said)| (ran, said.as_str())))
 }
 
 // ---- asking a program, with a time limit ---------------------------------------------------------------------------
@@ -244,7 +254,7 @@ pub fn probe(agent: Agent, program: &Path, home: Option<&Path>) -> Probe {
         Ok(ran) => ran,
         Err(stopped) => return stopped,
     };
-    let signed_in = ask_signed_in(&check_of(agent), program, home);
+    let signed_in = ask_signed_in_of(agent, program, home);
     // A program that did not end its version with 0 has not shown that it runs, and its status command that ended with 1 is as likely a program that fell over as one that is signed
     // out: it says nothing then, which is not that the person is signed out (a file or a variable that says yes, and a status that ended 0, still do).
     let signed_in = if runs { signed_in } else { signed_in.filter(|signed_in| *signed_in) };
@@ -329,8 +339,35 @@ const FEWEST_BYTES_OF_A_SIGN_IN: u64 = 3;
 /// not there says nothing either (it does not say "signed out": the secret may be in the Keychain, see `signed_in_from`), and neither
 /// does a folder where the file should be, or no home folder at all.
 pub fn sign_in_file_there(home: Option<&Path>, file: &str) -> bool {
-    let found = home.and_then(|home| std::fs::metadata(crate::os_paths::below(home, file)).ok());
+    home.is_some_and(|home| is_a_sign_in(&crate::os_paths::below(home, file)))
+}
+
+/// Whether the file at `path` is a sign-in by what it is and how big it is (`sign_in_file_there`): a file, with at least `FEWEST_BYTES_OF_A_SIGN_IN` in it.
+fn is_a_sign_in(path: &Path) -> bool {
+    let found = std::fs::metadata(path).ok();
     found.is_some_and(|found| found.is_file() && found.len() >= FEWEST_BYTES_OF_A_SIGN_IN)
+}
+
+/// `sign_in_file_there` for a file of this card's check, looked for where the agent reads it. A card that says its sign-in stands in the agent's own folder (`VendorSpec::sign_in_is_in_its_folder`)
+/// has the files of that folder (`default_home_rel` and a name below it) looked for in `folder`: the one the agent READS, which the person may have moved with a variable of its card. What stands in
+/// the default folder is not what an agent that reads another one reads (a file that the agent left before the move says nothing of the sign-in that it has now), and a sign-in in the moved folder is
+/// found. Every other file, and every other card, is looked for below `home`, as `sign_in_file_there` does. This is the one place that says so, for the first run, the agents' cards and `cursio agent list` alike.
+pub fn sign_in_file_in(card: &crate::vendors::VendorSpec, folder: Option<&Path>, home: Option<&Path>, file: &str) -> bool {
+    let inside = card.sign_in_is_in_its_folder().then(|| file.strip_prefix(card.default_home_rel).and_then(|rest| rest.strip_prefix('/'))).flatten();
+    match (inside, folder) {
+        (Some(name), Some(folder)) => is_a_sign_in(&crate::os_paths::below(folder, name)),
+        _ => sign_in_file_there(home, file),
+    }
+}
+
+/// What looks for the files of `agent`'s sign-in check as a person's own terminal would run the agent: `sign_in_file_in`, with the folder that the agent reads below `home` or, where the person moved it with
+/// a variable of its card (the process's own, else the one that their login shell exports: `moved_homes`), the one the variable names. With no home folder and no moved folder, no file is there.
+pub fn sign_in_file_of(agent: Agent, home: Option<&Path>) -> impl Fn(&str) -> bool + use<> {
+    let card = agent.spec();
+    let moved = card.config_env_vars.iter().any(|name| crate::moved_homes::var_os(name).is_some_and(|way| !way.is_empty()));
+    let folder = (card.sign_in_is_in_its_folder() && (moved || home.is_some())).then(|| card.home_given(crate::moved_homes::var_os, home.map(Path::to_path_buf)));
+    let home = home.map(Path::to_path_buf);
+    move |file: &str| sign_in_file_in(card, folder.as_deref(), home.as_deref(), file)
 }
 
 // ---- asking them all, once a session -------------------------------------------------------------------------------

@@ -19,6 +19,7 @@ mod agent_list;
 mod agent_list_lit;
 mod agent_list_one_program;
 mod agent_list_newer_word;
+mod agent_list_says;
 mod agent_page;
 mod agent_page_cursio;
 mod agent_page_doors;

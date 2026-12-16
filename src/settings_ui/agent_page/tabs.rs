@@ -203,7 +203,7 @@ impl SettingsView {
             items.push(Item::Block { label: tr!(AGENT_LIST), #[cfg(test)] words: AGENT_LIST_WORDS, body: self.agent_page_none() });
         } else {
             items.push(self.connections_summary(lines, cx));
-            items.push(self.agent_list(lines, cx));
+            items.push(self.agent_list(lines, window, cx));
         }
         let every = vec![self.default_agent_row(cx), self.connections_update_return_row(cx)];
         items.extend(self.calm_group(calm::Group { title: everyone::EVERYONE }, every));

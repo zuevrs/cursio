@@ -21,6 +21,10 @@ pub static SESSIONS: PiSessions = PiSessions;
 pub struct PiQuirks;
 pub static QUIRKS: PiQuirks = PiQuirks;
 
+/// Whether the file that says pi is signed in stands in pi's own folder, which `PI_CODING_AGENT_DIR` moves (`VendorSpec::sign_in_is_in_its_folder`): a person who moved pi has the file there, and
+/// what the default folder still holds is what a pi that was run before the move left, which the pi that they run now does not read.
+pub const SIGN_IN_IN_ITS_FOLDER: bool = true;
+
 use super::effort_look::{EffortLook, Handle, Show};
 /// What pi keeps of the seven kinds of the Customize view and where (`customize.rs`): skills from its own folders and from `.agents/skills` (its
 /// document `pi_skills.md`), rules as the agent sheet names them, prompts as its commands, extensions (`pi_extensions.md`: `~/.pi/agent/extensions/*.ts`, and `.pi/extensions` of a project, which

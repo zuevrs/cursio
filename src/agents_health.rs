@@ -33,6 +33,9 @@ mod npm_shim_tests;
 mod gemini_sessions_tests;
 #[cfg(test)]
 mod absent_adapter_tests;
+// Where the sign-in of pi is looked for when the person moved pi's folder, and that every reader of it says the same.
+#[cfg(test)]
+mod pi_folder_tests;
 
 /// The six things that are told of an agent, in the order they are told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

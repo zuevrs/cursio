@@ -10698,3 +10698,7 @@ Not available	Недоступно
 A profile or Screen Time keeps it off	Профиль или «Экранное время» не дают это включить
 macOS lets only Cursio.app ask: this copy does not run from it	macOS даёт спрашивать только Cursio.app, а эта копия запущена не из него
 The microphone is in use right now	Микрофон сейчас занят
+Its program is here. Cursio has not run it yet.	Программа на месте. Cursio ещё не запускал её.
+It runs. Cursio cannot see whether it is signed in.	Запускается. Cursio не видит, выполнен ли вход.
+It runs. A sign-in was found, but nothing has confirmed it.	Запускается. Вход найден, но не подтверждён.
+Signed in, or no sign-in is needed.	Вход выполнен или не нужен.
