@@ -3377,6 +3377,21 @@ fn parse_cli(args: &[String]) -> std::result::Result<Cli, String> {
     Ok(cli)
 }
 
+/// `save`, `list` and `prune` get what they need by options, and a word after them was dropped: `save before-refactor` made a checkpoint called `manual` and `prune 5` pruned
+/// by the usual numbers. Such a word is refused, with the option that it may have been meant for.
+fn takes_no_word(sub: &str, cli: &Cli) -> std::result::Result<(), String> {
+    let Some(word) = cli.words.first() else {
+        return Ok(());
+    };
+    let option = match sub {
+        "save" => format!("the label is given with `--label {word}`"),
+        "list" => format!("a scope is given with `--scope {word}`"),
+        "prune" => "the numbers are given with `--keep TURNS` and `--days DAYS`".to_string(),
+        _ => return Ok(()),
+    };
+    Err(format!("{sub} takes no word, and {word} is not wanted here ({option})"))
+}
+
 fn json_of_checkpoint(one: &Checkpoint) -> serde_json::Value {
     serde_json::json!({
         "scope": one.scope, "n": one.n, "label": one.label, "kind": one.kind.word(), "turn": one.turn,
@@ -3504,7 +3519,7 @@ pub fn command(args: &[String]) -> i32 {
         print!("{USAGE}");
         return 0;
     }
-    let cli = match parse_cli(rest) {
+    let cli = match parse_cli(rest).and_then(|cli| takes_no_word(sub, &cli).map(|()| cli)) {
         Ok(cli) => cli,
         Err(message) => {
             eprint!("cursio: checkpoint: {message}\n\n{USAGE}");
@@ -3743,3 +3758,5 @@ mod device_scope_tests;
 mod signalled_look_tests;
 #[cfg(test)]
 mod standing_env_tests;
+#[cfg(test)]
+mod extra_word_tests;
