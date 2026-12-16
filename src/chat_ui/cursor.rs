@@ -104,10 +104,11 @@ pub(super) fn prompt_words(text: &str, files: usize) -> String {
     }
 }
 
-/// Where the rows of the list were drawn: the list says nothing of what it has scrolled to, so each row says where it is as it is drawn
-/// (`recorded`). What stands at the top is put where they say in the very same frame (`stand::Stand`), and asks nothing of the frame before.
-/// What is made in the render pass of what was said the frame before (the strip at the side, the line over the field) asks for one more frame
-/// when the first row has moved (`note`) or a card that it stands in for is not where it was taken to be (`card_moved`), and none when not.
+/// Where the rows of the list were drawn: each row says where it is as it is drawn (`recorded`), and the list says where it puts all the rows that it has measured, in every frame
+/// (`complete`). Not every row is laid out in every frame: a frame that only scrolls the list is put together by the engine from what it kept, and a row that it keeps paints nothing and says
+/// nothing, so the rows that said where they are are a part of the rows in sight, and another part from one frame to the next. What stands at the top is put where the rows say in the very
+/// same frame (`stand::Stand`), and asks nothing of the frame before. What is made in the render pass of what was said the frame before (the strip at the side, the line over the field)
+/// asks for one more frame when the first row has moved (`note`) or a card that it stands in for is not where it was taken to be (`card_moved`), and none when not.
 #[derive(Default)]
 pub(super) struct Spans {
     top: f32,
@@ -118,8 +119,11 @@ pub(super) struct Spans {
     first: Option<usize>,
     shown: Option<usize>,
     asked: bool,
-    /// Every row that was drawn, as the item it is and the height it reaches from and to.
+    /// Every row that was drawn, as the item it is and the height it reaches from and to, and the rows in sight that the list said where they stand (`complete`).
     rows: Vec<(usize, f32, f32)>,
+    /// The rows as the list itself puts them, from the one at its top down to a little under its foot, where it could say (`complete`): the whole of what is at the top and under it, and
+    /// nothing of what is over it. Nothing where the list has no place for its rows yet.
+    listed: Vec<(usize, f32, f32)>,
     /// The items whose rows were drawn in the frame before the one that is being drawn (`begin` keeps them): the rows that are laid out now are told apart from a row that came by them (`was_drawn`).
     before: Vec<usize>,
     /// The last list row of each item whose final block was drawn on this frame, so `end_of` knows whether the bottom of a split
@@ -153,6 +157,9 @@ const COMES_IN: f32 = 40.0;
 /// in sight in one frame and out of it in the next for a point of the scroll (what stands in for it over the field came and went with it).
 const STAYS_IN: f32 = 1.0;
 
+/// How far the list's box may be from the box that the rows were told of, in points, for what the list says of its rows to be read at the same places as theirs.
+const BOX_SAME: f32 = 1.5;
+
 /// How many items `Spans` remembers the sight of: the card of the turn, the plan, the line that ends a stopped turn, and a few that were.
 const LATCHED: usize = 8;
 
@@ -167,7 +174,50 @@ impl Spans {
         self.before.clear();
         self.before.extend(self.rows.iter().map(|(item, ..)| *item));
         self.rows.clear();
+        self.listed.clear();
         self.ends.clear();
+        #[cfg(feature = "offscreen")]
+        super::flash_frames::spans_began();
+    }
+
+    /// The rows have all said where they are, and the list says where it puts each row that it has measured (`ChatView::listed`): a row that the list has and no row said is told here, at
+    /// the place that the list keeps for it, and the first row in sight is read from them all. Where a row did say, it is as it said (it was painted there, to the point), and so is the
+    /// last item of the list, whose box has the room under it in the list's measure and not in its own. Whether one more frame is wanted, as `note_part` says it, for a first row in sight
+    /// that the rows that said did not give.
+    pub(super) fn complete(&mut self, mut listed: Vec<(usize, f32, f32)>, last: Option<usize>) -> bool {
+        if listed.is_empty() {
+            #[cfg(feature = "offscreen")]
+            super::flash_frames::spans_completed(&[], 0, &self.rows);
+            return false;
+        }
+        #[cfg(feature = "offscreen")]
+        let before = self.rows.len();
+        if let Some(drawn) = last.and_then(|item| self.rows.iter().find(|(at, ..)| *at == item).copied()) {
+            if let Some(entry) = listed.iter_mut().find(|(at, ..)| *at == drawn.0) {
+                *entry = drawn;
+            }
+        }
+        for &row in &listed {
+            if self.rows.iter().all(|(at, ..)| *at != row.0) {
+                self.rows.push(row);
+            }
+        }
+        self.rows.sort_by_key(|&(item, ..)| item);
+        #[cfg(feature = "offscreen")]
+        super::flash_frames::spans_completed(&listed, self.rows.len() - before, &self.rows);
+        let first = self.rows.iter().find(|&&(_, _, bottom)| bottom > self.top + 1.0).map(|&(item, ..)| item);
+        let wanted = first != self.first && first != self.shown;
+        self.first = first;
+        self.listed = listed;
+        let fire = wanted && !self.asked;
+        self.asked |= fire;
+        fire
+    }
+
+    /// The rows that say where the list stands, from the one at its top: the list's own, where it said (`complete`), and else the rows that were drawn. Where the message that sticks is
+    /// chosen from, and where its row and the next message's are read, so that it is a function of where the list is and not of which rows the frame laid out.
+    pub(super) fn standing(&self) -> &[(usize, f32, f32)] {
+        if self.listed.is_empty() { &self.rows } else { &self.listed }
     }
 
     /// Whether the row of the item `item` was drawn in the last frame that drew the list, or in the one that is being drawn: a row that was in the box of the list then is no row that came.
@@ -386,7 +436,10 @@ pub(super) fn end_of_list(seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElemen
             // Every item that the Thread has now was there for this frame to draw: a card that is made after it is new to the next (`Spans::sighted`).
             let items = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.items.len())).ok().flatten();
             seen.borrow_mut().drawn = items;
-            if seen.borrow_mut().card_moved() {
+            // The rows that the engine kept as they were painted said nothing of where they are: the list says it of all of them.
+            let (listed, last) = view.read_with(cx, |this, cx| (this.listed(cx), this.rows.last().map(|entry| entry.ix))).unwrap_or_default();
+            let first_moved = seen.borrow_mut().complete(listed, last);
+            if seen.borrow_mut().card_moved() || first_moved {
                 let view = view.clone();
                 cx.defer(move |cx| {
                     view.update(cx, |_, cx| cx.notify()).ok();
@@ -466,6 +519,37 @@ pub(super) fn recorded_part(row: AnyElement, ix: usize, is_end: bool, seen: &See
 }
 
 impl ChatView {
+    /// Where the list puts each item that it has measured, from the row at the top of its box down to a little under its foot: the item and from what height to what height its rows reach
+    /// in the window, each item once and in the order of the list (`MessageScrollerState::places`; a long answer is several rows of the list). Nothing where the list's box is not the one
+    /// that the rows were told of (`top_of_list`): then what the list says is of another place than the one that the rows are read at.
+    pub(super) fn listed(&self, cx: &App) -> Vec<(usize, f32, f32)> {
+        let built = self.from;
+        let lead = usize::from(built > 0);
+        let (head, foot, places) = self.list.read(cx).places();
+        let (top, height) = {
+            let spans = self.spans.borrow();
+            (spans.top(), spans.height())
+        };
+        #[cfg(feature = "offscreen")]
+        super::flash_frames::spans_box(head - top, (foot - head) - height);
+        if (head - top).abs() > BOX_SAME || ((foot - head) - height).abs() > BOX_SAME {
+            return Vec::new();
+        }
+        let mut listed: Vec<(usize, f32, f32)> = Vec::new();
+        for (row, top, bottom) in places {
+            let Some(at) = row.checked_sub(lead) else { continue };
+            let Some(item) = self.rows.get(at).map(|entry| entry.ix).or_else(|| chat_msgs::item_at(row, built)) else { continue };
+            match listed.last_mut().filter(|(last, ..)| *last == item) {
+                Some(last) => {
+                    last.1 = last.1.min(top);
+                    last.2 = last.2.max(bottom);
+                }
+                None => listed.push((item, top, bottom)),
+            }
+        }
+        listed
+    }
+
     /// The card that sticks to the top of the conversation while the answer to the message of the user at `at` is read: what was asked (`words`), in the box and at the size of the message where it
     /// stands (`rows::user_row`), at most two lines of it (`user_box::PINNED_LINES`) and a quiet `more` that opens the rest in the card, and a way back to before it (`chat-sticky-revert`, which is
     /// what the arrow on the message does). One calm surface: the rows that pass under it are hidden by its foot (`Trimmed`, and the ground of a solid pane), never faded, and no gradient is laid
@@ -2263,3 +2347,6 @@ mod tests {
 
 #[cfg(test)]
 mod pick_tests;
+
+#[cfg(test)]
+mod complete_tests;

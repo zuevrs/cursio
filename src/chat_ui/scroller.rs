@@ -223,6 +223,8 @@ pub struct MessageScrollerState {
     reflow: Rc<RefCell<Reflow>>,
     /// The padding over the first row and under the last that the last frame gave the list: the range of a move is the list's with it in.
     padding: f32,
+    /// The part of it that is over the first row: the list keeps the places of its rows without it (`places`).
+    padding_top: f32,
     /// The blank under the end of the last row, which the scrollbar does not count as Thread (`Thumb`): asked when the thumb is measured, so that it is what the rows laid in that frame.
     blank: Blank,
     /// What the page keys remember of each other (`jump::Pager`).
@@ -279,7 +281,7 @@ impl MessageScrollerState {
         });
 
         let hints = Rc::new(RefCell::new(Hints::new(item_count)));
-        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: Rc::new(|| 0.0), pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints, touch: Touch::default(), held: None, pinned: None, selected: None, pressed: Rc::default() }
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, padding_top: 0.0, blank: Rc::new(|| 0.0), pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints, touch: Touch::default(), held: None, pinned: None, selected: None, pressed: Rc::default() }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -294,6 +296,31 @@ impl MessageScrollerState {
     /// The row at the top of the list and how far into it the list is scrolled.
     pub fn logical_scroll_top(&self) -> ListOffset {
         self.list_state.logical_scroll_top()
+    }
+
+    /// Where the list puts the rows that it has measured, as it stands now: where its box is (the top and the bottom, in the window), and the row's number in the list and from what height to
+    /// what height it reaches, for each row from the one at the top of the box down to the first that begins more than its overdraw under its foot (the rows that the list lays out
+    /// beyond its box are in it). The list knows this in every frame, whether the engine laid a row out in that frame or kept it as it was painted; nothing is said of a row that is over
+    /// the top (the list keeps no place for it) or of one that is not measured, where the rows end. No row while the box has no height (it was not laid out yet).
+    pub(in crate::chat_ui) fn places(&self) -> (f32, f32, Vec<(usize, f32, f32)>) {
+        let list = &self.list_state;
+        let viewport = list.viewport_bounds();
+        let (head, foot) = (f32::from(viewport.top()), f32::from(viewport.bottom()));
+        let mut places = Vec::new();
+        if viewport.size.height <= px(0.0) {
+            return (head, foot, places);
+        }
+        let reach = foot + f32::from(LIST_OVERDRAW);
+        for row in list.logical_scroll_top().item_ix..list.item_count() {
+            let Some(at) = list.bounds_for_item(row) else { break };
+            // The list keeps the place of a row without the padding over its first row.
+            let (top, bottom) = (f32::from(at.top()) + self.padding_top, f32::from(at.bottom()) + self.padding_top);
+            if top > reach {
+                break;
+            }
+            places.push((row, top, bottom));
+        }
+        (head, foot, places)
     }
 
     /// How far the box of the list is from the top of its rows, in points: where the reader's eyes are by the list's own number, for a test that must not ask a row for its box (a row
@@ -1350,6 +1377,7 @@ impl RenderOnce for MessageScroller {
         let hold = self.hold;
         let (more, sight) = self.state.update(cx, |state, cx| {
             state.padding = padding;
+            state.padding_top = f32::from(self.padding.0);
             state.blank = blank.clone();
             let more = state.wheel_frame(crate::widgets::now());
             // A press on a row holds the list off its end while the row moves (`press`), before the list is read: the layout that ended the frame before may have taken the end again.

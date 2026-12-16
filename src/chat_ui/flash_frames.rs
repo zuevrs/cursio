@@ -1045,12 +1045,22 @@ pub(crate) fn after_frame(window: &gpui_kit::AnyWindowHandle, cx: &mut gpui_kit:
         return;
     }
     let wants_pictures = ACTIVE.with(|active| active.borrow().as_ref().is_some_and(|active| active.pictures.is_some()));
+    #[cfg(feature = "native-browser")]
+    let engine = engine_piece(window, cx);
+    let spans = spans_piece();
     cx.update(|app| {
         ACTIVE.with(|active| {
             if let Some(active) = active.borrow_mut().as_mut() {
                 // The clock that the run keeps: the stepped one where `tick` steps it, the wall's where the frames are drawn in real time.
                 let ms = if crate::widgets::step_mode() { crate::widgets::clock_ms() } else { active.began.elapsed().as_millis() as u64 };
                 active.recorder.look(ms, app);
+                if let Some(frame) = active.recorder.frames.last_mut() {
+                    frame.note = Some(frame.note.take().map_or(spans.clone(), |note| format!("{note} {spans}")));
+                }
+                #[cfg(feature = "native-browser")]
+                if let (Some(piece), Some(frame)) = (engine, active.recorder.frames.last_mut()) {
+                    frame.note = Some(frame.note.take().map_or(piece.clone(), |note| format!("{note} {piece}")));
+                }
             }
         });
     });
@@ -1098,6 +1108,73 @@ pub(crate) fn after_frame(window: &gpui_kit::AnyWindowHandle, cx: &mut gpui_kit:
             }
         }
     });
+}
+
+std::thread_local! {
+    /// The items that the list said and the items that the table has, as `item@top`.
+    static SPANS_ITEMS: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+std::thread_local! {
+    /// What the rows of the Thread did in the frame that is being drawn: the table was begun (1), how many rows the list said, how many of them no row had said, how many rows the table has,
+    /// and how far the list's box was from the box that the rows were told of (the top and the height, in tenths of a point).
+    static SPANS: std::cell::Cell<Option<[i64; 6]>> = const { std::cell::Cell::new(None) };
+}
+
+/// The table of the rows was begun in this frame.
+pub(super) fn spans_began() {
+    SPANS.with(|seen| seen.set(Some([1, 0, 0, 0, 0, 0])));
+}
+
+/// What the list said of its rows in this frame (`Spans::complete`), and how its box stood against the rows' (`ChatView::listed`).
+pub(super) fn spans_completed(listed: &[(usize, f32, f32)], added: usize, rows: &[(usize, f32, f32)]) {
+    SPANS.with(|seen| {
+        let mut now = seen.get().unwrap_or_default();
+        now[1] = listed.len() as i64;
+        now[2] = added as i64;
+        now[3] = rows.len() as i64;
+        seen.set(Some(now));
+    });
+    let say = |rows: &[(usize, f32, f32)]| rows.iter().map(|(item, top, _)| format!("{item}@{top:.0}")).collect::<Vec<_>>().join(",");
+    SPANS_ITEMS.with(|items| *items.borrow_mut() = [format!("list={}", say(listed)), format!("rows={}", say(rows))].join(" "));
+}
+
+/// How far the list's box was from the box of the rows, in tenths of a point: its top and its height.
+pub(super) fn spans_box(top: f32, height: f32) {
+    SPANS.with(|seen| {
+        let mut now = seen.get().unwrap_or_default();
+        now[4] = (top * 10.0).round() as i64;
+        now[5] = (height * 10.0).round() as i64;
+        seen.set(Some(now));
+    });
+}
+
+/// The piece of the note of a frame that says what the table of rows did in it: `spans=B.L.A.R.dT.dH`, or `spans=-` where it was not begun.
+fn spans_piece() -> String {
+    let items = SPANS_ITEMS.with(|items| std::mem::take(&mut *items.borrow_mut()));
+    SPANS.with(|seen| seen.take()).map_or("spans=-".to_string(), |now| [format!("spans={}", now.iter().map(i64::to_string).collect::<Vec<_>>().join(".")), items].join(" "))
+}
+
+#[cfg(feature = "native-browser")]
+std::thread_local! {
+    /// What the engine had counted when the frame before was written down.
+    static ENGINE: std::cell::Cell<[u64; 5]> = const { std::cell::Cell::new([0; 5]) };
+}
+
+/// On the renderer that ships (GPUI Fast) what the engine did with the frame that was drawn last, as a piece of its note: `engine=C.R.B.U.D`, how many scroll layers it composited from
+/// their tiles, how many it painted again, how many views it built, how many it drew again from the frame before, and how many layers it dropped, since the frame before. A frame that
+/// composited a layer did not prepaint the rows that the layer held, and the table of that frame has none of them.
+#[cfg(feature = "native-browser")]
+fn engine_piece(window: &gpui_kit::AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) -> Option<String> {
+    let now = window
+        .update(cx, |_, window, _| {
+            let stats = window.layout_stats();
+            [stats.layer_frames_composited, stats.layer_frames_repainted, stats.views_built, stats.views_reused, stats.layers_demoted]
+        })
+        .ok()?;
+    let before = ENGINE.with(|seen| seen.replace(now));
+    let change: Vec<String> = now.iter().zip(before).map(|(now, before)| now.saturating_sub(before).to_string()).collect();
+    Some(format!("engine={}", change.join(".")))
 }
 
 /// The window is see-through where the glass would be; for a picture it is put over a plain colour, as the other pictures of a run are.

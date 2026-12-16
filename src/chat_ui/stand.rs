@@ -140,7 +140,7 @@ impl Element for Stand {
 
         // The message that sticks, by the rows that the list has just said, and its card: made now, for which message it is is not known before.
         let chosen = if self.sticks {
-            let rows = self.seen.borrow().rows().to_vec();
+            let rows = self.seen.borrow().standing().to_vec();
             self.view.read(cx).terminal.read(cx).chat().and_then(|log| {
                 let item = pinned_item(&log.items, &rows, top)?;
                 let Item::User { text, files, .. } = log.items.get(item)? else { return None };

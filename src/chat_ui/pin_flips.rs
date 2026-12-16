@@ -1,7 +1,8 @@
 //! The record of what stands over the Thread coming and going (a reader sees the card of the message that sticks to the top, and the end of the answer, blink while the page is scrolled or a fold
 //! is opened). A window of the tests does not order its frames as a real one does, so what a real window does with them is told by this file: when the card that sticks to
 //! the top of the list, the `Commit` chip over the field, or the card at the end of an answer is on show, is gone, and is on show again within `WITHIN` frames, ONE line is added to
-//! `pin-flips.jsonl` in Cursio's data folder, and the newest `KEPT` lines stay:
+//! `pin-flips.jsonl` in Cursio's data folder, and the newest `KEPT` lines stay. So is a card that gives its place to the card of another message and takes it back within `WITHIN` frames
+//! while the list goes on the way it was going (`swap`): the card of the wrong message stood for those frames.
 //!
 //! ```text
 //! {"ms":1731544800123,"element":"card","gone":2,"cause":"rule","below":812.5,"viewport":618.0,"content":4200.0,"width":860.0,"high":58.0}
@@ -57,6 +58,8 @@ pub(super) enum Cause {
     Hand,
     Scroll,
     Rule,
+    /// The card of another message stood between two frames of this one, with no turn of the list's way and no change of its box or its rows.
+    Swap,
 }
 
 /// What the list and the Thread were in one frame, in points.
@@ -120,6 +123,10 @@ pub(super) struct Watch {
     key: Cell<Option<usize>>,
     /// What the frame that it was last on show in looked like.
     before: Cell<Option<Numbers>>,
+    /// How many frames in a row the one that is on show has stood.
+    run: Cell<u64>,
+    /// The one that stood before the one that stands now, and what the frame that it was last on show in looked like: what a card that comes back after another's is told from a first one by.
+    prev: Cell<Option<(usize, Numbers)>>,
 }
 
 impl Watch {
@@ -134,10 +141,35 @@ impl Watch {
         }
         let gone = self.gone.replace(0);
         let before = self.before.replace(Some(now));
-        let same = self.key.replace(key) == key;
+        let last = self.key.replace(key);
+        let same = last == key;
         let blinked = was == Some(false) && self.had.get() && same && (1..=WITHIN).contains(&gone);
         self.had.set(true);
-        blinked.then(|| (gone, cause_of(before.unwrap_or(now), now)))
+        if blinked {
+            return Some((gone, cause_of(before.unwrap_or(now), now)));
+        }
+        if same {
+            self.run.set(self.run.get().saturating_add(1));
+            return None;
+        }
+        self.hand_over(key, last, before, now)
+    }
+
+    /// The card of one message gave its place to the card of another in this frame: whether it is a card that is back after another's stood for `WITHIN` frames or fewer, which is a blink
+    /// where the list went on the way it was going and nothing round it moved (a list that was turned back by a hand is the reader's), and none for a hand-over to a message that had not stood
+    /// before, which a list that is scrolled makes at every message.
+    fn hand_over(&self, key: Option<usize>, last: Option<usize>, before: Option<Numbers>, now: Numbers) -> Option<(u64, Cause)> {
+        let stood = self.run.replace(1);
+        let swapped = match (self.prev.get(), before) {
+            (Some((then, then_at)), Some(was_at)) if Some(then) == key && stood <= WITHIN => {
+                let steady = matches!(cause_of(then_at, now), Cause::Hand | Cause::Scroll | Cause::Rule);
+                let on_its_way = (was_at.below - then_at.below) * (now.below - was_at.below) >= 0.0;
+                (steady && on_its_way).then_some((stood, Cause::Swap))
+            }
+            _ => None,
+        };
+        self.prev.set(last.zip(before));
+        swapped
     }
 }
 
