@@ -13,6 +13,8 @@ mod history_rail;
 mod history_window;
 mod prompt_index;
 mod draft_read_order;
+// The messages that waited when a switch broke a turn off join the Thread's own words, read the way a Thread reads them: its pane's number before the session's key.
+mod waiting_carry_order;
 mod prompt_walk;
 // The Thread's words in the language of the window: the text that a const holds, a sentence with holes, a counted noun, and the names that never stand behind the language.
 mod language_thread_words;
