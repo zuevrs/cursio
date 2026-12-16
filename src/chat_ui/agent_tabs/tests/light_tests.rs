@@ -22,10 +22,10 @@ fn a_row_is_known_by_its_agent_and_its_value_and_a_line_that_is_no_row_is_known_
     assert_ne!(identity(&model(&claude, &a)), identity(&model(&claude, &b)), "another value is another row");
     assert_ne!(identity(&model(&claude, &a)), identity(&model(&codex, &a)), "and so is the same value of another agent");
     assert_eq!(identity(&model(&claude, &row("a", "Another title", true))), identity(&model(&claude, &a)), "a title, or the mark of what is in use, does not make another row");
-    for line in [Entry::Rule, Entry::Nothing, Entry::Group("x".into()), Entry::Reading, Entry::Quiet("q")] {
+    for line in [Entry::Nothing, Entry::Group("x".into()), Entry::Reading, Entry::Quiet("q")] {
         assert_eq!(identity(&line), None, "{line:?} is no row");
     }
-    assert!(identity(&Entry::Fast).is_some() && identity(&Entry::Continue(codex)).is_some());
+    assert!(identity(&Entry::Continue(codex)).is_some());
 }
 
 #[test]

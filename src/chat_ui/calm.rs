@@ -68,7 +68,7 @@ pub(super) struct Facts<'a> {
 pub(super) enum Lower {
     /// How freely the agent acts.
     Mode,
-    /// Any other option of the agent, by its place among the agent's others (Fast mode is not here: it is a row of the model's list).
+    /// Any other option of the agent, by its place among the agent's others (Fast mode is not here: it is `Fast`).
     Other(usize),
     /// How much of the plan is left.
     Left,
@@ -76,6 +76,8 @@ pub(super) enum Lower {
     Door,
     /// A button of a plugin, by its place among the plugins'.
     Plugin(usize),
+    /// Fast mode, where the agent has it: a switch that stands in the one fixed row above the levels, with the access and the door to the settings (`model_menu::foot_row`).
+    Fast,
 }
 
 /// What the rule says: the controls that depend on the agent and that stand in the bar, in the order of the bar (the `+`, the voice and the
@@ -107,13 +109,18 @@ pub(super) fn plan(facts: &Facts) -> Calm {
     if facts.left.is_some_and(|left| left.danger || !hosted) {
         bar.push(Slot::Left);
     }
-    // How freely the agent acts is the first row below the hairline for an agent that has a mode (`access`): the chip of the model is the one chip of what the agent is set to, and says
+    // Fast mode, how freely the agent acts and the door to its settings stand in ONE fixed row above the levels, in that order (`model_menu::foot_row`): the plan says them first, and the rows
+    // that the window makes of them (`calm_rows::rows`) put them after the other rows, where they stay while a list above them scrolls.
+    if hosted && footer.model.as_ref().is_some_and(|model| model.fast.is_some()) {
+        lower.push(Lower::Fast);
+    }
+    // How freely the agent acts is a button of that row for an agent that has a mode (`access`): the chip of the model is the one chip of what the agent is set to, and says
     // the mode by a mark only while it is not the one the agent begins in (`access::mark_of`). A named agent always has that chip (`chat_options::footer`), so the mode is never left with no way to it.
     if hosted && access::is_in(footer) {
         lower.push(Lower::Mode);
     }
     for (place, other) in footer.others.iter().enumerate() {
-        // Fast mode, off or on, is a row of the model's list, and a chip of the bar only while it is on, as any option is.
+        // Fast mode, off or on, is a button of that row, and a chip of the bar only while it is on, as any option is.
         let own_row = footer.in_model_menu(other);
         if other.chip.is_some() {
             bar.push(Slot::Other(place));
@@ -169,6 +176,15 @@ pub(super) fn row_words(lower: Lower, facts: &Facts) -> Option<RowWords> {
             // The words that the mode had on its chip: the level's where the table has one, else the agent's own.
             let words = facts.access.map_or_else(|| mode.chip.clone(), |plan| plan.words.clone());
             made("mode", Some("chat-opt-mode"), &mode.name, &words)
+        }
+        Lower::Fast => {
+            let fast = footer.model.as_ref()?.fast.as_ref()?;
+            let value = match &fast.kind {
+                chat_options::OtherKind::Switch { on, .. } => if *on { tr!("On") } else { tr!("Off") }.to_string(),
+                chat_options::OtherKind::Values => String::new(),
+            };
+            // The switch is known by the name that its row had in the list of models, so that a script that pressed it there finds it where it is now.
+            made(&crate::probe::slug(&fast.id, || "fast".to_string()), Some(&format!("chat-setting-{}-switch", fast.id)), &fast.name, &value)
         }
         Lower::Other(place) => {
             let other = footer.others.get(place)?;

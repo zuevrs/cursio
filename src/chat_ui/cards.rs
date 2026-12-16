@@ -1300,8 +1300,8 @@ pub(super) fn head_note(id: &str, note: &str, room: Option<f32>, live: LiveTheme
     .disabled(true)
 }
 
-/// The row of an option that is a plain on/off, for whichever menu has it (the list of the option's own chip and behind the three dots, and
-/// the menu of the model for Fast mode): how it is now, and for a click the other of its two values. An option of another kind has none.
+/// The row of an option that is a plain on/off, for the menu that has it (the list of the option's own chip and behind the three dots): how it is now, and for a click the other of its two values.
+/// An option of another kind has none.
 pub(super) fn switch_row(view: &WeakEntity<ChatView>, control: &chat_options::OtherControl, live: LiveTheme) -> Option<PopupMenuItem> {
     let chat_options::OtherKind::Switch { on, on_value, off_value } = &control.kind else { return None };
     Some(switch_item(view, control, *on, if *on { off_value } else { on_value }, live))
@@ -1319,8 +1319,7 @@ pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::O
     })
 }
 
-/// What the row of a switch draws, without the menu's item round it (`switch_item`): the first menu's tab draws the same row in a line of its own (Fast mode in the
-/// list of the models).
+/// What the row of a switch draws, without the menu's item round it (`switch_item`).
 pub(super) fn switch_element(control: &chat_options::OtherControl, on: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
     let key = format!("chat-setting-{}-switch", control.id);
     let stem = format!("chat-menu-{}-switch", control.id);

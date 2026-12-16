@@ -904,17 +904,18 @@ fn codex_2_2_2_has_its_model_in_the_bar_what_is_as_it_is_by_default_in_the_menu_
         let rows = names_with(&first, "chat-model-row-");
         // MENDED for `build43_effort_in_menu`: Effort is no row, its levels are the block under the rows (it stands in the first menu); and the search
         // for Fast mode looks for its own name (`fast-mode`): the block has a label `Faster`, named `chat-effort-faster`, which a bare `fast` found.
-        assert_eq!(rows, ["chat-model-row-model", "chat-model-row-mode", "chat-model-row-collaboration-mode"], "from the top, and the levels are the block under them");
+        // MENDED to the new fact: Fast mode and the access are the buttons of the one fixed row, which stands after the ordinary rows and over the block of the levels.
+        assert_eq!(rows, ["chat-model-row-model", "chat-model-row-collaboration-mode", "chat-model-row-fast-mode", "chat-model-row-mode"], "from the top, and the levels are the block under them");
         assert!(first.contains_key("chat-effort-card") && !first.contains_key("chat-model-row-effort"), "Codex's levels are the block of the menu: {:?}", names_with(&first, "chat-"));
-        assert!(names_with(&first, "chat-").iter().all(|name| !name.contains("fast-mode")), "Fast mode is no row of the first menu: {:?}", names_with(&first, "chat-"));
+        assert!(first.contains_key("chat-setting-fast-mode-switch"), "Fast mode is a button of the fixed row: {:?}", names_with(&first, "chat-"));
         click_on(window, cx, "chat-model-row-collaboration-mode");
         let open = drawn_again(window, cx);
         for row in ["chat-setting-collaboration_mode-default", "chat-setting-collaboration_mode-plan", "chat-menu-collaboration_mode-note"] {
             assert!(open.contains_key(row), "{row} is in the list: {:?}", names_with(&open, "chat-"));
         }
         assert!(
-            names_with(&open, "chat-setting-fast").is_empty() && names_with(&open, "chat-menu-fast").is_empty(),
-            "Fast mode is a row of the list of models and not of this list: {:?}",
+            names_with(&open, "chat-setting-collaboration_mode-").iter().all(|name| !name.contains("fast")),
+            "Fast mode is a button of the fixed row of the menu and not a row of this list: {:?}",
             names_with(&open, "chat-")
         );
         close_menu(window, cx);

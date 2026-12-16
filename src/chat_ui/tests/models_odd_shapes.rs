@@ -109,16 +109,17 @@ fn holds(case: &str, who: &str, settings: &[chat::Setting]) -> ModelControl {
         assert!(control.levels[stops.current].current, "{case}: the handle is at the level in use");
     }
     // What the chip opens has something in it.
+    // MENDED to the new fact: Fast mode is a button of the fixed row, which no row of the list stands for, so it counts as one of the things that the first menu is opened for (`opens_with`).
     let rows = model_menu::rows(&control);
-    match model_menu::opens(&rows) {
+    match model_menu::opens_with(&rows, usize::from(control.fast.is_some())) {
         Opens::Nothing => assert!(control.rows.is_empty() && control.levels.is_empty() && control.fast.is_none(), "{case}: nothing to open, yet there is something"),
         Opens::List(Part::Model) => assert!(
-            model_search::plan(&control, "").iter().any(|line| matches!(line, Line::Model(_) | Line::Fast(_))),
+            model_search::plan(&control, "").iter().any(|line| matches!(line, Line::Model(_))),
             "{case}: the list of models opens empty"
         ),
         Opens::List(Part::Effort) => assert!(!model_search::levels_plan(&control).is_empty(), "{case}: the list of levels opens empty"),
         Opens::List(part) => panic!("{case}: a list of {part:?} is not one of these"),
-        Opens::Menu => assert!(rows.len() >= 2, "{case}: a menu of one row"),
+        Opens::Menu => assert!(rows.len() >= 2 || control.fast.is_some(), "{case}: a menu of one row and no button"),
     }
     // What the chip says after the name is a word, and where a level is in use that the agent names otherwise than it asks for it, the name and not the id.
     if let Some(words) = level_words(&control) {
@@ -291,7 +292,8 @@ fn an_agent_with_no_list_of_models_has_its_own_name_on_the_chip_and_opens_what_i
         let control = holds(label, who, &settings);
         assert_eq!(control.chip, who, "{label}: with no models the chip is the agent's name, and no model is made up");
         assert!(control.rows.is_empty(), "{label}");
-        // A Model row is the door of Fast mode where the agent has one; else the levels are the one list, and an agent with neither has a label.
+        // MENDED to the new fact: Fast mode is a button of the fixed row, which no row of the list stands for, so it is counted as the one thing below the second hairline that
+        // the first menu is opened for (`opens_with`); else the levels are the one list, and an agent with neither has a label.
         let wanted = if control.fast.is_some() {
             Opens::Menu
         } else if !control.levels.is_empty() {
@@ -299,7 +301,7 @@ fn an_agent_with_no_list_of_models_has_its_own_name_on_the_chip_and_opens_what_i
         } else {
             Opens::Nothing
         };
-        assert_eq!(model_menu::opens(&model_menu::rows(&control)), wanted, "{label}");
+        assert_eq!(model_menu::opens_with(&model_menu::rows(&control), usize::from(control.fast.is_some())), wanted, "{label}");
     }
 }
 
@@ -324,7 +326,8 @@ fn one_model_is_a_row_with_no_field_and_its_name_on_the_chip() {
         let models = model_search::plan(&control, "").iter().filter(|line| matches!(line, Line::Model(_))).count();
         assert_eq!(models, control.rows.len(), "{label}: every row is in the list");
         let wanted = if control.levels.is_empty() && control.fast.is_none() { Opens::List(Part::Model) } else { Opens::Menu };
-        assert_eq!(model_menu::opens(&model_menu::rows(&control)), wanted, "{label}");
+        // MENDED to the new fact: Fast mode is a button of the fixed row, one of the things below the second hairline that the first menu is opened for (`opens_with`).
+        assert_eq!(model_menu::opens_with(&model_menu::rows(&control), usize::from(control.fast.is_some())), wanted, "{label}");
     }
 }
 

@@ -95,30 +95,34 @@ fn at_rest_the_bar_of_every_agent_of_the_fixtures_has_the_model_and_nothing_else
     }
 }
 
-// MENDED to the new fact (the owner's A1399): the mode is the first row below the second hairline for every agent that has one, as it was before its chip stood in the foot line, and
-// the chip is gone (`mode_in_foot.rs` pins that for every agent; here it is the order of the rows).
+// MENDED to the new fact (the fixed row over the levels): Fast mode was a row of the model's list and the mode was the first row below the second hairline; now Fast mode and the mode are
+// the first two of the lower part, in the order of the fixed row that they are buttons of, with the other options after them (`calm_rows::rows` puts the buttons last, where they are drawn).
 #[test]
-fn the_rows_under_the_second_hairline_are_the_mode_first_where_the_agent_has_one_then_the_other_options_of_the_agent_and_never_fast_mode_which_has_its_own_row_above() {
+fn the_rows_under_the_second_hairline_are_fast_mode_then_the_mode_each_where_the_agent_has_one_then_the_other_options_of_the_agent() {
     for (case, who, said) in agents() {
         let footer = footer_of(who, &said);
         let mut wanted = Vec::new();
+        if footer.model.as_ref().is_some_and(|model| model.fast.is_some()) {
+            wanted.push(Lower::Fast);
+        }
+        if footer.mode.is_some() {
+            wanted.push(Lower::Mode);
+        }
         for (place, other) in footer.others.iter().enumerate() {
             if !footer.in_model_menu(other) {
                 wanted.push(Lower::Other(place));
             }
         }
-        let mut with_the_mode = if footer.mode.is_some() { vec![Lower::Mode] } else { Vec::new() };
-        with_the_mode.extend(wanted);
-        assert_eq!(at_rest(&footer).lower, with_the_mode, "{case}: the mode is the first row where the agent has one, then each option that is not Fast mode, in the agent's order");
+        assert_eq!(at_rest(&footer).lower, wanted, "{case}: Fast mode and the mode first where the agent has them, then each option that is not Fast mode, in the agent's order");
     }
     // Written out for three of them, so that the table is not only the rule read back: omp has a mode and nothing else; Pi has no mode (its
-    // levels are how much it thinks); the newest Codex has a mode and a Collaboration mode, and its Fast mode is the row of the model's list.
+    // levels are how much it thinks); the newest Codex has a Fast mode, a mode and a Collaboration mode.
     let rows = |who: &str, said: Value| at_rest(&footer_of(who, &said)).lower;
     assert_eq!(rows("omp", fixtures::omp_reasoning()), vec![Lower::Mode]);
     assert_eq!(rows("Pi", fixtures::pi()), Vec::<Lower>::new());
     let codex = rows("Codex", fixtures::codex_new());
-    assert_eq!(codex.len(), 2, "the mode and the collaboration mode: {codex:?}");
-    assert_eq!(codex[0], Lower::Mode);
+    assert_eq!(codex.len(), 3, "Fast mode, the mode and the collaboration mode: {codex:?}");
+    assert_eq!(codex[..2], [Lower::Fast, Lower::Mode]);
 }
 
 #[test]
@@ -148,7 +152,8 @@ fn what_differs_from_the_usual_is_in_the_bar_and_only_that() {
     let fast = footer_of("Cursor", &with_option(fixtures::cursor_boolean(), "fast_mode", json!(true)));
     let place = fast.others.iter().position(|other| other.chip.is_some()).expect("Fast mode on has a chip");
     assert_eq!(at_rest(&fast).bar, sorted(vec![Slot::Model, Slot::Other(place)]), "an option that is on is told");
-    assert!(at_rest(&fast).lower.iter().all(|row| *row != Lower::Other(place)), "Fast mode is the row of the model's list and not of the lower part");
+    assert!(at_rest(&fast).lower.iter().all(|row| *row != Lower::Other(place)), "Fast mode is no option of the lower part: it is a button of the fixed row (`Lower::Fast`)");
+    assert!(at_rest(&fast).lower.contains(&Lower::Fast), "and that button is there");
     // The same Cursor Agent with it off: nothing of it.
     let off = footer_of("Cursor", &fixtures::cursor_boolean());
     assert_eq!(at_rest(&off).bar, vec![Slot::Model]);
@@ -241,7 +246,8 @@ fn no_control_that_the_old_bar_had_is_left_without_a_way_to_it_for_any_agent_in_
                             }
                             for (place, other) in footer.others.iter().enumerate() {
                                 if footer.in_model_menu(other) {
-                                    assert!(footer.model.as_ref().is_some_and(|model| model.fast.is_some()), "{state}: Fast mode is a row of the model's list");
+                                    assert!(footer.model.as_ref().is_some_and(|model| model.fast.is_some()), "{state}: Fast mode is a button of the fixed row");
+                                    assert!(plan.lower.contains(&Lower::Fast), "{state}: and the button is there, with the access and the door");
                                 } else {
                                     assert!(reachable(Slot::Other(place), Lower::Other(place)), "{state}: option {place}");
                                 }

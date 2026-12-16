@@ -395,13 +395,14 @@ impl ChatView {
                     let most = agent_tabs::GROW_ROWS.max(own);
                     // The tabs of the other agents have a foot of their own now (`model_menu::next_foot`), and the menu is planned for the tallest of them, so that none is cut off or moves the chip's menu.
                     let others = self.other_feet(cx);
-                    let tallest = |rows: usize| others.iter().fold(newroom::menus::first_tabbed(control, extras.len(), rows), |tall, (foot, quiet)| tall.max(newroom::menus::first_tabbed(foot, *quiet, rows)));
+                    let below = self.below_of(extras, effort_card::takes_a_card(control) || others.iter().any(|(foot, _)| effort_card::takes_a_card(foot)));
+                    let tallest = |rows: usize| others.iter().fold(newroom::menus::first_tabbed_below(control, below, rows), |tall, (foot, quiet)| tall.max(newroom::menus::first_tabbed(foot, *quiet, rows)));
                     let (way, rows, _) = self.menu_fit(at, least..=most, tallest);
                     // A window with no place for the menu over its chip or under it, whatever its rows, gives the lists no more than the own tab has, as it always did (the clamp that follows holds to the room).
                     let (way, rows, _) = if way == newroom::MenuPlace::Glide && rows > own { self.menu_fit(at, least..=own.max(least), tallest) } else { (way, rows, 0.0) };
                     (way, Some(rows), tallest(rows.min(own.max(least))))
                 } else {
-                    let tall = newroom::menus::first(control, extras.len(), agents.is_some());
+                    let tall = newroom::menus::first_below(control, self.below_of(extras, effort_card::takes_a_card(control)), agents.is_some());
                     (self.menu_way(at, tall), None, tall)
                 };
                 // A menu that has no place over its chip or under it is clamped to the room there is, and the field stays (`menu_clamped`).
@@ -438,6 +439,13 @@ impl ChatView {
         let hide = crate::privacy::hidden(cx);
         let tip: TipMaker = Rc::new(chip_tip(control, mark, model_menu_key().to_string(), !matches!(form, Chip::Mark | Chip::Cut), hide, theme));
         TippedChip { id: ("model-tip", at).into(), open, tip, chip }.into_any_element()
+    }
+
+    /// What the first menu has below its second hairline, for its plan: the ordinary rows, and the fixed row (Fast mode, the access, the door to the settings) as tall as it is in the panel that the menu
+    /// is drawn in (`model_menu::panel_width`, where `card` says that the panel is as wide as the block of the levels needs).
+    fn below_of(&self, extras: &[model_menu::Extra], card: bool) -> newroom::menus::Below {
+        let panel = model_menu::panel_width(card, model_menu::room_of(self.rest.marks.pane_span()));
+        newroom::menus::Below { rows: model_menu::ordinary(extras), fixed: model_menu::fixed_height(extras, panel) }
     }
 
     /// What the model's chip opens in this Thread (his A994, b2224, b2257 and b2320): `own` is what the agent's rows say (`model_menu::opens_with`), and where the window can switch the agent

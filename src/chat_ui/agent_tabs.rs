@@ -316,9 +316,6 @@ pub(super) struct Pick {
 pub(super) enum Entry {
     /// The name of a group of models, before the first of its rows (the own agent's list only).
     Group(String),
-    Rule,
-    /// Fast mode of the Thread's own agent, as its list has it: the row with a switch, the first of the list.
-    Fast,
     Model(Pick),
     /// The one row of an agent that has told no models: the Thread goes on with it and the menu opens on it once it is up.
     Continue(Who),
@@ -341,9 +338,9 @@ pub(super) enum Entry {
 }
 
 impl Entry {
-    /// Whether a press on the line does something: a model, Fast mode, the row of an agent that has told nothing.
+    /// Whether a press on the line does something: a model, the row of an agent that has told nothing, a door of the `+` tab.
     pub(super) fn is_row(&self) -> bool {
-        matches!(self, Entry::Fast | Entry::Model(_) | Entry::Continue(_) | Entry::Door(_))
+        matches!(self, Entry::Model(_) | Entry::Continue(_) | Entry::Door(_))
     }
 }
 
@@ -440,8 +437,6 @@ fn own(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
         .filter_map(|line| match line {
             Line::Group(name) => Some(Entry::Group(name.to_string())),
             Line::Model(row) => Some(Entry::Model(pick_of(who, row))),
-            Line::Rule => Some(Entry::Rule),
-            Line::Fast(_) => Some(Entry::Fast),
             Line::Nothing => Some(Entry::Nothing),
             // The levels, the sizes of the window and the note are the foot under the list, made by one function for every tab (`model_menu::rows`, from the live Thread's settings under its own tab and
             // from what the agent said the last time under another: `model_menu::next_foot`): the plan of the models has none of them.
@@ -595,14 +590,13 @@ fn by_provider(who: &Who, rows: &[ModelRow], stars: &[String]) -> Vec<Entry> {
 }
 
 /// What tells a line of a tab's list from every other across a change of the list: the agent and the value of a model, the agent of the row that goes on with it, the door of the `+` tab,
-/// and Fast mode (one letter for the kind of each: `m`, `c`, `d`, `f`). A line that is no row has none. The light of the list is kept by it and not by the place of the line, so that a catalogue that is read again, or a model that comes in above
+/// (one letter for the kind of each: `m`, `c`, `d`). A line that is no row has none. The light of the list is kept by it and not by the place of the line, so that a catalogue that is read again, or a model that comes in above
 /// the lit one, leaves the light on the row that was pointed at, and a row that went leaves none lit (nobody takes a model they did not point at).
 pub(super) fn identity(entry: &Entry) -> Option<String> {
     match entry {
         Entry::Model(pick) => Some(format!("m\u{1f}{}\u{1f}{}", pick.who.id, pick.value)),
         Entry::Continue(who) => Some(format!("c\u{1f}{}", who.id)),
         Entry::Door(door) => Some(format!("d\u{1f}{}", door.id())),
-        Entry::Fast => Some("f".to_string()),
         _ => None,
     }
 }
@@ -644,9 +638,10 @@ pub(crate) fn carries(takes_a_model: bool, seen: Option<bool>) -> bool {
     takes_a_model && seen == Some(true)
 }
 
-/// How many lines the Thread's own agent's tab lists with nothing typed: what the list of the row `Model` listed (Fast mode, the names of the groups, the models).
+/// How many lines the Thread's own agent's tab lists with nothing typed: what the list of the row `Model` listed (the names of the groups, the models). Fast mode is no line of it: it stands
+/// in the fixed row under the list (`model_menu::foot_row`), where a search does not touch it and a scroll does not take it away.
 pub(super) fn own_lines(control: &ModelControl) -> usize {
-    model_search::plan(control, "").iter().filter(|line| matches!(line, Line::Group(_) | Line::Model(_) | Line::Rule | Line::Fast(_))).count()
+    model_search::plan(control, "").iter().filter(|line| matches!(line, Line::Group(_) | Line::Model(_))).count()
 }
 
 /// How many rows tall the Thread's own tab is under the field: as many as its agent lists, at least `LEAST_ROWS` and at most `LIST_ROWS`. This is the height that the menu is held to under every tab

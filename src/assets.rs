@@ -98,6 +98,8 @@ pub const PIN: &str = "cursio/pin.svg";
 pub const HAND: &str = "cursio/hand.svg";
 pub const CHAT: &str = "cursio/chat.svg";
 pub const EYE: &str = "cursio/eye.svg";
+/// A shield: the button of the fixed row of the first menu that says how freely the agent acts (`chat_ui::model_menu::foot_row`). It is the file of the mark that a pane may be given (`mark::GLYPHS`).
+pub const SHIELD: &str = "cursio/mark-shield.svg";
 pub const MORE: &str = "cursio/more.svg";
 /// A dash: what takes one off.
 pub const MINUS: &str = "cursio/minus.svg";

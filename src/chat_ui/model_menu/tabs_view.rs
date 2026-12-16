@@ -5,7 +5,7 @@
 //! field: Up and Down move a lit row in the list (a row never takes the focus), at the ends they hand the walk back to the menu (`TabsEvent::Walk`), Left and Right
 //! walk the tabs while nothing is typed (then they are the caret's), Return takes the lit row and Escape is the menu's. The tab of an agent that has no list has no field
 //! (`agent_tabs::shows_field`, the owner's A986f), and the keyboard is then the head's own: its div holds the field's focus handle, so the keys still reach the menu. The rows are the ones the library's list had
-//! (`side_row`, `switch_element`), drawn here in a line of their own, because the library's menu frames itself and a frame inside the frame would be a second one.
+//! (`side_row`), drawn here in a line of their own, because the library's menu frames itself and a frame inside the frame would be a second one.
 
 use super::*;
 use crate::chat_ui::agent_tabs::{self, Door, Entry, Facts, LEAST_ROWS, LIT_AFTER, LIT_BEFORE, LIT_GAP, ROW_PITCH, TAB_BOX, TAB_GAP, TAB_LABEL, TAB_MARK, Tab, Tabs, Told, Who};
@@ -529,7 +529,7 @@ impl AgentTabs {
     }
 
     /// A press on line `ix` of the plan, or Return on it: a model of the Thread's own agent is chosen and the menu is done (with Shift held, `keep`, it is chosen once and the menu stays for what is chosen
-    /// about the model next); a model of another agent, or the row that goes on with it, tells the menu to switch the Thread; Fast mode flips.
+    /// about the model next); a model of another agent, or the row that goes on with it, tells the menu to switch the Thread.
     fn press(&mut self, ix: usize, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
         let alt = window.modifiers().alt;
         match self.plan(cx).get(ix) {
@@ -552,17 +552,6 @@ impl AgentTabs {
                 self.light(tab, window, cx)
             }
             Some(Entry::Door(door)) => cx.emit(TabsEvent::Door { id: door.id(), alt }),
-            Some(Entry::Fast) => {
-                let Some(fast) = self.control.fast.as_ref() else { return };
-                let chat_options::OtherKind::Switch { on, on_value, off_value } = &fast.kind else { return };
-                let (id, next) = (fast.id.clone(), if *on { off_value.clone() } else { on_value.clone() });
-                if !self.same_agent(cx) {
-                    return cx.emit(TabsEvent::Done);
-                }
-                // Fast mode is said by its own row and by `/fast`; the Thread keeps no note of it from here.
-                let told = self.view.update(cx, |chat, cx| chat.change(&id, &next, None, false, cx)).unwrap_or(false);
-                self.chosen(keep && told, cx);
-            }
             _ => {}
         }
     }
@@ -748,10 +737,6 @@ impl AgentTabs {
                     lines.push(div().w_full().px(px(8.0)).when(ticks, |this| this.pl(px(8.0 + 16.0))).py(px(S1)).child(label).into_any_element());
                     continue;
                 }
-                Entry::Rule => {
-                    lines.push(crate::controls::menu_rule_line(theme).my(px(2.0)).into_any_element());
-                    continue;
-                }
                 Entry::Nothing => {
                     let label = quiet_label_element(tr!("No model matches"), "chat-model-nothing".to_string(), self.live.clone())(window, cx);
                     lines.push(div().w_full().px(px(8.0)).py(px(S1)).child(label).into_any_element());
@@ -793,13 +778,6 @@ impl AgentTabs {
                     place += 1;
                     door_row(door, theme)
                 }
-                Entry::Fast => match self.control.fast.as_ref() {
-                    Some(fast) => match &fast.kind {
-                        chat_options::OtherKind::Switch { on, .. } => switch_element(fast, *on, self.live.clone())(window, cx).into_any_element(),
-                        _ => continue,
-                    },
-                    None => continue,
-                },
                 Entry::Model(pick) => {
                     place += 1;
                     let own = pick.who.own;

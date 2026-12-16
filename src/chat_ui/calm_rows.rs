@@ -132,14 +132,16 @@ pub(super) fn plan_menu(who: &str, live: LiveTheme, stem: &'static str) -> impl 
 }
 
 /// The rows below the second hairline of the model's menu: for each row that the rule says (`calm::Calm::lower`) its words and what it does
-/// when it is pressed. A row that the facts do not have is left out.
+/// when it is pressed. A row that the facts do not have is left out. The ordinary rows come first and the buttons of the one fixed row above the levels last
+/// (Fast mode, the access, the door to the settings: `model_menu::Foot`), so that the arrows walk the menu in the order that it is drawn in.
 pub(super) fn rows(calm: &calm::Calm, facts: &calm::Facts, live: &LiveTheme, view: &WeakEntity<ChatView>) -> Vec<model_menu::Extra> {
-    use model_menu::{Extra, How};
+    use model_menu::{Extra, Foot, How};
     let footer = facts.footer;
     let mut rows = Vec::new();
     for &lower in &calm.lower {
         let Some(words) = calm::row_words(lower, facts) else { continue };
         let how = match lower {
+            calm::Lower::Fast => How::Fast,
             calm::Lower::Mode => match (facts.access, &footer.mode) {
                 // The levels, the agent's other values and the switch of the plan, as the chip of the mode had them.
                 (Some(plan), _) => How::List(Rc::new(access::menu(plan, live.clone(), view)), access::MENU_MIN),
@@ -169,7 +171,15 @@ pub(super) fn rows(calm: &calm::Calm, facts: &calm::Facts, live: &LiveTheme, vie
                 }))
             }
         };
-        rows.push(Extra { words, how, door: matches!(lower, calm::Lower::Door) });
+        let foot = match lower {
+            calm::Lower::Fast => Some(Foot::Fast),
+            calm::Lower::Mode => Some(Foot::Access),
+            calm::Lower::Door => Some(Foot::Gear),
+            _ => None,
+        };
+        rows.push(Extra { words, how, foot });
     }
+    // The sort is stable: the ordinary rows keep the order of the rule, and the three buttons stand after them in the order of the row.
+    rows.sort_by_key(|extra| extra.foot);
     rows
 }

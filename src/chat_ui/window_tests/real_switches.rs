@@ -2,7 +2,7 @@
 //! boolean), and `fast-mode` (a boolean) and `collaboration_mode` (a select of a category of its own) of `codex-acp 2.3.0`. The answer, found by reading `calm`,
 //! `calm_rows` and `chat_options`, then pinned here: NONE is dropped. A switch is a row below the second hairline of the first menu of the model's chip, whose list
 //! is one row with the switch on it (a click on the row sends the other value), and a chip of the bar only while it is on; a select is a row with its values and a chip
-//! only while it is not the agent's own default. Fast mode is the one that has a place of its own, at the top of the list of models (`fast_mode_home.rs`). No agent
+//! only while it is not the agent's own default. Fast mode is the one that has a place of its own, a button of the fixed row of that menu (`fast_mode_home.rs`). No agent
 //! runs: the settings are what `learn_settings` made of a `session/new` shaped as the canary's facts (ids and names only), and what the window said to the agent
 //! is read from `said_so`.
 
@@ -146,7 +146,13 @@ fn codexs_collaboration_mode_is_a_row_with_its_values_and_a_chip_only_while_it_i
     // The select that no card names is a row with its values, and a press on one of them is the agent's value id.
     let first = the_first_menu(cx, handle);
     assert!(first.contains_key("chat-model-row-collaboration-mode"), "{:?}", names_with(&first, "chat-"));
-    assert!(names_with(&first, "chat-model-row-").iter().all(|name| !name.contains("fast")), "Fast mode is no row of the first menu: {:?}", names_with(&first, "chat-"));
+    // MENDED to the new fact: Fast mode is no row of the list of settings, it is the first button of the fixed row of the menu (`chat-model-foot`) and stands inside it.
+    let (foot, fast) = (first.get("chat-model-foot").copied(), first.get("chat-model-row-fast-mode").copied());
+    assert!(
+        matches!((foot, fast), (Some(foot), Some(fast)) if fast.0 >= foot.0 - 0.5 && fast.1 >= foot.1 - 0.5 && fast.0 + fast.2 <= foot.0 + foot.2 + 0.5 && fast.1 + fast.3 <= foot.1 + foot.3 + 0.5),
+        "Fast mode is a button of the fixed row of the first menu: {:?}",
+        names_with(&first, "chat-")
+    );
     let (list, _) = press(cx, handle, "chat-model-row-collaboration-mode");
     for row in ["chat-setting-collaboration_mode-default", "chat-setting-collaboration_mode-plan"] {
         assert!(list.contains_key(row), "{row} is in the list of the row: {:?}", names_with(&list, "chat-"));
@@ -159,7 +165,7 @@ fn codexs_collaboration_mode_is_a_row_with_its_values_and_a_chip_only_while_it_i
     let lit = cx.update_window(handle, |_, window, cx| agent_says(window, cx, &terminal, &view, who, &plan)).unwrap();
     assert!(lit.contains_key("chat-setting-collaboration_mode"), "{:?}", names_with(&lit, "chat-"));
 
-    // Fast mode is at the top of the list of models, a switch like the one above, and sends the other value of its own id (a dash in it).
+    // Fast mode is a button of the fixed row of the first menu, a switch like the one above, and sends the other value of its own id (a dash in it).
     let open = menu_boxes(cx, handle, &terminal, &view, who, &rest, chip_of(&rest, "model"));
     assert!(open.contains_key("chat-setting-fast-mode-switch"), "{:?}", names_with(&open, "chat-"));
     let (_, said) = press(cx, handle, "chat-setting-fast-mode-switch");

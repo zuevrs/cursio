@@ -441,7 +441,7 @@ fn a_menu_that_is_open_while_the_models_load_has_them_when_they_come_and_the_sam
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     let loaded = fixtures::learned(&fixtures::codex_new());
     let loading: Vec<chat::Setting> = loaded.iter().filter(|setting| setting.id != "model" && setting.category != "model").cloned().collect();
-    // The agent has said its levels and its Fast mode and not yet its models: the menu has a row of Model that holds Fast mode.
+    // The agent has said its levels and its Fast mode and not yet its models: the menu has its fixed row with Fast mode, and no row of Model while there is no model to choose.
     let first = menu_boxes(cx, handle, &terminal, &view, "Codex", &loading, chip_at("Codex", &loading));
     assert!(first.contains_key("chat-model-menu"), "the menu is open while the models load: {:?}", names_with(&first, "chat-"));
     assert!(names_with(&first, "chat-setting-model-").is_empty(), "no model yet: {:?}", names_with(&first, "chat-setting-model-"));

@@ -358,10 +358,12 @@ fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_
     assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-model-lit"], "and down again to the last of the two above the second hairline");
     // Mended for `build16_form_calm`: the mode is a row under the second hairline, and the keys walk through it as through the rows above. Mended again for the owner's A1399: the mode
     // is no chip of the foot line any more, so it is the first row below the hairline again, and the option below it (no usage and no plan was said) is the next.
+    // MENDED for the fixed row: the mode is a button of it (the access), and the arrows walk the rows in the order they are drawn, so the option's row, which stands above the fixed row, is
+    // walked before the mode and the mode is the last place before the block.
     press(cx, handle, "down");
-    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "and on to the mode, the first row below the second hairline");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-approval-lit"], "and on to the row of the option, above the fixed row");
     press(cx, handle, "down");
-    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-approval-lit"], "and on to the row of the option below it");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "and on to the mode, a button of the fixed row");
     press(cx, handle, "down");
     assert!(lit(&seen(cx, handle)).is_empty(), "and on to the block of the levels, which is no row and has none lit");
     press(cx, handle, "down");
@@ -369,9 +371,9 @@ fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_
     press(cx, handle, "up");
     assert!(lit(&seen(cx, handle)).is_empty(), "up goes round the other way, to the block");
     press(cx, handle, "up");
-    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-approval-lit"], "and up again to the last row");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "and up again to the last row, the mode of the fixed row");
     press(cx, handle, "up");
-    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "and up again to the mode");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-approval-lit"], "and up again to the option's row");
     press(cx, handle, "up");
     let at_model = seen(cx, handle);
     assert_eq!(lit(&at_model), ["chat-model-row-model-lit"], "and up again to the model");

@@ -1,7 +1,6 @@
-//! Where Fast mode is chosen (`fix14_fast_mode_home`): one row of the list of models in the model's chip, at the top of it, where Cursor has its
-//! `MAX Mode`, and no longer one of the rows behind the three dots. The owner's words: "Fast mode into the model's menu, not under the more
-//! dots". No agent runs: the settings are what `learn_settings` made of the real payloads of Codex 2.2.2, Cursor Agent and Claude Code, and
-//! what the window said to the agent is read from `said_so`.
+//! Where Fast mode is chosen (`fix14_fast_mode_home`): a button of the first menu of the model's chip, the first of its ONE fixed row over the levels with the access and the door to the
+//! settings (`model_menu::foot_row`), and no longer one of the rows behind the three dots or a line of the list of models. No agent runs: the settings are what `learn_settings` made of the real payloads of Codex 2.2.2, Cursor Agent and Claude Code, and what the window said to the agent is
+//! read from `said_so`.
 
 use super::*;
 use crate::testkit::chat_options::fixtures;
@@ -73,11 +72,11 @@ fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not
         assert!(!bar.contains_key(name), "{name} is not in the bar at rest: {:?}", names_with(&bar, "chat-"));
     }
 
-    // The first menu of the model keeps the rest below its second hairline: the Collaboration mode, its two values and what it is for, once.
-    // Nothing of Fast mode is a row of it (it is a row of the list of models). Mended for the owner's A1399: the access is the first of these rows, as it was before the chip.
+    // The first menu of the model keeps the rest below its second hairline: the Collaboration mode, its two values and what it is for, once, and the fixed row with Fast mode and the access.
+    // MENDED to the new fact: Fast mode is a button of the fixed row of the first menu, no row of the list of models and no row of the rows under the hairline.
     let first = the_first_menu(cx, handle);
     assert!(first.contains_key("chat-model-row-collaboration-mode") && first.contains_key("chat-model-row-mode"), "the rows of the settings: {:?}", names_with(&first, "chat-"));
-    assert!(names_with(&first, "chat-model-row-").iter().all(|name| !name.contains("fast")), "no row of Fast mode in it: {:?}", names_with(&first, "chat-"));
+    assert!(first.contains_key("chat-model-foot") && first.contains_key("chat-model-row-fast-mode"), "Fast mode is a button of the fixed row: {:?}", names_with(&first, "chat-"));
     let dots = cx
         .update_window(handle, |_, window, cx| {
             click_on(window, cx, "chat-model-row-collaboration-mode");
@@ -88,30 +87,30 @@ fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not
         assert!(dots.contains_key(row), "{row} is in the list of the row: {:?}", names_with(&dots, "chat-"));
     }
     assert!(
-        names_with(&dots, "chat-setting-fast").is_empty() && names_with(&dots, "chat-menu-fast").is_empty(),
+        names_with(&dots, "chat-setting-collaboration_mode-").iter().all(|name| !name.contains("fast")),
         "Fast mode is no row of this list: {:?}",
         names_with(&dots, "chat-")
     );
 
     // The first menu of the model has Model and, under it, the block of Codex's four levels (MENDED for `build43_effort_in_menu`: it had a row Effort
-    // over Model); the list of models has ONE row for Fast mode at its top, a switch with no On and no Off, and what it is for in the adapter's own
-    // words, said once, and under it the models.
+    // over Model); Fast mode is ONE button of the fixed row over the block (MENDED to the new fact: it was a row at the top of the list of models, with what it is
+    // for under its name), a switch with no On and no Off, and the list of models is the models.
     let open = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, "model"));
     let name = |at: &str| *open.get(at).unwrap_or_else(|| panic!("{at} is in the menu of the model: {:?}", names_with(&open, "chat-")));
     let (effort, model_row) = (name("chat-effort-card"), name("chat-model-row-model"));
     assert!(!open.contains_key("chat-model-row-effort"), "the levels are no row: {:?}", names_with(&open, "chat-"));
     assert!(model_row.1 + model_row.3 <= effort.1, "the block of the levels is under the row Model: {effort:?} {model_row:?}");
-    let (fast, title, note) = (name("chat-setting-fast-mode-switch"), name("chat-menu-fast-mode-switch-title"), name("chat-menu-fast-mode-switch-note"));
-    assert!(fast.1 <= title.1 && title.1 + title.3 <= note.1 && note.1 + note.3 <= fast.1 + fast.3 + 0.5, "its name, then what it is for, inside its row: {title:?} {note:?} {fast:?}");
+    let (fast, title) = (name("chat-setting-fast-mode-switch"), name("chat-menu-fast-mode-switch-title"));
+    assert!(fast.1 <= title.1 && title.1 + title.3 <= fast.1 + fast.3 + 0.5, "its name is inside its button: {title:?} {fast:?}");
     assert!(
         !open.contains_key("chat-setting-fast-mode-true") && !open.contains_key("chat-setting-fast-mode-false"),
         "a switch is one row: there is no On and no Off: {:?}",
         names_with(&open, "chat-")
     );
-    assert_eq!(names_with(&open, "chat-menu-fast-mode-switch-note"), ["chat-menu-fast-mode-switch-note"], "what Fast mode is for is said once");
+    // DELETED (a pin of words): what Fast mode is for, said once under its name; the button has its name and its switch, and the adapter's words are not drawn.
     let models = names_with(&open, "chat-setting-model-");
-    assert_eq!(models.len(), 2, "the two models are the rows after it: {:?}", names_with(&open, "chat-"));
-    assert!(fast.1 + fast.3 <= open[&models[0]].1, "and Fast mode is over them, at the top of the list: {fast:?} {:?}", open[&models[0]]);
+    assert_eq!(models.len(), 2, "the two models are the rows of the list, and nothing else is: {:?}", names_with(&open, "chat-"));
+    assert!(model_row.1 + model_row.3 <= fast.1 && fast.1 + fast.3 <= effort.1, "Fast mode is under the row Model and over the block of the levels: {model_row:?} {fast:?} {effort:?}");
     // MENDED for `build43_effort_in_menu`: Codex's levels are named by its own setting (`reasoning_effort`) and are the stops of the block, not rows of this list.
     let stops = names_with(&open, "chat-setting-reasoning_effort-");
     assert!(
@@ -126,8 +125,8 @@ fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not
     let after = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert!(!after.contains_key("chat-setting-fast-mode-switch"), "the menu is shut by it: {:?}", names_with(&after, "chat-"));
 
-    // Fast mode turned on: the bar has a short chip for it with its marker, as it had, the row in the menu of the model is the way to turn it
-    // off, and the first menu still has no row of it of its own.
+    // Fast mode turned on: the bar has a short chip for it with its marker, as it had, the button in the menu of the model is the way to turn it
+    // off, and the first menu has it in its fixed row as before.
     let mut on = items.clone();
     on.iter_mut().find(|setting| setting.id == "fast-mode").unwrap().current = "true".into();
     let lit = cx.update_window(handle, |_, window, cx| agent_says(window, cx, &terminal, &view, who, &on)).unwrap();
@@ -138,8 +137,8 @@ fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not
     assert!(fast_chip.0 + fast_chip.2 <= model_chip.0 + 0.5 && fast_chip.2 < 100.0, "before the model's chip, a short word and not `Fast mode: On`: {fast_chip:?} {model_chip:?}");
     let first = the_first_menu(cx, handle);
     assert!(
-        !first.contains_key("chat-setting-fast-mode-switch") && names_with(&first, "chat-menu-fast").is_empty() && !lit.contains_key("chat-more"),
-        "the first menu has no row of Fast mode when it is on either, and the bar has no three dots: {:?}",
+        first.contains_key("chat-setting-fast-mode-switch") && first.contains_key("chat-menu-fast-mode-switch-track") && !lit.contains_key("chat-more"),
+        "the first menu has the button of Fast mode when it is on as well as when it is off, and the bar has no three dots: {:?}",
         names_with(&first, "chat-")
     );
     menu_boxes(cx, handle, &terminal, &view, who, &on, chip_of(&on, "model"));
@@ -159,13 +158,14 @@ fn cursor_has_fast_mode_under_its_thinking_switch_and_no_three_dots_for_nothing(
     assert!(!bar.contains_key("chat-more"), "nothing is left for the three dots: {:?}", names_with(&bar, "chat-"));
     assert!(!bar.contains_key("chat-setting-fast_mode"), "Fast Mode is off: not in the bar: {:?}", names_with(&bar, "chat-"));
 
-    // Its menu of the model: Thinking is the two rows of Effort there (two levels, one of them off), and Fast Mode is the first row of the
-    // list of models, a switch as well, with no words under its name: Cursor says none, and none is made up.
+    // Its menu of the model: Thinking is the two rows of Effort there (two levels, one of them off), and Fast Mode is a button of the fixed row under the rows, a switch as well, with
+    // no words under its name: Cursor says none, and none is made up.
     let open = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, "model"));
     assert!(open.contains_key("chat-model-row-effort") && !open.contains_key("chat-setting-thinking-switch"), "Thinking is a row of the menu, not a switch in it: {:?}", names_with(&open, "chat-"));
     let fast = open.get("chat-setting-fast_mode-switch").copied().unwrap_or_else(|| panic!("a row for Fast Mode: {:?}", names_with(&open, "chat-")));
-    let first_model = names_with(&open, "chat-setting-model-").first().map(|name| open[name]).expect("the models are rows");
-    assert!(fast.1 + fast.3 <= first_model.1, "Fast Mode is over the models: {fast:?} {first_model:?}");
+    let model_row = open.get("chat-model-row-model").copied().unwrap_or_else(|| panic!("the row Model: {:?}", names_with(&open, "chat-")));
+    assert!(!names_with(&open, "chat-setting-model-").is_empty(), "the models are rows of the list: {:?}", names_with(&open, "chat-"));
+    assert!(model_row.1 + model_row.3 <= fast.1, "Fast Mode is under the row Model, in the fixed row, and no row of the list of models: {fast:?} {model_row:?}");
     assert!(open.contains_key("chat-menu-fast_mode-switch-title"), "the row says its name: {:?}", names_with(&open, "chat-"));
     assert!(!open.contains_key("chat-menu-fast_mode-switch-note"), "and nothing under it: {:?}", names_with(&open, "chat-"));
     assert_eq!(press_fast(cx, handle, "chat-setting-fast_mode-switch"), [set("fast_mode", "true")], "the row sends the other value of the switch");

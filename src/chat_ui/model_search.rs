@@ -1,6 +1,6 @@
 //! What the list of models lists for a query, and the field that a long list has at its head.
 //!
-//! `plan` is the whole of the list (Fast mode, where the agent has one, and then the models) as plain data, so that what a query leaves
+//! `plan` is the whole of the list (the models, each group under its label) as plain data, so that what a query leaves
 //! of it is tested without a window; `levels_plan` and `context_plan` are the two shorter lists beside it. `model_menu` turns each line
 //! of them into a row.
 //!
@@ -60,16 +60,12 @@ pub(super) enum Line<'a> {
     /// The name of a group of models, before the first of its rows.
     Group(&'a str),
     Model(&'a chat_options::ModelRow),
-    /// The rule between Fast mode and the models.
-    Rule,
     /// A level of how much the model thinks, in the list of `Effort`.
     Level(&'a chat_options::LevelRow),
     /// A size of the window, in the list of `Context`.
     Context(&'a chat_options::LevelRow),
     /// What the agent cannot say with a level, in small print: it cannot be chosen.
     Note(&'a str),
-    /// Fast mode as one row with a switch, the first row of the list of models, where Cursor has its `MAX Mode` (`ModelControl::fast`).
-    Fast(&'a chat_options::OtherControl),
     /// What a query that no model has says.
     Nothing,
     /// How many models the list leaves out (`capped`), as its last line.
@@ -178,20 +174,13 @@ pub(super) fn matches(row: &chat_options::ModelRow, words: &[String]) -> bool {
     words.iter().all(|word| has(word) || (word.contains(JOINS) && pieces_found(word, &has)))
 }
 
-/// What the list of models lists for `query`: Fast mode where the agent has one, set apart by a rule, and then the models that stay, in the
-/// order the agent has them (a group is told once, before the first of its rows that stay, and told again when the agent lists its rows
-/// apart: the label is for the rows under it). While a query is typed Fast mode is not listed: it is not what is searched for, and a list
-/// that is narrowed has the rows that match and nothing else. A part that the agent has nothing for is not there.
+/// What the list of models lists for `query`: the models that stay, in the order the agent has them (a group is told once, before the first of
+/// its rows that stay, and told again when the agent lists its rows apart: the label is for the rows under it). Only models are lines of it, so
+/// that a list that scrolls scrolls models and nothing else: Fast mode is a button of the fixed row under the list (`model_menu::foot_row`), the same
+/// with a query typed and with none. A list that is narrowed has the rows that match and nothing else. A part that the agent has nothing for is not there.
 pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> Vec<Line<'a>> {
     let words = words_of(query);
     let mut out = Vec::with_capacity(control.rows.len() + 4);
-    if let (true, Some(fast)) = (words.is_empty(), &control.fast) {
-        out.push(Line::Fast(fast));
-        if !control.rows.is_empty() {
-            out.push(Line::Rule);
-        }
-    }
-    let first = out.len();
     let mut under = "";
     for row in control.rows.iter().filter(|row| matches(row, &words)) {
         if row.group != under && !row.group.is_empty() {
@@ -200,7 +189,7 @@ pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> 
         under = &row.group;
         out.push(Line::Model(row));
     }
-    if !words.is_empty() && out.len() == first {
+    if !words.is_empty() && out.is_empty() {
         out.push(Line::Nothing);
     }
     out
@@ -245,7 +234,7 @@ pub(super) fn more_words(left: usize) -> String {
 const PRESSES_BESIDES_ROWS: usize = 2;
 
 /// How many presses of the arrow down light the first model that `which` picks, in a list that opens with no row lit: the first press goes to the field, which a menu begins at, and then one for
-/// each row that can be chosen up to the model (a model, Fast mode), and one more to light it. A label of a group or a rule is passed by, and the field is the one row that is not in `lines`.
+/// each row that can be chosen up to the model, and one more to light it. A label of a group is passed by, and the field is the one row that is not in `lines`.
 ///
 /// A row is picked by what it is known by while the list is made again under it (a word typed, the agent's models read anew, a star pressed): its value, `row.value == lit`, and not its name or
 /// the place it had. Two routes of one name are two rows, and a light that followed the name would move to the other route; a row that is no longer in the list (searched away, or not listed
@@ -256,7 +245,7 @@ pub(super) fn presses_to(lines: &[Line<'_>], which: &dyn Fn(&chat_options::Model
     for line in lines {
         match line {
             Line::Model(row) if which(row) => return Some(before + PRESSES_BESIDES_ROWS),
-            Line::Model(_) | Line::Fast(_) => before += 1,
+            Line::Model(_) => before += 1,
             _ => {}
         }
     }
@@ -446,19 +435,17 @@ mod tests {
         ]
     }
 
-    /// The plan in words: `[Group]` for a label, the title of a model, `-` for the rule, `>level` for a level, `#size` for a size of the
-    /// window, `"note"` for the note, `(fast)` for the row of Fast mode, `<none>` for what is said when nothing matches.
+    /// The plan in words: `[Group]` for a label, the title of a model, `>level` for a level, `#size` for a size of the
+    /// window, `"note"` for the note, `<none>` for what is said when nothing matches.
     fn told(lines: &[Line]) -> Vec<String> {
         lines
             .iter()
             .map(|line| match line {
                 Line::Group(name) => format!("[{name}]"),
                 Line::Model(row) => row.title.clone(),
-                Line::Rule => "-".to_string(),
                 Line::Level(level) => format!(">{}", level.value),
                 Line::Context(size) => format!("#{}", size.value),
                 Line::Note(note) => format!("\"{note}\""),
-                Line::Fast(_) => "(fast)".to_string(),
                 Line::Nothing => "<none>".to_string(),
                 Line::More(left) => format!("+{left}"),
             })
@@ -523,17 +510,16 @@ mod tests {
     }
 
     #[test]
-    fn fast_mode_is_the_first_row_of_the_list_set_apart_from_the_models_by_a_rule() {
+    fn fast_mode_is_no_line_of_the_list_of_models_so_that_a_list_that_scrolls_scrolls_models_and_nothing_else() {
+        // MENDED to the new fact: Fast mode stood first in this list with a rule under it; it is a button of the fixed row under the list now (`model_menu::foot_row`).
         let models = || vec![row("a", "A", ""), row("b", "B", "")];
         let fast = with_fast(control(models(), levels(&["low", "high"], 0), None));
-        assert_eq!(told(&plan(&fast, "")), ["(fast)", "-", "A", "B"], "where Cursor has its MAX Mode: at the top, and the levels are not in this list");
-        // With no model to list it is the only row, and no rule stands under it.
-        assert_eq!(told(&plan(&with_fast(control(Vec::new(), Vec::new(), None)), "")), ["(fast)"]);
-        // The agent that has none has no such row, whatever else the menu has.
-        assert!(!told(&plan(&control(models(), levels(&["off", "auto"], 0), None), "")).contains(&"(fast)".to_string()));
-        // Groups come after the rule: the rule is the only thing between Fast mode and the first label.
+        assert_eq!(told(&plan(&fast, "")), ["A", "B"], "the levels are not in this list, and Fast mode is not either");
+        assert_eq!(told(&plan(&fast, "")), told(&plan(&control(models(), levels(&["low", "high"], 0), None), "")), "an agent that has a Fast mode lists what one that has none lists");
+        // With no model to list nothing is listed.
+        assert!(plan(&with_fast(control(Vec::new(), Vec::new(), None)), "").is_empty());
         let grouped = with_fast(control(vec![row("a", "A", "One"), row("b", "B", "Two")], Vec::new(), None));
-        assert_eq!(told(&plan(&grouped, "")), ["(fast)", "-", "[One]", "A", "[Two]", "B"]);
+        assert_eq!(told(&plan(&grouped, "")), ["[One]", "A", "[Two]", "B"]);
     }
 
     #[test]
@@ -567,10 +553,11 @@ mod tests {
         assert_eq!(presses_to_in_use(&plan(&sixty(60, false), "")), None, "no model in use, nothing to walk to");
         // A label of a group is no row that can be chosen, so it is not pressed on the way.
         assert_eq!(presses_to_in_use(&plan(&sixty(30, true), "")), Some(32));
-        // Fast mode is a row that can be chosen, and the rule under it is not.
+        // MENDED to the new fact: Fast mode was a row that could be chosen at the top of this list, one press more on the way; it is under the list now and no press of the list's walk.
         let fast = with_fast(sixty(5, false));
-        assert_eq!(told(&plan(&fast, ""))[..3], ["(fast)", "-", "Model 0"]);
-        assert_eq!(presses_to_in_use(&plan(&fast, "")), Some(8), "Fast mode and the five rows before the model are six rows");
+        assert_eq!(told(&plan(&fast, ""))[..2], ["Model 0", "Model 1"]);
+        assert_eq!(presses_to_in_use(&plan(&fast, "")), None, "the sixth model is among the first rows with or without Fast mode");
+        assert_eq!(presses_to_in_use(&plan(&with_fast(sixty(6, false)), "")), Some(8), "and the seventh is walked to in the presses that it takes without it");
     }
 
     #[test]

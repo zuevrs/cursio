@@ -125,7 +125,7 @@ pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str
 fn click_with_alt(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     cx.update_window(handle, |_, window, cx| {
         let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
-        let position = gpui_kit::point(px(x), px(y));
+        let position = gpui_kit::point(crate::scale::raw(x), crate::scale::raw(y));
         let alt = gpui_kit::Modifiers { alt: true, ..gpui_kit::Modifiers::none() };
         window.dispatch_event(
             gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: alt, click_count: 1, first_mouse: false }),

@@ -10,9 +10,10 @@
 //! menu next. The lists are the library's `PopupMenu` (`list_menu`), the same rows, check, field and frame as the menu of every other setting.
 //! An agent that has ONE row to show has no menu of one row: its chip opens that list at once.
 //!
-//! Below a second hairline are the rows that the bar does not have at rest (`calm`, `Extra`): the mode, the other options, how full the
-//! context is, how much of the plan is left, the door to the agent's settings and the buttons of plugins. A row of them either opens a list
-//! beside it as the rows above do (`How::List`) or does what it says and shuts the menu (`How::Press`).
+//! Below a second hairline are the rows that the bar does not have at rest (`calm`, `Extra`): the other options, how full the context is, how much of the plan is
+//! left and the buttons of plugins. A row of them either opens a list beside it as the rows above do (`How::List`) or does what it says and shuts the menu
+//! (`How::Press`). Fast mode, how freely the agent acts and the door to the agent's settings are not rows of that kind: they are the three buttons of ONE fixed row over the
+//! levels (`foot_row`, `Foot`), which a list that scrolls and a search never take away.
 //!
 //! An agent whose levels go from less to more (`effort_card::takes_a_card`) has no row of `Effort`: its levels stand UNDER the rows, after one
 //! more hairline, as a block of the same panel (`block`, the owner's "Перенести внутрь меню", the second way of `design17_first_run_and_menu`,
@@ -22,6 +23,7 @@
 //! Under the tab of ANOTHER agent the foot is made by the same functions from what that agent said the last time (`next_foot`): its levels, and a choice is the word that its next Thread starts with. The
 //! Thread's own foot is put aside while it stands (`Parked`) and comes back with its tab.
 
+mod foot_row;
 mod inside;
 pub(in crate::chat_ui) mod next_foot;
 mod repeats;
@@ -38,6 +40,8 @@ mod stand;
 mod tabs_view;
 
 use super::agent_list::AgentsSource;
+pub(in crate::chat_ui) use foot_row::{Foot, fixed_height, ordinary};
+use foot_row::FootButton;
 use super::effort_card::{self, Aim, CardEvent, EffortCard};
 use super::*;
 use crate::chat::setting_notes::{Called, WHAT_CONTEXT, WHAT_MODEL, WHAT_THINKING};
@@ -57,7 +61,7 @@ pub(super) enum Part {
     Context,
     /// How much the model thinks.
     Effort,
-    /// Which model, and Fast mode where the agent has one.
+    /// Which model.
     Model,
     /// Which agent the Thread is with (`agent_list`): the first row of the menu where the window can switch the agent. It is no row of `rows`, which is
     /// the plan of the agent's own settings; `ModelMenu` puts it at the top.
@@ -94,8 +98,8 @@ pub(super) struct Row {
 }
 
 /// The rows of the first menu of an agent, from the top: the window where it has a choice of it (more than one value), how much the model
-/// thinks where it has levels, and the model, which is every agent that has a model to choose or a Fast mode to switch. None where the
-/// agent has nothing to choose, and then the chip is a label.
+/// thinks where it has levels, and the model, which is every agent that has a model to choose. None where the agent has nothing to choose,
+/// and then the chip is a label (or the first menu, where a row below the second hairline is left: `opens_with`).
 pub(super) fn rows(control: &chat_options::ModelControl) -> Vec<Row> {
     let mut rows = Vec::new();
     if let Some(context) = control.context.as_ref().filter(|context| context.rows.len() > 1) {
@@ -107,7 +111,8 @@ pub(super) fn rows(control: &chat_options::ModelControl) -> Vec<Row> {
         let value = control.levels.iter().find(|level| level.current).map(|level| level.label.clone()).or_else(|| super::cards::level_words(control)).unwrap_or_default();
         rows.push(Row { part: Part::Effort, value });
     }
-    if !control.rows.is_empty() || control.fast.is_some() {
+    // Fast mode is no part of the model's list: it is a button of the fixed row above the levels (`Foot::Fast`), so an agent with no model to choose has no row of it.
+    if !control.rows.is_empty() {
         let value = control.rows.iter().find(|row| row.current).map_or_else(|| control.chip.clone(), |row| row.title.clone());
         rows.push(Row { part: Part::Model, value });
     }
@@ -167,6 +172,8 @@ pub(super) enum How {
     List(SideList, f32),
     /// A press does it and the menu is done: a switch is turned over, a door is opened, a plugin runs.
     Press(PressDoes),
+    /// A press turns Fast mode over, as the agent has it now (`ModelMenu::flip_fast`): the menu is done, and with Shift held it stays for what is chosen next.
+    Fast,
 }
 
 /// A row below the second hairline (`calm::Lower`): what it says (`calm::row_words`) and what it does.
@@ -174,9 +181,9 @@ pub(super) enum How {
 pub(super) struct Extra {
     pub(super) words: calm::RowWords,
     pub(super) how: How,
-    /// Whether the row is the door to the agent's settings sheet: it is drawn as its neighbours are, with the settings picture that the other doors
-    /// to the same sheet have (the pane's menu, the palette) and a chevron, and not as a bare line of words with an empty right-hand side.
-    pub(super) door: bool,
+    /// The button of the fixed row above the levels that the row is, where it is one (Fast mode, how freely the agent acts, the door to the agent's settings sheet): it stands in that row
+    /// and not among the rows, and the rows that are not one come first in the list of extras, so that the arrows walk the menu in the order it is drawn.
+    pub(super) foot: Option<Foot>,
 }
 
 /// How wide a list of levels or of window sizes is at least: their words are short.
@@ -279,15 +286,9 @@ fn list_items(
                 let lead = model_marks::lead_of(marks.get(row.value.as_str()).copied(), has_marks);
                 chosen(WHAT_MODEL, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, lead, repeats::second_of(&repeating, row, card), control.range_of(&row.value), stars)
             }
-            Line::Rule => PopupMenuItem::separator(),
             Line::Level(level) => chosen(WHAT_THINKING, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, model_marks::Lead::Nothing, None, None, None),
             Line::Context(row) => chosen(WHAT_CONTEXT, context_id, &row.value, &row.label, row.tip.as_deref(), row.current, false, model_marks::Lead::Nothing, None, None, None),
             Line::Note(note) => note_item(note, live.clone()),
-            // Fast mode is a plain on/off by the way `footer` picks it, so a row that is not one is only a guard: it is left out.
-            Line::Fast(fast) => match switch_row(view, fast, live.clone()) {
-                Some(row) => row,
-                None => continue,
-            },
             Line::Nothing => quiet_label(tr!("No model matches"), "chat-model-nothing".to_string(), live.clone()),
             Line::More(left) => quiet_label(&model_search::more_words(*left), "chat-model-more".to_string(), live.clone()),
         };
@@ -408,15 +409,23 @@ fn meta_width(window: &Window, text: &str) -> f32 {
 
 /// How wide the menu, or a list beside it, may be in a pane whose sides are `pane` (`Marks::pane_span`): the pane less the margin that is kept from each of its
 /// edges, where the pane is under `NARROW`. None for any other pane, and for one that no frame has measured yet: no limit. The list that a chip of the bar opens by
-/// itself (the mode's, an option's: `cards::mode_menu`, `cards::other_menu`) is held to it too (b973).
+/// itself (the mode's, an option's: `cards::mode_menu`, `cards::other_menu`) is held to it too (b973). The pane is measured in real points and the menus are laid out in points of
+/// design (`scale::px` makes them real), so the pane is turned into design before it is held to `NARROW` and before the margin comes off it: at a larger interface size the room
+/// would otherwise be counted too wide, and a menu in a narrow pane stood out of the window.
 pub(super) fn room_of(pane: Option<(f32, f32)>) -> Option<f32> {
-    let width = pane.map(|(left, right)| right - left)?;
+    let width = pane.map(|(left, right)| crate::scale::design(right - left))?;
     (width < NARROW).then(|| (width - 2.0 * EDGE).max(SQUEEZED))
 }
 
 /// `width`, kept within `room` where there is one.
 pub(super) fn within(width: f32, room: Option<f32>) -> f32 {
     room.map_or(width, |room| width.min(room))
+}
+
+/// How wide the first menu's panel is: as wide as the block of the levels needs where there is one (`card`, and under a row of tabs where any tab has one), else `PANEL`, kept within the pane's `room`.
+/// The menu draws itself at this width and its plan (`newroom::menus`) counts the lines of its fixed row at it, so there is one place that says it.
+pub(super) fn panel_width(card: bool, room: Option<f32>) -> f32 {
+    within(if card { effort_card::CARD_W + 8.0 } else { PANEL }, room)
 }
 
 /// A list that a row below the second hairline builds (`How::List`, which says how wide it asks to be) as it is, or, in a pane that has a `room`, as wide as that room at most:
@@ -696,6 +705,8 @@ pub(super) struct ModelMenu {
     /// A choice was made with Shift held (`TabsEvent::Kept`): the menu was left open on purpose, and where what the agent says then has other parts than the menu was made for, it is made again
     /// (`shut_for_new_shape`) and not only shut.
     stay: bool,
+    /// Shift and Return came while the keyboard is in the rows: what Return does next leaves the menu where it is (`keep_the_next`), as it does where the head's field has the keyboard.
+    keep_row: bool,
     /// What hears the Tab key before any key binding does (`tab_chooses`): it lives as long as the menu.
     _tab: Subscription,
 }
@@ -809,12 +820,17 @@ impl ModelMenu {
             light_first: false,
             kept: Default::default(),
             stay: false,
+            keep_row: false,
             _tab: tab,
         }
     }
 
     /// Shift and Return came while the menu has the keyboard: where the head's field has it, the choice that Return makes next leaves the menu where it is.
     fn keep_the_next(&mut self, window: &Window, cx: &mut Context<Self>) {
+        // In a row of the menu (not in the head's field, not in a list that is open beside a row, which has its own Shift): what Return does next is kept.
+        if (self.head.is_none() || !self.in_head) && self.side.is_none() {
+            self.keep_row = true;
+        }
         if let Some(head) = self.head.clone().filter(|_| self.in_head) {
             head.update(cx, |head, cx| head.keep_the_next(window, cx));
         }
@@ -1259,9 +1275,15 @@ impl ModelMenu {
     /// of that list, as the one menu of the models had it: what is typed next is searched. A press lights no row of the other lists, because
     /// the pointer is where it is; a pointer that only rests leaves the keyboard where it was.
     fn press(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let keep = std::mem::take(&mut self.keep_row) || window.modifiers().shift;
         // The block of the levels is no row with a list: where the keyboard is wanted it takes it, and that is all.
         if Some(at) == self.block_at() {
             self.hold_block(keys, window, cx);
+            return;
+        }
+        // Fast mode is turned over, and the menu is done, or stays where a hand holds Shift (a choice that is followed by another).
+        if matches!(self.extra_at(at), Some(Extra { how: How::Fast, .. })) {
+            self.flip_fast(keep, cx);
             return;
         }
         // A row that does what it says does it, and the menu is done.
@@ -1284,6 +1306,21 @@ impl ModelMenu {
         self.open_side(at, keys, window, cx);
         if !keys && let Some(focus) = self.search_focus(cx) {
             focus.focus(window, cx);
+        }
+    }
+
+    /// Fast mode is sent the other value of its switch, as the agent has it now (`control` is read at each draw), and the menu is done; `keep` leaves it open for what is chosen next, where the agent took the choice.
+    fn flip_fast(&mut self, keep: bool, cx: &mut Context<Self>) {
+        let Some(fast) = self.control.fast.as_ref() else { return };
+        let chat_options::OtherKind::Switch { on, on_value, off_value } = &fast.kind else { return };
+        let (id, next) = (fast.id.clone(), if *on { off_value.clone() } else { on_value.clone() });
+        // Fast mode is said by its own button and by `/fast`; the Thread keeps no note of it from here.
+        let told = self.view.update(cx, |chat, cx| chat.change(&id, &next, None, false, cx)).unwrap_or(false);
+        if keep && told {
+            self.stay = true;
+            cx.notify();
+        } else {
+            cx.emit(DismissEvent);
         }
     }
 
@@ -1327,6 +1364,7 @@ impl ModelMenu {
     /// The arrows up and down walk the rows and then the block of the levels, which is one stop, and come round at the ends, as they do in every
     /// menu; a list that is open goes with the lit row. Where the walk comes to the block the keyboard is the block's.
     fn walk(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        self.keep_row = false;
         let count = self.count() as isize;
         // A foot with no place in it (the tab of an agent whose levels are not known) has nowhere to walk to.
         if count == 0 {
@@ -1374,7 +1412,7 @@ impl ModelMenu {
     fn select_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         // A row that is pressed and has no list has nothing at its right.
-        if let Some(at) = self.lit.filter(|&at| !matches!(self.extra_at(at), Some(Extra { how: How::Press(_), .. }))) {
+        if let Some(at) = self.lit.filter(|&at| !matches!(self.extra_at(at), Some(Extra { how: How::Press(_) | How::Fast, .. }))) {
             self.press(at, true, window, cx);
         }
     }
@@ -1418,6 +1456,20 @@ enum Place {
     Beside(Anchor, Pixels),
     /// The window has no room for it beside the menu: it stands over the menu's rows (`stand`).
     Over,
+}
+
+/// The list that opens beside a row, as the box with no size that holds it: the row centres what is in it, a child that has no place of its own, and the list would stand level with the middle of its
+/// row and not with its top. The box is where the list's corner is to be (the top of the row that it is a child of, beside the menu: the menu's left edge where the list stands over the menu), so that where
+/// the window has no room the list is moved to fit by what the window knows of it. The list is the library's own menu, which draws its fill, its ring and two thin shadows: it stands in the wrapper that
+/// every such menu has (`pop_wrapper`) and comes in as a menu does. The row's left edge is the menu's, inside its padding (`PAD`).
+fn side_anchor(list: AnyElement, theme: &Theme, place: Place, pane: Option<(f32, f32)>, menu: &Entity<ModelMenu>) -> Div {
+    let list = named(crate::controls::pop_wrapper(crate::design::edge(theme, crate::design::Tone::Floating)).id("chat-model-side").occlude().child(list).child(bounds_mark(menu.clone(), true)), || "chat-model-side".to_string());
+    let list = crate::controls::mount(list, "chat-model-side-mount");
+    let (left, held) = match place {
+        Place::Beside(anchor, left) => (left, deferred(anchored().anchor(anchor).child(list).snap_to_window_with_margin(Edges::all(gpui_kit::px(EDGE))))),
+        Place::Over => (px(-PAD), deferred(Stands::new(REACH, MENU_ROW, pane, EDGE, list))),
+    };
+    div().absolute().top(px(-REACH)).left(left).size_0().child(held.with_priority(crate::layers::Layer::PopupOver.level()))
 }
 
 /// A mark with nothing to see, at the corner of what it is in and as big as it, that says where that is.
@@ -1476,7 +1528,7 @@ impl Render for ModelMenu {
         if self.head.is_some() && !self.wide {
             self.wide = self.block.is_some() || self.view.upgrade().is_some_and(|view| view.read(cx).other_feet(cx).iter().any(|(foot, _)| effort_card::takes_a_card(foot)));
         }
-        let panel = within(if self.block.is_some() || self.wide { effort_card::CARD_W + 8.0 } else { PANEL }, room);
+        let panel = panel_width(self.block.is_some() || self.wide, room);
         let list_place = match &self.side {
             Some(side) => self.side_place(within(self.list_width(side.at), room), window),
             None => Place::Beside(Anchor::TopLeft, px(0.0)),
@@ -1491,8 +1543,6 @@ impl Render for ModelMenu {
             /// The agent whose mark stands before the value: the row `Agent` only.
             mark: Option<String>,
             chevron: bool,
-            /// The settings picture before the chevron: the door to the agent's settings sheet.
-            door: bool,
             rule: bool,
         }
         let mut shown: Vec<Shown> = Vec::with_capacity(self.count());
@@ -1509,73 +1559,83 @@ impl Render for ModelMenu {
                 value: SharedString::from(row.value.clone()),
                 mark: (row.part == Part::Agent).then(|| row.value.clone()),
                 chevron: true,
-                door: false,
                 // The rule that sets the model apart from what is chosen about it.
                 rule: ix > 0 && row.part == Part::Model,
             });
         }
-        for (place, extra) in self.extras.iter().enumerate().filter(|_| foot) {
+        // The ordinary rows below the second hairline; the buttons of the fixed row (`foot_row`) stand after them, in a row of their own.
+        for (place, extra) in self.extras.iter().enumerate().filter(|(_, extra)| extra.foot.is_none()).filter(|_| foot) {
             shown.push(Shown {
                 key: format!("chat-model-row-{}", extra.words.key),
                 also: extra.words.also.clone(),
                 label: SharedString::from(extra.words.label.clone()),
                 value: SharedString::from(extra.words.value.clone()),
                 mark: None,
-                chevron: extra.door || matches!(extra.how, How::List(..)),
-                door: extra.door,
+                chevron: matches!(extra.how, How::List(..)),
                 // The second hairline: what the agent is set to besides the model, apart from the model.
                 rule: place == 0 && !self.rows.is_empty(),
             });
         }
+        let buttons: Vec<FootButton> = self
+            .extras
+            .iter()
+            .enumerate()
+            .filter(|_| foot)
+            .filter_map(|(place, extra)| {
+                Some(FootButton {
+                    at: self.rows.len() + place,
+                    part: extra.foot?,
+                    key: extra.words.key.clone(),
+                    also: extra.words.also.clone(),
+                    words: SharedString::from(extra.words.value.clone()),
+                })
+            })
+            .collect();
         let mut items: Vec<AnyElement> = Vec::with_capacity(shown.len() + 3);
         // The head: the row of tabs, the field and the lit tab's models, as one place that the arrows walk to first.
         if let Some(head) = &self.head {
             head.update(cx, |head, _| head.set_width(panel, window));
             items.push(head.clone().into_any_element());
-            if !shown.is_empty() || (foot && self.block.is_some()) || unknown {
+            if !shown.is_empty() || !buttons.is_empty() || (foot && self.block.is_some()) || unknown {
                 items.push(named(crate::controls::menu_rule_line(&theme).my(gpui_kit::px(2.0)), || "chat-model-head-rule".to_string()).into_any_element());
             }
         }
         // Whether a row stands between the head and what comes after the rows: an agent with no row of its own has the head's hairline and then its strip, with no second hairline between.
-        let rows_stand = !shown.is_empty();
+        let rows_stand = !shown.is_empty() || !buttons.is_empty();
+        // How many ordinary rows stand below the second hairline: where there are any, the fixed row has a hairline of its own over it.
+        let ordinary_rows = if foot { ordinary(&self.extras) } else { 0 };
         for (ix, row) in shown.into_iter().enumerate() {
             if row.rule {
                 items.push(crate::controls::menu_rule_line(&theme).my(gpui_kit::px(2.0)).into_any_element());
             }
-            let Shown { key, also, label, value, mark, chevron, door, .. } = row;
+            let Shown { key, also, label, value, mark, chevron, .. } = row;
             let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| crate::controls::PopupCorner::new(side.menu.clone()).into_any_element());
             let lit = self.lit == Some(ix);
-            // The words of how freely the agent acts are never cut: where they do not fit beside the name of the row they stand on a line of their own, whole.
-            let wraps = key == "chat-model-row-mode";
-            // A row with no value (the door) draws no empty box, which would take a gap of the row's own.
-            let value = (!value.is_empty()).then(|| div().min_w_0().when(!wraps, |this| this.truncate()).text_color(theme.text_dim).child(value));
+            // A row with no value draws no empty box, which would take a gap of the row's own.
+            let value = (!value.is_empty()).then(|| div().min_w_0().truncate().text_color(theme.text_dim).child(value));
             // The agent's own mark, as the chip over the field has it, stands before its name.
             let mark = mark.map(|name| {
                 let tile = widgets::disc(14.0, crate::mark::auto_rgb(&name), agent_list::face_of(&name), None, theme);
                 named(div().flex_none().child(tile), || "chat-model-row-agent-mark".to_string())
             });
             let tail = div()
-                .when(wraps, |this| this.flex_auto())
-                .when(!wraps, |this| this.flex_1())
+                .flex_1()
                 .min_w_0()
                 .flex()
                 .items_center()
                 .justify_end()
                 .gap(px(S1))
                 .children(mark)
-                .when(door, |this| this.child(div().flex_none().child(glyph(assets::SETTINGS, crate::controls::ICON_SMALL, theme.text_dim))))
                 .children(value)
                 .when(chevron, |this| this.child(div().flex_none().child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_faint))));
             let line = div()
                 .id(SharedString::from(key.clone()))
                 .relative()
                 .w_full()
-                .when(!wraps, |this| this.h(px(MENU_ROW)))
-                .when(wraps, |this| this.min_h(px(MENU_ROW)))
+                .h(px(MENU_ROW))
                 .px(gpui_kit::px(8.0))
                 .shaped(Form::of_height(MENU_ROW))
                 .flex()
-                .when(wraps, |this| this.flex_wrap().py(px(2.0)))
                 .items_center()
                 .gap(px(S2))
                 .cursor_pointer()
@@ -1591,20 +1651,7 @@ impl Render for ModelMenu {
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.press(ix, false, window, cx)))
                 .child(div().flex_none().child(label))
                 .child(tail)
-                .when_some(open, |this, list| {
-                    // A zero-sized box holds the list: the row centres what is in it, a child that has no place of its own, and the list would
-                    // stand level with the middle of its row and not with its top. The box is where the list's corner is to be (the row's top,
-                    // beside the menu: the menu's left edge where the list stands over the menu), so that where the window has no room the list is
-                    // moved to fit by what the window knows of it.
-                    // The list is the library's own menu, which draws its fill, its ring and two thin shadows: it stands in the wrapper that every such menu has (`pop_wrapper`) and comes in as a menu does.
-                    let list = named(crate::controls::pop_wrapper(crate::design::edge(&theme, crate::design::Tone::Floating)).id("chat-model-side").occlude().child(list).child(bounds_mark(menu.clone(), true)), || "chat-model-side".to_string());
-                    let list = crate::controls::mount(list, "chat-model-side-mount");
-                    let (left, held) = match list_place {
-                        Place::Beside(anchor, left) => (left, deferred(anchored().anchor(anchor).child(list).snap_to_window_with_margin(Edges::all(gpui_kit::px(EDGE))))),
-                        Place::Over => (px(-PAD), deferred(Stands::new(REACH, MENU_ROW, pane, EDGE, list))),
-                    };
-                    this.child(div().absolute().top(px(-REACH)).left(left).size_0().child(held.with_priority(crate::layers::Layer::PopupOver.level())))
-                });
+                .when_some(open, |this, list| this.child(side_anchor(list, &theme, list_place, pane, &menu)));
             // The row that is lit is also known as `chat-model-row-{part}-lit`: the lit row is the one whose list is open, and a script reads that.
             let line = named(line, {
                 let key = key.clone();
@@ -1616,6 +1663,18 @@ impl Render for ModelMenu {
                 None => line,
             };
             items.push(if lit { named(line, move || format!("{key}-lit")) } else { line }.into_any_element());
+        }
+        // The fixed row: Fast mode, the access in words and the door to the settings, over the levels (`foot_row`). A hairline stands over it where an ordinary row or a part of the menu is over it.
+        if !buttons.is_empty() {
+            if ordinary_rows > 0 || !self.rows.is_empty() {
+                items.push(crate::controls::menu_rule_line(&theme).my(gpui_kit::px(2.0)).into_any_element());
+            }
+            let list = buttons
+                .iter()
+                .find(|button| button.part == Foot::Access)
+                .and_then(|button| self.side.as_ref().filter(|side| side.at == button.at))
+                .map(|side| side_anchor(crate::controls::PopupCorner::new(side.menu.clone()).into_any_element(), &theme, list_place, pane, &menu));
+            items.push(self.foot_row(&buttons, panel, &theme, wash, list, cx));
         }
         // The levels of an agent that has an order for them stand under all the rows, after one hairline more, in the panel (a script knows the
         // hairline as `chat-effort-rule`: it is where the block begins).

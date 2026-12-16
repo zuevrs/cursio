@@ -87,7 +87,7 @@ fn a_row_that_the_cut_of_a_long_list_leaves_out_is_a_place_only_where_it_is_kept
     assert_eq!((left_out, presses_to(&whole, &keep_far)), (0, walk(0)));
 }
 
-/// `control` with Fast mode, the first row of the list while no word is typed.
+/// `control` with Fast mode, which stands under the list and is no row of it.
 fn with_fast(control: ModelControl) -> ModelControl {
     let fast = chat_options::OtherControl {
         id: "fast-mode".into(),
@@ -102,11 +102,12 @@ fn with_fast(control: ModelControl) -> ModelControl {
 }
 
 #[test]
-fn fast_mode_is_a_stop_on_the_way_down_while_the_list_is_whole_and_none_while_a_word_is_typed() {
+fn fast_mode_is_no_stop_on_the_way_down_of_the_list_whether_a_word_is_typed_or_none() {
+    // MENDED to the new fact: Fast mode was the first stop of the list while it was whole; it is a button of the fixed row under the list now, and the walk of the list is the models'.
     let c = with_fast(control(vec![row("a", "Alpha", ""), row("b", "Beta", "")]));
-    assert_eq!(at(&c, "", "a"), walk(1), "Fast mode is before it; the rule is no stop");
-    assert_eq!(at(&c, "", "b"), walk(2));
-    assert_eq!(at(&c, "beta", "b"), walk(0), "a word narrows the list to the rows that match, and Fast mode is not one");
+    assert_eq!(at(&c, "", "a"), walk(0), "the first model is the first stop");
+    assert_eq!(at(&c, "", "b"), walk(1));
+    assert_eq!(at(&c, "beta", "b"), walk(0), "a word narrows the list to the rows that match");
 }
 
 #[test]

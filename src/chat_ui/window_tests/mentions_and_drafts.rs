@@ -185,7 +185,8 @@ pub(super) fn click_on(window: &mut Window, cx: &mut App, name: &str) {
             })
         })
         .unwrap_or_else(|| panic!("{name} is drawn"));
-    let position = gpui_kit::point(px(x), px(y));
+    // The box a probe records is where the control stands in the window, in real points: the interface size is not applied to it a second time.
+    let position = gpui_kit::point(crate::scale::raw(x), crate::scale::raw(y));
     window.dispatch_event(
         gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
             button: gpui_kit::MouseButton::Left,
@@ -1123,9 +1124,9 @@ fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_ba
         assert!(!boxes.contains_key("chat-plan-left"), "plenty left is no chip of the bar: {boxes:?}");
         click_on(window, cx, "chat-setting-model");
         let first = drawn_again(window, cx);
-        // Mended for the owner's A1399: the mode is a row of this menu again, the first below the second hairline, and the plan's row comes after it.
+        // MENDED to the new fact: the mode is the access button of the fixed row, which stands after the ordinary rows, so the plan's row is between the model's and the access.
         let (row, model) = (first["chat-model-row-left"], first["chat-model-row-model"]);
-        assert!(first["chat-model-row-mode"].1 > model.1 && first["chat-model-row-mode"].1 < row.1, "the mode's row stands between the model's and the plan's: {:?}", names_with(&first, "chat-model-row-"));
+        assert!(first["chat-model-row-mode"].1 > row.1 && row.1 > model.1, "the plan's row stands between the model's and the access: {:?}", names_with(&first, "chat-model-row-"));
         assert_eq!(first["chat-plan-left"], row, "the row is known by the name of the chip that it replaces: {:?}", names_with(&first, "chat-"));
         assert!(row.1 > model.1, "after the model, below the second hairline: {model:?} {row:?}");
     })

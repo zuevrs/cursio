@@ -99,15 +99,13 @@ impl World {
     }
 }
 
-/// A line of a tab as one word: the model's title, `[group]`, `-`, `(fast)`, `continue:Name`, `nolist`, `<none>` or `"quiet"`; a model of another agent than the tab's is
+/// A line of a tab as one word: the model's title, `[group]`, `continue:Name`, `nolist`, `<none>` or `"quiet"`; a model of another agent than the tab's is
 /// told as `Agent/title`.
 fn words(lines: &[Entry], with_agent: bool) -> Vec<String> {
     lines
         .iter()
         .map(|line| match line {
             Entry::Group(name) => format!("[{name}]"),
-            Entry::Rule => "-".to_string(),
-            Entry::Fast => "(fast)".to_string(),
             Entry::Model(pick) if with_agent => format!("{}/{}", pick.who.name, pick.title),
             Entry::Model(pick) => pick.title.clone(),
             Entry::Continue(who) => format!("continue:{}", who.name),
@@ -209,7 +207,8 @@ fn every_agent_of_the_fixtures_lists_in_its_own_tab_what_its_menu_of_models_alwa
         let titles: Vec<String> = lines.iter().filter_map(|line| if let Entry::Model(pick) = line { Some(pick.title.clone()) } else { None }).collect();
         let rows: Vec<String> = control.rows.iter().map(|row| row.title.clone()).collect();
         assert_eq!(titles, rows, "{who}: every model, in the agent's order");
-        assert_eq!(lines.contains(&Entry::Fast), control.fast.is_some(), "{who}: Fast mode where the agent has one");
+        // MENDED to the new fact: the tab listed Fast mode where the agent has one; it is a button of the fixed row under the list now, and no line of the tab.
+        assert!(lines.iter().all(|line| matches!(line, Entry::Group(_) | Entry::Model(_) | Entry::Said { .. } | Entry::Quiet(_))), "{who}: the models and what is said of them, and nothing else: {lines:?}");
         assert!(lines.iter().filter_map(|line| if let Entry::Model(pick) = line { Some(pick) } else { None }).all(|pick| pick.who.own), "{who}: they are the Thread's own agent's");
         let current: Vec<&str> = lines.iter().filter_map(|line| if let Entry::Model(pick) = line { Some(pick) } else { None }).filter(|pick| pick.current).map(|pick| pick.value.as_str()).collect();
         let on: Vec<&str> = control.rows.iter().filter(|row| row.current).map(|row| row.value.as_str()).collect();

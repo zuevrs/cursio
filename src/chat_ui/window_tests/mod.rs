@@ -264,6 +264,7 @@ mod omp_sheet_tab;
 mod copy_overlay;
 mod cursor_pairs;
 mod fast_mode_home;
+mod model_foot_row;
 mod context_doors;
 mod ghost_chips;
 mod model_menu;

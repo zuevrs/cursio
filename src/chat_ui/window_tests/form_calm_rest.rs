@@ -80,19 +80,19 @@ fn the_first_menu_of_the_model_has_the_mode_the_plan_and_a_plugin_under_a_second
         click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
         // MENDED for `build43_effort_in_menu`: how much it thinks is no row any more, it is the block of the levels under the last row (checked below);
-        // the rows are the model, and under the second hairline the mode, the plan and the plugin, in the order of the old bar. MENDED for the owner's A1399: the access is a row of
-        // this menu again (the foot line has no chip of it: `tests/mode_in_foot.rs` has the whole rule).
+        // the rows are the model, and under the second hairline the plan and the plugin, in the order of the old bar. MENDED to the new fact: the access is the button of the one
+        // fixed row, which stands after the ordinary rows with a hairline of its own over it (the foot line has no chip of it: `tests/mode_in_foot.rs` has the whole rule).
         assert_eq!(
             rows_of_the_menu(&open),
-            ["chat-model-row-model", "chat-model-row-mode", "chat-model-row-left", "chat-model-row-plugin-demo-review"],
-            "the model, and under the second hairline the mode, the plan and the plugin, in the order of the old bar (the context is the ring's and has no row: the owner's A870); how much it thinks is the block below them"
+            ["chat-model-row-model", "chat-model-row-left", "chat-model-row-plugin-demo-review", "chat-model-row-mode"],
+            "the model, and under the second hairline the plan and the plugin, in the order of the old bar, and the access in the fixed row (the context is the ring's and has no row: the owner's A870); how much it thinks is the block below them"
         );
-        let (last, block) = (open["chat-model-row-plugin-demo-review"], open.get("chat-effort-card").copied().unwrap_or_else(|| panic!("the levels are the block of the menu: {:?}", names_with(&open, "chat-"))));
-        assert!(block.1 >= last.1 + last.3, "the block of the levels is under the last row: {last:?} {block:?}");
-        // The hairline: there is room between the model's row and the first below it that the rows below do not have between themselves.
+        let (last, block) = (open["chat-model-foot"], open.get("chat-effort-card").copied().unwrap_or_else(|| panic!("the levels are the block of the menu: {:?}", names_with(&open, "chat-"))));
+        assert!(block.1 >= last.1 + last.3, "the block of the levels is under the fixed row: {last:?} {block:?}");
+        // The hairlines: there is room between the model's row and the first below it, and between the last ordinary row and the fixed row, that the rows between themselves do not have.
         let gap = |upper: &str, lower: &str| open[lower].1 - (open[upper].1 + open[upper].3);
-        let (rule, between) = (gap("chat-model-row-model", "chat-model-row-mode"), gap("chat-model-row-left", "chat-model-row-plugin-demo-review"));
-        assert!(rule > between + 1.0, "a hairline stands between the model and the mode, and none between the rows under it: {rule} {between}");
+        let (rule, between, fixed) = (gap("chat-model-row-model", "chat-model-row-left"), gap("chat-model-row-left", "chat-model-row-plugin-demo-review"), gap("chat-model-row-plugin-demo-review", "chat-model-foot"));
+        assert!(rule > between + 1.0 && fixed > between + 1.0, "a hairline stands between the model and the plan, and one over the fixed row, and none between the rows under the second: {rule} {between} {fixed}");
         // Each row is known by the name of the control that it took the place of, at the same place; the mode's row keeps the name its chip had (the owner's A1399).
         for (row, old) in [("mode", "chat-opt-mode"), ("left", "chat-plan-left"), ("plugin-demo-review", "composer-plugin-demo-review")] {
             assert_eq!(open[old], open[&format!("chat-model-row-{row}")], "{old} is the row {row}: {:?}", names_with(&open, "chat-"));

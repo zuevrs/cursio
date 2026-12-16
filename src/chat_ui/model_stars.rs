@@ -80,7 +80,7 @@ pub(super) fn toggled(stars: &[String], value: &str) -> Vec<String> {
 }
 
 /// The lines of a list of models with each starred model first in its group: a group is the run of rows that stands under one label (or, where the
-/// agent has no groups, the run between Fast mode and the end), and inside a run the starred rows keep the order the agent gave them, and so do
+/// agent has no groups, the whole list), and inside a run the starred rows keep the order the agent gave them, and so do
 /// the rest. Nothing else is moved, so a list with no star is the list it was.
 pub(super) fn starred_first<'a>(lines: Vec<Line<'a>>, stars: &[String]) -> Vec<Line<'a>> {
     if stars.is_empty() {
@@ -255,7 +255,6 @@ mod tests {
             .map(|line| match line {
                 Line::Group(name) => format!("[{name}]"),
                 Line::Model(row) => row.value.clone(),
-                Line::Rule => "-".to_string(),
                 Line::Nothing => "nothing".to_string(),
                 _ => "other".to_string(),
             })
@@ -326,7 +325,8 @@ mod tests {
     }
 
     #[test]
-    fn fast_mode_and_its_rule_stay_over_the_models() {
+    fn fast_mode_is_no_line_of_the_list_so_the_stars_move_models_and_nothing_else() {
+        // MENDED to the new fact: Fast mode and its rule stood over the models and did not move; Fast mode is no line of the list now (`model_menu::foot_row`).
         let mut control = control(vec![row("a", ""), row("b", "")]);
         control.fast = Some(chat_options::OtherControl {
             id: "fast-mode".into(),
@@ -338,7 +338,7 @@ mod tests {
             marked: false,
         });
         let lines = starred_first(model_search::plan(&control, ""), &strings(&["b"]));
-        assert_eq!(told(&lines), ["other", "-", "b", "a"], "Fast mode and its rule are not models and do not move");
+        assert_eq!(told(&lines), ["b", "a"], "the list is the models, the starred one first");
     }
 
     #[test]

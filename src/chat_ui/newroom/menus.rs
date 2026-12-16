@@ -33,7 +33,7 @@ const LETTER: f32 = 0.6;
 
 /// How many letters of the small print one `char` takes, counted high: the wide ones (Chinese, Japanese and Korean, emoji) are as wide as two, which is
 /// never less than they are, so a note in them is never counted in fewer lines than it takes.
-fn cells(letter: char) -> f32 {
+pub(in crate::chat_ui) fn cells(letter: char) -> f32 {
     if letter as u32 >= 0x1100 { 2.0 } else { 1.0 }
 }
 
@@ -97,7 +97,7 @@ pub(in crate::chat_ui) fn other(control: &OtherControl, room: Option<f32>) -> f3
 }
 
 /// How tall the list of one part is when it is the whole menu of the chip (`model_menu::list_menu`): a row for each value, a label for each group of
-/// models, the row of Fast mode, and the field that searches a long list.
+/// models, and the field that searches a long list.
 pub(in crate::chat_ui) fn list(part: model_menu::Part, control: &ModelControl) -> f32 {
     let rows = match part {
         model_menu::Part::Context => control.context.as_ref().map_or(0, |context| context.rows.len()),
@@ -106,7 +106,7 @@ pub(in crate::chat_ui) fn list(part: model_menu::Part, control: &ModelControl) -
             let mut groups: Vec<&str> = control.rows.iter().map(|row| row.group.as_str()).filter(|group| !group.is_empty()).collect();
             groups.sort_unstable();
             groups.dedup();
-            control.rows.len() + groups.len() + usize::from(control.fast.is_some()) + if control.searchable { 2 } else { 0 }
+            control.rows.len() + groups.len() + if control.searchable { 2 } else { 0 }
         }
         // The list of agents is read when it opens: it is taken as tall as a list can be.
         model_menu::Part::Agent => return MENU_HIGH,
@@ -119,22 +119,42 @@ pub(in crate::chat_ui) fn left(said: &crate::limits::Said) -> f32 {
     library(&[crate::controls::limits_card::height(said)])
 }
 
+/// What the first menu has below its second hairline, for its plan: how many ordinary rows (a row tall each), and how tall the one fixed row over the levels is, none where it is 0
+/// (`model_menu::fixed_height`: Fast mode, the access in words and the door to the settings, on one line or two).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::chat_ui) struct Below {
+    pub rows: usize,
+    pub fixed: f32,
+}
+
 /// How tall the first menu of the model is (`model_menu::ModelMenu`): the rows of the parts, the rows below the second hairline (`extras`), the
 /// hairlines that stand where `render` puts them, and the block of the levels where the agent's levels go from less to more. `agent_row` is whether
 /// the menu has the row of the agent at its head (the window can switch the agent of this Thread).
 pub(in crate::chat_ui) fn first(control: &ModelControl, extras: usize, agent_row: bool) -> f32 {
-    first_plan(control, extras, agent_row, false, 0)
+    first_below(control, Below { rows: extras, fixed: 0.0 }, agent_row)
+}
+
+/// `first` for a menu that has the fixed row below its second hairline too.
+pub(in crate::chat_ui) fn first_below(control: &ModelControl, below: Below, agent_row: bool) -> f32 {
+    first_plan(control, below, agent_row, false, 0)
 }
 
 /// The same for a menu that has the row of tabs at its head (`agent_tabs`, where two agents are ready; the row `Agent` is not there then, the `+` tab has what it had): the head is one
 /// child, as tall as its row of tabs, hairline, field and list (`agent_tabs::head_height` of `list_rows` rows: `agent_tabs::list_rows` where the room is not short, else fewer, down to
 /// `agent_tabs::LEAST_ROWS`: `newroom::menu_fit`), with a hairline under it, and the row `Model` is the head's list and is not counted, for omp as for every agent.
 pub(in crate::chat_ui) fn first_tabbed(control: &ModelControl, extras: usize, list_rows: usize) -> f32 {
-    first_plan(control, extras, false, true, list_rows)
+    first_tabbed_below(control, Below { rows: extras, fixed: 0.0 }, list_rows)
+}
+
+/// `first_tabbed` for a menu that has the fixed row below its second hairline too.
+pub(in crate::chat_ui) fn first_tabbed_below(control: &ModelControl, below: Below, list_rows: usize) -> f32 {
+    first_plan(control, below, false, true, list_rows)
 }
 
 /// `first` and `first_tabbed`: `tabbed` is whether the menu has the row of tabs at its head, and `list_rows` the rows of the head's list then.
-fn first_plan(control: &ModelControl, extras: usize, agent_row: bool, tabbed: bool, list_rows: usize) -> f32 {
+fn first_plan(control: &ModelControl, below: Below, agent_row: bool, tabbed: bool, list_rows: usize) -> f32 {
+    // What stands below the second hairline: the ordinary rows, then the fixed row as one more child (its own height is `below.fixed`).
+    let lower = below.rows + usize::from(below.fixed > 0.0);
     let block = effort_card::takes_a_card(control);
     let mut parts = agent_tabs::rows_for(control, tabbed);
     if block {
@@ -146,25 +166,28 @@ fn first_plan(control: &ModelControl, extras: usize, agent_row: bool, tabbed: bo
     let shown = parts.len() + agent;
     // The hairline over the model, when it is not the first row; the second one, over the rows below it; the third, over the block.
     let rule_model = parts.iter().position(|row| row.part == model_menu::Part::Model).is_some_and(|at| at + agent > 0);
-    let rule_extras = extras > 0 && shown > 0;
-    let rule_block = block && shown + extras > 0;
+    let rule_extras = lower > 0 && shown > 0;
+    // The fixed row has a hairline of its own over it where an ordinary row is over it (where nothing but the parts is, the second hairline is the one).
+    let rule_fixed = below.rows > 0 && below.fixed > 0.0;
+    let rule_block = block && shown + lower > 0;
     // Where the agent's own settings force the level (`model_menu::quiet_line`) one line stands in the block's place: the air over and under it, the name on a line of its own and
     // the words under it, counted in lines as a note is, and a hairline over it.
     let forced = control.forced.as_ref().filter(|_| !block);
     let forced_height = forced.map_or(0.0, |forced| 2.0 * S1 + MENU_WORDS_LINE + BETWEEN + lines(&forced.words, FORCED_WIDTH) * MENU_SMALL_LINE);
-    let rule_forced = forced.is_some() && (shown + extras > 0 || tabbed);
+    let rule_forced = forced.is_some() && (shown + lower > 0 || tabbed);
     // Where the agent's own report says its last turn ran at another level than the one that was set (`ModelControl::ran`) one quiet line stands last, under the block or the forced level's line,
     // with no hairline: the air over and under it, and its words counted in lines as a note is.
     let ran = control.ran.as_deref();
     let ran_height = ran.map_or(0.0, |ran| 2.0 * S1 + lines(ran, FORCED_WIDTH) * MENU_SMALL_LINE);
-    let rows = shown + extras;
+    let rows = shown + lower;
     // The head of a menu with a row of tabs, and the hairline under it (`ModelMenu::render`: it stands where there is any row or the block under it).
     let head = if tabbed { agent_tabs::head_height(list_rows) } else { 0.0 };
     let rule_head = tabbed && (rows > 0 || block);
-    let rules = usize::from(rule_model) + usize::from(rule_extras) + usize::from(rule_block) + usize::from(rule_forced) + usize::from(rule_head);
+    let rules = usize::from(rule_model) + usize::from(rule_extras) + usize::from(rule_fixed) + usize::from(rule_block) + usize::from(rule_forced) + usize::from(rule_head);
     let children = rows + rules + usize::from(block) + usize::from(forced.is_some()) + usize::from(ran.is_some()) + usize::from(tabbed);
     FIRST_AROUND
-        + rows as f32 * MENU_ROW
+        + (shown + below.rows) as f32 * MENU_ROW
+        + below.fixed
         + rules as f32 * RULE
         + if block { EFFORT_BLOCK + if words { EFFORT_NOTE } else { 0.0 } } else { 0.0 }
         + head
