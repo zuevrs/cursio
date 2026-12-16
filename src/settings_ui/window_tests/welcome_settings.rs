@@ -182,13 +182,13 @@ fn a_bare_word_that_was_found_through_its_card_says_the_card(cx: &mut TestAppCon
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     // "font" is the card's word: "Ligatures" and "Line height" are found by it and say nothing of it
     // (MENDED to the new fact, his A1163d, rule 8: the row of the weight is `Stroke weight` and stands in `Spacing and weight`, where it says its own).
-    // themselves; "Fallback fonts" and "Font preview" say their own.
+    // themselves; "Fallback fonts" and "Terminal sample" say their own (MENDED to the new fact: the sample of the font and of the cursor is one block at the head of the page).
     let found = cx.update(|cx| view.read(cx).found_rows("font"));
     let card = |title: &str| found.iter().find(|hit| hit.page == Page::Terminal && hit.title == title).map(|hit| hit.card);
     for bare in ["Line height", "Ligatures"] {
         assert_eq!(card(bare), Some(Some("Terminal font")), "{bare}");
     }
-    for named in ["Fallback fonts", "Font preview", "Stroke weight"] {
+    for named in ["Fallback fonts", "Terminal sample", "Stroke weight"] {
         assert_eq!(card(named), Some(None), "{named} says what it is");
     }
     // There is no other "size" to tell apart: the pane's text size is a row of the Terminal page alone since the one place for fonts

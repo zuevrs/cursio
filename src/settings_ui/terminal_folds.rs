@@ -1,6 +1,7 @@
-//! The rows of the Terminal page that stand behind its first card, in folds that each have a name and a count (`Pasting and links (6)`), as the Notifications page has them, where there was one
-//! `More` of eighty rows with the names of the groups inside it. A fold holds whole groups of rows, in the order the page draws them (`terminal_items`): where it holds more than one group the
-//! names of the groups stay inside it, quiet, over their rows. Nothing was moved from one group to another, so a row is where it was and only the line over it is another.
+//! The rows of the Terminal page, in folds that each have a name and a count (`Pasting and links (6)`), as the Notifications page has them, where there was one `More` of eighty rows with the names
+//! of the groups inside it. A fold holds whole groups of rows, in the order the page draws them (`terminal_items`): where it holds more than one group the names of the groups stay inside it, quiet,
+//! over their rows. Nothing was moved from one group to another, so a row is where it was and only the line over it is another. The folds stand in five tabs (`terminal_tabs`), each tab with the
+//! folds that its name says; the first of them are open when the page is entered and the others are shut.
 //!
 //! Three things know the folds: the page (`calm_folded_page`), the table that a search reads (`plan`: a mark of each group's name stands in it where the page's head does, so a row of the table is
 //! in the fold of the last mark before it) and the rule of which of them open by themselves (`folds_set`).
@@ -14,6 +15,7 @@ pub(super) const DISPLAY_ID: &str = "terminal-display";
 pub(super) const SCROLLING_ID: &str = "terminal-scrolling";
 pub(super) const COMMANDS_ID: &str = "terminal-commands";
 pub(super) const FONT_ID: &str = "terminal-font";
+pub(super) const CODE_ID: &str = "terminal-code";
 pub(super) const CURSOR_ID: &str = "terminal-cursor";
 pub(super) const COLORS_ID: &str = "terminal-colors";
 pub(super) const PANES_ID: &str = "terminal-panes";
@@ -31,21 +33,17 @@ pub(super) struct Fold {
     own: fn(&mut Config, &Config),
 }
 
-/// The folds, in the order that their lines stand on the page: the order of use (the face and the colors first, then what is reached for most). Every group that has rows behind the first card is in one of them. A group's name stays over its rows only where its fold holds more than one group, so
-/// `Trusted links`, whose card has no row of the page's own over it, is a group of the fold that its link settings are in.
-pub(super) static FOLDS: [Fold; 10] = [
-    Fold {
-        id: FONT_ID,
-        title: tr_const!("Font"),
-        groups: &[tr_const!("Terminal font"), tr_const!("Spacing and weight"), tr_const!("Code")],
-        own: font,
-    },
-    Fold { id: COLORS_ID, title: tr_const!("Colors"), groups: &[tr_const!("Pane colors"), tr_const!("Selection")], own: colors },
+/// The folds, in the order that their lines stand on the page: tab by tab (`terminal_tabs::TABS` says which tab holds which), the order of use inside a tab. Every group is in one of them. A group's name stays over its rows only
+/// where a fold holds more than one group (`Terminal font` and `Spacing and weight` in `Font`, `Copy and paste` and `Trusted links` in `Pasting and links`).
+pub(super) static FOLDS: [Fold; 11] = [
+    Fold { id: FONT_ID, title: tr_const!("Font"), groups: &[tr_const!("Terminal font"), tr_const!("Spacing and weight")], own: font },
+    Fold { id: CODE_ID, title: tr_const!("Code"), groups: &[tr_const!("Code")], own: code },
     Fold { id: CURSOR_ID, title: tr_const!("Cursor"), groups: &[tr_const!("Cursor")], own: cursor },
+    Fold { id: PASTING_ID, title: tr_const!("Pasting and links"), groups: &[tr_const!("Copy and paste"), tr_const!("Trusted links")], own: pasting },
     Fold { id: KEYS_ID, title: tr_const!("Keys"), groups: &[tr_const!("Keyboard")], own: keys },
     Fold { id: SCROLLING_ID, title: tr_const!("Scrolling"), groups: &[tr_const!("Scrolling")], own: scrolling },
-    Fold { id: PASTING_ID, title: tr_const!("Pasting and links"), groups: &[tr_const!("Copy and paste"), tr_const!("Trusted links")], own: pasting },
     Fold { id: COMMANDS_ID, title: tr_const!("Commands"), groups: &[tr_const!("Commands")], own: commands },
+    Fold { id: COLORS_ID, title: tr_const!("Colors"), groups: &[tr_const!("Pane colors"), tr_const!("Selection")], own: colors },
     Fold { id: DISPLAY_ID, title: tr_const!("Display"), groups: &[tr_const!("Display")], own: display },
     Fold { id: PANES_ID, title: tr_const!("Panes"), groups: &[tr_const!("Panes"), tr_const!("Active pane"), tr_const!("Pane surface")], own: panes },
     Fold { id: HISTORY_ID, title: tr_const!("History"), groups: &[tr_const!("History")], own: history },
@@ -58,6 +56,7 @@ pub(super) fn ids() -> Vec<&'static str> {
 
 fn pasting(to: &mut Config, from: &Config) {
     let (to, from) = (&mut to.terminal, &from.terminal);
+    to.copy_on_select = from.copy_on_select;
     to.copy_flash = from.copy_flash;
     to.paste_confirm = from.paste_confirm;
     to.app_links = from.app_links;
@@ -83,6 +82,7 @@ fn display(to: &mut Config, from: &Config) {
 
 fn scrolling(to: &mut Config, from: &Config) {
     let (to, from) = (&mut to.terminal, &from.terminal);
+    to.scrollback = from.scrollback;
     to.scroll_speed = from.scroll_speed;
     to.smooth_scroll = from.smooth_scroll;
     to.overscroll = from.overscroll;
@@ -101,6 +101,9 @@ fn commands(to: &mut Config, from: &Config) {
 
 fn font(to: &mut Config, from: &Config) {
     let (to, from) = (&mut to.font, &from.font);
+    to.family = from.family.clone();
+    to.family_named = from.family_named;
+    to.size = from.size;
     to.fallback = from.fallback.clone();
     to.ligatures = from.ligatures;
     to.line_height = from.line_height;
@@ -112,12 +115,17 @@ fn font(to: &mut Config, from: &Config) {
     to.stroke_weight = from.stroke_weight;
     to.force_styles = from.force_styles;
     to.bold_italic = from.bold_italic;
+}
+
+fn code(to: &mut Config, from: &Config) {
+    let (to, from) = (&mut to.font, &from.font);
     to.code_family = from.code_family.clone();
     to.code_size = from.code_size;
 }
 
 fn cursor(to: &mut Config, from: &Config) {
     let (to, from) = (&mut to.terminal, &from.terminal);
+    to.cursor_shape = from.cursor_shape;
     to.cursor_blink = from.cursor_blink;
     to.cursor_blink_speed = from.cursor_blink_speed;
     to.cursor_blink_interval = from.cursor_blink_interval;
@@ -152,7 +160,7 @@ fn history(to: &mut Config, from: &Config) {
 }
 
 /// The folds that hold something that was set, as the file says it, in the order of the page: they are open when the page is, so that what a person chose is not behind a line. What counts is
-/// what has always counted for the Terminal page (`long_pages::terminal_more_is_set`: the rows of the first card and what another page shows are left out); here it is told fold by fold, by
+/// what has always counted for the Terminal page (`long_pages::terminal_more_is_set`: what another page shows is left out); here it is told fold by fold, by
 /// the defaults with only the settings of that fold put in. A setting that no fold names (a key that was added to the file and to no fold) opens them all, as the one `More` it was in did.
 pub(super) fn folds_set(config: &Config) -> Vec<&'static str> {
     if !long_pages::terminal_more_is_set(config) {
@@ -190,50 +198,32 @@ fn fold_of(head: &str) -> Option<&'static Fold> {
     FOLDS.iter().find(|fold| fold.groups.iter().any(|name| tr!(*name) == head))
 }
 
-/// The table of the page for the search, in the order the page draws it: the entries called `first`, in that order, outside the folds, then the others fold by fold in the order of `FOLDS`
-/// (the order of the lines on the page, which is not the order of the groups in the table), the rows of one fold in the order they had, each in the fold of the group that it stands in.
-/// The marks of the groups are taken out.
-pub(super) fn plan(entries: Vec<Plan>, first: &[&'static str]) -> Vec<Plan> {
-    let mut rest = entries;
+/// The table of the page for the search, in the order the page draws it: the entries that stand in no group (the sample at the head of the page) first, then the others fold by fold in the order of `FOLDS`
+/// (the order of the lines on the page, which is not the order of the groups in the table), the rows of one fold in the order they had, each in the fold of the group that it stands in. The marks of the
+/// groups are taken out.
+pub(super) fn plan(entries: Vec<Plan>) -> Vec<Plan> {
     let mut page = Vec::new();
-    for title in first {
-        let title = tr!(*title);
-        if let Some(at) = rest.iter().position(|(entry, _, words, _)| *words != GROUP_MARK && *entry == title) {
-            page.push(rest.remove(at));
-        }
-    }
-    let mut folded = Vec::new();
     let mut at: Option<&'static Fold> = None;
-    for (title, detail, words, _) in rest {
+    for (title, detail, words, _) in entries {
         if words == GROUP_MARK {
             at = fold_of(title).or(at);
             continue;
         }
-        folded.push((title, detail, words, at.map(|fold| fold.id)));
+        page.push((title, detail, words, at.map(|fold| fold.id)));
     }
-    // A row that no fold holds stands where the page puts it, in the first fold (`calm_folded_page`).
-    folded.sort_by_key(|(.., fold)| fold.and_then(|id| FOLDS.iter().position(|one| one.id == id)).unwrap_or(0));
-    page.extend(folded);
+    // The sort is stable, so the rows of a fold keep the order that the table had them in. A row that no group holds is the page's own and stands first.
+    page.sort_by_key(|(.., fold)| fold.map_or(0, |id| 1 + FOLDS.iter().position(|one| one.id == id).unwrap_or(0)));
     page
 }
 
 impl SettingsView {
-    /// The page as `items` has it, with the rows called `first` taken out of where they stand and put in one card at the top, in that order, and every other row in the fold of its group
-    /// (`FOLDS`), in the order and under the heads it had: where a fold holds more than one group the head of each stays over its rows, as the quiet name of them. A head that has no row left under
-    /// it goes, and so does a fold that has none. A row of a group that no fold names stays with the group before it.
-    pub(super) fn calm_folded_page(&self, items: Vec<Item>, first: &[&'static str], cx: &mut Context<Self>) -> Vec<Item> {
-        let mut rest = items;
-        let mut top = Vec::new();
-        for title in first {
-            let title = tr!(*title);
-            if let Some(at) = rest.iter().position(|item| long_pages::called(item, title)) {
-                top.push(rest.remove(at));
-            }
-        }
+    /// The page as `items` has it: every row in the fold of its group (`FOLDS`), in the order and under the heads it had, where a fold holds more than one group the head of each stays over its rows,
+    /// as the quiet name of them. A head that has no row left under it goes, and so does a fold that has none. A row of a group that no fold names stays with the group before it.
+    pub(super) fn calm_folded_page(&self, items: Vec<Item>, cx: &mut Context<Self>) -> Vec<Item> {
         let mut inside: Vec<Vec<Item>> = FOLDS.iter().map(|_| Vec::new()).collect();
         let mut at = 0;
         let mut waiting: Option<&'static str> = None;
-        for item in rest {
+        for item in items {
             if let Item::Heading(head) = item {
                 if let Some(found) = FOLDS.iter().position(|fold| fold.groups.iter().any(|name| tr!(*name) == head)) {
                     at = found;
@@ -250,7 +240,7 @@ impl SettingsView {
             }
             inside[at].push(item);
         }
-        let mut page = long_pages::lined(top);
+        let mut page = Vec::new();
         for (fold, rows) in FOLDS.iter().zip(inside) {
             let rows = long_pages::lined(rows);
             if calm::rows_in(&rows) > 0 {
@@ -271,7 +261,7 @@ mod tests {
         folds_set(&config)
     }
 
-    /// A setting of the rows of a fold opens that fold and no other, and one of the first card opens none.
+    /// A setting of the rows of a fold opens that fold and no other.
     #[test]
     fn a_setting_opens_the_fold_that_its_row_stands_in_and_no_other() {
         assert!(folds_set(&Config::default()).is_empty(), "nothing is set");
@@ -281,7 +271,8 @@ mod tests {
         assert_eq!(one(|c| c.terminal.smooth_scroll = !c.terminal.smooth_scroll), [SCROLLING_ID]);
         assert_eq!(one(|c| c.terminal.suggest = !c.terminal.suggest), [COMMANDS_ID]);
         assert_eq!(one(|c| c.font.line_height = 1.4), [FONT_ID]);
-        assert_eq!(one(|c| c.font.code_size = 120.0), [FONT_ID]);
+        // Mended to the NEW fact: the code font and size have a fold of their own (`Code`), as the second group of the Text tab, and no longer open the fold of the face.
+        assert_eq!(one(|c| c.font.code_size = 120.0), [CODE_ID]);
         assert_eq!(one(|c| c.terminal.cursor_trail = !c.terminal.cursor_trail), [CURSOR_ID]);
         assert_eq!(one(|c| c.terminal.selection_reverse = !c.terminal.selection_reverse), [COLORS_ID]);
         assert_eq!(one(|c| c.terminal.display_p3 = !c.terminal.display_p3), [COLORS_ID]);
@@ -289,14 +280,13 @@ mod tests {
         assert!(folds_set(&Config::parse("[terminal]\ngrid_anchor = \"bottom\"\nlens_json = false\nsmooth_resize = true\nhistory_at_once = false\nresize_rewrap = \"off\"\n").unwrap()).is_empty());
         assert_eq!(one(|c| c.terminal.history_file = "~/.cache/zsh/history".into()), [HISTORY_ID]);
         assert_eq!(one(|c| c.terminal.pane_tape = !c.terminal.pane_tape), [HISTORY_ID]);
-        // The first card stands outside every fold, and a path of spaces is no path.
-        assert!(one(|c| {
-            c.font.size += 2.0;
-            c.terminal.copy_on_select = !c.terminal.copy_on_select;
-            c.terminal.scrollback += 1;
-            c.terminal.history_file = "  ".into();
-        })
-        .is_empty());
+        // Mended to the NEW fact: the six rows that stood in a first card of their own (the face and its size, the shape of the cursor, the lines kept, copy on select) are rows of the
+        // folds of their groups now, so a value that was set opens the fold that holds it; a path of spaces is still no path.
+        assert_eq!(one(|c| c.font.size += 2.0), [FONT_ID]);
+        assert_eq!(one(|c| c.terminal.copy_on_select = !c.terminal.copy_on_select), [PASTING_ID]);
+        assert_eq!(one(|c| c.terminal.scrollback += 1), [SCROLLING_ID]);
+        assert_eq!(one(|c| c.terminal.cursor_shape = crate::config::CursorShapeSetting::Bar), [CURSOR_ID]);
+        assert!(one(|c| c.terminal.history_file = "  ".into()).is_empty());
     }
 
     /// Two folds that hold something that was set are both open, in the order of the page.
@@ -311,32 +301,32 @@ mod tests {
         assert_eq!(both, [FONT_ID, SCROLLING_ID, HISTORY_ID]);
     }
 
-    /// The table that a search reads puts each row in the fold of the group it stands in, takes the marks out, and leaves the rows of the first card outside the folds.
+    /// The table that a search reads puts each row in the fold of the group it stands in, takes the marks out, and leaves an entry that stands in no group (the sample) outside the folds and first.
     #[test]
     fn the_table_of_a_search_puts_a_row_in_the_fold_of_its_group() {
         let row = |title: &'static str| (title, String::new(), "words", None);
-        let table = plan(
-            vec![
-                group(tr!("Copy and paste")),
-                row(tr!("Copy on select")),
-                row(tr!("Flash copied text")),
-                group(tr!("Scrolling")),
-                row(tr!("Smooth scrolling")),
-                row(tr!("Scrollback lines")),
-                row(tr!("Terminal command")),
-            ],
-            &[tr_const!("Copy on select"), tr_const!("Scrollback lines"), tr_const!("Terminal command")],
-        );
+        let table = plan(vec![
+            row(tr!("Terminal sample")),
+            group(tr!("Copy and paste")),
+            row(tr!("Copy on select")),
+            row(tr!("Flash copied text")),
+            group(tr!("Scrolling")),
+            row(tr!("Smooth scrolling")),
+            row(tr!("Scrollback lines")),
+            group(tr!("Commands")),
+            row(tr!("Terminal command")),
+        ]);
         let folds: Vec<(&str, Option<&str>)> = table.iter().map(|(title, _, _, fold)| (*title, *fold)).collect();
-        // Mended to the NEW fact: the rows come fold by fold in the order of the page (`FOLDS`), so `Smooth scrolling` stands before `Flash copied text` although its group is the later one in the table.
+        // The rows come fold by fold in the order of the page (`FOLDS`, which is the order of the tabs), each fold's rows in the order the table had them.
         assert_eq!(
             folds,
             [
-                (tr!("Copy on select"), None),
-                (tr!("Scrollback lines"), None),
-                (tr!("Terminal command"), None),
-                (tr!("Smooth scrolling"), Some(SCROLLING_ID)),
+                (tr!("Terminal sample"), None),
+                (tr!("Copy on select"), Some(PASTING_ID)),
                 (tr!("Flash copied text"), Some(PASTING_ID)),
+                (tr!("Smooth scrolling"), Some(SCROLLING_ID)),
+                (tr!("Scrollback lines"), Some(SCROLLING_ID)),
+                (tr!("Terminal command"), Some(COMMANDS_ID)),
             ]
         );
     }

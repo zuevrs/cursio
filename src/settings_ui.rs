@@ -117,6 +117,7 @@ mod long_pages;
 mod appearance_folds;
 // The rows of the Terminal page behind its first card, in folds that each have a name and a count (`Pasting and links (6)`), and the rule of which of them open by themselves.
 mod terminal_folds;
+mod terminal_tabs;
 mod page_words;
 // One sentence for each page, under its title and in the search (`design51`).
 mod page_leads;
@@ -232,7 +233,7 @@ mod number_drag;
 // A link to one setting, and the offer of it in the menu of a found row (b3477).
 mod row_link;
 // The sample under the cursor rows of the Terminal page: a cursor on a few commands that plays the look chosen for its trail (`cursor_trail_style`, b3458).
-mod trail_preview;
+mod terminal_sample;
 #[cfg(test)]
 mod pc_words_tests;
 #[cfg(test)]
@@ -1504,8 +1505,10 @@ pub struct SettingsView {
     last_editor: Option<crate::editor::Editor>,
     /// Whether the Editor row of a Mac with one editor was asked for the choice (`Choose another...`).
     editor_more: bool,
-    /// The sample under the cursor rows of the Terminal page: where its cursor is, and what the last frame of it drew (`trail_preview.rs`).
-    trail_demo: trail_preview::Preview,
+    /// The sample at the head of the Terminal page: where its cursor is, what the last frame of it drew, and the timer of its blink (`terminal_sample.rs`).
+    trail_demo: terminal_sample::Preview,
+    /// The tab of the Terminal page that is open (`terminal_tabs.rs`).
+    terminal_tabs: terminal_tabs::Tabs,
     /// Whether the window moves less now, as the app has it (`cx.reduce_motion()`: the system's word with the file's `reduce_motion` over it), read when the settings open and each time the file is
     /// taken up. The row `Animation style` says that animation is disabled by it (`terminal_page::animation_style_words`), and the search's table is made without a `cx`, so it is kept here.
     motion_less: bool,
@@ -1548,7 +1551,7 @@ impl SettingsView {
             field
         });
         let worktree_commands = worktree_command_rows::WorktreeCommands::new(config, theme, window, cx);
-        let keys_filter = cx.new(|cx| Field::new(tr!("A command or a key"), theme, 13.0, window, cx));
+        let keys_filter = cx.new(|cx| Field::new(tr!("Find a command or shortcut"), theme, 13.0, window, cx));
         let keys_filter_changes = cx.subscribe(&keys_filter, |_, _, _: &FieldEvent, cx| cx.notify());
         let send_words = cx.new(|cx| {
             let mut field = Field::new(tr!("e.g., send, submit"), theme, 13.0, window, cx);
@@ -1713,6 +1716,7 @@ impl SettingsView {
             last_editor: None,
             editor_more: false,
             trail_demo: Default::default(),
+            terminal_tabs: Default::default(),
             motion_less: cx.reduce_motion(),
             dressed: std::cell::Cell::new(None),
         };
@@ -1887,6 +1891,9 @@ impl SettingsView {
         if page == Page::Agents {
             self.agent_page_for_row(title, window, cx);
         }
+        if page == Page::Terminal {
+            self.show_terminal_tab_of(title, group);
+        }
         self.expanded_advanced.extend(group);
         self.light_row(page, title, window, cx);
     }
@@ -1955,6 +1962,7 @@ impl SettingsView {
         }
         if page == Page::Terminal {
             self.command_line.show_again();
+            self.open_first_groups();
         }
         // The Projects page opens the line of the project that `This project` names, where that is chosen.
         self.follow_on_projects();
@@ -2167,6 +2175,7 @@ impl SettingsView {
     /// Types into the field of the history file.
     pub fn type_history(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.expanded_advanced.insert(terminal_folds::HISTORY_ID);
+        self.show_terminal_tab_of_fold(terminal_folds::HISTORY_ID);
         cx.notify();
         self.history_file.update(cx, |field, cx| field.type_text(text, window, cx));
     }
@@ -2318,6 +2327,7 @@ impl SettingsView {
             + &self.describe_grid()
             + &self.describe_interface_style()
             + &self.describe_tabs_hide()
+            + &self.describe_terminal_tab()
             + &self.describe_tabs_place()
             + &self.describe_tabs_side()
             + &self.describe_chrome_away()
@@ -5030,6 +5040,13 @@ impl SettingsView {
             Page::Projects => self.projects_searchable(),
             Page::Terminal => terminal_folds::plan(
                 vec![
+                // The sample under the tabs: it is on the page before any group (`terminal_sample.rs`).
+                (
+                    tr!("Terminal sample"),
+                    String::new(),
+                    "terminal sample preview font text numbers cursor shape blink trail selection colors theme press click try pane",
+                    None,
+                ),
                 terminal_folds::group(tr!("Copy and paste")),
                 (
                     tr!("Copy on select"),
@@ -5080,6 +5097,7 @@ impl SettingsView {
                     None,
                 ),
                 terminal_folds::group(tr!("Commands")),
+                (tr!(terminal_command_row::TERMINAL_COMMAND_TITLE), self.terminal_command_words(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
                 (
                     tr!(command_row::COMMAND_LINE_TITLE),
                     self.command_line.view().detail,
@@ -5149,7 +5167,6 @@ impl SettingsView {
                     "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",
                     None,
                 ),
-                (tr!("Font preview"), String::new(), "font preview sample terminal", None),
                 // The card under the font (the page's order, `terminal_page.rs`).
                 terminal_folds::group(tr!("Code")),
                 (tr!("Code font"), tr!(terminal_page::CODE_FONT.0).to_string(), terminal_page::CODE_FONT.1, None),
@@ -5163,7 +5180,6 @@ impl SettingsView {
                 (tr!("Trail style"), tr!(terminal_page::TRAIL_STYLE.0).to_string(), terminal_page::TRAIL_STYLE.1, None),
                 (tr!("Cursor glow"), tr!(terminal_page::CURSOR_GLOW.0).to_string(), terminal_page::CURSOR_GLOW.1, None),
                 (tr!("Smooth cursor movement"), tr!(terminal_page::CURSOR_GLIDE.0).to_string(), terminal_page::CURSOR_GLIDE.1, None),
-                (tr!("Cursor preview"), String::new(), "cursor preview sample trail style shape try press click terminal pane", None),
                 terminal_folds::group(tr!("Pane colors")),
                 (tr!("Match program background"), tr!(terminal_page::MATCH_BACKGROUND.0).to_string(), terminal_page::MATCH_BACKGROUND.1, None),
                 (tr!("Match the head"), tr!(terminal_page::MATCH_HEAD.0).to_string(), terminal_page::MATCH_HEAD.1, None),
@@ -5194,9 +5210,7 @@ impl SettingsView {
                 (tr!("Record agent panes"), tr!(terminal_page::PANE_TAPE.0).to_string(), terminal_page::PANE_TAPE.1, None),
                 (tr!("Show recent paths"), tr!(terminal_page::RECENT_PATHS.0).to_string(), terminal_page::RECENT_PATHS.1, None),
                 (tr!("History file"), tr!(terminal_page::HISTORY_FILE_ABOUT).to_string(), "history file histfile path commands where zsh bash fish", None),
-                (tr!(terminal_command_row::TERMINAL_COMMAND_TITLE), self.terminal_command_words(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
                 ],
-                &[tr_const!("Terminal command"), tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select")],
             ),
             Page::Agents => {
                 let orchestration = &self.config.orchestration;
@@ -6117,6 +6131,8 @@ impl Render for SettingsView {
         self.page_line.set(page_room(across, shape.narrow));
         // The readout of the row `Tab list` is looked at only while it is on the screen (fix434).
         self.swipe_readout_watch(cx);
+        // The blink of the sample at the head of the Terminal page is timed only while the sample is on the screen.
+        self.sample_watch(cx);
         // The page's lead stands under its title while the page is shown: not over the results of a search, not on the sheet of Customize (its
         // body opens with a line of its own), and not in a window too low to leave the page its three rows (`Shape::lead`).
         let lead = (!searching && !self.sheet && shape.lead).then(|| page_leads::lead_of(self.page)).filter(|lead| !lead.is_empty());
@@ -6130,7 +6146,7 @@ impl Render for SettingsView {
         self.results_shown = shown;
         self.cursor = self.cursor.min(found.len().saturating_sub(1));
         self.counts = Page::ALL.map(|page| found.iter().filter(|hit| hit.page == page).count());
-        let items = if searching { Vec::new() } else { self.items(self.page, window, cx) };
+        let items = if searching { Vec::new() } else { self.in_view(self.items(self.page, window, cx)) };
         // The column of a page is no wider than `calm::PAGE_MOST` (the sheet of Customize has its own card): a wider window leaves the room at both sides, so that a name and its
         // control are never a hand apart. The room goes into the body's padding, which keeps the whole window the page's to scroll, and into that of every strip that stands outside the
         // scroller (the head, the choice of project, the foot of a form, what went wrong), so that they stand in the column of the rows.

@@ -1274,7 +1274,9 @@ mod translations {
         // Lowered by 3 where the forms of the Settings were drawn by one kit: the lists of search words and the notes that the old field helpers carried went with them: 171 to 168 (the scanner of this file said so).
         // Mended to the new fact: the merge of that kit with the other Settings work brought the three back, so the row is 171 again (the scanner of this file said so).
         // Lowered by 11 where the two tables of measured numbers of `settings_ui/rhythm.rs`, which no test read, were taken out: a line of each was bare English: 171 to 160 (the scanner of this file said so).
-        ("Settings", 160),
+        // Lowered by 3 where the strings of the two old previews of the Terminal page (the lines of a font preview and the search words of the two) went with them, and the sample that took their place
+        // (`settings_ui/terminal_sample.rs`) has no sentence of its own: 160 to 157 (the scanner of this file said so).
+        ("Settings", 157),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).
@@ -1381,7 +1383,9 @@ mod translations {
         // Lowered by 1 where every request of the update check is built in one place (`update_check/transport.rs`): the name that a request gives itself (`Cursio`) was written in
         // one more file and is written once: 492 to 491 (the scanner of this file said so).
         // Lowered by 1 where the sign of three dots took the place of the creature and the rings that told work (`work_motion.rs`): a bare word of the old drawing is gone: 491 to 490 (the scanner of this file said so).
-        ("Other window files", 490),
+        // Raised by 4 where the lines of the sample on the Terminal page are specimen text (`cursor_kit/demo.rs`: a sentence of letters, a line of figures that are easy to mistake for one another, a line to select from
+        // and a prompt) that the scanner reads as prose. They are the glyphs that a font is judged by and no words of the window, so no `tr!` can hold them (a translated sentence would show other letters): 490 to 494.
+        ("Other window files", 494),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

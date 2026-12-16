@@ -10,6 +10,7 @@
 use super::*;
 use crate::keymap::chains;
 use crate::keymap::chord::{Chord, Mods};
+use crate::keymap::conflict::{self, Hold};
 use crate::keymap::edit::{self, Heard, Token};
 use crate::keymap::listen;
 use crate::keymap::presets::{self, Preset, PrefixMove};
@@ -27,6 +28,10 @@ const KEY_WORDS: &str = "keyboard shortcut shortcuts key keys chord command bind
 /// and an empty box is the whole list, as it always was.
 const FILTER_TITLE: &str = tr_const!("Filter");
 const FILTER_WORDS: &str = "keyboard shortcuts filter find narrow search list commands keys type";
+/// What the button beside the box says, and what the box says while it listens for a shortcut.
+const FIND_TIP: &str = tr_const!("Find by pressing the keys");
+const FIND_HINT: &str = tr_const!("Press the keys to find who has them. Esc cancels, Backspace clears.");
+
 /// What the list says when the filter leaves no command.
 const FILTER_NONE: &str = tr_const!("No command has these words");
 /// And when what was typed is a key that no command has.
@@ -74,13 +79,22 @@ pub(super) fn narrowed(typed: &str, keys: &crate::config::KeysConfig) -> Option<
     Some(hits.iter().map(|hit| all.get(hit.index).map_or_else(|| own(hit.index), |row| row.id)).collect())
 }
 
-/// Whether a key of a command is `chord`, or a sequence that begins with it, or the key after the prefix that is it.
+/// Whether a key of a command is `chord`, or a sequence that begins with it, or the key after the prefix that is it. Keys are compared as the keymap compares them (`edit::same_key`): Shift
+/// with a sign and the shifted sign are one key, so a key that was pressed and a key that was typed find the same commands.
 fn begins_with(token: &Token, chord: &Chord) -> bool {
+    let same = |own: &Chord| edit::same_key(own) == edit::same_key(chord);
     match token {
-        Token::Chord(own) | Token::Chain(own) => own == chord,
-        Token::Sequence(chords) => chords.first() == Some(chord),
+        Token::Chord(own) | Token::Chain(own) => same(own),
+        Token::Sequence(chords) => chords.first().is_some_and(same),
         Token::Double(_) => false,
     }
+}
+
+/// What a pressed key is written as in the box `Filter`, so that the box reads it as that key again (`Chord::typed`) and the list is the commands that have it: the key as the page draws it
+/// (`⇧⌘P` on a Mac, `Ctrl+Shift+P` on a PC) where that reads back as the same key, else the way the file writes it.
+pub(super) fn query_of(chord: &Chord) -> String {
+    let drawn = chord.glyphs();
+    if Chord::typed(&drawn).is_some_and(|read| edit::same_key(&read) == edit::same_key(chord)) { drawn } else { chord.unparse() }
 }
 
 /// Key caps for a row that stands on a card of the page. The shared `controls::keys` fills a cap one step over what FLOATS (a tooltip, the footer of the
@@ -275,7 +289,11 @@ pub(super) struct Pending {
     pub token: Token,
     /// The press as the keymap heard it, for finding which key of the other command it was.
     pub press: crate::keymap::chord::Chord,
+    /// The command that the page names first: the first of `held`.
     pub other: &'static str,
+    /// Every command that stands in the way of the key, each once for each way, the ones that have the very same key first (`keys_in_the_way`). The page names the first, jumps to it
+    /// and, when the key is the same, offers to take it from them all.
+    pub held: Vec<conflict::Holder>,
 }
 
 /// Which key of which command is being recorded: `at` is the one that the next press replaces, none for a key that is added.
@@ -324,6 +342,13 @@ pub(super) struct KeysPage {
     /// `Restore` was pressed once and waits for the press that does it, as the Reset of the Browser does: its word and its fill say so while the question stands. Any other change of the page, a
     /// recording or leaving the page drops it.
     pub restore_asked: bool,
+    /// The box `Filter` listens for a shortcut (`keys_find`): the next one that is pressed becomes the words of the box, and nothing else happens with it.
+    pub finding: bool,
+    /// Why what was pressed last cannot be asked about, while the box listens.
+    pub find_refused: Option<&'static str>,
+    /// While the box hears the keyboard, as a recording does, so that no press runs a command or changes a key; let go of when it ends.
+    pub find_hearing: Option<Subscription>,
+    pub find_hold: Option<listen::Hold>,
 }
 
 impl SettingsView {
@@ -372,9 +397,13 @@ impl SettingsView {
         let page = &self.keys_page;
         let theme = &self.theme;
         if let Some(pending) = page.pending.as_ref().filter(|pending| pending.id == row.id) {
-            let other = row_of(pending.other).map_or(tr!("another command"), |other| other.title());
+            return Some((SharedString::from(self.keys_question(pending)), theme.warn));
+        }
+        // The command that a question is about says so, with the way back to the row that asks (`key_control`).
+        if let Some(pending) = page.pending.as_ref().filter(|pending| pending.held.iter().any(|holder| holder.row.id == row.id)) {
             let keys = pending.token.glyphs_after(chains::prefix_of(&self.config.keys).as_ref());
-            return Some((SharedString::from(tr_f!("{keys} is used by {other}", keys = keys, other = other)), theme.warn));
+            let asking = if pending.id == PREFIX_ID { tr!(PREFIX_TITLE) } else { row_of(pending.id).map_or(tr!("another command"), |asking| asking.title()) };
+            return Some((SharedString::from(tr_f!("{asking} wants {keys}", asking = asking, keys = keys)), theme.warn));
         }
         if let Some(recording) = page.recording.filter(|recording| recording.id == row.id) {
             return Some(match page.refused {
@@ -437,16 +466,14 @@ impl SettingsView {
             ));
         }
         if let Some(pending) = pending {
-            let can_replace = row_of(pending.other).is_some_and(|other| other.rebindable);
-            if can_replace {
-                cluster = cluster.child(named(
-                    widgets::button(SharedString::from(format!("key-replace-{id}")), tr!("Replace"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_replace(cx))),
-                    move || format!("key-replace-{id}"),
-                ));
-            }
+            cluster = self.key_answers(cluster, pending, cx);
+        }
+        // The command that a question is about has the way back to the row that asks.
+        if let Some(asking) = self.keys_page.pending.as_ref().filter(|pending| pending.id != id && pending.held.iter().any(|holder| holder.row.id == id)).map(|pending| pending.id) {
             cluster = cluster.child(named(
-                widgets::button(SharedString::from(format!("key-cancel-{id}")), tr!("Cancel"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_cancel(cx))),
-                move || format!("key-cancel-{id}"),
+                widgets::button(SharedString::from(format!("key-back-{id}")), tr!("Back"), Kind::Quiet, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.keys_show(asking, window, cx))),
+                move || format!("key-back-{id}"),
             ));
         }
         if self.keys_page.undo.as_ref().is_some_and(|undo| undo.id == id) && recording.is_none() && pending.is_none() {
@@ -550,8 +577,40 @@ impl SettingsView {
 
     /// The box `Filter`, first under `Commands`: it narrows the commands below it (`narrowed`) and is as wide as the page, as a box that finds is.
     pub(super) fn keys_filter_item(&self, window: &Window, cx: &mut Context<Self>) -> Item {
-        let field = self.text_box("keys-filter", &self.keys_filter, false, window, cx).w_full();
-        Item::Block { label: tr!(FILTER_TITLE), #[cfg(test)] words: FILTER_WORDS, body: field.into_any_element() }
+        let theme = self.theme;
+        let finding = self.keys_page.finding;
+        let field = self.text_box("keys-filter", &self.keys_filter, false, window, cx).flex_1().min_w_0();
+        // The button that makes the box listen for a shortcut: what the box finds by its words it finds by a key too, with the key pressed in place of typed. A stop of the Tab key, as the `+`
+        // of a command is; Enter or Space presses it.
+        let button = controls::icon_button(SharedString::from("keys-find"), assets::KEYBOARD, theme)
+            .on(Tone::Card)
+            .selected(finding)
+            .tip(tr!(FIND_TIP), None)
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.keys_find(window, cx)));
+        let stop = self.stop_of(
+            "keys-find",
+            Form::Chip.corner(),
+            move |this, event, window, cx| {
+                if !matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                    return false;
+                }
+                this.keys_find(window, cx);
+                true
+            },
+            named(button, || "keys-find".to_string()),
+            cx,
+        );
+        let line = div().w_full().flex().items_center().gap(px(controls::SM)).child(field).child(stop);
+        // What to press while the box listens, or why what was pressed cannot be asked about.
+        let hint = finding.then(|| {
+            let (words, ink) = match self.keys_page.find_refused {
+                Some(why) => (why, theme.danger),
+                None => (tr!(FIND_HINT), theme.text_dim),
+            };
+            named(div().w_full().px(px(controls::XS)).text_size(px(12.5)).text_color(ink).child(words), || "keys-find-hint".to_string())
+        });
+        let body = div().w_full().flex().flex_col().gap(px(controls::XS)).child(line).children(hint);
+        Item::Block { label: tr!(FILTER_TITLE), #[cfg(test)] words: FILTER_WORDS, body: body.into_any_element() }
     }
 
     /// Types into the filter, in place of what was there. Only the window tests type into it: no script step names this field, so it is not built into the app (a method nobody calls
@@ -625,10 +684,15 @@ impl SettingsView {
         if let Some(prefix) = &self.config.keys.prefix {
             out.push_str(&format!("  keys: prefix = {prefix}\n"));
         }
+        // What a press that was refused is told with, after the line of what listens.
+        let refused = |why: Option<&str>| why.map(|why| format!(" (refused: {why})")).unwrap_or_default();
         if let Some(recording) = page.recording {
             let place = recording.at.map_or("adding".to_string(), |at| format!("replacing {at}"));
             let after = if recording.chain { ", after the prefix" } else { "" };
-            out.push_str(&format!("  keys: recording {} ({place}{after}){}\n", recording.id, page.refused.map(|why| format!(" (refused: {why})")).unwrap_or_default()));
+            out.push_str(&format!("  keys: recording {} ({place}{after}){}\n", recording.id, refused(page.refused)));
+        }
+        if page.finding {
+            out.push_str(&format!("  keys: finding by key{}\n", refused(page.find_refused)));
         }
         if let Some(preset) = page.preview.and_then(presets::by_id) {
             out.push_str(&format!("  keys: looking at {}: {}\n", preset.id, presets::plan(preset, &self.config.keys).summary()));
@@ -637,7 +701,12 @@ impl SettingsView {
             out.push_str(&format!("  keys: {} waits at {} for {}\n", wait.short.id, edit::path_glyphs(&wait.short_path), wait.long.id));
         }
         if let Some(pending) = &page.pending {
-            out.push_str(&format!("  keys: asking whether {} takes {} from {}\n", pending.id, pending.token.glyphs(), pending.other));
+            let waits = pending.held.first().is_some_and(|first| first.hold != Hold::Same);
+            if waits {
+                out.push_str(&format!("  keys: asking whether {} takes {}, which waits with {}\n", pending.id, pending.token.glyphs(), pending.other));
+            } else {
+                out.push_str(&format!("  keys: asking whether {} takes {} from {}\n", pending.id, pending.token.glyphs(), pending.other));
+            }
         }
         let mut notes: Vec<_> = page.notes.iter().collect();
         notes.sort();
@@ -665,10 +734,11 @@ impl SettingsView {
             self.keys_stop(cx);
             return;
         }
-        // One recording at a time: the one of a key that works from anywhere (the other box of this page) is left.
+        // One recording at a time: the one of a key that works from anywhere (the other box of this page) is left, and so is the box that listens for a shortcut to find.
         if self.recording.is_some() {
             self.stop_recording(cx);
         }
+        self.keys_find_stop(cx);
         let begun = self.keys_page.recording.is_none();
         self.keys_page.recording = Some(wanted);
         self.keys_page.refused = None;
@@ -711,6 +781,8 @@ impl SettingsView {
 
     /// Ends a recording and leaves the keys as they are.
     pub(super) fn keys_stop(&mut self, cx: &mut Context<Self>) {
+        // The box that listens for a shortcut to find goes with a recording and with leaving the page, for it hears the keyboard the same way.
+        self.keys_find_stop(cx);
         // The question of `Restore` goes with whatever ends a recording or leaves the page (`go` ends here too).
         if std::mem::take(&mut self.keys_page.restore_asked) {
             cx.notify();
@@ -722,6 +794,92 @@ impl SettingsView {
             self.keys_page.tapped = None;
             cx.emit(SettingsEvent::Recording(false));
             cx.notify();
+        }
+    }
+
+    /// The box `Filter` listens for a shortcut: the next key pressed is asked about (`Which commands have it?`) and is the words of the box, and the keyboard is the page's own until it comes, as
+    /// a recording's is: no command runs, no key of any command changes, and what was typed in the box is not lost (the key replaces it as a paste would, and Undo brings it back). A press on
+    /// the button again, or Esc, leaves it.
+    pub(super) fn keys_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.keys_page.finding {
+            self.keys_find_stop(cx);
+            return;
+        }
+        // One thing listens at a time: a recording of a key of a command, or of the other box of the page, is left.
+        self.keys_stop(cx);
+        if self.recording.is_some() {
+            self.stop_recording(cx);
+        }
+        self.keys_page.finding = true;
+        self.keys_page.find_refused = None;
+        let (this, window_handle) = (cx.weak_entity(), window.window_handle());
+        self.keys_page.find_hold = Some(listen::hold(window_handle));
+        self.keys_page.find_hearing = Some(cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() != window_handle {
+                return;
+            }
+            let Some(this) = this.upgrade() else { return };
+            if this.update(cx, |this, cx| this.keys_found(&event.keystroke, window, cx)) {
+                cx.stop_propagation();
+            }
+        }));
+        window.focus(&self.focus, cx);
+        // The shortcuts of the app stand still while the box listens (what was left of a recording said they could run again a moment ago).
+        cx.emit(SettingsEvent::Recording(true));
+        cx.notify();
+    }
+
+    /// Ends the listening of the box `Filter` and leaves the words that it has.
+    pub(super) fn keys_find_stop(&mut self, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.keys_page.finding) {
+            return;
+        }
+        self.keys_page.find_refused = None;
+        self.keys_page.find_hearing = None;
+        self.keys_page.find_hold = None;
+        cx.emit(SettingsEvent::Recording(false));
+        cx.notify();
+    }
+
+    /// A press while the box `Filter` listens. Whether the page took it: a modifier alone is nobody's yet, and everything else is. A shortcut is heard as a recording hears it (`edit::hear`: the
+    /// keyboard in use, the keys that Windows keeps, AltGr), so it is the key that the table writes and the commands that have it are found; a press that is no shortcut says why under the box.
+    fn keys_found(&mut self, press: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.keys_page.finding {
+            return false;
+        }
+        let layout = crate::app::keyboard_layout(cx);
+        match edit::hear(press, layout.as_ref()) {
+            Heard::Waiting | Heard::Tapped(_) => false,
+            Heard::Cancel => {
+                // Back to the button that was pressed, where the keyboard was.
+                self.keys_find_stop(cx);
+                let stop = self.stop("keys-find", cx);
+                window.focus(&stop, cx);
+                true
+            }
+            Heard::Remove => {
+                self.keys_find_stop(cx);
+                self.keys_filter.update(cx, |field, cx| field.erase(window, cx));
+                let focus = self.keys_filter.read(cx).focus.clone();
+                window.focus(&focus, cx);
+                true
+            }
+            Heard::Refused(why) => {
+                self.keys_page.find_refused = Some(why);
+                cx.notify();
+                true
+            }
+            Heard::Chord(chord) => {
+                self.keys_find_stop(cx);
+                let words = query_of(&chord);
+                self.keys_filter.update(cx, |field, cx| {
+                    field.select_all(window, cx);
+                    field.type_text(&words, window, cx);
+                });
+                let focus = self.keys_filter.read(cx).focus.clone();
+                window.focus(&focus, cx);
+                true
+            }
         }
     }
 
@@ -798,6 +956,15 @@ impl SettingsView {
                 true
             }
             Heard::Chord(chord) => {
+                // A command that has the chord where a terminal pane has the keyboard no longer gets it there: the page says so before the key is the prefix, and the person decides.
+                let held: Vec<conflict::Holder> = edit::prefix_holders(&self.config.keys, &chord)
+                    .into_iter()
+                    .map(|row| conflict::Holder { row, hold: Hold::Same, path: vec![chord.clone()] })
+                    .collect();
+                if !held.is_empty() {
+                    self.keys_ask(PREFIX_ID, None, Token::Chord(chord.clone()), chord, held, cx);
+                    return true;
+                }
                 self.keys_stop(cx);
                 self.pick(Pick::KeymapPrefix(Some(chord.unparse())), cx);
                 true
@@ -840,10 +1007,10 @@ impl SettingsView {
             self.keys_stop(cx);
             return;
         }
-        if let Some(other) = edit::chain_taken_by(&self.config.keys, row, &chord) {
-            self.keys_stop(cx);
-            self.keys_page.pending = Some(Pending { id: row.id, at, token, press: chord, other: other.id });
-            cx.notify();
+        let live: Vec<&'static Row> = edit::chain_taken_by(&self.config.keys, row, &chord).into_iter().collect();
+        let held = self.keys_in_the_way(row, &token, &live, &chord);
+        if !held.is_empty() {
+            self.keys_ask(row.id, at, token, chord, held, cx);
             return;
         }
         self.keys_stop(cx);
@@ -859,10 +1026,10 @@ impl SettingsView {
             self.keys_stop(cx);
             return;
         }
-        if let Some(other) = edit::double_taken_by(&self.config.keys, row, tap) {
-            self.keys_stop(cx);
-            self.keys_page.pending = Some(Pending { id: row.id, at, token, press: Chord::new(Mods::NONE, tap.key()), other: other.id });
-            cx.notify();
+        let live: Vec<&'static Row> = edit::double_taken_by(&self.config.keys, row, tap).into_iter().collect();
+        let held = self.keys_in_the_way(row, &token, &live, &Chord::new(Mods::NONE, tap.key()));
+        if !held.is_empty() {
+            self.keys_ask(row.id, at, token, Chord::new(Mods::NONE, tap.key()), held, cx);
             return;
         }
         self.keys_stop(cx);
@@ -879,11 +1046,11 @@ impl SettingsView {
             self.keys_stop(cx);
             return;
         }
-        if let Some(other) = edit::taken_by(cx, row, press) {
-            let press = crate::keymap::chord::Chord::new(edit::mods_of(press), &press.key);
-            self.keys_stop(cx);
-            self.keys_page.pending = Some(Pending { id: row.id, at, token, press, other: other.id });
-            cx.notify();
+        let live = edit::holders(cx, row, press);
+        let arrived = crate::keymap::chord::Chord::new(edit::mods_of(press), &press.key);
+        let held = self.keys_in_the_way(row, &token, &live, &arrived);
+        if !held.is_empty() {
+            self.keys_ask(row.id, at, token, arrived, held, cx);
             return;
         }
         self.keys_stop(cx);
@@ -934,14 +1101,19 @@ impl SettingsView {
     /// The command keeps the key and takes it from the other one, which loses it.
     fn keys_replace(&mut self, cx: &mut Context<Self>) {
         let Some(pending) = self.keys_page.pending.take() else { return };
-        let (Some(row), Some(other)) = (row_of(pending.id), row_of(pending.other)) else { return };
+        let Some(row) = row_of(pending.id) else { return };
         let layout = crate::app::keyboard_layout(cx);
-        let theirs: Vec<Token> = edit::tokens_of(other, &self.config.keys)
-            .into_iter()
-            .filter(|held| !edit::runs_on(held, &pending.token, &pending.press, layout.as_ref()))
-            .collect();
+        // The key is taken from every command that has it, not only the one the page names: a key that one of them keeps is not the command's.
+        let mut rows = Vec::new();
+        for holder in pending.held.iter().filter(|holder| holder.hold == Hold::Same) {
+            let theirs: Vec<Token> = edit::tokens_of(holder.row, &self.config.keys)
+                .into_iter()
+                .filter(|held| !edit::runs_on(held, &pending.token, &pending.press, layout.as_ref()))
+                .collect();
+            rows.push((holder.row.id, edit::stored(holder.row, &self.config.keys, &theirs)));
+        }
         let mine = edit::with(&edit::tokens_of(row, &self.config.keys), pending.at, pending.token.clone());
-        let rows = vec![(other.id, edit::stored(other, &self.config.keys, &theirs)), (row.id, edit::stored(row, &self.config.keys, &mine))];
+        rows.push((row.id, edit::stored(row, &self.config.keys, &mine)));
         self.keys_warn(row.id, &pending.token);
         self.keys_page.undo = Some(KeysUndo { id: row.id, words: remap::words(row, &pending.token), before: remap::before(&self.config.keys, &rows) });
         self.pick(Pick::Keys(rows), cx);
@@ -952,6 +1124,118 @@ impl SettingsView {
         if self.keys_page.pending.take().is_some() {
             cx.notify();
         }
+    }
+
+    /// The key is kept with what stands in the way of it, when nothing is lost by that: the commands that wait for each other keep their keys (the shorter key runs when the time for the
+    /// next one is over), and a chord that becomes the prefix is still the key of the commands that have it, where a terminal pane does not give it to them.
+    fn keys_keep(&mut self, cx: &mut Context<Self>) {
+        let Some(pending) = self.keys_page.pending.take() else { return };
+        if pending.id == PREFIX_ID {
+            if let Token::Chord(chord) = &pending.token {
+                self.pick(Pick::KeymapPrefix(Some(chord.unparse())), cx);
+            }
+            return;
+        }
+        let Some(row) = row_of(pending.id) else { return };
+        let list = edit::tokens_of(row, &self.config.keys);
+        self.keys_commit(row, edit::with(&list, pending.at, pending.token.clone()), Some(&pending.token), cx);
+        self.keys_warn(row.id, &pending.token);
+    }
+
+    /// What stands in the way of `token` for `row` before it is saved: what the file's own passes find (`conflict::holders_of`) joined with the commands that the keymap runs on the press where it
+    /// is heard (`live`: the keyboard in use, a key that arrives as another). Each command once for each way. The commands that have the same key come first, the ones that cannot be changed
+    /// before the ones that can, then the order of the table, and the waits come last.
+    fn keys_in_the_way(&self, row: &'static Row, token: &Token, live: &[&'static Row], press: &Chord) -> Vec<conflict::Holder> {
+        let mut found: Vec<conflict::Holder> = live.iter().map(|&other| conflict::Holder { row: other, hold: Hold::Same, path: vec![press.clone()] }).collect();
+        for holder in conflict::holders_of(&self.config.keys, row, token) {
+            if !found.iter().any(|known| known.row.id == holder.row.id && known.hold == holder.hold) {
+                found.push(holder);
+            }
+        }
+        found.sort_by_key(|held| (held.hold, held.row.rebindable, table::all().iter().position(|each| each.id == held.row.id)));
+        found
+    }
+
+    /// The page asks about a key that something stands in the way of: nothing is written, and the key the command had stays, until the answer.
+    fn keys_ask(&mut self, id: &'static str, at: Option<usize>, token: Token, press: Chord, held: Vec<conflict::Holder>, cx: &mut Context<Self>) {
+        let Some(other) = held.first().map(|first| first.row.id) else { return };
+        self.keys_stop(cx);
+        self.keys_page.pending = Some(Pending { id, at, token, press, other, held });
+        cx.notify();
+    }
+
+    /// The question of a conflict in words, under the row that was recorded: who has the key, or what waits for it, and what the system keeps of it.
+    pub(super) fn keys_question(&self, pending: &Pending) -> String {
+        let keys = pending.token.glyphs_after(chains::prefix_of(&self.config.keys).as_ref());
+        let Some(first) = pending.held.first() else { return String::new() };
+        let other = first.row.title();
+        let more = pending.held.iter().filter(|holder| holder.hold == Hold::Same && holder.row.id != first.row.id).count();
+        let mut words = match first.hold {
+            Hold::Same if pending.id == PREFIX_ID => tr_f!("{keys} is also a key of {other}: in a terminal pane the prefix is heard first", keys = keys, other = other),
+            Hold::Same if more > 0 => tr_f!("{keys} is used by {other} and {more} more", keys = keys, other = other, more = more),
+            Hold::Same => tr_f!("{keys} is used by {other}", keys = keys, other = other),
+            Hold::Starts => tr_f!("{keys} would wait for the next key: {other} has {long}", keys = keys, other = other, long = edit::path_glyphs(&first.path)),
+            Hold::Follows => tr_f!("{keys} goes on from the key of {other}, which would then wait for it", keys = keys, other = other),
+        };
+        if let Token::Chord(chord) = &pending.token
+            && let Some(owner) = crate::keymap::reserved::owner_of(chord)
+        {
+            words.push_str(". ");
+            words.push_str(&tr_f!("macOS also keeps {keys} for {owner}", keys = chord.glyphs(), owner = tr!(owner)));
+        }
+        words
+    }
+
+    /// The buttons of a question: take the key from the commands that have it (when none of them is out of reach), keep both (when they only wait, or for a prefix), go to the command to see it
+    /// where it stands, or leave things as they were.
+    fn key_answers(&self, mut cluster: Div, pending: &Pending, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let id = pending.id;
+        let same = pending.held.first().is_some_and(|first| first.hold == Hold::Same);
+        let can_replace = id != PREFIX_ID && same && pending.held.iter().filter(|holder| holder.hold == Hold::Same).all(|holder| holder.row.rebindable);
+        let can_keep = id == PREFIX_ID || !same;
+        if can_replace {
+            cluster = cluster.child(named(
+                widgets::button(SharedString::from(format!("key-replace-{id}")), tr!("Replace"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_replace(cx))),
+                move || format!("key-replace-{id}"),
+            ));
+        }
+        if can_keep {
+            cluster = cluster.child(named(
+                widgets::button(SharedString::from(format!("key-keep-{id}")), tr!("Keep both"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_keep(cx))),
+                move || format!("key-keep-{id}"),
+            ));
+        }
+        if let Some(other) = pending.held.first().map(|first| first.row.id) {
+            cluster = cluster.child(named(
+                widgets::button(SharedString::from(format!("key-show-{id}")), tr!("Show"), Kind::Quiet, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.keys_show(other, window, cx))),
+                move || format!("key-show-{id}"),
+            ));
+        }
+        cluster.child(named(
+            widgets::button(SharedString::from(format!("key-cancel-{id}")), tr!("Cancel"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_cancel(cx))),
+            move || format!("key-cancel-{id}"),
+        ))
+    }
+
+    /// Takes the page to a command and lights its row for a moment: what `Show` does for the command that has a key, and `Back` for the one that asked. A command that the box `Filter` leaves out
+    /// is not on the page, so the box is emptied first; the keys that the box had are one Undo away in the box itself.
+    pub(super) fn keys_show(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let title = if id == PREFIX_ID {
+            tr!(PREFIX_TITLE)
+        } else {
+            match row_of(id) {
+                Some(row) => row.title(),
+                None => return,
+            }
+        };
+        let typed = self.keys_filter.read(cx).text().to_string();
+        if narrowed(&typed, &self.config.keys).is_some_and(|kept| !kept.contains(id)) {
+            self.keys_filter.update(cx, |field, cx| field.erase(window, cx));
+        }
+        // The row is lit where it stands, and the page is taken to it (what a row picked from a search gets).
+        self.light_row(Page::Shortcuts, title, window, cx);
     }
 
     /// Puts one command's keys back as Cursio gives them.
@@ -1167,6 +1451,9 @@ impl SettingsView {
     /// What is said under the row: how to record it, why a press was refused, or while a prefix is set what it takes from the program in a pane.
     pub(super) fn key_prefix_detail(&self) -> (SharedString, Hsla) {
         let theme = &self.theme;
+        if let Some(pending) = self.keys_page.pending.as_ref().filter(|pending| pending.id == PREFIX_ID) {
+            return (SharedString::from(self.keys_question(pending)), theme.warn);
+        }
         if self.keys_page.recording.is_some_and(|recording| recording.id == PREFIX_ID) {
             return match self.keys_page.refused {
                 Some(why) => (SharedString::from(why), theme.danger),
@@ -1208,6 +1495,9 @@ impl SettingsView {
                 widgets::button(SharedString::from(format!("key-remove-{id}")), tr!("Remove"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_remove_recorded(cx))),
                 move || format!("key-remove-{id}"),
             ));
+        }
+        if let Some(pending) = self.keys_page.pending.as_ref().filter(|pending| pending.id == id) {
+            cluster = self.key_answers(cluster, pending, cx);
         }
         if prefix.is_some() && recording.is_none() {
             cluster = cluster.child(named(

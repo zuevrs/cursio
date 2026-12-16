@@ -9,7 +9,7 @@
 //! a switch, the palette's `Enable` and `Disable` (`switches::Needs`, which the switch and this table share): they say what is off and change nothing. `rows.tsv` and the plan of the search stay
 //! whole, for they are the rows as a Mac that has every one of them draws them.
 //!
-//! The cursor trail's look (`Trail style`) is not in the table on purpose: its row shows the look in the sample under the rows while the trail is off, so it does something there.
+//! The cursor trail's look (`Trail style`) is not in the table on purpose: its row shows the look in the sample at the top of the page while the trail is off, so it does something there.
 
 use super::switches::Needs;
 use super::{Item, Page};

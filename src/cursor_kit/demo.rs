@@ -1,4 +1,4 @@
-//! The little sample in the cursor's settings that shows a trail style at work: a few lines of a terminal with a cursor on them. A press on the text moves the
+//! The little sample in the cursor's settings that shows a cursor and a trail style at work: a few lines of a terminal with a cursor on them. A press on the text moves the
 //! cursor there, and a move that is a jump (to another row, or more than a few cells along its own) leaves the trail, as it does in a pane, so that what is shown
 //! is what a pane does. This is the model: where the cursor is, where it came from and when, and in which style; the settings page draws it with the cursor kit's
 //! own drawing.
@@ -7,22 +7,24 @@ use super::{Jump, trail};
 use crate::config::TrailStyle;
 use std::time::Instant;
 
-/// The lines of the sample: a few commands at their prompts, as a pane shows them, with something to point at on every line.
+/// The lines of the sample, as a pane shows them: a sentence of letters, a line of figures and of glyphs that are easy to mistake for one another, a line of ligatures and
+/// symbols, a line that only a fallback family can draw, a line to select from, and a prompt that the cursor stands at. What each of them wears (its colours, its bold and
+/// italic words, the part that is selected) is said by the page that draws them (`terminal_sample`), which counts its columns in these lines' cells.
 pub const LINES: [&str; 6] = [
-    "$ git status",
-    "$ cargo build --release",
-    "$ cd ~/Projects/app",
-    "$ ls -la src",
-    "$ npm test -- --watch",
-    "$ git log --oneline",
+    "The quick brown fox jumps over 13 lazy dogs",
+    "0123456789 Il1| O0o rn/m B8 S5 {}[]() 0x7f",
+    "-> => != == <= >=  \u{2713} \u{25cf} \u{25b2} \u{276f} \u{250c}\u{2500}\u{2510}",
+    "\u{e0b0} \u{e0a0}  \u{65e5}\u{672c}\u{8a9e}  \u{1f600}",
+    "Select a few words of this line",
+    "~/atlas main \u{276f} ",
 ];
 
 /// How many cells wide the sample is: a little more than its longest line.
-pub const COLUMNS: usize = 40;
+pub const COLUMNS: usize = 44;
 
-/// The two spots that the cursor hops between when a style is chosen, so that the choice is seen at once: the end of the first line, and the end of the fifth. They are a
+/// The two spots that the cursor hops between when a style is chosen, so that the choice is seen at once: the end of the prompt, and the end of the figures. They are a
 /// jump apart, by rows and by columns, whichever way the cursor goes.
-const SPOTS: [(usize, usize); 2] = [(0, 12), (4, 21)];
+const SPOTS: [(usize, usize); 2] = [(5, 15), (1, 42)];
 
 /// The cursor of the sample, and the jump that is running, if one is.
 #[derive(Clone, Copy, Debug)]
@@ -81,7 +83,7 @@ mod tests {
     #[test]
     fn the_sample_fits_its_columns_and_every_spot_is_on_text() {
         for line in LINES {
-            assert!(line.chars().count() < COLUMNS, "{line:?} is wider than the sample");
+            assert!(unicode_width::UnicodeWidthStr::width(line) < COLUMNS, "{line:?} is wider than the sample");
         }
         for (row, column) in SPOTS {
             assert!(row < LINES.len() && column < COLUMNS, "{row},{column} is outside the sample");

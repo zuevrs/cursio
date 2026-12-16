@@ -168,7 +168,7 @@ fn what_a_person_set_is_never_behind_a_line_they_have_to_find() {
     assert!(advanced_set(Page::Agents, &config, false).is_empty() && advanced_set(Page::Appearance, &config, false).is_empty());
     config.terminal.history_file = "  ".into();
     assert!(advanced_set(Page::Terminal, &config, false).is_empty());
-    // Any other row behind a fold of the page opens the fold it stands in, and the rows of its first card, which stand outside them, do not.
+    // Any other row behind a fold of the page opens the fold it stands in.
     config.terminal.smooth_scroll = !config.terminal.smooth_scroll;
     assert_eq!(advanced_set(Page::Terminal, &config, false), [terminal_folds::SCROLLING_ID]);
     config.terminal.smooth_scroll = !config.terminal.smooth_scroll;
@@ -178,7 +178,9 @@ fn what_a_person_set_is_never_behind_a_line_they_have_to_find() {
     config.font.size += 2.0;
     config.terminal.copy_on_select = !config.terminal.copy_on_select;
     config.terminal.scrollback += 1;
-    assert!(advanced_set(Page::Terminal, &config, false).is_empty(), "the first card is not behind the fold");
+    // MENDED to the new fact (the page in five tabs): the rows that stood in a first card outside the folds (the size of the face, copy on select, the lines kept) are rows of the folds of their
+    // groups now, so each opens the fold that holds it, listed in the order of the tabs.
+    assert_eq!(advanced_set(Page::Terminal, &config, false), [terminal_folds::FONT_ID, terminal_folds::PASTING_ID, terminal_folds::SCROLLING_ID]);
     config.font = Config::default().font;
     config.terminal = Config::default().terminal;
     config.agent_programs = vec!["my-agent".to_string()];

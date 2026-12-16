@@ -626,11 +626,12 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`Torn::grown` asks only while the picture is on its way, 0.1 s after the tab got far enough or came back, and never with a stepped clock or where motion is not wanted (the picture is whole or gone at once); a tab that is carried near its row, or not carried, asks nothing",
     },
-    // The sample under the Cursor rows of the Terminal page (b3458): a cursor on a few commands that plays a named look of the trail.
+    // The sample under the Cursor rows of the Terminal page (b3458): a cursor on a few commands that plays a named look of the trail. Mended to the new fact: the sample is at the head of
+    // the page, under its tabs, and its file is `terminal_sample.rs`; the one call is the same. Its blink is a timer of a task that notifies once for each wait, which no pattern here sees.
     Row {
-        file: "src/settings_ui/trail_preview.rs",
+        file: "src/settings_ui/terminal_sample.rs",
         calls: 1,
-        what: "the trail of the cursor in the sample under `Trail style`, for the life of the look that is chosen",
+        what: "the trail of the cursor in the sample under the tabs of the Terminal page, for the life of the look that is chosen",
         when: When::Moving,
         rate: Rate::Refresh,
         reason: "a look lives 160 to 500 ms and `Demo::running` is none after that, so no frame is asked for again and a page at rest asks for nothing; where motion is not wanted nothing is drawn and nothing asks",

@@ -224,7 +224,8 @@ fn every_named_control_on_a_page_of_the_settings_is_24_points_each_way_to_hit_or
 fn a_press_on_the_words_of_a_switch_flips_it_as_a_press_on_the_switch_does(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    let switch = drawn(cx, handle).at("copy-on-select");
+    // MENDED to the new fact (the page in five tabs): the row is in a fold lower on the page than the card it stood in, so the page is taken down to it first.
+    let switch = super::agent_list::scrolled_to(cx, handle, &view, "copy-on-select").at("copy-on-select");
     let on = said(cx, &view).contains("copy on select: true");
     // The title of the row is at the left of the switch, on its line, and the row goes the width of the page: a press well to the left of
     // the switch is on the row and on nothing else.
@@ -239,7 +240,8 @@ fn a_press_on_the_words_of_a_switch_flips_it_as_a_press_on_the_switch_does(cx: &
 fn a_press_on_the_points_over_and_under_a_switch_flips_it_and_is_heard_once(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    let switch = drawn(cx, handle).at("copy-on-select");
+    // MENDED to the new fact (the page in five tabs): `Copy on select` is a row of the fold `Pasting and links`, lower on the page than the card it stood in, so the page is taken down to it first.
+    let switch = super::agent_list::scrolled_to(cx, handle, &view, "copy-on-select").at("copy-on-select");
     assert!(same(switch.h, crate::controls::HIT), "the named box is the one the pointer finds the switch in: {switch:?}");
     let on = said(cx, &view).contains("copy on select: true");
     // The switch is drawn 20 high in the middle of its box of 24: one point in from the top edge and the foot are two that it does not cover.

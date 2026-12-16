@@ -21,8 +21,7 @@ pub mod bindings;
 pub mod chains;
 pub mod chord;
 pub mod commands;
-// The other commands that a key about to be given to a command meets. Only its tests ask for it so far, so it stands behind `cfg(test)` (`dead_rules`) until the Keyboard page asks, and the `cfg` goes then.
-#[cfg(test)]
+// The other commands that a key about to be given to a command meets: the Keyboard page asks it before a key is saved.
 pub mod conflict;
 pub mod edit;
 pub mod keys_apply;

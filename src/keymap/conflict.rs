@@ -10,8 +10,6 @@
 //! `edit::prefix_holders` is what a chord that is about to become the prefix meets. A key that a layout types another way, and a key that a command has only
 //! outside its home place (the palette's `cmd-k` in a Thread), are the live keymap's to say (`edit::holders`), which hears the press as it arrives; a command's
 //! keys here are the ones that the file or the table gives it, as `edit::tokens_of` reads them.
-//!
-//! Only its tests ask for it so far, so the module stands behind `cfg(test)` (`dead_rules`) until the Keyboard page asks, and the `cfg` goes then.
 
 use super::chains;
 use super::chord::Chord;

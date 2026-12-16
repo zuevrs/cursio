@@ -991,7 +991,7 @@ Blink is off	Мигание выключено
 Cursor trail	Шлейф курсора
 A cursor that jumps leaves a fading trail; not when the system asks for less motion	Прыгающий курсор оставляет гаснущий шлейф; не когда система просит меньше движения
 Trail style	Стиль шлейфа
-The look of the cursor trail; the sample under the rows plays the one chosen	Вид шлейфа курсора; образец под строками показывает выбранный
+The look of the cursor trail; the sample at the top of the page plays the one chosen	Вид шлейфа курсора; образец вверху страницы показывает выбранный
 Cells	Ячейки
 Warp	Варп
 Sweep	Взмах
@@ -1006,7 +1006,6 @@ Cursor glow	Свечение курсора
 A soft light behind the cursor, brighter for a moment when a pane gets the keyboard	Мягкий свет за курсором, на миг ярче, когда панель получает клавиатуру
 Smooth cursor movement	Плавное движение курсора
 The cursor glides from one cell to the next and does not jump	Курсор плавно скользит от ячейки к ячейке и не прыгает
-Cursor preview	Предпросмотр курсора
 Flash copied text	Подсвечивать скопированный текст
 The cells you copied light up for a moment; not where the system is asked for less motion	Скопированные ячейки на миг загораются; не действует там, где система просит меньше движения
 Terminal font	Шрифт терминала
@@ -1035,7 +1034,6 @@ Fallback fonts	Запасные шрифты
 Drawn in place of a glyph the font lacks, like Nerd Font symbols	Рисуются вместо знака, которого нет в шрифте, например символов Nerd Font
 Looking for more…	Ищем ещё…
 {name} (not installed)	{name} (не установлен)
-Font preview	Предпросмотр шрифта
 Preview	Предпросмотр
 Code	Код
 Code font	Шрифт кода
@@ -1157,7 +1155,6 @@ Name	Название
 Search	Поиск
 Search Settings	Искать в настройках
 A program, like fish or tmux	Например, fish или tmux
-A command or a key	Команда или клавиша
 e.g., send, submit	например, send, submit
 Advanced	Дополнительно
 {other} uses that already	Это уже использует {other}
@@ -10375,3 +10372,15 @@ Continue in project…	Продолжить в проекте…
 Continue a Thread in a project	Продолжить Тред в проекте
 continue here	продолжить здесь
 project folder continue go on thread work agent move here	проект папка продолжить дальше тред работа агент перенести сюда
+Input & scroll	Ввод и прокрутка
+Terminal sample	Пример терминала
+Find by pressing the keys	Найти, нажав сочетание
+Press the keys to find who has them. Esc cancels, Backspace clears.	Нажмите сочетание, чтобы найти команды с ним. Esc отменяет, Backspace очищает.
+Find a command or shortcut	Найти команду или сочетание
+{asking} wants {keys}	{asking} хочет получить {keys}
+{keys} is used by {other} and {more} more	{keys} уже занято: {other} и ещё {more}
+{keys} is also a key of {other}: in a terminal pane the prefix is heard first	{keys} — также клавиша команды «{other}»: в панели терминала сначала срабатывает префикс
+{keys} would wait for the next key: {other} has {long}	{keys} будет ждать следующую клавишу: у команды «{other}» есть {long}
+{keys} goes on from the key of {other}, which would then wait for it	{keys} продолжает клавишу команды «{other}», и та начнёт ждать продолжения
+macOS also keeps {keys} for {owner}	macOS также оставляет {keys} для {owner}
+Keep both	Оставить оба

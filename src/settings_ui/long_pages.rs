@@ -1,5 +1,6 @@
-//! The helpers of the pages that fold their long lists behind named folds: the few rows a person comes for stand first in one card, and every other row stays where it was, in a fold of its own
-//! (`terminal_folds.rs`, `appearance_folds.rs`): nothing on them was taken away, the page shows less at once, and a search or a link that goes to a row behind a fold opens it.
+//! The helpers of the pages that fold their long lists behind named folds: a page that has a few rows a person comes for puts them first in one card (`appearance_folds.rs`), and every other row
+//! stays where it was, in a fold of its own (`terminal_folds.rs` puts every row of the Terminal page in a fold, and the folds in tabs): nothing on them was taken away, the page shows less at
+//! once, and a search or a link that goes to a row behind a fold opens it.
 
 use super::*;
 
@@ -47,18 +48,14 @@ pub(super) fn section(title: &'static str, theme: &Theme) -> Item {
     Item::Block { label: "", #[cfg(test)] words: "", body }
 }
 
-/// Whether a row behind the folds of the Terminal page holds something that was set, as the config says it: the fold that holds it is open with the page then (`terminal_folds::folds_set`, which tells which), and a value that a person
-/// changed is not behind a line. The rows of the first card (the face and its size, the shape of the cursor, the lines kept, copy on select) stand outside the fold and are not counted. The
-/// settings of the panes that the page also has are another section of the file and are not read here: a fold that holds only those opens by the person's press, or by a search.
+/// Whether a row of the Terminal page holds something that was set, as the config says it: the fold that holds it is open with the page then (`terminal_folds::folds_set`, which tells which), and a value that a person
+/// changed is not behind a line. The settings of the panes that the page also has are another section of the file and are not read here: a fold that holds only those opens by the person's press, or by a search.
 pub(super) fn terminal_more_is_set(config: &crate::config::Config) -> bool {
     let start = crate::config::Config::default();
     let rest = |config: &crate::config::Config| {
-        let (mut terminal, mut font) = (config.terminal.clone(), config.font.clone());
+        let (mut terminal, font) = (config.terminal.clone(), config.font.clone());
         // A path of spaces is no path.
         terminal.history_file = terminal.history_file.trim().to_string();
-        terminal.scrollback = start.terminal.scrollback;
-        terminal.copy_on_select = start.terminal.copy_on_select;
-        terminal.cursor_shape = start.terminal.cursor_shape;
         // What the file keeps in the same table and another page shows: the visual bell and the notice of a long command (Notifications), the resuming of agents (Agents), the extended palette
         // (Appearance) and the swap of Ctrl and Cmd, which no row has.
         terminal.visual_bell = start.terminal.visual_bell;
@@ -78,9 +75,6 @@ pub(super) fn terminal_more_is_set(config: &crate::config::Config) -> bool {
         terminal.lens_json = start.terminal.lens_json;
         terminal.lens_stacktrace = start.terminal.lens_stacktrace;
         terminal.lens_long = start.terminal.lens_long;
-        font.family = start.font.family.clone();
-        font.family_named = start.font.family_named;
-        font.size = start.font.size;
         (terminal, font)
     };
     rest(config) != rest(&start)

@@ -241,27 +241,32 @@ fn a_door_takes_the_page_to_its_row_and_lights_it_and_opens_the_group_that_it_si
     assert!(!said(cx, &view).contains("lit:"), "no row is lit before a door is used");
     let door = |title: &str| *rows::doors().iter().find(|door| door.title == title).unwrap_or_else(|| panic!("no door for {title}"));
 
-    // Mended to the new fact (the page in the calm shape): `Ligatures` is one of the rows behind the fold `Font` of Terminal, which a door to it opens, so the row that stands in the card at the
-    // top of the page, outside the fold, is `Copy on select`.
+    // Mended to the new fact (the page in five tabs): every row of Terminal stands in a fold of its tab, and the first fold of each tab is open from the start, so `Copy on select` (in `Pasting`, the
+    // first fold of the tab `Input & scroll`) is lit with its fold among the open ones, and the page shows its tab. The folds are named in the line by the names that they have in its list.
+    let opened = |told: &str| -> Vec<String> {
+        told.lines().find_map(|line| line.strip_prefix("  advanced open: ")).map(|names| names.split(", ").map(str::to_string).collect()).unwrap_or_default()
+    };
     let copy = door("Copy on select");
-    assert_eq!((copy.page, copy.group), (Page::Terminal, None));
+    assert_eq!((copy.page, copy.group), (Page::Terminal, Some("terminal-pasting")));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_setting_row(copy.page, copy.title, copy.group, window, cx))).expect("the window is open");
     let told = said(cx, &view);
     assert!(told.contains("  lit: Copy on select on terminal\n"), "{told}");
-    assert!(!told.contains("advanced open"), "a row of the page itself opens no fold: {told}");
+    assert!(told.contains("  terminal tab: input\n") && opened(&told).contains(&"terminal-pasting".to_string()), "the tab and the fold of the row are open: {told}");
 
+    // `Ligatures` is one of the rows behind the fold `Font` of the tab Text: a door to it shows that tab.
     let ligatures = door("Ligatures");
     assert_eq!((ligatures.page, ligatures.group), (Page::Terminal, Some("terminal-font")));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_setting_row(ligatures.page, ligatures.title, ligatures.group, window, cx))).expect("the window is open");
     let told = said(cx, &view);
-    assert!(told.contains("  lit: Ligatures on terminal\n") && told.contains("  advanced open: terminal-font\n"), "the fold is open and the row is lit: {told}");
+    assert!(told.contains("  lit: Ligatures on terminal\n") && told.contains("  terminal tab: text\n") && opened(&told).contains(&"terminal-font".to_string()), "the fold is open and the row is lit: {told}");
 
     let history = door("History file");
     assert_eq!(history.group, Some("terminal-history"), "the history file is behind the fold History of the Terminal page");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_setting_row(history.page, history.title, history.group, window, cx))).expect("the window is open");
     let told = said(cx, &view);
-    // Mended to the new fact: the two doors open two folds, and the one that the first opened stays open, so the line names both.
-    assert!(told.contains("  lit: History file on terminal\n") && told.contains("  advanced open: terminal-font, terminal-history\n"), "the fold is open and the row is lit: {told}");
+    // Mended to the new fact: the doors open the folds of their tabs, and what one opened stays open, so the line names them all.
+    assert!(told.contains("  lit: History file on terminal\n") && told.contains("  terminal tab: display\n"), "the row is lit in its tab: {told}");
+    assert!(["terminal-font", "terminal-history", "terminal-pasting"].iter().all(|fold| opened(&told).contains(&fold.to_string())), "the folds that were opened stay open: {told}");
 }
 
 /// The words that find a row besides its name are short: at most `calm::SYNONYMS_MOST` of them, separated by commas, in lower case, none empty and none the title over again. They are

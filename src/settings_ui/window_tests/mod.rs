@@ -43,6 +43,9 @@ mod folds_open;
 mod keyboard;
 mod keyboard_page;
 mod keyboard_prefix;
+mod keyboard_find;
+mod keyboard_conflict;
+mod terminal_tabs_window;
 mod keyboard_taps;
 mod keyboard_presets;
 mod narrow_rows;
@@ -199,6 +202,9 @@ pub(super) fn settings_window_held(cx: &mut TestAppContext, page: Page, config: 
             match page {
                 Page::Terminal => {
                     view.expanded_advanced.extend(terminal_folds::ids());
+                    // The page is five tabs and lays out the folds of the one that is open; a test that goes to a control of it by its name wants the whole page drawn, as it was before the tabs. The tests
+                    // of the tabs themselves put this back (`terminal_tabs_window.rs`).
+                    view.terminal_tabs.every = true;
                 }
                 Page::Appearance => {
                     view.expanded_advanced.extend(appearance_folds::ids());

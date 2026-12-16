@@ -1,6 +1,6 @@
 //! Settings, Terminal, `Cursor`: the row `Trail style` after the switch `Cursor trail`: ten looks (the cells and nine named ones), a choice that picks the one key `cursor_trail_style` and nothing
-//! else, the sample under it that plays the look that is chosen (the cursor hops once when a look is picked and goes where a press says), the words under the row, the search, and a line of
-//! words for a script that says the look and where the cursor of the sample is.
+//! else, the sample at the head of the page that plays the look that is chosen (the cursor hops once when a look is picked and goes where a press says), the words under the row, the search,
+//! and a line of words for a script that says the look and where the cursor of the sample is.
 
 use super::cursor_rows::into_view;
 use super::rows_keyboard::tap;
@@ -13,7 +13,7 @@ fn the_cursor_group_has_a_trail_style_row_of_ten_looks_and_a_choice_picks_only_i
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = into_view(cx, handle, &view, "select-cursor-trail-style");
-    for name in ["select-cursor-trail-style", "settings-row-trail-style", "cursor-preview"] {
+    for name in ["select-cursor-trail-style", "settings-row-trail-style"] {
         assert!(boxes.has(name), "{name} is on the Terminal page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("trail")).collect::<Vec<_>>());
     }
     click(cx, handle, "select-cursor-trail-style");
@@ -44,12 +44,12 @@ fn the_cursor_group_has_a_trail_style_row_of_ten_looks_and_a_choice_picks_only_i
 }
 
 #[gpui_kit::test]
-fn the_row_stands_right_after_the_trail_switch_and_the_sample_under_the_group(cx: &mut TestAppContext) {
+fn the_row_stands_right_after_the_trail_switch_and_the_sample_is_at_the_head_of_the_page(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Terminal, window, cx)))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| match item {
         Item::Row(row) => row.title == title,
-        Item::Block { label, .. } => *label == title,
+        Item::Block { label, .. } | Item::Card { label, .. } => *label == title,
         _ => false,
     });
     let trail = at("Cursor trail").expect("the switch is a row of the page");
@@ -57,7 +57,9 @@ fn the_row_stands_right_after_the_trail_switch_and_the_sample_under_the_group(cx
     assert_eq!(at("Cursor glow"), Some(trail + 2), "the glow stands where it stood, after them");
     // MENDED to the new fact: the row `Smooth cursor movement` stands after the glow, so it is the last row of the group and the sample is under it.
     assert_eq!(at("Smooth cursor movement"), Some(trail + 3), "the glide stands after the glow");
-    assert_eq!(at("Cursor preview"), Some(trail + 4), "and the sample is under the last row of the group: the card has eight rows, the most a card may have");
+    // MENDED to the new fact: the sample of the cursor is not a block under the group any more; the one sample of the page stands under its tabs, before every group, and is the same on each tab.
+    assert_eq!(at("Terminal sample"), Some(1), "the sample is the item after the strip of the tabs, which is the first");
+    assert_eq!(at("Cursor preview"), None, "and there is no second sample under the cursor rows");
 }
 
 #[gpui_kit::test]
@@ -67,7 +69,8 @@ fn the_sample_plays_the_look_that_is_chosen_hops_when_one_is_picked_and_goes_whe
     let (picked, _listening) = listen(cx, &view);
     let boxes = into_view(cx, handle, &view, "cursor-preview");
     let told = said(cx, &view);
-    assert!(told.contains("style comet, preview 0:12 idle"), "the cursor of the sample begins at the end of the first line, and nothing runs: {told}");
+    // MENDED to the new fact: the cursor of the sample begins at the end of the prompt, which is the last line of the sample (it was the end of the first of six commands).
+    assert!(told.contains("style comet, preview 5:15 idle"), "the cursor of the sample begins at the end of the prompt, and nothing runs: {told}");
     // A press at the foot and the right of the sample is the last row and the last column that it has, a jump from where the cursor was.
     let sample = boxes.at("cursor-preview");
     press(cx, handle, sample.right() - 2.0, sample.bottom() - 2.0);
@@ -83,7 +86,7 @@ fn the_sample_plays_the_look_that_is_chosen_hops_when_one_is_picked_and_goes_whe
     into_view(cx, handle, &view, "select-cursor-trail-style");
     choose(cx, handle, "select-cursor-trail-style", "cursor-trail-style-blaze");
     let told = said(cx, &view);
-    assert!(told.contains("preview 0:12") && told.contains("running"), "the cursor hopped to the end of the first line and a trail runs: {told}");
+    assert!(told.contains("preview 5:15") && told.contains("running"), "the cursor hopped to the end of the prompt and a trail runs: {told}");
 }
 
 #[gpui_kit::test]

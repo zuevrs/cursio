@@ -418,6 +418,8 @@ fn places() -> Vec<&'static str> {
 /// The other command that this press runs, where `row` has keys: in any place the keyboard can be that `row`'s own keys work in or that is inside
 /// one of them (a key given to a command of the window is shadowed by the terminal's own use of it). What the keymap runs is asked, so that a
 /// press that arrives as another key than the table writes it (a twin on a French keyboard) is met as well. When more than one command has the press, it is the first of `holders`.
+/// The Keyboard page asks `holders` itself, since it names every command that would lose the key; this one stays for the tests of what a press runs.
+#[cfg(test)]
 pub fn taken_by(cx: &App, row: &Row, press: &Keystroke) -> Option<&'static Row> {
     holders(cx, row, press).first().copied()
 }

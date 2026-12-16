@@ -13,13 +13,15 @@ struct Fold {
     /// The line of the fold: `settings-advanced-{id}`, drawn when the page is, open or shut.
     line: &'static str,
     page: &'static str,
+    /// The tab of the page that holds the fold, as the control of its strip is named (`terminal-tab-display`), where the page has tabs: the line of the fold is drawn only while that tab is open.
+    tab: Option<&'static str>,
     behind: &'static [&'static str],
 }
 
 const FOLDS: &[Fold] = &[
-    Fold { line: "settings-advanced-terminal-history", page: "Terminal", behind: &["history-file-field", "history-file-use", "history-file-clear"] },
-    Fold { line: "settings-advanced-agents", page: "Agents", behind: &["add-program", "add-agent", "forget-agent-"] },
-    Fold { line: "settings-advanced-tools", page: "Tools", behind: &["link-point-at-the-screen", "region-now"] },
+    Fold { line: "settings-advanced-terminal-history", page: "Terminal", tab: Some("terminal-tab-display"), behind: &["history-file-field", "history-file-use", "history-file-clear"] },
+    Fold { line: "settings-advanced-agents", page: "Agents", tab: None, behind: &["add-program", "add-agent", "forget-agent-"] },
+    Fold { line: "settings-advanced-tools", page: "Tools", tab: None, behind: &["link-point-at-the-screen", "region-now"] },
 ];
 
 /// A card, a menu or a window that is drawn only while it is open: the control that is drawn whenever it is, the names that begin as these do, and what opens it
@@ -65,6 +67,8 @@ pub(super) enum Why {
     ShutFold { fold: &'static str },
     /// The name is on a page of Settings that is not the one shown (the line of its fold is not drawn, the window is).
     PageNotShown { page: &'static str, fold: &'static str },
+    /// The page is shown and the name is in a fold of a tab of it that is not the open one: the strip of the tabs is drawn and the line of the fold is not.
+    TabNotOpen { tab: &'static str, fold: &'static str },
     /// The name belongs to a card that is not open: its marker is not drawn.
     CardNotOpen { card: &'static str, marker: &'static str, opener: &'static str },
     /// `ctlinto`: a turn of the holder's wheel left the control where it was, and it is outside the holder by this many points.
@@ -79,6 +83,7 @@ impl Why {
             Why::PageNotShown { page, fold } => {
                 format!("it is on the {page} page of Settings, which is not the page shown: the line of its fold, {fold}, is not drawn")
             }
+            Why::TabNotOpen { tab, fold } => format!("it is in a tab of the page that is not the open one: the line of its fold, {fold}, is not drawn (ctl {tab} opens the tab)"),
             Why::CardNotOpen { card, marker, opener } => format!("it belongs to the {card}, which is not open: {marker} is not drawn ({opener} opens it)"),
             Why::HolderDoesNotScroll { gap } => format!(
                 "the holder does not scroll: a turn of its wheel left the control where it was, {gap} points outside the holder (is it in that holder, and is the holder the one that scrolls?)"
@@ -103,6 +108,8 @@ pub(super) fn why(name: &str, is_drawn: &dyn Fn(&str) -> bool) -> Option<Why> {
         if fold.behind.iter().any(|entry| is_listed(name, entry)) {
             return Some(if is_drawn(fold.line) {
                 Why::ShutFold { fold: fold.line }
+            } else if let Some(tab) = fold.tab.filter(|tab| is_drawn(tab)) {
+                Why::TabNotOpen { tab, fold: fold.line }
             } else if is_drawn(SETTINGS.marker) {
                 Why::PageNotShown { page: fold.page, fold: fold.line }
             } else {
@@ -168,6 +175,18 @@ mod tests {
                 assert_eq!(why(&name, &drawn(&page)), Some(Why::ShutFold { fold: fold.line }), "{name}");
             }
         }
+    }
+
+    #[test]
+    fn a_control_in_a_tab_that_is_not_open_says_which_tab_opens_it() {
+        // The Terminal page is shown (its strip is drawn) and the tab that holds the History fold is not the open one.
+        let page = ["settings-body", "terminal-tab-text", "terminal-tab-display"];
+        let found = why("history-file-field", &drawn(&page));
+        assert_eq!(found, Some(Why::TabNotOpen { tab: "terminal-tab-display", fold: "settings-advanced-terminal-history" }));
+        let words = found.unwrap().words();
+        assert!(words.contains("ctl terminal-tab-display") && words.contains("settings-advanced-terminal-history"), "{words}");
+        // The fold's line drawn is a fold that is shut, as before; no strip drawn is a page that is not the one shown.
+        assert_eq!(why("history-file-field", &drawn(&["settings-body", "settings-advanced-terminal-history", "terminal-tab-display"])), Some(Why::ShutFold { fold: "settings-advanced-terminal-history" }));
     }
 
     #[test]
@@ -250,6 +269,7 @@ mod tests {
             include_str!("../settings_ui.rs"),
             include_str!("../settings_ui/terminal_page.rs"),
             include_str!("../settings_ui/terminal_folds.rs"),
+            include_str!("../settings_ui/terminal_tabs.rs"),
             include_str!("../settings_ui/tools_page.rs"),
             include_str!("../settings_ui/browser_card.rs"),
             include_str!("../controls.rs"),
@@ -271,6 +291,13 @@ mod tests {
                 lost.push(format!("the group {id} of {}", fold.line));
             }
             lost.extend(fold.behind.iter().filter(|name| !made(name)).map(|name| format!("{name} (behind {})", fold.line)));
+            // The tab of a page that has tabs: the strip names each by its word (`TabInfo::word`), and the control is `terminal-tab-{word}`.
+            if let Some(tab) = fold.tab {
+                let word = tab.trim_start_matches("terminal-tab-");
+                if !code.contains(&format!("word: \"{word}\"")) {
+                    lost.push(format!("the tab {word} (of {})", fold.line));
+                }
+            }
         }
         for card in CARDS {
             if !made(card.marker) {

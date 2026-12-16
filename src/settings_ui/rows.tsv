@@ -130,7 +130,27 @@ projects	editor-kinds	Java and Kotlin
 projects	editor-kinds	Swift
 projects	editor-kinds	C and C++
 projects	editor-kinds	Markdown
-terminal	-	Copy on select	copy, clipboard, selection, auto copy, highlight
+terminal	-	Terminal sample
+terminal	terminal-font	Font	typeface, monospace, font family, terminal font
+terminal	terminal-font	Font size	text size, zoom, bigger, smaller
+terminal	terminal-font	Line height
+terminal	terminal-font	Ligatures
+terminal	terminal-font	Font style
+terminal	terminal-font	Stroke weight	weight, thicker text, thinner text
+terminal	terminal-font	Cell width
+terminal	terminal-font	Bold and italic	force bold and italic styles
+terminal	terminal-font	Fallback fonts
+terminal	terminal-code	Code font	editor font
+terminal	terminal-code	Code size	font size, editor font, diff font
+terminal	terminal-cursor	Cursor	block, bar, underline, caret
+terminal	terminal-cursor	Blink	cursor blink, flashing, blinking, caret, cursor
+terminal	terminal-cursor	Blink interval
+terminal	terminal-cursor	Fade
+terminal	terminal-cursor	Cursor trail	glow, trail, animation, cursor effect, smear
+terminal	terminal-cursor	Trail style
+terminal	terminal-cursor	Cursor glow
+terminal	terminal-cursor	Smooth cursor movement	glide, animation, smooth cursor, caret
+terminal	terminal-pasting	Copy on select	copy, clipboard, selection, auto copy, highlight
 terminal	terminal-pasting	Flash copied text
 terminal	terminal-pasting	Confirm multi-line paste
 terminal	terminal-pasting	Let programs copy
@@ -140,15 +160,12 @@ terminal	terminal-pasting	Trusted links
 terminal	terminal-keys	Option as Meta	alt key, meta, emacs, option key, macos option
 terminal	terminal-keys	Secure Keyboard Entry
 terminal	terminal-keys	Option-click moves cursor
-terminal	terminal-display	Prefer generated titles
-terminal	terminal-display	Fix low contrast
-terminal	terminal-display	Force theme palette
-terminal	terminal-display	Padding
 terminal	terminal-scrolling	Smooth scrolling
 terminal	terminal-scrolling	Overscroll
 terminal	terminal-scrolling	Scroll speed
 terminal	terminal-scrolling	Scrollbar	scroll bar, scroller, overlay scroll, show scroll
-terminal	-	Scrollback lines	history, buffer, lines kept, scroll history, memory
+terminal	terminal-scrolling	Scrollback lines	history, buffer, lines kept, scroll history, memory
+terminal	terminal-commands	Terminal command
 terminal	terminal-commands	Command line
 terminal	terminal-commands	Command suggestions
 terminal	terminal-commands	Completion menu	tab menu
@@ -156,31 +173,17 @@ terminal	terminal-commands	Shell integration
 terminal	terminal-commands	Mark each command
 terminal	terminal-commands	Fold old prompts
 terminal	terminal-commands	Instant remote echo
-terminal	terminal-history	History file
-terminal	-	Font	typeface, monospace, font family, terminal font
-terminal	-	Font size	text size, zoom, bigger, smaller
-terminal	terminal-font	Line height
-terminal	terminal-font	Ligatures
-terminal	terminal-font	Font style
-terminal	terminal-font	Stroke weight	weight, thicker text, thinner text
-terminal	terminal-font	Cell width
-terminal	terminal-font	Fallback fonts
-terminal	terminal-font	Font preview
-terminal	-	Cursor	block, bar, underline, caret
-terminal	terminal-cursor	Blink	cursor blink, flashing, blinking, caret, cursor
-terminal	terminal-cursor	Blink interval
-terminal	terminal-cursor	Fade
-terminal	terminal-cursor	Cursor trail	glow, trail, animation, cursor effect, smear
-terminal	terminal-cursor	Trail style
-terminal	terminal-cursor	Cursor glow
-terminal	terminal-cursor	Smooth cursor movement	glide, animation, smooth cursor, caret
-terminal	terminal-cursor	Cursor preview
 terminal	terminal-colors	Match program background
+terminal	terminal-colors	Match the head
 terminal	terminal-colors	Padding color
 terminal	terminal-colors	Use Display P3
 terminal	terminal-colors	Round selection corners
 terminal	terminal-colors	Reversed selection
 terminal	terminal-colors	Selection colors
+terminal	terminal-display	Prefer generated titles
+terminal	terminal-display	Fix low contrast
+terminal	terminal-display	Force theme palette
+terminal	terminal-display	Padding
 terminal	terminal-panes	Keep panes even
 terminal	terminal-panes	Buttons at rest
 terminal	terminal-panes	Fade inactive panes
@@ -192,11 +195,7 @@ terminal	terminal-panes	Sheet lines
 terminal	terminal-history	Save pane history
 terminal	terminal-history	Record agent panes
 terminal	terminal-history	Show recent paths
-terminal	-	Terminal command
-terminal	terminal-font	Code font	editor font
-terminal	terminal-font	Code size	font size, editor font, diff font
-terminal	terminal-colors	Match the head
-terminal	terminal-font	Bold and italic	force bold and italic styles
+terminal	terminal-history	History file
 agents	-	Agents on this computer	installed agents, bring in agents, claude, codex, set up, hooks
 agents	-	Accounts	login, log in, account, authenticate, auth, connect
 agents	-	Usage and limits	plan, quota, subscription, windows, remaining, usage

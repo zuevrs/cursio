@@ -1,9 +1,8 @@
 //! The Appearance and Terminal pages of the settings: colour scheme, window chrome, tab facts, terminal behaviour,
-//! monospace font discovery, fallback font list, live terminal font preview, and shell history file location.
+//! monospace font discovery, fallback font list, the sample under the tabs, and shell history file location.
 
 use super::*;
 use crate::workspace::sidebar_swipe::{Heard, Verdict, last_heard};
-use crate::design::{Form, Shaped};
 
 /// What each of the cursor's rows says under its title, and the words a search for it goes by: the page and its search read the same ones.
 pub(super) const CURSOR_SHAPE: (&str, &str) = (
@@ -49,7 +48,7 @@ pub(super) const CURSOR_GLIDE: (&str, &str) = (
 /// What the row of the trail's look says under its title, and the words a search for it goes by (b3458): the cells that a trail always was, and the named looks that are drawn as shapes. The sentence is one
 /// line with no full stop, as the rows beside it have.
 pub(super) const TRAIL_STYLE: (&str, &str) = (
-    tr_const!("The look of the cursor trail; the sample under the rows plays the one chosen"),
+    tr_const!("The look of the cursor trail; the sample at the top of the page plays the one chosen"),
     "trail style look cursor shader shaders effect effects warp sweep comet blaze tapered rainbow gradient frozen cells streak animation preview sample terminal pane caret",
 );
 
@@ -1305,6 +1304,8 @@ impl SettingsView {
                 scrollback,
             ),
             Item::Heading(tr!("Commands")),
+            // What a new Terminal pane runs stands first in the group of the commands (`terminal_command_row.rs`).
+            self.terminal_command_row(window, cx),
             // The `cursio` command on the PATH, which a terminal outside Cursio and the panes inside it run (`command_row`).
             self.command_line_item(cx),
             self.row(
@@ -1360,20 +1361,15 @@ impl SettingsView {
         ])
         // Where the shell keeps its commands is a thing a pane keeps on disk too: the field stands at the end of that card (`calm_folded_page` folds the page, so it has no fold of its own any more).
         .chain(self.history_file_items(window, cx))
-        // What a new Terminal pane runs: a row like the others, at the foot so that nothing above it moves (`terminal_command_row.rs`). The page takes it up to its first card.
-        .chain([self.terminal_command_row(window, cx)])
         .collect();
-        // The six things a person comes to this page for stand first, the shell before the face (the order of use); the rest of the page is behind folds that have a name and a count each, holding the groups it had (`terminal_folds`). A row that hangs
-        // on a setting that is off is not drawn (`hung.rs`), and it is left out before the folds are made, so that the number on a fold is of the rows that are there.
-        let page = self.calm_folded_page(
-            hung::left_in(&self.config, Page::Terminal, all),
-            &[tr_const!("Terminal command"), tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select")],
-            cx,
-        );
+        // The strip of the five tabs stands first; every row of the page is in a fold that has a name and a count, and the folds stand in the tabs (`terminal_tabs`, `terminal_folds`). A row that hangs on a setting that is off is not
+        // drawn (`hung.rs`), and it is left out before the folds are made, so that the number on a fold is of the rows that are there.
+        let mut page = vec![self.terminal_tab_strip(cx), self.terminal_sample(cx)];
+        page.extend(self.calm_folded_page(hung::left_in(&self.config, Page::Terminal, all), cx));
         calm::drawn_named(page, &DRAWN_TERMINAL)
     }
 
-    /// The part of the Terminal page that is about the cursor (`cursor_kit`): what shape it is, whether it blinks and whether the blink fades.
+    /// The part of the Terminal page that is about the cursor (`cursor_kit`): what shape it is, whether it blinks and whether the blink fades. The sample that shows them is at the head of the page (`terminal_sample`).
     fn cursor_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let terminal = &self.config.terminal;
         let shape = self.segments(
@@ -1420,7 +1416,7 @@ impl SettingsView {
         let glow = self.switch("cursor-glow", terminal.cursor_glow, Pick::CursorGlow, cx);
         // The glide is a switch of its own as well: it is for a cursor that moves, and needs neither the blink nor the trail (`cursor_glide`).
         let glide = self.switch("cursor-glide", terminal.cursor_glide, Pick::CursorGlide, cx);
-        // The look of the trail: the cells it always was, or a named one (`cursor_trail_style`). It can be chosen while the switch is off, and the sample under the rows shows it either way.
+        // The look of the trail: the cells it always was, or a named one (`cursor_trail_style`). It can be chosen while the switch is off, and the sample at the head of the page shows it either way.
         let style = self.segments(
             "cursor-trail-style",
             &[
@@ -1449,8 +1445,6 @@ impl SettingsView {
             words_named(self.row(tr!("Trail style"), tr!(TRAIL_STYLE.0), TRAIL_STYLE.1, style), "settings-words-cursor-trail-style"),
             words_named(self.row(tr!("Cursor glow"), tr!(CURSOR_GLOW.0), CURSOR_GLOW.1, glow), "settings-words-cursor-glow"),
             words_named(self.row(tr!("Smooth cursor movement"), tr!(CURSOR_GLIDE.0), CURSOR_GLIDE.1, glide), "settings-words-cursor-glide"),
-            // The sample takes the card's last place and not the place under the look: a card has eight rows at the most, and the Block ends it.
-            Item::Block { label: tr!("Cursor preview"), #[cfg(test)] words: "cursor preview sample trail style shape try press click terminal pane", body: self.trail_preview(cx) },
         ]
     }
 
@@ -1731,7 +1725,6 @@ impl SettingsView {
         ]
         .into_iter()
         .chain(self.fallback_items(window, cx))
-        .chain(self.font_preview_items())
         .chain([
             Item::Heading(tr!("Code")),
             self.row(tr!("Code font"), tr!(CODE_FONT.0), CODE_FONT.1, code_font),
@@ -1922,74 +1915,6 @@ impl SettingsView {
         self.fallback.update(cx, |field, cx| field.preset(&crate::termfont::list_text(&names), window, cx));
         window.focus(&self.focus, cx);
         self.pick(Pick::FontFallback(names), cx);
-    }
-
-    /// The sample strings, in what is chosen: the family, the size, the height of a line, ligatures, the weight and
-    /// the families that fill in. They are drawn by the same font system as the panes, though not on a grid. They stand under a part title, inset as the rows of the card are.
-    fn font_preview_items(&self) -> Vec<Item> {
-        let body = div().w_full().px(px(controls::MD)).child(self.font_preview());
-        vec![
-            calm::part_title(tr!("Preview"), &self.theme),
-            Item::Block { label: tr!("Font preview"), #[cfg(test)] words: "font preview sample terminal", body: body.into_any_element() },
-        ]
-    }
-
-    /// The sample itself.
-    fn font_preview(&self) -> Stateful<Div> {
-        let font = &self.config.font;
-        let theme = self.theme;
-        let installed = self.installed_names();
-        let look = crate::termfont::Look::of(font, &installed);
-        let size = font.size;
-        let line = (size * crate::termfont::BASE_LINE * font.line_height).round();
-        let features = gpui_kit::FontFeatures(std::sync::Arc::new(
-            if look.ligatures { crate::termfont::LIGATURES_ON.to_vec() } else { crate::termfont::LIGATURES_OFF.to_vec() }
-                .into_iter()
-                .map(|(tag, value)| (tag.to_string(), value))
-                .collect(),
-        ));
-        // The number the panes ask the text system for (300, 400 and 500 for the three words, as `gpui_kit::FontWeight::LIGHT`, `NORMAL` and `MEDIUM` are).
-        // The preview is what a pane draws, so it takes the weight the pane is drawn at, `thin` taken off it.
-        let weight = gpui_kit::FontWeight(f32::from(look.weight.number()));
-        // The panes' own text is not scaled (a pane is drawn at the size the person chose for it, whatever the size of the
-        // interface), so the sample of it is not either: its lengths are real ones, `scale::raw`, and not `px`.
-        let sample = |text: &'static str| div().h(crate::scale::raw(line)).flex().items_center().whitespace_nowrap().child(text);
-        let mut body = div()
-            .id("font-preview-text")
-            .flex_none()
-            .flex()
-            .flex_col()
-            .p(px(controls::MD))
-            .shaped(Form::Control)
-            .bg(crate::theme::to_hsla(theme.term.bg))
-            .text_color(crate::theme::to_hsla(theme.term.fg))
-            .font_family(SharedString::from(font.family.clone()))
-            .font_features(features)
-            .font_weight(weight)
-            .when(look.italic, |body| body.italic())
-            .text_size(crate::scale::raw(size))
-            .overflow_hidden()
-            .child(sample("The quick brown fox -> => != == === >= <= :: |> <| ... www"))
-            .child(sample("\u{e0b0} \u{e0a0} \u{f015} \u{f121}  symbols of the Nerd Fonts"))
-            .child(sample("\u{1f600} \u{1f469}\u{200d}\u{1f4bb} \u{1f1f7}\u{1f1fa} \u{2705} \u{26a1} \u{2764}\u{fe0f}"))
-            .child(sample("\u{65e5}\u{672c}\u{8a9e} \u{d55c}\u{ad6d}\u{c5b4} \u{4e2d}\u{6587} abc"))
-            .child(sample("\u{251c}\u{2500}\u{2500} \u{2514}\u{2500}\u{2500}  e\u{301} n\u{303} a\u{308}"))
-            .child(
-                div()
-                    .h(crate::scale::raw(line))
-                    .flex()
-                    .items_center()
-                    .gap(crate::scale::raw(size * 0.6))
-                    // The two words are drawn in the faces that the setting leaves them (`font.bold_italic`): what a pane does with the text that asks for them.
-                    .child(if look.draws_bold { div().font_weight(gpui_kit::FontWeight::BOLD) } else { div() }.child("bold"))
-                    .child(if look.draws_italic { div().italic() } else { div() }.child("italic"))
-                    .child(div().underline().child("underline"))
-                    .child(div().line_through().child("strike")),
-            );
-        if !look.fallbacks.is_empty() {
-            body.text_style().font_fallbacks = Some(gpui_kit::FontFallbacks::from_fonts(look.fallbacks.clone()));
-        }
-        named(body, || "font-preview".to_string())
     }
 
     /// Where the commands that were run are read from, and a way to say so when it is not where the shell keeps them: the row with its field, and under it the file that is read.
