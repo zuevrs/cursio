@@ -59,8 +59,9 @@ pub(super) enum SheetEvent {
     Pick(String, Do),
     /// The other view of the list was asked for.
     Scope(Scope),
-    /// The row that is lit has no preview yet: it is to be read.
-    Glance(String),
+    /// The previews of these rows are to be read, one after the other in this order: the row that is lit first, then the ones round it (`PickerSheet::previews_wanted`). A round with no row in it
+    /// is the end of the round that was going on: the words changed, and the rows it was reading for are not the ones that are looked at.
+    Glance(Vec<String>),
     /// The window that only tells asks for the agent's own words on the same thing (`Do::Ask`).
     Ask,
     /// The Usage window asks omp what its context is made of (`Do::AskContext`).
@@ -73,6 +74,15 @@ pub(super) enum Load {
     Reading,
     Ready,
     Failed(String),
+    /// The newest rows are listed and can be picked, and the older ones are still being read: they join the end of the list (`PickerSheet::set_first`).
+    More,
+}
+
+impl Load {
+    /// Whether a row can be picked: the list that is whole can, and so can the newest rows of one that is still being read.
+    fn can_pick(&self) -> bool {
+        matches!(self, Load::Ready | Load::More)
+    }
 }
 
 pub(in crate::chat_ui) struct PickerSheet {
@@ -108,6 +118,12 @@ pub(in crate::chat_ui) struct Open {
     pub(in crate::chat_ui) glancing: Option<Task<()>>,
     /// What the list holds, as the sessions it was made of: a pick gives one back by its id.
     pub(in crate::chat_ui) pasts: Vec<crate::sessions::Past>,
+    /// What the disk said of each of `pasts` when it was read (`resume::facts_of`), in the same order: the rows are made of them again when the older sessions join the list.
+    pub(in crate::chat_ui) facts: Vec<super::resume::Facts>,
+    /// Which reading of the list is the live one: it is counted up each time the list is read (the other scope was asked for), and what an earlier reading brings in later is let go.
+    pub(in crate::chat_ui) epoch: u64,
+    /// When the live reading began: both of its parts make their rows against it, so that a row says the same thing before the rest of the list comes in and after.
+    pub(in crate::chat_ui) now: std::time::SystemTime,
     /// Where omp keeps its sessions, as it was when the sheet opened: the list is read from it again for the other scope.
     pub(in crate::chat_ui) home: Option<std::path::PathBuf>,
     /// The roles of omp's config that the window of models shows as chips, once they are read: the rows are made again with them when the
@@ -157,7 +173,7 @@ pub(in crate::chat_ui) struct TreeOpen {
 impl Open {
     /// A sheet that has just been opened: nothing is read for it yet.
     pub(in crate::chat_ui) fn new(sheet: Entity<PickerSheet>, events: Subscription, home: Option<std::path::PathBuf>) -> Self {
-        Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), home, roles: Vec::new(), tree: TreeOpen::default(), info: InfoOpen::default(), login: LoginOpen::default() }
+        Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), facts: Vec::new(), epoch: 0, now: std::time::UNIX_EPOCH, home, roles: Vec::new(), tree: TreeOpen::default(), info: InfoOpen::default(), login: LoginOpen::default() }
     }
 }
 
@@ -234,6 +250,37 @@ impl PickerSheet {
         self.reshow(false, cx);
     }
 
+    /// The newest rows of the list that was asked for `scope` are handed in while the older ones are still being read: they are listed and can be picked, and the light is on the first
+    /// of them. `grew` adds the older rows when the whole list is read.
+    pub(super) fn set_first(&mut self, props: Props, scope: Scope, cx: &mut Context<Self>) {
+        self.props = props;
+        self.scope = scope;
+        self.load = Load::More;
+        self.glances.clear();
+        self.reshow(false, cx);
+    }
+
+    /// The older rows joined the end of the list that is listed (`Props::items` grew at its end): they are listed, and what the person is looking at stays where it is. The light stays on its row (found by
+    /// its id), the list stays scrolled where it was (the light is not brought into view again), the rows that were listed keep their places (`picker::grown`) and the previews that were read stay read.
+    pub(super) fn grew(&mut self, props: Props, scope: Scope, cx: &mut Context<Self>) {
+        let lit = self.lit_id().map(str::to_string);
+        let wanted = self.previews_wanted();
+        let was = std::mem::take(&mut self.shown);
+        self.props = props;
+        self.scope = scope;
+        self.load = Load::Ready;
+        let query = self.query(cx);
+        self.shown = picker::grown(&was, picker::shown(&self.props, &query));
+        let at = lit.and_then(|id| self.props.items.iter().position(|item| item.id == id));
+        self.lit = picker::keep_lit(&self.shown, at);
+        // The previews are asked for again only where the older rows changed which are wanted: the rest of the light that is going on is not begun again (the preview that it waits for would come
+        // later by as long as the older rows took to read), and a round that is being read is not read again.
+        if self.previews_wanted() != wanted {
+            self.lit_moved(false, cx);
+        }
+        cx.notify();
+    }
+
     /// The list could not be read: the sheet says why, in the place of the list.
     pub(super) fn fail(&mut self, why: String, cx: &mut Context<Self>) {
         self.load = Load::Failed(why);
@@ -242,17 +289,22 @@ impl PickerSheet {
         cx.notify();
     }
 
-    /// The list is being read again (the other scope was asked for).
+    /// The list is being read again (the other scope was asked for): what was read for the rows of the list that is let go is let go with it, and the light is on none.
     pub(super) fn reading(&mut self, scope: Scope, cx: &mut Context<Self>) {
         self.scope = scope;
         self.load = Load::Reading;
         self.shown = Shown::default();
         self.lit = None;
+        self.glances.clear();
+        self.resting = None;
         cx.notify();
     }
 
-    /// What the preview says of the row `id` was read.
+    /// What the preview says of the row `id` was read. A row that the list does not have (the list was read again for the other scope, and the preview is of one that only the first had) takes no place.
     pub(super) fn set_glance(&mut self, id: String, glance: Glance, cx: &mut Context<Self>) {
+        if !self.props.items.iter().any(|item| item.id == id) {
+            return;
+        }
         self.glances.insert(id, glance);
         cx.notify();
     }
@@ -260,6 +312,18 @@ impl PickerSheet {
     /// What `lit` is, as the id of its row.
     pub(super) fn lit_id(&self) -> Option<&str> {
         self.lit.and_then(|at| self.props.items.get(at)).map(|item| item.id.as_str())
+    }
+
+    /// How far the list is scrolled from its top, in points, for a test.
+    #[cfg(test)]
+    pub(super) fn scrolled(&self) -> f32 {
+        -f32::from(self.scroll.offset().y)
+    }
+
+    /// The list scrolled by a hand to `y` points from its top, for a test.
+    #[cfg(test)]
+    pub(super) fn scroll_by_hand(&self, y: f32) {
+        self.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-y)));
     }
 
     fn query(&self, cx: &gpui_kit::App) -> String {
@@ -284,6 +348,8 @@ impl PickerSheet {
     }
 
     fn searched(&mut self, cx: &mut Context<Self>) {
+        // The rows that a round of previews is being read for are not the ones that stand under the new words: the round ends, and the light asks for its own when it has rested.
+        cx.emit(SheetEvent::Glance(Vec::new()));
         self.reshow(false, cx);
         self.scroll.scroll_to_item(0);
     }
@@ -301,20 +367,50 @@ impl PickerSheet {
         if matches!(self.props.layout, Layout::Plain | Layout::Info) {
             return;
         }
-        let Some(item) = self.lit.and_then(|at| self.props.items.get(at)) else { return };
-        if item.glance.is_some() || self.glances.contains_key(&item.id) {
+        if self.previews_wanted().is_empty() {
             return;
         }
-        let id = item.id.clone();
+        // What is wanted is asked again after the rest: the light may have moved on, and the list may have been scrolled.
         self.resting = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(REST).await;
             this.update(cx, |this, cx| {
-                if this.lit_id() == Some(id.as_str()) && !this.glances.contains_key(&id) {
-                    cx.emit(SheetEvent::Glance(id));
+                let ids = this.previews_wanted();
+                if !ids.is_empty() {
+                    cx.emit(SheetEvent::Glance(ids));
                 }
             })
             .ok();
         }));
+    }
+
+    /// The light was put on a row by a press: no key is held down that moves it on, so what it wants is asked for at once and not after the rest that an arrow takes.
+    fn lit_placed(&mut self, cx: &mut Context<Self>) {
+        self.resting = None;
+        if matches!(self.props.layout, Layout::Plain | Layout::Info) {
+            return;
+        }
+        let ids = self.previews_wanted();
+        if !ids.is_empty() {
+            cx.emit(SheetEvent::Glance(ids));
+        }
+    }
+
+    /// The ids of the rows whose previews are to be read now, in the order they are read (`picker::read_order`): the one that is lit first, and then the rows that the window of the list draws and
+    /// the ones round it, so that an arrow finds the preview of the row it lights where it is already. A row that has its preview (it came with the row, or it was read) is not asked for again.
+    fn previews_wanted(&self) -> Vec<String> {
+        let rows: Vec<usize> = self.shown.items().collect();
+        let Some(lit) = self.lit.and_then(|lit| rows.iter().position(|at| *at == lit)) else { return Vec::new() };
+        let on_screen = if self.scroll.children_count() == 0 {
+            // The list has not been drawn yet, and there is no saying which rows it shows: the page that the arrows of a page move.
+            lit.saturating_sub(PAGE as usize / 2)..lit + PAGE as usize
+        } else {
+            picker::on_screen(&self.shown, self.scroll.top_item(), self.scroll.bottom_item())
+        };
+        let missing = |at: usize| self.props.items.get(at).is_some_and(|item| item.glance.is_none() && !self.glances.contains_key(&item.id));
+        picker::read_order(&rows, lit, on_screen, picker::MOST_AHEAD, missing)
+            .into_iter()
+            .filter_map(|at| self.props.items.get(at).map(|item| item.id.clone()))
+            .collect()
     }
 
     /// The glance of the lit row: the one its row carries, or the one that was read for it.
@@ -370,7 +466,7 @@ impl PickerSheet {
     }
 
     fn pick(&mut self, how: Do, cx: &mut Context<Self>) {
-        if self.props.action(how).is_none() || self.load != Load::Ready {
+        if self.props.action(how).is_none() || !self.load.can_pick() {
             return;
         }
         let Some(item) = self.lit.and_then(|at| self.props.items.get(at)) else { return };
@@ -393,7 +489,10 @@ impl PickerSheet {
 
     fn click_row(&mut self, at: usize, clicks: usize, cx: &mut Context<Self>) {
         self.lit = Some(at);
-        self.lit_moved(false, cx);
+        // The second press of a double press picks the row, and a preview is of no use to it.
+        if clicks < 2 {
+            self.lit_placed(cx);
+        }
         cx.notify();
         if clicks >= 2 {
             self.pick(Do::Pick, cx);
@@ -423,6 +522,9 @@ impl PickerSheet {
         let state = match &self.load {
             Load::Reading => "reading".to_string(),
             Load::Failed(why) => format!("failed: {why}"),
+            // None of the newest rows is what the words ask for, and the older ones are still coming: it is not empty yet.
+            Load::More if rows.is_empty() => "reading".to_string(),
+            Load::More => "ready, older ones coming".to_string(),
             Load::Ready if rows.is_empty() => format!("empty: {}", self.empty_words(&self.query(cx))),
             Load::Ready => "ready".to_string(),
         };
@@ -582,6 +684,7 @@ impl PickerSheet {
             move || close_name.clone(),
         );
         let count = SharedString::from(match &self.load {
+            // The number is the whole list's: it is not said while older rows that are still being read may add to it.
             Load::Ready => format!("{}", self.shown.count),
             _ => String::new(),
         });
@@ -693,9 +796,13 @@ impl PickerSheet {
                 let name = self.name_of("failed");
                 return named(self.centered(why.clone(), theme.danger), move || name.clone()).into_any_element();
             }
-            Load::Ready => {}
+            Load::Ready | Load::More => {}
         }
         if self.shown.lines.is_empty() {
+            // The newest rows are here and none of them is what the words ask for: the older ones are still coming, and the list is not said to be empty before they have.
+            if self.load == Load::More {
+                return self.skeleton();
+            }
             let query = self.query(cx);
             let words = self.empty_words(&query);
             let name = self.name_of("empty");
@@ -729,6 +836,11 @@ impl PickerSheet {
                 }
             }
         }
+        // Where the older rows will stand, still: the rows above it do not move when they come.
+        if self.load == Load::More {
+            let more = self.name_of("more");
+            rows.push(named(div().flex_none().flex().flex_col().children(skeleton_rows(theme, 2)), move || more.clone()).into_any_element());
+        }
         let name = self.name_of("list");
         named(
             div()
@@ -755,22 +867,8 @@ impl PickerSheet {
 
     /// The list while it is read: bars where the rows will be, still (a bar that pulses asks for frames, and only a window that moves has it).
     fn skeleton(&self) -> AnyElement {
-        let theme = self.theme;
-        let bar = |width: f32, height: f32| div().h(px(height)).w(px(width)).shaped(Form::Chip).bg(design::fill(&theme, Tone::Sunken));
-        let rows = (0..6).map(|ix| {
-            div()
-                .flex_none()
-                .h(px(CARD_TWO))
-                .px(px(controls::MD))
-                .flex()
-                .flex_col()
-                .justify_center()
-                .gap(px(controls::SM))
-                .child(bar(180.0 + 40.0 * ((ix * 3) % 4) as f32, 10.0))
-                .child(bar(110.0 + 30.0 * ((ix * 5) % 3) as f32, 8.0))
-        });
         let name = self.name_of("loading");
-        named(div().flex_1().min_h_0().w_full().p(px(controls::SM)).flex().flex_col().overflow_hidden().children(rows), move || name.clone()).into_any_element()
+        named(div().flex_1().min_h_0().w_full().p(px(controls::SM)).flex().flex_col().overflow_hidden().children(skeleton_rows(self.theme, 6)), move || name.clone()).into_any_element()
     }
 
     /// One row of the list, as a card (a session) or as a line of facts (a model). `at` is its place among `props.items`, `n` its number among
@@ -1077,7 +1175,7 @@ impl PickerSheet {
         let kind = if action.primary { widgets::Kind::Primary } else if action.what == Do::Close { widgets::Kind::Quiet } else { widgets::Kind::Secondary };
         let what = action.what;
         let name = self.name_of(&part_of(what));
-        let off = action.off.is_some() || matches!(what, Do::Pick | Do::PickOther) && (self.lit.is_none() || self.load != Load::Ready);
+        let off = action.off.is_some() || matches!(what, Do::Pick | Do::PickOther) && (self.lit.is_none() || !self.load.can_pick());
         let reason = action.off;
         // A button that copies says `Copied` once it has: it keeps the box of the longer of its two words, so that what stands beside it does not slide (`widgets::button_of`).
         let button = match what {
@@ -1106,6 +1204,25 @@ impl PickerSheet {
         )
         .into_any_element()
     }
+}
+
+/// `count` bars where the rows of a list of cards will stand (`skeleton`, and the end of a list whose older rows are still being read).
+fn skeleton_rows(theme: Theme, count: usize) -> Vec<Div> {
+    let bar = |width: f32, height: f32| div().h(px(height)).w(px(width)).shaped(Form::Chip).bg(design::fill(&theme, Tone::Sunken));
+    (0..count)
+        .map(|ix| {
+            div()
+                .flex_none()
+                .h(px(CARD_TWO))
+                .px(px(controls::MD))
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(px(controls::SM))
+                .child(bar(180.0 + 40.0 * ((ix * 3) % 4) as f32, 10.0))
+                .child(bar(110.0 + 30.0 * ((ix * 5) % 3) as f32, 8.0))
+        })
+        .collect()
 }
 
 /// What a button of the foot is called in its probe name (`omp-resume-pick`, `omp-session-copy-0`): the name of the sheet and this.

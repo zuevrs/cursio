@@ -324,6 +324,51 @@ pub(super) fn step(shown: &Shown, lit: Option<usize>, by: isize) -> Option<usize
     Some(rows[to])
 }
 
+/// What the list shows after rows were added at the end of `Props::items` (the older sessions of a history that was read in two parts), `old` being what it showed before: the rows that were listed keep their
+/// places and the new rows stand after them. With no words in the search the groups do it already (an older row comes after the rows that are listed, in their group or in a later one), so the list is `new` as it
+/// is. With words the rows are ranked by how well they match, and a new row that matches better than a listed one would come above it, under the person's hand: it comes after the listed rows instead, and the
+/// next word typed ranks them all again.
+pub(super) fn grown(old: &Shown, new: Shown) -> Shown {
+    if !old.searching || !new.searching {
+        return new;
+    }
+    let listed = |at: &usize| new.lines.iter().any(|line| *line == Line::Item(*at));
+    let kept: Vec<Line> = old.items().filter(listed).map(Line::Item).collect();
+    let fresh: Vec<Line> = new.items().filter(|at| !old.items().any(|was| was == *at)).map(Line::Item).collect();
+    let lines: Vec<Line> = kept.into_iter().chain(fresh).collect();
+    let count = lines.len();
+    Shown { lines, hits: new.hits, count, searching: true }
+}
+
+/// How many previews are read in one round, the lit row's and those of the rows round it, and how far from the lit row a row may stand and have its preview read ahead of the arrow. A preview is two short
+/// reads of a file (`resume::preview_of`), so a dozen of them are no weight on a disk, and an arrow reaches its neighbours before the next rest; a list that was not walked is not read to its end.
+pub(super) const MOST_AHEAD: usize = 12;
+
+/// Which rows have their previews read, and in which order: the lit one first (the pane at the side shows it), then the rows that are on screen, the nearest to the lit one first and the one below it
+/// before the one above, and then the rows beyond the screen in the same way, none of them further than `most` places from the lit one and `most` of them at the most. `rows` are the rows as the list stands,
+/// in order (`Shown::items`), `lit` is the place of the lit one among them, `on_screen` the places of the rows that the window of the list draws, and `wanted` says whether a row still needs its preview
+/// (one that was read takes no place of the `most`).
+pub(super) fn read_order(rows: &[usize], lit: usize, on_screen: std::ops::Range<usize>, most: usize, wanted: impl Fn(usize) -> bool) -> Vec<usize> {
+    let mut places: Vec<usize> = (0..rows.len()).filter(|place| place.abs_diff(lit) <= most && wanted(rows[*place])).collect();
+    places.sort_by_key(|place| (*place != lit, !on_screen.contains(place), place.abs_diff(lit), *place < lit));
+    places.into_iter().take(most).map(|place| rows[place]).collect()
+}
+
+/// The places, among the rows of `shown` (`Shown::items`), of the rows that stand on the lines `top` to `bottom` of the list: the first and the last line that the window of the list draws. No such row: none.
+pub(super) fn on_screen(shown: &Shown, top: usize, bottom: usize) -> std::ops::Range<usize> {
+    let mut place = 0;
+    let mut seen: Option<(usize, usize)> = None;
+    for (line, kind) in shown.lines.iter().enumerate() {
+        if matches!(kind, Line::Item(_)) {
+            if (top..=bottom).contains(&line) {
+                seen = Some((seen.map_or(place, |(first, _)| first), place));
+            }
+            place += 1;
+        }
+    }
+    seen.map_or(0..0, |(first, last)| first..last + 1)
+}
+
 /// What a press of a key means to the sheet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Means {
@@ -517,5 +562,86 @@ mod tests {
         assert_eq!(means("home", false, false, true, false, true), Means::First, "the chord of the start of the text is the sheet's with words in the search");
         assert_eq!(means("end", false, false, true, false, true), Means::Last);
         assert_eq!(means("down", false, false, true, false, false), Means::Last);
+    }
+
+    #[test]
+    fn the_lit_preview_is_read_first_then_the_rows_on_screen_nearest_first_and_then_the_rest() {
+        let rows: Vec<usize> = (0..20).collect();
+        // The window draws the places 4 to 9; the light is on 6.
+        let order = read_order(&rows, 6, 4..10, 20, |_| true);
+        assert_eq!(order[0], 6, "the lit row's own preview is first");
+        assert_eq!(order[1..6], [7, 5, 8, 4, 9], "then the rows on screen, nearest first, the one below before the one above");
+        assert_eq!(order[6..10], [3, 10, 2, 11], "then the rows beyond the screen, nearest first, below before above");
+        assert_eq!(order.len(), 20, "every row has a place");
+    }
+
+    #[test]
+    fn a_round_is_bounded_in_number_and_in_how_far_it_goes_and_a_row_that_was_read_takes_no_place_of_it() {
+        let rows: Vec<usize> = (100..140).collect();
+        // The light is on the place 20, and the rows with an even number are the ones that have no preview yet.
+        let order = read_order(&rows, 20, 16..24, 5, |row| row % 2 == 0);
+        assert_eq!(order, [120, 122, 118, 116, 124], "the lit row, then the ones on screen nearest first, then the one beyond the screen: the odd ones that stand between are left out");
+        assert_eq!(read_order(&rows, 20, 16..24, MOST_AHEAD, |_| true).len(), MOST_AHEAD, "no more than the most");
+        let far = read_order(&rows, 20, 16..24, 3, |row| row == 100 || row == 139);
+        assert!(far.is_empty(), "a row that stands further from the lit one than the most is left for when the light comes near it: {far:?}");
+        assert_eq!(read_order(&rows, 20, 16..24, 5, |_| false), Vec::<usize>::new(), "nothing is wanted, nothing is read");
+    }
+
+    #[test]
+    fn the_rows_on_screen_are_the_places_of_the_rows_on_the_lines_that_are_drawn() {
+        // Two groups: a heading, three rows, a heading, two rows.
+        let shown = Shown {
+            lines: vec![Line::Head(0), Line::Item(0), Line::Item(1), Line::Item(2), Line::Head(1), Line::Item(3), Line::Item(4)],
+            hits: Vec::new(),
+            count: 5,
+            searching: false,
+        };
+        assert_eq!(on_screen(&shown, 0, 2), 0..2, "a heading is no row: the lines 0 to 2 hold the rows at the places 0 and 1");
+        assert_eq!(on_screen(&shown, 3, 5), 2..4, "a heading in the middle is passed over");
+        assert_eq!(on_screen(&shown, 4, 4), 0..0, "a window that holds a heading only holds no row");
+        assert_eq!(on_screen(&shown, 5, 99), 3..5, "a bottom that is past the last line is the end of the list");
+        assert_eq!(on_screen(&Shown::default(), 0, 5), 0..0, "no list, no row");
+    }
+
+    #[test]
+    fn the_order_follows_the_rows_as_they_stand_and_not_their_numbers() {
+        // A list that a search left in the order of its scores: the neighbours of the lit row are the rows beside it in THAT order.
+        let rows = vec![9, 3, 7, 1, 5];
+        assert_eq!(read_order(&rows, 2, 0..5, 5, |_| true), [7, 1, 3, 5, 9]);
+    }
+
+    /// What a search shows when it lists the rows `rows`, in this order.
+    fn searched_rows(rows: &[usize]) -> Shown {
+        Shown { lines: rows.iter().map(|at| Line::Item(*at)).collect(), hits: Vec::new(), count: rows.len(), searching: true }
+    }
+
+    #[test]
+    fn the_rows_that_matched_keep_their_places_when_rows_are_added_to_the_end_of_a_search() {
+        let old = searched_rows(&[2, 0]);
+        // The longer list ranks a new row (3) best of all, and another new one (4) between the two that were there.
+        let grown = grown(&old, searched_rows(&[3, 0, 4, 2]));
+        assert_eq!(grown.items().collect::<Vec<_>>(), [2, 0, 3, 4], "the rows that were listed first, in their order; the new ones after them, in theirs");
+        assert_eq!(grown.count, 4);
+        assert!(grown.searching);
+    }
+
+    #[test]
+    fn a_list_with_no_words_is_what_it_is_made_again_and_a_search_that_listed_nothing_takes_the_new_rows() {
+        let old = Shown { lines: vec![Line::Head(0), Line::Item(0)], hits: Vec::new(), count: 1, searching: false };
+        let new = Shown { lines: vec![Line::Head(0), Line::Item(0), Line::Item(1)], hits: Vec::new(), count: 2, searching: false };
+        assert_eq!(grown(&old, new.clone()), new, "the groups already put the older rows after the ones that are listed");
+        assert_eq!(grown(&searched_rows(&[]), searched_rows(&[5, 1])).items().collect::<Vec<_>>(), [5, 1], "nothing was listed: the new rows are in the order of their score");
+        assert_eq!(grown(&searched_rows(&[4]), searched_rows(&[])).items().count(), 0, "a row that the longer list no longer lists is not kept");
+    }
+
+    #[test]
+    fn the_lines_of_a_list_that_grew_begin_with_the_lines_it_had() {
+        // Two groups of rows that are older and older: what is added at the end of the items stands at the end of a group or in a later one, and no line that was drawn moves.
+        let mut props = props(vec![item("a", "A", 0), item("b", "B", 0), item("c", "C", 1)]);
+        let before = shown(&props, "");
+        props.items.extend([item("d", "D", 1), item("e", "E", 1), item("f", "F", 2)]);
+        let after = shown(&props, "");
+        assert_eq!(after.lines[..before.lines.len()], before.lines[..], "the lines that stood stand where they stood");
+        assert!(after.lines.len() > before.lines.len(), "and the new rows are after them");
     }
 }

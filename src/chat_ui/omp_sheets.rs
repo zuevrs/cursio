@@ -17,10 +17,15 @@ mod tree;
 mod view;
 mod windows;
 mod foot;
+/// How long the sheet of omp's sessions takes to have a title to pick, measured on made-up histories (asked for by a variable: no ordinary run makes it).
+#[cfg(test)]
+mod resume_open_measure_tests;
 
 pub(super) use view::Open;
 pub(super) use windows::escape_twice;
 #[cfg(all(test, feature = "offscreen"))]
-pub(super) use host::settings_door_calls;
+pub(super) use host::{forget_previews, hold_the_previews, hold_the_rest, previews_arrived, settings_door_calls};
+#[cfg(all(test, feature = "offscreen"))]
+pub(super) use resume::FIRST_SESSIONS;
 #[cfg(all(test, feature = "offscreen"))]
 pub(super) use foot::{button_width, keys_were_drawn, the_foot_as_it_was};

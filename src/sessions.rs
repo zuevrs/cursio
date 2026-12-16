@@ -1082,8 +1082,8 @@ fn listed_by_files(past: &Past) -> bool {
     past.product.spec().asked_sessions.is_none() && !one_off::hidden(past)
 }
 
-/// How many of the newest files of each agent the first read of a project's list looks into (`earlier_listed_first`).
-const FIRST_FILES: usize = 48;
+/// How many of the newest files of each agent the first read of a project's list looks into (`earlier_listed_first`, and the sheet of omp's sessions' first rows).
+pub(crate) const FIRST_FILES: usize = 48;
 
 /// The newest rows of what `earlier_listed` lists, from the newest files of each agent only, so that the first rows of a project with thousands of sessions are known as soon as a
 /// few dozen files are read, and not when the heads of all of them are (the Sessions card shows them at once and reads the rest behind them). The rows are the newest of those files:

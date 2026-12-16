@@ -92,7 +92,7 @@ pub(super) fn folder_words(folder: &Path, home: Option<&Path>) -> String {
 /// What the disk says of a session that the list shows: how big its file is, and where the main button opens it (`Past::opening_from`: the folder of the session is told from the Thread's by following the links of both). Both are
 /// asked of the disk, so they are asked where the list is read, off the window's thread (`facts_of`), and the rows are made of them without asking anything (`props`): a folder that does not answer holds the reading of the list, and not a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Facts {
+pub(in crate::chat_ui) struct Facts {
     pub size: Option<u64>,
     pub opens: Opening,
 }
@@ -213,6 +213,23 @@ pub(super) fn actions(scope: Scope) -> Vec<Action> {
 /// The sessions of omp to list for `scope`, newest first. Reads files: it is called off the window's thread. A Thread's own session is among
 /// them (it is being written to), marked as the one this Thread is in.
 pub(super) fn list(folder: &Path, home: Option<&Path>, scope: Scope, now: SystemTime) -> Result<Vec<Past>, String> {
+    list_within(folder, home, scope, now, Reach::ALL, MOST_SESSIONS + 100)
+}
+
+/// How many sessions the first read of the list holds at most: the newest, as many as fill the sheet with some to scroll through while the rest is read.
+pub(in crate::chat_ui) const FIRST_SESSIONS: usize = 40;
+
+/// The newest of what `list` gives, read from the newest files only (`sessions::FIRST_FILES` of the folder's, and the first `FIRST_SESSIONS` rows of all of them), so that the first rows of a
+/// history of hundreds of files are known after a few dozen heads are read and not after all of them: the sheet lists them at once and reads the rest behind them (`rest_of`).
+/// The rows are the first of `list`'s in the same order; a folder whose newest files are mostly of other folders (a session of a folder inside this one stands in its own) has fewer here than it has.
+pub(super) fn list_first(folder: &Path, home: Option<&Path>, scope: Scope, now: SystemTime) -> Result<Vec<Past>, String> {
+    let mut found = list_within(folder, home, scope, now, Reach::newest(sessions::FIRST_FILES), FIRST_SESSIONS)?;
+    found.truncate(FIRST_SESSIONS);
+    Ok(found)
+}
+
+/// `list` over `reach` files, and for the list of all folders at most `most` rows.
+fn list_within(folder: &Path, home: Option<&Path>, scope: Scope, now: SystemTime, reach: Reach<'_>, most: usize) -> Result<Vec<Past>, String> {
     let Some(home) = home else { return Err("omp keeps its sessions in a folder that could not be found".to_string()) };
     if !home.join("sessions").is_dir() {
         return Ok(Vec::new());
@@ -225,12 +242,40 @@ pub(super) fn list(folder: &Path, home: Option<&Path>, scope: Scope, now: System
             {
                 roots.push(real);
             }
-            crate::vendors::omp::omp_sessions(Product::Omp, &roots, home, now, true, Reach::ALL)
+            crate::vendors::omp::omp_sessions(Product::Omp, &roots, home, now, true, reach)
         }
-        Scope::All => crate::vendors::omp::omp_every_session(Product::Omp, home, now, true, Reach::ALL, MOST_SESSIONS + 100),
+        Scope::All => crate::vendors::omp::omp_every_session(Product::Omp, home, now, true, reach, most),
     };
     found.sort_by_key(|past| std::cmp::Reverse(past.at));
     Ok(found)
+}
+
+/// The sessions of `whole`, the whole list, that the sheet does not list yet, with what the disk says of each (`facts_of`): the older ones, in the order `whole` has them, so many that the list is
+/// at most `MOST_SESSIONS` long (`more_of`). `shown` is what the sheet lists. Reads files: it is called off the window's thread.
+pub(super) fn rest_of(shown: &[Past], whole: Vec<Past>, thread: Option<&Path>) -> (Vec<Facts>, Vec<Past>) {
+    let more = more_of(shown, whole);
+    (facts_of(&more, thread), more)
+}
+
+/// What of `whole` is to be added to the end of `shown`: a row that is listed stays where it is and as it was read, and a row that is not listed comes after them, so that the rows that a person is
+/// looking at do not move when the rest of the list comes in. A session that was written to between the two reads, and so stands above the rows that are listed now (omp's own session of a Thread
+/// that is going on), is not added above them: it is the newest of the list the next time the sheet is opened. A session is listed once (by its id, as `props` makes the rows), and the list is at most
+/// `MOST_SESSIONS` long.
+pub(super) fn more_of(shown: &[Past], whole: Vec<Past>) -> Vec<Past> {
+    let mut seen: std::collections::HashSet<String> = shown.iter().map(|past| past.id.clone()).collect();
+    let oldest = shown.iter().map(|past| past.at).min();
+    let room = MOST_SESSIONS.saturating_sub(seen.len());
+    let mut more = Vec::new();
+    for past in whole {
+        if more.len() >= room {
+            break;
+        }
+        if oldest.is_some_and(|oldest| past.at > oldest) || !seen.insert(past.id.clone()) {
+            continue;
+        }
+        more.push(past);
+    }
+    more
 }
 
 /// What is read of a session's file for the pane at the side of the list.
@@ -360,6 +405,87 @@ mod tests {
 
     fn past(id: &str, title: &str, at: SystemTime, cwd: &str) -> Past {
         Past { product: Product::Omp, id: id.into(), title: title.into(), cwd: PathBuf::from(cwd), at, file: None, archived: false, named: false }
+    }
+
+    fn ids(list: &[Past]) -> Vec<&str> {
+        list.iter().map(|past| past.id.as_str()).collect()
+    }
+
+    #[test]
+    fn what_is_added_to_a_list_is_the_older_rows_after_the_listed_ones_and_nothing_above_them() {
+        let shown = vec![past("a", "A", ago(60), "/w"), past("b", "B", ago(120), "/w")];
+        // The whole list: the two that are listed, one older, and one that was written to since the first read (it stands above the listed rows now).
+        let whole = vec![past("n", "New", ago(10), "/w"), past("a", "A", ago(60), "/w"), past("b", "B", ago(120), "/w"), past("c", "C", ago(180), "/w"), past("d", "D", ago(240), "/w")];
+        assert_eq!(ids(&more_of(&shown, whole)), ["c", "d"], "the older rows, in their order; the rows that stand stay as they are and the newer one is left for the next time");
+    }
+
+    #[test]
+    fn an_empty_first_part_takes_the_whole_list_and_a_session_is_added_once() {
+        let whole = vec![past("a", "A", ago(60), "/w"), past("a", "A again", ago(61), "/w"), past("b", "B", ago(120), "/w")];
+        assert_eq!(ids(&more_of(&[], whole)), ["a", "b"], "nothing is listed: every row is new, and a session that is in the list twice is listed once (the first of its id)");
+    }
+
+    #[test]
+    fn the_rows_of_a_list_that_grew_begin_with_the_rows_it_had_each_in_its_place_and_its_group() {
+        // The newest rows are of today and of yesterday; the older ones that join them are of yesterday, of this week and of earlier.
+        let first = vec![past("a", "A", ago(3_600), "/w"), past("b", "B", ago(7_200), "/w"), past("c", "C", ago(86_400), "/w")];
+        let whole = vec![
+            first[0].clone(),
+            first[1].clone(),
+            first[2].clone(),
+            past("d", "D", ago(90_000), "/w"),
+            past("e", "E", ago(4 * 86_400), "/w"),
+            past("f", "F", ago(40 * 86_400), "/w"),
+        ];
+        let grown: Vec<Past> = first.iter().cloned().chain(more_of(&first, whole)).collect();
+        let before = props_in(&first, &[], Scope::Folder, None, noon(), 0, None, "w");
+        let after = props_in(&grown, &[], Scope::Folder, None, noon(), 0, None, "w");
+        let places = |props: &Props| props.items.iter().map(|item| (item.id.clone(), item.group)).collect::<Vec<_>>();
+        assert_eq!(after.items.len(), 6);
+        assert_eq!(places(&after)[..3], places(&before)[..], "the rows that were listed are the first rows, in their order and in their groups");
+        let laid = |props: &Props| super::super::picker::shown(props, "").lines;
+        assert_eq!(laid(&after)[..laid(&before).len()], laid(&before)[..], "and the lines that were drawn are the first lines now: nothing that stood moves when the older rows come");
+    }
+
+    #[test]
+    fn the_list_with_what_is_added_is_never_longer_than_the_most_that_the_sheet_lists() {
+        let shown: Vec<Past> = (0..30).map(|at| past(&format!("s{at}"), "S", ago(60 + at), "/w")).collect();
+        let whole: Vec<Past> = (0..400).map(|at| past(&format!("s{at}"), "S", ago(60 + at), "/w")).collect();
+        let more = more_of(&shown, whole);
+        assert_eq!(shown.len() + more.len(), MOST_SESSIONS);
+        assert_eq!(more.first().map(|past| past.id.as_str()), Some("s30"), "the rows that follow the listed ones");
+    }
+
+    /// An omp home with `count` sessions of `/w` in the folder omp files them in, the newest called `Session 000`, each a minute older than the one before it.
+    fn home_with(name: &str, count: usize) -> PathBuf {
+        let home = crate::testkit::scratch::fresh(&format!("resume-first-{name}"));
+        let dir = home.join("sessions").join("--w--");
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = sessions::wall_now();
+        for at in 0..count {
+            let path = dir.join(format!("2026-10-27T09-00-00-000Z_s{at:04}.jsonl"));
+            let lines = [
+                format!(r#"{{"type":"title","title":"Session {at:03}"}}"#),
+                format!(r#"{{"type":"session","id":"s{at:04}","cwd":"/w"}}"#),
+                r#"{"type":"message","message":{"role":"user","content":"Go"}}"#.to_string(),
+            ];
+            std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(now - Duration::from_secs(300 + 60 * at as u64)).unwrap();
+        }
+        home
+    }
+
+    #[test]
+    fn the_first_read_is_the_front_of_the_whole_list_and_has_few_rows_of_a_long_history() {
+        let home = home_with("front", 120);
+        let now = sessions::wall_now();
+        for scope in [Scope::Folder, Scope::All] {
+            let first = list_first(Path::new("/w"), Some(&home), scope, now).unwrap();
+            let whole = list(Path::new("/w"), Some(&home), scope, now).unwrap();
+            assert_eq!(first.len(), FIRST_SESSIONS, "{scope:?}: only the newest");
+            assert!(whole.len() > FIRST_SESSIONS, "{scope:?}: and the whole list has more");
+            assert_eq!(ids(&first), ids(&whole[..first.len()]), "{scope:?}: the same rows in the same order, so that the rest can follow them");
+        }
     }
 
     #[test]

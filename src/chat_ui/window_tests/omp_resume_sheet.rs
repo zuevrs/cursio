@@ -350,4 +350,9 @@ fn a_session_of_another_folder_picked_with_return_opens_in_a_new_tab_and_the_pro
     .unwrap();
 }
 
+mod growth;
+mod order;
 mod other_folder;
+mod previews;
+mod stale;
+mod staged;

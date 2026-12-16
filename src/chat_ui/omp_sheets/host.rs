@@ -26,6 +26,85 @@ pub(in crate::chat_ui) fn settings_door_calls() -> usize {
     SETTINGS_DOOR.with(std::cell::Cell::get)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What holds the second part of the list of sessions back (`hold_the_rest`), for a test that stands between the newest rows and the whole list.
+    static REST_HELD: std::cell::RefCell<Option<futures::channel::oneshot::Receiver<()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The whole list of sessions is not read, after the newest rows of it were handed to the sheet, until what this gives back sends (or is dropped): a test that opens the sheet, and
+/// looks at it and works it as it is while the rest is not there, holds it so. It holds the next reading only.
+#[cfg(test)]
+pub(in crate::chat_ui) fn hold_the_rest() -> futures::channel::oneshot::Sender<()> {
+    let (release, held) = futures::channel::oneshot::channel();
+    REST_HELD.with(|slot| *slot.borrow_mut() = Some(held));
+    release
+}
+
+/// Waits for what `hold_the_rest` holds back, where a test holds it; at once otherwise.
+#[cfg(test)]
+async fn the_rest_may_go() {
+    let held = REST_HELD.with(|slot| slot.borrow_mut().take());
+    if let Some(held) = held {
+        let _ = held.await;
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The sessions whose previews reached the sheet, in the order they did (`previews_arrived`).
+    static ARRIVED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Notes that the preview of the session `id` reached the sheet.
+#[cfg(test)]
+fn previews_arrived_log(id: &str) {
+    ARRIVED.with(|log| log.borrow_mut().push(id.to_string()));
+}
+
+/// The sessions whose previews reached the sheet on this thread since `forget_previews`, in the order they did, for a test of what is read first.
+#[cfg(test)]
+pub(in crate::chat_ui) fn previews_arrived() -> Vec<String> {
+    ARRIVED.with(|log| log.borrow().clone())
+}
+
+/// Forgets what `previews_arrived` told.
+#[cfg(test)]
+pub(in crate::chat_ui) fn forget_previews() {
+    ARRIVED.with(|log| log.borrow_mut().clear());
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What holds the next preview back before it is handed to the sheet (`hold_the_previews`).
+    static PREVIEW_HELD: std::cell::RefCell<Option<futures::channel::oneshot::Receiver<()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The next preview that is read is not handed to the sheet until what this gives back sends (or is dropped): a test that ends or overtakes a round of previews while one is on its way holds it so. It holds the
+/// next one only.
+#[cfg(test)]
+pub(in crate::chat_ui) fn hold_the_previews() -> futures::channel::oneshot::Sender<()> {
+    let (release, held) = futures::channel::oneshot::channel();
+    PREVIEW_HELD.with(|slot| *slot.borrow_mut() = Some(held));
+    release
+}
+
+/// Waits for what `hold_the_previews` holds back, where a test holds it; at once otherwise.
+#[cfg(test)]
+async fn the_preview_may_go() {
+    let held = PREVIEW_HELD.with(|slot| slot.borrow_mut().take());
+    if let Some(held) = held {
+        let _ = held.await;
+    }
+}
+
+/// Which part of the list of sessions a reading brought in: the newest rows, or the older ones that join the end of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    First,
+    Rest,
+}
+
 /// What a sheet is of: the names of its controls begin with it.
 pub(in crate::chat_ui) const RESUME: &str = "omp-resume";
 pub(in crate::chat_ui) const MODELS: &str = "omp-models";
@@ -39,6 +118,20 @@ impl ChatView {
     #[cfg(test)]
     pub fn picker_sheet_report(&self, cx: &App) -> Option<String> {
         self.picker_sheet.as_ref().map(|open| open.sheet.read(cx).report(cx))
+    }
+
+    /// How far the list of the sheet is scrolled from its top, in points, for a test: none while the sheet is shut.
+    #[cfg(test)]
+    pub fn picker_sheet_scrolled(&self, cx: &App) -> Option<f32> {
+        self.picker_sheet.as_ref().map(|open| open.sheet.read(cx).scrolled())
+    }
+
+    /// The list of the sheet scrolled by a hand to `y` points from its top, for a test.
+    #[cfg(test)]
+    pub fn picker_sheet_scroll_by_hand(&self, y: f32, cx: &App) {
+        if let Some(open) = &self.picker_sheet {
+            open.sheet.read(cx).scroll_by_hand(y);
+        }
     }
 
     /// The main button of the sheet's foot (its probe name and its words), for a test: none while the sheet is shut or where no button is the main one.
@@ -236,39 +329,86 @@ impl ChatView {
         }
     }
 
-    /// Reads the list of the sessions for `scope`, and what the disk says of each (how big its file is, and where it opens: `resume::facts_of`), off the window's thread, and hands them to the sheet.
+    /// Reads the list of the sessions for `scope` off the window's thread, in two parts: the newest rows first (`resume::list_first`), which the sheet lists at once, so that a title can be picked
+    /// while the rest is read, and then the whole list, of which the older rows join the end of what is listed (`resume::rest_of`). What the disk says of each row (how big its file is, and
+    /// where it opens: `resume::facts_of`) is read with the row. The two parts belong to this reading: a reading that is asked for after it (the other scope) lets what this one brings in
+    /// later go (`Open::epoch`).
     fn read_sessions(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let folder = self.thread_folder(cx).unwrap_or_default();
-        let home = self.picker_sheet.as_ref().and_then(|open| open.home.clone());
-        let now = sessions::wall_now();
         let thread = self.folder_it_said(cx);
+        let now = sessions::wall_now();
+        let Some(open) = &mut self.picker_sheet else { return };
+        open.epoch += 1;
+        let epoch = open.epoch;
+        open.now = now;
+        open.pasts.clear();
+        open.facts.clear();
+        // A round of previews that is going on was read for the rows of the list that is let go.
+        open.glancing = None;
+        let home = open.home.clone();
         let task = cx.spawn(async move |this, cx| {
-            let found = cx
+            let first = {
+                let (folder, home, thread) = (folder.clone(), home.clone(), thread.clone());
+                cx.background_executor()
+                    .spawn(async move { resume::list_first(&folder, home.as_deref(), scope, now).map(|found| (resume::facts_of(&found, thread.as_deref()), found)) })
+                    .await
+            };
+            if this.update(cx, |this, cx| this.sessions_read(epoch, scope, Part::First, first, cx)).is_err() {
+                return;
+            }
+            #[cfg(test)]
+            the_rest_may_go().await;
+            let Ok(shown) = this.update(cx, |this, _| this.picker_sheet.as_ref().map(|open| open.pasts.clone()).unwrap_or_default()) else { return };
+            let rest = cx
                 .background_executor()
-                .spawn(async move { resume::list(&folder, home.as_deref(), scope, now).map(|found| (resume::facts_of(&found, thread.as_deref()), found)) })
+                .spawn(async move { resume::list(&folder, home.as_deref(), scope, now).map(|whole| resume::rest_of(&shown, whole, thread.as_deref())) })
                 .await;
-            this.update(cx, |this, cx| this.sessions_read(scope, found, cx)).ok();
+            this.update(cx, |this, cx| this.sessions_read(epoch, scope, Part::Rest, rest, cx)).ok();
         });
         if let Some(open) = &mut self.picker_sheet {
             open.reading = Some(task);
         }
     }
 
-    /// The sessions came: they are what the sheet lists, in the groups of the day.
-    fn sessions_read(&mut self, scope: Scope, found: Result<(Vec<resume::Facts>, Vec<Past>), String>, cx: &mut Context<Self>) {
-        let Some(open) = self.picker_sheet.as_ref().filter(|open| open.sheet.read(cx).name() == RESUME) else { return };
+    /// The rows of the sheet from what the live reading has so far.
+    fn resume_props(&self, scope: Scope, cx: &App) -> Option<Props> {
+        let open = self.picker_sheet.as_ref()?;
+        let folder = self.thread_folder(cx).unwrap_or_default();
+        let current = self.terminal.read(cx).session().map(str::to_string);
+        Some(resume::props(&open.pasts, &open.facts, scope, current.as_deref(), open.now, crate::procinfo::home().as_deref(), &sessions::folder_name(&folder)))
+    }
+
+    /// A part of the list came. The newest rows are what the sheet lists at once, and can be picked; the older ones are added after them when the whole list is read. A part of a reading that is
+    /// not the live one any more (the other scope was asked for since) is let go. The newest rows that are none (the newest files are of other folders) are not said: the whole list is waited for.
+    fn sessions_read(&mut self, epoch: u64, scope: Scope, part: Part, found: Result<(Vec<resume::Facts>, Vec<Past>), String>, cx: &mut Context<Self>) {
+        let Some(open) = self.picker_sheet.as_mut().filter(|open| open.epoch == epoch && open.sheet.read(cx).name() == RESUME) else { return };
         let sheet = open.sheet.clone();
-        match found {
-            Ok((facts, found)) => {
-                let folder = self.thread_folder(cx).unwrap_or_default();
-                let current = self.terminal.read(cx).session().map(str::to_string);
-                let props = resume::props(&found, &facts, scope, current.as_deref(), sessions::wall_now(), crate::procinfo::home().as_deref(), &sessions::folder_name(&folder));
-                if let Some(open) = &mut self.picker_sheet {
-                    open.pasts = found;
+        match (found, part) {
+            (Ok((facts, found)), Part::First) => {
+                if found.is_empty() {
+                    return;
                 }
-                sheet.update(cx, |sheet, cx| sheet.set_props(props, scope, cx));
+                open.pasts = found;
+                open.facts = facts;
+                if let Some(props) = self.resume_props(scope, cx) {
+                    sheet.update(cx, |sheet, cx| sheet.set_first(props, scope, cx));
+                }
             }
-            Err(why) => sheet.update(cx, |sheet, cx| sheet.fail(why, cx)),
+            (Ok((facts, found)), Part::Rest) => {
+                open.pasts.extend(found);
+                open.facts.extend(facts);
+                if let Some(props) = self.resume_props(scope, cx) {
+                    sheet.update(cx, |sheet, cx| sheet.grew(props, scope, cx));
+                }
+            }
+            (Err(why), Part::Rest) if open.pasts.is_empty() => sheet.update(cx, |sheet, cx| sheet.fail(why, cx)),
+            // The newest rows are listed and the rest could not be read: what is listed is all there is, and it can be worked.
+            (Err(_), Part::Rest) => {
+                if let Some(props) = self.resume_props(scope, cx) {
+                    sheet.update(cx, |sheet, cx| sheet.grew(props, scope, cx));
+                }
+            }
+            (Err(_), Part::First) => {}
         }
     }
 
@@ -283,27 +423,43 @@ impl ChatView {
                     self.read_sessions(scope, cx);
                 }
             }
-            SheetEvent::Glance(id) => self.read_glance(id.clone(), cx),
+            SheetEvent::Glance(ids) => self.read_glances(ids.clone(), cx),
             SheetEvent::Pick(id, how) => self.picker_pick(id.clone(), *how, window, cx),
             SheetEvent::Ask => self.ask_for_own_words(window, cx),
             SheetEvent::AskContext => self.ask_for_the_parts(window, cx),
         }
     }
 
-    /// The preview of a session: its first words and its last, read from its file off the window's thread.
-    fn read_glance(&mut self, id: String, cx: &mut Context<Self>) {
-        let Some(past) = self.picker_sheet.as_ref().and_then(|open| open.pasts.iter().find(|past| resume::id_of(past) == id).cloned()) else { return };
-        let now = sessions::wall_now();
+    /// The previews of the sessions `ids`, each its first words and its last, read from the file off the window's thread one after the other, in the order `ids` are in, and each handed to the sheet as it is
+    /// read: the preview of the row that is lit comes first and is on the pane while the ones round it are read. A round that is asked for takes the place of the one that is going on (the light moved on, or the
+    /// words changed: an empty round is only that), and a round that belongs to a reading of the list that is not the live one any more (the other scope was asked for) reads no more and hands nothing in.
+    fn read_glances(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
+        let Some(open) = self.picker_sheet.as_mut() else { return };
+        open.glancing = None;
+        let epoch = open.epoch;
+        let wanted: Vec<(String, Past)> =
+            ids.into_iter().filter_map(|id| open.pasts.iter().find(|past| resume::id_of(past) == id).cloned().map(|past| (id, past))).collect();
+        if wanted.is_empty() {
+            return;
+        }
         let home = crate::procinfo::home();
-        let key = id.clone();
         let task = cx.spawn(async move |this, cx| {
-            let glance: Glance = cx.background_executor().spawn(async move { resume::glance_of(&past, now, home.as_deref()) }).await;
-            this.update(cx, |this, cx| {
-                if let Some(open) = &this.picker_sheet {
-                    open.sheet.update(cx, |sheet, cx| sheet.set_glance(key, glance, cx));
+            for (id, past) in wanted {
+                let (now, home) = (sessions::wall_now(), home.clone());
+                let glance: Glance = cx.background_executor().spawn(async move { resume::glance_of(&past, now, home.as_deref()) }).await;
+                #[cfg(test)]
+                the_preview_may_go().await;
+                let live = this.update(cx, |this, cx| {
+                    let Some(open) = this.picker_sheet.as_ref().filter(|open| open.epoch == epoch) else { return false };
+                    #[cfg(test)]
+                    previews_arrived_log(&id);
+                    open.sheet.update(cx, |sheet, cx| sheet.set_glance(id, glance, cx));
+                    true
+                });
+                if !live.unwrap_or(false) {
+                    return;
                 }
-            })
-            .ok();
+            }
         });
         if let Some(open) = &mut self.picker_sheet {
             open.glancing = Some(task);
