@@ -1489,6 +1489,15 @@ mod standing_strip;
 mod thread_scratch;
 #[cfg(all(test, feature = "offscreen"))]
 mod thread_scratch_tests;
+// A stand-in for an agent's adapter that leaves a marker where it works, and what the two lines of the menu of a Thread with no project leave of the agent.
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_attach_kit_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_scratch_stay_tests;
+// A Thread with no project goes on in a project that exists, with the conversation it has (`Continue in project`): what decides it, the new Thread that is made ready apart, and the swap.
+mod thread_attach;
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_attach_tests;
 // The list of tabs at the side put in order by the person's choice (`list_sort`): what each tab is read by, what the layout keeps, and the line of the funnel's menu that picks it.
 mod list_sort;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2520,6 +2529,8 @@ struct Pane {
     browser: Option<browser_view::BrowserSeat>,
     /// The start of the program for which the person pressed the cross of the line that offers its Thread (`thread_offer`): that start is not offered again, the next one is.
     offer_closed: Option<Instant>,
+    /// The Thread of this pane is being continued in a project while this stands (`thread_attach.rs`): the new Thread that is made ready apart from the window, and which try it is.
+    attaching: Option<thread_attach::Attaching>,
 }
 
 impl Pane {

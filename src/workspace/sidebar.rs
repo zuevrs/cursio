@@ -259,6 +259,9 @@ pub(super) enum TabDo {
     /// Move the tab to another project of the window, picked from the page that the palette's `Move tab to project...` opens (`tab_to_project.rs`, b4266): the way of the keyboard and of the menu to what a
     /// drop on a heading does. A line of a tab while the window has a project that the tab is not in already.
     MoveToProject,
+    /// Go on with the Thread of the tab in a project that exists, in the folder of that project and with what was said in it, picked from the page that opens (`thread_attach.rs`): a line only a
+    /// Thread that has no project and has been spoken in has. `Move to project...` only puts the tab among the tabs of a project; this line is the one that moves the agent's work.
+    ContinueInProject,
 }
 
 /// What the window keeps of the sidebar.
@@ -590,7 +593,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Rename => assets::PENCIL,
         TabDo::Mark => assets::BOT,
         TabDo::Pin | TabDo::Unpin => assets::PIN,
-        TabDo::LetGo | TabDo::Fold | TabDo::TurnIntoProject | TabDo::MoveToProject => assets::FOLDER,
+        TabDo::LetGo | TabDo::Fold | TabDo::TurnIntoProject | TabDo::MoveToProject | TabDo::ContinueInProject => assets::FOLDER,
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter | TabDo::CloseDone => assets::CLOSE,
         TabDo::Hook => assets::CROWN,
         TabDo::Mute | TabDo::Unmute => assets::BELL_OFF,
@@ -755,7 +758,7 @@ pub(super) fn tab_menu_group(what: TabDo) -> u8 {
         TabDo::Rename | TabDo::Mark | TabDo::Hook => 1,
         TabDo::Pin | TabDo::Unpin | TabDo::Mute | TabDo::Unmute | TabDo::MarkUnread | TabDo::MarkRead | TabDo::TurnIntoProject => 2,
         TabDo::MoveBack | TabDo::MoveForward | TabDo::MergeIntoFront | TabDo::MoveToWindow => 3,
-        TabDo::MoveToProject | TabDo::LetGo | TabDo::Fold => 4,
+        TabDo::ContinueInProject | TabDo::MoveToProject | TabDo::LetGo | TabDo::Fold => 4,
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter | TabDo::CloseDone => TAB_MENU_CLOSE,
     }
 }
@@ -828,6 +831,16 @@ pub(super) fn with_move_to_project_line(mut lines: Vec<(&'static str, &'static s
     if can {
         let at = lines.iter().position(|(_, _, what, _)| matches!(what, TabDo::LetGo | TabDo::Fold | TabDo::Close)).unwrap_or(lines.len());
         lines.insert(at, (tr!("Move to project\u{2026}"), "move-to-project", TabDo::MoveToProject, true));
+    }
+    lines
+}
+
+/// The line of the menu of a Thread that has no project and has been spoken in (`can`) that goes on with it in a project that exists (`thread_attach.rs`): the first of the lines about a project, before
+/// `Move to project...`, which only groups the tab. It opens the page of the projects.
+pub(super) fn with_continue_line(mut lines: Vec<(&'static str, &'static str, TabDo, bool)>, can: bool) -> Vec<(&'static str, &'static str, TabDo, bool)> {
+    if can {
+        let at = lines.iter().position(|(_, _, what, _)| matches!(what, TabDo::MoveToProject | TabDo::LetGo | TabDo::Fold | TabDo::Close)).unwrap_or(lines.len());
+        lines.insert(at, (tr!("Continue in project\u{2026}"), "continue-in-project", TabDo::ContinueInProject, true));
     }
     lines
 }
@@ -3580,6 +3593,7 @@ impl Workspace {
             self.can_merge_into_front(ix),
         );
         let items = with_window_line(items, self.can_move_to_window(self.tabs[ix].focused, cx));
+        let items = with_continue_line(items, self.block_of(tab).len() <= 1 && self.can_continue_in_a_project(tab, cx));
         let items = with_move_to_project_line(items, self.can_move_to_a_project(tab));
         let items = with_done_line(items, self.done_helpers_of_tab(ix, cx).iter().map(|(_, done)| done.len()).sum());
         // The colour of the tab is the mark of the pane in front of it: what is chosen now, and the line that the row of colours follows.
@@ -4069,6 +4083,7 @@ impl Workspace {
             TabDo::MarkUnread => self.mark_tab_unread(ix, cx),
             TabDo::MarkRead => self.mark_tab_read(ix, cx),
             TabDo::MoveToProject => self.open_move_to_project(tab, window, cx),
+            TabDo::ContinueInProject => self.begin_continue_in_project(tab, window, cx),
         }
         cx.notify();
     }

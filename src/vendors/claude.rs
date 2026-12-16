@@ -165,6 +165,8 @@ pub static SPEC: VendorSpec = VendorSpec {
         native_source: Some(crate::library::NativeSource::Claude),
         wire: "claude",
         in_a_thread: super::session_facts::InAThread::Never,
+        // Its sessions are files under `projects/<the folder, named by its path>`, and `claude --resume` looks only under the project of the folder it runs in.
+        in_another_folder: super::session_facts::InAnotherFolder::FiledByFolder,
         fork_at_a_message: true,
     },
     mcp_install: true,

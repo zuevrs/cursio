@@ -33,6 +33,20 @@ pub enum InAThread {
     SameFolder,
 }
 
+/// Whether the conversation of an agent can go on in another folder than the one it was begun in: the same session, opened with the new folder, and working there
+/// (`workspace::thread_attach`, `Continue in project`). It says what was CHECKED of the agent and never what it might do: a Thread of an agent that this does not
+/// clear is refused before anything is changed, in the words of what is known, and is not tried to see what comes of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InAnotherFolder {
+    /// Not checked: what a new card says until it is known otherwise, and what `NONE` says.
+    Unchecked,
+    /// Its history is filed by the folder it was made in (a place of its own in the agent's home that the folder names, or a header of the session that says it), so another folder does not
+    /// find the session, or finds it and works where it was made. Cursio does not move such a file.
+    FiledByFolder,
+    /// It opens the session it is asked for with the folder it is asked for, and its tools work in that folder.
+    Follows,
+}
+
 /// The facts of one card about its sessions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionFacts {
@@ -51,6 +65,8 @@ pub struct SessionFacts {
     pub wire: &'static str,
     /// Which sessions a Thread of it that is up can be sent to (`fix198`); `opening_from` is the one reader.
     pub in_a_thread: InAThread,
+    /// Whether a Thread of it can go on in a project folder that it was not begun in (`InAnotherFolder`).
+    pub in_another_folder: InAnotherFolder,
     /// Whether its ACP bridge forks a session at one message of it (`_meta.jetbrains.air.fork` of `session/fork`: the history up to that message and no more). A bridge that does not read the key forks the WHOLE
     /// session, which is what a person who cut it at an earlier answer must never be given, so a Thread asks this before it makes a fork at a message (`handoff::Route::AcpForkAt`) and the others keep the
     /// brief that starts a new session.
@@ -170,6 +186,7 @@ impl SessionFacts {
         native_source: None,
         wire: "",
         in_a_thread: InAThread::Never,
+        in_another_folder: InAnotherFolder::Unchecked,
         fork_at_a_message: false,
     };
 }

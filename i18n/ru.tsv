@@ -10300,3 +10300,36 @@ restart reload refresh reconnect begin start again agent thread session server s
 # A photo that is dropped or copied as a file and cannot be made a picture that an agent reads (chat_ui/picture_files.rs)
 {who} cannot read this kind of picture	{who} не читает картинки такого вида
 it cannot be read as a picture	его не удаётся прочитать как картинку
+# A Thread of no project that goes on in a project that exists (workspace/thread_attach.rs): the line of its tab's menu, the page of projects, what it says while it opens and why it does not
+A Thread on another computer cannot go on in a project of this one	Тред на другом компьютере нельзя продолжить в проекте этого компьютера
+This Thread is in a project already	Этот Тред уже в проекте
+Nothing was said in this Thread yet: begin a Thread in the project instead	В этом Треде пока ничего не сказано: лучше начните Тред в проекте
+This Thread has ended: resume it first, then choose a project	Этот Тред завершён: сначала возобновите его, потом выберите проект
+The agent is not up yet: choose a project when it is	Агент ещё не запустился: выберите проект, когда он будет готов
+{agent} has not said which session this Thread is, so it cannot go on in a project: nothing was changed	{agent} не сообщил, какая это сессия, поэтому Тред нельзя продолжить в проекте: ничего не изменено
+{agent} keeps a session with the folder it began in, so this Thread cannot go on in a project: nothing was changed	{agent} хранит сессию вместе с папкой, в которой она началась, поэтому этот Тред нельзя продолжить в проекте: ничего не изменено
+Cursio has not checked that {agent} can go on in another folder: nothing was changed	Cursio не проверил, что {agent} может продолжить сессию в другой папке: ничего не изменено
+Stop the agent first, then choose a project	Сначала остановите агента, потом выберите проект
+Answer the agent first, then choose a project	Сначала ответьте агенту, потом выберите проект
+Messages wait for the agent: let them go first, then choose a project	Сообщения ждут агента: пусть сначала уйдут, потом выберите проект
+The Thread is changing: choose a project in a moment	Тред сейчас меняется: выберите проект через мгновение
+The Thread changed while the project was opened: nothing was moved	Тред изменился, пока открывался проект: ничего не перенесено
+{project} is not a folder	{project} — не папка
+This Thread works in that folder already	Этот Тред уже работает в этой папке
+That folder belongs to a Thread of no project: choose a project	Эта папка принадлежит Треду без проекта: выберите проект
+{agent} did not open the session in {project}: the Thread stays where it was	{agent} не открыл сессию в {project}: Тред остался там, где был
+{agent} began another session in {project}: the Thread stays where it was	{agent} начал другую сессию в {project}: Тред остался там, где был
+{agent} started in another folder than {project}: the Thread stays where it was	{agent} запустился не в {project}, а в другой папке: Тред остался там, где был
+{agent} did not show what was said before in {project}: the Thread stays where it was	{agent} не показал, что говорилось раньше, в {project}: Тред остался там, где был
+{agent} did not come up in {project} in time: the Thread stays where it was	{agent} не запустился в {project} вовремя: Тред остался там, где был
+The link to the agent broke: the Thread stays where it was	Связь с агентом оборвалась: Тред остался там, где был
+A project is being opened for this Thread already	Для этого Треда уже открывается проект
+This Thread went back to an earlier agent, which keeps its rows apart: it cannot go on in a project	Этот Тред вернулся к прежнему агенту, который хранит свои строки отдельно: продолжить в проекте нельзя
+Continue {tab} in a project	Продолжить {tab} в проекте
+Opening this Thread in {project}…	Открываем этот Тред в {project}…
+Now working in {project}. Files from before stay in {earlier}.	Теперь работа идёт в {project}. Прежние файлы остались в {earlier}.
+Now working in {project}. Files from before stay where they were.	Теперь работа идёт в {project}. Прежние файлы остались на месте.
+Continue in project…	Продолжить в проекте…
+Continue a Thread in a project	Продолжить Тред в проекте
+continue here	продолжить здесь
+project folder continue go on thread work agent move here	проект папка продолжить дальше тред работа агент перенести сюда

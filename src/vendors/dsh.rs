@@ -175,6 +175,8 @@ pub static SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "dsh",
         in_a_thread: super::session_facts::InAThread::Never,
+        // Its history is read from the log of the folder it was made in (`tail_in`).
+        in_another_folder: super::session_facts::InAnotherFolder::FiledByFolder,
         fork_at_a_message: false,
     },
     mcp_install: false,

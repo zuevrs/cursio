@@ -743,6 +743,7 @@ pub static SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "devin",
         in_a_thread: super::session_facts::InAThread::Never,
+        in_another_folder: super::session_facts::InAnotherFolder::Unchecked,
         fork_at_a_message: false,
     },
     // True: `devin mcp add -s user` was run and wrote the file and the entry that `mcp_config_rel` and `mcp_shape` name (SEEN, 2026-11-21), and `cursio mcp install` puts Cursio's tools on

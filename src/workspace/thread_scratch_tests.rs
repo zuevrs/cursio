@@ -16,7 +16,7 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 const CLAUDE_ONLY: &[&str] = &["claude", "npx"];
 
 /// A window of two tabs along the side with Claude Code to start, and the switch as the test says it (None: as the window has it unsaid).
-fn window_with(cx: &mut TestAppContext, switch: Option<bool>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn window_with(cx: &mut TestAppContext, switch: Option<bool>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let made = two_tabs(cx, TabsLayout::Vertical, NewTabOpens::Thread);
     made.2.update(cx, |ws, _| {
         ws.config.scratch_threads = switch;
@@ -26,16 +26,16 @@ fn window_with(cx: &mut TestAppContext, switch: Option<bool>) -> (crate::probe::
 }
 
 /// A New Thread that starts in `cwd`, as the plus and the key start one: the pane it opened.
-fn thread_in(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, cwd: Option<PathBuf>) -> PaneId {
+pub(super) fn thread_in(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, cwd: Option<PathBuf>) -> PaneId {
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_thread_tab_in(cwd, false, window, cx))).expect("the window is open").expect("a Thread opened")
 }
 
 /// The folder that the pane works in, as the chip of its Thread says it.
-fn folder_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Option<PathBuf> {
+pub(super) fn folder_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Option<PathBuf> {
     cx.update(|cx| workspace.read(cx).folder_of_pane(pane, cx))
 }
 
-fn home() -> PathBuf {
+pub(super) fn home() -> PathBuf {
     crate::procinfo::home().expect("the test has a home folder")
 }
 

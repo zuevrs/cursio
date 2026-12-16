@@ -1092,6 +1092,7 @@ pub static SPEC: VendorSpec = VendorSpec {
         native_source: Some(crate::library::NativeSource::Hermes),
         wire: "hermes",
         in_a_thread: super::session_facts::InAThread::Never,
+        in_another_folder: super::session_facts::InAnotherFolder::Unchecked,
         fork_at_a_message: false,
     },
     // True with the YAML shape above: `cursio mcp install hermes` writes the block of `mcp_servers:` (NOT tried on a real Hermes, see `mcp_config_rel`), and `cursio mcp uninstall hermes` takes it out.

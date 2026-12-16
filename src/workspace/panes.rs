@@ -891,6 +891,27 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> PaneId {
+        let (id, terminal, thread_agent, pressed) = self.make_pane_terminal(cwd, input, program, cx);
+        let id = self.add_pane(id, terminal, window, cx);
+        if let Some(agent) = thread_agent {
+            self.start_clock(id, crate::switch_timeline::Way::NewThread, &agent, pressed, &[], cx);
+            // What the code that made the pane has still to say of it (the session it goes back to, what it carries) is said before this runs,
+            // and the first frame is drawn after it: the pane is a Thread from the start, not a bare shell until the program speaks.
+            cx.defer_in(window, move |this, _, cx| this.thread_at_once(id, cx));
+        }
+        id
+    }
+
+    /// The terminal of a new pane, begun with the line and the folder it is given and not yet a pane of the window: its number, the terminal, the agent that its line starts when
+    /// it starts a Thread, and when it was asked for. `spawn_pane_with_program` puts it in the window at once; a Thread that is to take the place of another when it is up
+    /// (`thread_attach.rs`) is kept apart until then.
+    pub(super) fn make_pane_terminal(
+        &mut self,
+        cwd: Option<PathBuf>,
+        input: Option<String>,
+        program: Option<Vec<String>>,
+        cx: &mut Context<Self>,
+    ) -> (PaneId, Entity<Terminal>, Option<String>, switch_timeline::Pressed) {
         let id = self.session.new_pane_id();
         let session = self.session.clone();
         let palette = self.theme.term;
@@ -922,14 +943,7 @@ impl Workspace {
             terminal.given_folders = given;
             terminal
         });
-        let id = self.add_pane(id, terminal, window, cx);
-        if let Some(agent) = thread_agent {
-            self.start_clock(id, crate::switch_timeline::Way::NewThread, &agent, pressed, &[], cx);
-            // What the code that made the pane has still to say of it (the session it goes back to, what it carries) is said before this runs,
-            // and the first frame is drawn after it: the pane is a Thread from the start, not a bare shell until the program speaks.
-            cx.defer_in(window, move |this, _, cx| this.thread_at_once(id, cx));
-        }
-        id
+        (id, terminal, thread_agent, pressed)
     }
 
     /// A pane the server was already running.
@@ -1204,6 +1218,7 @@ impl Workspace {
                 picture_told: false,
                 browser: None,
                 offer_closed: None,
+                attaching: None,
             },
         );
         id

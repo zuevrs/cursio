@@ -195,6 +195,8 @@ pub static SPEC: VendorSpec = VendorSpec {
         wire: "omp",
         // omp's `switch_session` takes the session's file and answers `cancelled` for one of another folder (`way_not_to_open`).
         in_a_thread: super::session_facts::InAThread::SameFolder,
+        // Its sessions are files under `sessions/<the folder>` with the folder in their header, and its own `switch_session` refuses a session of another folder.
+        in_another_folder: super::session_facts::InAnotherFolder::FiledByFolder,
         fork_at_a_message: false,
     },
     mcp_install: true,

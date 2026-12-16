@@ -663,6 +663,7 @@ pub static SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "droid",
         in_a_thread: super::session_facts::InAThread::Never,
+        in_another_folder: super::session_facts::InAnotherFolder::Unchecked,
         fork_at_a_message: false,
     },
     // True, as Devin's is: the two commands of `mcp_cli_setup` were RUN against the real program (SEEN, 2026-11-22, A1061b item 2: `droid mcp add cursio -- PROGRAM mcp` wrote `{"type":"stdio","command":...,

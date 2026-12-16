@@ -167,6 +167,8 @@ pub static SPEC: VendorSpec = VendorSpec {
         native_source: Some(crate::library::NativeSource::Codex),
         wire: "codex",
         in_a_thread: super::session_facts::InAThread::Never,
+        // Its rollouts are filed by date and not by folder, and its bridge hands the folder it is asked for to the thread that it resumes (read in the pinned bridge: not yet seen on a real Codex).
+        in_another_folder: super::session_facts::InAnotherFolder::Follows,
         fork_at_a_message: true,
     },
     mcp_install: true,

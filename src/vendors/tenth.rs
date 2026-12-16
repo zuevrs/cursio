@@ -134,6 +134,7 @@ pub static SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "tenth",
         in_a_thread: super::session_facts::InAThread::Never,
+        in_another_folder: super::session_facts::InAnotherFolder::Unchecked,
         fork_at_a_message: false,
     },
     mcp_install: true,

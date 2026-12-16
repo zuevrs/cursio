@@ -3032,6 +3032,9 @@ pub enum Choice {
     /// A profile that a person made in Settings, Agents (`Workspace::profile_lines`): a new Thread whose agent starts with the model, the effort and the mode that the profile names, as the line of
     /// the menu of the `+` starts it (`profile_tab.rs`). Found by its name among the agents to start, and never kept among what was picked lately (`key` is none): a profile can be edited or taken away.
     Profile(String),
+    /// A project of this Mac, in the list of `Continue in project...`: the Thread of the tab `tab`, a Thread that has no project, goes on in it with the conversation it has
+    /// (`Workspace::continue_in_project`). Never found by the one search and never kept among what was picked lately (`key` is none): which Thread the list was opened for is the window's state.
+    ContinueIn { tab: u64, root: PathBuf },
 }
 
 impl Choice {
@@ -3082,6 +3085,7 @@ impl Choice {
             | Choice::Pick { .. }
             | Choice::ThreadOn(_)
             | Choice::MoveTabTo { .. }
+            | Choice::ContinueIn { .. }
             | Choice::MovePaneTo { .. }
             | Choice::MovePaneToNewTab { .. }
             | Choice::Reconnect(_)
@@ -3775,6 +3779,22 @@ impl Entry {
             title: label.to_string(),
             detail: Some(detail),
             keywords: found_by(tr_const!("project folder group move tab put join send")),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
+
+    /// A project of this Mac, as a place for the Thread of the tab `tab` to go on in: its name as the list says it, and where it is, so that two projects of one name are told apart. `label` is what the
+    /// project is called where it is drawn (`Config::project_label`).
+    pub fn continue_in_project(tab: u64, root: &Path, label: &str, home: Option<&Path>) -> Entry {
+        Entry {
+            choice: Choice::ContinueIn { tab, root: root.to_path_buf() },
+            title: label.to_string(),
+            detail: Some(crate::projects::shown(root, home)),
+            keywords: found_by(tr_const!("project folder continue go on thread work agent move here")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -4594,6 +4614,12 @@ impl Palette {
     /// A palette of the computers that a Thread can be started on, to pick one (`New Thread on computer...`, b3539). `nothing` is what is said when there are none, and why.
     pub fn thread_hosts(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, tr!("Start a Thread on"), None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the projects of this Mac, in the order the list puts them in, to pick the one that a Thread of no project goes on in (`Continue in project...`). `nothing` is what is said when there
+    /// is no project to go on in.
+    pub fn continue_in_project(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, tr!("Continue a Thread in a project"), None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the folders and files that the last commands were about, newest first, to pick one to type into the pane. `nothing` is what is said when
@@ -6166,6 +6192,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::OpenFolder(_) => "open-folder-in-tab",
         // `ctl palette-move-to-project-0`: the rows of `Move tab to project...`, in the order the headings of the list are in.
         Choice::MoveTabTo { .. } => "move-to-project",
+        // `ctl palette-continue-in-project-0`: the rows of `Continue in project...`, the projects in the order the list puts them in.
+        Choice::ContinueIn { .. } => "continue-in-project",
         // `ctl palette-move-pane-to-0`: the rows of `Move pane to tab...`, the other tabs in the order of the row; `ctl palette-move-pane-to-new` is the row that a typed name makes at the foot of that list.
         Choice::MovePaneTo { .. } => "move-pane-to",
         Choice::MovePaneToNewTab { .. } => return "palette-move-pane-to-new".to_string(),
@@ -6378,6 +6406,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::RecentDirectory(_) => assets::FOLDER,
         Choice::OpenFolder(_) => assets::FOLDER,
         Choice::MoveTabTo { .. } => assets::FOLDER,
+        Choice::ContinueIn { .. } => assets::FOLDER,
         // A row of a plugin's list wears the picture that the plugin named for it (`Entry::logo`), and this one when it named none.
         Choice::PromptItem(_) => assets::CHEVRON_RIGHT,
         Choice::PromptOther => assets::PLUS,
@@ -6684,6 +6713,7 @@ impl Palette {
             Choice::OpenFolder(_) => vec![(ENTER, tr_const!("new tab"))],
             Choice::RecentDirectory(_) => vec![(ENTER, tr_const!("go"))],
             Choice::MoveTabTo { .. } | Choice::MovePaneTo { .. } => vec![(ENTER, tr_const!("move here"))],
+            Choice::ContinueIn { .. } => vec![(ENTER, tr_const!("continue here"))],
             Choice::MovePaneToNewTab { .. } => vec![(ENTER, tr_const!("new tab"))],
             // The page is for reading: the one key it has is the one that leaves it.
             Choice::KeyHelp(_) => vec![(ENTER, tr_const!("close"))],

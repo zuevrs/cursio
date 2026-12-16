@@ -199,6 +199,8 @@ pub static SPEC: VendorSpec = VendorSpec {
         native_source: Some(crate::library::NativeSource::Pi),
         wire: "pi",
         in_a_thread: super::session_facts::InAThread::Never,
+        // Its sessions are files under `sessions/--<the folder>--/` (`sessions::pi_sessions`).
+        in_another_folder: super::session_facts::InAnotherFolder::FiledByFolder,
         // Seen on a real pi (2026-12-12): its RPC `get_fork_messages` lists the messages of the PERSON on the branch, each with an 8-digit `entryId` and its exact words, and `fork` at one of them
         // makes a NEW session (a new id and file; the one it left is kept as it was) of what was said BEFORE that message: a turn in it does not know a word of what came after. So the bridge finds
         // the answer that the Thread names in what was said and forks before the message of the person that follows it (`acp::pi_rpc`, `place`), and where none follows it keeps the whole branch.

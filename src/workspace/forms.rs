@@ -1300,6 +1300,31 @@ impl Workspace {
                 }
             });
         }
+        self.swap_in_pane(id, new, ix, old_parent, children, window, cx);
+        if let Some((product, lookup_cwd, since, held)) = lookup {
+            self.lookup_switched_session(new, product, lookup_cwd, since, held, bridging, cx);
+        } else if let (Some(bridging), Some(job)) = (bridging, bridge_now) {
+            self.bridge_switched_pane(new, bridging, job, cx);
+        } else if !omp_ending.is_empty() {
+            self.release_when_omp_is_gone(new, omp_ending, cx);
+        }
+        cx.notify();
+        Some(new)
+    }
+
+    /// The pane `new`, which is a pane of the window already, takes the place of the pane `id` in the tab at `ix`: the server ends the old one and keeps its children running under the new,
+    /// the rail's links follow, the tab's tree and its floats name the new pane, and the keyboard is where it was. `old_parent` and `children` are the links of `id`, read before it went.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn swap_in_pane(
+        &mut self,
+        id: PaneId,
+        new: PaneId,
+        ix: usize,
+        old_parent: Option<PaneId>,
+        children: Vec<PaneId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.session.replace_pane(id, new);
         if let Some(parent) = old_parent {
             rail::set_parent(&(self.machine.clone(), new), Some((self.machine.clone(), parent)));
@@ -1322,15 +1347,6 @@ impl Workspace {
         // The layout names the pane that took the place at once, and not after the moment that it waits before it is written: a window that is gone before then (it was killed, or it crashed) would leave
         // the layout of before, which names a pane that the server has ended, so that on the next start the pane that replaced it would come back at the end of the row and the tab in front would be another.
         self.save_soon(cx);
-        if let Some((product, lookup_cwd, since, held)) = lookup {
-            self.lookup_switched_session(new, product, lookup_cwd, since, held, bridging, cx);
-        } else if let (Some(bridging), Some(job)) = (bridging, bridge_now) {
-            self.bridge_switched_pane(new, bridging, job, cx);
-        } else if !omp_ending.is_empty() {
-            self.release_when_omp_is_gone(new, omp_ending, cx);
-        }
-        cx.notify();
-        Some(new)
     }
 
     /// Refreshes `session/list` in the background (up to [`crate::asked::WITHIN_SWITCH`]) when a Terminal pane of an agent

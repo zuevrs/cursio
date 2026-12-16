@@ -1611,6 +1611,8 @@ impl Workspace {
             Choice::OpenFolder(path) => self.open_folder_in_new_tab(path, window, cx),
             // A project of the page that `Move tab to project...` and the line of a tab's menu open: the tab goes there as a drop on its heading does (`tab_to_project.rs`).
             Choice::MoveTabTo { tab, root } => self.move_tab_to_project(tab, &root, cx),
+            // A project of the page that the line `Continue in project...` of a Thread's menu opens: the Thread goes on there with what was said in it (`thread_attach.rs`).
+            Choice::ContinueIn { tab, root } => self.continue_in_project(tab, root, window, cx),
             // A tab of the page that `Move pane to tab...` opens: the pane goes there as a drop on the tab does; a name typed that no tab has makes a tab of that name for it (`pane_to_tab.rs`, b5118).
             Choice::MovePaneTo { pane, tab } => self.move_pane_picked(pane, tab, window, cx),
             Choice::MovePaneToNewTab { pane, name } => self.move_pane_to_new_tab(pane, &name, window, cx),
