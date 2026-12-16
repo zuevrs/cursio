@@ -71,6 +71,14 @@ impl ChatView {
         self.dictation.as_ref()
     }
 
+    /// Whether the strip stands where the row of the empty Thread (the folder and where it runs, `newroom::room_row`) stands. Where the field is in the middle of the pane there is no list
+    /// over it to give the strip room, so it hangs from the top edge of the card (`render.rs`), and that is the place of the row; the card lets the desktop through on the Glass, so the chips
+    /// showed through its chart and its words. While the strip is up it is the one owner of the place: the row keeps its room, so that the card does not move, and is not drawn, so that nothing of it
+    /// shows and no press reaches it. It holds for every stage of the strip, a talk that could not begin included, and the row is back the moment the strip goes.
+    pub(super) fn dictation_over_the_row(&self) -> bool {
+        self.dictation.is_some()
+    }
+
     /// The strip over the card while dictation is on, or nothing.
     pub(super) fn dictation_strip(&self) -> Option<AnyElement> {
         // The names of one frame: a strip that is gone leaves none of them.
