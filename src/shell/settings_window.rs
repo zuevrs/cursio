@@ -365,12 +365,12 @@ impl Shell {
 
     /// Where the window opens: where it stood the last time (in this run, or the one before, when it still fits on a screen that is there), else the size the card had, capped to the
     /// screen, in the middle of the first window. Windows takes a place for the main screen's unless the screen is named with it, so the screen comes with the place there, and the place
-    /// is kept whole in what the task bar leaves of its screen, as the first window's is (`app::place_on_windows`); the other systems are told no screen.
+    /// is kept whole in what the task bar leaves of its screen, as the first window's is (`app::place_on_screens`); the other systems are told no screen.
     pub(super) fn settings_bounds(&self, main: &Window, cx: &App) -> (Bounds<Pixels>, Option<gpui_kit::DisplayId>) {
         let least = (settings_ui::MIN_WIDTH, settings_ui::MIN_HEIGHT);
         let kept = self.settings_frame.or_else(|| (!self.scripted && !cfg!(test)).then(read_frame).flatten());
         if cfg!(windows) {
-            if let Some(placed) = kept.and_then(|frame| crate::app::place_on_windows(frame, least, cx)) {
+            if let Some(placed) = kept.and_then(|frame| crate::app::place_on_screens(frame, least, cx)) {
                 return placed;
             }
         } else {

@@ -1,4 +1,4 @@
-//! Where a window is opened again on a PC (`saved_place`, which `run` asks for the place that goes in the options of the window): the place that the layout file kept, inside the screen
+//! Where a window is opened again (`saved_place`, which `run` asks for the place that goes in the options of the window): the place that the layout file kept, inside the screen
 //! it was on, and a place that no screen shows (a monitor that was unplugged, a window pulled out of sight) put whole in the middle of the main screen, so that it is never where it
 //! cannot be seen (`WindowState::placed`). The screens are what the test platform has (`Platform::displays`, the work area of each); the file is the layout file of the test's own
 //! data folder, written the way the close button writes it (`State::save_for`) and read the way the start reads it (`State::load`).
@@ -66,10 +66,10 @@ fn a_window_that_was_closed_at_a_place_of_its_own_is_opened_again_at_that_place_
     assert!(!maximized, "and it is not maximized, because it was not");
     assert!(on_main, "the screen that the place is on is told to the system, and it is the main one here");
 
-    // Maximized when it was: the place under it is the one it goes back to when it is made normal, and it is kept.
+    // Maximized when it was, on a system whose windows are kept so (only Windows says it, `Shell::note_window`): the place under it is the one it goes back to when it is made normal, and it is kept.
     let state = kept(WindowState { x: own.0, y: own.1, width: own.2, height: own.3, maximized: true });
     let (place, maximized, _) = opened_at(cx, &state).expect("a place");
-    assert!(maximized, "a window that was maximized opens maximized");
+    assert_eq!(maximized, cfg!(windows), "a window that was maximized opens maximized where a window is kept so");
     assert!(near(place, own), "over the place it returns to: {place:?}");
     State::wait_for_saves();
 }
@@ -110,6 +110,24 @@ fn a_window_that_was_closed_off_every_screen_is_opened_again_whole_in_the_middle
     let state = kept(WindowState { x: own.0, y: own.1, width, height, maximized: false });
     let (place, _, _) = opened_at(cx, &state).expect("a place");
     assert!(near(place, own) && !near(place, middle), "a place on the screen stays: {place:?}");
+    State::wait_for_saves();
+}
+
+/// The monitor that a window was on is unplugged and another is plugged in before the next start: the place is put on the screen that there is now and that screen is named to the system,
+/// which opens a window on the main screen where none is named and counts its place from the corner of the screen it is told (a Mac), never named for the screen that is gone.
+#[gpui_kit::test]
+fn a_window_whose_screen_was_unplugged_is_opened_again_on_the_screen_that_is_left_and_the_system_is_told_that_one(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let mut made = Made::default();
+    made.add(config::state_path());
+    let own = own_place(main_screen(cx));
+    let state = kept(WindowState { x: own.0, y: own.1, width: own.2, height: own.3, maximized: false });
+    let gone = cx.update(|cx| cx.primary_display().map(|display| display.id())).expect("the test platform has a main screen");
+    cx.simulate_display_added(gpui_kit::DisplayId::new(2), None);
+    cx.simulate_display_removed(gone);
+    let (place, _, on_main) = opened_at(cx, &state).expect("a place, since a screen is left");
+    assert!(on_main, "the screen that the system is told is the main one that there is now, and not the one that went");
+    assert!(near(place, own), "at the place it had, as the screen that is left is as big as the one that went: {place:?} against {own:?}");
     State::wait_for_saves();
 }
 

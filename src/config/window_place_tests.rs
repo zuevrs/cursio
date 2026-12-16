@@ -1,7 +1,8 @@
-//! Where a window that was saved comes back on Windows (`WindowState::placed`): on its own screen when that screen is still there, whole inside the part
-//! of it that the task bar leaves; on the main screen, whole and in the middle, when its screen was unplugged; cut to the screen when it was bigger than
+//! Where a window that was saved comes back (`WindowState::placed`): on its own screen when that screen is still there, whole inside the part
+//! of it that the menu bar, the Dock or the task bar leaves; on the main screen, whole and in the middle, when its screen was unplugged; cut to the screen when it was bigger than
 //! the screen; and a window that was maximized stays maximized, with the place it returns to when it is made normal kept as it was. The file says
-//! `maximized` only when it is true, so what a Mac writes is what it wrote before and a file from before reads as a window that is not maximized.
+//! `maximized` only when it is true, so what a Mac writes is what it wrote before and a file from before reads as a window that is not maximized. The screens of a Mac are the last
+//! of the tests: each is counted from its own corner, so they lie over each other.
 
 use super::*;
 
@@ -297,4 +298,56 @@ fn a_window_that_is_restored_again_and_again_stays_where_the_second_restart_put_
             }
         }
     }
+}
+
+// Screens as a Mac says them. Each one is counted from its own corner, so they all start at the origin and lie over each other, and the work area of each leaves out its menu bar and its
+// Dock; the place of a window is counted from the corner of the screen that it is on (`app::place_on_screens` asks for the main one and names the one it chose).
+/// The small main screen of a portable Mac: 1512 by 982 points with the menu bar over the top 38 of them.
+const BUILT_IN: Screen = (0.0, 38.0, 1512.0, 944.0);
+/// A big monitor that is plugged in beside it: 2560 by 1440 points with a menu bar of 25.
+const MONITOR: Screen = (0.0, 25.0, 2560.0, 1415.0);
+
+#[test]
+fn a_window_that_filled_the_big_monitor_of_a_mac_comes_back_to_it_and_not_to_the_small_main_screen() {
+    // The window counts its place from the corner of the screen it is on, and the two screens start at the same point: what tells them apart is how much of the window each shows.
+    for saved in [at(0.0, 25.0, 2560.0, 1415.0), at(300.0, 200.0, 1800.0, 1100.0)] {
+        assert_eq!(saved.placed(&[BUILT_IN, MONITOR], 0, SMALLEST), Some((saved, 1)), "{saved:?} is as big as the monitor lets it be, so the small main screen cannot have been its screen");
+    }
+    // A window that both screens show whole is the main screen's: nothing says it was on the other.
+    let small = at(100.0, 80.0, 1180.0, 760.0);
+    assert_eq!(small.placed(&[BUILT_IN, MONITOR], 0, SMALLEST), Some((small, 0)));
+    assert_eq!(small.placed(&[MONITOR, BUILT_IN], 1, SMALLEST), Some((small, 1)), "the order of the list says nothing");
+}
+
+#[test]
+fn a_window_whose_big_monitor_was_unplugged_comes_back_whole_on_the_main_screen_as_big_as_it_leaves_room_for() {
+    for saved in [at(0.0, 25.0, 2560.0, 1415.0), at(300.0, 200.0, 1800.0, 1100.0)] {
+        let (back, screen) = saved.placed(&[BUILT_IN], 0, SMALLEST).expect("a place, since a screen is there");
+        assert_eq!((rect(back), screen), ((0.0, 38.0, 1512.0, 944.0), 0), "{saved:?}: the work area of the main screen, under its menu bar");
+        assert_whole(back, BUILT_IN);
+    }
+}
+
+#[test]
+fn a_window_that_hangs_off_the_left_edge_of_a_mac_screen_is_brought_in_and_keeps_its_size() {
+    // On a Mac the place is counted from the corner of the screen the window is on, so a window that was dragged half out at the left has a negative left, and a screen shows it all the same.
+    let (back, screen) = at(-100.0, 100.0, 1200.0, 800.0).placed(&[BUILT_IN], 0, SMALLEST).expect("a place: 1100 of its 1200 points are on the screen");
+    assert_eq!((rect(back), screen), ((0.0, 100.0, 1200.0, 800.0), 0));
+    assert_whole(back, BUILT_IN);
+    // Dragged out so far that the strip left is less than a hand can take it by: the middle of the main screen, at its own size.
+    let (back, screen) = at(-1150.0, 100.0, 1200.0, 800.0).placed(&[BUILT_IN], 0, SMALLEST).expect("a place");
+    assert_eq!((rect(back), screen), ((156.0, 110.0, 1200.0, 800.0), 0));
+}
+
+#[test]
+fn a_window_off_every_screen_of_a_mac_keeps_its_size_and_comes_back_in_the_middle_of_the_main_one() {
+    // Where a monitor at the left of the main screen was (the places that it gave are negative) and where one above it was.
+    for saved in [at(-2600.0, 100.0, 1200.0, 800.0), at(100.0, -2000.0, 1200.0, 800.0), at(9000.0, 9000.0, 1200.0, 800.0)] {
+        let (back, screen) = saved.placed(&[BUILT_IN], 0, SMALLEST).expect("a place, since a screen is there");
+        assert_eq!((rect(back), screen), ((156.0, 110.0, 1200.0, 800.0), 0), "{saved:?}");
+        assert_whole(back, BUILT_IN);
+    }
+    // And where it is too big for the screen that is left it is cut to it, in the middle all the same.
+    let (back, _) = at(-6000.0, 0.0, 3000.0, 2000.0).placed(&[BUILT_IN], 0, SMALLEST).expect("a place");
+    assert_eq!(rect(back), (0.0, 38.0, 1512.0, 944.0));
 }

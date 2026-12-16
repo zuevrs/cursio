@@ -9030,7 +9030,8 @@ pub fn viewed_weight(folder: &str, path: &str) -> usize {
     WRITTEN_ROUND + written(folder) + written(path)
 }
 
-/// Where the window was, in points on the screen.
+/// Where the window was, in points on the screen: counted from the corner of the desktop on Windows, and from the corner of the screen that the window is on on a Mac, as each
+/// system counts the place of a window that it is asked to open at.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub struct WindowState {
     pub x: f32,
@@ -9069,9 +9070,10 @@ impl WindowState {
         Some(WindowState { x, y, width, height, maximized: false })
     }
 
-    /// The window as it comes back on Windows, against the work area of each screen there is now (what the task bar leaves) and the index of
+    /// The window as it comes back, against the work area of each screen there is now (what the menu bar, the Dock or the task bar leaves) and the index of
     /// the main one (`main`): the screen is the one that shows most of the window, if it shows enough of it to take it by the bar (`GRAB`), and where two
-    /// show it alike the main one, so that the order of the list never decides; the window is then whole inside that screen. A screen that went
+    /// show it alike the main one, so that the order of the list never decides; the window is then whole inside that screen. (A Mac counts the place of a
+    /// window from the corner of the screen it is on, so its screens lie over each other and only how much of the window each shows tells them apart.) A screen that went
     /// with an unplugged monitor leaves no such place, and the window is put
     /// whole in the middle of the main screen instead, so that it is never where it cannot be seen. The size is kept within the screen and
     /// above the smallest the window works at. `maximized` is kept as it was, and the place is fitted all the same: it is where the window

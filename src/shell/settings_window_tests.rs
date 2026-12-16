@@ -181,7 +181,7 @@ fn the_first_opening_is_in_the_middle_of_the_first_window_and_fits_the_screen(cx
     assert!(dx <= 1.0 && dy <= 1.0, "in the middle of the first window: {dx}, {dy}");
 }
 
-/// Windows checks the place of a new window against the main screen alone unless it is told which screen the place is on (`app::saved_place_on_windows`), and puts a window that does
+/// Windows checks the place of a new window against the main screen alone unless it is told which screen the place is on (`app::saved_place`), and puts a window that does
 /// not fit there at a default place of the main one: the settings window is asked for on the screen that the first window is on, and where it was left on the screen that place is on.
 /// (The test platform has one screen, so this says what the window is asked for, as the test of a window of an agent does.)
 #[gpui_kit::test]

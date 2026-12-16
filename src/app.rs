@@ -373,7 +373,7 @@ pub fn run() {
         let opens = crate::shell::launch::opens_the_window(&config, scripted, scripted || crate::welcome::seen());
         // A window that was maximized opens so, over the place it goes back to when it is made normal (`WindowBounds::Maximized` is that place).
         let placed = if maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) };
-        // The screen that the place is on, where the system has to be told (Windows checks the place against the main screen unless it is).
+        // The screen that the place is on, which the system is told (a Mac counts the place from the corner of it, and Windows checks the place against the main screen unless told).
         let options = window_options(&config, placed, saved.and_then(|place| place.display), !scripted && opens, opens);
 
         let opened = theme::open_window(options, cx, |window, cx| {
@@ -537,7 +537,7 @@ struct SavedPlace {
     bounds: Bounds<gpui_kit::Pixels>,
     /// Whether it opens maximized, with `bounds` as the place it goes back to.
     maximized: bool,
-    /// The screen that `bounds` is on, said to the system where it has to be told (Windows only).
+    /// The screen that `bounds` is on, said to the system with it: a Mac counts `bounds` from the corner of that screen, and Windows checks it against the main screen unless told.
     display: Option<gpui_kit::DisplayId>,
 }
 
@@ -571,52 +571,24 @@ fn connect_or_inside(persistent: bool, connect: impl Fn(bool) -> std::io::Result
     }
 }
 
-/// Where the window was last time, if that place can still be seen. The
-/// size given on the command line (a test) is not overridden.
+/// Where the window was last time, if that place can still be seen. The size given on the command line (a test) is not overridden. A window comes back
+/// whole on the screen it was on, or whole in the middle of the main one when that screen is gone, and maximized if it was (`place_on_screens`).
 fn saved_place(state: &State, persistent: bool, cx: &gpui_kit::App) -> Option<SavedPlace> {
     if !persistent || std::env::var_os("CURSIO_SIZE").is_some() {
         return None;
     }
-    if cfg!(windows) {
-        return saved_place_on_windows(state, cx);
-    }
-    // A screen that is asleep is missing from the list of the active ones;
-    // the main one is still there to be asked.
-    let mut areas: Vec<_> = cx.displays().iter().map(|display| display.bounds()).collect();
-    if areas.is_empty() {
-        areas.extend(cx.primary_display().map(|display| display.bounds()));
-    }
-    let screens: Vec<config::Screen> = areas
-        .iter()
-        .map(|area| {
-            (
-                f32::from(area.origin.x),
-                f32::from(area.origin.y),
-                f32::from(area.size.width),
-                f32::from(area.size.height),
-            )
-        })
-        .collect();
-    let fitted = state.window?.fitted(&screens, (560.0, 360.0))?;
-    Some(SavedPlace {
-        bounds: Bounds::new(point(px(fitted.x), px(fitted.y)), size(px(fitted.width), px(fitted.height))),
-        maximized: false,
-        display: None,
-    })
-}
-
-/// The place for a Windows window: against the work area of each screen (what the task bar leaves), with the main screen named, so that a window comes back
-/// whole on the screen it was on, or on the main one when that screen is gone, and maximized if it was (`WindowState::placed`). The screen it is put on is
-/// said to the system as well: it checks the place against the main screen only, unless told which one the place is on.
-fn saved_place_on_windows(state: &State, cx: &gpui_kit::App) -> Option<SavedPlace> {
     let window = state.window?;
-    let (bounds, display) = place_on_windows(window, (560.0, 360.0), cx)?;
-    Some(SavedPlace { bounds, maximized: window.maximized, display })
+    let (bounds, display) = place_on_screens(window, (560.0, 360.0), cx)?;
+    // Only a Windows window is kept maximized (`Shell::note_window`): what a Mac's green button does is a place and a size like any other, and comes back as one.
+    Some(SavedPlace { bounds, maximized: cfg!(windows) && window.maximized, display })
 }
 
-/// `window` put on the screens that there are now, with the main one named, as the first window is (`saved_place_on_windows`), and the screen it is put on: the system is told that screen
-/// with the place, and takes the place for the main screen's where none is said. The Settings window is put by this as well, so that it comes back to the screen it was left on.
-pub(crate) fn place_on_windows(window: config::WindowState, least: (f32, f32), cx: &gpui_kit::App) -> Option<(Bounds<gpui_kit::Pixels>, Option<gpui_kit::DisplayId>)> {
+/// `window` put on the screens that there are now, against the work area of each one (what the menu bar, the Dock or the task bar leave), with the main one named: whole on the screen
+/// it was on, whole in the middle of the main one when that screen is gone (`WindowState::placed`). The screen it is put on is given back, because the system is told it with the place:
+/// a Mac counts a place from the corner of the screen it is to open on and opens it on the main screen where none is said, and Windows checks a place against the main screen alone
+/// unless it is told which one the place is on. The Settings window is put by this as well, so that it comes back to the screen it was left on.
+pub(crate) fn place_on_screens(window: config::WindowState, least: (f32, f32), cx: &gpui_kit::App) -> Option<(Bounds<gpui_kit::Pixels>, Option<gpui_kit::DisplayId>)> {
+    // A screen that is asleep is missing from the list of the active ones; the main one is still there to be asked.
     let mut displays = cx.displays();
     if displays.is_empty() {
         displays.extend(cx.primary_display());
@@ -1057,8 +1029,8 @@ mod win_layout_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod menu_doors_tests;
 
-// Where a window that was saved is opened again on a PC: its own place, and a place off every screen put whole in the middle of the main one.
-#[cfg(all(test, windows, feature = "offscreen"))]
+// Where a window that was saved is opened again: its own place, and a place off every screen put whole in the middle of the main one.
+#[cfg(all(test, feature = "offscreen"))]
 mod place_restart_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
