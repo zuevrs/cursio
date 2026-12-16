@@ -1040,6 +1040,8 @@ mod tidy_home;
 mod text_only_model;
 mod plan_document;
 mod plan_subagent;
+mod plan_replay;
+mod plan_replay_window;
 mod own_log_real;
 mod context_reads;
 mod change_held;
