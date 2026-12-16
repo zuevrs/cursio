@@ -167,6 +167,27 @@ fn a_press_in_the_first_window_leaves_the_settings_open_and_escape_the_button_th
 }
 
 #[gpui_kit::test]
+fn a_second_request_to_close_the_settings_window_before_it_is_gone_puts_them_away_once(cx: &mut TestAppContext) {
+    let o = shelled(cx);
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.open_settings(window, cx))).expect("the window is open");
+    settle(cx, &o);
+    assert!(is_open(cx, &o), "the settings are open in a window of their own");
+    let handle = the_window(cx);
+    // The red button pressed twice, or the red button and the taskbar's `Close window`: both requests reach the window before the first is taken up. Each is refused, and the view told.
+    for press in 1..=2 {
+        assert!(!VisualTestContext::from_window(handle, cx).simulate_close(), "request {press}: the window is never closed from under its own state");
+    }
+    settle(cx, &o);
+    assert!(!is_open(cx, &o), "the settings are away");
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1, "and the first window is the one that is left");
+    // The next opening is an ordinary one: the first window opens the settings again.
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.open_settings(window, cx))).expect("the window is open");
+    settle(cx, &o);
+    assert!(is_open(cx, &o), "they open again");
+    assert_eq!(cx.update(|cx| cx.windows().len()), 2);
+}
+
+#[gpui_kit::test]
 fn the_scroll_and_the_open_fold_come_back_with_the_next_opening_and_a_first_opening_has_none(cx: &mut TestAppContext) {
     let o = shelled(cx);
     key(cx, &o, "cmd-,");

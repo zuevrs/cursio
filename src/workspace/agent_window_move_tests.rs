@@ -171,6 +171,24 @@ fn the_key_that_closes_the_window_gives_the_agent_back_too(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+fn a_second_request_to_close_the_window_before_it_is_gone_gives_the_agent_back_once(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = three_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2));
+    let (agent_handle, agent) = seat_of(cx, &first, 2);
+    draw(cx, agent_handle);
+    // The red button pressed twice, or the red button and the taskbar's `Close window`: both requests reach the window before the system has taken it away.
+    for press in 1..=2 {
+        assert!(gpui_kit::VisualTestContext::from_window(agent_handle, cx).simulate_close(), "request {press} is let through");
+    }
+    assert_eq!(tab_panes(cx, &first), vec![vec![1], vec![2], vec![3]], "the agent is back, as a tab at its place, after the first request");
+    let _ = cx.update_window(agent_handle, |_, window, _| window.remove_window());
+    cx.run_until_parked();
+    assert_eq!(tab_panes(cx, &first), vec![vec![1], vec![2], vec![3]], "and the second request gave nothing back again");
+    assert_eq!(holders(cx, 2, &[&first, &agent]), 1, "one window holds the session");
+    cx.update(|cx| assert!(first.read(cx).moved.is_empty(), "nothing is out any more"));
+}
+
+#[gpui_kit::test]
 fn a_tab_that_was_put_back_goes_to_the_end_where_its_place_is_gone(cx: &mut TestAppContext) {
     let (_guard, handle, first) = three_tabs(cx);
     // The agent stood last: the tabs that stood before it go while it is away.

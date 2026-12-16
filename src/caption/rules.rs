@@ -25,6 +25,13 @@ pub(crate) fn room(windows: bool, fullscreen: bool) -> f32 {
     if windows && !fullscreen { BUTTONS_WIDTH } else { 0.0 }
 }
 
+/// Whether the Zoom command restores a window and does not maximize it: where the zoom that the window has of the system only maximizes (GPUI's Windows window: `zoom_window` is a
+/// `SW_MAXIMIZE`, while a Mac's takes the window back as well) and the window is maximized already, so that the command is not one that does nothing there. The middle button of the
+/// caption does both, by the system's own hit test (`HTMAXBUTTON`); this is the command's way to the same two.
+pub(crate) fn zoom_restores(only_maximizes: bool, maximized: bool) -> bool {
+    only_maximizes && maximized
+}
+
 /// The three buttons of a caption, in the order Windows has them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Button {
@@ -125,6 +132,14 @@ mod tests {
         assert_eq!(room(false, false), 0.0, "a Mac draws the traffic lights itself, at the left end of the bar");
         assert_eq!(room(false, true), 0.0);
         assert_eq!(room(true, true), 0.0, "in full screen the platform has no caption to hit-test");
+    }
+
+    #[test]
+    fn the_zoom_command_restores_a_maximized_window_where_the_system_only_maximizes_and_does_what_it_did_anywhere_else() {
+        assert!(zoom_restores(true, true), "a maximized window of Windows is restored, as its middle button restores it: the system's zoom would maximize it again, which is nothing");
+        assert!(!zoom_restores(true, false), "a window that is not maximized is maximized");
+        assert!(!zoom_restores(false, true), "a Mac's own zoom takes the window back");
+        assert!(!zoom_restores(false, false), "and takes it out");
     }
 
     #[test]

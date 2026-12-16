@@ -200,3 +200,93 @@ fn a_task_asked_over_the_door_by_its_number_is_done_and_a_number_that_no_line_ha
     assert!(said.starts_with("cursio: ") && said.matches('\n').count() == 1, "{said:?}");
     assert_eq!(tabs_and_front(cx, &o).0, tabs + 1, "nothing was opened for it");
 }
+
+// ---- a press on an agent, with two windows (Windows) ------------------------------------------------------------------------------------------
+//
+// The jump list of the taskbar, a banner and the keys all end in `reveal_pane`. An agent that was taken out into a window of its own is brought forward in that window, and the first
+// window, which has no pane of it, is not put in front of it (or brought back from the tray for it). The calls that put a window in front of a person are the ones of a window that is
+// not a script's, and the taskbar's button is a stand-in's, so that nothing of the computer that runs the test is touched.
+
+/// The window is a person's now: the calls that bring a window in front of someone are made, and the taskbar button is a stand-in that takes anything and keeps nothing.
+#[cfg(windows)]
+fn as_a_person(cx: &mut TestAppContext, o: &Opened) {
+    struct Nothing;
+    impl crate::os_taskbar::Overlay for Nothing {
+        fn put(&mut self, _: Option<(&crate::os_taskbar::Badge, &str)>) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    o.shell.update(cx, |shell, _| {
+        shell.taskbar = Some(crate::os_taskbar::Button::new(Box::new(Nothing) as Box<dyn crate::os_taskbar::Overlay>));
+        shell.scripted = false;
+    });
+}
+
+/// The agent of the Thread is taken out into a window of its own, which is the one returned.
+#[cfg(windows)]
+fn taken_out(cx: &mut TestAppContext, o: &Opened) -> AnyWindowHandle {
+    let window = o
+        .handle
+        .update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.local().update(cx, |ws, cx| ws.take_out_for_test(PANE, window, cx))))
+        .expect("the window is open");
+    cx.run_until_parked();
+    window.expect("the agent is out in a window of its own")
+}
+
+/// The red button of a window, as the system then removes the window.
+#[cfg(windows)]
+fn closed_by_its_red_button(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    assert!(gpui_kit::VisualTestContext::from_window(window, cx).simulate_close(), "the window is let close");
+    let _ = cx.update_window(window, |_, window, _| window.remove_window());
+    cx.run_until_parked();
+}
+
+/// The window that the system has in front.
+#[cfg(windows)]
+fn in_front(cx: &mut TestAppContext) -> Option<AnyWindowHandle> {
+    cx.update(|cx| cx.active_window())
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_press_on_an_agent_that_is_out_in_a_window_of_its_own_brings_that_window_forward_and_leaves_the_first_one_where_it_is(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    asking(cx, &o);
+    let agent = taken_out(cx, &o);
+    assert_ne!(agent, o.handle, "a window of its own");
+    // The first window went to the tray before the press.
+    o.shell.update(cx, |shell, _| shell.visible = false);
+    as_a_person(cx, &o);
+    press(cx, &o, Act::Agent { machine: None, pane: PANE });
+    assert_eq!(in_front(cx), Some(agent), "the window of the agent is the one that came forward, and nothing was put in front of it");
+    assert!(!o.shell.read_with(cx, |shell, _| shell.visible), "the first window was not brought back for a pane that is not in it");
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_press_on_an_agent_in_a_tab_brings_the_first_window_forward_from_the_tray_as_it_did(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    asking(cx, &o);
+    o.shell.update(cx, |shell, _| shell.visible = false);
+    as_a_person(cx, &o);
+    press(cx, &o, Act::Agent { machine: None, pane: PANE });
+    assert_eq!(in_front(cx), Some(o.handle), "the first window is the one in front");
+    assert!(o.shell.read_with(cx, |shell, _| shell.visible), "and it is shown");
+    assert_eq!(tabs_and_front(cx, &o).1, Some(PANE), "at the pane of the agent");
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn once_the_window_of_the_agent_is_closed_a_press_on_the_agent_brings_the_first_window_forward_again(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    asking(cx, &o);
+    let agent = taken_out(cx, &o);
+    // The red button gives the agent back as a tab: nothing of the window that went is left to be brought forward.
+    closed_by_its_red_button(cx, agent);
+    o.shell.update(cx, |shell, _| shell.visible = false);
+    as_a_person(cx, &o);
+    press(cx, &o, Act::Agent { machine: None, pane: PANE });
+    assert_eq!(in_front(cx), Some(o.handle), "the first window is the one in front");
+    assert!(o.shell.read_with(cx, |shell, _| shell.visible), "and it is shown");
+    assert_eq!(tabs_and_front(cx, &o).1, Some(PANE), "the agent is a tab of it again, in front");
+}

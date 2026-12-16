@@ -634,7 +634,7 @@ impl Workspace {
                 cx.emit(WorkspaceEvent::Settings);
             }
             Command::Minimize => window.minimize_window(),
-            Command::ZoomWindow => window.zoom_window(),
+            Command::ZoomWindow => crate::caption::zoom(window),
             // The shell steps through the computers, as it does for the two lines of the menu.
             Command::NextComputer => window.dispatch_action(Box::new(NextMachine), cx),
             Command::PreviousComputer => window.dispatch_action(Box::new(PreviousMachine), cx),
@@ -1044,7 +1044,7 @@ impl Workspace {
     }
 
     pub(super) fn on_zoom(&mut self, _: &Zoom, window: &mut Window, _: &mut Context<Self>) {
-        window.zoom_window();
+        crate::caption::zoom(window);
     }
 
     /// The View menu's `Enter Full Screen` or `Exit Full Screen`: the window goes to full screen, or back, as the palette's row does (`Command::ToggleFullScreen`).

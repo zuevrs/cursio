@@ -6244,7 +6244,7 @@ impl Render for SettingsView {
                 this.take_keyboard(window, cx);
             }))
             .on_action(|_: &crate::actions::Minimize, window, _| window.minimize_window())
-            .on_action(|_: &crate::actions::Zoom, window, _| window.zoom_window())
+            .on_action(|_: &crate::actions::Zoom, window, _| crate::caption::zoom(window))
             .children(sidebar)
             // The old name of the page that Customize replaced, for the scripts that press it: it opens Customize on Skills. It is one
             // point wide and high and has no look, so that a person never meets it.

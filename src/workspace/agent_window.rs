@@ -755,6 +755,19 @@ impl Workspace {
         found
     }
 
+    /// Whether the pane `id` is open in a window of an agent that was taken out of this one (the agent's own pane, or one that the person made in that window): `reveal` brings that window
+    /// to the front and not this one, so what asked for the pane is not to bring this window forward over it (`Shell::reveal_pane`).
+    pub(crate) fn is_out_in_a_window(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.seat_holding(id, cx).is_some()
+    }
+
+    /// Takes the agent in pane `id` out into a window of its own, for the tests of the shell, and says the window that holds it.
+    #[cfg(all(test, feature = "offscreen", windows))]
+    pub(crate) fn take_out_for_test(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyWindowHandle> {
+        self.move_pane_to_window(id, window, cx);
+        self.moved.iter().find(|seat| seat.pane == id).map(|seat| seat.window)
+    }
+
     /// Brings the window that holds the pane `id` to the front, and says whether there is one.
     pub(in crate::workspace) fn raise_agent_window(&self, id: PaneId, cx: &mut Context<Self>) -> bool {
         let Some(seat) = self.seat_holding(id, cx) else {
@@ -1141,7 +1154,7 @@ impl Render for AgentWindow {
             .size_full()
             .relative()
             .on_action(|_: &Minimize, window, _| window.minimize_window())
-            .on_action(|_: &Zoom, window, _| window.zoom_window())
+            .on_action(|_: &Zoom, window, _| crate::caption::zoom(window))
             .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 if this.may_go(cx) {

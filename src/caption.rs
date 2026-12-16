@@ -72,6 +72,38 @@ pub(crate) fn maximized(window: &Window) -> bool {
     window.is_maximized()
 }
 
+/// What the Zoom command does to a window (the palette's `Zoom window`, the line of the menu, the key): the window's zoom, and on Windows its restore where it is maximized already
+/// (`rules::zoom_restores`): the zoom that GPUI's Windows window has only maximizes, so the command did nothing to a window that filled the screen, while the middle button of the caption
+/// and a double press on the bar take it back.
+pub(crate) fn zoom(window: &Window) {
+    if rules::zoom_restores(cfg!(windows), window.is_maximized()) {
+        restore(window);
+    } else {
+        window.zoom_window();
+    }
+}
+
+/// Takes a window that is maximized back to the size and place it had, by the request that the middle button of the caption makes (`ShowWindowAsync`, which is posted: the window is being
+/// updated while the command runs, and a call that the system answers at once would reach the window's own handler in the middle of it).
+#[cfg(windows)]
+fn restore(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn ShowWindowAsync(hwnd: isize, command: i32) -> i32;
+    }
+    /// `SW_NORMAL` of `ShowWindowAsync`: the window as it was before it was maximized.
+    const SW_NORMAL: i32 = 1;
+    if let Ok(RawWindowHandle::Win32(handle)) = HasWindowHandle::window_handle(window).map(|handle| handle.as_raw()) {
+        // SAFETY: the handle is the one that the window says it has, of a window of this program, and the call only posts a request to it; a handle that is no window is refused.
+        unsafe { ShowWindowAsync(handle.hwnd.get(), SW_NORMAL) };
+    }
+}
+
+/// Only Windows has a zoom that does not take a window back (`rules::zoom_restores` is false anywhere else).
+#[cfg(not(windows))]
+fn restore(_: &Window) {}
+
 #[cfg(all(feature = "offscreen", not(test)))]
 mod scripted {
     use std::sync::OnceLock;

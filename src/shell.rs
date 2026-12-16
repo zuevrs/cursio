@@ -4486,7 +4486,7 @@ impl Shell {
         self.reveal_pane(&machine, pane, window, cx);
     }
 
-    /// Brings a pane to the front of the window, and the window to the user.
+    /// Brings a pane to the front of the window, and the window to the user (on Windows, the window of an agent that was taken out where the pane is in one).
     pub fn reveal_pane(&mut self, machine: &Option<String>, pane: u32, window: &mut Window, cx: &mut Context<Self>) {
         let ix = match machine {
             None => Some(0),
@@ -4504,9 +4504,14 @@ impl Shell {
             Slot::Ready { workspace, .. } => {
                 let workspace = workspace.clone();
                 self.select(ix, window, cx);
+                // An agent that was taken out into a window of its own is brought forward in that window (`reveal`). On Windows the first window is not brought forward after it: the call
+                // that follows would put it in front of the window that was asked for, and would bring a window that went to the tray back for a pane that is not in it.
+                let out = cfg!(windows) && workspace.read(cx).is_out_in_a_window(pane, cx);
                 // A pane that was closed since the press was made is said so, where the press would come to a window that shows nothing of it (`pane_gone.rs`).
                 workspace.update(cx, |workspace, cx| workspace.reveal_or_say(pane, window, cx));
-                self.show(window, cx);
+                if !out {
+                    self.show(window, cx);
+                }
             }
             // Still being reached, or not reached: it is the one in front, and the pane is shown once it is connected.
             _ => {
@@ -5276,7 +5281,7 @@ impl Shell {
             .track_focus(&self.focus)
             .key_context("Shell")
             .on_action(|_: &Minimize, window, _| window.minimize_window())
-            .on_action(|_: &Zoom, window, _| window.zoom_window())
+            .on_action(|_: &Zoom, window, _| crate::caption::zoom(window))
             .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close_window(window, cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
@@ -5346,7 +5351,7 @@ impl Render for Shell {
             .size_full()
             .relative()
             .on_action(|_: &Minimize, window, _| window.minimize_window())
-            .on_action(|_: &Zoom, window, _| window.zoom_window())
+            .on_action(|_: &Zoom, window, _| crate::caption::zoom(window))
             .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close_window(window, cx)))
             .on_action(cx.listener(|this, _: &ClosePane, window, cx| {
