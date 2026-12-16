@@ -250,6 +250,7 @@ fn prepare_restore_and_apply_restored_offset_share_the_400_line_boundary_and_lea
     use crate::terminal::{apply_restored_offset, history_was_cut, remember_light_offset, take_light_offset};
     use alacritty_terminal::sync::FairMutex;
 
+    // The panes here are this Mac's (`None`): a saved place is kept by the Computer that holds the pane as well as by its number (`terminal::LightKey`).
     assert!(!history_was_cut(LIGHT_LINES - 1));
     assert!(history_was_cut(LIGHT_LINES));
     assert!(history_was_cut(LIGHT_LINES + 1));
@@ -265,18 +266,18 @@ fn prepare_restore_and_apply_restored_offset_share_the_400_line_boundary_and_lea
     short.scroll_display(Scroll::Delta(75));
     let offset_399 = lighten_term(&mut short);
     assert_eq!(offset_399, 75);
-    remember_light_offset(pane_short, offset_399);
+    remember_light_offset(None, pane_short, offset_399);
     assert!(!prepare_restore_term(&mut short, 10_000));
     let short_mutex = FairMutex::new(short);
-    apply_restored_offset(pane_short, &short_mutex);
-    assert_eq!(take_light_offset(pane_short), None, "no stale offset may remain after restoring a <400-line pane");
+    apply_restored_offset(None, pane_short, &short_mutex);
+    assert_eq!(take_light_offset(None, pane_short), None, "no stale offset may remain after restoring a <400-line pane");
     {
         let mut guard = short_mutex.lock();
         guard.scroll_display(Scroll::Bottom);
         feed_lines(&mut guard, 500, 700);
         assert!(guard.history_size() > LIGHT_LINES);
     }
-    apply_restored_offset(pane_short, &short_mutex);
+    apply_restored_offset(None, pane_short, &short_mutex);
     assert_eq!(
         short_mutex.lock().grid().display_offset(),
         0,
@@ -298,21 +299,21 @@ fn prepare_restore_and_apply_restored_offset_share_the_400_line_boundary_and_lea
         let saved = lighten_term(&mut client);
         assert_eq!(saved, 120);
         assert_eq!(client.history_size(), LIGHT_LINES);
-        remember_light_offset(pane_id, saved);
+        remember_light_offset(None, pane_id, saved);
 
         assert!(prepare_restore_term(&mut client, 10_000), "history_lines={history_lines} must request restore");
         let snap = snapshot(&mut server, None);
         let client_mutex = FairMutex::new(client);
         // A flush before the snapshot arrives (while `display_offset` is still 120) must not consume the saved offset.
-        apply_restored_offset(pane_id, &client_mutex);
+        apply_restored_offset(None, pane_id, &client_mutex);
         Processor::<StdSyncHandler>::new().advance(&mut *client_mutex.lock(), &snap);
         assert_eq!(client_mutex.lock().grid().display_offset(), 0, "snapshot resets display_offset before apply_restored_offset");
-        apply_restored_offset(pane_id, &client_mutex);
+        apply_restored_offset(None, pane_id, &client_mutex);
         assert_eq!(
             client_mutex.lock().grid().display_offset(),
             120,
             "history_lines={history_lines} must restore its scroll offset"
         );
-        assert_eq!(take_light_offset(pane_id), None);
+        assert_eq!(take_light_offset(None, pane_id), None);
     }
 }

@@ -752,8 +752,8 @@ impl Terminal {
     }
 
     /// The Computer whose session server holds this pane, when it is not this Mac. A pane's number is its server's: every server numbers its panes from 1, so pane 7 of one Computer
-    /// and pane 7 of this Mac are two panes, and whatever the window keeps under a pane's number (the words of a Thread's field, the bar of a shell) is kept under the Computer's name
-    /// as well. This is what the pane was made on, so it is known before the window has said anything of the pane.
+    /// and pane 7 of this Mac are two panes, and whatever the window keeps under a pane's number (the words of a Thread's field, the bar of a shell, the place that a pane's history was scrolled
+    /// to when it was let go of) is kept under the Computer's name as well. This is what the pane was made on, so it is known before the window has said anything of the pane.
     pub fn computer(&self) -> Option<String> {
         self.session.machine_name()
     }
@@ -3039,7 +3039,7 @@ impl Terminal {
     }
 
     pub fn clear_scrollback(&self) {
-        take_light_offset(self.id);
+        take_light_offset(self.computer().as_deref(), self.id);
         let mut term = self.term.lock();
         term.grid_mut().clear_history();
         self.sink.found.changed();
@@ -3062,7 +3062,7 @@ impl Terminal {
             self.sink.found.changed();
             offset
         };
-        remember_light_offset(self.id, offset);
+        remember_light_offset(self.computer().as_deref(), self.id, offset);
         true
     }
 
@@ -3091,7 +3091,7 @@ impl Terminal {
         };
         let ask_server = cut && matches!(self.link, Link::Live) && !self.lost && !self.reconnecting;
         if !ask_server {
-            take_light_offset(self.id);
+            take_light_offset(self.computer().as_deref(), self.id);
         }
         // A terminal that is not up (still to start, or its server gone) has
         // nothing to be asked; one that is being reconnected asks for itself.
@@ -3557,11 +3557,19 @@ impl Terminal {
         Some(cwd.display().to_string())
     }
 
+    /// Puts the history back at the place that it was scrolled to when it was let go of, once it has been told again (`apply_restored_offset`). This runs for every frame of every pane, so
+    /// the session is not asked whose pane this is while no place is kept for any.
+    fn put_back_place(&self) {
+        if light_offsets_kept() {
+            apply_restored_offset(self.computer().as_deref(), self.id, &self.term);
+        }
+    }
+
     /// Applies any incoming terminal, notice, or chat events that have arrived in the inbox without waiting for the
     /// 3-millisecond batching timer of `pump`, and what is left of a burst that the pump is still taking.
     pub fn flush_incoming(&mut self, cx: &mut Context<Self>) {
         if !self.light {
-            apply_restored_offset(self.id, &self.term);
+            self.put_back_place();
         }
         self.take_inbox();
         if self.rest.is_empty() {
@@ -3587,7 +3595,7 @@ impl Terminal {
     /// makes way. What came while a slice ran stands behind what was left of the burst. Whether some events are left.
     fn flush_incoming_within(&mut self, budget: Duration, cx: &mut Context<Self>) -> bool {
         if !self.light {
-            apply_restored_offset(self.id, &self.term);
+            self.put_back_place();
         }
         self.take_inbox();
         if self.rest.is_empty() {
@@ -3610,20 +3618,32 @@ impl Terminal {
 
 }
 
-static LIGHT_OFFSETS: std::sync::Mutex<Vec<(u32, usize)>> = std::sync::Mutex::new(Vec::new());
+/// Whose place in its scroll is kept while a pane's history is let go of: the Computer whose server holds the pane (none for this Mac) and the pane's number. Every server numbers its panes from 1,
+/// so pane 7 of one Computer is not pane 7 of another or of this Mac, and what is kept for one is neither given to the other nor taken away with it.
+type LightKey = (Option<String>, u32);
 
-pub(crate) fn remember_light_offset(id: u32, offset: usize) {
+static LIGHT_OFFSETS: std::sync::Mutex<Vec<(LightKey, usize)>> = std::sync::Mutex::new(Vec::new());
+
+fn is_light_key(key: &LightKey, computer: Option<&str>, id: u32) -> bool {
+    key.1 == id && key.0.as_deref() == computer
+}
+
+fn light_offsets_kept() -> bool {
+    LIGHT_OFFSETS.lock().ok().is_some_and(|list| !list.is_empty())
+}
+
+pub(crate) fn remember_light_offset(computer: Option<&str>, id: u32, offset: usize) {
     if let Ok(mut list) = LIGHT_OFFSETS.lock() {
-        list.retain(|(pane, _)| *pane != id);
+        list.retain(|(key, _)| !is_light_key(key, computer, id));
         if offset > 0 {
-            list.push((id, offset));
+            list.push(((computer.map(str::to_string), id), offset));
         }
     }
 }
 
-pub(crate) fn take_light_offset(id: u32) -> Option<usize> {
+pub(crate) fn take_light_offset(computer: Option<&str>, id: u32) -> Option<usize> {
     let mut list = LIGHT_OFFSETS.lock().ok()?;
-    let pos = list.iter().position(|(pane, _)| *pane == id)?;
+    let pos = list.iter().position(|(key, _)| is_light_key(key, computer, id))?;
     Some(list.swap_remove(pos).1)
 }
 
@@ -3632,21 +3652,21 @@ pub(crate) fn history_was_cut(history_size: usize) -> bool {
     history_size >= LIGHT_LINES
 }
 
-pub(crate) fn apply_restored_offset<T: alacritty_terminal::event::EventListener>(id: u32, term: &FairMutex<Term<T>>) {
+pub(crate) fn apply_restored_offset<T: alacritty_terminal::event::EventListener>(computer: Option<&str>, id: u32, term: &FairMutex<Term<T>>) {
     let has_offset = LIGHT_OFFSETS
         .lock()
         .ok()
-        .is_some_and(|list| list.iter().any(|(pane, _)| *pane == id));
+        .is_some_and(|list| list.iter().any(|(key, _)| is_light_key(key, computer, id)));
     if !has_offset {
         return;
     }
     let mut term = term.lock();
     if !history_was_cut(term.history_size()) {
-        take_light_offset(id);
+        take_light_offset(computer, id);
         return;
     }
     if term.grid().display_offset() == 0
-        && let Some(offset) = take_light_offset(id)
+        && let Some(offset) = take_light_offset(computer, id)
     {
         term.scroll_display(Scroll::Delta(offset as i32));
     }
@@ -3704,7 +3724,7 @@ impl Terminal {
 
 impl Drop for Terminal {
     fn drop(&mut self) {
-        take_light_offset(self.id);
+        take_light_offset(self.computer().as_deref(), self.id);
         // Letting go is not closing: the program carries on in the server.
         self.session.unregister(self.id);
         if matches!(self.link, Link::Live) {
@@ -3835,6 +3855,11 @@ mod ask_again_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_history_break_tests.rs"]
 mod history_break_tests;
+
+/// The place that a pane was scrolled to when its history was let go of belongs to that pane of that Computer, whatever other pane has its number.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_light_place_tests.rs"]
+mod light_place_tests;
 
 /// How often a pane tells its window that a program rang the bell: once for what a look takes, however many rings it holds.
 #[cfg(all(test, feature = "offscreen"))]

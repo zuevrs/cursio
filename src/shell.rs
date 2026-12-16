@@ -124,6 +124,9 @@ mod start_on_tests;
 // What the settings are told when a computer is closed, and when it is only let go of to be opened again.
 #[cfg(all(test, feature = "offscreen"))]
 mod computer_closed_tests;
+// What a connection that comes late does: it is for the Computer of its name, it does not take the front, and it opens nothing for a Computer that was closed meanwhile.
+#[cfg(all(test, feature = "offscreen"))]
+mod late_answers_tests;
 // What the settings are told when the two resets of the Diagnostics page are done: whether the window had anything to take back.
 #[cfg(all(test, feature = "offscreen"))]
 mod resets_told_tests;
