@@ -13,12 +13,18 @@ use super::*;
 impl ChatView {
     /// The window tells that the Thread is in a tab behind the one in front, or that it is in front again. Going behind lets go of the pace of an answer at once; coming to the front
     /// begins the beat again where something is counted, and draws the Thread, so that the seconds that it shows are of this moment and not of the last time it was seen.
+    ///
+    /// The window says this from inside its own update (a click on a tab, a key, a tab that closes), where it is leased and cannot be read. What the beat counts includes what only the window
+    /// knows (`counts_a_making` asks it for the room of the field of a Thread that has not begun), so the beat is looked at when that update is over and not here.
     pub(crate) fn set_in_front(&mut self, in_front: bool, cx: &mut Context<Self>) {
         if !self.reveal.set_behind(!in_front) {
             return;
         }
         if in_front {
-            self.keep_time(cx);
+            let view = cx.weak_entity();
+            cx.defer(move |cx| {
+                view.update(cx, |view, cx| view.keep_time(cx)).ok();
+            });
             cx.notify();
         } else {
             self.reveal_frame(cx);
