@@ -21,13 +21,8 @@ const SAME_WINDOW: i64 = 600;
 /// The file in the data folder that keeps what was told.
 const FILE: &str = "limits-near.json";
 
-/// Which stretch of a plan.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Span {
-    Five,
-    Week,
-    Month,
-}
+/// Which stretch of a plan: the period of the window (`limits::Period`, the one list of them).
+pub use super::Period as Span;
 
 impl Span {
     /// What it is called in the file that keeps what was told: a word that stays whatever the window is called on the screen.

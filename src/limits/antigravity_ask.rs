@@ -16,7 +16,7 @@
 //! week, later the month; of the quotas in one window the most used one is the window's.
 
 use super::codex_ask::Launch;
-use super::{Ask, FIVE_HOURS, Limits, WEEK, Window};
+use super::{Ask, Limits, Period, Window};
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
@@ -32,8 +32,6 @@ const WITHIN: Duration = Duration::from_secs(30);
 const MOST_PRINTED: u64 = 256 * 1024;
 /// How long what went wrong is said after it: the card says it where its age stands, and it is not for ever (a person who signed in meanwhile presses again).
 const FAILURE_STAYS: Duration = Duration::from_secs(30);
-/// How much later than five hours or a week a reset may be and still be of that window: the CLI counts to the minute, and a quota that was just renewed says a little more than the span.
-const SLACK: i64 = 600;
 const DAY: i64 = 86_400;
 /// How much of what the CLI said the card tells: one quiet line of the head.
 const SAID_SHOWN: usize = 40;
@@ -448,12 +446,10 @@ pub(crate) fn read_report(text: &str, now: i64) -> Option<Limits> {
     // A quota with no reset ahead is no window of the card: a group that was not used says the first day of 1970, and a time that has passed is a quota that was renewed since.
     for quota in quotas_in(text, now).into_iter().filter(|quota| quota.resets_in > 0) {
         // The window that the quota's own name says (a weekly quota is the week, whenever it resets), and where the name says none the one that its reset falls in.
-        let at = quota.window.unwrap_or(if quota.resets_in <= FIVE_HOURS + SLACK {
-            AT_FIVE_HOURS
-        } else if quota.resets_in <= WEEK + DAY {
-            AT_WEEK
-        } else {
-            AT_MONTH
+        let at = quota.window.unwrap_or(match Period::by_reach(quota.resets_in) {
+            Period::Five => AT_FIVE_HOURS,
+            Period::Week => AT_WEEK,
+            Period::Month => AT_MONTH,
         });
         // The quota of the window that is nearer to being used up is the window's; of two that are as used, the one that resets sooner.
         let better = |held: &Quota| quota.used > held.used || (quota.used == held.used && quota.resets_in < held.resets_in);
@@ -746,7 +742,7 @@ mod tests {
         // Of two that are as used, the one that resets sooner.
         let tie = read_report("A 50% used resets in 4h\nB 50% used resets in 2h", NOW).expect("two quotas");
         assert_eq!(tie.five_hour.map(|window| window.resets_at), Some(NOW + 7200));
-        // A quota that was just renewed says a little more than the span (`SLACK`): up to ten minutes more than five hours is of the five hours, and a second more is of the week; the same
+        // A quota that was just renewed says a little more than the span (`Period::by_reach`): up to ten minutes more than five hours is of the five hours, and a second more is of the week; the same
         // goes for a day more than a week.
         let windows = |text: &str| read_report(text, NOW).map(|told| (told.five_hour.is_some(), told.week.is_some(), told.month.is_some()));
         assert_eq!(windows("Pro  20% used, resets in 5h 10m"), Some((true, false, false)));

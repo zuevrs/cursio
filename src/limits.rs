@@ -50,6 +50,46 @@ pub const ORIGINAL_FILE: &str = "claude-statusline-original.json";
 /// What the status line of the user is told in its environment, to be known for one that Cursio's runs.
 const INSIDE: &str = "CURSIO_STATUSLINE";
 
+/// How much later than five hours or a week a reset may be and still be of that window: an agent counts to the minute, and a window that was just renewed says a little more than its length.
+const REACH_SLACK: i64 = 600;
+const DAY: i64 = 86_400;
+
+/// The three periods that a window of a plan can be of, named by how long the window is: the 5 hours, the week and the month. The card lists them in this order, and it is the order that decides
+/// between two windows that say the same figure (`Said::pressing`). A window is of one period and of no other, whatever its agent calls it; one that says no length of its own is put in one by when
+/// it resets (`by_reach`), and a plan that has no window of a period has none of it (nothing is made up for a plan that tells the week alone).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Period {
+    Five,
+    Week,
+    Month,
+}
+
+impl Period {
+    /// Every period, in the order of the card.
+    pub const ALL: [Period; 3] = [Period::Five, Period::Week, Period::Month];
+
+    /// How long a window of this period is, in seconds: what the time that has passed in it is counted against (`pace`).
+    pub const fn span(self) -> i64 {
+        match self {
+            Period::Five => FIVE_HOURS,
+            Period::Week => WEEK,
+            Period::Month => MONTH,
+        }
+    }
+
+    /// The period of a window that says no length of its own, from how far off its reset is: a reset is never later than the window is long (and a little more, `REACH_SLACK`, for one that was just
+    /// renewed), so one that is further off than that is of a longer period. A day more than the week is the month's.
+    pub fn by_reach(resets_in: i64) -> Period {
+        if resets_in <= FIVE_HOURS + REACH_SLACK {
+            Period::Five
+        } else if resets_in <= WEEK + DAY {
+            Period::Week
+        } else {
+            Period::Month
+        }
+    }
+}
+
 /// One window of a limit: how much of it is used (0 to 100), and when it resets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Window {
@@ -81,6 +121,15 @@ impl Limits {
 
     fn has_a_window(&self) -> bool {
         self.five_hour.is_some() || self.week.is_some() || self.month.is_some()
+    }
+
+    /// The window of this period, where the agent told one.
+    pub fn window(&self, period: Period) -> Option<Window> {
+        match period {
+            Period::Five => self.five_hour,
+            Period::Week => self.week,
+            Period::Month => self.month,
+        }
     }
 
     /// The plan's long window: the week where there is one, else the month (the week's place on Codex's Free and Go). What the account profiles keep as their "week".
@@ -184,21 +233,14 @@ fn codex_event(line: &str, fallback: i64) -> Option<Limits> {
 
 /// Which of the three windows a length in minutes says it is, where the agent gave one: 5 hours or less, a month from three weeks up, and a week from 5 days up to that;
 /// a length in between, or none, is told by its place (the second window of the two is the longer).
-fn slot_of(minutes: Option<f64>, place: usize) -> Slot {
+fn slot_of(minutes: Option<f64>, place: usize) -> Period {
     match minutes {
-        Some(minutes) if minutes <= 600.0 => Slot::Five,
-        Some(minutes) if minutes >= 20_160.0 => Slot::Month,
-        Some(minutes) if minutes >= 7200.0 => Slot::Week,
-        _ if place == 1 => Slot::Week,
-        _ => Slot::Five,
+        Some(minutes) if minutes <= 600.0 => Period::Five,
+        Some(minutes) if minutes >= 20_160.0 => Period::Month,
+        Some(minutes) if minutes >= 7200.0 => Period::Week,
+        _ if place == 1 => Period::Week,
+        _ => Period::Five,
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Slot {
-    Five,
-    Week,
-    Month,
 }
 
 /// The first of the keys that `one` has with a value that is not `null`: Codex says the same thing under another name in a rollout and in its server's answer.
@@ -230,9 +272,9 @@ fn codex_rates(rates: &serde_json::Map<String, Value>, seen_at: i64) -> Option<L
         };
         let minutes = number(first(one, &["window_minutes", "windowDurationMins", "window_duration_mins"]));
         let slot = match slot_of(minutes, place) {
-            Slot::Five => &mut limits.five_hour,
-            Slot::Week => &mut limits.week,
-            Slot::Month => &mut limits.month,
+            Period::Five => &mut limits.five_hour,
+            Period::Week => &mut limits.week,
+            Period::Month => &mut limits.month,
         };
         if slot.is_none() {
             *slot = Some(Window { used, resets_at });
@@ -1178,16 +1220,16 @@ pub fn said(limits: &Limits, now: i64, offset: i64) -> Option<Said> {
 /// As `said`, where the offset of the user's clock is asked for at each moment it is needed (`reset_clock_by`).
 pub fn said_by(limits: &Limits, now: i64, offset_at: impl Fn(i64) -> i64) -> Option<Said> {
     let limits = limits.live(now)?;
-    let part = |window: Option<Window>, span: i64| {
-        window.map(|window| Part {
+    let part = |period: Period| {
+        limits.window(period).map(|window| Part {
             percent: window.used.floor() as u32,
             fill: window.used / 100.0,
-            pace: pace(window, span, now),
+            pace: pace(window, period.span(), now),
             resets_in: reset_in(window, now),
             at: reset_clock_by(window.resets_at, now, &offset_at),
         })
     };
-    let (five, week, month) = (part(limits.five_hour, FIVE_HOURS), part(limits.week, WEEK), part(limits.month, MONTH));
+    let (five, week, month) = (part(Period::Five), part(Period::Week), part(Period::Month));
     let resets = five.as_ref().or(week.as_ref()).or(month.as_ref()).map(|part| part.at.clone());
     let old = (limits.seen_at > 0 && now - limits.seen_at > STALE).then(|| format!("{AS_OF}{}", crate::elapsed::ago((now - limits.seen_at).max(0) as u64)));
     Some(Said { five, week, month, resets, old })
@@ -1225,13 +1267,50 @@ impl Said {
 
 // ---- how much is left ---------------------------------------------------------------------
 
-/// The window that is nearer to being used up: the one with the greater figure on the card, and the 5 hours when the two say the same.
+/// One window that was told, with the period it is of. The figure, its bar, its pace and its reset (`part`) stay with the window they are of, so that a place that draws one window of a plan
+/// (the foot of the list, the line under the field, a ring) can say which one it is: `8%` of the week and `8%` of the 5 hours are not the same thing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Share<'a> {
+    pub period: Period,
+    pub part: &'a Part,
+}
+
+impl Said {
+    /// What was told of this period, where it was told and has not reset.
+    pub fn part(&self, period: Period) -> Option<&Part> {
+        match period {
+            Period::Five => self.five.as_ref(),
+            Period::Week => self.week.as_ref(),
+            Period::Month => self.month.as_ref(),
+        }
+    }
+
+    /// The windows that were told, each with its period, in the order of the card: the 5 hours, the week, the month. A period that was not told is not there, and a window that was told and used
+    /// nothing is (a figure of 0 is a figure).
+    pub fn shares(&self) -> Vec<Share<'_>> {
+        Period::ALL.into_iter().filter_map(|period| self.part(period).map(|part| Share { period, part })).collect()
+    }
+
+    /// The windows that were told, the one that is nearest to being used up first. It goes by what is USED, as the card says it (a whole percent), and never by what the bars say: the window that stops
+    /// the work first is the same whether a person has the bars say used or left (`showing_left`). Windows that say the same figure keep the order of the card, so the 5 hours stand before the
+    /// week and the week before the month, and the choice between two of them does not move with the clock until one of the figures does.
+    pub fn ranked(&self) -> Vec<Share<'_>> {
+        let mut shares = self.shares();
+        shares.sort_by(|first, second| second.part.percent.cmp(&first.part.percent));
+        shares
+    }
+
+    /// The window that is nearest to being used up, with its period: the one that stops the work first, and the one that the foot of the list, the line under the field, the chip and the tip say of
+    /// the plan. The one rule for it (`ranked`); nothing when no window was told.
+    pub fn pressing(&self) -> Option<Share<'_>> {
+        self.ranked().into_iter().next()
+    }
+}
+
+/// The window that is nearer to being used up: the one with the greater figure on the card, and the 5 hours when the two say the same (`Said::pressing`, with the period left out).
 /// It is the one that stops the work first, so it is the one that "how much is left" is said of.
 pub fn tightest(said: &Said) -> Option<&Part> {
-    [said.five.as_ref(), said.week.as_ref(), said.month.as_ref()]
-        .into_iter()
-        .flatten()
-        .reduce(|nearest, part| if part.percent > nearest.percent { part } else { nearest })
+    said.pressing().map(|share| share.part)
 }
 
 /// How much of a window is left, as a whole percent: a hundred less what the card says is used (`Part::percent` cuts a figure that has a
@@ -1451,12 +1530,12 @@ mod tests {
         assert_eq!(told.month, Some(Window { used: 8.0, resets_at: 1_793_527_200 }));
         assert_eq!(told.plan.as_deref(), Some("free"));
         // From three weeks up it is a month, from five days a week; the week's own length is untouched, and the lengths in between are told by their place.
-        for (minutes, place_two, expected) in [(10_080, false, Slot::Week), (20_159, false, Slot::Week), (20_160, false, Slot::Month), (43_200, true, Slot::Month), (7_200, false, Slot::Week), (300, true, Slot::Five)] {
+        for (minutes, place_two, expected) in [(10_080, false, Period::Week), (20_159, false, Period::Week), (20_160, false, Period::Month), (43_200, true, Period::Month), (7_200, false, Period::Week), (300, true, Period::Five)] {
             assert_eq!(slot_of(Some(minutes as f64), usize::from(place_two)), expected, "{minutes} minutes");
         }
-        assert_eq!(slot_of(Some(1440.0), 0), Slot::Five, "a day with no neighbour is told by its place: the first");
-        assert_eq!(slot_of(Some(1440.0), 1), Slot::Week, "and the second is the longer");
-        assert_eq!(slot_of(None, 0), Slot::Five);
+        assert_eq!(slot_of(Some(1440.0), 0), Period::Five, "a day with no neighbour is told by its place: the first");
+        assert_eq!(slot_of(Some(1440.0), 1), Period::Week, "and the second is the longer");
+        assert_eq!(slot_of(None, 0), Period::Five);
         // Said, it is counted against thirty days and has its own place after the week (a minute after it was told, twenty days before its reset: a third of the month is gone, and 8% used is under the pace).
         let said = super::said(&told, TEN + 60, 0).expect("a month that has not reset");
         assert!(said.five.is_none() && said.week.is_none() && said.month.is_some());
@@ -2379,3 +2458,7 @@ mod status_line_bash_tests;
 // The status line of the person where its program is a shim of npm and the shell of the pane is PowerShell (a line that is run by the real one).
 #[cfg(all(test, windows))]
 mod status_line_shim_tests;
+
+/// Which window of a plan presses most, and the period that goes with its figure.
+#[cfg(test)]
+mod period_tests;

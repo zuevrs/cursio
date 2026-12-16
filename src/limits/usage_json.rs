@@ -14,7 +14,7 @@
 //! A document that holds no limit is told for what it is (`Failure`), and what is not a document at all (a line of an error, a notice) is read as the text of any report (`antigravity_ask::answer_of`).
 
 use super::antigravity_ask::{Failure, answer_of};
-use super::{FIVE_HOURS, Limits, Slot, WEEK, Window, first, number, rfc3339, seconds};
+use super::{Limits, Period, Window, first, number, rfc3339, seconds};
 use serde_json::Value;
 
 /// How deep, and through how many values, a document is looked through for quotas: what a program prints is a few dozen values, and a document that is more than this is not one of its reports.
@@ -22,9 +22,6 @@ const DEEPEST: usize = 8;
 const MOST_VALUES: usize = 4000;
 /// The longest name of a provider that is told (the card puts it where a plan's name stands).
 const LONGEST_PROVIDER: usize = 24;
-/// How much later than five hours or a week a reset may be and still be of that window.
-const SLACK: i64 = 600;
-const DAY: i64 = 86_400;
 
 /// Whose document it is: omp's is read where its limits are, Grok's, whose shape has not been seen, is looked through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +35,7 @@ pub(super) enum Style {
 struct Quota {
     used: f32,
     resets_at: i64,
-    slot: Slot,
+    period: Period,
     provider: Option<String>,
 }
 
@@ -132,8 +129,8 @@ fn quota_of(one: &Value, provider: Option<String>, now: i64) -> Option<Quota> {
     }
     let used = used_of(one)?;
     let resets_at = reset_of(one, now)?;
-    let slot = slot_of_quota(one, resets_at - now)?;
-    Some(Quota { used, resets_at, slot, provider })
+    let period = period_of_quota(one, resets_at - now)?;
+    Some(Quota { used, resets_at, period, provider })
 }
 
 /// The places in a quota that say what it holds: the object itself, and the objects it keeps its amount and its window in.
@@ -214,7 +211,7 @@ fn words_of(one: &Value) -> Vec<String> {
 
 /// What a quota's names say of its window: one of the three, another span (a day, an hour: no window of the card), or nothing.
 enum Named {
-    Slot(Slot),
+    Period(Period),
     Other,
     Nothing,
 }
@@ -223,11 +220,11 @@ fn named(words: &[String]) -> Named {
     let has = |wanted: &[&str]| words.iter().any(|word| wanted.contains(&word.as_str()));
     let with_days = |count: &str| has(&[count]) && has(&["day", "days", "d"]);
     if has(&["5h", "5hr", "5hrs"]) || (has(&["five", "5"]) && has(&["hour", "hours", "hr", "hrs", "h"])) {
-        Named::Slot(Slot::Five)
+        Named::Period(Period::Five)
     } else if has(&["week", "weekly", "7d", "7day", "7days"]) || with_days("7") || (has(&["seven"]) && has(&["day", "days"])) {
-        Named::Slot(Slot::Week)
+        Named::Period(Period::Week)
     } else if has(&["month", "monthly", "30d", "30day", "30days"]) || with_days("30") {
-        Named::Slot(Slot::Month)
+        Named::Period(Period::Month)
     } else if has(&["daily", "day", "days", "1d", "24h", "hourly", "hour", "hours", "1h", "minute", "minutes", "rpm", "tpm"]) {
         Named::Other
     } else {
@@ -236,21 +233,19 @@ fn named(words: &[String]) -> Named {
 }
 
 /// Which window of the card a quota is: by its length where the document gives one (and a length that is none of the three is no window), else by its name, else by when it resets.
-fn slot_of_quota(one: &Value, resets_in: i64) -> Option<Slot> {
+fn period_of_quota(one: &Value, resets_in: i64) -> Option<Period> {
     if let Some(minutes) = length_of(one) {
         return match minutes {
-            240.0..=360.0 => Some(Slot::Five),
-            9000.0..=11_000.0 => Some(Slot::Week),
-            38_000.0..=46_000.0 => Some(Slot::Month),
+            240.0..=360.0 => Some(Period::Five),
+            9000.0..=11_000.0 => Some(Period::Week),
+            38_000.0..=46_000.0 => Some(Period::Month),
             _ => None,
         };
     }
     match named(&words_of(one)) {
-        Named::Slot(slot) => Some(slot),
+        Named::Period(period) => Some(period),
         Named::Other => None,
-        Named::Nothing if resets_in <= FIVE_HOURS + SLACK => Some(Slot::Five),
-        Named::Nothing if resets_in <= WEEK + DAY => Some(Slot::Week),
-        Named::Nothing => Some(Slot::Month),
+        Named::Nothing => Some(Period::by_reach(resets_in)),
     }
 }
 
@@ -265,10 +260,10 @@ fn fold(quotas: Vec<Quota>, now: i64) -> Option<Limits> {
     };
     let mut windows: [Option<Quota>; 3] = [None, None, None];
     for quota in live {
-        let at = match quota.slot {
-            Slot::Five => 0,
-            Slot::Week => 1,
-            Slot::Month => 2,
+        let at = match quota.period {
+            Period::Five => 0,
+            Period::Week => 1,
+            Period::Month => 2,
         };
         let better = |held: &Quota| quota.used > held.used || (quota.used == held.used && quota.resets_at < held.resets_at);
         if windows[at].as_ref().is_none_or(better) {
