@@ -29,6 +29,8 @@ mod browser_view;
 mod card;
 pub mod elsewhere;
 mod files_panel;
+// How the files of a project are read for the Files panel's search and for the one search, and what each says while they are not all there.
+mod files_read;
 // What the panel keeps of the trees it left, for the Tab that comes back to them (b5193).
 mod files_memory;
 mod files_view;
@@ -2151,6 +2153,9 @@ mod files_search_stalled_tests;
 // The one search that borrowed the Files card's list while the card read is told when the read ends, and lists what it brought.
 #[cfg(all(test, feature = "offscreen"))]
 mod files_read_search_tests;
+// Files that are not all read, in the Files panel's search and in the one search: on their way, not loaded and none are three things, and a project that is left lets its read go.
+#[cfg(all(test, feature = "offscreen"))]
+mod files_index_pending_tests;
 // An ended Thread is judged by the programs of the place its window is in: a Thread of a Computer whose program only that Computer has is not "not installed" and offers the agent's own screen.
 #[cfg(all(test, feature = "offscreen"))]
 mod ended_place_judges_tests;
@@ -3002,6 +3007,9 @@ struct FilesPanel {
     reading: Option<Task<()>>,
     /// How long that read has been out: a search that waits for it says after a while that it takes longer than expected and has `Try again`.
     reading_slow: Option<crate::controls::SlowWatch>,
+    /// The last read of the files that did not come back with a list (a Computer that did not answer, or said why not): the search says that the files did not load, and why, and is not told that
+    /// the project has no file. A read that comes back with a list, a change of project and `Try again` take it away.
+    index_failed: Option<files_read::IndexFailure>,
     /// What goes with what was typed, as places in the index, the best first,
     /// and which of them the keys are on.
     found: Vec<usize>,

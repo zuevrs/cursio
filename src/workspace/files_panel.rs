@@ -628,6 +628,8 @@ impl Workspace {
         if another {
             self.files.index = None;
             self.files.reading = None;
+            self.files.reading_slow = None;
+            self.files.index_failed = None;
             self.files.refreshing_local = None;
             self.files.listing_tasks.clear();
             self.search_changed(cx);
@@ -872,6 +874,7 @@ impl Workspace {
     /// folders are read again, here or over there.
     fn files_tick(&mut self, cx: &mut Context<Self>) {
         self.card_follow(cx);
+        self.index_retry_if_due(cx);
         if self.machine.is_some() {
             // What could not be asked is asked again, a little later.
             if self.files.trouble.is_some() && self.files.finding.is_none() {
@@ -1099,6 +1102,8 @@ impl Workspace {
         if another {
             self.files.index = None;
             self.files.reading = None;
+            self.files.reading_slow = None;
+            self.files.index_failed = None;
             self.search_changed(cx);
             self.files.changes_at = None;
             self.files.changed_only = false;
@@ -1349,7 +1354,9 @@ impl Workspace {
             .index
             .as_ref()
             .is_none_or(|index| index.root != root || index.partial || index.at.elapsed() > INDEX_FRESH);
-        if stale && self.files.reading.is_none() {
+        // A read that failed is asked for again when its time is up, and not at every key.
+        let due = self.files.index_failed.as_ref().filter(|failed| failed.root == root).is_none_or(files_read::IndexFailure::is_due);
+        if stale && due && self.files.reading.is_none() {
             self.read_index(root, cx);
         }
         self.search_now(&query);
@@ -1357,37 +1364,23 @@ impl Workspace {
     }
 
     /// Reads the files of a project, out of the way of the window.
-    fn read_index(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn read_index(&mut self, root: PathBuf, cx: &mut Context<Self>) {
         let far = self.far.clone();
         self.files.reading_slow = Some(crate::controls::SlowWatch::begin(cx));
         self.files.reading = Some(cx.spawn(async move |this, cx| {
-            let listed = {
-                let root = root.clone();
-                crate::read_later::off_the_window(cx.background_executor(), move || match far {
-                    Some(far) => far.ask(Question::Index { root: far::text_of(&root) }).map(|told| told.files).unwrap_or_default(),
-                    None => files::index(&root),
-                })
-                .await
-            };
-            let _ = this.update(cx, |this, cx| {
-                this.files.reading = None;
-                this.files.reading_slow = None;
-                this.files.index = Some(FilesIndex { root, files: Arc::new(listed), at: Instant::now(), partial: false });
-                let query = this.files_query(cx);
-                this.search_now(&query);
-                // The one search borrows this list while it reads (`goto_files`) and starts no read of its own: it is told that the list has come, or it keeps its line about reading until the next key.
-                this.refresh_palette(cx);
-                cx.notify();
-            });
+            let listed = files_read::read_files_later(cx.background_executor(), far, root.clone()).await;
+            let _ = this.update(cx, |this, cx| this.index_read(root, listed, cx));
         }));
     }
 
-    /// The button of a search whose read of the files takes too long: the read that stands still is let go of, so that what it finds lands on nothing, and the files are read once more.
+    /// The button of a search whose read of the files takes too long, or did not come back with a list: the read that stands still is let go of, so that what it finds lands on nothing, what was told of
+    /// a failure is forgotten, and the files are read once more.
     pub(super) fn search_again(&mut self, cx: &mut Context<Self>) {
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
             return;
         };
         self.files.reading = None;
+        self.forget_files_failure(&root);
         self.read_index(root, cx);
         cx.notify();
     }
@@ -1395,7 +1388,7 @@ impl Workspace {
     /// Looks, in the files that were read, for what goes with the query. Before the files of the project have been read, or
     /// have come from another computer, what the folders that the tree has read hold is looked through instead, so that what
     /// is typed is answered at once (the panel says that the rest is on its way).
-    fn search_now(&mut self, query: &str) {
+    pub(super) fn search_now(&mut self, query: &str) {
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
             return;
         };

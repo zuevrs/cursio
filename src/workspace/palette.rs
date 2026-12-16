@@ -236,6 +236,8 @@ impl Workspace {
                 PaletteEvent::ForgetPath(path) => this.forget_inserted_path(path, palette, cx),
                 // `⇧↵` copied what a row stands for: the window says so, as every other copy does, and `Dismiss` follows.
                 PaletteEvent::Copied => cx.emit(WorkspaceEvent::Tell(tr!("Copied").to_string())),
+                // `Try again` under the sentence that says the files did not load: they are read once more.
+                PaletteEvent::FilesAgain => this.files_try_again(cx),
             },
         )
     }
@@ -1503,6 +1505,8 @@ impl Workspace {
                 cx.background_executor().timer(STANDINGS_EVERY).await;
                 match this.update(cx, |this, cx| {
                     this.refresh_standings(cx);
+                    // Files that could not be read are asked for again when it is time, so that a Computer that came back is listed without a key.
+                    this.files_retry_if_due(cx);
                     this.palette.as_ref().is_some_and(|palette| palette.read(cx).is_one() || palette.read(cx).is_navigator())
                 }) {
                     Ok(true) => {}

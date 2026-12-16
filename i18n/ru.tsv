@@ -5474,6 +5474,7 @@ No file matches “{query}”	Нет файла по запросу «{query}»
 The best {shown_said} of {n} file	Лучшие {shown_said} из {n} файла	Лучшие {shown_said} из {n} файлов	Лучшие {shown_said} из {n} файлов
 {files} so far · reading the rest…	{files} пока · читаем остальное…
 The best {shown_said} of {all_said} so far · reading the rest…	Лучшие {shown_said} из {all_said} пока · читаем остальное…
+{files} so far · the rest did not load	{files} пока · остальное не загрузилось
 # src/workspace/firstrun.rs
 The report could not be made: {error}	Не удалось составить отчёт: {error}
 # src/workspace/float/frame.rs

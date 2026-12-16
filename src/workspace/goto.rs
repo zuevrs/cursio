@@ -3,6 +3,7 @@
 //! of the window, and the palette is told when it has come.
 
 use super::*;
+use crate::palette::FilesRead;
 use crate::palette::goto::Recent;
 use crate::{config, session_index, sessions};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -50,9 +51,10 @@ pub(super) struct Goto {
     reading_sessions: Option<Task<()>>,
     /// The files of a project, when this search had to read them itself.
     files: Option<FilesIndex>,
-    reading_files: Option<Task<()>>,
-    /// The project whose files were asked of another computer and did not come back: its list is empty because of that, and is not the list of a project that has no file.
-    files_failed: Option<PathBuf>,
+    /// The read that is on its way, and the project it is for: one at a time, and a read of a project that is not asked about any more is let go of.
+    reading_files: Option<(PathBuf, Task<()>)>,
+    /// The last read of the files of a project that did not come back with a list: what is known of the project is not the list of a project that has no file, and is said so.
+    files_failed: Option<files_read::IndexFailure>,
     /// Asks the palette to look again for what was not there yet (the commands of a shell are read on a thread of their own).
     again: Option<Task<()>>,
     /// The words that were said in the Threads, as last read (`session_index`): what the one search finds a message by; when it was
@@ -214,7 +216,7 @@ impl Workspace {
     /// is told when it has come.
     pub(super) fn goto_sources(&mut self, cx: &mut Context<Self>) -> Sources {
         self.goto_sessions(cx);
-        let (root, files, no_files) = self.goto_files(cx);
+        let (root, files, files_read, no_files) = self.goto_files(cx);
         let (history, no_history) = self.goto_history(cx);
         let (words, no_words) = self.goto_words(cx);
         // The text of the files (`%`) is looked through where the project is: here, or on the Computer, as the Files tree asks it for the names.
@@ -232,16 +234,16 @@ impl Workspace {
         );
         // The sessions whose whole talk a tab of this window has are not found again by what was said in them (`Sources::carried`).
         let carried = Arc::new(self.sessions_carried(cx).into_iter().map(str::to_string).collect());
-        // What is still being read, for the line that stands where nothing typed was found yet: the files first, then the Threads.
-        let reading_files = self.goto.reading_files.is_some() || self.files.reading.is_some();
-        let reading = if root.is_some() && files.is_empty() && reading_files && !no_files.is_empty() && self.goto.files_failed != root {
+        // What is not all there yet, for the line that stands where nothing typed was found: the files first (a list that is not whole says nothing about a word that is not in it, and the list that did not come says why),
+        // then the Threads.
+        let reading = if root.is_some() && !files_read.is_whole() && !no_files.is_empty() {
             no_files.clone()
         } else if words.is_none() && self.goto.reading_words.is_some() {
             no_words.clone()
         } else {
             String::new()
         };
-        Sources { files, root, no_files, history, no_history, words, no_words, text_in, labels, carried, reading }
+        Sources { files, root, files_read, no_files, history, no_history, words, no_words, text_in, labels, carried, reading }
     }
 
     /// The index of the words said in the Threads, as it is now, and why there is none when there is none. When it was never read or is old,
@@ -310,63 +312,97 @@ impl Workspace {
         (self.goto.words.clone(), why)
     }
 
-    /// The files of the project of the pane in front: those the Files card read when they are of that project, else those that this
-    /// search read, else none and a read begins.
-    fn goto_files(&mut self, cx: &mut Context<Self>) -> (Option<PathBuf>, Arc<Vec<String>>, String) {
+    /// The files of the project of the pane in front, how far their reading has come, and what to say of that in place of a list. Those the Files card read are used when they are of that project,
+    /// else those that this search read, else what the card's tree knows so far; and a read begins when none is on its way (`files_read::held` has the rule).
+    fn goto_files(&mut self, cx: &mut Context<Self>) -> (Option<PathBuf>, Arc<Vec<String>>, FilesRead, String) {
         let none = Arc::new(Vec::new());
         if self.machine.is_some() && self.far.is_none() {
-            return (None, none, tr!("The files of another computer are looked through from its own tab.").to_string());
+            return (None, none, FilesRead::Whole, tr!("The files of another computer are looked through from its own tab.").to_string());
         }
         let Some(root) = self.tab_root_at(self.active) else {
-            return (None, none, tr!("This pane is not in a project folder, so there are no files to look through.").to_string());
+            return (None, none, FilesRead::Whole, tr!("This pane is not in a project folder, so there are no files to look through.").to_string());
         };
-        if let Some(index) = self.files.index.as_ref().filter(|index| index.root == root) {
-            // The card's list is a provisional one while it reads: with nothing in it yet, it is the read that is not done, and not a project with no file.
-            let said = if index.partial && index.files.is_empty() { tr!("Reading the files of this project\u{2026}").to_string() } else { String::new() };
-            return (Some(root), index.files.clone(), said);
-        }
-        if let Some(index) = self.goto.files.as_ref().filter(|index| index.root == root) {
-            let files = index.files.clone();
-            let failed = files.is_empty() && self.goto.files_failed.as_ref() == Some(&root);
-            let said = if failed { tr!("The files did not load").to_string() } else { String::new() };
-            if index.at.elapsed() >= FILES_FRESH {
+        let own = self.goto.files.as_ref().filter(|index| index.root == root);
+        // A failure of either place stands in the way of the other's list that is not whole: the newest is the one that is told.
+        let failed = [self.files.index_failed.as_ref(), self.goto.files_failed.as_ref()].into_iter().flatten().filter(|failed| failed.root == root).max_by_key(|failed| failed.at).cloned();
+        let card_here = self.files.tree.as_ref().is_some_and(|tree| tree.root() == root);
+        let reading = self.goto.reading_files.as_ref().is_some_and(|(reading, _)| *reading == root) || (card_here && self.files.reading.is_some());
+        let held = files_read::held(&files_read::Facts {
+            card: self.files.index.as_ref().filter(|index| index.root == root),
+            own,
+            own_old: own.is_some_and(|index| index.at.elapsed() >= FILES_FRESH),
+            failed: failed.as_ref(),
+            reading,
+        });
+        if held.ask {
+            // The two places read the files of a project once between them: the Files panel reads them when it is on this project, and this search when it is not.
+            if card_here {
+                self.read_index(root.clone(), cx);
+            } else {
                 self.goto_read_files(root.clone(), cx);
             }
-            return (Some(root), files, said);
         }
-        self.goto_read_files(root.clone(), cx);
-        (Some(root), none, tr!("Reading the files of this project\u{2026}").to_string())
+        let said = match &held.read {
+            FilesRead::Whole => String::new(),
+            FilesRead::Reading => tr!("Reading the files of this project\u{2026}").to_string(),
+            FilesRead::Failed(_) => match &self.machine {
+                Some(machine) => tr_f!("The files on {machine} did not load", machine = machine),
+                None => tr!("The files did not load").to_string(),
+            },
+        };
+        (Some(root), held.files, held.read, said)
     }
 
-    /// Reads the files of a project, out of the way of the window.
+    /// Reads the files of a project, out of the way of the window: one read at a time, and the one that is on its way for another project is let go of, so that what it finds lands on nothing.
     fn goto_read_files(&mut self, root: PathBuf, cx: &mut Context<Self>) {
-        if self.goto.reading_files.is_some() {
+        if self.goto.reading_files.as_ref().is_some_and(|(reading, _)| *reading == root) {
             return;
         }
         let far = self.far.clone();
-        self.goto.reading_files = Some(cx.spawn(async move |this, cx| {
-            let listed = {
-                let root = root.clone();
-                cx.background_executor()
-                    .spawn(async move {
-                        match far {
-                            Some(far) => match far.ask(Question::Index { root: far::text_of(&root) }) {
-                                Ok(told) => (told.files, false),
-                                Err(_) => (Vec::new(), true),
-                            },
-                            None => (files::index(&root), false),
-                        }
-                    })
-                    .await
-            };
-            let (listed, failed) = listed;
-            let _ = this.update(cx, |this, cx| {
-                this.goto.reading_files = None;
-                this.goto.files_failed = failed.then(|| root.clone());
-                this.goto.files = Some(FilesIndex { root, files: Arc::new(listed), at: Instant::now(), partial: false });
-                this.refresh_palette(cx);
-            });
-        }));
+        let asked = root.clone();
+        self.goto.reading_files = Some((
+            root,
+            cx.spawn(async move |this, cx| {
+                let listed = files_read::read_files_later(cx.background_executor(), far, asked.clone()).await;
+                let _ = this.update(cx, |this, cx| this.goto_files_read(asked, listed, cx));
+            }),
+        ));
+    }
+
+    /// The read of the files that this search asked for came back: a list is kept for the project, and why there is none is told until a list comes or the person asks again.
+    fn goto_files_read(&mut self, root: PathBuf, listed: files_read::Listed, cx: &mut Context<Self>) {
+        self.goto.reading_files = None;
+        match listed {
+            Ok(files) => {
+                self.forget_files_failure(&root);
+                self.goto.files = Some(FilesIndex { root, files: Arc::new(files), at: Instant::now(), partial: false });
+            }
+            Err(why) => self.goto.files_failed = Some(files_read::IndexFailure::now(root, why)),
+        }
+        self.refresh_palette(cx);
+    }
+
+    /// What this search was told of a read of the files of `root` that failed is let go of.
+    pub(super) fn goto_forget_failure(&mut self, root: &Path) {
+        if self.goto.files_failed.as_ref().is_some_and(|failed| failed.root == root) {
+            self.goto.files_failed = None;
+        }
+    }
+
+    /// `Try again` under the sentence that says the files did not load: what was told of the failure is forgotten, and the search is made again, which reads them.
+    pub(super) fn files_try_again(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.tab_root_at(self.active) else { return };
+        self.forget_files_failure(&root);
+        self.refresh_palette(cx);
+    }
+
+    /// A read of the files that failed is made again when its time is up (`files_read::RETRY_AFTER`), while the search stays open: the search is made again, and its rule begins the read.
+    pub(super) fn files_retry_if_due(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.tab_root_at(self.active) else { return };
+        let due = [self.files.index_failed.as_ref(), self.goto.files_failed.as_ref()].into_iter().flatten().any(|failed| failed.root == root && failed.is_due());
+        if due {
+            self.refresh_palette(cx);
+        }
     }
 
     /// The commands of the shell of the pane in front, the latest first, and what to say when there are none. They are read on a

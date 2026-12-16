@@ -12,24 +12,39 @@ pub(super) const DOCK_HEAD: f32 = 36.0;
 /// points tall at the least, 8 in from its edges and 8 between the ring and the words, the words 13 over 18 in the quiet ink. The state block of the other panels has the ring beside
 /// the words, and that is what the Sessions and the Changes keep.
 fn files_reading(theme: &crate::theme::Theme, said: String) -> gpui_kit::AnyElement {
-    div()
-        .w_full()
-        .min_h(px(72.0))
-        .p(px(design::SM))
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(design::SM))
-        .child(widgets::spinner(controls::ICON, theme.text_faint, "files-reading-ring"))
-        .child(div().text_size(px(13.0)).line_height(px(18.0)).text_color(theme.text_faint).child(SharedString::from(said)))
-        .into_any_element()
+    probe::named(
+        div()
+            .w_full()
+            .min_h(px(72.0))
+            .p(px(design::SM))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(design::SM))
+            .child(widgets::spinner(controls::ICON, theme.text_faint, "files-reading-ring"))
+            .child(div().text_size(px(13.0)).line_height(px(18.0)).text_color(theme.text_faint).child(SharedString::from(said))),
+        || "state-files-reading".to_string(),
+    )
+    .into_any_element()
 }
 
 impl Workspace {
     /// The folder that the panel waits for: the one of the pane in front when it has not answered where its files are rooted, on this computer (`files_rooted`).
     pub(super) fn files_waiting_for(&self) -> Option<PathBuf> {
         self.files.unanswered.clone().filter(|_| self.machine.is_none())
+    }
+
+    /// What the search says when the files of the project could not be read and nothing among those that are known goes with what was typed: that they did not load, what the Computer said, and
+    /// `Try again`, which reads them once more. It is not what a project that has no such file says.
+    fn files_index_failed(&self, failed: &files_read::IndexFailure, theme: &crate::theme::Theme, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let title = match &self.machine {
+            Some(machine) => tr_f!("The files on {machine} did not load", machine = machine),
+            None => tr!("The files did not load").to_string(),
+        };
+        let why = Why::said(&failed.why, SharedString::from(self.config.font.family.clone()));
+        let again = Way::retry("files-index-failed-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.search_again(cx)));
+        StateBlock::failed(Room::Panel, title, why, again, theme).named("state-files-index-failed").into_any_element()
     }
 
     /// What the panel says in place of the files of a folder that has not answered: that it is read, for the first moments, and that it is not answering once it has been out for so long that the window
@@ -560,12 +575,17 @@ impl Workspace {
             Some(tree) if searching => {
                 // The files of the project are read out of the way of the window, and what is found while they are is of what has
                 // been read so far: the panel says so.
-                let reading = !matches!(&self.files.index, Some(index) if index.root == tree.root() && !index.partial);
+                let whole = matches!(&self.files.index, Some(index) if index.root == tree.root() && !index.partial);
+                // The files that could not be read are not on their way and are not none: the panel says so, with why and `Try again`, and what is found among the files that were known stays listed.
+                let failed = self.files.index_failed.clone().filter(|failed| !whole && failed.root == tree.root());
+                let reading = !whole && failed.is_none();
                 let list = if self.files.found.is_empty() {
                     div()
                         .flex_1()
                         .min_h_0()
-                        .child(if reading {
+                        .child(if let Some(failed) = &failed {
+                            self.files_index_failed(failed, &theme, cx)
+                        } else if reading {
                             // A read that stands still (a disk that does not answer) says so after a while and has `Try again`, which lets it go and reads the files once more.
                             match self.files.reading.as_ref().and(self.files.reading_slow.as_ref()).filter(|watch| watch.is_slow()) {
                                 Some(watch) => {
@@ -611,7 +631,11 @@ impl Workspace {
                                 .pb(px(4.0))
                                 .text_size(px(11.0))
                                 .text_color(theme.text_faint)
-                                .child(SharedString::from(found_said(self.files.found.len(), self.files.found_all, reading, cut))),
+                                .child(SharedString::from(if failed.is_some() {
+                                    found_failed_said(self.files.found_all, cut)
+                                } else {
+                                    found_said(self.files.found.len(), self.files.found_all, reading, cut)
+                                })),
                             || "files-count".to_string(),
                         ))
                         .child(widgets::scrolling(list, &self.files.results))
@@ -1020,6 +1044,12 @@ fn found_said(shown: usize, all: usize, reading: bool, cut: bool) -> String {
         (false, true) => tr_f!("{files} so far \u{b7} reading the rest\u{2026}", files = files(all)),
         (true, true) => tr_f!("The best {shown_said} of {all_said} so far \u{b7} reading the rest\u{2026}", shown_said = shown_said, all_said = all_said),
     }
+}
+
+/// The line over what was found when the rest of the project could not be read: what is listed is among the files that were known, and it says so. `all` is how many of them went with what was typed.
+fn found_failed_said(all: usize, cut: bool) -> String {
+    let files = tr_n!(if cut { usize::MAX } else { all }, "{count} file", "{count} files", count = crate::diff::at_least(all, cut));
+    tr_f!("{files} so far \u{b7} the rest did not load", files = files)
 }
 
 #[cfg(test)]

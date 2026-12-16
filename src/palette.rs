@@ -4272,6 +4272,9 @@ pub enum PaletteEvent {
     ForgetPath(PathBuf),
     /// `⇧↵` on a row put what the row stands for on the clipboard (`Palette::copy`): the window says that it was copied, and `Dismiss` follows, as the palette goes.
     Copied,
+    /// The files of the project could not be read, and `Try again` on the sentence that says so was pressed: the window forgets what it was told of that and reads them once more
+    /// (`Workspace::files_try_again`).
+    FilesAgain,
 }
 
 impl EventEmitter<PaletteEvent> for Palette {}
@@ -4296,13 +4299,42 @@ struct Past {
     mono: SharedString,
 }
 
+/// How far the reading of the files of the project has come, as the one search is told of it. `Sources::files` holds all of them only when this is `Whole`: while they are `Reading` it is what is
+/// known so far (and may be empty), and when they could not be read (`Failed`, with what was said) it is what was known before. Words that nothing in a list that is not whole goes with are
+/// not an answer, so they are told as one of those two and not as "nothing matches".
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum FilesRead {
+    #[default]
+    Whole,
+    Reading,
+    Failed(String),
+}
+
+impl FilesRead {
+    pub fn is_whole(&self) -> bool {
+        matches!(self, FilesRead::Whole)
+    }
+
+    /// The line under what is said of files that are not all read: why, when they could not be; and, with nothing typed, that a name may be typed among those that are known.
+    fn said_under(&self, typed: bool) -> Option<String> {
+        match self {
+            FilesRead::Whole => None,
+            FilesRead::Reading if typed => None,
+            FilesRead::Reading => Some(tr!("Type part of a name").to_string()),
+            FilesRead::Failed(why) => Some(controls::reason_line(why)),
+        }
+    }
+}
+
 /// What the one search looks through besides the entries it is given: more than is worth making into entries.
 #[derive(Clone, Default)]
 pub struct Sources {
     /// The files of the project, by their paths from its root; and the root.
     pub files: Arc<Vec<String>>,
     pub root: Option<PathBuf>,
-    /// Why there are no files, when there are none (or that they are being read).
+    /// How far the reading of `files` has come.
+    pub files_read: FilesRead,
+    /// What is said in place of the files: why there are none when there are none, and, while the list is not whole (`files_read`), that it is being read or that it did not come.
     pub no_files: String,
     /// The commands that were run in the shell, newest first; and why there are none, when there are none.
     pub history: Arc<Vec<String>>,
@@ -5067,6 +5099,20 @@ impl Palette {
             out.push_str(&format!("  nothing: {title}\n"));
             if let Some(hint) = hint {
                 out.push_str(&format!("  hint: {hint}\n"));
+            }
+        }
+        // The files, when they are what the list has no rows for: that they are still read, that they did not come (with the button that asks again), that the project has none, as the window draws it.
+        if self.rows.is_empty()
+            && self.narrow != Narrow::Text
+            && self.one.as_ref().is_some_and(|one| self.narrow == Narrow::Files || !one.sources.files_read.is_whole())
+        {
+            let (title, hint) = self.empty_words(cx);
+            out.push_str(&format!("  nothing: {title}\n"));
+            if let Some(hint) = hint {
+                out.push_str(&format!("  hint: {hint}\n"));
+            }
+            if self.files_failure(cx).is_some() {
+                out.push_str(&format!("  button: {}\n", tr!(controls::RETRY)));
             }
         }
         // A path typed in the list of recent paths that found nothing says why, as the window draws it.
@@ -6673,6 +6719,34 @@ impl Palette {
         nothing_in_one(one, self.narrow, words_of(self.narrow, &self.query(cx)))
     }
 
+    /// What the list says when it has no rows and the reason is that the files of the project could not be read: the sentence and why, for the block that has `Try again`. None when what the list
+    /// says is anything else (the files are read, there are none, nothing matches).
+    fn files_failure(&self, cx: &gpui_kit::App) -> Option<(String, String)> {
+        let one = self.one.as_ref()?;
+        let FilesRead::Failed(why) = &one.sources.files_read else {
+            return None;
+        };
+        let asked = match self.narrow {
+            Narrow::Files => true,
+            Narrow::All => !words_of(self.narrow, &self.query(cx)).trim().is_empty(),
+            _ => false,
+        };
+        (asked && !one.sources.no_files.is_empty()).then(|| (one.sources.no_files.clone(), controls::reason_line(why)))
+    }
+
+    /// The block that stands in the list when the files of the project could not be read and nothing else is listed (`files_failure`): the sentence, why in a line under it, and `Try again`.
+    fn files_failed_block(&self, cx: &mut Context<Self>) -> Option<controls::StateBlock> {
+        let (title, why) = self.files_failure(cx)?;
+        let again = controls::Way::retry("palette-files-try-again", cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PaletteEvent::FilesAgain)));
+        Some(controls::StateBlock::failed(controls::Room::Page, title, controls::Why::plain(why), again, &self.theme))
+    }
+
+    /// What the list says when it has no rows, for a test of the window that looks at the one search: the sentence and the line under it.
+    #[cfg(test)]
+    pub fn said_when_empty(&self, cx: &gpui_kit::App) -> (String, Option<String>) {
+        self.empty_words(cx)
+    }
+
     /// What the keys do with the row that is chosen, for the line at the foot: each key with what it does, `↵` first. The row has no
     /// keys of its own to show: this is the one place they are said, for the row that is chosen and for no other. What a key does is
     /// the English text, a key of the table of a language: `foot_hint` says it in the language of the window.
@@ -6733,7 +6807,10 @@ impl Palette {
 /// What the one search says when it has nothing to list under `narrow` for the words `rest`: where it looked, and what to try.
 fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<String>) {
     let typed = !rest.trim().is_empty();
+    let sources = &one.sources;
     match narrow {
+        // The list of the files is not the project's whole: a word that nothing in it goes with, and a count of it, say nothing of the project. What is said is that the rest is on its way, or why it did not come.
+        Narrow::Files if !sources.files_read.is_whole() && !sources.no_files.is_empty() => (sources.no_files.clone(), sources.files_read.said_under(typed)),
         Narrow::Files if one.sources.files.is_empty() && !one.sources.no_files.is_empty() => (one.sources.no_files.clone(), None),
         // The read is done and there is no file in it: a line with nothing on it would say less than this.
         Narrow::Files if one.sources.files.is_empty() => (tr!("No files in this project").to_string(), None),
@@ -6757,8 +6834,11 @@ fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<Stri
         }
         // Nothing typed, so nothing was looked for: it is not that nothing matches, there is nothing to list yet.
         Narrow::Agents if !typed => (tr!("No agents or sessions to show yet").to_string(), None),
-        // Words typed and nothing found while a read is not done: the rows that it will bring are not there yet, and it is not yet that nothing matches.
-        Narrow::All if typed && !one.sources.reading.is_empty() => (one.sources.reading.clone(), None),
+        // Words typed and nothing found while a read is not done: the rows that it will bring are not there yet, and it is not yet that nothing matches. When it is the files that did not come, why is the line under.
+        Narrow::All if typed && !one.sources.reading.is_empty() => {
+            let of_the_files = !sources.files_read.is_whole() && sources.reading == sources.no_files;
+            (sources.reading.clone(), if of_the_files { sources.files_read.said_under(typed) } else { None })
+        }
         // The prefixes are the chips under the field (`render`), and a page that is narrowed has its name in the field: not a sentence under these words.
         _ => (tr!("Nothing matches").to_string(), None),
     }
@@ -6806,6 +6886,8 @@ impl Render for Palette {
         let (nothing, try_this) = self.empty_words(cx);
         // A folder that is read, with nothing before it to list: the block of a read, which says so when the folder takes too long.
         let reading_folder = self.path_wait_block(&self.query(cx), cx);
+        // The files of the project that could not be read, with nothing else to list: the block of a failure, which says why and has `Try again`.
+        let files_failed = if empty && reading_folder.is_none() { self.files_failed_block(cx) } else { None };
         // The button of a list that has nothing at all in it: the one thing to do from there.
         let way = self.way.clone().filter(|_| empty && self.entries.is_empty());
         let past = self.past.is_some();
@@ -6992,9 +7074,10 @@ impl Render for Palette {
                     .children(prefixes)
                     .child(design::divider(&theme, Tone::Floating))
                     .when_some(lede, |card, lede| card.child(lede).child(design::divider(&theme, Tone::Floating)))
-                    .when(empty, |card| match reading_folder {
-                        Some(reading) => card.child(reading.named("state-palette-empty")),
-                        None => card.child(self.empty_step(nothing, try_this, way, typed, &theme, cx)),
+                    .when(empty, |card| match (reading_folder, files_failed) {
+                        (Some(reading), _) => card.child(reading.named("state-palette-empty")),
+                        (None, Some(failed)) => card.child(failed.named("state-palette-files-failed")),
+                        (None, None) => card.child(self.empty_step(nothing, try_this, way, typed, &theme, cx)),
                     })
                     .when(shown, |card| card.child(list))
                     .when_some(hint, |card, hint| card.child(hint))
@@ -8621,6 +8704,9 @@ mod door_order_tests;
 
 #[cfg(test)]
 mod nothing_words_tests;
+// Words that nothing in a list of files that is not whole goes with: the rest is read, or it did not come, and neither is "nothing matches".
+#[cfg(test)]
+mod nothing_files_read_tests;
 // A command whose title is the typed whole stands first, above the rows that only have the words in their keywords or their second line.
 #[cfg(test)]
 mod whole_title_tests;
