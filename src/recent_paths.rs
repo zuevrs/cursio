@@ -90,7 +90,7 @@ pub fn recent(sources: &Sources, exists: &dyn Fn(&Path) -> bool) -> Vec<PathBuf>
         }
         let folder = Path::new(&run.folder);
         for word in words_marked(&run.line, !cfg!(windows)).iter().take(WORDS_LOOKED_AT) {
-            if let Some(path) = path_of(&word.text, word.literal, folder, sources.home) {
+            if let Some(path) = path_named(&word.text, word.marks, folder, sources.home) {
                 found.take(path);
             }
         }
@@ -135,28 +135,53 @@ pub fn cd_input(path: &Path) -> Option<String> {
 /// The folder that holds a path, as a row shows it under the name: the home folder is `~`, a folder below it is `~/work`, and the root is `/`.
 pub fn shown_folder(path: &Path, home: Option<&Path>) -> String {
     let parent = path.parent().unwrap_or(path);
-    match home.and_then(|home| parent.strip_prefix(home).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+    // Whether a folder is the home folder or below it is told as the system tells two places apart (`os_fs::is_within`): on Windows `C:\users\ME\Work` is below `C:\Users\me`.
+    match home.filter(|home| crate::os_fs::is_within(parent, home)) {
         // Below the home folder the path is said with `/` whichever system it is on: `~/work\app` would be two kinds of separator in one line.
-        Some(rest) => format!("~/{}", rest.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")),
+        Some(home) => {
+            let rest: Vec<_> = parent.components().skip(home.components().count()).map(|part| part.as_os_str().to_string_lossy()).collect();
+            if rest.is_empty() { "~".to_string() } else { format!("~/{}", rest.join("/")) }
+        }
         None => parent.display().to_string(),
     }
 }
 
-/// A word of a command line: what it says, and whether a quote held it. A quote, or a backslash that a Unix shell reads as one, makes what is in the word a name: a `(`, a `&` or a `*` in it is a
-/// letter of the name, where bare it is syntax of the shell.
+/// A word of a command line: what it says, and the marks of a shell that make it no one path. A quote, or a backslash that a Unix shell reads as one, makes what is in the word a name: a `(`, a `&` or a
+/// `*` in it is a letter of the name, where bare it is syntax of the shell. What a quote leaves to the shell is a `$` or a backtick that stands bare or between `"`, where it is expanded; between `'`, or after
+/// the backslash of a Unix shell, it is a letter of the name (`posts.$postId.tsx`).
 struct Word {
     text: String,
-    literal: bool,
+    marks: &'static [char],
+}
+
+/// The marks of a shell in a bare word: a variable, a pattern, a pipe, a second command.
+const BARE_MARKS: &[char] = &['$', '*', '?', '[', '`', '{', '|', '<', '>', ';', '&', '(', ')'];
+
+/// The marks that a quote does not hold: what the shell expands between `"`.
+const EXPANDED_MARKS: &[char] = &['$', '`'];
+
+/// The marks that make a word no one path: those of a bare word; for a word that a quote held, the expansions that the shell still makes in it, if there are any.
+fn marks_of(held: bool, expands: bool) -> &'static [char] {
+    match (held, expands) {
+        (false, _) => BARE_MARKS,
+        (true, true) => EXPANDED_MARKS,
+        (true, false) => &[],
+    }
+}
+
+/// A typographic single quote, which PowerShell reads as `'`.
+fn is_curly_quote(ch: char) -> bool {
+    matches!(ch, '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}')
 }
 
 /// The words of a command line as a shell reads them, as far as a path needs: blanks part them, quotes hold a blank in one, and where `backslash_quotes` (a Unix shell: a Windows one
 /// has none, its backslash is a letter of a path, `C:\Users\me`) a backslash holds the letter after it. Where it is not, two apostrophes in single quotes are one apostrophe of the name, as
-/// PowerShell completes `O'Brien` (`'C:\Users\O''Brien'`); a Unix shell reads them as two quoted runs, which join.
+/// PowerShell completes `O'Brien` (`'C:\Users\O''Brien'`), and so are two of the same typographic single quote (U+2018, U+2019, U+201A, U+201B), which PowerShell reads as an apostrophe too and
+/// completes a name that has one with the quote twice; a Unix shell reads two apostrophes as two quoted runs, which join, and a typographic quote as a letter.
 fn words_marked(line: &str, backslash_quotes: bool) -> Vec<Word> {
     let mut words = Vec::new();
     let mut word = String::new();
-    let (mut started, mut literal) = (false, false);
+    let (mut started, mut literal, mut expands) = (false, false, false);
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut chars = line.chars().peekable();
     while let Some(ch) = chars.next() {
@@ -165,6 +190,9 @@ fn words_marked(line: &str, backslash_quotes: bool) -> Vec<Word> {
             escaped = false;
         } else if single {
             if ch != '\'' {
+                if !backslash_quotes && is_curly_quote(ch) && chars.peek() == Some(&ch) {
+                    chars.next();
+                }
                 word.push(ch);
             } else if !backslash_quotes && chars.peek() == Some(&'\'') {
                 chars.next();
@@ -176,7 +204,10 @@ fn words_marked(line: &str, backslash_quotes: bool) -> Vec<Word> {
             match ch {
                 '"' => double = false,
                 '\\' if backslash_quotes => escaped = true,
-                _ => word.push(ch),
+                _ => {
+                    expands |= matches!(ch, '$' | '`');
+                    word.push(ch);
+                }
             }
         } else if ch == '\\' && backslash_quotes {
             escaped = true;
@@ -192,16 +223,17 @@ fn words_marked(line: &str, backslash_quotes: bool) -> Vec<Word> {
             literal = true;
         } else if ch.is_whitespace() {
             if started {
-                words.push(Word { text: std::mem::take(&mut word), literal });
-                (started, literal) = (false, false);
+                words.push(Word { text: std::mem::take(&mut word), marks: marks_of(literal, expands) });
+                (started, literal, expands) = (false, false, false);
             }
         } else {
+            expands |= matches!(ch, '$' | '`');
             word.push(ch);
             started = true;
         }
     }
     if started {
-        words.push(Word { text: word, literal });
+        words.push(Word { text: word, marks: marks_of(literal, expands) });
     }
     words
 }
@@ -212,10 +244,16 @@ fn words_as(line: &str, backslash_quotes: bool) -> Vec<String> {
     words_marked(line, backslash_quotes).into_iter().map(|word| word.text).collect()
 }
 
-/// The path that a word of a command line names, made whole: `~` is the home folder and a path that is not whole begins in `folder`, where the
-/// command was run. `literal` says that a quote held the word. None for a word that is no path (an option, a word with a variable in it, a bare word with a pattern or other syntax of the shell in it,
-/// a word that is only a name).
+/// `path_named` for the tests of one word, as they say it: `literal` is whether a quote held the word, and nothing in it is then a mark of the shell.
+#[cfg(test)]
 fn path_of(word: &str, literal: bool, folder: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    path_named(word, marks_of(literal, false), folder, home)
+}
+
+/// The path that a word of a command line names, made whole: `~` is the home folder and a path that is not whole begins in `folder`, where the
+/// command was run. `marks` are the characters that make the word no one path (`Word::marks`). None for a word that is no path (an option, a word with a variable in it, a bare word with a pattern or other
+/// syntax of the shell in it, a word that is only a name).
+fn path_named(word: &str, marks: &[char], folder: &Path, home: Option<&Path>) -> Option<PathBuf> {
     // `--manifest-path=../x/Cargo.toml` names a path after its `=`; an option alone names none.
     let word = match word.strip_prefix('-') {
         Some(_) => word.split_once('=')?.1,
@@ -223,9 +261,7 @@ fn path_of(word: &str, literal: bool, folder: &Path, home: Option<&Path>) -> Opt
     };
     // The `?` that begins `\\?\C:\...`, the form in which Windows spells a path of more than 259 letters, is the mark of that form and no pattern.
     let body = if cfg!(windows) { word.strip_prefix(r"\\?\").unwrap_or(word) } else { word };
-    // Bare, a mark of the shell (a variable, a pattern, a pipe, a second command) makes the word the shell's, and no one path. What a quote held is a name, but for the marks that a double quote does not
-    // hold, `$` and the backtick.
-    let marks: &[char] = if literal { &['$', '`'] } else { &['$', '*', '?', '[', '`', '{', '|', '<', '>', ';', '&', '(', ')'] };
+    // A mark of the shell in the word (a variable, a pattern, a pipe, a second command) makes the word the shell's, and no one path.
     if word.is_empty() || body.contains(marks) || word.chars().any(char::is_control) {
         return None;
     }
@@ -295,6 +331,22 @@ mod text_folding_tests;
 mod go_to_directory_tests;
 #[cfg(test)]
 mod cd_spelling_tests;
+#[cfg(test)]
+mod fixture_logs_tests;
+#[cfg(test)]
+mod drive_relative_tests;
+#[cfg(test)]
+mod spaced_names_tests;
+#[cfg(test)]
+mod pane_recency_tests;
+#[cfg(test)]
+mod gone_and_control_tests;
+#[cfg(test)]
+mod spelling_duplicates_tests;
+#[cfg(test)]
+mod round_trip_tests;
+#[cfg(test)]
+mod quote_marks_tests;
 #[cfg(test)]
 mod browse_tests;
 #[cfg(test)]

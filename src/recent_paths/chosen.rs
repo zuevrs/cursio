@@ -7,6 +7,7 @@
 //! Under test the list lives in memory, so a test never writes the person's file.
 
 use crate::atomic_file;
+use crate::os_fs::same_place;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -61,7 +62,7 @@ impl Chosen {
             return;
         }
         self.change(|paths| {
-            paths.retain(|known| known != path);
+            paths.retain(|known| !same_place(known, path));
             paths.insert(0, path.to_path_buf());
             paths.truncate(MOST);
         });
@@ -72,7 +73,7 @@ impl Chosen {
         let mut was = false;
         self.change(|paths| {
             let before = paths.len();
-            paths.retain(|known| known != path);
+            paths.retain(|known| !same_place(known, path));
             was = paths.len() != before;
         });
         was
@@ -108,7 +109,7 @@ fn read(file: &Path) -> Vec<PathBuf> {
     let Ok(stored) = serde_json::from_slice::<Stored>(&text) else { return Vec::new() };
     let mut paths: Vec<PathBuf> = Vec::new();
     for path in stored.paths {
-        if whole(&path) && !paths.contains(&path) {
+        if whole(&path) && !paths.iter().any(|known| same_place(known, &path)) {
             paths.push(path);
         }
     }
