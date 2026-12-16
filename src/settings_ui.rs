@@ -38,6 +38,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 mod computers;
+mod computers_check;
 mod count_badge;
 // The label of a page in the list of pages: one line, ending at a whole word where the room of its row is less than the words need.
 mod rail_label;
@@ -1776,15 +1777,14 @@ impl SettingsView {
         // What the agent answers depends on which one ssh is given and on the computers (their ssh arguments): either changing asks again.
         let agent_changed = (self.config.ssh_agent, &self.config.ssh_agent_path, &self.config.machines) != (config.ssh_agent, &config.ssh_agent_path, &config.machines);
         let before = self.groups_set(self.page);
+        let machines_before = if agent_changed { self.config.machines.clone() } else { Vec::new() };
         self.config = config.clone();
         self.changes_seen();
         // Words that the file says now are not owed to a draft any more.
         self.typed_kept_later(cx);
         self.absent = row_reset::absent_keys(config);
-        // The strip that says `This project` names it as the file now does.
-        if let Some(front) = &mut self.front {
-            front.name = config.project_label(&front.root);
-        }
+        // The strip that says `This project` names the projects as the file now does, and a project that the file has taken out is not the one that is chosen any more.
+        self.refresh_choices();
         // The window that took up the file has put its word for Reduce motion over the system's already (`Shell::apply_config`), so this is what the app does now.
         self.motion_less = cx.reduce_motion();
         for group in self.groups_set(self.page) {
@@ -1798,6 +1798,8 @@ impl SettingsView {
         self.problem = None;
         self.look_at_ssh_hosts(cx);
         if agent_changed {
+            // A computer that the file now points somewhere else is not the one that was asked: what was known of it, and what is on its way to it, goes.
+            self.computers_retargeted(&machines_before, cx);
             self.the_agent_may_have_changed(cx);
         }
         if roots_changed {
@@ -1954,6 +1956,8 @@ impl SettingsView {
         if page == Page::Terminal {
             self.command_line.show_again();
         }
+        // The Projects page opens the line of the project that `This project` names, where that is chosen.
+        self.follow_on_projects();
         if matches!(page, Page::General | Page::About | Page::Agents | Page::Updates) {
             // The check may have found a newer version since the window opened (of Cursio, which the line on General and the Updates page tell, and of the agents, which
             // the Updates page and the Agents page tell).
@@ -2383,6 +2387,10 @@ impl SettingsView {
         if !name.is_empty() || !host.is_empty() {
             out.push_str(&format!("  machine form: name {name:?}, host {host:?}\n"));
         }
+        // How far the asking of the computer in the form has come (the form keeps what was typed where it did not answer).
+        if let Some(one) = self.candidate_shown(cx) {
+            out.push_str(&format!("  machine asked: {:?} is {:?}\n", one.machine.host, one.phase));
+        }
         if let Some(lines) = self.describe_computer_lines() {
             out.push_str(&format!("  computer lines: {lines}\n"));
         }
@@ -2704,6 +2712,10 @@ impl SettingsView {
     /// Adds what is typed in the fields to the other computers, and asks the computer at once whether it answers. Where ssh goes is
     /// the one thing that is needed: a name that was not given is made from it (`computers::machine_to_add`).
     fn add_machine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A computer that is being asked is not asked twice.
+        if self.candidate_shown(cx).is_some_and(|one| one.phase == computers_check::Phase::Asking) {
+            return;
+        }
         let typed = self.machine_name.read(cx).text().trim().to_string();
         let host = self.machine_host.read(cx).text().trim().to_string();
         if typed.is_empty() && host.is_empty() {
@@ -2730,17 +2742,8 @@ impl SettingsView {
                 return;
             }
         };
-        self.machine_note = None;
-        self.computers.name_open = false;
-        // The computer is on the list: the button is back under it, with how the computer is reached.
-        self.computers.adding = false;
-        for field in [&self.machine_name, &self.machine_host] {
-            field.update(cx, |field, cx| field.clear(window, cx));
-        }
-        window.focus(&self.focus, cx);
-        self.pick(Pick::AddMachine { name: name.clone(), host: host.clone() }, cx);
-        self.connecting = Some(name.clone());
-        self.reach(MachineConfig { name, host, command: None, ssh_args: Vec::new(), watch: false }, None, cx);
+        // The computer is asked before it is saved (`computers_check`): what was typed stays where it is until it answers.
+        self.ask_before_adding(MachineConfig { name, host, command: None, ssh_args: Vec::new(), watch: false }, window, cx);
     }
 
     /// A name of the ssh config was pointed at: it is where ssh goes, and the name of the computer is made from it.
@@ -2786,47 +2789,6 @@ impl SettingsView {
         if let Some(machine) = self.machine_named(name) {
             self.reach(machine, None, cx);
         }
-    }
-
-    /// Asks the computer whether it answers: ssh to it, and Cursio there
-    /// saying so. The window does not wait for it. `put` is where Cursio was
-    /// just put there, to be told with the answer.
-    fn reach(&mut self, machine: MachineConfig, put: Option<String>, cx: &mut Context<Self>) {
-        let name = machine.name.trim().to_string();
-        self.standing.insert(name.clone(), Standing::Trying);
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let (answer, build, kept) = cx
-                .background_executor()
-                .spawn(async move {
-                    let answer = remote::reach(&machine);
-                    // Which build is there is asked of a computer that answered, and which ones it keeps.
-                    let build = if answer.is_ok() { remote::build_there(&machine) } else { None };
-                    let kept = if answer.is_ok() { crate::remote_update::look(&crate::remote_update::Job { ssh: &remote::over(&machine), host: &machine.host, dir: crate::remote_update::home_dir_of(&machine) }).ok() } else { None };
-                    (answer, build, kept)
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                // It may have been taken off the list while it was asked.
-                if this.standing.get(&name) == Some(&Standing::Trying) {
-                    let standing = match answer {
-                        Ok(()) => Standing::Reached(put),
-                        Err(why) => Standing::Failed(why),
-                    };
-                    match build {
-                        Some(build) => this.builds.insert(name.clone(), build),
-                        None => this.builds.remove(&name),
-                    };
-                    this.computers.learned(&name, kept.as_ref());
-                    this.standing.insert(name, standing);
-                    if this.page == Page::Computers {
-                        this.poll_meters_once(cx);
-                    }
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
     }
 
     /// The Install button: Cursio is copied to the computer, which is then
@@ -6129,6 +6091,7 @@ impl Render for SettingsView {
         let theme = self.theme;
         self.note_keyboard(window, cx);
         self.arrival_ring(window);
+        self.take_up_scope_on_projects(window, cx);
         // What holds the panes, and how that server stands with turning into this build, as the window's session says it now (`About::read_server_again`); a wait that is on has a timer that draws it again when it ends.
         let wait_left = self.about.read_server_again();
         self.watch_the_server_wait(wait_left, cx);

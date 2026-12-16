@@ -81,6 +81,7 @@ mod subscriptions;
 // What the Used block of that page says and how it answers: the lists, the money line, the words a script reads, a computer that cannot tell, the hits (`build280_subscriptions_place`).
 mod subscriptions_used;
 mod project_choice;
+mod project_scope_pick;
 // What stands outside the scroller of a page (the choice of project, the foot of a form) stands in the column of the rows in a window wider than the column.
 mod strips_in_the_column;
 mod rex_rail;
@@ -950,6 +951,8 @@ mod rail_outside_row;
 mod task_budget_row;
 // The page `Set up this PC` (b2449): a page of a Windows PC and not of a Mac, the four steps by what the look found, the Copy buttons, the search, and the same page in Russian.
 mod pc_setup_page;
+mod pc_setup_walk;
+mod schedule_preview;
 // The row `Check spelling while typing` of the More of the Agents page: off until the file says on, and a press picks the other end.
 mod spell_check_row;
 // The one quiet line at the end of the page of the computers when git is much slower than its work needs: a PC draws it, only while that is so.
@@ -1026,6 +1029,7 @@ mod press_truth;
 mod shortcut_change;
 // The end of the command in the tab that `Set up in a Terminal tab` opened asks that Computer again, as `Check` does, and its row says what comes back.
 mod computers_set_up_ends;
+mod computers_asked;
 // One card for each agent: the accounts and the plan of an agent are parts of its card, and the two pages that held them are out of the list and open the page of the agents.
 mod one_card;
 // The Updates page while the wait for a server that said nothing runs out: one timer draws it again when the wait ends, and none runs while nothing waits.

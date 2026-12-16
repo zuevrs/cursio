@@ -117,6 +117,7 @@ const TABLE: &[Press] = &[
     // ---- Schedules, Keyboard, Terminal, Projects, Browser
     press("schedule-run-now", Nothing, Works::Row("said.wrong"), Fails::Row("said.wrong")),
     press("schedule-delete", InRow("asking"), Over(WRITE), Fails::Row("self.fail(")),
+    press("schedule-form-discard", InRow("Discard what you typed?"), Over("what was typed is put away in the frame of the press"), Cannot("putting away what was typed has no way to fail")),
     press("key-restore-all", InRow("restore_asked"), Over(WRITE), Fails::Row("self.fail(")),
     press("import-terminal", InFirstWindow("Import from another terminal"), Over("the first window comes forward with the sheet"), Opened("the sheet says why in its own lines")),
     press("terminal-padding-reset", Nothing, Over(WRITE), Fails::Row("self.fail(")),
@@ -210,6 +211,7 @@ const ASKERS: &[(&str, &[&str])] = &[
     ("settings_ui/keyboard_page.rs", &["key-restore-all"]),
     ("settings_ui/leave.rs", &["leave-go"]),
     ("settings_ui/library_page.rs", &["library-remove-"]),
+    ("settings_ui/schedule_form/view.rs", &["schedule-form-discard"]),
     ("settings_ui/schedules.rs", &["schedule-delete"]),
     ("settings_ui/updates_page.rs", &["about-server-end"]),
     ("settings_ui/your_projects_remove.rs", &["your-project-remove"]),

@@ -26,11 +26,13 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     ] {
         assert!(open.has(name), "{name} is not in the form; what is: {:?}", open.0.keys().collect::<Vec<_>>());
     }
-    // Mended to the NEW fact of build171 (f1), not loosened: what an agent is asked first is no option, it is under What in the first screen; the wait and the next times are the options.
+    // Mended to the NEW fact of build171 (f1), not loosened: what an agent is asked first is no option, it is under What in the first screen; the wait is an option.
+    // Mended again to the NEW fact (his A1455), not loosened: the next runs are told under When and what a run would start under Where, behind no press.
     assert!(open.has("schedule-form-prompt"), "the first message is the field of What, which is not behind More options");
-    for name in ["schedule-form-overlap", "schedule-form-next", "schedule-form-when"] {
+    for name in ["schedule-form-overlap", "schedule-form-when"] {
         assert!(!open.has(name), "{name} is under More options, which is shut");
     }
+    assert!(open.has("schedule-form-next") && open.has("schedule-form-effective"), "the next runs and what would start are in the first screen of the form");
     assert!(!open.has("schedule-form-command"), "a new schedule starts an agent, so no command is asked for");
     assert!(!open.has("schedule-new"), "the form has a title of its own: the button that opened it is not drawn beside it");
     assert!(open.at("schedule-form").bottom() <= open.at("schedule-row-1").y, "and the form is over the list");
@@ -41,8 +43,11 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     }
     let told = said(cx, &view);
     assert!(told.contains("schedule form: new") && told.contains("name \"tidy\" | when \"daily 09:00\" | starts agent"), "{told}");
-    let listed = told.lines().filter(|line| line.starts_with("      ") && line.contains("(in ")).count();
-    assert!(told.contains("when comes next, 5 times:") && listed == 5, "{told}");
+    // Mended to the NEW fact (his A1455: up to three upcoming runs, as many as the scheduler's own preview tells), not loosened: three times, not five, and the card under When says the same three.
+    let listed = told.lines().skip_while(|line| !line.starts_with("    when comes next, ")).skip(1).take_while(|line| line.starts_with("      ")).count();
+    assert!(told.contains("when comes next, 3 times:") && listed == 3, "{told}");
+    let carded = told.lines().skip_while(|line| !line.starts_with("    next runs: ")).skip(1).take_while(|line| line.starts_with("      ")).count();
+    assert_eq!(carded, 3, "the card under When tells three runs: {told}");
     let times = drawn(cx, handle);
     assert!(times.has("schedule-form-when-check"), "the line is under the time");
     click(cx, handle, "schedule-form-save");
@@ -165,17 +170,19 @@ fn the_options_of_a_rule_that_has_some_are_open_when_it_is_changed_and_shut_for_
     click(cx, handle, "schedule-form-cancel");
     click(cx, handle, "schedule-new");
     let new = drawn(cx, handle);
-    assert!(new.has("schedule-form-prompt") && !new.has("schedule-form-overlap") && !new.has("schedule-form-next"), "a new rule has the defaults: its message is asked, and the options are shut");
+    assert!(new.has("schedule-form-prompt") && !new.has("schedule-form-overlap"), "a new rule has the defaults: its message is asked, and the options are shut");
+    // Mended to the NEW fact (his A1455), not loosened: the next runs are under When, which is not behind More options.
+    assert!(new.has("schedule-form-next") && new.at("schedule-form-next").bottom() <= new.at("schedule-form-more").y, "the next runs are told over the press of More options");
     assert!(said(cx, &view).contains("more options: shut"));
     // The next runs are told once there is a time to tell them from: a new automation is Daily at nine (build171, f2: it was an empty field, and a pill gave one).
     click(cx, handle, "schedule-form-more");
     let more = drawn(cx, handle);
     assert!(more.has("schedule-form-prompt") && more.has("schedule-form-overlap") && more.has("schedule-form-next"), "a press on More options opens them");
     assert!(more.at("schedule-form-prompt").bottom() <= more.at("schedule-form-more").y, "the message is over the press");
-    assert!(more.at("schedule-form-more").bottom() <= more.at("schedule-form-next").y && more.at("schedule-form-next").bottom() <= more.at("schedule-form-overlap").y, "under the press, the next times and then the wait");
+    assert!(more.at("schedule-form-next").bottom() <= more.at("schedule-form-more").y && more.at("schedule-form-more").bottom() <= more.at("schedule-form-overlap").y, "the next times are over the press and the wait is under it");
     click(cx, handle, "schedule-form-more");
     let shut = drawn(cx, handle);
-    assert!(!shut.has("schedule-form-overlap") && !shut.has("schedule-form-next") && shut.has("schedule-form-prompt"), "and the same press puts them away, and the message stays");
+    assert!(!shut.has("schedule-form-overlap") && shut.has("schedule-form-next") && shut.has("schedule-form-prompt"), "and the same press puts the wait away, and the message and the next times stay");
 }
 
 #[gpui_kit::test]
@@ -278,7 +285,7 @@ fn the_form_has_a_list_for_the_time_and_pills_for_what_starts_and_a_click_on_one
     drawn(cx, handle);
     click(cx, handle, "schedule-form-when-kind-weekdays");
     let told = said(cx, &view);
-    assert!(told.contains("when \"weekdays 09:00\"") && told.contains("when comes next, 5 times:"), "{told}");
+    assert!(told.contains("when \"weekdays 09:00\"") && told.contains("when comes next, 3 times:"), "{told}");
     drawn(cx, handle);
     click(cx, handle, "select-schedule-form-when-kind");
     drawn(cx, handle);
@@ -371,9 +378,9 @@ fn the_form_has_one_title_and_a_label_over_each_field_that_stays_when_the_field_
 
 /// The line under the time was the hint of the field said again, in two lines that broke the glob in the middle, and then one line of
 /// examples and five lines of times. It is one line, whatever is typed in the field: it says when the time comes next, what an event
-/// is, or what is wrong. The five next times are under More options.
+/// is, or what is wrong. The runs that are to come are under it, and not behind More options.
 #[gpui_kit::test]
-fn the_time_has_one_line_under_it_and_the_next_five_runs_are_under_more_options(cx: &mut TestAppContext) {
+fn the_time_has_one_line_under_it_and_the_next_runs_are_under_the_time(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
     drawn(cx, handle);
     click(cx, handle, "schedule-new");
@@ -389,23 +396,19 @@ fn the_time_has_one_line_under_it_and_the_next_five_runs_are_under_more_options(
     assert!(told.contains("when line: Next: ") && !told.contains("example:") && !told.contains("when says: nothing yet"), "{told}");
     assert!(told.contains("overlap asks: If the last run is not done: Skip | Wait"), "{told}");
 
-    // Once something is typed, the line says what it comes to, and is as high as it was; the five times are not under it.
+    // Once something is typed, the line says what it comes to, and is as high as it was; the next runs are under it.
+    // Mended to the NEW fact (his A1455: up to three upcoming runs, told under When and not behind More options), not loosened. The pin of how high the card of the runs is was a pin of a look,
+    // and it is gone with the five lines it was made for.
     for text in ["daily 09:00", "on file_changed \"src/**\"", "sometimes"] {
         type_schedule(cx, handle, &view, "when", text);
         let typed = drawn(cx, handle);
         assert!(same(typed.at("schedule-form-when-check").h, empty_height), "{text:?}: the line is as high as it was, so that the form does not jump as one types");
-        assert!(!typed.has("schedule-form-next"), "{text:?}: the next five times are under More options");
+        assert!(typed.at("schedule-form-next").y >= typed.at("schedule-form-when-check").bottom() - 1.0, "{text:?}: under the line of the time");
     }
     type_schedule(cx, handle, &view, "when", "daily 09:00");
-    drawn(cx, handle);
-    // `sometimes` is a time that no kind says, so it was shown where it is typed (More options opened by themselves): a form that has them open is not pressed again.
-    if said(cx, &view).contains("more options: shut") {
-        click(cx, handle, "schedule-form-more");
-    }
-    let more = drawn(cx, handle);
-    let next = more.at("schedule-form-next");
-    assert!(next.h >= 5.0 * 16.0, "the five next times are a line each: {} points", next.h);
-    assert!(next.y >= more.at("schedule-form-more").bottom(), "under the press that opened them");
+    let times = drawn(cx, handle);
+    let next = times.at("schedule-form-next");
+    assert!(next.bottom() <= times.at("schedule-form-label-where").y + 1.0, "the next runs are over Where");
 }
 
 #[gpui_kit::test]

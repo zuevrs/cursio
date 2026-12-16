@@ -73,8 +73,10 @@ fn the_next_run_is_said_as_a_day_and_a_time_with_the_clock_and_has_no_date_in_th
     assert!(!line.contains("2031-06-15") && !line.contains("+0"), "no date of a machine, no offset of one: {line}");
     assert!(told.contains("when kind: Once | date \"2031-06-15\" | time \"09:00\""), "the moment is read back into Once: {told}");
     assert!(open.has("schedule-form-date") && open.at("schedule-form-when-check").y >= open.at("schedule-form-date").bottom(), "the line is under the fields of the time");
-    // The five times of More options are the same moment on the machine's own words, and they stay there.
-    assert!(!open.has("schedule-form-next") || open.at("schedule-form-next").y > open.at("schedule-form-more").y, "the list of times is under More options");
+    // Mended to the NEW fact (his A1455: the runs to come are told under When, behind no press), not loosened: a moment that is ahead has the one run, under the line of the time.
+    let next = open.at("schedule-form-next");
+    assert!(next.y >= open.at("schedule-form-when-check").bottom() - 1.0 && next.bottom() <= open.at("schedule-form-more").y, "the runs to come are under the line of the time and over More options");
+    assert!(told.contains("    next runs: Next runs, on the clock of "), "the clock that they are told on is named: {told}");
 }
 
 #[gpui_kit::test]

@@ -1685,6 +1685,11 @@ Heard {age}: {what}	Услышано {age}: {what}
 Menu bar icon	Значок в строке меню
 Other programs on this Mac cannot read what you type in Cursio	Другие программы на этом Mac не могут прочитать то, что вы набираете в Cursio
 On	Вкл.
+# Settings: the check of a computer, and the form that adds one (src/settings_ui/computers_check.rs)
+Last answered {ago}	Последний ответ: {ago}
+No answer in {time}	Нет ответа за {time}
+Add anyway	Всё равно добавить
+
 # Settings: what the writer of the file says of the table of an agent's start (src/config_edit.rs)
 `agent_start` is not a table, so what an agent starts with cannot be set in it	`agent_start` — не таблица, поэтому в ней нельзя задать, с чем запускается агент
 `agent_start.{agent}` is not a table, so `{key}` cannot be set in it	`agent_start.{agent}` — не таблица, поэтому в ней нельзя задать `{key}`
@@ -3754,6 +3759,12 @@ Stopped selecting an element	Выбор элемента остановлен
 Finding the earlier messages…	Ищем прежние сообщения…
 {who} did not say in time which earlier messages this screen had, so this Thread starts a new one.	{who} не успел сказать, какие сообщения были на этом экране, поэтому этот Тред начинает новый.
 # The words of the page `Set up this PC` that a Windows PC shows (src/settings_ui/pc_setup_page.rs, page_leads.rs): the four steps, what each finds, and the commands' captions (b2449)
+Paste the commands below into PowerShell as administrator, then check again	Вставьте команды ниже в PowerShell от имени администратора и проверьте снова
+Put right what is marked below, then check again	Исправьте отмеченное ниже и проверьте снова
+This could not be read. Check again	Прочитать не удалось. Проверьте снова
+{step}: not ready any more	{step}: снова не готово
+{step}: ready. Next: {next}	{step}: готово. Дальше: {next}
+Looks again by itself every {time}	Сама проверяет снова каждые {time}
 Looking at this PC…	Смотрим на этот ПК…
 Some of this PC could not be checked.	Не всё на этом ПК удалось проверить.
 Where Cursio is	Где находится Cursio
@@ -4438,6 +4449,8 @@ Its manifest or its program changed since you turned it on (a new build changes 
 # Settings: src/settings_ui/project_scope.rs
 Same for every project	Одинаково для всех проектов
 Reset to general	Сбросить до общих
+Same as general	Как в общих
+Choose a project	Выберите проект
 First ready	Первый готовый
 
 # Settings: src/settings_ui/rail_page.rs
@@ -4555,6 +4568,26 @@ Keep	Оставить
 An automation	Автоматизация без имени
 Not read	Не прочитано
 
+# Settings: src/settings_ui/schedule_form/preview.rs (the runs to come, what a run would start and where) and the line under the name of a row of src/settings_ui/schedules.rs
+Agent: {agent}	Агент: {agent}
+Command: {command}	Команда: {command}
+Computer: {computer}	Компьютер: {computer}
+This computer	Этот компьютер
+{name} is not in your Computers	{name} нет среди ваших Компьютеров
+Due now: its time came and nothing has run it	Пора: время пришло, а запуска не было
+Its time zone cannot be used: {why}	Её часовой пояс не подходит: {why}
+Not at a time: it starts when something happens	Не по времени: запускается, когда что-то происходит
+Nothing is left to come: that moment is used	Больше запусков не будет: этот момент уже использован
+Nothing is left to come: that moment has gone by	Больше запусков не будет: этот момент уже прошёл
+Nothing to start yet	Пока нечего запускать
+Off: nothing is planned until it is switched on	Выключена: ничего не запланировано, пока её не включат
+where the background server runs	там, где работает фоновый сервер
+Folder not found	Папка не найдена
+On event	По событию
+Paused	На паузе
+Unavailable	Недоступно
+Ran, result not kept	Запускалась, итог не сохранён
+{word} {when}	{word} {when}
 # Settings: src/settings_ui/scheme_editor_row.rs
 The colors of the scheme in use; a new scheme starts with + New below	Цвета используемой схемы; новая схема создаётся кнопкой «+ Новая» ниже
 Edit…	Изменить…

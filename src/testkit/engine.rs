@@ -283,3 +283,6 @@ pub(crate) mod win_install {
 pub(crate) mod wire {
     pub(crate) use crate::wire::pane_info_for_test;
 }
+pub(crate) mod zone {
+    pub(crate) use crate::zone::local_in_test;
+}

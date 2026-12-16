@@ -9,14 +9,14 @@ use crate::pc_setup::{self, Facts};
 use gpui_kit::ClipboardItem;
 
 /// A PC that is right in every step, as the look writes it.
-const RIGHT: &str = "pc=DESK-4F2K\nuser=alice\nsid=S-1-5-21-1-2-3-1001\naccount=administrator\nelevated=1\n\
+pub(super) const RIGHT: &str = "pc=DESK-4F2K\nuser=alice\nsid=S-1-5-21-1-2-3-1001\naccount=administrator\nelevated=1\n\
     cursio=C:\\Users\\alice\\AppData\\Local\\Programs\\Cursio\\cursio.cmd\ncursio_launcher=1\n\
     sshd=4\nsshd_start=2\nport=ssh:SSH-2.0-OpenSSH_for_Windows_9.5\n\
     rule=present\nrule_enabled=1\nrule_profile=3\nnet=12|1|1|Home\nnets=done\naddr=192.168.1.20|12\n\
     key_path=C:\\ProgramData\\ssh\\administrators_authorized_keys\nkey_shared=1\nkey=readable\nkey_count=1\nacl=\n";
 
 /// The same PC with the service stopped and no key file: two steps are to be done and the step of the Mac waits.
-fn stopped_and_keyless() -> String {
+pub(super) fn stopped_and_keyless() -> String {
     RIGHT.replace("sshd=4\nsshd_start=2\nport=ssh:SSH-2.0-OpenSSH_for_Windows_9.5\n", "sshd=1\n").replace("key=readable\nkey_count=1\n", "key=missing\n")
 }
 
@@ -25,18 +25,18 @@ fn clipboard(cx: &mut TestAppContext) -> Option<String> {
 }
 
 /// The page is told what its look found.
-fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, text: &str) {
+pub(super) fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, text: &str) {
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.pc_setup_found(Facts::parse(text), cx))).expect("the window is open");
 }
 
-fn the_page(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+pub(super) fn the_page(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let (guard, handle, view) = settings_window(cx, Page::PcSetup, &Config::default());
     drawn(cx, handle);
     (guard, handle, view)
 }
 
 /// Presses the line of a step that is shut, so that what stands under it is drawn (the step that has something to do is open by itself, and one that was pressed open is not pressed shut again here).
-fn open_step(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, step: &str) {
+pub(super) fn open_step(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, step: &str) {
     let open = drawn(cx, handle).has(&format!("pc-step-{step}-detail"));
     if !open {
         click(cx, handle, &format!("pc-step-{step}"));

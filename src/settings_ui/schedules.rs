@@ -11,8 +11,11 @@ use super::schedule_form::{ScheduleForm, TEMPLATES, Template, unread_time};
 use super::*;
 use crate::config::ScheduleConfig;
 use crate::runs::{self, Run, Status};
+use crate::elapsed::{ago, span_fine};
 use crate::schedule::Spec;
-use crate::schedule_words::{blame_words, guard_words, history_of, history_row_words, last_words, next_words, unix_now, what_words, when_line, when_words, word_of};
+use crate::scheduler::preview::Preview;
+use crate::schedule_words::{blame_words, guard_words, history_of, history_row_words, last_words, next_words, short_month, unix_now, what_words, when_line, when_words, word_of};
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// How often the history is read again while the page is open.
@@ -23,9 +26,15 @@ const MOST_HISTORY: usize = 6;
 const WINDOWED_FROM: usize = 16;
 /// How wide the word for the last run is where the list says one it has no room for (a row that is refused): the same in every such row, so that the words line up.
 const RESULT_WIDTH: f32 = 64.0;
-/// How wide the words for the next run are in a wide window (`in 13h`, `in 12h 40m`, `Due now`): the same in every row, also in a row that has none, so that the switches line up
-/// whichever row says what. A narrow window gives each its own width.
-const NEXT_WIDTH: f32 = 72.0;
+/// The least room the words for the next run are given in a wide window (`in 13h`, `in 12h 40m`, `Due now`, `Paused`, `On event`, the day of one that is far off): the same in every row, so that the
+/// switches line up whichever row says what. The longest of the rows widens it (`next_room`), since words that are cut are the one fact that the row is for. A narrow window gives each its own width.
+const NEXT_WIDTH: f32 = 80.0;
+/// What a letter of those words takes at the size they are set in: an estimate, since the room is fixed before a row is drawn.
+const NEXT_LETTER: f32 = 7.0;
+/// The most room they are given: a longer one is cut at the end, and the name does not give up more than this for it.
+const NEXT_MOST: f32 = 150.0;
+/// How much room the line under the name of a row takes: what a row adds to the height of the line that the long list is windowed by.
+const SUB_HEIGHT: f32 = 17.0 + controls::SM;
 /// The most letters of why a run failed that the one line under its row shows: the rest is in the Thread that `Open Thread` opens, and in the history of the open row.
 const REASON_LETTERS: usize = 90;
 
@@ -85,8 +94,11 @@ struct CachedRow {
     about: Option<String>,
     /// When it comes next, said first when the row is open (an event has no next time).
     next_line: Option<String>,
-    /// How long to the next run, for the line at rest (`in 13h`, `Due now`): nothing for what has no next time, as `next_line`.
-    next: Option<String>,
+    /// What the line at rest says of the next run, whatever it is (`in 13h`, `Due now`, `Paused`, `On event`): a word for why there is none, never a blank (`next_slot`).
+    next: String,
+    /// What stands under the name: how the last run went, what starts and on which Computer (`facts_line`), and whether any of it is a trouble.
+    sub: String,
+    sub_care: bool,
     what: String,
 }
 
@@ -100,13 +112,21 @@ struct CachedSchedules {
 /// What the page keeps besides the config.
 pub(super) struct Extras {
     /// What the schedules of this computer did, as the history file had it when it was last read.
-    history: Vec<Run>,
+    pub(super) history: Vec<Run>,
     /// The schedule whose row is open: what it starts, how its runs went, and what can be done to it.
     pub(super) open: Option<String>,
     /// What was said when a schedule was asked to run now.
     said: HashMap<String, Said>,
-    /// The schedules that were asked to run and have not been answered.
-    asking: HashSet<String>,
+    /// The schedules that were asked to run and have not been answered, each as it was when it was asked: what the server says is told of that one and of no other that has its name by then.
+    asking: HashMap<String, ScheduleConfig>,
+    /// Whether the history has been read: until it has, a row says nothing of how its last run went, since it would say that it never ran.
+    pub(super) loaded: bool,
+    /// The number of the read of the history that is the newest: an answer of an older read is not taken, nor is one that a test or a newer read has replaced.
+    reads: u64,
+    /// Whether the folder that an Automation of this computer starts in is there, as the last look found it. It is looked at in the background, on the same turn as the history.
+    folders: HashMap<PathBuf, bool>,
+    /// How the server is asked to run one (`schedule_cmd::ask_to_run`): a test puts one of its own in the place of it, which starts nothing.
+    pub(super) ask: fn(&str) -> Result<String, String>,
     /// Reads the history again now and then while the page is open.
     watching: Option<Task<()>>,
     /// The form that makes and changes a schedule.
@@ -121,7 +141,11 @@ impl Extras {
             history: Vec::new(),
             open: None,
             said: HashMap::new(),
-            asking: HashSet::new(),
+            asking: HashMap::new(),
+            loaded: false,
+            reads: 0,
+            folders: HashMap::new(),
+            ask: crate::schedule_cmd::ask_to_run,
             watching: None,
             form: ScheduleForm::new(theme, window, cx),
             cache: std::cell::RefCell::new(None),
@@ -167,7 +191,7 @@ fn recent_of(history: &[Run], name: &str) -> Vec<Status> {
 }
 
 /// What the card of the agent that an automation starts calls it, where the agent's word names a card: a word that none names is a command and has no mark.
-fn agent_of(schedule: &ScheduleConfig) -> Option<&'static str> {
+pub(super) fn agent_of(schedule: &ScheduleConfig) -> Option<&'static str> {
     let word = schedule.agent.as_deref()?;
     crate::vendors::by_name(word).map(|vendor| vendor.spec().display_name)
 }
@@ -207,6 +231,79 @@ fn next_short(schedule: &ScheduleConfig, history: &[Run], now: i64) -> Option<St
         return None;
     }
     Some(tr_f!("in {span}", span = crate::elapsed::span_fine(due - now)))
+}
+
+/// How far off a next run is when the line at rest says its day and not how long to it: `in 1681d 12h` is no help to a person and is another picture every hour.
+const FAR_OFF: i64 = 60 * 86_400;
+
+/// What the line at rest says of the next run, whatever it is: how long to it (`in 13h`), the day of one that is far off, or the one word that says why there is none, so that no row is
+/// left blank for a reason that is not told: it is off (`Paused`), it waits for something to happen (`On event`), its time came and nothing ran it (`Due now`), its moment ran (`Done`) or
+/// went by (`Missed`), or its time cannot be told here (`Unavailable`). It is the first of what `scheduler::preview` tells, as the form and the scheduler have it.
+fn next_slot(schedule: &ScheduleConfig, history: &[Run], now: i64) -> String {
+    match Preview::of_entry(schedule, history, now) {
+        Preview::Paused => tr!("Paused").to_string(),
+        Preview::Event => tr!("On event").to_string(),
+        Preview::Missed { .. } => tr!("Due now").to_string(),
+        Preview::Runs { zone, times } => match times.first() {
+            Some(&due) if due - now > FAR_OFF => {
+                let civil = zone.civil(due);
+                format!("{} {} {}", civil.day, short_month(civil.month), civil.year)
+            }
+            Some(&due) => tr_f!("in {span}", span = span_fine(due - now)),
+            None => tr!("Unavailable").to_string(),
+        },
+        Preview::Spent if crate::scheduler::once_ran(schedule, history) => tr!("Done").to_string(),
+        Preview::Spent => tr!("Missed").to_string(),
+        Preview::Wrong(_) => tr!("Unavailable").to_string(),
+    }
+}
+
+/// How the last run of an Automation went, as it is said under its name: the word of the run (`Said`, `Failed`, `Missed`) and how long ago, or that it has not run. What is still going says so.
+/// A moment that was used while the history has nothing of it (the history was trimmed, or its write failed) did run, and `Not run yet` would contradict the `Done` beside the row: it says so.
+fn previous_words(history: &[Run], schedule: &ScheduleConfig, now: i64) -> String {
+    let Some(run) = runs::last_run(history, &schedule.name) else {
+        let used = crate::scheduler::once_ran(schedule, history);
+        return if used { tr!("Ran, result not kept").to_string() } else { tr!("Not run yet").to_string() };
+    };
+    match run.status {
+        Status::Running | Status::NeedsYou => word_of(run).to_string(),
+        _ => tr_f!("{word} {when}", word = word_of(run), when = ago(now - run.at())),
+    }
+}
+
+/// Where an Automation runs, in words, and whether that is a place that there is: this computer unless it names a Computer, and then that Computer's name. A name that is not on the list of
+/// Computers says so (the reader of the config leaves such an entry out, so it is seen only between a Computer being forgotten and the file being read again).
+pub(super) fn computer_of(schedule: &ScheduleConfig, machines: &[MachineConfig]) -> (String, bool) {
+    match schedule.machine_name() {
+        None => (tr!("This computer").to_string(), true),
+        Some(name) if machines.iter().any(|machine| machine.name == name) => (name.to_string(), true),
+        Some(name) => (tr_f!("{name} is not in your Computers", name = name), false),
+    }
+}
+
+/// What an Automation starts, in few words: the name of the card of its agent where one names it, or the word that was written; the command, cut to a line.
+fn starts_short(schedule: &ScheduleConfig) -> String {
+    match (schedule.command_text(), schedule.agent_name()) {
+        (Some(command), _) => crate::graphemes::head(command.lines().next().unwrap_or_default(), COMMAND_LETTERS).to_string(),
+        (None, Some(agent)) => agent_of(schedule).unwrap_or(agent).to_string(),
+        (None, None) => tr!("Starts nothing").to_string(),
+    }
+}
+
+/// How many letters of a command the line under a name keeps.
+const COMMAND_LETTERS: usize = 30;
+
+/// What stands under the name of a row: how the last run went (left out until the history has been read, since it would say that it never ran), what starts, on which Computer, and a folder that was
+/// looked for and is not there. Only facts that were found; the second is whether one of them is a trouble.
+pub(super) fn facts_line(schedule: &ScheduleConfig, history: Option<&[Run]>, machines: &[MachineConfig], folder_missing: bool, now: i64) -> (String, bool) {
+    let (computer, listed) = computer_of(schedule, machines);
+    let mut parts: Vec<String> = history.map(|history| previous_words(history, schedule, now)).into_iter().collect();
+    parts.push(starts_short(schedule));
+    parts.push(computer);
+    if folder_missing {
+        parts.push(tr!("Folder not found").to_string());
+    }
+    (parts.join("  \u{b7}  "), folder_missing || !listed)
 }
 
 /// What the page says of an automation that the reader of the config left out: a name for its row, and one sentence.
@@ -269,28 +366,37 @@ fn failure_of(history: &[Run], name: &str, standing: Standing, result: &str) -> 
     Some((run.id, failure_reason(run).unwrap_or_else(|| result.to_string()), !run.seats.is_empty()))
 }
 
+/// Which of these folders are there. A path is read where the window does not wait for it (`look_at_schedules`).
+fn folders_found(folders: &[PathBuf]) -> HashMap<PathBuf, bool> {
+    folders.iter().map(|dir| (dir.clone(), dir.is_dir())).collect()
+}
+
 impl SettingsView {
-    /// The page is open: the history is read, and again every few seconds for as long as the page stays open.
+    /// The page is open: the history and the folders are read, and again every few seconds for as long as the page stays open. The disk is read on another thread (`read_later`), the first
+    /// time at once: the window draws the page meanwhile, and what a row says of its last run waits for the answer. A page that is opened again while it is being looked at asks once more.
     pub(super) fn look_at_schedules(&mut self, cx: &mut Context<Self>) {
-        self.schedules.history = runs::load(&runs::path());
         self.schedules.cache.borrow_mut().take();
         if self.schedules.watching.is_some() {
+            self.read_schedules_now(cx);
             return;
         }
         self.schedules.watching = Some(cx.spawn(async move |this, cx| {
+            let mut first = true;
             loop {
-                cx.background_executor().timer(LOOK_EVERY).await;
-                let history = cx.background_executor().spawn(async { runs::load(&runs::path()) }).await;
+                if !first {
+                    cx.background_executor().timer(LOOK_EVERY).await;
+                }
+                first = false;
+                let Ok((ticket, folders)) = this.update(cx, |this, _| (this.next_schedule_read(), this.schedule_folders())) else {
+                    break;
+                };
+                let found = crate::read_later::off_the_window(cx.background_executor(), move || (runs::load(&runs::path()), folders_found(&folders))).await;
                 let open = this.update(cx, |this, cx| {
                     if this.page != Page::Schedules {
                         this.schedules.watching = None;
                         return false;
                     }
-                    if this.schedules.history != history {
-                        this.schedules.history = history;
-                        this.schedules.cache.borrow_mut().take();
-                        cx.notify();
-                    }
+                    this.take_schedule_read(ticket, found, cx);
                     true
                 });
                 if !open.unwrap_or(false) {
@@ -300,26 +406,81 @@ impl SettingsView {
         }));
     }
 
-    /// "Run now": the session server is asked to start a run of the schedule, and what it says is shown under the row.
-    fn run_schedule_now(&mut self, name: &str, cx: &mut Context<Self>) {
-        if !self.schedules.asking.insert(name.to_string()) {
+    /// The number of a read of the history that is about to be asked for: it is the newest, and an answer of an older one is not taken.
+    fn next_schedule_read(&mut self) -> u64 {
+        self.schedules.reads += 1;
+        self.schedules.reads
+    }
+
+    /// What a read of the history and of the folders found is taken, when no newer read has been asked for since.
+    fn take_schedule_read(&mut self, ticket: u64, (history, folders): (Vec<Run>, HashMap<PathBuf, bool>), cx: &mut Context<Self>) {
+        if self.schedules.reads != ticket {
             return;
         }
+        if !self.schedules.loaded || self.schedules.history != history || self.schedules.folders != folders {
+            self.schedules.loaded = true;
+            self.schedules.history = history;
+            self.schedules.folders = folders;
+            self.schedules.cache.borrow_mut().take();
+            cx.notify();
+        }
+    }
+
+    /// One read now, on another thread: the history and the folders, taken when they arrive if no newer read was asked for.
+    fn read_schedules_now(&mut self, cx: &mut Context<Self>) {
+        let ticket = self.next_schedule_read();
+        let folders = self.schedule_folders();
+        cx.spawn(async move |this, cx| {
+            let found = crate::read_later::off_the_window(cx.background_executor(), move || (runs::load(&runs::path()), folders_found(&folders))).await;
+            let _ = this.update(cx, |this, cx| this.take_schedule_read(ticket, found, cx));
+        })
+        .detach();
+    }
+
+    /// The folders that the Automations of this computer start in, as paths of this computer: what a look is made at. A folder of another Computer is not here to be looked at.
+    pub(super) fn schedule_folders(&self) -> Vec<PathBuf> {
+        let home = crate::procinfo::home();
+        let mut folders: Vec<PathBuf> = self
+            .config
+            .schedules
+            .list
+            .iter()
+            .filter(|one| one.machine_name().is_none())
+            .filter_map(|one| one.project_dir())
+            .map(|dir| PathBuf::from(crate::worktree::expand(dir, home.as_deref())))
+            .collect();
+        folders.sort();
+        folders.dedup();
+        folders
+    }
+
+    /// "Run now": the session server is asked to start a run of the schedule, and what it says is shown under the row, of the Automation that was asked: one that was changed, taken out or made
+    /// again under the same name while the server was being asked is not told what was said of the one before it.
+    pub(super) fn run_schedule_now(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(entry) = self.config.schedules.list.iter().find(|one| one.name == name).cloned() else { return };
+        if self.schedules.asking.contains_key(name) {
+            return;
+        }
+        self.schedules.asking.insert(name.to_string(), entry);
         self.schedules.said.insert(name.to_string(), Said { text: tr!("Asking Cursio's background server").to_string(), wrong: false, run: None });
         cx.notify();
-        let asked = name.to_string();
+        let (asked, ask) = (name.to_string(), self.schedules.ask);
         cx.spawn(async move |this, cx| {
             let name = asked.clone();
-            let answer = cx.background_executor().spawn(async move { crate::schedule_cmd::ask_to_run(&asked) }).await;
+            let answer = cx.background_executor().spawn(async move { ask(&asked) }).await;
             let _ = this.update(cx, |this, cx| {
-                this.schedules.asking.remove(&name);
-                let said = match answer {
-                    Ok(text) => Said { run: run_told(&text), text, wrong: false },
-                    Err(why) => Said { text: why, wrong: true, run: None },
-                };
-                this.schedules.said.insert(name, said);
-                this.schedules.history = runs::load(&runs::path());
-                this.schedules.cache.borrow_mut().take();
+                let asked_of = this.schedules.asking.remove(&name);
+                let now = this.config.schedules.list.iter().find(|one| one.name == name);
+                if asked_of.is_some() && now == asked_of.as_ref() {
+                    let said = match answer {
+                        Ok(text) => Said { run: run_told(&text), text, wrong: false },
+                        Err(why) => Said { text: why, wrong: true, run: None },
+                    };
+                    this.schedules.said.insert(name, said);
+                } else {
+                    this.schedules.said.remove(&name);
+                }
+                this.read_schedules_now(cx);
                 cx.notify();
             });
         })
@@ -335,6 +496,9 @@ impl SettingsView {
     /// The history, set by hand: a window test has no history file of the computer it runs on to read.
     #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn set_schedule_history(&mut self, history: Vec<Run>) {
+        // A read that is on its way is older than what is set now.
+        self.schedules.reads += 1;
+        self.schedules.loaded = true;
         self.schedules.history = history;
         self.schedules.cache.borrow_mut().take();
     }
@@ -374,6 +538,11 @@ impl SettingsView {
             return row.clone();
         }
         let history = &self.schedules.history;
+        // A folder is said not to be there only when it was looked at and was not; a folder of another Computer is not looked at here.
+        let home = crate::procinfo::home();
+        let missing = schedule.machine_name().is_none()
+            && schedule.project_dir().is_some_and(|dir| self.schedules.folders.get(&PathBuf::from(crate::worktree::expand(dir, home.as_deref()))) == Some(&false));
+        let (sub, sub_care) = facts_line(schedule, self.schedules.loaded.then_some(history.as_slice()), &self.config.machines, missing, now);
         let row = CachedRow {
             standing: standing_of(schedule.enabled, history, &schedule.name),
             when: when_line(schedule, history),
@@ -381,7 +550,9 @@ impl SettingsView {
             guard: (!schedule.enabled && runs::guarded(history, &schedule.name).is_some()).then(guard_words),
             about: schedule.about_text().map(str::to_string),
             next_line: next_line(schedule, history, now),
-            next: next_short(schedule, history, now),
+            next: next_slot(schedule, history, now),
+            sub,
+            sub_care,
             what: what_words(schedule),
         };
         if let Some(slot) = cached.rows.get_mut(ix) {
@@ -468,11 +639,12 @@ impl SettingsView {
         // rest, so with one open every row is drawn.
         let windowed = len > WINDOWED_FROM && self.schedules.open.is_none() && self.schedules.form.sure.is_none();
         if !windowed {
+            let room = self.next_room(list.iter().enumerate(), now);
             for (ix, schedule) in list.iter().enumerate() {
-                rows.push(self.schedule_row(ix, schedule, now, cx));
+                rows.push(self.schedule_row(ix, schedule, now, room, cx));
             }
         } else {
-            let row_h = crate::scale::row_height(crate::scale::Row::Listed);
+            let row_h = crate::scale::row_height(crate::scale::Row::Listed) + SUB_HEIGHT;
             let rows_y = 90.0;
             let scroll_y = (-f32::from(self.scroll.offset().y)).max(0.0);
             let win_top = (scroll_y - 350.0).max(0.0);
@@ -484,8 +656,9 @@ impl SettingsView {
             if first > 0 {
                 rows.push(div().w_full().flex_none().h(px(first as f32 * row_h)));
             }
+            let room = self.next_room(list.iter().enumerate().take(last).skip(first), now);
             for (ix, schedule) in list.iter().enumerate().take(last).skip(first) {
-                rows.push(self.schedule_row(ix, schedule, now, cx));
+                rows.push(self.schedule_row(ix, schedule, now, room, cx));
             }
             if last < len {
                 rows.push(div().w_full().flex_none().h(px((len - last) as f32 * row_h)));
@@ -498,11 +671,18 @@ impl SettingsView {
         named(self.list_card(rows), || "schedule-list".to_string())
     }
 
+    /// The room that the words for the next run take in every row of the rows that are drawn: at least `NEXT_WIDTH`, and as much as the longest of them needs, so that none is cut where the
+    /// window has the room (`in 1h 37m` is `через 1ч 37мин` in Russian) and the switches still line up.
+    pub(super) fn next_room<'a>(&self, rows: impl Iterator<Item = (usize, &'a ScheduleConfig)>, now: i64) -> f32 {
+        let longest = rows.map(|(ix, schedule)| crate::graphemes::clusters(&self.cached_schedule_row(ix, schedule, now).next).count()).max().unwrap_or(0);
+        (longest as f32 * NEXT_LETTER).clamp(NEXT_WIDTH, NEXT_MOST)
+    }
+
     /// One automation: a line, and under it, once the line is pressed, the rest. The line is a dot that says how it stands, its name, how long to
     /// its next run and its switch (which is not part of the press); a run that failed, needs the person or goes on says so in one word before the
     /// next run. A failed one has, under the line and open or not, the one line of why it failed and the way into its Thread. What the person asked of
     /// it (a run, a delete) is told inside the open part.
-    fn schedule_row(&self, ix: usize, schedule: &ScheduleConfig, now: i64, cx: &mut Context<Self>) -> Div {
+    fn schedule_row(&self, ix: usize, schedule: &ScheduleConfig, now: i64, room: f32, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let n = ix + 1;
         let name = schedule.name.clone();
@@ -518,12 +698,17 @@ impl SettingsView {
         let (press_name, switch_name) = (name.clone(), name.clone());
         // In a narrow window the next run has no fixed room: it takes what it says.
         let narrow = self.rows_wrap.get();
-        let next = cached.next.clone().map(|next| {
-            named(
-                div().flex_none().when(!narrow, |column| column.w(px(NEXT_WIDTH))).whitespace_nowrap().text_right().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(next)),
-                move || format!("schedule-next-{n}"),
-            )
-        });
+        let next = named(
+            div()
+                .flex_none()
+                .when(!narrow, |column| column.w(px(room)).overflow_hidden().text_ellipsis())
+                .whitespace_nowrap()
+                .text_right()
+                .text_size(px(12.0))
+                .text_color(theme.text_dim)
+                .child(SharedString::from(cached.next.clone())),
+            move || format!("schedule-next-{n}"),
+        );
         // A word before the next run only for what is not quiet: a run that failed, one that asks, one that goes on. A row that is fine says it with its dot.
         let told = matches!(cached.standing, Standing::Failed | Standing::Asks | Standing::Going).then(|| {
             named(
@@ -551,9 +736,7 @@ impl SettingsView {
                     move || format!("schedule-text-{n}"),
                 ))
                 .children(told)
-                // A wide window keeps the place of the next run in a row that has none, so that the switches line up.
-                .when(next.is_none() && !narrow, |line| line.child(div().flex_none().w(px(NEXT_WIDTH))))
-                .children(next)
+                .child(next)
                 .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
                 &format!("schedule-row-{n}"),
                 cx,
@@ -563,11 +746,26 @@ impl SettingsView {
         let switch = self.switch_for(("schedule-on", ix), format!("schedule-switch-{n}"), schedule.enabled, move |on| Pick::ScheduleEnabled(switch_name.clone(), on), cx);
         let line = self.list_row_to_press().child(press).child(div().flex_none().flex().items_center().child(switch));
         let failure = self.schedule_failure(ix, schedule, &cached, cx);
+        // Under the name: how the last run went, what starts and where, in the quiet ink (a trouble in the colour of a word that says a state).
+        let sub = named(
+            div()
+                .flex_none()
+                .min_w_0()
+                .pl(px(controls::MD + 8.0 + controls::MD))
+                .pr(px(controls::MD))
+                .pb(px(controls::SM))
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(if cached.sub_care { theme.warn } else { theme.text_faint })
+                .child(SharedString::from(cached.sub.clone())),
+            move || format!("schedule-sub-{n}"),
+        );
         div()
             .flex_none()
             .flex()
             .flex_col()
             .child(line)
+            .child(sub)
             .children(failure)
             .when(open, |row| row.child(self.schedule_unfolded(ix, schedule, &cached, now, cx)))
     }
@@ -616,7 +814,7 @@ impl SettingsView {
         let theme = self.theme;
         let history = &self.schedules.history;
         let name = schedule.name.clone();
-        let asking = self.schedules.asking.contains(&name);
+        let asking = self.schedules.asking.contains_key(&name);
         let said = self.schedules.said.get(&name).filter(|said| said.stands(history)).cloned();
         let sure = self.schedules.form.sure.as_deref() == Some(name.as_str());
         let line = |text: String, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text));
@@ -851,8 +1049,11 @@ impl SettingsView {
                 when_line(schedule, history),
                 next_words(schedule, history, now),
                 last_words(history, &schedule.name, now),
-                // What the line has for the next run at rest.
-                next_short(schedule, history, now).map_or(String::new(), |next| format!(" | at rest {next}")),
+                // What the line has for the next run at rest, which is always a word, and what stands under the name.
+                {
+                    let cached = self.cached_schedule_row(ix, schedule, now);
+                    format!(" | at rest {} | under {}", cached.next, cached.sub)
+                },
                 if self.schedules.open.as_deref() == Some(schedule.name.as_str()) { " | history shown" } else { "" },
                 self.schedules
                     .said
@@ -884,6 +1085,7 @@ impl SettingsView {
             out.push_str(&format!("    delete asked once: {name}\n"));
         }
         out.push_str(&self.schedules.form.describe(cx));
+        out.push_str(&self.describe_card(cx));
         out.push_str(&self.describe_agent_chips(cx));
         out
     }

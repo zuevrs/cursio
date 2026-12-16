@@ -373,7 +373,7 @@ impl SettingsView {
 
     /// When: the kind of time as a select, and beside it only the fields that kind needs (`schedule_when`), with one line under them: when it comes next in words
     /// (`Next: Mon 9 Nov, 09:00 (Moscow time)`), what an event is, or what is wrong, said at the part it is about.
-    fn schedule_when_group(&self, draft: &Draft, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn schedule_when_group(&self, draft: &Draft, card: &preview::Card, window: &Window, cx: &mut Context<Self>) -> Div {
         let (theme, form) = (self.theme, &self.schedules.form);
         let this = cx.entity();
         let options: Vec<SharedString> = KINDS.iter().map(|kind| SharedString::from(kind.words())).collect();
@@ -409,6 +409,8 @@ impl SettingsView {
         let (said, color) = match line {
             WhenLine::Nothing => (None, theme.text_faint),
             WhenLine::Wrong(wrong) => (Some(wrong.text), theme.danger),
+            // The runs under it tell the same moment first, with the clock that they are on: the line does not say it twice, and keeps its height.
+            WhenLine::Next(_) if !card.times.is_empty() => (None, theme.ok),
             WhenLine::Next(said) | WhenLine::Event(said) => (Some(said), theme.ok),
         };
         div()
@@ -419,11 +421,58 @@ impl SettingsView {
             .child(self.schedule_label("when", tr!("When")))
             .child(parts)
             .child(self.schedule_line("schedule-form-when-check", said, color))
+            .child(self.schedule_next_runs(card, form.kind))
+    }
+
+    /// The runs that are to come, as the scheduler will arm them (`schedule_form/preview.rs`): up to three times, each with the offset of its clock, under the name of that clock; or, where there
+    /// are none, why. It keeps the height of the most that its kind of time can say (an event says one line, a moment one more), so that the form does not jump as one types and leaves no hole
+    /// where a time can have no more than that.
+    fn schedule_next_runs(&self, card: &preview::Card, kind: WhenKind) -> impl IntoElement {
+        let theme = self.theme;
+        let mono = SharedString::from(self.config.font.family.clone());
+        let lines = match kind {
+            WhenKind::FileChange => 1,
+            WhenKind::Once => 2,
+            _ => 1 + preview::MOST,
+        };
+        named(
+            div()
+                .id("schedule-form-next")
+                .flex_none()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .min_h(px(lines as f32 * (NOTE_HEIGHT + 1.0) - 1.0))
+                .text_size(px(12.0))
+                .line_height(px(NOTE_HEIGHT))
+                .when(!card.head.is_empty(), |next| {
+                    next.child(div().text_color(if card.care { theme.warn } else { theme.text_dim }).child(SharedString::from(card.head.clone())))
+                })
+                .children(card.times.iter().map(|time| div().text_color(theme.ok).font_family(mono.clone()).child(SharedString::from(time.clone())))),
+            || "schedule-form-next".to_string(),
+        )
+    }
+
+    /// What a run would start, where and on which Computer, as the scheduler would read it: the agent or the command, the Computer (this one unless the entry names another) and the Folder.
+    fn schedule_effective(&self, card: &preview::Card) -> impl IntoElement {
+        let theme = self.theme;
+        named(
+            div()
+                .id("schedule-form-effective")
+                .flex_none()
+                .min_w_0()
+                .text_size(px(12.0))
+                .line_height(px(NOTE_HEIGHT))
+                .text_color(if card.trouble.is_some() { theme.warn } else { theme.text_dim })
+                .child(SharedString::from(card.starts.join("  \u{b7}  "))),
+            || "schedule-form-effective".to_string(),
+        )
     }
 
     /// The projects that the window knows: the one in front, and the ones that were found in the folders that the settings name (the Projects page), each once, as
-    /// the name that a chip says and the folder as it is typed.
-    fn schedule_projects(&self) -> Vec<(String, String)> {
+    /// the name that a chip says and the folder as it is typed. Two folders called alike are told apart by the folder above them, as in the choice of a Project at the top of a page.
+    pub(in crate::settings_ui) fn schedule_projects(&self) -> Vec<(String, String)> {
         let home = crate::procinfo::home();
         let mut all: Vec<std::path::PathBuf> = Vec::new();
         if let Some(front) = &self.front {
@@ -435,11 +484,23 @@ impl SettingsView {
             }
         }
         all.truncate(PROJECT_CHIPS);
-        all.into_iter().map(|root| (self.config.project_label(&root), projects::shown(&root, home.as_deref()))).collect()
+        let named: Vec<(String, String)> = all.into_iter().map(|root| (self.config.project_label(&root), projects::shown(&root, home.as_deref()))).collect();
+        named
+            .iter()
+            .enumerate()
+            .map(|(ix, (label, shown))| {
+                let others: Vec<String> = named.iter().enumerate().filter(|(at, other)| *at != ix && other.0 == *label).map(|(_, other)| other.1.clone()).collect();
+                if others.is_empty() {
+                    (label.clone(), shown.clone())
+                } else {
+                    (format!("{label} \u{b7} {}", crate::settings_ui::project_scope::told_apart(shown, &others)), shown.clone())
+                }
+            })
+            .collect()
     }
 
     /// Where: the projects that are known as chips, `Choose…`, and the folder as it is typed under them.
-    fn schedule_where_group(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn schedule_where_group(&self, card: &preview::Card, window: &Window, cx: &mut Context<Self>) -> Div {
         let (theme, form) = (self.theme, &self.schedules.form);
         let typed = form.project.read(cx).text().trim().to_string();
         let chips: Vec<AnyElement> = self
@@ -465,6 +526,7 @@ impl SettingsView {
             .child(self.schedule_label("where", tr!("Where")))
             .child(div().flex().flex_wrap().items_center().gap(px(6.0)).children(chips).child(choose))
             .child(self.text_box("schedule-form-project", &form.project, false, window, cx))
+            .child(self.schedule_effective(card))
     }
 
     /// The card of the form: what it asks, in the order a person thinks it, and, under "More options", the rest. The foot is not here: it does not scroll
@@ -496,11 +558,7 @@ impl SettingsView {
                 .child(glyph(if more_open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
             || "schedule-form-more".to_string(),
         );
-        let mono = SharedString::from(self.config.font.family.clone());
-        let times = match check_when(&draft.when, &form.zone, unix_now()) {
-            WhenCheck::Times(times) => Some(times),
-            _ => None,
-        };
+        let card = self.schedule_card(&draft, unix_now());
         let typed_wrong = matches!(form.when_line(&draft, unix_now()), WhenLine::Wrong(wrong) if wrong.at == Asked::Typed);
         let options = div()
             .flex_none()
@@ -517,21 +575,6 @@ impl SettingsView {
             // The words of the time as the language says them: what a kind writes is here, and what is typed here is read back into a kind, or stays as it
             // was typed (`every 2h`, two times a day, a cron line).
             .child(self.schedule_labelled("typed-when", tr!("Type it yourself"), self.text_box("schedule-form-when", &form.when, typed_wrong, window, cx)))
-            .when_some(times, |options, times| {
-                options.child(named(
-                    div()
-                        .id("schedule-form-next")
-                        .flex_none()
-                        .flex()
-                        .flex_col()
-                        .gap(px(1.0))
-                        .text_size(px(12.0))
-                        .line_height(px(17.0))
-                        .child(div().text_color(theme.text_dim).child(SharedString::from(tr_f!("Next runs, on the clock of {}:", form.zone.name()))))
-                        .children(times.into_iter().map(|time| div().text_color(theme.ok).font_family(mono.clone()).child(SharedString::from(time)))),
-                    || "schedule-form-next".to_string(),
-                ))
-            })
             .child(named(
                 div()
                     .id("schedule-form-overlap")
@@ -576,8 +619,8 @@ impl SettingsView {
                         .child(self.schedule_name_group(window, cx))
                         .child(self.schedule_what_group(&draft, window, cx))
                         .when(form.starts == Starts::Agent, |groups| groups.child(self.schedule_agent_group(&draft, &chips, window, cx)))
-                        .child(self.schedule_when_group(&draft, window, cx))
-                        .child(self.schedule_where_group(window, cx)),
+                        .child(self.schedule_when_group(&draft, &card, window, cx))
+                        .child(self.schedule_where_group(&card, window, cx)),
                 )
                 .child(more)
                 .when(more_open, |card| card.child(options)),

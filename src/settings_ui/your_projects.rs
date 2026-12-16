@@ -28,6 +28,12 @@ pub(super) struct Yours {
     pub(super) open: bool,
     /// The project whose removal was asked for and waits for the second press (`your_projects_remove.rs`): the question is under the form while it is the one of the form.
     pub(super) asking: Option<PathBuf>,
+    /// The project that the person chose in the strip at the top of the pages (`project_scope.rs`): `This project` is this one while it is still listed, and the front tab's when none was chosen.
+    pub(super) scoped: Option<PathBuf>,
+    /// The projects that the strip can name, made once the list or the file changes and not at each row of a page (`project_scope::SettingsView::refresh_choices`).
+    pub(super) choices: Vec<super::project_scope::Front>,
+    /// The project that the strip named on the Projects page, whose line the next frame opens (the choice is made without a window, and the fields of the line need one).
+    pub(super) follow: Option<PathBuf>,
 }
 
 /// Why what is typed cannot be a name and a logo, or nothing when it can.
@@ -55,6 +61,7 @@ impl SettingsView {
         let before = std::mem::take(&mut self.yours.branches);
         self.yours.branches = known.iter().filter_map(|root| branch_kept(root, &before, branch_of).map(|branch| (root.clone(), branch))).collect();
         self.yours.known = known;
+        self.refresh_choices();
         // What is being typed in a field is left as it is: the fields hold what the file says once the keyboard is out of them.
         let typing = [&self.fields.project_name, &self.fields.project_logo].iter().any(|field| field.read(cx).focus.is_focused(window));
         if !typing {
@@ -99,7 +106,7 @@ impl SettingsView {
     }
 
     /// The two fields hold what the project of the form was given, and nothing where it was given none.
-    fn fill_project_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn fill_project_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let about = self.yours_chosen().map(|root| self.config.project_about(&root)).unwrap_or_default();
         let (name, logo) = (about.name.unwrap_or_default(), about.logo.unwrap_or_default());
         self.fields.project_name.update(cx, |field, cx| field.preset(&name, window, cx));

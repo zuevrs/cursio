@@ -9,6 +9,7 @@
 
 use super::diagnostics_page::Ink;
 use super::*;
+use walk::{Action, Change};
 use crate::controls::card_kit;
 use crate::pc_setup::{self, Facts, Mark, Say, Start, State, Step, Typing, Which, Who};
 use gpui_kit::ClipboardItem;
@@ -36,6 +37,9 @@ const HOST_CAPTION: &str = tr_const!("In the box of Add a computer, on the Compu
 const ADDRESS_CAPTION: &str = tr_const!("Or, where the Mac cannot find the name of this PC, its address:");
 const COMMAND_CAPTION: &str = tr_const!("In the entry of that Computer in the settings file:");
 const WAITING_FOR_LOOK: &str = tr_const!("The name of this PC and the place of Cursio could not be read.");
+const DO_PASTE: &str = tr_const!("Paste the commands below into PowerShell as administrator, then check again");
+const DO_MEND: &str = tr_const!("Put right what is marked below, then check again");
+const DO_LOOK: &str = tr_const!("This could not be read. Check again");
 
 const PC_WORDS: &str = "set up this pc windows computer ssh mac remote check again steps ready checklist reaches over changes nothing";
 const CURSIO_WORDS: &str = "set up this pc windows where cursio is command launcher path program computer mac";
@@ -50,8 +54,13 @@ pub(super) struct PcSetup {
     reading: Option<Task<()>>,
     polling: Option<Task<()>>,
     copied: Option<Copied>,
-    /// The steps that are open once the person has pressed a line (none of them, or some): until they do, the first step that has something to do is open.
+    /// The steps that are open once the person has pressed a line (none of them, or some): until they do, the first step that is not ready is open.
     picked: Option<Vec<Which>>,
+    /// How each step stood at the look before, and the step that the page pointed to then: what a look is compared with (`walk`).
+    states: Vec<(Which, State)>,
+    pointed: Option<Which>,
+    /// What the last look that changed something changed: the page says it in its summary until another look changes something, or the page is left.
+    news: Vec<Change>,
 }
 
 /// What a `Copy` button puts on the clipboard.
@@ -108,6 +117,15 @@ fn who_word(who: Who) -> &'static str {
         Who::Users => tr!("Users"),
         Who::AuthenticatedUsers => tr!("Authenticated Users"),
         Who::Other => tr!("another account"),
+    }
+}
+
+/// What a person is to do about the step that the page points to.
+fn action_words(action: Action) -> &'static str {
+    match action {
+        Action::Paste => tr!(DO_PASTE),
+        Action::Mend => tr!(DO_MEND),
+        Action::Look => tr!(DO_LOOK),
     }
 }
 
@@ -171,6 +189,8 @@ impl SettingsView {
         };
         let summary = if steps.iter().all(|step| step.state == State::Looking) {
             (tr!(LOOKING_AT_PC).to_string(), Ink::Quiet)
+        } else if let Some(news) = self.pc_setup_news(&steps) {
+            news
         } else if steps.iter().all(|step| step.state == State::Ready) {
             (tr!(ALL_READY).to_string(), Ink::Good)
         } else {
@@ -200,13 +220,45 @@ impl SettingsView {
             let facts = cx.background_executor().spawn(async move { pc_setup::gather() }).await;
             let _ = this.update(cx, |this, cx| {
                 this.pc_setup.reading = None;
-                if this.pc_setup.seen.as_ref() != Some(&facts) {
-                    this.pc_setup.seen = Some(facts);
-                }
-                cx.notify();
+                this.pc_setup_took(facts, cx);
             });
         }));
         cx.notify();
+    }
+
+    /// What a look found is taken: shown when it differs from what was shown, and compared with the look before. A step that is confirmed ready moves the page on to the next one that is
+    /// not, and a step that was ready and is not any more takes the page back to it: the step that the page points to is open then, whatever was open before.
+    fn pc_setup_took(&mut self, facts: Facts, cx: &mut Context<Self>) {
+        let steps = pc_setup::steps(&facts);
+        if self.pc_setup.seen.as_ref() != Some(&facts) {
+            self.pc_setup.seen = Some(facts);
+        }
+        let changes = walk::changes(&self.pc_setup.states, &steps);
+        if !changes.is_empty() {
+            self.pc_setup.news = changes;
+        }
+        let pointed = walk::first_incomplete(&steps);
+        if pointed != self.pc_setup.pointed {
+            self.pc_setup.picked = None;
+        }
+        self.pc_setup.pointed = pointed;
+        self.pc_setup.states = walk::states(&steps);
+        cx.notify();
+    }
+
+    /// What the last look that changed something says, for the line that sums the page up: a step that is not ready any more first, since it is what a person has to see to, and
+    /// otherwise the step that was confirmed, with the one that is next.
+    fn pc_setup_news(&self, steps: &[Step]) -> Option<(String, Ink)> {
+        let title = |which| step_words(which).0;
+        if let Some(Change::Undone(which, _)) = self.pc_setup.news.iter().find(|change| matches!(change, Change::Undone(..))) {
+            return Some((tr_f!("{step}: not ready any more", step = title(*which)), Ink::Care));
+        }
+        let done = self.pc_setup.news.iter().rev().find_map(|change| match change {
+            Change::Done(which) => Some(*which),
+            Change::Undone(..) => None,
+        })?;
+        let next = walk::first_incomplete(steps)?;
+        Some((tr_f!("{step}: ready. Next: {next}", step = title(done), next = title(next)), Ink::Good))
     }
 
     /// Looks now and again every `EVERY` while this page is the open one; the timer is let go of when the page is left, and what was copied is forgotten with it.
@@ -215,6 +267,7 @@ impl SettingsView {
             self.pc_setup.polling = None;
             self.pc_setup.copied = None;
             self.pc_setup.picked = None;
+            self.pc_setup.news.clear();
             return;
         }
         self.pc_setup_look(cx);
@@ -241,8 +294,7 @@ impl SettingsView {
     /// The test says what the look found.
     #[cfg(test)]
     pub(super) fn pc_setup_found(&mut self, facts: Facts, cx: &mut Context<Self>) {
-        self.pc_setup.seen = Some(facts);
-        cx.notify();
+        self.pc_setup_took(facts, cx);
     }
 
     /// A `Copy` button was pressed: the text that it stands for, as the page shows it now, goes on the clipboard.
@@ -306,7 +358,12 @@ impl SettingsView {
                 let this = this.clone();
                 Rc::new(move |_: &ClickEvent, _: &mut Window, cx: &mut gpui_kit::App| this.update(cx, |this, cx| this.pc_setup_toggle(which, cx)))
             };
-            let row = match self.row_told(title, Some((SharedString::from(about), theme.text_dim)), words, control) {
+            // The step that the page points to says what to do, in the accent and under its title; the others say what they are about, quietly.
+            let told = match (walk::first_incomplete(&steps) == Some(which)).then(|| walk::action_of(step)).flatten() {
+                Some(action) => (SharedString::from(action_words(action)), theme.accent),
+                None => (SharedString::from(about), theme.text_dim),
+            };
+            let row = match self.row_told(title, Some(told), words, control) {
                 Item::Row(row) => Item::Row(super::Row { calm: true, flip: Some(flip), ..row }),
                 other => other,
             };
@@ -321,11 +378,11 @@ impl SettingsView {
         items
     }
 
-    /// The steps that are open: the ones the person has left open, or, until they press a line, the first that has something to do.
+    /// The steps that are open: the ones the person has left open, or, until they press a line, the first that is not ready.
     fn pc_setup_open(&self, steps: &[Step]) -> Vec<Which> {
         match &self.pc_setup.picked {
             Some(picked) => picked.clone(),
-            None => steps.iter().find(|step| step.state == State::Todo).map(|step| step.which).into_iter().collect(),
+            None => walk::first_incomplete(steps).into_iter().collect(),
         }
     }
 
@@ -361,6 +418,15 @@ impl SettingsView {
         }
         let (steps, _) = self.pc_setup_plan();
         let mut out = format!("  pc-setup: {}\n", steps.iter().map(|step| format!("{} {}", step.which.name(), step.state.name())).collect::<Vec<_>>().join("; "));
+        if let Some(next) = walk::first_incomplete(&steps) {
+            out.push_str(&format!("  pc-setup next: {}\n", next.name()));
+        }
+        for change in &self.pc_setup.news {
+            match change {
+                Change::Done(which) => out.push_str(&format!("  pc-setup news: {} done\n", which.name())),
+                Change::Undone(which, state) => out.push_str(&format!("  pc-setup news: {} undone, now {}\n", which.name(), state.name())),
+            }
+        }
         for step in &steps {
             let name = step.which.name();
             if !step.lines.is_empty() {
@@ -394,6 +460,10 @@ impl SettingsView {
         if step.which == Which::Mac && step.typed.is_empty() && step.state == State::Unsure {
             rows.push(self.pc_setup_caption(tr!(WAITING_FOR_LOOK)));
         }
+        // A step that is not ready has its own way to look again, under what it found and what to paste: the person who pasted the commands stays where they are.
+        if walk::action_of(step).is_some() {
+            rows.push(self.pc_setup_retry(step.which, cx));
+        }
         named(
             div()
                 .w_full()
@@ -422,6 +492,32 @@ impl SettingsView {
         }
         let code = line.say.code();
         named(div().w_full().child(row.build(&theme)), move || format!("pc-line-{code}")).into_any_element()
+    }
+
+    /// `Check again` under a step that is not ready, with the word that the page looks again by itself.
+    fn pc_setup_retry(&self, which: Which, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let name = format!("pc-step-{}-check-again", which.name());
+        let looking = self.pc_setup.reading.is_some();
+        let button = named(
+            card_kit::row_button(SharedString::from(name.clone()), if looking { tr!("Looking\u{2026}") } else { tr!("Check again") }, Kind::Secondary, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pc_setup_look(cx))),
+            {
+                let name = name.clone();
+                move || name
+            },
+        );
+        let again = tr_f!("Looks again by itself every {time}", time = crate::elapsed::span(EVERY.as_secs()));
+        div()
+            .w_full()
+            .py(px(controls::SM))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(controls::MD))
+            .child(div().flex_1().min_w_0().text_size(px(card_kit::NOTE)).line_height(px(card_kit::NOTE_LINE)).text_color(theme.text_dim).child(SharedString::from(again)))
+            .child(div().flex_none().child(button))
+            .into_any_element()
     }
 
     /// A line of words in the quiet ink, as the caption of a box.
@@ -482,5 +578,8 @@ impl SettingsView {
     }
 }
 
+mod walk;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod walk_tests;

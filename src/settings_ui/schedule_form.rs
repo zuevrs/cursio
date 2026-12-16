@@ -8,8 +8,9 @@
 //! and Where, as the projects that are known and `Choose…`, with the folder typed under them. What is stored is the words of the language of `schedule.rs`
 //! and nothing else: the kinds write them and read them back, and a time that no kind can say stays as it was typed under "More options" (`Type it
 //! yourself`). What is wrong is a sentence under the field that it is about (`Refusal`, `Place`): under the time one line says when it comes next in
-//! words, or what is wrong with it (`unread_time`, from what `schedule::Spec::parse` says). Everything else is under "More options": the start line of an
-//! agent, for flags, the time as it is typed, the next five times on the clock of the schedule, what to do when a run is due while the one before it
+//! words, or what is wrong with it (`unread_time`, from what `schedule::Spec::parse` says), and under it up to three of the runs that are to come, on a clock that is named, as the scheduler will
+//! arm them; under Where, what a run would start, on which Computer and in which Folder (`preview`). Everything else is under "More options": the start line of an
+//! agent, for flags, the time as it is typed, what to do when a run is due while the one before it
 //! goes on, and the free check that is asked before a run that starts by itself (`only_if`: it goes on only if the check prints something). Save and Cancel are the foot of the page and stay in sight. A schedule that the config's reader would leave out is not saved (the form says
 //! why, and `config_edit` refuses it again if this check and the reader ever differ). Nothing here starts anything: Save only writes the file.
 //!
@@ -31,10 +32,11 @@ use crate::elapsed::span_fine;
 use crate::zone::{DAY, Zone, civil_from_days};
 use gpui_kit::App;
 
+mod preview;
 mod view;
 
-/// How many of the next times of a `when` the form lists.
-const NEXT_TIMES: usize = 5;
+/// How many of the next times of a `when` the form lists: as many as the scheduler's own preview tells.
+const NEXT_TIMES: usize = preview::MOST;
 
 /// The line under the buttons keeps its height when it has nothing to say, so that the card does not jump as one types.
 const NOTE_HEIGHT: f32 = 17.0;
@@ -456,6 +458,8 @@ pub(super) struct ScheduleForm {
     opened: Draft,
     /// Whether the form asks `Discard what you typed?`: a way out of it was pressed while it held words that were not saved.
     pub(super) leaving: bool,
+    /// What the card of the runs to come was made from and says, to be made again only when what it is made from changes (`preview`).
+    card: std::cell::RefCell<Option<(preview::Made, preview::Card)>>,
     /// Each change of a field is a new frame: the lines under the time follow what is typed.
     _watch: Vec<gpui_kit::Subscription>,
 }
@@ -543,6 +547,7 @@ impl ScheduleForm {
             more: false,
             opened: Draft::blank(),
             leaving: false,
+            card: std::cell::RefCell::new(None),
             _watch: watch,
         }
     }
@@ -1103,6 +1108,8 @@ mod check_tests;
 mod about_tests;
 #[cfg(test)]
 mod leave_tests;
+#[cfg(test)]
+mod preview_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1120,11 +1127,12 @@ mod tests {
     }
 
     #[test]
-    fn a_time_on_the_clock_says_its_next_five_runs_on_the_clock_of_its_zone() {
+    // Mended to the NEW fact (his A1455: up to three upcoming runs, the scheduler's own number), not loosened: the form tells three times, not five.
+    fn a_time_on_the_clock_says_its_next_three_runs_on_the_clock_of_its_zone() {
         let WhenCheck::Times(times) = check_when("daily 09:00", &msk(), NOW) else { panic!("a time on the clock") };
-        assert_eq!(times.len(), 5);
+        assert_eq!(times.len(), 3);
         assert!(times[0].starts_with("Fri 2025-10-10 09:00 +03:00") && times[0].ends_with("(in 21h 6m)"), "{times:?}");
-        assert!(times[4].starts_with("Tue 2025-10-14 09:00 +03:00"), "{times:?}");
+        assert!(times[2].starts_with("Sun 2025-10-12 09:00 +03:00"), "{times:?}");
         let WhenCheck::Times(often) = check_when("  every 30m ", &msk(), NOW) else { panic!("a time on the clock") };
         assert!(often[0].ends_with("(in 30m)") && often[1].ends_with("(in 1h)"), "{often:?}");
     }

@@ -1,5 +1,5 @@
 //! The next run on the line of a row at rest (`build171_automation_form_calm`, f3): how long to it (`in 13h`) stands on the line, so a row says when it comes next
-//! without being opened. What has no next time (off, an event) leaves its place empty, a row whose last run was fine says no word of how it went, and in a
+//! without being opened. What has no next time (off, an event) says why in a word (`Paused`, `On event`) in the same place, a row whose last run was fine says no word of how it went on its line (the line under the name has it, `schedule_preview.rs`), and in a
 //! narrow window the next run is what the line keeps beside the name. MENDED to the new fact (the calm line): the words of the time moved into the open row and the
 //! word for the last run is said only where it is not the quiet kind, so the pins of where each stood on the line (left to right, one under another) are deleted.
 
@@ -23,7 +23,7 @@ fn at_rest(told: &str, n: usize) -> Option<String> {
 }
 
 #[gpui_kit::test]
-fn a_row_at_rest_names_the_next_run_and_one_that_is_off_or_an_event_names_none(cx: &mut TestAppContext) {
+fn a_row_at_rest_names_the_next_run_and_one_that_is_off_or_an_event_says_why_it_has_none(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &three());
     let shut = drawn(cx, handle);
     for probe in ["schedule-text-1", "schedule-next-1", "schedule-switch-1"] {
@@ -38,9 +38,11 @@ fn a_row_at_rest_names_the_next_run_and_one_that_is_off_or_an_event_names_none(c
     assert!(first.starts_with("in ") && first.ends_with(['h', 'm', 's']), "how long to it, as the open row says it in its brackets: {first}");
     assert!(told.contains(&format!("(in {})", first.trim_start_matches("in "))), "the same words as the `Next:` of the open row: {told}");
 
-    // One that is off has no next run, and an event has its own words on the line: the place stays empty, and has no control.
-    assert!(!shut.has("schedule-next-2") && !shut.has("schedule-next-3"), "no next run to name for an off one or an event");
-    assert_eq!((at_rest(&told, 2), at_rest(&told, 3)), (None, None), "{told}");
+    // Mended to the NEW fact (his A1455: a row says when it runs next, or why it does not), not loosened: one that is off and an event each say a word of their own, in the place where the
+    // others say how long to it, so that no row is left blank for a reason that is not told.
+    assert!(shut.has("schedule-next-2") && shut.has("schedule-next-3"), "a word of why there is no next run for an off one or an event");
+    let (off, event) = (at_rest(&told, 2), at_rest(&told, 3));
+    assert!(off.as_deref().is_some_and(|word| !word.trim().is_empty()) && event.as_deref().is_some_and(|word| !word.trim().is_empty()) && off != event, "{told}");
     assert!(same(shut.at("schedule-switch-2").x, switch.x) && same(shut.at("schedule-switch-3").x, switch.x), "the switches line up whichever row has a next run");
 
     // The line is where it was when the row opens, and the open row says when it runs in words.

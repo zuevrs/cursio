@@ -66,9 +66,12 @@ fn a_rule_of_an_automation_is_one_row_of_one_line_and_the_rest_is_behind_a_press
     }
     // A run that is fine says nothing but its dot; the one that goes on and the one that failed say a word before the next run.
     assert!(!shut.has("schedule-result-1") && shut.has("schedule-result-2") && shut.has("schedule-result-3"), "a word only for a run that is not quiet: {:?}", shut.0.keys().collect::<Vec<_>>());
+    // Mended to the NEW fact (his A1455, row 9), not loosened: a rule has one more line, under its name, that says how its last run went and what starts and where, so the next row is under
+    // that line and not under the row. The old pin of the gap between two rows was a pin of a look, and is gone: what is kept is the order.
     for n in 1..3 {
-        let (above, below) = (shut.at(&format!("schedule-row-{n}")), shut.at(&format!("schedule-row-{}", n + 1)));
-        assert!(same(below.y, above.bottom()), "the rows are one under the other with nothing between them: {above:?} {below:?}");
+        let (above, under, below) = (shut.at(&format!("schedule-row-{n}")), shut.at(&format!("schedule-sub-{n}")), shut.at(&format!("schedule-row-{}", n + 1)));
+        assert!(under.y >= above.bottom() - 1.0, "the line under the name is under its row: {above:?} {under:?}");
+        assert!(below.y >= under.bottom() - 1.0, "the next row is under that line: {under:?} {below:?}");
     }
     for behind in ["schedule-run-1", "schedule-edit-morning-triage", "schedule-delete-morning-triage", "schedule-history-1", "schedule-more-1"] {
         assert!(!shut.has(behind), "{behind} is behind a press on the row, and the row is shut");

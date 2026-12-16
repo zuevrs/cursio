@@ -1,0 +1,415 @@
+//! A check of a computer, held so that the window can give it up and so that an answer never lands on a computer that is not the one that was asked.
+//!
+//! The window asks a computer over ssh (`remote::reach`) and waits for nothing: the answer comes back with the number of the check it answers. A check is the current one of its
+//! computer until it ends, is given up (`Stop`), is asked again, or the computer is taken off the list or is made to point somewhere else; an answer of any other check is not
+//! taken, however late it comes. A check that does not end by itself is held too: after `WITHIN` the computer is said not to have answered, and what comes later is not taken.
+//!
+//! The form that adds a computer asks before it saves (`Candidate`): what was typed stays in the boxes until the computer has answered, and whatever the answer is, the person's
+//! words are not lost. Nothing here trusts a host key or runs a program that was not asked for: the way of asking is `remote::reach`, which never answers a question of ssh.
+
+use super::*;
+use crate::{elapsed, read_later, remote_update};
+use futures::future::BoxFuture;
+use std::rc::Rc;
+use std::time::{Duration, SystemTime};
+
+/// How long the window waits for a computer to answer before it says that it did not. ssh gives up on its own after `remote::CONNECT` (25 seconds) and the questions after the
+/// first one go over the same line, so a check that has gone this long is held by something that does not end.
+pub(super) const WITHIN: Duration = Duration::from_secs(60);
+
+/// What one asking of a computer brought back.
+pub(super) struct Heard {
+    /// Whether Cursio there answered, or what was said instead.
+    pub(super) answer: Result<(), String>,
+    /// Which build of Cursio is there, for a computer that answered.
+    pub(super) build: Option<remote::Build>,
+    /// The builds that the computer keeps, for one that answered.
+    pub(super) kept: Option<remote_update::There>,
+}
+
+impl Heard {
+    /// A computer that answers, with nothing more to say of itself.
+    #[cfg(test)]
+    pub(super) fn answered() -> Heard {
+        Heard { answer: Ok(()), build: None, kept: None }
+    }
+
+    /// A computer that does not, and what ssh said.
+    #[cfg(test)]
+    pub(super) fn refused(why: impl Into<String>) -> Heard {
+        Heard { answer: Err(why.into()), build: None, kept: None }
+    }
+}
+
+/// How a computer is asked: given where ssh goes, a future of what it said. The window never calls it on its own thread for more than the asking: the work is the future's.
+/// A test puts a stand-in in its place, so that no connection is made and an answer comes when the test says.
+pub(super) type Transport = Rc<dyn Fn(MachineConfig, gpui_kit::BackgroundExecutor) -> BoxFuture<'static, Heard>>;
+
+/// The way that is used: ssh to the computer, Cursio there saying so, then which build is there and what it keeps. The reads run off the window's thread.
+pub(super) fn ssh() -> Transport {
+    Rc::new(|machine, executor| {
+        Box::pin(async move {
+            read_later::off_the_window(&executor, move || {
+                let answer = remote::reach(&machine);
+                // Which build is there is asked of a computer that answered, and which ones it keeps.
+                let build = if answer.is_ok() { remote::build_there(&machine) } else { None };
+                let kept = if answer.is_ok() {
+                    remote_update::look(&remote_update::Job { ssh: &remote::over(&machine), host: &machine.host, dir: remote_update::home_dir_of(&machine) }).ok()
+                } else {
+                    None
+                };
+                Heard { answer, build, kept }
+            })
+            .await
+        })
+    })
+}
+
+/// What a check is about: where ssh goes and what it is told. The name is not part of it: a computer that is renamed is the same computer, and an answer for it is taken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Target {
+    host: String,
+    command: Option<String>,
+    ssh_args: Vec<String>,
+}
+
+impl Target {
+    pub(super) fn of(machine: &MachineConfig) -> Target {
+        Target { host: machine.host.trim().to_string(), command: machine.command.clone(), ssh_args: machine.ssh_args.clone() }
+    }
+}
+
+/// One check that is on its way.
+struct Run {
+    ticket: u64,
+    target: Target,
+    /// What the window knew of the computer before the check began, to give back when the check is given up.
+    before: Option<Standing>,
+}
+
+/// The checks that are on their way, one at most for each computer.
+#[derive(Default)]
+pub(super) struct Ledger {
+    last: u64,
+    runs: HashMap<String, Run>,
+}
+
+impl Ledger {
+    /// A new number: every check has its own, and the form that adds a computer takes its own from the same count.
+    pub(super) fn number(&mut self) -> u64 {
+        self.last += 1;
+        self.last
+    }
+
+    /// A check of `name` begins and takes the place of the one that was on its way, whose answer is not taken now. What was known before the older one began is what a
+    /// give-up goes back to, since the window had only the question to show since then.
+    pub(super) fn begin(&mut self, name: &str, target: Target, before: Option<Standing>) -> u64 {
+        let ticket = self.number();
+        let before = match self.runs.remove(name) {
+            Some(older) => older.before,
+            None => before,
+        };
+        self.runs.insert(name.to_string(), Run { ticket, target, before });
+        ticket
+    }
+
+    /// The computer a check belongs to now, and what it was asked of, when the check is the current one.
+    pub(super) fn find(&self, ticket: u64) -> Option<(String, Target)> {
+        self.runs.iter().find(|(_, run)| run.ticket == ticket).map(|(name, run)| (name.clone(), run.target.clone()))
+    }
+
+    /// The check ends (an answer was taken, or it ran out of time).
+    pub(super) fn end(&mut self, ticket: u64) {
+        self.runs.retain(|_, run| run.ticket != ticket);
+    }
+
+    /// The check of a computer is given up: nothing that comes of it is taken. What was known of the computer before it, when the window knew a check was on its way.
+    pub(super) fn give_up(&mut self, name: &str) -> Option<Option<Standing>> {
+        self.runs.remove(name).map(|run| run.before)
+    }
+
+    /// The computer is taken off the list: what is on its way to it is let go.
+    pub(super) fn forget(&mut self, name: &str) {
+        self.runs.remove(name);
+    }
+
+    /// The computer has another name: its check goes with it.
+    pub(super) fn renamed(&mut self, from: &str, to: &str) {
+        if let Some(run) = self.runs.remove(from) {
+            self.runs.insert(to.to_string(), run);
+        }
+    }
+}
+
+/// A computer that is asked before it is added.
+pub(super) struct Candidate {
+    /// What stood in the box of the name and the box of the address when it was asked: an answer is for these, and a form that holds other words has no answer yet.
+    pub(super) typed: (String, String),
+    /// What it will be called, and where ssh goes.
+    pub(super) machine: MachineConfig,
+    pub(super) ticket: u64,
+    pub(super) phase: Phase,
+}
+
+/// How far the asking of a computer to be added has come.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Phase {
+    Asking,
+    /// It did not answer, and why, as `remote::reach` says it. The form keeps what was typed: the person may ask again, or add it as it is.
+    Refused(String),
+}
+
+impl SettingsView {
+    /// Asks the computer whether it answers: ssh to it, and Cursio there saying so. The window does not wait for it. The answer comes back with the number of this check and is taken only
+    /// while it is the check that is current and the computer is still where ssh goes; the check that is not answered within `WITHIN` says so. `put` is where Cursio was just put there,
+    /// to be told with the answer.
+    pub(super) fn reach(&mut self, machine: MachineConfig, put: Option<String>, cx: &mut Context<Self>) {
+        let name = machine.name.trim().to_string();
+        let before = self.standing.get(&name).filter(|standing| !matches!(standing, Standing::Trying | Standing::Installing)).cloned();
+        let ticket = self.computers.checks.begin(&name, Target::of(&machine), before);
+        self.standing.insert(name, Standing::Trying);
+        cx.notify();
+        let asking = (self.computers.transport)(machine, cx.background_executor().clone());
+        cx.spawn(async move |this, cx| {
+            let heard = asking.await;
+            let _ = this.update(cx, |this, cx| this.checked(ticket, heard, put, cx));
+        })
+        .detach();
+        let within = self.computers.within;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(within).await;
+            let _ = this.update(cx, |this, cx| this.check_ran_out(ticket, cx));
+        })
+        .detach();
+    }
+
+    /// What a computer answered to the check `ticket`.
+    pub(super) fn checked(&mut self, ticket: u64, heard: Heard, put: Option<String>, cx: &mut Context<Self>) {
+        let Some((name, asked_of)) = self.computers.checks.find(ticket) else { return };
+        self.computers.checks.end(ticket);
+        // It may have been taken off the list while it was asked, or made to point somewhere else: what it said is not what the computer there says.
+        if self.machine_named(&name).map(|machine| Target::of(&machine)).as_ref() != Some(&asked_of) {
+            return;
+        }
+        let Heard { answer, build, kept } = heard;
+        if answer.is_ok() {
+            self.computers.heard.insert(name.clone(), SystemTime::now());
+        }
+        let standing = match answer {
+            Ok(()) => Standing::Reached(put),
+            Err(why) => Standing::Failed(why),
+        };
+        match build {
+            Some(build) => self.builds.insert(name.clone(), build),
+            None => self.builds.remove(&name),
+        };
+        self.computers.learned(&name, kept.as_ref());
+        self.standing.insert(name, standing);
+        if self.page == Page::Computers {
+            self.poll_meters_once(cx);
+        }
+        cx.notify();
+    }
+
+    /// The time for a check is up. A computer that has not answered by now is said not to have, and the answer that may still come is not taken.
+    fn check_ran_out(&mut self, ticket: u64, cx: &mut Context<Self>) {
+        let Some((name, _)) = self.computers.checks.find(ticket) else { return };
+        self.computers.checks.end(ticket);
+        if self.standing.get(&name) == Some(&Standing::Trying) {
+            let why = self.no_answer_words();
+            self.standing.insert(name, Standing::Failed(why));
+            cx.notify();
+        }
+    }
+
+    /// What is said of a computer that did not answer in time.
+    fn no_answer_words(&self) -> String {
+        tr_f!("No answer in {time}", time = elapsed::span(self.computers.within.as_secs()))
+    }
+
+    /// `Stop`: the check of a computer is given up. What the window knew of it before the check is what it shows again; a computer that was never asked is as it was.
+    pub(super) fn stop_check(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.standing.get(name) != Some(&Standing::Trying) {
+            return;
+        }
+        match self.computers.checks.give_up(name).flatten() {
+            Some(before) => {
+                self.standing.insert(name.to_string(), before);
+            }
+            None => {
+                self.standing.remove(name);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The list of computers was read again: a computer that points somewhere else than it did is not the one that was asked, so what the window knew of it and what is on its way
+    /// to it are let go. (A computer is changed in the settings file, or by hand.)
+    pub(super) fn computers_retargeted(&mut self, before: &[MachineConfig], cx: &mut Context<Self>) {
+        let mut moved = false;
+        for machine in &self.config.machines.clone() {
+            let name = machine.name.trim();
+            let Some(older) = before.iter().find(|one| one.name.trim() == name) else { continue };
+            if Target::of(older) == Target::of(machine) {
+                continue;
+            }
+            self.computers.checks.forget(name);
+            self.standing.remove(name);
+            self.builds.remove(name);
+            self.computers.heard.remove(name);
+            moved = true;
+        }
+        if moved {
+            cx.notify();
+        }
+    }
+
+    /// When the computer last answered, in words, if it did in this run: nothing of it is made up.
+    pub(super) fn last_answered(&self, name: &str) -> Option<String> {
+        let then = *self.computers.heard.get(name)?;
+        Some(tr_f!("Last answered {ago}", ago = elapsed::ago_at(SystemTime::now(), then)))
+    }
+
+    /// Presses of `Add`: the computer is asked first, and is saved only when it answers. Where it does not, what was typed stays in the boxes with what to do next.
+    pub(super) fn ask_before_adding(&mut self, machine: MachineConfig, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = (self.machine_name.read(cx).text().trim().to_string(), self.machine_host.read(cx).text().trim().to_string());
+        let ticket = self.computers.checks.number();
+        self.machine_note = None;
+        self.computers.candidate = Some(Candidate { typed, machine: machine.clone(), ticket, phase: Phase::Asking });
+        cx.notify();
+        let asking = (self.computers.transport)(machine, cx.background_executor().clone());
+        cx.spawn_in(window, async move |this, cx| {
+            let heard = asking.await;
+            let _ = this.update_in(cx, |this, window, cx| this.candidate_answered(ticket, heard, window, cx));
+        })
+        .detach();
+        let within = self.computers.within;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(within).await;
+            let _ = this.update(cx, |this, cx| this.candidate_ran_out(ticket, cx));
+        })
+        .detach();
+    }
+
+    /// Whether the candidate of `ticket` is the one that the form holds now: not given up, not asked again, and the boxes say what they said when it was asked.
+    fn candidate_is(&self, ticket: u64, cx: &gpui_kit::App) -> bool {
+        let typed = (self.machine_name.read(cx).text().trim().to_string(), self.machine_host.read(cx).text().trim().to_string());
+        self.computers.candidate.as_ref().is_some_and(|one| one.ticket == ticket && one.typed == typed)
+    }
+
+    pub(super) fn candidate_answered(&mut self, ticket: u64, heard: Heard, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.candidate_is(ticket, cx) {
+            // Another word was typed since, or the form was put away: this answer is for a computer that is not in the form.
+            if self.computers.candidate.as_ref().is_some_and(|one| one.ticket == ticket) {
+                self.computers.candidate = None;
+                cx.notify();
+            }
+            return;
+        }
+        let Heard { answer, build, kept } = heard;
+        match answer {
+            Ok(()) => {
+                let Some(Candidate { machine, .. }) = self.computers.candidate.take() else { return };
+                let name = machine.name.trim().to_string();
+                self.computers.heard.insert(name.clone(), SystemTime::now());
+                self.save_candidate(machine, window, cx);
+                // What it said of itself is shown for the line that is added now, and nothing is asked a second time.
+                self.standing.insert(name.clone(), Standing::Reached(None));
+                match build {
+                    Some(build) => self.builds.insert(name.clone(), build),
+                    None => self.builds.remove(&name),
+                };
+                self.computers.learned(&name, kept.as_ref());
+                if self.page == Page::Computers {
+                    self.poll_meters_once(cx);
+                }
+            }
+            Err(why) => {
+                if let Some(one) = self.computers.candidate.as_mut() {
+                    one.phase = Phase::Refused(why);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn candidate_ran_out(&mut self, ticket: u64, cx: &mut Context<Self>) {
+        if !self.computers.candidate.as_ref().is_some_and(|one| one.ticket == ticket && one.phase == Phase::Asking) {
+            return;
+        }
+        let why = self.no_answer_words();
+        if let Some(one) = self.computers.candidate.as_mut() {
+            one.phase = Phase::Refused(why);
+        }
+        cx.notify();
+    }
+
+    /// The computer is put on the list: the form is put away with what was typed in it, and the steps of reaching it are shown under the button that is back.
+    fn save_candidate(&mut self, machine: MachineConfig, window: &mut Window, cx: &mut Context<Self>) {
+        let (name, host) = (machine.name.trim().to_string(), machine.host.clone());
+        self.machine_note = None;
+        self.computers.name_open = false;
+        self.computers.adding = false;
+        self.computers.candidate = None;
+        for field in [&self.machine_name, &self.machine_host] {
+            field.update(cx, |field, cx| field.clear(window, cx));
+        }
+        window.focus(&self.focus, cx);
+        self.pick(Pick::AddMachine { name: name.clone(), host }, cx);
+        self.connecting = Some(name);
+    }
+
+    /// `Add anyway`: the computer did not answer and is put on the list as it is, to be asked again from its line.
+    pub(super) fn add_unchecked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Candidate { machine, phase: Phase::Refused(_), .. }) = self.computers.candidate.take() else { return };
+        self.save_candidate(machine, window, cx);
+        cx.notify();
+    }
+
+    /// The candidate is let go: the form is put away, or what was asked is not what is in it any more.
+    pub(super) fn drop_candidate(&mut self) {
+        self.computers.candidate = None;
+    }
+
+    /// The candidate as the form shows it: the one whose boxes still say what was asked. One that was asked of other words is old, and the form says nothing of it.
+    pub(super) fn candidate_shown(&self, cx: &gpui_kit::App) -> Option<&Candidate> {
+        self.computers.candidate.as_ref().filter(|one| self.candidate_is(one.ticket, cx))
+    }
+
+    /// What the form says under its boxes of a computer that is being asked or that did not answer: the steps of reaching it, then what is wrong and the one thing to do about it.
+    pub(super) fn candidate_block(&self, phase: &Phase, machine: &MachineConfig, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let standing = match phase {
+            Phase::Asking => Standing::Trying,
+            Phase::Refused(why) => Standing::Failed(why.clone()),
+        };
+        let mut block = div().flex_none().flex().flex_col().gap(px(controls::SM)).child(self.steps_div(computers::steps_of(Some(&standing))));
+        let Phase::Refused(why) = phase else { return block };
+        let needs = computers::failed_needs(why);
+        let (_, line, how) = remote::row_state(needs, false, true, &machine.host);
+        let sentence = line.unwrap_or_else(|| why.lines().next().unwrap_or_default().trim().to_string());
+        let set_up = needs.filter(|needs| needs.asks_by_hand()).and_then(|_| remote::setup_line(machine));
+        let name = machine.name.trim().to_string();
+        block = block.child(
+            div().pl(px(controls::MD)).flex().flex_col().gap(px(controls::XS)).child(named(
+                div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.danger).child(SharedString::from(sentence)),
+                || "machine-candidate".to_string(),
+            )),
+        );
+        if let Some(how) = how {
+            block = block.child(div().pl(px(controls::MD)).child(named(
+                div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(how)),
+                || "machine-candidate-how".to_string(),
+            )));
+        }
+        if let Some(line) = set_up {
+            block = block.child(div().pl(px(controls::MD)).flex().child(named(
+                widgets::button("setup-candidate", tr!("Set up in a Terminal tab"), Kind::Secondary, theme)
+                    .tooltip(tr!("Types the ssh line into a new Terminal tab; press Return there."))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::SetUpComputer { name: name.clone(), line: line.clone() }))),
+                || "setup-candidate".to_string(),
+            )));
+        }
+        block
+    }
+}

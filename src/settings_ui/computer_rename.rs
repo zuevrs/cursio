@@ -70,7 +70,7 @@ impl SettingsView {
     }
 
     /// What the window keeps of a computer by its name (how it answered, what it was told of its builds, its line pressed open) goes under the new name.
-    fn machine_renamed(&mut self, from: &str, to: &str) {
+    pub(super) fn machine_renamed(&mut self, from: &str, to: &str) {
         fn moved<V>(map: &mut HashMap<String, V>, from: &str, to: &str) {
             if let Some(kept) = map.remove(from) {
                 map.insert(to.to_string(), kept);

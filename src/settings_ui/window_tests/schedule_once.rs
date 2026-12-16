@@ -46,8 +46,9 @@ fn the_kind_once_begins_on_tomorrow_at_nine_and_the_line_under_the_fields_says_t
     let told = said(cx, &view);
     assert!(told.contains(&format!("when \"at {tomorrow} 09:00\"")) && told.contains(&format!("when kind: Once | date \"{tomorrow}\" | time \"09:00\"")), "{told}");
     assert!(told.contains("when comes next, 1 time:"), "{told}");
-    let listed = told.lines().filter(|line| line.starts_with("      ") && line.contains("(in ")).count();
-    assert_eq!(listed, 1, "one moment is one line: {told}");
+    // Mended to the NEW fact (his A1455), not loosened: the dump has two lists of times now, what the field's check says and what the card of next runs says, and each has the one moment on one line.
+    let lines_after = |head: &str| told.lines().skip_while(|line| !line.starts_with(head)).skip(1).take_while(|line| line.starts_with("      ") && line.contains("(in ")).count();
+    assert_eq!((lines_after("    when comes next, "), lines_after("    next runs: ")), (1, 1), "one moment is one line: {told}");
     assert!(!told.contains("when is wrong"), "{told}");
     drawn(cx, handle);
     click(cx, handle, "schedule-form-save");

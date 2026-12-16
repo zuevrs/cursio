@@ -2,6 +2,7 @@
 //! make its ports ports of this Mac, send it a file and fetch one from it. The row of a computer is in the parent module;
 //! what is under it, and what the buttons do, is here.
 
+use super::computers_check::Phase;
 use super::*;
 use crate::far::{Far, Question};
 use crate::loadmeter::{self, MeterState, Reading, Ring, Sampler};
@@ -92,6 +93,8 @@ pub(super) enum Mend {
     /// Type the ssh line of the computer into a new Terminal tab, for a login that only a person can make: Cursio's own ssh never asks for a password, a passphrase or a yes
     /// (`remote::setup_line`). It carries the line.
     SetUp(String),
+    /// Give up the check that is on its way: the line goes back to what it said before it.
+    Stop,
 }
 
 /// What a computer says under its line when it has something to say: one sentence and the one thing to do about it, and, for the open
@@ -109,7 +112,7 @@ pub(super) struct Told {
 
 /// What a failure says is wrong, when it is one of the things that a person has to see to. That Cursio is not there counts by the
 /// words that say so as well as by the ones of the shell.
-fn failed_needs(why: &str) -> Option<remote::Needs> {
+pub(super) fn failed_needs(why: &str) -> Option<remote::Needs> {
     remote::needs_of(why).or_else(|| remote::is_missing(why).then_some(remote::Needs::Cursio))
 }
 
@@ -415,6 +418,16 @@ pub(super) struct Extras {
     pub(super) agent: super::ssh_agent_block::Agent,
     /// The field over the list of computers that narrows it from five computers (`computer_looks_rows.rs`, b3511).
     pub(super) filter: Entity<Field>,
+    /// The checks that are on their way, one for each computer (`computers_check.rs`).
+    pub(super) checks: super::computers_check::Ledger,
+    /// How a computer is asked: ssh in the app, a stand-in in a test.
+    pub(super) transport: super::computers_check::Transport,
+    /// How long a check is waited for before the computer is said not to have answered.
+    pub(super) within: Duration,
+    /// When each computer last answered, in this run: only what a check saw, never a guess.
+    pub(super) heard: HashMap<String, std::time::SystemTime>,
+    /// The computer that the form is asking before it saves it.
+    pub(super) candidate: Option<super::computers_check::Candidate>,
     _changes: Vec<Subscription>,
 }
 
@@ -478,6 +491,11 @@ impl Extras {
             rename_note: None,
             agent,
             filter,
+            checks: Default::default(),
+            transport: super::computers_check::ssh(),
+            within: super::computers_check::WITHIN,
+            heard: HashMap::new(),
+            candidate: None,
             _changes: changes,
         }
     }
@@ -527,6 +545,8 @@ impl Extras {
         self.meters.remove(name);
         self.meters_in_flight.remove(name);
         self.meter_fars.remove(name);
+        self.checks.forget(name);
+        self.heard.remove(name);
         self.unfolded.remove(name);
         self.details_open.remove(name);
         if self.over.as_deref() == Some(name) {
@@ -551,6 +571,13 @@ impl Extras {
             || matches!(&self.moving, Some(Moving::Preparing { machine } | Moving::Confirming { machine, .. } | Moving::Underway { machine, .. }) if machine == name)
     }
 
+    /// A window test that answers a check on its own: the computer that answered is asked for its load next, which is a connection of its own, and no test makes one. A computer that is
+    /// said to have its question on its way is not asked again.
+    #[cfg(test)]
+    pub(super) fn meters_not_asked(&mut self, names: &[&str]) {
+        self.meters_in_flight.extend(names.iter().map(|name| name.to_string()));
+    }
+
     /// A computer that was called `from` is called `to`: what is kept of it (its line pressed open, its readings, what an update said of it) stays with it.
     pub(super) fn renamed(&mut self, from: &str, to: &str) {
         fn moved<V>(map: &mut HashMap<String, V>, from: &str, to: &str) {
@@ -567,6 +594,8 @@ impl Extras {
         moved(&mut self.previous, from, to);
         moved(&mut self.meters, from, to);
         moved(&mut self.home, from, to);
+        moved(&mut self.heard, from, to);
+        self.checks.renamed(from, to);
         moved_in(&mut self.unfolded, from, to);
         moved_in(&mut self.details_open, from, to);
         // A question that is on its way, and the connection that was made for it, are of the name that was asked: they are made again.
@@ -2228,7 +2257,7 @@ impl SettingsView {
         }
         let said = |sentence: String, color: Hsla| Told { sentence, color, mend: None, how: None, details: None };
         Some(match self.standing.get(name)? {
-            Standing::Trying => said(tr_f!("Asking {host}\u{2026}", host = host), theme.text_dim),
+            Standing::Trying => Told { mend: Some(Mend::Stop), ..said(tr_f!("Asking {host}\u{2026}", host = host), theme.text_dim) },
             Standing::Installing => said(tr_f!("Putting Cursio on {host}\u{2026}", host = host), theme.text_dim),
             Standing::Reached(put) => match (self.builds.get(name).filter(|build| build.is_behind()), put) {
                 (Some(build), _) => {
@@ -2257,6 +2286,12 @@ impl SettingsView {
                     note
                 } else {
                     line.unwrap_or_default()
+                };
+                // When it last answered is a fact of this run and is said after the sentence of what is wrong, so that a person can tell a computer that has just gone from one that was
+                // never there.
+                let sentence = match self.last_answered(name) {
+                    Some(heard) => format!("{sentence} {heard}."),
+                    None => sentence,
                 };
                 // A key that changed and another build there are not mended by a second try, and their sentence does not say what is to be
                 // done: the line that is shut points to the advice under its arrow, and the line that is open has the advice in front of it
@@ -2310,6 +2345,7 @@ impl SettingsView {
                             Some(Mend::Update) => " | Update Cursio",
                             Some(Mend::SeeHow) => " | See what to do",
                             Some(Mend::SetUp(_)) => " | Set up in a Terminal tab",
+                            Some(Mend::Stop) => " | Stop",
                             None => "",
                         };
                         format!(" | {}{mend}", told.sentence)
@@ -2390,6 +2426,12 @@ impl SettingsView {
                     .tooltip(tr!("Types the ssh line into a new Terminal tab; press Return there."))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::SetUpComputer { name: name.clone(), line: line.clone() }))),
                 move || format!("setup-machine-{ix}"),
+            )
+            .into_any_element(),
+            Mend::Stop => named(
+                widgets::button(("stop-machine", ix), tr!("Stop"), Kind::Secondary, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.stop_check(&name, cx))),
+                move || format!("stop-machine-{ix}"),
             )
             .into_any_element(),
         }
@@ -2773,6 +2815,7 @@ impl SettingsView {
     pub(super) fn machine_form_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.computers.adding = false;
         self.computers.name_open = false;
+        self.drop_candidate();
         self.machine_note = None;
         for field in [&self.machine_name, &self.machine_host] {
             field.update(cx, |field, cx| field.clear(window, cx));
@@ -2807,10 +2850,19 @@ impl SettingsView {
 
         let steps = self.connecting.as_deref().and_then(|name| self.steps(name));
         let ready = !typed.is_empty();
-        let acts = vec![
-            self.form_act("machine-cancel", tr!("Cancel"), form::Act::Reset, false, Self::machine_form_close, cx),
-            self.form_act("add-machine", tr!("Add"), form::Act::Use, ready, Self::add_machine, cx),
-        ];
+        // The computer is asked before it is saved: while it is asked the press waits, and when it did not answer the person may ask again or add it as it is.
+        let asked = self.candidate_shown(cx).map(|one| (one.phase.clone(), one.machine.clone()));
+        let mut acts = vec![self.form_act("machine-cancel", tr!("Cancel"), form::Act::Reset, false, Self::machine_form_close, cx)];
+        if matches!(asked, Some((Phase::Refused(_), _))) {
+            acts.push(self.form_act("add-machine-anyway", tr!("Add anyway"), form::Act::Reset, false, Self::add_unchecked, cx));
+        }
+        let (label, live) = match &asked {
+            Some((Phase::Asking, _)) => (tr!("Checking\u{2026}"), false),
+            Some((Phase::Refused(_), _)) => (tr!("Try again"), ready),
+            None => (tr!("Add"), ready),
+        };
+        acts.push(self.form_act("add-machine", label, form::Act::Use, live, Self::add_machine, cx));
+        let asked = asked.map(|(phase, machine)| self.candidate_block(&phase, &machine, cx));
         let host = self.form_well("machine-host", &self.machine_host, false, acts, window, cx);
         let name_field = self.computers.name_open.then(|| self.form_well("machine-name", &self.machine_name, false, Vec::new(), window, cx));
         // A refusal stands next to the box it is about: the address's under the address, the name's under the name.
@@ -2835,6 +2887,7 @@ impl SettingsView {
                 column.child(named(self.note_under_field(Some(SharedString::from(note))), || "machine-name-note".to_string()))
             })
             .when_some(steps, |column, steps| column.child(steps))
+            .when_some(asked, |column, asked| column.child(asked))
     }
 
     /// The agents on a computer, and how each stands with Cursio there, with a
@@ -3008,25 +3061,20 @@ impl SettingsView {
     /// How far the steps of reaching a computer have come, in words.
     pub(super) fn progress(&self, name: &str) -> Option<Steps> {
         self.machine_named(name)?;
-        let steps = |marks: [Mark; 3], words: [&'static str; 3]| Steps { marks, words };
-        Some(match self.standing.get(name) {
-            None => steps([Mark::Todo; 3], [tr!("Reach it over ssh"), tr!("Look for Cursio there"), tr!("Open it as a tab")]),
-            Some(Standing::Trying) => steps([Mark::Now, Mark::Todo, Mark::Todo], [tr!("Reaching it over ssh"), tr!("Look for Cursio there"), tr!("Open it as a tab")]),
-            Some(Standing::Installing) => steps([Mark::Done, Mark::Now, Mark::Todo], [tr!("Reached over ssh"), tr!("Putting Cursio there"), tr!("Open it as a tab")]),
-            Some(Standing::Reached(_)) => steps([Mark::Done, Mark::Done, Mark::Now], [tr!("Reached over ssh"), tr!("Cursio answers there"), tr!("Open it as a tab")]),
-            Some(Standing::Failed(why)) if remote::is_missing(why) => {
-                steps([Mark::Done, Mark::Missing, Mark::Todo], [tr!("Reached over ssh"), tr!("Cursio is not there yet"), tr!("Open it as a tab")])
-            }
-            Some(Standing::Failed(_)) => steps([Mark::Failed, Mark::Todo, Mark::Todo], [tr!("It did not answer over ssh"), tr!("Look for Cursio there"), tr!("Open it as a tab")]),
-        })
+        Some(steps_of(self.standing.get(name)))
     }
 
     /// The steps of reaching a computer that was just added, each one as far
     /// as it has come: it answers over ssh, Cursio is there, and its tabs
     /// can be opened.
     fn steps(&self, name: &str) -> Option<Div> {
+        Some(self.steps_div(self.progress(name)?))
+    }
+
+    /// The steps drawn: a badge and a few words for each.
+    pub(super) fn steps_div(&self, steps: Steps) -> Div {
         let theme = self.theme;
-        let Steps { marks, words } = self.progress(name)?;
+        let Steps { marks, words } = steps;
         let steps: Vec<AnyElement> = marks
             .iter()
             .zip(words)
@@ -3073,7 +3121,7 @@ impl SettingsView {
                     .into_any_element()
             })
             .collect();
-        Some(named(
+        named(
             div()
                 .flex_none()
                 .px(px(controls::MD))
@@ -3082,7 +3130,22 @@ impl SettingsView {
                 .gap(px(controls::SM))
                 .child(div().flex().flex_wrap().items_center().gap(px(controls::LG)).children(steps)),
             || "machine-steps".to_string(),
-        ))
+        )
+    }
+}
+
+/// How the steps of reaching a computer stand, for what is known of it: nothing yet, a question on its way, an answer, or a refusal and what it was about.
+pub(super) fn steps_of(standing: Option<&Standing>) -> Steps {
+    let steps = |marks: [Mark; 3], words: [&'static str; 3]| Steps { marks, words };
+    match standing {
+        None => steps([Mark::Todo; 3], [tr!("Reach it over ssh"), tr!("Look for Cursio there"), tr!("Open it as a tab")]),
+        Some(Standing::Trying) => steps([Mark::Now, Mark::Todo, Mark::Todo], [tr!("Reaching it over ssh"), tr!("Look for Cursio there"), tr!("Open it as a tab")]),
+        Some(Standing::Installing) => steps([Mark::Done, Mark::Now, Mark::Todo], [tr!("Reached over ssh"), tr!("Putting Cursio there"), tr!("Open it as a tab")]),
+        Some(Standing::Reached(_)) => steps([Mark::Done, Mark::Done, Mark::Now], [tr!("Reached over ssh"), tr!("Cursio answers there"), tr!("Open it as a tab")]),
+        Some(Standing::Failed(why)) if remote::is_missing(why) => {
+            steps([Mark::Done, Mark::Missing, Mark::Todo], [tr!("Reached over ssh"), tr!("Cursio is not there yet"), tr!("Open it as a tab")])
+        }
+        Some(Standing::Failed(_)) => steps([Mark::Failed, Mark::Todo, Mark::Todo], [tr!("It did not answer over ssh"), tr!("Look for Cursio there"), tr!("Open it as a tab")]),
     }
 }
 

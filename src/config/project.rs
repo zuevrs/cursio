@@ -593,6 +593,24 @@ impl View {
         self.set.contains(&key)
     }
 
+    /// Whether this view has the value of `key` that `general` has. A project that says a key with the very value the general settings have still says it (`is_set`):
+    /// the general value may change and the project's stays, so what a page tells of the key is `is_set`, and this only says that the two are the same now.
+    pub fn same_as(&self, general: &View, key: Key) -> bool {
+        match key {
+            Key::DefaultChatAgent => self.default_chat_agent == general.default_chat_agent,
+            Key::ChatTools => self.chat_tools == general.chat_tools,
+            Key::Checkpoints => self.checkpoints == general.checkpoints,
+            Key::NotifyEnabled => self.notifications.enabled == general.notifications.enabled,
+            Key::NotifyBell => self.notifications.bell == general.notifications.bell,
+            Key::NotifyPrograms => self.notifications.programs == general.notifications.programs,
+            Key::NotifyFinishedAfter => self.notifications.finished_after == general.notifications.finished_after,
+            Key::NotifyAgentIdle => self.notifications.agent_idle == general.notifications.agent_idle,
+            Key::WorktreeCleanDays => self.worktree_clean_days == general.worktree_clean_days,
+            Key::WorktreeIdleDays => self.worktree_idle_days == general.worktree_idle_days,
+            Key::ThreadBackground => self.thread_background == general.thread_background,
+        }
+    }
+
     /// The folder that the table that holds was written under, if one does.
     pub fn project_key(&self) -> Option<&str> {
         self.key.as_deref()

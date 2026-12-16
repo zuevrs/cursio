@@ -19,7 +19,7 @@ pub struct SettingsMemory {
     search: String,
     /// The groups of advanced settings that were open, of every page.
     folds: HashSet<&'static str>,
-    /// The folder of the project that `This project` was chosen for.
+    /// The folder of the project that `This project` was chosen for (the one of the front tab, or the one picked in the list of the choice).
     project: Option<PathBuf>,
 }
 
@@ -35,7 +35,7 @@ impl SettingsMemory {
             scroll: view.scroll.offset(),
             search: view.search.read(cx).text().to_string(),
             folds: view.expanded_advanced.clone(),
-            project: view.front.as_ref().filter(|_| view.scope == project_scope::Scope::This).map(|front| front.root.clone()),
+            project: view.scoped().filter(|_| view.scope == project_scope::Scope::This).map(|one| one.root.clone()),
         })
     }
 }
@@ -49,9 +49,10 @@ impl SettingsView {
             return;
         }
         self.expanded_advanced.extend(kept.folds.iter().copied());
-        // The project in front now is the one that was chosen: a choice that was made for another project is not written into this one's table.
-        if kept.project.as_ref().is_some_and(|root| self.front.as_ref().is_some_and(|front| front.root == *root)) {
-            self.choose_scope(project_scope::Scope::This, cx);
+        // The project that was chosen is one that the window knows now: a choice that was made for a project that is not there is not written into another one's table. The choice is of
+        // a PATH, so another project that is called the same is not it.
+        if let Some(root) = kept.project.clone() {
+            self.pick_scope_project(root, cx);
         }
         if kept.page == self.page {
             if !kept.search.is_empty() {
