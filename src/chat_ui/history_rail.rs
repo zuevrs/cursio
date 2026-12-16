@@ -770,7 +770,7 @@ impl HistoryRail {
 
     /// The wheel on the strip moves its window along the messages, a tick for each `PITCH` points of it, and takes no part of the turn from the Thread under it: the Thread stays where it is.
     fn wheel(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
-        let by = -f32::from(event.delta.pixel_delta(window.line_height()).y);
+        let by = window::wheel_points(event.delta, window.line_height(), self.drawn);
         let (ticks, spin) = window::wheel_ticks(self.spin, by);
         self.spin = spin;
         let (count, size) = (self.marks.len(), self.drawn);

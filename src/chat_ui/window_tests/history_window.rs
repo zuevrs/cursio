@@ -75,6 +75,18 @@ fn wheel_at(window: &mut Window, cx: &mut App, x: f32, y: f32, up: f32) {
     window.dispatch_event(wheel, cx);
 }
 
+/// A turn of a wheel that counts in lines, at a point: `lines` of them, which is more than nothing for a turn that takes the rows down (towards the earlier messages), as a wheel of Windows says it.
+fn lines_at(window: &mut Window, cx: &mut App, x: f32, y: f32, lines: f32) {
+    let wheel = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
+        position: gpui_kit::point(px(x), px(y)),
+        delta: gpui_kit::ScrollDelta::Lines(gpui_kit::point(0.0, lines)),
+        modifiers: gpui_kit::Modifiers::none(),
+        touch_phase: gpui_kit::TouchPhase::Moved,
+        source: gpui_kit::ScrollSource::Pointer,
+    });
+    window.dispatch_event(wheel, cx);
+}
+
 /// A key by the window's own input path, and the frames that follow it.
 fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.update_window(handle, |_, window, cx| window.press(keys, cx)).unwrap();
@@ -126,6 +138,59 @@ fn the_wheel_on_the_strip_goes_along_the_messages_and_the_thread_stays_where_it_
     }
     settle(cx, handle);
     assert_eq!(ticks_of(&boxes(cx, handle)), (469..500).collect::<Vec<_>>(), "and at the last");
+}
+
+/// A notch of a wheel that the system is set to turn one screen at a time says four billion lines (`wheel::screens`): the window of the strip goes the ticks that it shows (31) and not to the first message
+/// in one turn, and what the turn leaves over is nothing, so that the next small turn is the tick that it says.
+#[gpui_kit::test]
+fn a_notch_of_a_wheel_set_to_a_screen_at_a_time_moves_the_window_by_the_ticks_it_shows_and_carries_nothing_over(cx: &mut TestAppContext) {
+    const SCREEN: f32 = u32::MAX as f32;
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, turns(500));
+    size_to(cx, handle, 1280.0, 900.0);
+    assert_eq!(ticks_of(&boxes(cx, handle)), (469..500).collect::<Vec<_>>(), "the last 31 messages while the Thread is at its end");
+    let last_row = cx.update_window(handle, |_, _, cx| row_under_top(&view, 1497, cx)).unwrap();
+    let (x, y) = point_on_the_strip(cx, handle);
+    // A notch that takes the rows down (more than nothing) goes towards the earlier messages: back by the 31 ticks that the strip shows.
+    cx.update_window(handle, |_, window, cx| lines_at(window, cx, x, y, SCREEN)).unwrap();
+    settle(cx, handle);
+    let wheeled = boxes(cx, handle);
+    assert_eq!(ticks_of(&wheeled), (438..469).collect::<Vec<_>>(), "the window went back by the ticks that it shows");
+    assert_eq!(frame_height(31), wheeled["history-rail"].3, "and is as tall as it was");
+    assert_eq!(cx.update_window(handle, |_, _, cx| row_under_top(&view, 1497, cx)).unwrap(), last_row, "the Thread did not move");
+    // Nothing was left over from the turn: ten points of a trackpad are the one tick that they say.
+    cx.update_window(handle, |_, window, cx| wheel_at(window, cx, x, y, 10.0)).unwrap();
+    settle(cx, handle);
+    assert_eq!(ticks_of(&boxes(cx, handle)), (437..468).collect::<Vec<_>>(), "ten points are one tick, and no carry of the turn before is added to them");
+    // Two notches the other way take it on to the last message, and no farther.
+    for _ in 0..2 {
+        cx.update_window(handle, |_, window, cx| lines_at(window, cx, x, y, -SCREEN)).unwrap();
+    }
+    settle(cx, handle);
+    assert_eq!(ticks_of(&boxes(cx, handle)), (469..500).collect::<Vec<_>>(), "the window stops at the last message");
+    // A wheel that spun free for more screens than a Thread has messages goes as far as the first message and no farther, and a notch of lines after it is the lines.
+    cx.update_window(handle, |_, window, cx| lines_at(window, cx, x, y, 100.0 * SCREEN)).unwrap();
+    settle(cx, handle);
+    assert_eq!(ticks_of(&boxes(cx, handle)), (0..31).collect::<Vec<_>>(), "the window stops at the first message");
+    let line = cx.update_window(handle, |_, window, _| f32::from(window.line_height())).unwrap();
+    let ticks = (3.0 * line / 10.0).trunc() as usize;
+    cx.update_window(handle, |_, window, cx| lines_at(window, cx, x, y, -3.0)).unwrap();
+    settle(cx, handle);
+    assert_eq!(ticks_of(&boxes(cx, handle)), (ticks..ticks + 31).collect::<Vec<_>>(), "a notch of three lines of {line} points, ten points to a tick, is the {ticks} ticks that it was");
+}
+
+/// What the notch did before the page, through the same window with `screens` held back (`wheel::Before`): four billion lines of the window are all of the ticks that there are, and the one notch takes the window of
+/// the strip to the first message of five hundred. This is the fault that the page mends.
+#[gpui_kit::test]
+fn counted_in_lines_a_notch_of_such_a_wheel_took_the_window_of_the_strip_to_the_first_message(cx: &mut TestAppContext) {
+    const SCREEN: f32 = u32::MAX as f32;
+    let _before = crate::wheel::Before::held();
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(500));
+    size_to(cx, handle, 1280.0, 900.0);
+    assert_eq!(ticks_of(&boxes(cx, handle)), (469..500).collect::<Vec<_>>(), "the last 31 messages while the Thread is at its end");
+    let (x, y) = point_on_the_strip(cx, handle);
+    cx.update_window(handle, |_, window, cx| lines_at(window, cx, x, y, SCREEN)).unwrap();
+    settle(cx, handle);
+    assert_eq!(ticks_of(&boxes(cx, handle)), (0..31).collect::<Vec<_>>(), "the one notch took the window to the first message, and not by the 31 ticks that it shows");
 }
 
 #[gpui_kit::test]

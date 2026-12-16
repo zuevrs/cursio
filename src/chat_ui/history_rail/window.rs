@@ -11,6 +11,7 @@
 //! and as little moved as shows the message that was gone to). No drawing is here, only the numbers; `tests/history_window.rs` holds them.
 
 use super::ticks::PITCH;
+use gpui_kit::{Pixels, ScrollDelta};
 
 /// How many ticks of the way ahead the window keeps in sight of the message that is followed, at an end that has more messages beyond it.
 pub(in crate::chat_ui) const AHEAD: usize = 6;
@@ -79,4 +80,14 @@ pub(in crate::chat_ui) fn wheel_ticks(rest: f32, by: f32) -> (isize, f32) {
     let ticks = (all / PITCH).trunc();
     let left = all - ticks * PITCH;
     (ticks as isize, if left.is_finite() { left } else { 0.0 })
+}
+
+/// How far a turn of the wheel goes along the strip, in the points that `wheel_ticks` counts (positive is towards the later messages): a trackpad's points as they are, and the lines of a
+/// mouse wheel at `line` points each, so that a notch of three lines is a few ticks. A wheel that the system is set to turn one screen at a time (`wheel::screens`) says four billion lines for
+/// a notch, which are all the ticks that there are; its notch is the ticks that the strip shows, `size` of them, `PITCH` points to each, and a part of a notch of a finer wheel is a part of that.
+pub(in crate::chat_ui) fn wheel_points(delta: ScrollDelta, line: Pixels, size: usize) -> f32 {
+    match crate::wheel::screens(delta) {
+        Some(screens) => -screens * size.max(1) as f32 * PITCH,
+        None => -f32::from(delta.pixel_delta(line).y),
+    }
 }

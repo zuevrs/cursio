@@ -76,6 +76,7 @@ pub(in crate::chat_ui) mod hints;
 pub(in crate::chat_ui) mod jump;
 pub(in crate::chat_ui) mod page;
 pub(in crate::chat_ui) mod reflow;
+mod screen_wheel;
 pub(in crate::chat_ui) mod wheel;
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -1626,7 +1627,8 @@ fn thread_bar(thumb: &Thumb, id: impl Into<ElementId>, ink: Hsla) -> impl IntoEl
 /// phase after the rows are painted, so that a box that scrolls its own lines inside a row is asked first, and before the band's own, which has what it does
 /// not take. It takes a wheel that counts in lines, where motion is wanted, whose turn goes more up or down than sideways, and where the list has room to go
 /// that way (or a glide on its way, which takes the notch in and does not let the band move the rows at once on top of it). A pad's event is not its own: it
-/// lets go of what was left of a glide, so that the finger takes the list from where it stands. It is inert where something in front of the list hides it, as
+/// lets go of what was left of a glide, so that the finger takes the list from where it stands. A wheel that the system is set to turn one screen at a time is not counted in lines
+/// at all: a notch of it is a page of the list, where motion is wanted or not (`screen_wheel`). It is inert where something in front of the list hides it, as
 /// the band is. The box has its insets said, for the reason `wheel_log` gives.
 fn wheel_glide(state: Entity<MessageScrollerState>, padded: Padded) -> impl IntoElement {
     canvas(
@@ -1635,6 +1637,10 @@ fn wheel_glide(state: Entity<MessageScrollerState>, padded: Padded) -> impl Into
             let (state, padded, view) = (state.clone(), padded.clone(), window.current_view());
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if !phase.capture() || !hitbox.should_handle_scroll(window) {
+                    return;
+                }
+                // A wheel that the system is set to turn one screen at a time says four billion lines for a notch: a notch of it is a page of the list (`screen_wheel`).
+                if screen_wheel::take(&state, event, view, cx) {
                     return;
                 }
                 let ScrollDelta::Lines(lines) = event.delta else {

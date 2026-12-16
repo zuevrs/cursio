@@ -266,3 +266,33 @@ fn a_light_first_touch_at_the_end_of_a_thread_moves_the_rows_by_the_touch_alone_
     assert!((moved - 12.0).abs() < 1.5, "the touch moved the rows by what it is, 12 points: {moved}");
     assert!(back.abs() < 1.5 && !up, "the wheel took the reader back to the end, where the list follows: {back}, scrolled up {up}");
 }
+
+/// A notch of a wheel that the system turns one screen at a time says four billion lines (`wheel::screens`). Over the box of an opened call at the end of the Thread, where the box has the wheel (the Thread
+/// cannot move that way), a notch reads the box by its height and does not take it to its last line, and the next goes on from there; a notch the other way is the Thread's, which can move that way, and the box
+/// stays where it was read to.
+#[gpui_kit::test]
+fn at_the_end_of_a_thread_a_notch_of_a_wheel_set_to_a_screen_at_a_time_reads_the_box_by_its_height_and_the_other_way_is_the_threads(cx: &mut TestAppContext) {
+    const SCREEN: f32 = u32::MAX as f32;
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, view, boxes) = call_opened(cx, 120);
+    let call = boxes[&format!("chat-tool-out-{CALL}")];
+    let spot = over_the_box(call, boxes["chat-transcript"]);
+    let (height, most) = cx.update(|cx| {
+        let scrolled = view.read(cx).nested.handle(CALL);
+        (f32::from(scrolled.bounds().size.height), f32::from(scrolled.max_offset().y))
+    });
+    assert!(height > 100.0 && most > 3.0 * height, "the box has more than three screens of its own to read: {most} for a height of {height}");
+    // A notch towards the end of the Thread (a mouse says it with a minus): the Thread is at its end, so the box has it, by its height.
+    notches(cx, handle, spot, -SCREEN);
+    let one = box_offset(cx, &view);
+    assert!((one + height).abs() < 0.5, "a notch is the height of the box, {height} points, and not its {most}: {one}");
+    notches(cx, handle, spot, -SCREEN);
+    let two = box_offset(cx, &view);
+    assert!((two + 2.0 * height).abs() < 0.5, "and the next goes on from there: {two}");
+    assert!(!is_scrolled_up(cx, &view), "the Thread stays at its end for what the box reads");
+    // A notch the other way is the Thread's: the Thread goes up, a page of it, and the box stays where it is read to.
+    notches(cx, handle, spot, SCREEN);
+    settled(cx, handle, &view);
+    assert!(is_scrolled_up(cx, &view), "the Thread went up");
+    assert_eq!(box_offset(cx, &view), two, "and the box stayed where it was read to");
+}

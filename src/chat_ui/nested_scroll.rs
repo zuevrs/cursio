@@ -19,7 +19,7 @@
 
 use super::*;
 // GPUI's own `px`, not the interface's scaled one (`crate::scale::px`, which `super::*` brings): the wheel and the box's offset are in real points.
-use gpui_kit::{HitboxBehavior, ListOffset, ScrollEvent, ScrollHandle, canvas, px};
+use gpui_kit::{HitboxBehavior, ListOffset, Pixels, Point, ScrollDelta, ScrollEvent, ScrollHandle, canvas, px};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -179,6 +179,16 @@ pub(super) fn keep_place(handle: &ScrollHandle, let_go: &Cell<bool>, went: usize
     handle.set_offset(gpui_kit::point(offset.x, px(kept_place(f32::from(offset.y), went, line))));
 }
 
+/// What a turn of the wheel moves a box by, in points (`y` is more than nothing when it goes up the box): a trackpad's points as they are and the lines of a mouse wheel at `line` points each. A wheel that
+/// the system is set to turn one screen at a time says four billion lines for a notch (`wheel::screens`), which would take the box to its end: its notch is the height of the box, and the box is
+/// read a screenful at a time.
+fn turn_of(delta: ScrollDelta, line: Pixels, height: Pixels) -> Point<Pixels> {
+    match crate::wheel::screens(delta) {
+        Some(screens) => gpui_kit::point(px(0.0), height * screens),
+        None => delta.pixel_delta(line),
+    }
+}
+
 fn ear(inner: AnyElement, handle: ScrollHandle, view: WeakEntity<ChatView>, name: String, wheel: Wheel, let_go: Option<Rc<Cell<bool>>>) -> AnyElement {
     let ear = canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
@@ -188,7 +198,7 @@ fn ear(inner: AnyElement, handle: ScrollHandle, view: WeakEntity<ChatView>, name
                 if !phase.capture() || !hitbox.should_handle_scroll(window) {
                     return;
                 }
-                let delta = event.delta.pixel_delta(window.line_height());
+                let delta = turn_of(event.delta, window.line_height(), handle.bounds().size.height);
                 let list_moves = wheel.defers(view.read_with(cx, |this, cx| this.list_moves(delta.y < px(0.0), cx)).unwrap_or(true));
                 let offset = handle.offset();
                 let most = f32::from(handle.max_offset().y);
@@ -213,8 +223,8 @@ fn ear(inner: AnyElement, handle: ScrollHandle, view: WeakEntity<ChatView>, name
 
 #[cfg(test)]
 mod tests {
-    use super::{Boxes, Wheel, taken};
-    use gpui_kit::{point, px};
+    use super::{Boxes, Wheel, taken, turn_of};
+    use gpui_kit::{ScrollDelta, point, px};
 
     #[test]
     fn a_box_takes_the_wheel_only_where_the_list_of_the_thread_cannot_move_and_it_can() {
@@ -272,5 +282,50 @@ mod tests {
         // The div clamps its offset at its next paint; an event that arrives before it must not read room that is not there.
         assert_eq!(taken(-10.0, 0.0, false, -140.0, 100.0), None);
         assert_eq!(taken(10.0, 0.0, false, 30.0, 100.0), None);
+    }
+
+    /// A notch of a wheel that the system is set to turn one screen at a time (`wheel::screens`) is the height of the box, whichever way it goes, and the box that it moves is read a screenful at a time:
+    /// one that has more lines than a screen is not taken to its end by the first notch.
+    #[test]
+    fn a_notch_of_a_wheel_set_to_a_screen_at_a_time_moves_a_box_by_its_height_and_not_to_its_end() {
+        const PAGE: f32 = u32::MAX as f32;
+        let (line, height) = (px(25.0), px(300.0));
+        // Down the box (a delta that is less than nothing): a height, and the box moves by it.
+        let down = turn_of(ScrollDelta::Lines(point(0.0, -PAGE)), line, height);
+        assert_eq!(down, point(px(0.0), px(-300.0)));
+        assert_eq!(taken(f32::from(down.y), f32::from(down.x), false, 0.0, 1000.0), Some(-300.0));
+        assert_eq!(taken(f32::from(down.y), f32::from(down.x), false, -300.0, 1000.0), Some(-600.0), "the second notch is the second screen");
+        assert_eq!(taken(f32::from(down.y), f32::from(down.x), false, -800.0, 1000.0), Some(-1000.0), "and the last of them goes no farther than the end");
+        // Up the box, and a part of a notch of a wheel with a finer step is a part of the height.
+        let up = turn_of(ScrollDelta::Lines(point(0.0, PAGE)), line, height);
+        assert_eq!(taken(f32::from(up.y), f32::from(up.x), false, -500.0, 1000.0), Some(-200.0));
+        let tenth = turn_of(ScrollDelta::Lines(point(0.0, -PAGE / 10.0)), line, height);
+        assert!((f32::from(tenth.y) + 30.0).abs() < 1.0e-3, "{tenth:?}");
+        assert_eq!(f32::from(tenth.x), 0.0);
+    }
+
+    /// What the notch was before the height of a box was its page (`wheel::Before` holds that back): four billion lines of the window, which take a box of any length to its end in one notch, whatever its height.
+    #[test]
+    fn counted_in_lines_a_notch_of_such_a_wheel_took_a_box_to_its_end_whatever_its_height() {
+        const PAGE: f32 = u32::MAX as f32;
+        let _before = crate::wheel::Before::held();
+        let (line, height) = (px(25.0), px(300.0));
+        let down = turn_of(ScrollDelta::Lines(point(0.0, -PAGE)), line, height);
+        assert!(f32::from(down.y) < -1.0e9, "{down:?}");
+        assert_eq!(taken(f32::from(down.y), f32::from(down.x), false, 0.0, 1000.0), Some(-1000.0));
+        let up = turn_of(ScrollDelta::Lines(point(0.0, PAGE)), line, height);
+        assert_eq!(taken(f32::from(up.y), f32::from(up.x), false, -500.0, 1000.0), Some(0.0));
+    }
+
+    /// What is not a screen is moved by what it said: the lines of a mouse at a line of the window each (the most that the system's setting takes is a hundred), and a trackpad's points as they are, sideways too.
+    #[test]
+    fn a_notch_of_lines_and_a_swipe_of_points_move_a_box_by_what_they_say_whatever_its_height() {
+        let line = px(25.0);
+        for height in [px(0.0), px(300.0), px(5000.0)] {
+            assert_eq!(turn_of(ScrollDelta::Lines(point(0.0, -3.0)), line, height), point(px(0.0), px(-75.0)));
+            assert_eq!(turn_of(ScrollDelta::Lines(point(0.0, 100.0)), line, height), point(px(0.0), px(2500.0)));
+            assert_eq!(turn_of(ScrollDelta::Lines(point(-3.0, 0.0)), line, height), point(px(-75.0), px(0.0)));
+            assert_eq!(turn_of(ScrollDelta::Pixels(point(px(4.0), px(-30.0))), line, height), point(px(4.0), px(-30.0)));
+        }
     }
 }

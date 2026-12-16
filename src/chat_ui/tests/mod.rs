@@ -158,6 +158,7 @@ mod say_it_once;
 mod wait_ways_line;
 mod wait_words;
 mod wheel_glide;
+mod wheel_native;
 mod slow_frames;
 mod thread_cards;
 mod air_goal;

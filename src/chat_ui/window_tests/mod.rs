@@ -521,6 +521,8 @@ mod wake_note_row;
 mod thread_foot;
 mod scroll_feel;
 mod wheel_glide;
+mod wheel_screens;
+mod wheel_native;
 mod page_keys;
 mod jump_glide;
 mod jump_inset;

@@ -68,6 +68,67 @@ pub fn ease_step(pending: i32) -> i32 {
     pending.signum() * third.max(1)
 }
 
+/// How many lines a notch says when Windows is set to turn the wheel "one screen at a time" (`WHEEL_PAGESCROLL`): the setting itself, `u32::MAX`, which the backend of the
+/// window multiplies by the notches of the event (a notch is 120 units of the wheel, and a wheel with a finer step says a part of one).
+pub const SCREEN_NOTCH: f32 = u32::MAX as f32;
+
+/// The most screens that one event asks for, whatever it says: a wheel that spins free says many notches in one event, and `MOST_LINES` is as many as a hand turns of a hundred lines each.
+pub const MOST_SCREENS: f32 = 100.0;
+
+/// What one wheel event asks for in screens: `Some` for a notched wheel that the system is set to turn one screen at a time, and `None` for every other event. Such an event says more lines than
+/// `MOST_LINES`, which no hand and no setting says (the most that the system's own setting takes is 100 lines for a notch), and it is a screen for each notch it says, held to `MOST_SCREENS`.
+/// Positive is towards the start of what is under the wheel, as `lines` and `pixels` are. A pane that moves by what a screen of it is (the Thread, its strip of ticks, a box in a card) takes
+/// this and not the lines, which are four billion for a notch and a pane that goes by them goes to its end; a pane that held the lines to what it can use (`lines`, `pixels`) has no screen to go by.
+/// A trackpad and a mouse that says its lines are none of this, and nothing that is no number is.
+pub fn screens(delta: ScrollDelta) -> Option<f32> {
+    let ScrollDelta::Lines(by) = delta else {
+        return None;
+    };
+    if before() || by.y.is_nan() || by.y.abs() <= MOST_LINES {
+        return None;
+    }
+    Some((by.y / SCREEN_NOTCH).clamp(-MOST_SCREENS, MOST_SCREENS))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether the test that runs on this thread holds `Before`.
+    static BEFORE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether `screens` is held back, which only a test does (`Before`).
+#[cfg(test)]
+fn before() -> bool {
+    BEFORE.with(std::cell::Cell::get)
+}
+
+/// Whether `screens` is held back: never, in the program.
+#[cfg(not(test))]
+const fn before() -> bool {
+    false
+}
+
+/// While it is held, `screens` says nothing for every event, as if no pane had a page for a wheel that is set to one screen at a time. A window that is told a notch of such a wheel then does with the lines that it says what it did
+/// before the page was made, and a test shows the fault that the page mends through the window's own path, and the page next to it. It is the test's thread that is held, and it is let go of where the test ends, well or not.
+#[cfg(test)]
+#[must_use = "the hold is let go of where this is dropped"]
+pub struct Before;
+
+#[cfg(test)]
+impl Before {
+    pub fn held() -> Before {
+        BEFORE.with(|before| before.set(true));
+        Before
+    }
+}
+
+#[cfg(test)]
+impl Drop for Before {
+    fn drop(&mut self) {
+        BEFORE.with(|before| before.set(false));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

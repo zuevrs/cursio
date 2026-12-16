@@ -3,6 +3,7 @@
 
 use crate::chat_ui::history_rail::window::*;
 use crate::chat_ui::history_rail::{LEAST, MOST};
+use gpui_kit::{ScrollDelta, point, px};
 
 /// The ticks that a Thread of `count` messages has in a room that holds `fit`: one for each message while they all fit, and what the room holds when they do not.
 #[test]
@@ -147,6 +148,58 @@ fn small_turns_of_the_wheel_add_up_to_ticks_and_what_is_left_is_kept() {
     for by in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         assert_eq!(wheel_ticks(4.0, by), (0, 0.0), "{by}");
     }
+}
+
+/// What a turn of the wheel is in points of the strip: a notch of lines or a swipe of points is what it says, and a notch of a wheel that Windows is set to turn one screen at a time with (it says four
+/// billion lines) is the ticks that the strip shows, whatever the strip shows: the way of it is the way of the turn, a part of a notch is that part of those ticks, and none of it is lost in the carry.
+#[test]
+fn a_notch_of_a_wheel_set_to_a_screen_at_a_time_is_the_ticks_that_the_strip_shows_and_a_notch_of_lines_is_what_it_says() {
+    const SCREEN: f32 = u32::MAX as f32;
+    let (line, lines) = (px(20.0), |y: f32| ScrollDelta::Lines(point(0.0, y)));
+    // Lines and points are the points that they say: a turn that takes the rows down (more than nothing) is towards the earlier messages (less than nothing here).
+    assert_eq!(wheel_points(lines(-3.0), line, 31), 60.0);
+    assert_eq!(wheel_points(lines(3.0), line, 31), -60.0);
+    assert_eq!(wheel_points(lines(3.0), line, 5), -60.0, "the strip that shows fewer ticks has the same lines");
+    assert_eq!(wheel_points(ScrollDelta::Pixels(point(px(0.0), px(12.0))), line, 31), -12.0);
+    assert_eq!(wheel_points(lines(10_000.0), line, 31), -200_000.0, "what a hand and a setting can say is lines, up to the most that a terminal takes as lines");
+    // A notch of a screen at a time is the ticks that the strip shows, `PITCH` points each, as many as the strip has drawn.
+    assert_eq!(wheel_points(lines(SCREEN), line, 31), -310.0);
+    assert_eq!(wheel_points(lines(-SCREEN), line, 31), 310.0);
+    assert_eq!(wheel_points(lines(SCREEN), line, 16), -160.0, "a strip that shows 16 ticks");
+    assert_eq!(wheel_points(lines(-SCREEN), line, 0), 10.0, "a strip that shows none is a tick for a notch, and not nothing");
+    assert_eq!(wheel_points(lines(100.0 * SCREEN), line, 31), -31_000.0);
+    assert_eq!(wheel_points(lines(f32::INFINITY), line, 31), -31_000.0, "a wheel that says infinity is held to the most screens");
+    assert_eq!(wheel_points(lines(f32::NEG_INFINITY), line, 31), 31_000.0);
+    assert_eq!(wheel_ticks(0.0, wheel_points(lines(f32::NAN), line, 31)), (0, 0.0), "a wheel that says no number moves nothing");
+    // The ticks that such a turn makes: whole, and in a Thread of messages never out of them.
+    assert_eq!(wheel_ticks(0.0, wheel_points(lines(SCREEN), line, 31)), (-31, 0.0));
+    assert_eq!(moved(469, 31, 500, wheel_ticks(0.0, wheel_points(lines(SCREEN), line, 31)).0), 438);
+    assert_eq!(moved(469, 31, 500, wheel_ticks(0.0, wheel_points(lines(100.0 * SCREEN), line, 31)).0), 0);
+    assert_eq!(moved(3, 31, 500, wheel_ticks(0.0, wheel_points(lines(-100.0 * SCREEN), line, 31)).0), 469);
+}
+
+/// A wheel that turns in finer steps than a notch and is set to a screen at a time says a part of a notch in each event: a 128th of it is 31/128 of a tick, and 128 of them, with what is left of
+/// each kept for the next, are the 31 ticks of a notch, to the last point, whichever way they turn.
+#[test]
+fn the_steps_of_a_fine_wheel_set_to_a_screen_at_a_time_add_up_to_the_ticks_of_one_notch() {
+    const SCREEN: f32 = u32::MAX as f32;
+    let line = px(20.0);
+    for way in [1.0, -1.0] {
+        let step = ScrollDelta::Lines(point(0.0, way * SCREEN / 128.0));
+        assert_eq!(wheel_points(step, line, 31), -way * 2.421875, "a 128th of a notch is 310/128 points");
+        let (mut left, mut all) = (0.0, 0);
+        for turn in 1..=128 {
+            let (ticks, rest) = wheel_ticks(left, wheel_points(step, line, 31));
+            all += ticks;
+            left = rest;
+            assert!(left.abs() < 10.0, "the carry is less than a tick after turn {turn}: {left}");
+            assert!((all as f32 * 10.0 + left + way * 2.421875 * turn as f32).abs() < 1e-3, "ticks and carry are what the turns said after turn {turn}");
+        }
+        assert_eq!((all, left), (-31 * way as isize, 0.0), "128 of them are a notch: its 31 ticks and nothing over");
+    }
+    // A turn the other way takes the part of a notch that was kept back first.
+    let (_, rest) = wheel_ticks(0.0, wheel_points(ScrollDelta::Lines(point(0.0, SCREEN / 128.0)), line, 31) * 3.0);
+    assert_eq!(wheel_ticks(rest, wheel_points(ScrollDelta::Lines(point(0.0, -SCREEN / 128.0)), line, 31)), (0, rest + 2.421875));
 }
 
 /// A window that has more messages beyond an end is cut there: the outermost tick is the shortest and the next one a little shorter than the rest; the end that has no more is whole,
