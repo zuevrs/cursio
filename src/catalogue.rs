@@ -196,11 +196,12 @@ impl Entry {
         crate::profiles::line_with_starts(agents::StartLine::Thread(line), card, config.agent_start_of(card))
     }
 
-    /// Where its program is, if anywhere: a path as it is, a name in the places programs are looked for.
+    /// Where its program is, if anywhere: a path as it is, a name in the places programs are looked for. Where programs are run by their ending a path that has none is the file that an ending makes of it
+    /// (`os_exec::way_with_ending`), as a name is found: the way that `where` names first for what npm put there is the file with no ending, and `codex.cmd` is beside it.
     pub fn program_in(&self, dirs: &[PathBuf]) -> Option<PathBuf> {
         let word = self.needs.as_str();
         if crate::os_exec::has_separator(word) {
-            let path = expand_home(word);
+            let path = crate::os_exec::way_with_ending(&expand_home(word));
             return crate::os_fs::is_executable(&path).then_some(path);
         }
         agents::find(word, dirs)
@@ -210,7 +211,7 @@ impl Entry {
     pub fn program_kept(&self) -> bool {
         let word = self.needs.as_str();
         if crate::os_exec::has_separator(word) {
-            return matches!(agents::kept_way(&expand_home(word).to_string_lossy(), false), agents::Seen::At(_));
+            return matches!(agents::kept_way(&expand_home(word).to_string_lossy(), true), agents::Seen::At(_));
         }
         matches!(agents::kept_find(word), agents::Seen::At(_))
     }

@@ -77,21 +77,25 @@ fn programs_of_prefix(prefix: PathBuf) -> Option<PathBuf> {
 /// The `prefix` that the person's `~/.npmrc` sets, if it does and names a folder from the root.
 fn npmrc_prefix(home: &Path) -> Option<PathBuf> {
     use std::io::Read;
-    let mut text = String::new();
-    std::fs::File::open(home.join(".npmrc")).ok()?.take(MOST_NPMRC).read_to_string(&mut text).ok()?;
-    prefix_in(&text, home)
+    let mut bytes = Vec::new();
+    std::fs::File::open(home.join(".npmrc")).ok()?.take(MOST_NPMRC).read_to_end(&mut bytes).ok()?;
+    // Read as npm reads it: as UTF-8, where a byte that is no letter of it is a replacement mark and the lines around it are still read. A file that a Notepad saved in the code page of a PC (a comment in
+    // Cyrillic) is no UTF-8 text, and the plain line of its prefix says it all the same.
+    prefix_in(&String::from_utf8_lossy(&bytes), home)
 }
 
 /// The `prefix` that a `.npmrc` says: the last `prefix=` line wins, a `~` or `$HOME` (also `${HOME}`) at its start is the person's home, quotes are not part of it, and a folder that is
-/// not named from the root is no answer (npm would take it from the folder that a command runs in).
+/// not named from the root is no answer (npm would take it from the folder that a command runs in). The mark that a program puts at the start of a file to say that it is UTF-8 (Windows
+/// PowerShell's `Out-File -Encoding utf8` and `Set-Content -Encoding utf8` write it) is blank to npm's reader, as it is here: it is no part of the first key.
 pub(super) fn prefix_in(text: &str, home: &Path) -> Option<PathBuf> {
+    let blank = |ch: char| ch.is_whitespace() || ch == '\u{feff}';
     let value = text
         .lines()
-        .map(str::trim)
+        .map(|line| line.trim_matches(blank))
         .filter(|line| !line.starts_with([';', '#']))
         .filter_map(|line| line.split_once('='))
-        .filter(|(key, _)| key.trim() == "prefix")
-        .map(|(_, value)| value.trim().trim_matches(['"', '\'']).trim())
+        .filter(|(key, _)| key.trim_matches(blank) == "prefix")
+        .map(|(_, value)| value.trim_matches(blank).trim_matches(['"', '\'']).trim_matches(blank))
         .next_back()?;
     let home_text = home.to_string_lossy();
     let rest = ["${HOME}", "$HOME", "~"].iter().find_map(|word| value.strip_prefix(word));

@@ -860,8 +860,12 @@ pub fn path_dirs(path: &std::ffi::OsStr) -> Vec<PathBuf> {
 
 /// A program by its bare name, as the path that is run: the first of the folders of `search_dirs` that has it. The name is never left to
 /// `Command::new` to look up, which would search a relative entry of the PATH in the folder that the child starts in (a project's). A name
-/// that no folder has stays the bare name, and starting it fails in the words that starting a missing program always failed in.
+/// that no folder has stays the bare name, and starting it fails in the words that starting a missing program always failed in. A way (a name with a place in it) is asked of no folder: it is the file
+/// that it says, and where programs are run by their ending a way that has none is the program that one ending makes of it (`os_exec::way_with_ending`).
 pub fn on_path(name: &str) -> PathBuf {
+    if crate::os_exec::has_separator(name) {
+        return crate::os_exec::way_with_ending(Path::new(name));
+    }
     find(name, &search_dirs()).unwrap_or_else(|| PathBuf::from(name))
 }
 
@@ -1078,12 +1082,13 @@ pub fn find_all(binary: &str, dirs: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 /// The program to run for `program`, as a way from the root, or none (fix114 q1). A name with a slash is the caller's own: a setting or a
-/// file of the person's said it, and it is run as it says. A bare name is looked for in `dirs` by `find` and by nothing else; it is never
+/// file of the person's said it, and it is run as it says, but where programs are run by their ending a way that has none is the program that one ending makes of it
+/// (`os_exec::way_with_ending`). A bare name is looked for in `dirs` by `find` and by nothing else; it is never
 /// handed on as a bare name for the system to look up, which would search the PATH of whatever started this program (the entry's own
 /// `env`, a pane's), and a relative entry of that in the folder that the child starts in, a project's. The doors that start a program that
 /// a file or a setting names, and that have no better place to ask, go through here.
 pub fn way_to(program: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    if crate::os_exec::has_separator(program) { Some(PathBuf::from(program)) } else { find(program, dirs) }
+    if crate::os_exec::has_separator(program) { Some(crate::os_exec::way_with_ending(Path::new(program))) } else { find(program, dirs) }
 }
 
 /// Which of these programs are in one of the directories. Quick: a few
@@ -1612,6 +1617,15 @@ mod copies_tests;
 // The rule that picks the copy (`copies.rs`): the shell's where the folders have it, the order of the folders where not, and what is kept of the shell's word.
 #[cfg(test)]
 mod copy_rule_tests;
+// The prefix that the person's own `.npmrc` says, as a PC writes the file: with the mark of UTF-8, in a code page, and with a folder in Cyrillic that has a space in it.
+#[cfg(test)]
+mod npm_prefix_tests;
+// A way that a setting or a file names with a place in it, as a person copies it from `where` on a PC that has npm: the program that an ending makes of it, as the bare name is found, and no other way touched.
+#[cfg(test)]
+mod explicit_way_tests;
+// What npm leaves for an agent on a PC (the script with no ending, `.cmd` and `.ps1`) in the folders of an account with names in Cyrillic: which of the files is the program, in what order, and what a gone entry is.
+#[cfg(test)]
+mod npm_places_tests;
 
 #[cfg(test)]
 mod tests {

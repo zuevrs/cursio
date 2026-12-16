@@ -78,6 +78,63 @@ fn a_key_that_is_no_card_and_an_agent_of_the_persons_own_are_not_changed() {
     assert!(mine.own && mine.command == strings(&["my-gemini", "--acp"]), "{mine:?}: the entry that is the person's own takes the place of the card's, and the line is not its");
 }
 
+/// A way in the line that no file answers to is not found and is not kept as found either, whatever its ending is or is not: nothing is made of a way that is not there.
+#[test]
+fn a_way_in_the_line_that_no_file_answers_to_is_not_found_and_is_not_said_to_be_here_either() {
+    let way = if cfg!(windows) { r"C:\cursio-no-such-folder\npm\grok" } else { "/cursio-no-such-folder/npm/grok" };
+    for said in [way.to_string(), format!("{way}.cmd"), format!("{way}.exe")] {
+        let after = merged(&table(&[("grok", &format!("{said} --acp"))]));
+        assert!(after.problems.is_empty(), "{said}: {:?}", after.problems);
+        let entry = entry_of(&after, "grok");
+        assert_eq!(entry.needs, said);
+        assert_eq!(entry.program_in(&[]), None, "{said}");
+        assert!(!entry.program_kept(), "{said}");
+        assert_eq!(probe(entry, &[], &HashSet::new()), State::NotFound, "{said}");
+    }
+}
+
+/// The line names a way into npm's own folder on a PC: `where` names the file that has no ending first (the script that a shell of Unix runs), and `NAME.cmd` is beside it with `NAME.ps1`. Where
+/// programs are run by their ending a way that has none is the file that an ending makes of it, as the bare name is found (`os_exec::way_with_ending`), so the agent is here by either way of saying
+/// so; and the files that no ending makes a program of (the script with no ending and the one for PowerShell, left alone) are not.
+#[cfg(windows)]
+#[test]
+fn a_way_in_the_line_that_has_no_ending_is_the_cmd_that_npm_left_beside_it_as_the_bare_name_is_found() {
+    use crate::testkit::scratch::Scratch;
+    let scratch = Scratch::new("agent-program-no-ending");
+    let dir = scratch.create().join("Иван Петров").join("npm global");
+    std::fs::create_dir_all(&dir).unwrap();
+    let none = HashSet::new();
+    let say = |file: &str| merged(&table(&[("grok", &format!("\"{}\" --acp", dir.join(file).display()))]));
+    for file in ["grok", "grok.cmd", "grok.ps1"] {
+        std::fs::write(dir.join(file), "").unwrap();
+    }
+    let by_name = agents::find("grok", std::slice::from_ref(&dir));
+    assert_eq!(by_name, Some(dir.join("grok.cmd")));
+    // The way with no ending, with its ending, and with it in capitals (which is the file in the case that it was said).
+    for (said, wanted) in [("grok", "grok.cmd"), ("grok.cmd", "grok.cmd"), ("GROK.CMD", "GROK.CMD")] {
+        let after = say(said);
+        assert!(after.problems.is_empty(), "{said}: {:?}", after.problems);
+        let entry = entry_of(&after, "grok");
+        assert_eq!(entry.needs, dir.join(said).to_string_lossy().into_owned(), "{said}: the program of the line is the way as it was said");
+        assert_eq!(entry.program_in(&[]), Some(dir.join(wanted)), "{said}");
+        assert_eq!(probe(entry, &[], &none), State::Found, "{said}");
+        assert!(entry.program_kept(), "{said}");
+    }
+    assert_eq!(entry_of(&say("grok"), "grok").program_in(&[]), by_name, "the way and the name are one file");
+    // An `.exe` beside them is the program of the same name that comes first, for the way as for the name.
+    std::fs::write(dir.join("grok.exe"), "").unwrap();
+    assert_eq!(entry_of(&say("grok"), "grok").program_in(&[]), Some(dir.join("grok.exe")));
+    assert_eq!(entry_of(&say("grok.cmd"), "grok").program_in(&[]), Some(dir.join("grok.cmd")), "a way that says its ending is that file");
+    // With no `.cmd` and no `.exe` what is left is no program of a PC.
+    std::fs::remove_file(dir.join("grok.exe")).unwrap();
+    std::fs::remove_file(dir.join("grok.cmd")).unwrap();
+    let after = say("grok");
+    let entry = entry_of(&after, "grok");
+    assert_eq!(entry.program_in(&[]), None, "the script with no ending and the one for PowerShell are no program of a PC");
+    assert_eq!(probe(entry, &[], &none), State::NotFound);
+    assert!(!entry.program_kept());
+}
+
 #[test]
 fn the_rules_of_the_line_are_those_of_the_form_of_an_agent_of_ones_own() {
     assert_eq!(program_words("  /opt/tools/gemini   --acp  ").unwrap(), strings(&["/opt/tools/gemini", "--acp"]));

@@ -290,6 +290,19 @@ pub fn way_is_no_program(way: &str) -> bool {
     !program_names(way).iter().any(|file| crate::os_fs::is_executable(Path::new(file)))
 }
 
+/// A way (from the root) as the file that is run. Where programs are run by their ending (Windows), a way that has none is the first file that one of the endings makes of it and that is a program
+/// (`C:\Users\Ann\AppData\Roaming\npm\codex` is `codex.cmd`: npm leaves that script beside a file with no ending, and the file with no ending is the one that `where` names first), as `way_is_no_program`
+/// takes it and as a bare name is found (`program_in`). A way that is started with no ending is not run as it stands, for the system adds `.exe` to a name that has none and no other ending.
+/// Any other way is as it was said: one that has its ending, one that no ending makes a program of (the start then fails in the system's words about it), and one that is not from the root, which
+/// means a folder that only the program that is started knows. Nothing is asked of the disk where there is no ending to make (a Unix, and a way that ends as a program does).
+pub fn way_with_ending(way: &Path) -> PathBuf {
+    if !way.is_absolute() {
+        return way.to_path_buf();
+    }
+    let said = way.to_string_lossy();
+    program_names(&said).into_iter().filter(|file| **file != *said).map(PathBuf::from).find(|file| crate::os_fs::is_executable(file)).unwrap_or_else(|| way.to_path_buf())
+}
+
 // ---- how a helper is started
 
 /// The two things Windows is asked for a program that is a helper of ours and no window of its own: no console of its own on the screen
