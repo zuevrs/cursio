@@ -1151,6 +1151,31 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_that_was_asked_for_a_tab_that_is_gone_never_reaches_a_tab_that_has_its_number() {
+        let (log, ground) = (new_log(), Rc::new(Ground::default()));
+        let tabs = tabs_over(&ground);
+        // A window that is made again starts its numbers again at 1: a tab may be opened under the number of one that was let go of while its page was still being made.
+        tabs.open(1, "https://old.example/").expect("opened");
+        assert_eq!(tabs.close(1), None);
+        tabs.open(1, "https://new.example/").expect("a number that was let go of is opened again");
+        tabs.open(2, "").expect("opened");
+        assert_eq!(tabs.close(2), None);
+        tabs.open(2, "").expect("a number that was let go of is opened again");
+        assert_eq!(ground.tabs.borrow().as_slice(), [1, 1, 2, 2]);
+        // The page that was asked for the first tab 1 comes late, and the failure of the first tab 2 as well: each is the answer of a tab that is gone.
+        assert_eq!(ground.answer(0, came(&page("old", &log))), None);
+        assert_eq!(lines(&log), ["old close"], "it is let go of: not shown, not loaded, not given to the tab that has the number now");
+        assert_eq!(ground.answer(2, Err("the system said 0x8007139f".to_string())), None, "and a failure that is the old tab's is no end of the web view");
+        assert!(tabs.tab(1).is_some_and(|tab| tab.is_creating()) && tabs.tab(2).is_some_and(|tab| tab.is_creating()), "both tabs wait for the pages that were asked for them");
+        // What was asked for them comes, and each is made as the tab was opened.
+        assert_eq!(ground.answer(1, came(&page("new", &log))), Some(Event::Made { tab: 1 }));
+        assert_eq!(lines(&log), ["new show false", "new load Url(\"https://new.example/\")"]);
+        assert_eq!(ground.answer(3, came(&page("two", &log))), Some(Event::Made { tab: 2 }));
+        assert_eq!(lines(&log), ["two show false", "two load Blank"]);
+        assert!(tabs.tab(1).is_some_and(|tab| tab.is_ready()) && tabs.tab(2).is_some_and(|tab| tab.is_ready()));
+    }
+
+    #[test]
     fn a_second_answer_changes_nothing_and_the_page_that_comes_again_is_let_go_of() {
         let log = new_log();
         let tab = Tab::new(1, Load::Blank);
@@ -1511,6 +1536,12 @@ mod tests {
 
     /// Two tabs open, both pages made, tab 1 in front, and the keyboard the window's own, on a seat that the test can see; what the pages were asked so far is gone from the log.
     fn two_seated(log: &Log) -> (Tabs, Rc<Seat>, Rc<Page>, Rc<Page>) {
+        let (tabs, _ground, seat, first, second) = two_seated_over(log);
+        (tabs, seat, first, second)
+    }
+
+    /// `two_seated` with the system as well, for a test that makes the browser process end or answers a request of its own.
+    fn two_seated_over(log: &Log) -> (Tabs, Rc<Ground>, Rc<Seat>, Rc<Page>, Rc<Page>) {
         let (ground, seat) = (Rc::new(Ground::default()), Seat::new());
         let system: Rc<dyn System> = ground.clone();
         let tabs = Tabs::new(system, Rc::new(Seated { seat: seat.clone(), log: log.clone() }), pads(2));
@@ -1524,7 +1555,7 @@ mod tests {
         ground.answer(0, came(&first));
         ground.answer(1, came(&second));
         lines(log);
-        (tabs, seat, first, second)
+        (tabs, ground, seat, first, second)
     }
 
     /// One frame of the pane: who has the keyboard is asked, and the tabs are told when it is not who is wanted to have it (`native_reconcile`).
@@ -1693,6 +1724,82 @@ mod tests {
     }
 
     #[test]
+    fn a_page_that_has_the_keyboard_when_its_browser_process_ends_leaves_it_with_the_window_whether_or_not_the_environment_is_made_again() {
+        for restart_fails in [false, true] {
+            let log = new_log();
+            let (tabs, ground, seat, _first, _second) = two_seated_over(&log);
+            let maker = Maker::new();
+            let mut make = || maker.make();
+            tabs.place(1.0, standard(), &mut make).expect("placed");
+            frame(&tabs, true);
+            assert_eq!(seat.spot(), Spot::Page("p1"), "restart_fails {restart_fails}");
+            if restart_fails {
+                *ground.restart_fails.borrow_mut() = Some("the system said 0x80070057".to_string());
+            }
+            ground.ended.set(true);
+            let placed = tabs.place(1.0, standard(), &mut make);
+            assert_eq!(placed.is_err(), restart_fails, "restart_fails {restart_fails}: {placed:?}");
+            assert_eq!((tabs.holder(), seat.spot()), (Holder::Window, Spot::Window), "restart_fails {restart_fails}: the system leaves the keyboard with nobody where a page that has it goes, so the window took it first");
+            // The page in front is still wanted to have it, and none is there to take it: the window keeps it in every frame, and it is never left with nobody.
+            for _ in 0..2 {
+                frame(&tabs, true);
+                assert_eq!((tabs.holder(), seat.spot()), (Holder::Window, Spot::Window), "restart_fails {restart_fails}");
+            }
+            if !restart_fails {
+                let fresh = page("n1", &log);
+                *fresh.seat.borrow_mut() = Some(seat.clone());
+                assert_eq!(ground.answer(2, came(&fresh)), Some(Event::Made { tab: 1 }));
+                tabs.place(1.0, standard(), &mut make).expect("placed");
+                frame(&tabs, true);
+                assert_eq!(seat.spot(), Spot::Page("n1"), "the page that is made again takes the keyboard where it is still wanted");
+            }
+            tabs.close_all();
+            assert_eq!((tabs.holder(), seat.spot()), (Holder::Window, Spot::Window), "restart_fails {restart_fails}: the pages go with the window");
+        }
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_made_does_not_take_the_keyboard_from_the_page_that_has_it_and_the_end_of_the_web_view_gives_it_back() {
+        let log = new_log();
+        let (tabs, ground, seat, _first, _second) = two_seated_over(&log);
+        let maker = Maker::new();
+        tabs.place(1.0, standard(), &mut || maker.make()).expect("placed");
+        frame(&tabs, true);
+        assert_eq!(seat.spot(), Spot::Page("p1"));
+        tabs.open(3, "https://three.example/").expect("opened");
+        let told = ground.answer(2, Err("the system said 0x8007139f".to_string()));
+        assert!(matches!(told, Some(Event::Down { .. })), "{told:?}");
+        assert_eq!((tabs.holder(), seat.spot()), (Holder::Page, Spot::Page("p1")), "the pages that were made go on until the window ends them");
+        // What the window does with the end of the web view: the keyboard goes back to its own view first, and the pages go with the host.
+        tabs.focus(false);
+        assert_eq!((tabs.holder(), seat.spot()), (Holder::Window, Spot::Window));
+        tabs.close_all();
+        assert_eq!((tabs.holder(), seat.spot()), (Holder::Window, Spot::Window), "no page is left to take it, and nobody has it");
+    }
+
+    #[test]
+    fn a_tab_whose_page_could_not_be_made_leaves_the_keyboard_with_the_window_in_every_frame_and_asks_no_page_for_it() {
+        let log = new_log();
+        let (ground, seat) = (Rc::new(Ground::default()), Seat::new());
+        let system: Rc<dyn System> = ground.clone();
+        let tabs = Tabs::new(system, Rc::new(Seated { seat: seat.clone(), log: log.clone() }), pads(1));
+        tabs.open(1, "").expect("opened");
+        tabs.select(1);
+        let told = ground.answer(0, Err("the system said 0x8007139f".to_string()));
+        assert!(matches!(told, Some(Event::Down { .. })), "{told:?}");
+        let maker = Maker::new();
+        tabs.place(1.0, standard(), &mut || maker.make()).expect("placed");
+        assert_eq!(maker.made.get(), 0, "no page is made, so none is given a surface");
+        for want in [true, false, true] {
+            frame(&tabs, want);
+            assert_eq!((tabs.holder(), seat.spot()), (Holder::Window, Spot::Window), "want {want}");
+        }
+        assert!(lines(&log).iter().all(|line| line.as_str() == "keys give_back"), "nothing was asked of a page: the window is only asked to keep what it has");
+        tabs.close_all();
+        assert_eq!((tabs.holder(), seat.spot()), (Holder::Window, Spot::Window));
+    }
+
+    #[test]
     fn every_tab_goes_with_the_window_in_the_same_order_and_no_page_is_left_shown() {
         let log = new_log();
         let (tabs, _ground) = two_made(&log, 2);
@@ -1828,6 +1935,60 @@ mod tests {
         assert_eq!(ground.restarts.get(), 3, "the fourth is not made");
         assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()), "the window is told once");
         assert_eq!(ground.restarts.get(), 3);
+    }
+
+    #[test]
+    fn a_page_that_the_new_environment_cannot_make_is_the_end_of_the_web_view_and_one_that_the_old_could_not_is_not() {
+        let (log, ground) = (new_log(), Rc::new(Ground::default()));
+        let tabs = tabs_with(&ground, &log, pads(1));
+        tabs.open(1, "https://one.example/").expect("opened");
+        ground.ended.set(true);
+        assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()));
+        assert_eq!(ground.tabs.borrow().as_slice(), [1, 1], "the tab is asked for again, of the new environment");
+        assert_eq!(ground.answer(0, Err("the system said 0x8007139f".to_string())), None, "what the environment that ended could not make is no news");
+        match ground.answer(1, Err("the system said 0x80070002".to_string())) {
+            Some(Event::Down { why }) => assert!(why.contains("tab 1") && why.contains("0x80070002"), "{why}"),
+            other => panic!("what the new environment cannot make is the end of the web view: {other:?}"),
+        }
+        assert!(matches!(&*tabs.tab(1).expect("the tab is open: the window ends the pages").state.borrow(), State::Failed));
+    }
+
+    #[test]
+    fn an_environment_that_ends_before_the_pages_of_the_one_before_came_is_made_again_and_only_the_last_is_heard() {
+        let (log, ground) = (new_log(), Rc::new(Ground::default()));
+        let tabs = tabs_with(&ground, &log, pads(1));
+        tabs.open(1, "").expect("opened");
+        for round in 1..=2 {
+            ground.ended.set(true);
+            assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()), "round {round}");
+        }
+        assert_eq!(ground.restarts.get(), 2, "each end of an environment makes it again");
+        assert_eq!(ground.tabs.borrow().as_slice(), [1, 1, 1], "and the tab asks of each");
+        assert_eq!(ground.answer(0, came(&page("a", &log))), None);
+        assert_eq!(ground.answer(1, came(&page("b", &log))), None);
+        assert_eq!(lines(&log), ["a close", "b close"], "what the two environments that ended made is let go of: not shown, not loaded");
+        assert!(tabs.tab(1).is_some_and(|tab| tab.is_creating()), "the tab still waits for the page of the last");
+        assert_eq!(ground.answer(2, came(&page("c", &log))), Some(Event::Made { tab: 1 }));
+        assert_eq!(lines(&log), ["c show false", "c load Blank"]);
+    }
+
+    #[test]
+    fn a_tab_that_is_opened_after_the_environment_could_not_be_made_again_asks_for_no_page_and_nothing_is_tried_again() {
+        let log = new_log();
+        let (tabs, ground, _first, _second) = two_standing(&log);
+        *ground.restart_fails.borrow_mut() = Some("the system said 0x80070057".to_string());
+        ground.ended.set(true);
+        assert!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())).is_err(), "the end of the web view is told");
+        let asked = ground.count();
+        // The window may open a tab before it has heard that, and ended the pages.
+        tabs.open(3, "https://three.example/").expect("opened");
+        assert_eq!(ground.count(), asked, "an environment that is gone is asked for nothing");
+        assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()), "the window is told once");
+        assert_eq!((ground.restarts.get(), ground.count()), (1, asked), "and nothing is tried again");
+        assert!(tabs.tab(3).is_some_and(|tab| tab.is_creating()), "the tab waits, as the tabs whose pages were lost do");
+        tabs.close_all();
+        assert!(tabs.list.borrow().is_empty());
+        assert_eq!(ground.count(), asked, "the pages go with the window, and nothing is asked for on the way");
     }
 
     #[test]

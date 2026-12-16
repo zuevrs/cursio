@@ -239,35 +239,42 @@ pub(super) struct Live {
     events: Arc<Events>,
     /// How the runtime is made again: the way that the window made the first (`restart`).
     remake: Box<dyn Fn() -> Result<Runtime, String>>,
-    /// Set by a page when the browser process of the runtime ended (`watch::on_died`): the pages and the environment are gone.
-    lost: Rc<Cell<bool>>,
+    /// Set by a page when the browser process of its environment ended (`watch::on_died`): the pages and the environment are gone. Each environment has a flag of its own (`flag`), so that a page of one that ended, whose
+    /// notice comes after the environment was made again, is not taken for the end of the new one.
+    lost: RefCell<Rc<Cell<bool>>>,
 }
 
 impl Live {
     pub(super) fn new(runtime: Runtime, window: isize, events: Arc<Events>, remake: Box<dyn Fn() -> Result<Runtime, String>>) -> Live {
-        Live { runtime: RefCell::new(runtime), window, events, remake, lost: Rc::new(Cell::new(false)) }
+        Live { runtime: RefCell::new(runtime), window, events, remake, lost: RefCell::new(Rc::new(Cell::new(false))) }
+    }
+
+    /// The flag that a page that is asked for now is given: the one that the pages of the environment that there is set.
+    fn flag(&self) -> Rc<Cell<bool>> {
+        self.lost.borrow().clone()
     }
 }
 
 impl System for Live {
     /// The request waits for the environment if it has not come, and is made when it does (`Runtime::when_ready`: inside the system's handler of the environment).
     fn make(&self, tab: TabId, then: Then) {
-        let (window, events, lost) = (self.window, self.events.clone(), self.lost.clone());
+        let (window, events, lost) = (self.window, self.events.clone(), self.flag());
         // The runtime is let go of by the borrow before it is asked: a request that the environment answers at once may ask for another.
         let runtime = self.runtime.borrow().clone();
         runtime.when_ready(move |environment| ask_for_a_page(environment, window, tab, &events, &lost, then));
     }
 
     fn ended(&self) -> bool {
-        self.lost.get()
+        self.lost.borrow().get()
     }
 
     /// The environment is made again as the first was, on the same folder and with the same options (`state`), and it replaces the one whose browser process ended; the system gives it later (`Runtime`). The pages that were made in the
-    /// old one have been let go of by the tabs, one by one, so nothing is left that holds it.
+    /// old one have been let go of by the tabs, one by one, so nothing is left that holds it. The new environment has a flag of its own: what is told to the old one is no news of it. Where it cannot be made, the old one and its
+    /// flag stay as they are.
     fn restart(&self) -> Result<(), String> {
         let runtime = (self.remake)()?;
         *self.runtime.borrow_mut() = runtime;
-        self.lost.set(false);
+        *self.lost.borrow_mut() = Rc::new(Cell::new(false));
         Ok(())
     }
 }
@@ -787,7 +794,7 @@ mod tests {
         assert!(!live.ended(), "nothing has ended");
         live.make(1, Box::new(|_| None));
         assert_eq!(first.pending(), 1, "a request waits for the environment of the runtime that was made first");
-        live.lost.set(true);
+        live.flag().set(true);
         assert!(live.ended(), "a page said that the browser process ended");
         assert_eq!(live.restart(), Ok(()));
         assert!(!live.ended(), "the environment is a new one, whose browser process has not ended");
@@ -801,12 +808,35 @@ mod tests {
     fn an_environment_that_cannot_be_made_again_leaves_the_old_one_and_what_was_lost_as_they_were() {
         let made_again = Rc::new(Cell::new(0));
         let (live, first) = live_with(&made_again, true);
-        live.lost.set(true);
+        let lost = live.flag();
+        lost.set(true);
         assert_eq!(live.restart(), Err("the system said 0x80070057".to_string()));
         assert!(live.ended(), "the browser process is still gone");
+        assert!(Rc::ptr_eq(&lost, &live.flag()), "and the pages that are asked for tell to the flag of the environment that is still there");
         live.make(1, Box::new(|_| None));
         assert_eq!(first.pending(), 1, "no new environment was put in place of the old");
         assert_eq!(made_again.get(), 1);
+    }
+
+    #[test]
+    fn a_death_that_a_page_of_the_old_environment_tells_after_the_environment_was_made_again_is_not_the_new_ones() {
+        let made_again = Rc::new(Cell::new(0));
+        let (live, _first) = live_with(&made_again, false);
+        let old = live.flag();
+        assert!(Rc::ptr_eq(&old, &live.flag()), "the pages of one environment tell their deaths to one flag");
+        old.set(true);
+        assert!(live.ended(), "a page of the first environment said that its browser process ended");
+        assert_eq!(live.restart(), Ok(()));
+        assert!(!live.ended(), "the environment is a new one, whose browser process has not ended");
+        assert!(!Rc::ptr_eq(&old, &live.flag()), "the pages that are asked of it tell to a flag of its own");
+        // Every page of the environment that ended says so, each in a message of its own, and one that was on its way when the pages were let go of may still come: it is the old environment's.
+        old.set(true);
+        assert!(!live.ended(), "what a page of the old environment says is nothing of the new one, which is not made a third time for it");
+        live.flag().set(true);
+        assert!(live.ended(), "a page of the new environment that says it is heard");
+        assert_eq!(live.restart(), Ok(()));
+        assert_eq!(made_again.get(), 2, "once for each end of an environment, and no more");
+        assert!(!live.ended());
     }
 
     #[test]

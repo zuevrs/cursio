@@ -200,7 +200,8 @@ impl Runtime {
     }
 
     /// `then` is run with the environment: at once where it has come, and else by the handler that gets it, in the order that the requests were made (nothing waits for it: a tab that is opened before the
-    /// environment is there has its page asked for when it is). A request that waits is let go of with the runtime, and is never run if the environment does not come.
+    /// environment is there has its page asked for when it is). A request that waits is let go of with the runtime (the handler that the system holds keeps nothing of it), and is never run if the environment does
+    /// not come, or comes after the runtime was let go of.
     pub(super) fn when_ready(&self, then: impl FnOnce(&ICoreWebView2Environment) + 'static) {
         match self.environment.get() {
             Some(environment) => then(environment),
@@ -217,7 +218,8 @@ pub(super) fn start(settings: &Settings<'_>, events: &Arc<Events>) -> Result<Run
 }
 
 /// `start` with the check of the thread and the call to the system given, so that a test stands in for both. The handler keeps the environment that comes in the runtime (the window's side never sees a COM
-/// object) and tells the window only of a failure, as an event: an environment that did not come is the end of the web view.
+/// object) and tells the window only of a failure, as an event: an environment that did not come is the end of the web view. It holds the runtime by weak references, so that an answer that comes after the runtime was
+/// let go of runs nothing and tells nothing.
 fn start_with(
     settings: &Settings<'_>,
     events: &Arc<Events>,
@@ -228,24 +230,35 @@ fn start_with(
     std::fs::create_dir_all(settings.user_data).map_err(|why| crate::io_words::cannot("make", settings.user_data.display(), &why))?;
     let environment = Rc::new(OnceCell::new());
     let waiting = Rc::new(RefCell::new(Waiting::new()));
-    let (kept, kept_waiting) = (environment.clone(), waiting.clone());
+    // The system holds the handler until it answers, which may be long after the window is gone, or never: the handler holds the runtime by weak references, so that it keeps no request of a window that was closed.
+    let (kept, kept_waiting) = (Rc::downgrade(&environment), Rc::downgrade(&waiting));
     let events = events.clone();
     let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |made, environment| {
-        wire::tell(&events, || match (made, environment) {
-            (Ok(()), Some(environment)) => {
-                log::info!("the web view's environment is made: the runtime says it is {}", version_of(&environment));
-                let _ = kept.set(environment);
-                // What waited for it is run now, with the list let go of first: a request may make another.
-                let waited = std::mem::take(&mut *kept_waiting.borrow_mut());
-                if let Some(environment) = kept.get() {
-                    for then in waited {
-                        then(environment);
-                    }
+        wire::tell(&events, || {
+            let (Some(kept), Some(kept_waiting)) = (kept.upgrade(), kept_waiting.upgrade()) else {
+                // Nothing waits for the answer: the runtime was let go of, with its window or where the environment was made again. The environment that comes is let go of as it is, and a failure is no end of a web view that is not there.
+                match made {
+                    Ok(()) => log::info!("the web view's environment came after the runtime that asked for it was let go of, and is let go of as it is"),
+                    Err(why) => log::info!("the web view's environment of a runtime that was let go of was not made: {}", words(&why)),
                 }
-                None
+                return None;
+            };
+            match (made, environment) {
+                (Ok(()), Some(environment)) => {
+                    log::info!("the web view's environment is made: the runtime says it is {}", version_of(&environment));
+                    let _ = kept.set(environment);
+                    // What waited for it is run now, with the list let go of first: a request may make another.
+                    let waited = std::mem::take(&mut *kept_waiting.borrow_mut());
+                    if let Some(environment) = kept.get() {
+                        for then in waited {
+                            then(environment);
+                        }
+                    }
+                    None
+                }
+                (Ok(()), None) => Some(Event::Down { why: "the web view's environment is made, and the system gave none".to_string() }),
+                (Err(why), _) => Some(Event::Down { why: format!("the web view's environment was not made: {}", words(&why)) }),
             }
-            (Ok(()), None) => Some(Event::Down { why: "the web view's environment is made, and the system gave none".to_string() }),
-            (Err(why), _) => Some(Event::Down { why: format!("the web view's environment was not made: {}", words(&why)) }),
         })
     }));
     make(settings, &handler).map_err(|why| format!("the web view's environment was not asked for: {}", words(&why)))?;
@@ -648,10 +661,10 @@ mod tests {
         assert!(unsafe { handler.Invoke(HRESULT(0x8007_139F_u32 as i32), None::<&ICoreWebView2Environment>) }.is_ok());
         assert!(!ran.get(), "an environment that did not come runs nothing");
         assert_eq!(events.take().len(), 1, "and is the end of the web view, told once");
-        assert_eq!(Rc::strong_count(&token), 2, "what waits is kept while the runtime and its handler are");
+        assert_eq!(Rc::strong_count(&token), 2, "what waits is kept while the runtime is");
         drop(runtime);
         drop(handler);
-        assert_eq!(Rc::strong_count(&token), 1, "and let go of with them");
+        assert_eq!(Rc::strong_count(&token), 1, "and let go of with it");
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -698,6 +711,173 @@ mod tests {
             assert!(why.starts_with("the web view's environment is made") || why.starts_with("the web view's environment was not made"), "{what}: {why}");
             assert!(why.contains(said), "{what}: {why}");
             assert!(woken.try_recv().is_ok(), "{what}: the window is woken");
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn an_environment_that_comes_after_its_runtime_was_let_go_of_runs_nothing_and_is_let_go_of_with_the_call() {
+        let folder = folder_for("late-after-drop");
+        let (events, mut woken) = stand_in::listening();
+        let (runtime, asked) = started(&folder, None, "", &events);
+        let runtime = runtime.expect("started");
+        let handler = asked.handler.expect("the system was given a handler");
+        let ran = Rc::new(Cell::new(false));
+        {
+            let ran = ran.clone();
+            runtime.when_ready(move |_| ran.set(true));
+        }
+        // The pane is closed, or the environment is made again, while this one is on its way: the runtime is let go of, and the system still holds the handler that it is to call.
+        drop(runtime);
+        let (environment, released) = stand_in::environment("157.0.4341.60");
+        // SAFETY: the handler and the environment are live objects; this is the call that the system makes when the environment is made.
+        assert!(unsafe { handler.Invoke(S_OK, &environment) }.is_ok(), "the system is answered that all is well");
+        assert!(!ran.get(), "a page is not asked for, for a pane that is gone: it would start the runtime's processes for nothing");
+        assert!(events.take().is_empty() && woken.try_recv().is_err(), "an environment that comes late is no news for the window");
+        drop(environment);
+        assert!(released.load(Ordering::Acquire), "nothing keeps an environment that nobody wants: it is let go of with the call, which ends the runtime's processes");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_handler_that_the_system_still_holds_keeps_nothing_of_a_runtime_that_was_let_go_of() {
+        let folder = folder_for("handler-holds");
+        let (events, _woken) = stand_in::listening();
+        let (runtime, asked) = started(&folder, None, "", &events);
+        let runtime = runtime.expect("started");
+        let _handler = asked.handler.expect("the system was given a handler");
+        let token = Rc::new(());
+        {
+            let held = token.clone();
+            runtime.when_ready(move |_| {
+                let _held = &held;
+            });
+        }
+        assert_eq!(Rc::strong_count(&token), 2, "what waits is kept by the runtime");
+        drop(runtime);
+        assert_eq!(Rc::strong_count(&token), 1, "the system may hold its handler for as long as it likes, and for ever if the environment never comes: what waited went with the runtime");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn an_environment_that_fails_after_its_runtime_was_let_go_of_is_no_end_of_the_web_view() {
+        let folder = folder_for("failed-after-drop");
+        let (stray, _) = stand_in::environment("1.2.3.4");
+        let cases = [
+            ("a failure and no environment", HRESULT(0x8007_139F_u32 as i32), None),
+            ("no failure and no environment", S_OK, None),
+            ("a failure and an environment", HRESULT(0x8000_4005_u32 as i32), Some(&stray)),
+        ];
+        for (what, code, environment) in cases {
+            let (events, mut woken) = stand_in::listening();
+            let (runtime, asked) = started(&folder, None, "", &events);
+            let handler = asked.handler.expect("the system was given a handler");
+            // The runtime that another has taken the place of (the environment was made again): the pages are in that other one, and it has not failed.
+            drop(runtime.expect("started"));
+            // SAFETY: as in the test above.
+            assert!(unsafe { handler.Invoke(code, environment) }.is_ok(), "{what}: the system is answered that all is well");
+            assert!(events.take().is_empty() && woken.try_recv().is_err(), "{what}: the window is told nothing and is not woken");
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_runtime_that_a_copy_of_it_still_holds_gets_its_environment_and_runs_what_waited() {
+        let folder = folder_for("copy-holds");
+        let (events, mut woken) = stand_in::listening();
+        let (runtime, asked) = started(&folder, None, "", &events);
+        let runtime = runtime.expect("started");
+        let handler = asked.handler.expect("the system was given a handler");
+        let seen: Rc<RefCell<Vec<String>>> = Rc::default();
+        // `web::Live` holds a copy of the runtime for the time of a request, and the one that it keeps may be replaced meanwhile: it is one runtime for as long as any copy is held.
+        let copy = runtime.clone();
+        {
+            let seen = seen.clone();
+            copy.when_ready(move |environment| seen.borrow_mut().push(version_of(environment)));
+        }
+        drop(runtime);
+        let (environment, _released) = stand_in::environment("157.0.4341.60");
+        // SAFETY: as in the test above.
+        assert!(unsafe { handler.Invoke(S_OK, &environment) }.is_ok());
+        assert_eq!(*seen.borrow(), ["157.0.4341.60"], "the copy is the runtime, and what waited in it is run with the environment that came");
+        assert!(copy.ready());
+        assert!(events.take().is_empty() && woken.try_recv().is_err(), "an environment that came is no news for the window");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn an_environment_that_the_system_gives_inside_the_call_that_asked_for_it_is_kept_and_a_failure_inside_it_is_told() {
+        let folder = folder_for("inside-the-call");
+        let settings = Settings { user_data: &folder, runtime: None, arguments: "" };
+        // Measured with a real runtime: the handler ran inside the call that asked, before `start` had returned.
+        let (events, mut woken) = stand_in::listening();
+        let (environment, released) = stand_in::environment("157.0.4341.60");
+        // SAFETY: the handler and the environment are live objects; this is the call that the system makes when the environment is made, here inside the call that asked for it.
+        let runtime = start_with(&settings, &events, || Ok(()), |_, handler| unsafe { handler.Invoke(S_OK, &environment) }).expect("started");
+        assert!(runtime.ready(), "the environment that came inside the call is the runtime's");
+        let ran = Rc::new(Cell::new(false));
+        {
+            let ran = ran.clone();
+            runtime.when_ready(move |_| ran.set(true));
+        }
+        assert!(ran.get(), "a request that is made after is run at once");
+        assert!(events.take().is_empty() && woken.try_recv().is_err(), "an environment that came is no news for the window");
+        drop(environment);
+        assert!(!released.load(Ordering::Acquire), "the runtime holds it");
+        drop(runtime);
+        assert!(released.load(Ordering::Acquire), "and lets it go with itself");
+        let (events, mut woken) = stand_in::listening();
+        // SAFETY: as above; the system says that it could not make the environment, and gives none.
+        let runtime = start_with(&settings, &events, || Ok(()), |_, handler| unsafe { handler.Invoke(HRESULT(0x8007_0002_u32 as i32), None::<&ICoreWebView2Environment>) }).expect("the call itself was taken");
+        assert!(!runtime.ready());
+        let told = events.take();
+        assert_eq!(told.len(), 1, "the end of the web view is told once");
+        assert!(stand_in::why_down(&told[0]).contains("it is not there"), "{}", stand_in::why_down(&told[0]));
+        assert!(woken.try_recv().is_ok(), "and the window is woken");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_runtime_that_is_not_there_is_told_in_words_whether_the_call_is_refused_or_the_environment_fails_later() {
+        let folder = folder_for("absent");
+        // What the system says for a runtime that is not set up, a folder that holds none, a folder that the person may not use, one that another environment holds, a thread of the wrong apartment, and a number
+        // that nothing here names.
+        for code in [0x8007_0002_u32, 0x8007_0003, 0x8007_0005, 0x8007_139F, 0x8001_0106, 0x8000_4005] {
+            let (hex, said) = (format!("0x{code:08x}"), HRESULT(code as i32));
+            let named = Path::new(r"C:\No\Such\Runtime");
+            // The call is refused: the answer of `start` is the words, and there is no web view yet to tell the window of.
+            let (events, mut woken) = stand_in::listening();
+            let settings = Settings { user_data: &folder, runtime: Some(named), arguments: "" };
+            let why = start_with(&settings, &events, || Ok(()), |_, _| Err(windows::core::Error::from(said))).err().expect("the system refuses");
+            assert!(why.starts_with("the web view's environment was not asked for: ") && why.contains(&hex), "{hex}: {why}");
+            assert!(events.take().is_empty() && woken.try_recv().is_err(), "{hex}: a refusal is the answer of the call, and no event");
+            // The call is taken and the environment fails later: the web view ends, once, and what waited is never run, nor what is asked for after.
+            let (events, mut woken) = stand_in::listening();
+            let (runtime, asked) = started(&folder, Some(named), "", &events);
+            let runtime = runtime.expect("the call was taken");
+            let handler = asked.handler.expect("the system was given a handler");
+            let ran = Rc::new(Cell::new(0));
+            let wait = |runtime: &Runtime| {
+                let ran = ran.clone();
+                runtime.when_ready(move |_| ran.set(ran.get() + 1));
+            };
+            wait(&runtime);
+            // SAFETY: the handler is a live object; this is the call that the system makes when the environment is not made.
+            assert!(unsafe { handler.Invoke(said, None::<&ICoreWebView2Environment>) }.is_ok(), "{hex}: what the handler answers is no failure of the system's call");
+            let told = events.take();
+            assert_eq!(told.len(), 1, "{hex}: the end of the web view is told once");
+            let why = stand_in::why_down(&told[0]);
+            assert!(why.starts_with("the web view's environment was not made: ") && why.contains(&hex), "{hex}: {why}");
+            if code == 0x8007_0002 {
+                assert!(why.contains("it is not there"), "{why}");
+            }
+            assert!(woken.try_recv().is_ok(), "{hex}: the window is woken");
+            // SAFETY: as above.
+            assert!(unsafe { handler.Invoke(said, None::<&ICoreWebView2Environment>) }.is_ok());
+            assert!(events.take().is_empty(), "{hex}: the end is told once, however often the system says it");
+            wait(&runtime);
+            assert!(!runtime.ready() && ran.get() == 0, "{hex}: no environment, and no request is run");
+            assert_eq!(runtime.pending(), 2, "{hex}: what was asked is kept until the runtime is let go of");
         }
         let _ = std::fs::remove_dir_all(&folder);
     }
