@@ -47,6 +47,9 @@ const LISTED: usize = 24;
 /// kept, both in the `usage` folder of Cursio's data.
 const CLAUDE_FILE: &str = "claude-limits.json";
 pub const ORIGINAL_FILE: &str = "claude-statusline-original.json";
+/// What the shared file says whose reading it holds when a status line ran on no account of the store: the person's own login. No profile can be named so (`accounts::valid_profile_name` takes letters,
+/// digits, `-`, `_` and `.` alone), so the reading of the own login is told apart from that of every account.
+const OWN_LOGIN: &str = "(own login)";
 /// What the status line of the user is told in its environment, to be known for one that Cursio's runs.
 const INSIDE: &str = "CURSIO_STATUSLINE";
 
@@ -539,13 +542,13 @@ pub(crate) fn read_claude(usage: &Path, now: i64) -> Option<Limits> {
     read_saved(&usage.join(CLAUDE_FILE)).and_then(|limits| limits.live(now))
 }
 
-/// Keeps what Claude Code told, with what was known, for a writer that does not say whose it is (`save_claude_as`): a folder that is one account's alone, or a writer that does not know.
+/// Keeps what Claude Code told, with what was known, for a writer that does not say whose it is (`save_claude_as`): a folder that is one account's alone, or a Thread's engine, which does not know.
 pub(crate) fn save_claude(usage: &Path, told: &Limits, now: i64) -> std::io::Result<()> {
     save_claude_as(usage, told, None, now)
 }
 
-/// Keeps what Claude Code told, with what was known of the same account. `account` is the name of the profile's folder that Claude Code ran on, none where the writer does not say (the person's own
-/// login, or a writer that does not know). What the file holds of ANOTHER account is not merged: two accounts have windows that begin and end at their own times, and the merge (the later window
+/// Keeps what Claude Code told, with what was known of the same account. `account` is the name of the profile's folder that Claude Code ran on (`OWN_LOGIN` for one that ran on none: the status line says so),
+/// none where the writer does not say (a Thread's engine). What the file holds of ANOTHER account is not merged: two accounts have windows that begin and end at their own times, and the merge (the later window
 /// stays, and so does a window that this reading left out) would give one account the other's 5 hours or week, so the reading of the account that told last takes the file whole. A writer that does
 /// not say whose it is, and a file that does not say, are taken for each other, as they were before accounts were told apart: only two writers that name two accounts are kept apart.
 pub(crate) fn save_claude_as(usage: &Path, told: &Limits, account: Option<&str>, now: i64) -> std::io::Result<()> {
@@ -839,7 +842,7 @@ pub(crate) fn account_of(accounts: &Path, config_dir: Option<std::ffi::OsString>
 }
 
 /// What `cursio statusline` prints for what Claude Code gave it on standard input: what it says of the limits is kept
-/// (in `usage`, and in the folder of the account that Claude Code runs on, when it runs on one of the store's: `account_of`),
+/// (in `usage`, as the reading of the login it ran on, and in the folder of the account that Claude Code runs on, when it runs on one of the store's: `account_of`),
 /// and then what the user's own status line prints when they had one (it is run with the same input, and
 /// what it printed is passed on as it was), or else one short line of the limits. Whatever goes wrong, nothing is
 /// printed and nothing is raised: this is run by Claude Code, whose status line it must not spoil.
@@ -848,7 +851,9 @@ pub fn statusline(input: &[u8], usage: &Path, account: Option<&Path>, now: i64) 
     let input = crate::os_fs::without_mark(input);
     let told = parse_claude_statusline(&String::from_utf8_lossy(input)).map(|limits| Limits { seen_at: now, ..limits });
     if let Some(told) = &told {
-        let _ = save_claude_as(usage, told, account.and_then(|dir| dir.file_name()).and_then(|name| name.to_str()), now);
+        // The reading is a login's, and the file says which: a status line that ran on a profile of the store names it, and one that ran on none is the person's own login.
+        let whose = account.and_then(|dir| dir.file_name()).and_then(|name| name.to_str()).unwrap_or(OWN_LOGIN);
+        let _ = save_claude_as(usage, told, Some(whose), now);
         // The page of the accounts reads the bars of an account from its own folder (`accounts::probe_profile_limits`), where a Thread puts them too.
         if let Some(account) = account {
             let _ = save_claude(account, told, now);

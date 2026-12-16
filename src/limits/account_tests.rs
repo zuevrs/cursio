@@ -120,8 +120,8 @@ fn report(five_used: f32, week_used: Option<f32>) -> String {
     format!(r#"{{"session_id":"s","workspace":{{"current_dir":"/w"}},"rate_limits":{{"five_hour":{{"used_percentage":{five_used},"resets_at":{}}}{week}}}}}"#, NOW + 2 * 3600)
 }
 
-/// A status line that is run on a profile of the store (`CLAUDE_CONFIG_DIR` is the profile's folder) tells the shared file whose it is, and one that is run on no profile says nobody's: two
-/// terminals on two accounts do not give the chip a 5 hours of the one and a week of the other. The reports are stand-ins' (the words Claude Code writes on the command's input), never a real run.
+/// A status line that is run on a profile of the store (`CLAUDE_CONFIG_DIR` is the profile's folder) tells the shared file whose it is, and one that is run on no profile says it is the person's own
+/// login: two terminals on two logins do not give the chip a 5 hours of the one and a week of the other. The reports are stand-ins' (the words Claude Code writes on the command's input), never a real run.
 #[test]
 fn a_status_line_run_on_an_account_says_whose_reading_it_keeps_and_the_accounts_own_folders_stay_as_they_were() {
     let store = folder("store");
@@ -136,8 +136,16 @@ fn a_status_line_run_on_an_account_says_whose_reading_it_keeps_and_the_accounts_
     // Each account's own folder has what that account told, and not what the other did.
     assert_eq!(read_claude(&work.dir, NOW + 60).map(|kept| (kept.five_hour, kept.week)), Some((window(23.9, 2 * 3600), window(41.2, THREE_DAYS))));
     assert_eq!(read_claude(&spare.dir, NOW + 60).map(|kept| (kept.five_hour, kept.week)), Some((window(3.0, 2 * 3600), None)));
-    // A status line on no profile of the store names no account, and is taken for the file's as it always was: it puts its windows with what the file has (a window of the same reset keeps the larger figure).
+    // A status line on no profile of the store is the person's own login, and the file says so: it takes the file whole from the account that told before it, and no window of that account's stays.
     let _ = statusline(report(1.0, Some(61.0)).as_bytes(), &usage, None, NOW + 120);
-    assert_eq!(chip(&usage, NOW + 120), Some((window(3.0, 2 * 3600), window(61.0, THREE_DAYS))));
+    assert_eq!(chip(&usage, NOW + 120), Some((window(1.0, 2 * 3600), window(61.0, THREE_DAYS))));
+    // The own login puts its readings together as an account does (the same window keeps the larger figure), and a writer that names no account, a Thread's engine, joins what the file has.
+    let _ = statusline(report(5.0, None).as_bytes(), &usage, None, NOW + 180);
+    assert_eq!(chip(&usage, NOW + 180), Some((window(5.0, 2 * 3600), window(61.0, THREE_DAYS))));
+    save_claude(&usage, &week(70.0, NOW + 200), NOW + 200).unwrap();
+    assert_eq!(chip(&usage, NOW + 200), Some((window(5.0, 2 * 3600), window(70.0, THREE_DAYS))));
+    // And an account that tells after it takes the file whole again.
+    let _ = statusline(report(2.0, None).as_bytes(), &usage, Some(spare.dir.as_path()), NOW + 240);
+    assert_eq!(chip(&usage, NOW + 240), Some((window(2.0, 2 * 3600), None)));
     let _ = fs::remove_dir_all(&store);
 }
