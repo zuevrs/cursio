@@ -1665,7 +1665,7 @@ impl Library {
 /// The most native artifacts `discover_native` returns in one scan.
 const MAX_NATIVE_ITEMS: usize = 500;
 /// The most bytes read from a single native skill, command or rule file.
-const MAX_NATIVE_FILE: u64 = 256 * 1024;
+pub(crate) const MAX_NATIVE_FILE: u64 = 256 * 1024;
 /// The most category folders of one place that `scan_skill_categories` enters, as many as the Customize view enters of one agent's.
 const MOST_CATEGORIES: usize = 500;
 

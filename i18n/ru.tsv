@@ -7596,6 +7596,20 @@ No answer yet	Ответа пока нет
 {who} could not find the session of this Thread. Try again after its next message.	{who} не смог найти сессию этого Треда. Повторите после его следующего сообщения.
 {who} cannot be asked on the side: it has no read-only mode.	{who} нельзя задать побочный вопрос: у него нет режима «только чтение».
 {who} could not open a session for this side. Try again after its next message.	{who} не смог открыть сессию для этого побочного вопроса. Повторите после его следующего сообщения.
+# src/chat_ui/skill_text.rs
+Insert text	Вставить текст
+Puts its instructions in the message, ready to edit	Вставляет его инструкции в сообщение, чтобы их можно было править
+Nothing was put in the message from /{name}: {why}	Из /{name} ничего не вставлено: {why}
+it is not a plain file	это не обычный файл
+it is bigger than {kb} KB	он больше {kb} КБ
+its text holds hidden characters	в его тексте есть скрытые символы
+the file changed while it was read	файл изменился, пока его читали
+the file now holds another skill: /{name}	в файле теперь другой навык: /{name}
+its header is not closed	его заголовок не закрыт
+it has no instructions	в нём нет инструкций
+the message would be longer than {kb} KB	сообщение стало бы длиннее {kb} КБ
+it is no longer in the list of skills	его больше нет в списке навыков
+the message or the Thread changed while it was read	сообщение или Тред изменились, пока файл читали
 # src/chat_ui/slash.rs
 There is no answer to copy yet.	Скопировать пока нечего: ответа ещё нет.
 Copied the last answer.	Последний ответ скопирован.

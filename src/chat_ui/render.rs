@@ -1574,7 +1574,19 @@ impl ChatView {
                     }
                 }))
                 .capture_action(cx.listener(|this, _: &crate::actions::ContextMenu, window, cx| {
-                    if this.open_focused_msg_context_menu(window, cx) {
+                    // A list of offers that is open on a skill has the menu key first: it puts the keyboard on «Insert text» of the chosen row (`skill_text`).
+                    if this.offer_aside_menu_key(window, cx) || this.open_focused_msg_context_menu(window, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
+                // The arrows to the right and to the left, where the field would not move: the keyboard goes onto «Insert text» of the chosen skill of the list of offers and back (`skill_text`).
+                .capture_action(cx.listener(|this, _: &gpui_kit::component::input::MoveRight, window, cx| {
+                    if this.offer_aside_right(window, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
+                .capture_action(cx.listener(|this, _: &gpui_kit::component::input::MoveLeft, _, cx| {
+                    if this.offer_aside_left(cx) {
                         cx.stop_propagation();
                     }
                 }))

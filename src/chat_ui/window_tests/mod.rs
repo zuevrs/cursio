@@ -1118,3 +1118,5 @@ mod band_rows;
 mod draft_apart_restart;
 // Two Threads that went back to one session, each with its own words and file: what a restart gives each (`shared_session_draft.rs`).
 mod shared_session_draft;
+// «Insert text» on a skill of the `/` list: its words go into the field to be changed, or the Thread says why not (`skill_text.rs`).
+mod skill_text;

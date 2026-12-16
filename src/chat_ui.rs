@@ -240,6 +240,8 @@ mod view_find;
 mod view_hit;
 mod view_offers;
 mod view_passages;
+// «Insert text» on a skill of the `/` list: its instructions go into the field as words that can be changed.
+mod skill_text;
 mod recent_files;
 mod shared_index;
 mod view_hunks;
@@ -731,12 +733,14 @@ struct Offering {
     /// The first of the rows that are in sight. It moves only as far as the chosen row needs to stay in sight, so a pointer that takes the choice to another row of the list never
     /// scrolls the list under itself.
     top: usize,
+    /// Whether the keyboard is on the action at the end of the chosen row (`skill_text`), as against the row itself: Return takes the action, and the arrows that choose give the row back.
+    aside: bool,
 }
 
 impl Offering {
     /// The list for `rows`, with the row `at` chosen and in sight. `was` is where the list began when the same word was offered a moment ago, which it keeps while the chosen row is in it.
     fn new(word: chat_offer::Word, rows: Vec<Offer>, doors: Vec<Option<slash_doors::Door>>, at: usize, was: Option<usize>) -> Offering {
-        let mut offering = Offering { word, rows, doors, at, top: was.unwrap_or(0) };
+        let mut offering = Offering { word, rows, doors, at, top: was.unwrap_or(0), aside: false };
         offering.keep_in_sight();
         offering
     }
@@ -1687,6 +1691,8 @@ pub struct ChatView {
     passage_reads: u64,
     /// What the last frame read of where the field drew the word that is being completed (`view_offers.rs`): none while no list is open, and `Some(None)` where the field had not drawn the word yet.
     offers_read: std::cell::Cell<Option<Option<field::offers_at::Typed>>>,
+    /// The read of a skill's file that waits for the words of the skill to go into the field (`skill_text`).
+    skill_text: skill_text::Pending,
     /// The sheet of omp's settings over this thread, while it is open (see `omp_settings`).
     omp_sheet: Option<omp_settings::Open>,
     /// The picker over this Thread (omp's sessions, its models), while it is open (see `omp_sheets`).
@@ -2575,6 +2581,7 @@ impl ChatView {
             passaging: None,
             passage_reads: 0,
             offers_read: std::cell::Cell::new(None),
+            skill_text: skill_text::Pending::default(),
             omp_sheet: None,
             picker_sheet: None,
             refused_open: None,

@@ -413,3 +413,5 @@ mod session_view;
 mod pin_record;
 // The cut of an answer into folds and words keeps every word of it, asks little of the allocator however long the answer is, and shuts a fold at the tag that took its opener.
 mod folds_streaming;
+// What «Insert text» reads of a skill's file, and the files it refuses (`skill_text_reader.rs`).
+mod skill_text_reader;

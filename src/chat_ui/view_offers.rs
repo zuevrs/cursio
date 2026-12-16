@@ -596,7 +596,10 @@ impl ChatView {
                 let was = before.as_ref().filter(|was| was.word == word);
                 let at = was.and_then(|was| was.rows.get(was.at)).and_then(|chosen| rows.iter().position(|row| row == chosen)).unwrap_or(0);
                 let top = was.map(|was| was.top);
-                Some(Offering::new(word, rows, doors, at, top))
+                let mut offering = Offering::new(word, rows, doors, at, top);
+                // The keyboard stays on the action of the chosen row while the list is read again for the same word and that row is still chosen (a late answer of the disk adds rows).
+                offering.aside = was.is_some_and(|was| was.aside && was.rows.get(was.at) == offering.rows.get(offering.at));
+                Some(offering)
             }
             _ => None,
         };
@@ -1075,6 +1078,7 @@ impl ChatView {
         if let Some(offering) = self.offering.as_mut() {
             let count = offering.rows.len() as isize;
             offering.at = (offering.at as isize + by).rem_euclid(count.max(1)) as usize;
+            offering.aside = false;
             offering.keep_in_sight();
             cx.notify();
         }
@@ -1088,6 +1092,7 @@ impl ChatView {
             && at < offering.rows.len()
         {
             offering.at = at;
+            offering.aside = false;
             cx.notify();
         }
     }
@@ -1108,6 +1113,11 @@ impl ChatView {
     pub(super) fn offer_accept(&mut self, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         // While the passages of a Thread are listed, Return marks, adds or goes back (`view_passages`): the word is not written over until they are added.
         if self.passage_accept(at, window, cx) {
+            return;
+        }
+        // Return, with the keyboard on the action at the end of the chosen skill, takes the action and not the skill (`skill_text`).
+        if at.is_none() && self.offering.as_ref().is_some_and(|offering| offering.aside) {
+            self.offer_text(None, window, cx);
             return;
         }
         let Some(Offering { word, rows, doors, at: chosen, .. }) = self.offering.take() else {
@@ -1165,6 +1175,10 @@ impl ChatView {
         // Escape in the passages of a Thread is one step back, to the Threads; the next one lets the list go.
         if self.passaging.is_some() {
             self.passages_back(cx);
+            return;
+        }
+        // With the keyboard on the action of a row, Escape gives the row back first, and the list is let go of by the next.
+        if self.offer_aside_left(cx) {
             return;
         }
         if self.offering.take().is_some() {
@@ -1234,6 +1248,10 @@ impl ChatView {
             let chosen = at == offering.at;
             // The facts of a row stand on every row; a sentence about what the row does is said by the picked row alone (`Offer::note_shown`).
             let (title, note) = (offer.title(), offer.note_shown(chosen));
+            // A skill of this computer's folders has «Insert text» at the end of its row while it is the chosen one (`skill_text`); the keyboard on it says its name where the sentence stood.
+            let text_of = if chosen { self.skill_text_for(offer) } else { None };
+            let keyed = text_of.is_some() && offering.aside;
+            let note = if keyed { tr!("Insert text").to_string() } else { note };
             // An earlier Thread has a name that can be long and a note that is the point of the row (whose it is, and when). The note of every
             // other row gives way to the words before it; that of a Thread is two parts, and the agent's word gives way first, then the name
             // (`thread_tail`), so that the name is as wide as its words up to where the pane is too narrow for them without the word.
@@ -1307,7 +1325,8 @@ impl ChatView {
                         this.child(div().flex_1().min_w_0().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(note)))
                     })
                     // What is in use now is a check at the end of the row, as it is in the menu of the model chip, and never a word beside the name. A passage that is marked has it too.
-                    .children((matches!(offer, Offer::Pick(pick) if pick.current) || matches!(offer, Offer::Passage(row) if row.marked)).then(|| div().flex_none().child(glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.text)))),
+                    .children((matches!(offer, Offer::Pick(pick) if pick.current) || matches!(offer, Offer::Passage(row) if row.marked)).then(|| div().flex_none().child(glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.text))))
+                    .children(text_of.map(|skill| self.skill_text_button(at, skill, keyed, cx))),
                 move || format!("offer-{at}"),
             )
             .into_any_element());
