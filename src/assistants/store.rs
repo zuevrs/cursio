@@ -63,4 +63,14 @@ impl Store {
     pub fn create(&self, draft: Draft) -> Result<AssistantId, Fault> {
         self.change(|snapshot, now| snapshot.create(draft, now))
     }
+
+    /// Gives the assistant `id`, as it was seen at revision `seen` (`Assistant::revision`), the name `name`: the same assistant under another name (`naming`).
+    pub fn rename(&self, id: &AssistantId, name: &str, seen: u64) -> Result<(), Fault> {
+        self.change(|snapshot, now| snapshot.rename(id, name, seen, now))
+    }
+
+    /// Lets the assistant `id` go of a name that it had before, so that another assistant of its scope may be given it.
+    pub fn release_former_name(&self, id: &AssistantId, name: &str) -> Result<(), Fault> {
+        self.change(|snapshot, now| snapshot.release_former_name(id, name, now))
+    }
 }

@@ -17,6 +17,7 @@
 //! - `file`: where it lies, how it is read and written (a newer build's file is left alone, a file that cannot be read is kept beside itself, a write is whole or not at all).
 //! - `id`: the ids of an assistant, of a binding and of a Project. Random, and never made of a name, an owner or a scope.
 //! - `names`: how a name is cleaned and compared.
+//! - `naming`: finding an assistant by the name that was typed, and renaming one without giving its name to another by chance.
 //! - `record`: the data of an assistant.
 //! - `snapshot`: one read of the file in memory, with every rule of what may be changed.
 //! - `store`: reads the file, and changes it under the turn that two windows take.
@@ -24,12 +25,17 @@
 pub mod file;
 pub mod id;
 pub mod names;
+pub mod naming;
 pub mod record;
 pub mod snapshot;
 pub mod store;
 
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod fixtures;
+#[cfg(test)]
+mod naming_tests;
 #[cfg(test)]
 mod record_tests;
 
@@ -61,6 +67,16 @@ pub enum Fault {
     Scope(&'static str),
     /// The system's generator of random numbers gave only ids that are taken: nothing can be made on it.
     NoId,
+    /// No assistant has this id: it was let go of, or the id is of another file.
+    Unknown(id::AssistantId),
+    /// The assistant is archived: it has to be brought back before it is changed.
+    Archived(id::AssistantId),
+    /// An assistant of the scope has the name already (this is its id).
+    NameTaken { by: id::AssistantId },
+    /// An assistant of the scope had the name once and keeps it until it lets go of it (this is its id).
+    NameWasUsed { by: id::AssistantId },
+    /// The assistant was changed after the caller read it: this is its revision now.
+    Stale { revision: u64 },
 }
 
 impl std::fmt::Display for Fault {
@@ -75,6 +91,11 @@ impl std::fmt::Display for Fault {
             Fault::Full { what, most } => write!(out, "there are as many {what} as Cursio keeps ({most}): let go of one first"),
             Fault::Scope(why) => out.write_str(why),
             Fault::NoId => out.write_str("a new assistant could not be told from the others on this computer"),
+            Fault::Unknown(_) => out.write_str("there is no such assistant: it may have been let go of"),
+            Fault::Archived(_) => out.write_str("the assistant is archived: bring it back first"),
+            Fault::NameTaken { .. } => out.write_str("another assistant here has that name: choose another"),
+            Fault::NameWasUsed { .. } => out.write_str("another assistant here used to have that name: it has to let go of it first, or choose another"),
+            Fault::Stale { .. } => out.write_str("the assistant was changed since it was opened: open it again and make the change once more"),
         }
     }
 }

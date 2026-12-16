@@ -1,44 +1,14 @@
 //! What an assistant is, how one is made, and that it is still there after a restart.
 
-use super::file::{self, Doc, Found, Loaded};
-use super::id::{AssistantId, ProjectId};
+use super::file::{self, Found};
+use super::fixtures::{allowed, empty, of_project, personal, place, seat, store_at};
+use super::id::AssistantId;
 use super::names::NameFault;
 use super::record::{Allowed, Draft, Scope, Seat};
-use super::snapshot::Snapshot;
 use super::store::Store;
 use super::{Fault, MOST_ASSISTANTS};
 use serde_json::json;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-
-fn place(tag: &str) -> PathBuf {
-    file::place_in(&crate::testkit::scratch::fresh(&format!("assistants-{tag}")))
-}
-
-fn store_at(path: &Path) -> Store {
-    Store::at(path.to_path_buf()).with_clock(|| 1_000)
-}
-
-fn seat(agent: &str) -> Seat {
-    Seat { agent: agent.to_string(), model: None }
-}
-
-fn allowed(root: &str) -> Allowed {
-    Allowed { project: ProjectId::of("", Path::new(root)), root: root.to_string(), folder: None, since: 0 }
-}
-
-fn personal(name: &str) -> Draft {
-    Draft { name: name.into(), role: "reviews diffs".into(), scope: Scope::Personal, host: String::new(), talks: seat("claude"), works: None, allowed: Vec::new() }
-}
-
-fn of_project(name: &str, root: &str) -> Draft {
-    let one = allowed(root);
-    Draft { scope: Scope::Project { project: one.project.clone() }, allowed: vec![one], ..personal(name) }
-}
-
-fn empty() -> Snapshot {
-    Snapshot::from_loaded(Loaded { doc: Doc::empty(), found: Found::Nothing })
-}
 
 #[test]
 fn a_store_that_was_never_written_to_lists_nothing_and_reading_makes_nothing() {
@@ -51,7 +21,7 @@ fn a_store_that_was_never_written_to_lists_nothing_and_reading_makes_nothing() {
 }
 
 #[test]
-fn the_store_of_a_person_reads_the_file_under_the_data_folder_and_reading_makes_no_file() {
+fn the_store_of_a_person_reads_the_file_under_the_data_folder() {
     let here = Store::here().read();
     assert_eq!(here.all(), Store::at(file::place()).read().all());
     assert!(matches!(here.found(), Found::Nothing | Found::Read), "{:?}", here.found());

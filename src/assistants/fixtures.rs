@@ -1,0 +1,44 @@
+//! What the tests of the assistants make again and again: a file in a folder of its own, a store on it, drafts of the two scopes and a read of a file that was never written.
+
+use super::file::{self, Doc, Found, Loaded};
+use super::id::ProjectId;
+use super::record::{Allowed, Draft, Scope, Seat};
+use super::snapshot::Snapshot;
+use super::store::Store;
+use std::path::{Path, PathBuf};
+
+/// Where the file of a test lies: under a folder that is the test's own, with nothing in it.
+pub(super) fn place(tag: &str) -> PathBuf {
+    file::place_in(&crate::testkit::scratch::fresh(&format!("assistants-{tag}")))
+}
+
+/// A store on the file at `path`, with a clock that stands at 1000.
+pub(super) fn store_at(path: &Path) -> Store {
+    Store::at(path.to_path_buf()).with_clock(|| 1_000)
+}
+
+/// An agent by the key of its card, with no model said.
+pub(super) fn seat(agent: &str) -> Seat {
+    Seat { agent: agent.to_string(), model: None }
+}
+
+/// The Project at `root` on this Computer, as it is when it has been allowed to an assistant.
+pub(super) fn allowed(root: &str) -> Allowed {
+    Allowed { project: ProjectId::of("", Path::new(root)), root: root.to_string(), folder: None, since: 0 }
+}
+
+/// The draft of a personal assistant that talks with one agent and works with none.
+pub(super) fn personal(name: &str) -> Draft {
+    Draft { name: name.into(), role: "reviews diffs".into(), scope: Scope::Personal, host: String::new(), talks: seat("claude"), works: None, allowed: Vec::new() }
+}
+
+/// The draft of the assistant of the Project at `root`.
+pub(super) fn of_project(name: &str, root: &str) -> Draft {
+    let one = allowed(root);
+    Draft { scope: Scope::Project { project: one.project.clone() }, allowed: vec![one], ..personal(name) }
+}
+
+/// What a read of a file that was never written gives.
+pub(super) fn empty() -> Snapshot {
+    Snapshot::from_loaded(Loaded { doc: Doc::empty(), found: Found::Nothing })
+}

@@ -91,6 +91,7 @@ impl Snapshot {
         let talks = seat(talks, "agent it talks with")?;
         let works = works.map(|works| seat(works, "agent it works with")).transpose()?;
         scope_agrees(&scope, &allowed)?;
+        self.name_is_free(&scope, &name, None)?;
         let id = AssistantId::fresh(|id| self.get(id).is_some()).ok_or(Fault::NoId)?;
         self.assistants.push(Assistant {
             id: id.clone(),
@@ -105,9 +106,23 @@ impl Snapshot {
             changed: now,
             revision: 1,
             archived: None,
+            former_names: Vec::new(),
             other: Map::new(),
         });
         Ok(id)
+    }
+
+    /// The assistant `id` for a change that the caller made from a view of it at revision `seen`: it has to be there, in use, and not changed since that view. A change that is made to what
+    /// it was not made from would take away what another made in between.
+    pub(super) fn to_change(&mut self, id: &AssistantId, seen: u64) -> Result<&mut Assistant, Fault> {
+        let one = self.assistants.iter_mut().find(|one| &one.id == id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+        if !one.is_active() {
+            return Err(Fault::Archived(id.clone()));
+        }
+        if one.revision != seen {
+            return Err(Fault::Stale { revision: one.revision });
+        }
+        Ok(one)
     }
 }
 
