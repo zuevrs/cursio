@@ -214,6 +214,30 @@ mod tests {
     }
 
     #[test]
+    fn every_update_in_the_recorded_wires_of_the_agents_cards_is_of_a_kind_that_is_known() {
+        let folder = crate::testkit::tree::root().join("src/vendors/traces");
+        let (mut wires, mut new) = (0, std::collections::BTreeSet::new());
+        for card in std::fs::read_dir(&folder).expect("the folder of the recorded wires is there").flatten() {
+            let Ok(files) = std::fs::read_dir(card.path()) else { continue };
+            for file in files.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|extension| extension == "jsonl")) {
+                wires += 1;
+                for line in std::fs::read_to_string(&file).unwrap_or_default().lines() {
+                    let Ok(message) = serde_json::from_str::<Value>(line) else { continue };
+                    if message["method"] != "session/update" {
+                        continue;
+                    }
+                    let kind = message["params"]["update"]["sessionUpdate"].as_str().map_or("", str::trim);
+                    if !kind.is_empty() && !is_known(kind) {
+                        new.insert(format!("{}: {kind}", file.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())));
+                    }
+                }
+            }
+        }
+        assert!(wires >= 30, "only {wires} recorded wires were found under {}", folder.display());
+        assert!(new.is_empty(), "recorded wires hold updates of a kind that nothing here has a name for (put it in a list above): {new:?}");
+    }
+
+    #[test]
     fn a_name_is_told_as_the_agent_said_it_when_it_is_made_of_a_name_s_letters() {
         assert_eq!(name_of("helper_settled"), "helper_settled");
         assert_eq!(name_of(" x.ai/loop "), ODD, "a slash is no letter of a name");
