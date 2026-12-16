@@ -31,15 +31,14 @@ fn words_are_not_handed_to_a_session_that_the_account_in_use_would_replace(cx: &
         let (_guard, _handle, _terminal, view) = chat_window(cx, true, vec![hello(who), told(agent, 1, "work")]);
         forget_told();
         crate::chat_ui::forget_spoken();
-        let sent = said_by_voice(cx, &view, WORDS, false);
-        assert!(sent.is_ok(), "{who}: with the account as the run began on it the words go: {sent:?}");
-        assert!(matches!(&said_so()[..], [Input::Say { text, .. }] if text == WORDS), "{who}: {:?}", said_so());
-        forget_told();
-        crate::chat_ui::forget_spoken();
-        // The same Thread a moment later, under another account: the next message would begin the agent again, in a session of its own.
+        // Under another account than the one the run began on, the next message would begin the agent again, in a session of its own: the words are refused, and nothing is told.
         assert_eq!(said_by_voice(cx, &view, WORDS, true), Err(Refusal::Target), "{who}: the session in front is not the one that the words were said to");
         assert!(said_so().is_empty(), "{who}: nothing was told to the agent: {:?}", said_so());
         assert!(crate::chat_ui::spoken().is_empty(), "{who}: nothing was handed over");
+        // The same Thread with the account as the run began on it: the words go, as a turn of their own.
+        let sent = said_by_voice(cx, &view, WORDS, false);
+        assert!(sent.is_ok(), "{who}: with the account as the run began on it the words go: {sent:?}");
+        assert!(matches!(&said_so()[..], [Input::Say { text, .. }] if text == WORDS), "{who}: {:?}", said_so());
     }
 }
 

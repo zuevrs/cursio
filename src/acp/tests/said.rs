@@ -256,7 +256,10 @@ fn a_run_on_an_account_names_it_and_the_window_sees_the_store_move_before_the_ag
     assert!(log.account_moved_by(Some("work")));
     let stale = log.session_actions(Target::default(), log.live(true, false, true));
     assert_eq!(stale.way(Want::Send), Way::InNewSession, "the message would begin the agent again, in a session of its own");
-    assert_eq!(stale.resume.blocked_by(), Some(Block::AccountMoved));
+    // What reaches the session that the account would replace is held back by it: Stop, and a message into a turn. (This stand-in said nothing of going back to a session, so that is no more
+    // there than it was.)
+    assert_eq!((stale.cancel.blocked_by(), stale.steer.blocked_by()), (Some(Block::AccountMoved), Some(Block::AccountMoved)));
+    assert_eq!(stale.resume, Ability::Unsupported(Evidence::Said));
     assert_eq!(stale.native_call, Ability::Unsupported(Evidence::Recorded), "no account makes a call of what is not one");
     // The person moves the store and the next turn is about to begin: the engine asks for the program to be run again, and the new start says the account it will be run on.
     accounts::use_profile_in(&base, Product::Codex, "work", NOW).unwrap();
