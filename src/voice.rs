@@ -368,6 +368,11 @@ pub fn language_for(setting: &str, keyboard: Option<&str>) -> String {
 #[cfg(test)]
 mod language_tests;
 
+/// A spoken conversation with an agent, apart from dictation: the person's turns by voice, the agent's last reply read aloud. Nothing in the window
+/// begins one yet, so the build says so for its parts; the window that takes it up removes the line.
+#[cfg_attr(not(test), expect(dead_code, unused_imports, reason = "the window has not taken the conversation up yet"))]
+pub mod turns;
+
 /// What is left of a list of tasks when those that have ended are let go, in the order they had. The window starts a task each time dictation begins, to
 /// tell it the time for as long as it goes on, and that task ends when dictation does; its handle stayed in the window's list for good, one for every press of the
 /// key for as long as the window lived (`b1610`). A task that has not ended keeps its handle: letting go of it would cancel it.

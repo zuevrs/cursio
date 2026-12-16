@@ -1,0 +1,1062 @@
+//! The order of a conversation, with no clock, no microphone, no speaker and no Thread of its own: every input comes with the time it happened,
+//! and what it asks for is given back as effects for whoever drives it (`Turns`). Like `Dictation`, it can be run in a test as fast as the test likes.
+//!
+//! What it holds to, in every state:
+//!
+//! - Only the final, non-empty recognition of one talk is ever handed to the Thread, once. A partial result, the words that were had when the
+//!   recognizer did not finish in time, an empty final and a second final of the same talk are dropped.
+//! - Nothing that a callback says counts unless it names what is open now. Captures, speeches and turns are numbered for the conversation
+//!   (`ids`), so that what comes late, after a retry, a switch or the end, is let go of and counted (`ignored`).
+//! - The microphone is open only after the person asked for it (a key held, or hands-free switched on) and never while a reply is said, while the
+//!   conversation is paused, or while the window is not in front.
+//! - A message that may or may not have gone is never sent again by itself.
+
+use super::clean;
+use super::echo;
+use super::ids::{Binding, CaptureId, Call, SpeechId, TurnId};
+use super::reply::Seen;
+use super::state::*;
+use super::thread::verdict;
+use crate::speech::Heard;
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+/// What the conversation is told.
+#[derive(Clone, Debug)]
+pub enum Input {
+    // The person.
+    /// The key of the conversation went down. `repeat`: the system's repeat of a key that is held. `composing`: an input method has the key.
+    KeyDown { repeat: bool, composing: bool },
+    KeyUp,
+    /// Hands-free: begin listening.
+    Listen,
+    /// Drop what is being said, kept or finalized. Hands-free stops listening. While a reply is said it stops the voice, and nothing else.
+    Cancel,
+    /// Stop the voice, and nothing else. The agent is not touched.
+    Interrupt,
+    Mute(bool),
+    /// Switch hands-free on or off in the conversation (it needs the person's opt-in, `Config::hands_free`).
+    HandsFree(bool),
+    Pause,
+    Resume,
+    End,
+    /// Hand the words that were kept to the Thread again, as a message of their own. Only the person asks for it.
+    Resend,
+    /// Let go of the words that were kept.
+    Discard,
+
+    // The devices.
+    Heard { capture: CaptureId, heard: Heard },
+    /// The microphone could not be opened.
+    OpenFailed { capture: CaptureId, why: String },
+    /// The system is asking the person whether Cursio may listen; nothing was opened.
+    AccessAsked { capture: CaptureId },
+    /// The microphone went away while it was open.
+    MicLost { capture: CaptureId, why: String },
+    /// Another part of the app has the microphone (ordinary dictation).
+    MicTaken(bool),
+    /// What the system says of its leave to listen, when that changes.
+    Access(Result<(), String>),
+    Spoke { speech: SpeechId, how: Spoke },
+
+    // The Thread.
+    Look(Look),
+    Sent { turn: TurnId, outcome: Submitted },
+    Saw(Seen),
+    ThreadClosed,
+
+    // The world.
+    /// The window is the one in front, in the app that is in front.
+    Focus(bool),
+    Sleep,
+    Wake,
+    Quit,
+    Tick,
+}
+
+/// What the conversation asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// Open the microphone for this capture.
+    Open { id: CaptureId },
+    /// Close it and have the recognizer give its last words.
+    Stop(CaptureId),
+    /// Close it and drop what was heard.
+    Cancel(CaptureId),
+    /// Hand these words to the Thread as a message of the person, apart from its composer; tell the outcome with `Input::Sent`. The reply to it is
+    /// waited for from now on.
+    Submit { turn: TurnId, text: String },
+    /// Say these words aloud.
+    Speak { id: SpeechId, text: String },
+    /// Stop saying them.
+    Silence(SpeechId),
+    /// Stop waiting for the reply to a message.
+    Disarm,
+}
+
+/// What is known of the talk that the microphone is open for.
+struct Cap {
+    id: CaptureId,
+    opened: Instant,
+    /// The key is down (push to talk).
+    held: bool,
+    /// The words so far, as the recognizer has them.
+    words: String,
+    words_at: Instant,
+    /// The recognizer's last words, when they have come and are not empty.
+    last: Option<String>,
+    /// The recognizer has said all it will say, whether or not there was anything in it.
+    over: bool,
+    /// When the recognizer was asked for its last words.
+    stopped: Option<Instant>,
+    /// Hands-free: when the phrase goes if it is not cancelled or gone on with, and what it was when it began to wait.
+    grace: Option<(Instant, String)>,
+}
+
+/// The message that was handed to the Thread, and what is known of it.
+struct Sent {
+    id: TurnId,
+    text: String,
+    at: Instant,
+    /// The Thread said that it took it.
+    accepted: bool,
+    /// It showed as a turn (or as a message that waits its turn).
+    began: bool,
+    /// By when it must show as a turn, once the Thread has said that it took it.
+    begin_by: Option<Instant>,
+}
+
+struct Talk {
+    id: SpeechId,
+    text: String,
+    until: Instant,
+}
+
+/// What was said last, for the words that it is taken to be when they come back through the microphone.
+struct Spoken {
+    text: String,
+    /// Until when what is heard is looked at for it: `None` while it is still said.
+    until: Option<Instant>,
+}
+
+pub struct Machine {
+    call: Call,
+    binding: Binding,
+    cfg: Config,
+    mode: Mode,
+    phase: Phase,
+    look: Option<Look>,
+    focus: bool,
+    mic_taken: bool,
+    muted: bool,
+    /// Hands-free is on: it listens whenever it can.
+    armed: bool,
+    reopen_at: Option<Instant>,
+    /// When this stretch of hands-free listening began, for the silence that ends it.
+    listening_since: Option<Instant>,
+    cap: Option<Cap>,
+    levels: VecDeque<f32>,
+    captures: u32,
+    speeches: u32,
+    turns: u32,
+    sent: Option<Sent>,
+    talk: Option<Talk>,
+    spoken: Option<Spoken>,
+    /// What came as a reply while the conversation stood still: said when it goes on.
+    held: Option<clean::Speakable>,
+    notice: Option<(Notice, Option<Instant>)>,
+    kept: Option<Kept>,
+    ask_waits: bool,
+    /// What callbacks were let go of for naming something that is not open, and for coming twice.
+    ignored: u32,
+}
+
+/// The most levels of the microphone that are kept for the live chart (`voice::LEVELS`).
+const LEVELS: usize = 30;
+
+impl Machine {
+    pub fn new(call: Call, binding: Binding, cfg: Config, _now: Instant) -> Machine {
+        let mode = if cfg.hands_free { Mode::HandsFree } else { Mode::PushToTalk };
+        Machine {
+            call,
+            binding,
+            cfg,
+            mode,
+            phase: Phase::Idle,
+            look: None,
+            focus: true,
+            mic_taken: false,
+            muted: false,
+            armed: false,
+            reopen_at: None,
+            listening_since: None,
+            cap: None,
+            levels: VecDeque::new(),
+            captures: 0,
+            speeches: 0,
+            turns: 0,
+            sent: None,
+            talk: None,
+            spoken: None,
+            held: None,
+            notice: None,
+            kept: None,
+            ask_waits: false,
+            ignored: 0,
+        }
+    }
+
+    pub fn call(&self) -> Call {
+        self.call
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    pub fn binding(&self) -> &Binding {
+        &self.binding
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// The capture that the microphone is open for now, if one is.
+    pub fn open_capture(&self) -> Option<CaptureId> {
+        self.cap.as_ref().map(|cap| cap.id)
+    }
+
+    /// How many callbacks were let go of for naming what is not open (a test's way of seeing that a stale one was not taken).
+    pub fn ignored(&self) -> u32 {
+        self.ignored
+    }
+
+    /// The conversation has something to do when time passes: the clock is asked about it, and it is not otherwise.
+    pub fn wants_ticks(&self) -> bool {
+        let notice_goes = self.notice.as_ref().is_some_and(|(_, until)| until.is_some());
+        match self.phase {
+            Phase::Ended(_) => false,
+            Phase::Idle => self.reopen_at.is_some() || notice_goes,
+            Phase::Paused(_) => notice_goes,
+            _ => true,
+        }
+    }
+
+    pub fn snapshot(&self, now: Instant) -> Snapshot {
+        let words = match (&self.cap, &self.sent, self.phase) {
+            (Some(cap), _, Phase::Pending) => cap.grace.as_ref().map(|(_, phrase)| phrase.clone()).unwrap_or_else(|| cap.words.clone()),
+            (Some(cap), _, _) => cap.words.clone(),
+            (None, Some(sent), _) => sent.text.clone(),
+            _ => String::new(),
+        };
+        Snapshot {
+            call: self.call,
+            binding: self.binding.clone(),
+            phase: self.phase,
+            mode: self.mode,
+            armed: self.armed,
+            muted: self.muted,
+            listening: self.cap.is_some(),
+            words,
+            saying: self.talk.as_ref().map(|talk| talk.text.clone()),
+            grace_left: self.cap.as_ref().and_then(|cap| cap.grace.as_ref()).map(|(at, _)| at.saturating_duration_since(now)),
+            levels: self.levels.iter().copied().collect(),
+            notice: self.notice.as_ref().filter(|(_, until)| until.is_none_or(|until| now < until)).map(|(notice, _)| notice.clone()),
+            kept: self.kept.clone(),
+            ask_waits: self.ask_waits,
+            reply_held: self.held.is_some(),
+        }
+    }
+
+    pub fn step(&mut self, input: Input, now: Instant) -> Vec<Effect> {
+        let mut fx = Vec::new();
+        if matches!(self.phase, Phase::Ended(_)) {
+            return fx;
+        }
+        match input {
+            Input::KeyDown { repeat, composing } => self.key_down(repeat, composing, now, &mut fx),
+            Input::KeyUp => self.key_up(now, &mut fx),
+            Input::Listen => self.listen(now, &mut fx),
+            Input::Cancel => self.cancel(now, &mut fx),
+            Input::Interrupt => self.interrupt(now, &mut fx),
+            Input::Mute(on) => self.mute(on, now, &mut fx),
+            Input::HandsFree(on) => self.set_hands_free(on, now, &mut fx),
+            Input::Pause => self.pause(Pause::Person, now, &mut fx),
+            Input::Resume => self.resume(now, &mut fx),
+            Input::End => self.end(End::Person, &mut fx),
+            Input::Resend => self.resend(now, &mut fx),
+            Input::Discard => self.discard(now, &mut fx),
+            Input::Heard { capture, heard } => self.heard(capture, heard, now, &mut fx),
+            Input::OpenFailed { capture, why } => self.failed(capture, why, now, &mut fx),
+            Input::AccessAsked { capture } => self.access_asked(capture, now),
+            Input::MicLost { capture, why } => self.mic_lost(capture, why, now, &mut fx),
+            Input::MicTaken(taken) => self.mic_taken(taken, now, &mut fx),
+            Input::Access(answer) => self.access(answer, now, &mut fx),
+            Input::Spoke { speech, how } => self.spoke(speech, how, now),
+            Input::Look(look) => self.looked(look, now, &mut fx),
+            Input::Sent { turn, outcome } => self.sent(turn, outcome, now, &mut fx),
+            Input::Saw(seen) => self.saw(seen, now, &mut fx),
+            Input::ThreadClosed => self.end(End::ThreadClosed, &mut fx),
+            Input::Focus(active) => self.focused(active, now, &mut fx),
+            Input::Sleep => self.pause(Pause::Sleep, now, &mut fx),
+            Input::Wake => {}
+            Input::Quit => self.end(End::Quit, &mut fx),
+            Input::Tick => self.tick(now, &mut fx),
+        }
+        fx
+    }
+
+    // The person.
+
+    fn key_down(&mut self, repeat: bool, composing: bool, now: Instant, fx: &mut Vec<Effect>) {
+        // The system repeats a key that is held, and an input method that is composing has the key: neither is the person pressing it.
+        if repeat || composing {
+            return;
+        }
+        if self.mode == Mode::HandsFree {
+            if self.armed { self.cancel(now, fx) } else { self.listen(now, fx) }
+            return;
+        }
+        match self.phase {
+            Phase::Idle => self.open(true, now, fx),
+            // Pressing the key over a reply that is said cuts it short and begins to listen: the voice is the only thing that stops.
+            Phase::Speaking => {
+                self.silence(now, fx);
+                self.open(true, now, fx);
+            }
+            // The message is out and its reply is waited for: nothing that is said now could be sent.
+            Phase::Sending | Phase::Waiting => self.tell(Notice::Cannot(Refusal::Busy), now),
+            _ => {}
+        }
+    }
+
+    fn key_up(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.mode == Mode::HandsFree {
+            return;
+        }
+        let Some(cap) = self.cap.as_mut().filter(|cap| cap.held) else { return };
+        cap.held = false;
+        if now.saturating_duration_since(cap.opened) < self.cfg.timing.min_hold {
+            self.drop_capture(fx);
+            self.tell(Notice::TooShort, now);
+            self.rest(now, Duration::ZERO);
+            return;
+        }
+        self.finalize(now, fx);
+    }
+
+    fn listen(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.mode != Mode::HandsFree {
+            return;
+        }
+        match self.phase {
+            Phase::Idle => {
+                self.armed = true;
+                self.listening_since = None;
+                self.open(false, now, fx);
+            }
+            // It listens when what is going on is over.
+            Phase::Sending | Phase::Waiting | Phase::Speaking => self.armed = true,
+            _ => {}
+        }
+    }
+
+    fn cancel(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        match self.phase {
+            Phase::Listening | Phase::Finalizing | Phase::Pending => {
+                self.drop_capture(fx);
+                self.armed = false;
+                self.rest(now, Duration::ZERO);
+            }
+            Phase::Speaking => self.silence(now, fx),
+            Phase::Idle => {
+                self.armed = false;
+                self.reopen_at = None;
+            }
+            // The agent is not stopped from here.
+            _ => {}
+        }
+    }
+
+    fn interrupt(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.phase == Phase::Speaking {
+            self.silence(now, fx);
+        }
+    }
+
+    fn mute(&mut self, on: bool, now: Instant, fx: &mut Vec<Effect>) {
+        self.muted = on;
+        if on && matches!(self.phase, Phase::Listening | Phase::Finalizing | Phase::Pending) {
+            self.drop_capture(fx);
+            self.rest(now, Duration::ZERO);
+        }
+    }
+
+    fn set_hands_free(&mut self, on: bool, now: Instant, fx: &mut Vec<Effect>) {
+        if on && !self.cfg.hands_free {
+            self.tell(Notice::HandsFreeOff, now);
+            return;
+        }
+        let mode = if on { Mode::HandsFree } else { Mode::PushToTalk };
+        if mode == self.mode {
+            return;
+        }
+        self.mode = mode;
+        self.armed = false;
+        self.reopen_at = None;
+        if matches!(self.phase, Phase::Listening | Phase::Finalizing | Phase::Pending) {
+            self.drop_capture(fx);
+            self.rest(now, Duration::ZERO);
+        }
+    }
+
+    fn pause(&mut self, why: Pause, now: Instant, fx: &mut Vec<Effect>) {
+        if matches!(self.phase, Phase::Paused(Pause::Uncertain)) && why != Pause::Uncertain {
+            return;
+        }
+        if self.phase == Phase::Speaking {
+            self.silence_quietly(now, fx);
+        }
+        self.drop_capture(fx);
+        self.armed = false;
+        self.reopen_at = None;
+        self.listening_since = None;
+        self.phase = Phase::Paused(why);
+    }
+
+    fn resume(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        let Phase::Paused(why) = self.phase else { return };
+        match why {
+            // The person decides what becomes of the words (`Resend`, `Discard`).
+            Pause::Uncertain => return,
+            Pause::Target if self.look.as_ref().and_then(|look| look.binding.as_ref()) != Some(&self.binding) => return,
+            Pause::Link if self.look.as_ref().is_some_and(|look| !look.facts.link_up || look.facts.over) => return,
+            _ => {}
+        }
+        if !self.focus {
+            return;
+        }
+        if let Some(held) = self.held.take() {
+            self.phase = Phase::Waiting;
+            self.read(held, now, fx);
+            return;
+        }
+        match &self.sent {
+            Some(sent) if sent.accepted || sent.began => self.phase = Phase::Waiting,
+            Some(_) => self.phase = Phase::Sending,
+            None => {
+                self.phase = Phase::Idle;
+                if self.mode == Mode::HandsFree {
+                    self.armed = true;
+                    self.reopen_at = Some(now);
+                }
+            }
+        }
+    }
+
+    fn end(&mut self, why: End, fx: &mut Vec<Effect>) {
+        self.drop_capture(fx);
+        if let Some(talk) = self.talk.take() {
+            fx.push(Effect::Silence(talk.id));
+        }
+        if self.sent.take().is_some() {
+            fx.push(Effect::Disarm);
+        }
+        self.armed = false;
+        self.reopen_at = None;
+        self.held = None;
+        self.phase = Phase::Ended(why);
+    }
+
+    fn resend(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        let Some(kept) = self.kept.clone() else { return };
+        if !matches!(self.phase, Phase::Idle | Phase::Paused(Pause::Uncertain)) {
+            return;
+        }
+        // What was waited for before is left: this is another message with a number of its own.
+        if self.sent.take().is_some() {
+            fx.push(Effect::Disarm);
+        }
+        self.kept = None;
+        self.phase = Phase::Idle;
+        self.commit(kept.text, now, fx);
+    }
+
+    fn discard(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.kept.take().is_none() {
+            return;
+        }
+        self.clear_sticky_notice();
+        if self.phase == Phase::Paused(Pause::Uncertain) {
+            if self.sent.take().is_some() {
+                fx.push(Effect::Disarm);
+            }
+            self.rest(now, Duration::ZERO);
+        }
+    }
+
+    // Listening.
+
+    /// Begins a talk, when it may begin: the Thread could take what is said, nothing else has the microphone, the window is in front.
+    fn open(&mut self, held: bool, now: Instant, fx: &mut Vec<Effect>) {
+        if self.muted || !self.focus {
+            return;
+        }
+        if self.mic_taken {
+            self.tell(Notice::MicTaken, now);
+            return;
+        }
+        if let Some(look) = &self.look {
+            // A conversation that is tied to another Thread never listens for this one.
+            if look.binding.as_ref() != Some(&self.binding) {
+                self.pause(Pause::Target, now, fx);
+                return;
+            }
+            // Words that could not be sent are not listened for: the person is told why instead.
+            if let Err(why) = verdict(&look.facts, "words") {
+                self.tell(Notice::Cannot(why), now);
+                if self.mode == Mode::HandsFree {
+                    self.armed = false;
+                }
+                return;
+            }
+        }
+        self.captures += 1;
+        let id = CaptureId::new(self.call, self.captures);
+        self.cap = Some(Cap { id, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None });
+        self.levels.clear();
+        self.reopen_at = None;
+        self.listening_since.get_or_insert(now);
+        self.phase = Phase::Listening;
+        fx.push(Effect::Open { id });
+    }
+
+    fn drop_capture(&mut self, fx: &mut Vec<Effect>) {
+        if let Some(cap) = self.cap.take() {
+            fx.push(Effect::Cancel(cap.id));
+        }
+    }
+
+    /// Asks the recognizer for its last words. What comes after is `Said`, or nothing and the time runs out.
+    fn finalize(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        let Some(cap) = self.cap.as_mut() else { return };
+        cap.grace = None;
+        if cap.over {
+            // It has said its last already: nothing more to wait for.
+            return self.finished(now, fx);
+        }
+        cap.stopped = Some(now);
+        fx.push(Effect::Stop(cap.id));
+        self.phase = Phase::Finalizing;
+    }
+
+    /// The talk is over: what the recognizer finally said is what goes, if it said anything.
+    fn finished(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        let Some(cap) = self.cap.take() else { return };
+        // A recognizer that ended by itself leaves the microphone open: it is closed. One that was asked to stop closed it.
+        if cap.stopped.is_none() {
+            fx.push(Effect::Cancel(cap.id));
+        }
+        match cap.last {
+            Some(text) => self.commit(text, now, fx),
+            None => {
+                self.tell(Notice::HeardNothing, now);
+                self.rest(now, Duration::ZERO);
+            }
+        }
+    }
+
+    fn heard(&mut self, id: CaptureId, heard: Heard, now: Instant, fx: &mut Vec<Effect>) {
+        if self.cap.as_ref().is_none_or(|cap| cap.id != id) {
+            self.ignored += 1;
+            return;
+        }
+        match heard {
+            Heard::Level(level) => {
+                if self.levels.len() == LEVELS {
+                    self.levels.pop_front();
+                }
+                self.levels.push_back(level.clamp(0.0, 1.0));
+            }
+            Heard::Words(words) => self.words(words, now),
+            Heard::Said(text) => self.said(text, now, fx),
+            Heard::Failed(why) => self.failed(id, why, now, fx),
+            Heard::Access(answer) => self.access(answer, now, fx),
+        }
+    }
+
+    fn words(&mut self, words: String, now: Instant) {
+        let Some(cap) = self.cap.as_mut() else { return };
+        let words = squeezed(&words);
+        if words == cap.words {
+            return;
+        }
+        cap.words = words;
+        cap.words_at = now;
+        // The person goes on talking while the phrase waits to go: it does not go, and what comes is the rest of one phrase.
+        if self.phase == Phase::Pending && cap.grace.as_ref().is_some_and(|(_, phrase)| *phrase != cap.words) {
+            cap.grace = None;
+            self.phase = Phase::Listening;
+        }
+    }
+
+    fn said(&mut self, text: String, now: Instant, fx: &mut Vec<Effect>) {
+        let Some(cap) = self.cap.as_mut() else { return };
+        // The recognizer says its last words once. A second final of the same talk is a repeat and is dropped.
+        if cap.over {
+            self.ignored += 1;
+            return;
+        }
+        cap.over = true;
+        let text = squeezed(&text);
+        cap.last = Some(text).filter(|text| !text.is_empty());
+        match self.phase {
+            // The person asked for them, or the grace period is over: they go.
+            Phase::Finalizing => self.finished(now, fx),
+            // The recognizer ended by itself while the key is still down: they go when the key is let go.
+            Phase::Listening if self.mode == Mode::PushToTalk => {}
+            // Hands-free, by itself: the phrase waits out its grace period like any other.
+            Phase::Listening => {
+                if cap.last.is_some() {
+                    cap.grace = Some((now + self.cfg.timing.grace, cap.words.clone()));
+                    self.phase = Phase::Pending;
+                } else {
+                    self.finished(now, fx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn failed(&mut self, id: CaptureId, why: String, now: Instant, fx: &mut Vec<Effect>) {
+        let Some(cap) = self.cap.as_ref().filter(|cap| cap.id == id) else {
+            self.ignored += 1;
+            return;
+        };
+        // A recognizer that gave up on silence says so as a failure. Hands-free, with nothing heard in a stretch that was long enough to be a wait
+        // and not a fault, that is only the quiet that it listens through: it begins again.
+        let quiet = self.mode == Mode::HandsFree && cap.words.is_empty() && now.saturating_duration_since(cap.opened) >= Duration::from_secs(2);
+        self.drop_capture(fx);
+        if quiet && self.phase == Phase::Listening {
+            self.phase = Phase::Idle;
+            self.reopen_at = Some(now);
+            return;
+        }
+        self.tell(Notice::Failed(why), now);
+        self.armed = false;
+        self.rest(now, Duration::ZERO);
+    }
+
+    fn access_asked(&mut self, id: CaptureId, now: Instant) {
+        if self.cap.as_ref().is_none_or(|cap| cap.id != id) {
+            self.ignored += 1;
+            return;
+        }
+        // The system asks the person; nothing was opened, and the key has to be pressed again once the answer is given.
+        self.cap = None;
+        self.armed = false;
+        self.tell(Notice::AccessAsked, now);
+        self.rest(now, Duration::ZERO);
+    }
+
+    fn mic_lost(&mut self, id: CaptureId, why: String, now: Instant, fx: &mut Vec<Effect>) {
+        if self.cap.as_ref().is_none_or(|cap| cap.id != id) {
+            self.ignored += 1;
+            return;
+        }
+        self.drop_capture(fx);
+        self.tell(Notice::Failed(why), now);
+        if self.mode == Mode::HandsFree {
+            self.pause(Pause::Device, now, fx);
+        } else {
+            self.rest(now, Duration::ZERO);
+        }
+    }
+
+    fn mic_taken(&mut self, taken: bool, now: Instant, fx: &mut Vec<Effect>) {
+        self.mic_taken = taken;
+        if taken && matches!(self.phase, Phase::Listening | Phase::Finalizing | Phase::Pending) {
+            self.drop_capture(fx);
+            self.tell(Notice::MicTaken, now);
+            self.rest(now, Duration::ZERO);
+        }
+    }
+
+    fn access(&mut self, answer: Result<(), String>, now: Instant, fx: &mut Vec<Effect>) {
+        match answer {
+            Ok(()) => self.tell(Notice::AccessGiven, now),
+            Err(why) => {
+                self.tell(Notice::Failed(why), now);
+                if self.cap.is_some() || self.armed {
+                    self.pause(Pause::Permission, now, fx);
+                }
+            }
+        }
+    }
+
+    fn focused(&mut self, active: bool, now: Instant, fx: &mut Vec<Effect>) {
+        self.focus = active;
+        if active {
+            return;
+        }
+        // Nothing is listened to behind the person's back: what was being said is dropped, and hands-free stops until it is resumed. A talk that
+        // the person ended by letting the key go has its microphone shut already, and is given the moment that the recognizer needs.
+        if self.cap.is_some() {
+            if self.mode == Mode::HandsFree {
+                self.pause(Pause::Inactive, now, fx);
+            } else if self.phase == Phase::Listening {
+                self.drop_capture(fx);
+                self.tell(Notice::FocusLost, now);
+                self.rest(now, Duration::ZERO);
+            }
+        } else if self.armed {
+            self.pause(Pause::Inactive, now, fx);
+        }
+    }
+
+    // The Thread.
+
+    fn looked(&mut self, look: Look, now: Instant, fx: &mut Vec<Effect>) {
+        let moved = look.binding.as_ref() != Some(&self.binding);
+        let gone = !look.facts.link_up || look.facts.over;
+        self.ask_waits = look.facts.ask_waits;
+        self.look = Some(look);
+        if matches!(self.phase, Phase::Paused(_)) {
+            return;
+        }
+        if moved {
+            // Never carried over: what was waited for belongs to the Thread that it was said to.
+            if self.sent.take().is_some() {
+                fx.push(Effect::Disarm);
+            }
+            self.pause(Pause::Target, now, fx);
+        } else if gone {
+            self.pause(Pause::Link, now, fx);
+        }
+    }
+
+    fn sent(&mut self, turn: TurnId, outcome: Submitted, now: Instant, fx: &mut Vec<Effect>) {
+        if self.sent.as_ref().is_none_or(|sent| sent.id != turn) {
+            self.ignored += 1;
+            return;
+        }
+        match outcome {
+            Submitted::Accepted => self.took(false, now),
+            Submitted::Refused(why) => {
+                let text = self.sent.take().map(|sent| sent.text).unwrap_or_default();
+                fx.push(Effect::Disarm);
+                self.keep(text, KeptWhy::NotSent(why.clone()), Notice::NotSent(why), now);
+                self.armed = false;
+                if self.phase == Phase::Sending {
+                    self.rest(now, Duration::ZERO);
+                }
+            }
+            Submitted::Uncertain => {
+                let text = self.sent.as_ref().map(|sent| sent.text.clone()).unwrap_or_default();
+                self.keep(text, KeptWhy::Uncertain, Notice::Uncertain, now);
+                self.pause(Pause::Uncertain, now, fx);
+            }
+        }
+    }
+
+    /// The Thread has the message: it said so (`began` false), or it showed it as a turn (`began`).
+    fn took(&mut self, began: bool, now: Instant) {
+        let begin_within = self.cfg.timing.begin_within;
+        let Some(sent) = self.sent.as_mut() else { return };
+        if began {
+            sent.began = true;
+            sent.begin_by = None;
+        } else if !sent.accepted {
+            sent.accepted = true;
+            sent.begin_by = (!sent.began).then_some(now + begin_within);
+        }
+        if matches!(self.phase, Phase::Sending | Phase::Paused(Pause::Uncertain)) {
+            // A message that was said to have maybe gone is known to have gone.
+            if matches!(self.kept, Some(Kept { why: KeptWhy::Uncertain, .. })) {
+                self.kept = None;
+                self.clear_sticky_notice();
+            }
+            self.phase = Phase::Waiting;
+        }
+    }
+
+    fn saw(&mut self, seen: Seen, now: Instant, fx: &mut Vec<Effect>) {
+        let turn = match &seen {
+            Seen::Took { turn, .. } | Seen::Asks { turn, .. } | Seen::Replied { turn, .. } | Seen::Ended { turn, .. } | Seen::Lost { turn, .. } => *turn,
+        };
+        if self.sent.as_ref().is_none_or(|sent| sent.id != turn) {
+            self.ignored += 1;
+            return;
+        }
+        match seen {
+            Seen::Took { .. } => self.took(true, now),
+            Seen::Asks { open, .. } => self.ask_waits = open,
+            Seen::Replied { text, .. } => {
+                self.took(true, now);
+                self.over_turn();
+                let speakable = clean::speakable(&text, self.cfg.most_spoken);
+                if matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) {
+                    // It is said when the person resumes, not before.
+                    self.held = Some(speakable);
+                } else {
+                    self.read(speakable, now, fx);
+                }
+            }
+            Seen::Ended { how, .. } => {
+                self.took(true, now);
+                self.over_turn();
+                self.tell(Notice::NoReply(how), now);
+                if !matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) {
+                    self.rest(now, Duration::ZERO);
+                }
+            }
+            Seen::Lost { .. } => {
+                self.over_turn();
+                fx.push(Effect::Disarm);
+                self.pause(Pause::ReplyLost, now, fx);
+            }
+        }
+    }
+
+    /// The turn that was waited for is over.
+    fn over_turn(&mut self) {
+        self.sent = None;
+        self.ask_waits = false;
+        if self.phase == Phase::Paused(Pause::Uncertain) {
+            self.kept = None;
+            self.clear_sticky_notice();
+        }
+    }
+
+    // Speaking.
+
+    /// Says a reply, or says nothing of one that has nothing to read.
+    fn read(&mut self, reply: clean::Speakable, now: Instant, fx: &mut Vec<Effect>) {
+        if reply.text.is_empty() {
+            self.tell(Notice::NothingToSay, now);
+            self.rest(now, Duration::ZERO);
+            return;
+        }
+        if reply.cut {
+            self.tell(Notice::CutShort, now);
+        }
+        self.speeches += 1;
+        let id = SpeechId::new(self.call, self.speeches);
+        let t = &self.cfg.timing;
+        let until = now + t.per_char * reply.text.chars().count() as u32 + t.speech_slack;
+        self.spoken = Some(Spoken { text: reply.text.clone(), until: None });
+        fx.push(Effect::Speak { id, text: reply.text.clone() });
+        self.talk = Some(Talk { id, text: reply.text, until });
+        self.phase = Phase::Speaking;
+    }
+
+    fn spoke(&mut self, id: SpeechId, how: Spoke, now: Instant) {
+        if self.talk.as_ref().is_none_or(|talk| talk.id != id) {
+            self.ignored += 1;
+            return;
+        }
+        self.talk = None;
+        self.heard_over(now);
+        if let Spoke::Failed(why) = how {
+            self.tell(Notice::NoVoice(why), now);
+        }
+        self.rest(now, self.cfg.timing.after_speech);
+    }
+
+    /// The voice is stopped by the person: it stops and the microphone waits a moment less than after a reply that was said to its end.
+    fn silence(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        self.silence_quietly(now, fx);
+        self.rest(now, self.cfg.timing.after_cut);
+    }
+
+    fn silence_quietly(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if let Some(talk) = self.talk.take() {
+            fx.push(Effect::Silence(talk.id));
+        }
+        self.heard_over(now);
+    }
+
+    /// The reply is no longer said: from now on what is heard is looked at for it.
+    fn heard_over(&mut self, now: Instant) {
+        if let Some(spoken) = &mut self.spoken {
+            spoken.until = Some(now + self.cfg.timing.echo_window);
+        }
+    }
+
+    // Sending.
+
+    /// Hands words that were said to the Thread, when it takes them.
+    fn commit(&mut self, text: String, now: Instant, fx: &mut Vec<Effect>) {
+        let text = squeezed(&text);
+        if text.is_empty() {
+            self.tell(Notice::HeardNothing, now);
+            self.rest(now, Duration::ZERO);
+            return;
+        }
+        if let Some(Spoken { text: spoken, until }) = &self.spoken
+            && until.is_none_or(|until| now <= until)
+            && echo::is_echo(&text, spoken)
+        {
+            self.tell(Notice::Echo, now);
+            self.rest(now, Duration::ZERO);
+            return;
+        }
+        let Some(look) = self.look.clone() else {
+            // The window has not said what the Thread is: nothing is handed to a Thread that is not known.
+            self.keep(text, KeptWhy::NotSent(Refusal::Target), Notice::NotSent(Refusal::Target), now);
+            self.armed = false;
+            self.rest(now, Duration::ZERO);
+            return;
+        };
+        if look.binding.as_ref() != Some(&self.binding) {
+            self.keep(text, KeptWhy::NotSent(Refusal::Target), Notice::NotSent(Refusal::Target), now);
+            self.pause(Pause::Target, now, fx);
+            return;
+        }
+        if let Err(why) = verdict(&look.facts, &text) {
+            self.keep(text, KeptWhy::NotSent(why.clone()), Notice::NotSent(why), now);
+            self.armed = false;
+            self.rest(now, Duration::ZERO);
+            return;
+        }
+        self.kept = None;
+        self.clear_sticky_notice();
+        self.turns += 1;
+        let id = TurnId::new(self.call, self.turns);
+        self.sent = Some(Sent { id, text: text.clone(), at: now, accepted: false, began: false, begin_by: None });
+        self.held = None;
+        self.phase = Phase::Sending;
+        fx.push(Effect::Submit { turn: id, text });
+    }
+
+    fn keep(&mut self, text: String, why: KeptWhy, notice: Notice, now: Instant) {
+        self.kept = Some(Kept { text, why });
+        self.tell(notice, now);
+    }
+
+    // Time.
+
+    fn tick(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        let t = self.cfg.timing.clone();
+        if self.notice.as_ref().is_some_and(|(_, until)| until.is_some_and(|until| now >= until)) {
+            self.notice = None;
+        }
+        match self.phase {
+            Phase::Idle => {
+                if self.reopen_at.is_some_and(|at| now >= at) && self.can_listen() {
+                    self.open(false, now, fx);
+                }
+            }
+            Phase::Listening => {
+                let Some(cap) = &self.cap else { return };
+                let age = now.saturating_duration_since(cap.opened);
+                let quiet = now.saturating_duration_since(cap.words_at);
+                let spoke = !cap.words.is_empty();
+                let held = cap.held;
+                if self.mode == Mode::PushToTalk {
+                    // The recognizer ends a talk at about a minute: the person is not made to hold the key past it.
+                    if held && age >= t.longest {
+                        self.finalize(now, fx);
+                    }
+                } else if age >= t.longest {
+                    self.finalize(now, fx);
+                } else if spoke && quiet >= t.end_of_speech {
+                    if let Some(cap) = self.cap.as_mut() {
+                        cap.grace = Some((now + t.grace, cap.words.clone()));
+                    }
+                    self.phase = Phase::Pending;
+                } else if !spoke && self.listening_since.is_some_and(|since| now.saturating_duration_since(since) >= t.silence_limit) {
+                    self.drop_capture(fx);
+                    self.armed = false;
+                    self.tell(Notice::Silence, now);
+                    self.rest(now, Duration::ZERO);
+                }
+            }
+            Phase::Pending => {
+                let Some(cap) = &self.cap else { return };
+                if cap.grace.as_ref().is_some_and(|(at, _)| now >= *at) {
+                    if cap.over {
+                        self.finished(now, fx);
+                    } else {
+                        self.finalize(now, fx);
+                    }
+                }
+            }
+            Phase::Finalizing => {
+                let Some(cap) = &self.cap else { return };
+                if cap.stopped.is_some_and(|at| now.saturating_duration_since(at) >= t.finalize) {
+                    // The recognizer did not give its last words: what it had is partial and is not sent.
+                    self.drop_capture(fx);
+                    self.tell(Notice::DidNotFinish, now);
+                    self.armed = false;
+                    self.rest(now, Duration::ZERO);
+                }
+            }
+            Phase::Sending => {
+                if self.sent.as_ref().is_some_and(|sent| now.saturating_duration_since(sent.at) >= t.send_within) {
+                    // The window did not say. It is not known whether the words went, and they are not sent again.
+                    let text = self.sent.as_ref().map(|sent| sent.text.clone()).unwrap_or_default();
+                    self.keep(text, KeptWhy::Uncertain, Notice::Uncertain, now);
+                    self.pause(Pause::Uncertain, now, fx);
+                }
+            }
+            Phase::Waiting => {
+                if self.sent.as_ref().and_then(|sent| sent.begin_by).is_some_and(|by| now >= by) {
+                    // Taken, and never shown as a turn: the same doubt.
+                    let text = self.sent.as_ref().map(|sent| sent.text.clone()).unwrap_or_default();
+                    if let Some(sent) = &mut self.sent {
+                        sent.begin_by = None;
+                    }
+                    self.keep(text, KeptWhy::Uncertain, Notice::Uncertain, now);
+                    self.pause(Pause::Uncertain, now, fx);
+                }
+            }
+            Phase::Speaking => {
+                if self.talk.as_ref().is_some_and(|talk| now >= talk.until) {
+                    // A voice that does not say that it is done is let go of.
+                    self.silence_quietly(now, fx);
+                    self.rest(now, t.after_cut);
+                }
+            }
+            Phase::Paused(_) | Phase::Ended(_) => {}
+        }
+    }
+
+    // Small things.
+
+    /// Whether a talk could be begun now.
+    fn can_listen(&self) -> bool {
+        self.armed
+            && self.focus
+            && !self.muted
+            && !self.mic_taken
+            && self.kept.is_none()
+            && self.look.as_ref().is_some_and(|look| look.binding.as_ref() == Some(&self.binding) && verdict(&look.facts, "words").is_ok())
+    }
+
+    /// Where the conversation stands when nothing is going on. Hands-free listens again after `wait`, if it is on.
+    fn rest(&mut self, now: Instant, wait: Duration) {
+        self.phase = Phase::Idle;
+        self.listening_since = None;
+        self.reopen_at = self.armed.then_some(now + wait);
+    }
+
+    fn tell(&mut self, notice: Notice, now: Instant) {
+        let sticky = matches!(notice, Notice::NotSent(_) | Notice::Uncertain);
+        let until = (!sticky).then_some(now + self.cfg.timing.notice);
+        self.notice = Some((notice, until));
+    }
+
+    /// The notice of words that were kept goes with them.
+    fn clear_sticky_notice(&mut self) {
+        if matches!(self.notice, Some((Notice::NotSent(_) | Notice::Uncertain, _))) {
+            self.notice = None;
+        }
+    }
+}
+
+/// Words as the recognizer gave them, on one line.
+fn squeezed(words: &str) -> String {
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}

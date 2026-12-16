@@ -1,0 +1,346 @@
+//! What a conversation can be, how it is set, and what it says of itself.
+
+use super::ids::{Binding, Call};
+use std::time::Duration;
+
+/// How the person talks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The microphone is open while a key is held, and the words go when it is let go. The way a conversation begins.
+    PushToTalk,
+    /// The microphone opens by itself between replies, and the words go after a pause that can be cancelled. Only where the person switched it on.
+    HandsFree,
+}
+
+/// Where a conversation stands. Nine states, and only one at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Nothing is being said, sent or waited for.
+    Idle,
+    /// The microphone is open for the person's words.
+    Listening,
+    /// The person has done (the key is up, or the pause ran out) and the recognizer is asked for its last words.
+    Finalizing,
+    /// Hands-free: the person has stopped talking. What was said is shown and goes when the grace period ends, unless it is cancelled or the
+    /// person goes on.
+    Pending,
+    /// The words are with the Thread, which has not yet said that it took them.
+    Sending,
+    /// The agent is at work on the message and its reply is waited for.
+    Waiting,
+    /// The reply is said aloud.
+    Speaking,
+    /// Nothing is heard, sent or said until the person resumes it.
+    Paused(Pause),
+    /// Over. It cannot be resumed.
+    Ended(End),
+}
+
+/// Why a conversation stands still.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pause {
+    /// The person paused it.
+    Person,
+    /// The window is not the one in front, or the screen is locked.
+    Inactive,
+    /// The Mac went to sleep.
+    Sleep,
+    /// The Thread, the agent, the account or the session of the agent is not what the conversation was begun with. It is never moved: it can only
+    /// be resumed once the same one is back, or ended.
+    Target,
+    /// The agent cannot be reached or is over.
+    Link,
+    /// The system does not let Cursio listen (any more).
+    Permission,
+    /// The words may or may not have gone. Nothing is sent again until the person says so.
+    Uncertain,
+    /// The reply to the message can no longer be told from the rest (the Thread was cleared, told again or cut).
+    ReplyLost,
+    /// The microphone is gone or cannot be opened.
+    Device,
+}
+
+/// Why a conversation is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    Person,
+    /// The Thread was closed.
+    ThreadClosed,
+    /// The app is quitting.
+    Quit,
+}
+
+/// What a conversation tells the person for a moment, or until they act on it. The words are the window's: nothing here is worded.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Notice {
+    /// The system is asking whether Cursio may listen; the key has to be pressed again after the answer.
+    AccessAsked,
+    /// The system's answer was yes.
+    AccessGiven,
+    /// The recognizer heard no words.
+    HeardNothing,
+    /// The key was let go before there was time to say anything.
+    TooShort,
+    /// The recognizer did not give its last words in time: what it had was dropped, not sent.
+    DidNotFinish,
+    /// Hands-free gave up for want of anything said.
+    Silence,
+    /// The microphone or the recognizer failed, in the words that it has.
+    Failed(String),
+    /// The words were not sent, and why. They are kept (`Snapshot::kept`).
+    NotSent(Refusal),
+    /// The words may or may not have gone (`Snapshot::kept`).
+    Uncertain,
+    /// What the microphone heard was the speaker's own voice, and was let go.
+    Echo,
+    /// The reply held nothing that is read aloud (only code, a table or a log): it is on the screen.
+    NothingToSay,
+    /// The reply is longer than what is read aloud: the rest is on the screen.
+    CutShort,
+    /// The reply is shown and not read: no voice could be had, and why.
+    NoVoice(NoVoice),
+    /// The conversation ended its turn with no reply to read: the agent was stopped or failed.
+    NoReply(How),
+    /// Another part of the app has the microphone.
+    MicTaken,
+    /// The window lost the focus while the key was held: what was said was dropped.
+    FocusLost,
+    /// Hands-free was asked for and the person has not switched it on.
+    HandsFreeOff,
+    /// Nothing is listened to, because what is said could not be sent: the Thread would refuse it for this reason. A question of the agent that
+    /// waits on the screen is one of them: what is said does not answer it.
+    Cannot(Refusal),
+}
+
+/// How a turn that had no reply to read ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    Stopped,
+    Failed,
+    /// It ended well and said nothing that can be read.
+    Empty,
+}
+
+/// Why the Thread did not take the words. It is the Thread's own verdict: the window's normal send path decides, and these are the reasons a
+/// conversation tells apart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Empty,
+    /// The Thread is not the one the conversation was begun with.
+    Target,
+    /// The Thread takes no typed words (it is a terminal screen).
+    NoText,
+    LinkDown,
+    /// The agent is not up, is over, or has not said that it is ready.
+    NotReady,
+    /// The agent is at work; a voice message does not steer or queue.
+    Busy,
+    /// Messages of the person are waiting their turn.
+    QueueWaits,
+    /// The agent waits for an approval or an answer on the screen.
+    AskWaits,
+    /// The spending limit stops new work.
+    Budget,
+    /// The Thread has something to decide first (where its work goes) that only the person can.
+    FirstChoice,
+    /// The words would be taken for a command of the Thread.
+    Command,
+    /// The Thread's own reason, as its normal path words it.
+    Declined(String),
+}
+
+/// What the Thread is, as the normal way of sending asks. The window fills it from the Thread's own state at every look.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Facts {
+    /// It takes typed words at all.
+    pub takes_text: bool,
+    pub link_up: bool,
+    /// The agent's session is up and has said that it is ready.
+    pub ready: bool,
+    pub over: bool,
+    /// A turn is at work (including one that was begun by the agent itself).
+    pub working: bool,
+    /// How many messages wait their turn.
+    pub queued: usize,
+    /// An approval or a question waits for the person.
+    pub ask_waits: bool,
+    pub budget_stops: bool,
+    /// The first message needs a decision (a Worktree, a folder) that has not been made.
+    pub first_choice: bool,
+}
+
+impl Facts {
+    /// A Thread that takes a message now.
+    pub fn open() -> Facts {
+        Facts {
+            takes_text: true,
+            link_up: true,
+            ready: true,
+            over: false,
+            working: false,
+            queued: 0,
+            ask_waits: false,
+            budget_stops: false,
+            first_choice: false,
+        }
+    }
+}
+
+/// What the window sees of the Thread, at one moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look {
+    /// What the Thread is tied to now; `None` where it cannot be told (the pane is gone, or it is not clear which it is).
+    pub binding: Option<Binding>,
+    pub facts: Facts,
+}
+
+/// What the Thread said of a message that it was handed through the separate way (not the composer).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Submitted {
+    /// It was taken: it will show as a turn.
+    Accepted,
+    /// It was not taken, and nothing was done with it.
+    Refused(Refusal),
+    /// It is not known whether it was taken (the link broke, the window was closed). It is never sent again by itself.
+    Uncertain,
+}
+
+/// Why a reply is shown and not read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoVoice {
+    /// No voice that is installed on this Mac speaks the language of the reply (a code such as `ru-RU`). Voices are added in the system's settings;
+    /// nothing is fetched from a service.
+    Language(String),
+    /// A voice cannot be had on this computer or in this build.
+    Unavailable,
+    /// The system's synthesizer failed, in its words.
+    Failed(String),
+}
+
+/// How what was said aloud ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Spoke {
+    /// To its end.
+    Finished,
+    /// It was stopped, by the conversation or by the system.
+    Cut,
+    /// It could not be said.
+    Failed(NoVoice),
+}
+
+/// Words kept for the person where they did not go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub text: String,
+    pub why: KeptWhy,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeptWhy {
+    NotSent(Refusal),
+    /// They may have gone.
+    Uncertain,
+}
+
+/// The times that govern a conversation, all of them from the clock it is given.
+#[derive(Clone, Debug)]
+pub struct Timing {
+    /// A key held for less than this is a tap and no speech.
+    pub min_hold: Duration,
+    /// The longest one talk lasts before it is ended for the person: the recognizer ends one at about a minute.
+    pub longest: Duration,
+    /// How long the recognizer is given for its last words after the key is up.
+    pub finalize: Duration,
+    /// Hands-free: the quiet that ends a phrase.
+    pub end_of_speech: Duration,
+    /// Hands-free: how long the phrase is shown, and can be cancelled or gone on with, before it goes.
+    pub grace: Duration,
+    /// Hands-free: how long it listens with nothing said before it gives up.
+    pub silence_limit: Duration,
+    /// How long the window is given to say whether the Thread took the words.
+    pub send_within: Duration,
+    /// How long after the Thread took them the message is waited for to show as a turn.
+    pub begin_within: Duration,
+    /// How long the microphone stays shut after speech ends: the room still rings with it.
+    pub after_speech: Duration,
+    /// The same after the person cut the speech short.
+    pub after_cut: Duration,
+    /// How long after speech what is heard is looked at for the speech's own words.
+    pub echo_window: Duration,
+    /// How long a notice stays.
+    pub notice: Duration,
+    /// The longest a reply is given to be said, for each character of it: a speaker that never says that it is done is let go of.
+    pub per_char: Duration,
+    pub speech_slack: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Timing {
+            min_hold: Duration::from_millis(300),
+            longest: Duration::from_secs(55),
+            finalize: Duration::from_secs(3),
+            end_of_speech: Duration::from_millis(1200),
+            grace: Duration::from_millis(2000),
+            silence_limit: Duration::from_secs(30),
+            send_within: Duration::from_secs(8),
+            begin_within: Duration::from_secs(30),
+            after_speech: Duration::from_millis(700),
+            after_cut: Duration::from_millis(250),
+            echo_window: Duration::from_secs(10),
+            notice: Duration::from_secs(4),
+            per_char: Duration::from_millis(120),
+            speech_slack: Duration::from_secs(8),
+        }
+    }
+}
+
+/// How a conversation is set when it begins.
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// The person has switched hands-free on. Without it a conversation is push to talk, and a switch to hands-free is refused.
+    pub hands_free: bool,
+    /// The recognizer's language as the dictation settings give it (`voice::language_for`); empty is the system's. The voice that reads a reply
+    /// goes by the reply's own words and takes this one only to settle a tie.
+    pub language: String,
+    /// Recognize on this Mac where the language is installed for it.
+    pub on_device: bool,
+    /// The most that is read aloud of one reply, in characters; the rest is on the screen.
+    pub most_spoken: usize,
+    pub timing: Timing,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { hands_free: false, language: String::new(), on_device: true, most_spoken: 1600, timing: Timing::default() }
+    }
+}
+
+/// What a conversation shows, taken at one moment.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snapshot {
+    pub call: Call,
+    pub binding: Binding,
+    pub phase: Phase,
+    pub mode: Mode,
+    /// Hands-free is on: the microphone is open or opens when the reply has been said.
+    pub armed: bool,
+    pub muted: bool,
+    /// The microphone is open.
+    pub listening: bool,
+    /// The words so far while listening, the phrase that is about to go while pending, the words that were sent while sending and waiting.
+    pub words: String,
+    /// What is being said aloud.
+    pub saying: Option<String>,
+    /// How long is left of the grace period (hands-free, `Pending`).
+    pub grace_left: Option<Duration>,
+    /// The microphone's last levels, newest last.
+    pub levels: Vec<f32>,
+    pub notice: Option<Notice>,
+    /// Words that did not go and wait for the person: `Input::Resend` or `Input::Discard`.
+    pub kept: Option<Kept>,
+    /// The agent waits for the person on the screen.
+    pub ask_waits: bool,
+    /// A reply came while the conversation was paused and is read when it is resumed.
+    pub reply_held: bool,
+}
