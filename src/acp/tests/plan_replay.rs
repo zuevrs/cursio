@@ -470,3 +470,20 @@ fn a_plan_over_the_cap_is_cut_inside_its_one_long_line_at_a_whole_grapheme() {
     });
     assert_eq!(rows, [format!("x{}\u{2026}", family.repeat(11_999))]);
 }
+
+// ---- a plan that is what is left of the one before it
+
+#[test]
+fn a_plan_that_is_what_is_left_once_its_first_lines_were_cut_away_is_drawn() {
+    let before = "# Plan\n\nWhy: speed.\n\n1. one\n2. two\n";
+    let after = "1. one\n2. two\n";
+    let rows = both(|thread| {
+        thread.hears(plan("plan-mode", before)).hears(plan("plan-mode", after));
+    });
+    assert_eq!(rows, [before.trim_end(), after.trim_end()]);
+    // A Thread that is loaded keeps the words from before a call, and must tell what a live one does after it.
+    let rows = both(|thread| {
+        thread.hears(plan("plan-mode", before)).hears(call("c1")).hears(plan("plan-mode", after));
+    });
+    assert_eq!(rows, [before.trim_end(), after.trim_end()]);
+}

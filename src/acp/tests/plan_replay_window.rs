@@ -66,3 +66,10 @@ fn a_plan_that_grows_leaves_one_message_whether_it_is_told_live_or_by_a_load() {
 fn a_plan_that_comes_again_after_a_call_is_a_message_of_its_own_in_both() {
     leaves(&[plan("p", ONE), read(), plan("p", TWO)], &[ONE.trim_end(), TWO.trim_end()]);
 }
+
+#[test]
+fn a_plan_that_is_what_is_left_of_the_one_before_it_is_drawn_after_a_call_in_both() {
+    let before = "# Plan\n\nWhy: speed.\n\n1. one\n2. two\n";
+    let after = "1. one\n2. two\n";
+    leaves(&[plan("plan-mode", before), read(), plan("plan-mode", after)], &[before.trim_end(), after.trim_end()]);
+}

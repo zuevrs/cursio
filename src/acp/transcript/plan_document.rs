@@ -14,8 +14,9 @@
 //! A plan is a document that the agent may send again: each update of an id replaces the plan before it. The Thread is a record and has no row to replace, so
 //! the rule is this. The same words again are not drawn again. Words that go on from the last ones, with nothing drawn after them, go on in the same message,
 //! as words that stream do. Anything else is a message of its own and whole, so that a few lines alone never stand under a call that came between. What the
-//! agent just said as its own message (Codex says its plan so, and the update may repeat it) is not drawn twice. A plan longer than `MOST_CHARS` is cut at
-//! the end of a line, as the plan in a card is, and the cut is said. What the agent says next is a message of its own whether or not it names the message.
+//! agent just said as its own message (Codex says its plan so, and the update may repeat it) is not drawn twice, but a plan that is all that is left of the one
+//! drawn before it, once its first lines were taken out, is no message of the agent's and is drawn. A plan longer than `MOST_CHARS` is cut at the end of a
+//! line, as the plan in a card is, and the cut is said. What the agent says next is a message of its own whether or not it names the message.
 
 use super::*;
 
@@ -32,6 +33,8 @@ pub(super) struct Held {
     open: bool,
     /// Whether the next words of the agent begin a message of their own.
     apart: bool,
+    /// Whether what the transcript keeps as the agent's last words is the plan as it was drawn, and not a message that the agent said first.
+    own: bool,
     /// The plan that a call of this turn saved as a file (`plan_written`): the call and the plan's words, until the end of the turn asks what to do with it (`take_plan_file`).
     file: Option<(String, String)>,
 }
@@ -56,6 +59,8 @@ impl Held {
 
     /// The words of the agent that come now: whether they begin a message, as they do after a plan. Asked once for each; the answer is given once.
     pub(super) fn begin_apart(&mut self) -> bool {
+        // What the agent says now is no part of the plan, whether or not it begins a message of its own.
+        self.own = false;
         std::mem::take(&mut self.apart)
     }
 
@@ -107,13 +112,14 @@ pub(super) fn is_of_call(draw: &Draw, id: &str) -> bool {
 }
 
 /// Whether what the agent said as its message ends with the words of the plan, whatever the blank lines and the spaces between them are: Codex says
-/// its plan as a message and may send it again as the document, set a little otherwise.
-fn same_words(said: &str, plan: &str) -> bool {
+/// its plan as a message and may send it again as the document, set a little otherwise. Where what was said is the plan itself as it was drawn (`own`),
+/// no message of the agent's is before it, and a plan that is only the end of it is another plan: only the same words are the same.
+fn same_words(said: &str, plan: &str, own: bool) -> bool {
     fn squeeze(text: &str) -> String {
         text.split_whitespace().collect::<Vec<_>>().join(" ")
     }
     let (said, plan) = (squeeze(said), squeeze(plan));
-    !said.is_empty() && !plan.is_empty() && said.ends_with(plan.as_str())
+    !said.is_empty() && !plan.is_empty() && if own { said == plan } else { said.ends_with(plan.as_str()) }
 }
 
 impl Transcript {
@@ -181,7 +187,7 @@ impl Transcript {
         }
         let id = text(plan, "planId").unwrap_or_default().to_string();
         let words = super::super::ask::cut_plan(words, MOST_CHARS);
-        let by_message = same_words(&self.said, &words);
+        let by_message = same_words(&self.said, &words, self.document.own);
         let same = self.document.last.as_ref().is_some_and(|(was, before)| *was == id && *before == words);
         if same || by_message {
             self.document.last = Some((id, words));
@@ -202,7 +208,7 @@ impl Transcript {
                 Draw::Said { text: words.clone(), fresh: true }
             }
         };
-        self.document = Held { last: Some((id, words)), open: true, apart: true, file: self.document.file.take() };
+        self.document = Held { last: Some((id, words)), open: true, apart: true, own: true, file: self.document.file.take() };
         vec![draw]
     }
 
