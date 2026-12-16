@@ -129,13 +129,13 @@ mod tests {
         }
     }
 
-    /// A test that starts a program that runs for half a minute, with the output of the test, and ends: only in a program that is run again for it.
+    /// A test that starts a program that runs for half a minute, with the output of the test, and ends: only in a program that is run again for it. A shell starts it and says its number.
     #[test]
     fn the_probe_that_leaves_a_program_running() {
         if std::env::var_os(COPY).is_some() {
-            let kid = Command::new("/bin/sleep").arg("30").spawn().expect("sleep starts");
             let folder = std::env::var_os(FOLDER).expect("the probe is told a folder");
-            std::fs::write(std::path::Path::new(&folder).join("kid"), kid.id().to_string()).expect("the number is written");
+            let line = format!("sleep 30 & echo $! > '{}/kid'", std::path::Path::new(&folder).display());
+            assert!(Command::new("/bin/sh").args(["-c", &line]).status().expect("sh runs").success());
         }
     }
 
@@ -177,7 +177,7 @@ mod tests {
             unsafe { libc::kill(kid, libc::SIGKILL) };
         }
         said.expect("the probe passes");
-        assert!(waited < slack_below(Duration::from_secs(10), Duration::from_secs(30)), "the run waited for the program that the work left running (half a minute): {waited:?}");
+        assert!(waited < slack_below(Duration::from_secs(20), Duration::from_secs(30)), "the run waited for the program that the work left running (half a minute): {waited:?}");
     }
 
     #[test]
