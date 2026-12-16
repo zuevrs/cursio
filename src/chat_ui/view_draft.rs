@@ -10,6 +10,14 @@ fn pane_draft_key(machine: &str, pane: u32) -> String {
     format!("chat-pane:{machine}:{pane}")
 }
 
+/// The keys that the draft of a Thread is read by, in the order that they are read: the one that carries the number of its pane first, then the session's. Two Threads that went back to the same session
+/// write the key of the session as well as their own, and the one that wrote it last had it: read first, it gave the words and the files of that Thread to both. What stands under the number of a pane is what that
+/// pane wrote; a pane that has nothing under its number (a pane that is new, where a session is taken up) finds what the session was left with, as it did.
+pub(super) fn own_first(keys: &[String]) -> Vec<String> {
+    let (own, others): (Vec<&String>, Vec<&String>) = keys.iter().partition(|key| key.starts_with("chat-pane:"));
+    own.into_iter().chain(others).cloned().collect()
+}
+
 /// A message as it is written, less the blank lines and the spaces around it, with the indent of its first line of words kept. `trim` took the spaces off that line and left them
 /// on the others, so a block that was pasted in from the middle of a file (a function, a block of YAML, a diff) went to the agent with its first line out of line with the rest.
 /// A message that begins with a mark that an agent reads as a command of its own (`/`, `!`, `#`) goes without its indent: the agent reads such a mark only where the message begins.
@@ -716,11 +724,21 @@ impl ChatView {
         }
     }
 
+    /// What stands in front of the field's own words in the draft that is saved, in the order that `draft_now` puts it: the draft that is put aside, what waits for the agent, and the draft that stood in the
+    /// field before a message was taken back to be changed. None where nothing does. It is kept with the draft, so that a draft that no field can hold whole is read back as the places it was (`draft_front`).
+    fn kept_in_front(&self) -> Option<crate::scrollsave::Front> {
+        let (text, files) = self.with_apart(String::new(), Vec::new());
+        let (text, files) = self.with_held(text, files);
+        let (text, files) = self.with_stash(text, files);
+        (!text.trim().is_empty() || !files.is_empty()).then_some(crate::scrollsave::Front { text, files })
+    }
+
     /// What the field of this Thread holds now, as `draft_save_now` writes it: the words, the files, what waits for the agent, the draft that is put aside, the chips and the edits.
     pub(super) fn draft_now(&self, cx: &App) -> crate::scrollsave::ChatDraft {
         let text = self.composer.read(cx).value().to_string();
         let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
         let words = text.len();
+        let front = self.kept_in_front();
         // A message that is being changed has the field to itself (`edit_apart`): the draft that stood there before it is saved with it, in front, and comes back into the field.
         let (text, files) = self.with_apart(text, files);
         // What waits for the agent is not lost with the window: it is saved as part of the draft, and comes back into the field (`with_held`).
@@ -752,6 +770,7 @@ impl ChatView {
             edits: edits_map.into_values().collect(),
             open_edit,
             chips,
+            front,
         }
     }
 
@@ -809,6 +828,36 @@ impl ChatView {
         }
     }
 
+    /// A saved draft as this field takes it. Where its files do not all find room in the field (a message carries `MOST_FILES`) the draft is cut where it was kept with a mark (`draft_front`): what stood in front
+    /// comes back aside, in the slot that Control-S fills, and the field has what was its own; without a mark the files that have no room are aside. No file is let go of for want of room, nothing is sent, and a
+    /// message that is sent from the field carries none of the files that are aside. A file that is gone since takes no room and is not put back, as ever (`weights` has the ones that are there).
+    fn set_apart_what_crowds(
+        &self,
+        saved: crate::scrollsave::ChatDraft,
+        weights: &std::collections::HashMap<String, (u64, Option<usize>)>,
+    ) -> (crate::scrollsave::ChatDraft, Option<draft_stash::Stash>) {
+        let dir = context_dir();
+        let is_pick = |path: &str| crate::browser::annotate::is_file(path, &dir);
+        let here = |path: &str| weights.contains_key(path);
+        let rules = draft_front::Rules { most: MOST_FILES, is_pick: &is_pick, room_for_pick: &crate::browser::annotate::room, here: &here };
+        let (field, aside) = draft_front::place(saved, &rules);
+        let aside = aside
+            .map(|aside| {
+                let files: Vec<Attached> = aside
+                    .files
+                    .into_iter()
+                    .filter_map(|path| {
+                        let &(size, lines) = weights.get(&path)?;
+                        Some(Attached { path, size, lines, pill: None })
+                    })
+                    .collect();
+                let end = aside.text.len();
+                draft_stash::Stash { text: aside.text, chips: aside.chips, files, selected: end..end, offers: Vec::new() }
+            })
+            .filter(|stash| !stash.text.trim().is_empty() || !stash.files.is_empty());
+        (field, aside)
+    }
+
     pub(super) fn draft_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.restore_pending_edit(window, cx);
         // What waits for the agent stands in the strip, and the draft is saved with it for a window that is gone before the agent is up (`with_held`): read back into
@@ -835,17 +884,23 @@ impl ChatView {
         // A draft that was with the person's editor when a window before this one ended is the saved draft first (`draft_editor::left`).
         crate::draft_editor::left::adopt(&state_dir, &keys);
         // Only this pane's own keys are read. The words that a window before left under the number the pane had then were moved to the number it has now before any Thread
-        // was up (`carry_drafts_of_a_restart`), so there is no old number to look under here, and none that another pane's words could be found under.
-        let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &keys) else {
+        // was up (`carry_drafts_of_a_restart`), so there is no old number to look under here, and none that another pane's words could be found under. The number of the pane is read
+        // before the session (`own_first`): another Thread of the session may have written the session's key after this one did.
+        let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &own_first(&keys)) else {
             return;
         };
+        // What the files weigh is asked of the disk for all of them at once, away from the thread that draws (`draft_weights`).
+        let weights = draft_weights(&saved.files);
+        // A draft that no field can hold whole (more files than a message carries) comes back as the places that it was, and no file is let go of for want of room (`draft_front`).
+        let (saved, aside) = self.set_apart_what_crowds(saved, &weights);
+        if let Some(aside) = aside {
+            self.stash = Some(aside);
+        }
         if !saved.text.trim().is_empty() {
             self.composer.update(cx, |input, cx| input.set_value(prompt_chips::restored(&saved.text, &saved.chips), window, cx));
             self.caret_to_end_quietly(&saved.text, window, cx);
             self.empty = false;
         }
-        // What the files weigh is asked of the disk for all of them at once, away from the thread that draws (`draft_weights`).
-        let weights = draft_weights(&saved.files);
         for path_str in saved.files {
             if !self.room_for(&path_str) || self.files.iter().any(|file| file.path == path_str) {
                 continue;

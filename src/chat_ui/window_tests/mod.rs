@@ -1096,3 +1096,7 @@ mod draft_order;
 mod photos_picked;
 // The row that stands over the first row of the Thread's list, in the band that the list's padding leaves at the top of its box, is told where the list puts it and no other row is (`band_rows.rs`).
 mod band_rows;
+// A draft put aside, or under a queued message that is changed, and a reply beside it with more files than a message carries between them: what a restart brings back (`draft_apart_restart.rs`).
+mod draft_apart_restart;
+// Two Threads that went back to one session, each with its own words and file: what a restart gives each (`shared_session_draft.rs`).
+mod shared_session_draft;

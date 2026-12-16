@@ -9,7 +9,7 @@
 //! comes back after it, whole. A message that the line did not take stays in the field and the draft stays in the slot.
 //!
 //! The words in the slot are part of the Thread's saved draft too, in front of the words of the field, as what waits for the agent is (`with_held`): a window that closes finds them in the
-//! field again, and the slot is not a place where words are lost.
+//! field again, and the slot is not a place where words are lost. Where the files of both are more than a message carries, the draft comes back aside, whole, and the field has its own (`draft_front`).
 
 use std::ops::Range;
 

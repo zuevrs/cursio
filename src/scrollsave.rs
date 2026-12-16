@@ -493,6 +493,18 @@ pub struct SavedChip {
     pub label: String,
 }
 
+/// What stood in FRONT of the words of the field when a draft was kept, as `text` and `files` of the draft have it: a draft that was put aside, what waits for the agent, the draft that a message
+/// that is being changed came into the field over. The field's own words and files follow it in `text` and `files`, which stay the whole draft for whoever reads them as one. It is kept so that
+/// a draft that no field can hold whole (more files than a message carries) is read back as the places that it was, and not as one that has to lose files (`chat_ui::draft_front`). Anything
+/// else that changes `text` or `files` leaves this behind, so a reader checks it against them and takes it for nothing where it does not fit.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Front {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
 /// The unsent state of a Thread's composer and in-place message edits.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ChatDraft {
@@ -506,6 +518,8 @@ pub struct ChatDraft {
     pub open_edit: Option<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chips: Vec<SavedChip>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front: Option<Front>,
 }
 
 impl ChatDraft {
@@ -521,14 +535,21 @@ fn json_len(value: &impl serde::Serialize) -> std::io::Result<usize> {
 
 /// What of `draft` is written as a structured file: never more than the reader of the file takes (`DRAFT_FILE_MAX_BYTES`, b4583). The text of the composer and of each edit is cut to `DRAFT_MAX_BYTES`; when
 /// that is still more, the oldest edits are given up one after another (the least `ix` first, and the edit that was open is no longer open when its own is given up), and when the words of the composer with
-/// what is named beside them are more by themselves, the chips go (their words stay in the text) and then the attached files, from the last. What stays is whole, and what is left in order is the order it came in.
+/// what is named beside them are more by themselves, the mark of where the words in front end goes first (`Front`), then the chips (their words stay in the text) and then the attached files, from the last.
+/// What stays is whole, and what is left in order is the order it came in.
 fn fitted_draft(draft: &ChatDraft) -> std::io::Result<ChatDraft> {
     let cut = |text: &str| cap_draft_str(text, DRAFT_MAX_BYTES).to_string();
-    let mut fit = ChatDraft { text: cut(&draft.text), files: draft.files.clone(), edits: Vec::new(), open_edit: draft.open_edit, chips: draft.chips.clone() };
+    let front = draft.front.clone().filter(|front| front.text.len() <= DRAFT_MAX_BYTES);
+    let mut fit = ChatDraft { text: cut(&draft.text), files: draft.files.clone(), edits: Vec::new(), open_edit: draft.open_edit, chips: draft.chips.clone(), front };
     // What is left of the file's room once the draft is written without its edits. 16 bytes are kept back for the `"edits":[` and the `]` that a draft with edits has more than one with none, and each edit
     // is counted with its comma.
     let room_left = |fit: &ChatDraft| json_len(fit).map(|json| DRAFT_FILE_MAX_BYTES as i64 - (CHAT_DRAFT_HEADER.len() + json + 16) as i64);
     let mut room = room_left(&fit)?;
+    if room < 0 {
+        // Where the words in front end is a help to the reader and nothing that the draft is without (its `text` and `files` are the whole of it): it is the first to go.
+        fit.front = None;
+        room = room_left(&fit)?;
+    }
     if room < 0 {
         fit.chips.clear();
         room = room_left(&fit)?;
@@ -1090,3 +1111,5 @@ mod later_tests;
 mod later_order_tests;
 #[cfg(test)]
 mod close_save_order_tests;
+#[cfg(test)]
+mod front_tests;
