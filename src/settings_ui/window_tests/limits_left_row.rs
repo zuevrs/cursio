@@ -54,14 +54,15 @@ fn the_sentence_of_the_row_says_what_it_does_and_its_title_is_in_no_other_row(cx
     assert_eq!(searchable.iter().filter(|(title, ..)| *title == subscriptions_page::SHOW_LEFT).count(), 1, "searched as one row");
 }
 
-/// A block of the card says both numbers either way: the head is what the bar's fill says.
+/// MENDED to the new fact: a block of the card said both numbers (`42% used` over `58% remaining`); it says ONE, the one that its bar's fill says, so that a window is never two figures that can be read
+/// as two things.
 #[test]
-fn a_block_says_what_is_used_over_what_remains_and_where_left_is_asked_for_what_is_left_over_what_is_used() {
+fn a_block_says_one_figure_what_is_used_and_where_left_is_asked_for_what_is_left() {
     let block = |percent: u32, left: bool| crate::controls::limits_card::block_words(&part(percent), left);
-    assert_eq!(block(42, false), ("42% used".to_string(), "58% remaining".to_string()), "as it always was");
-    assert_eq!(block(42, true), ("58% left".to_string(), "42% used".to_string()));
+    assert_eq!(block(42, false), "42% used");
+    assert_eq!(block(42, true), "58% left");
     for percent in [0, 1, 99, 100] {
-        let (head, foot) = block(percent, true);
-        assert_eq!((head, foot), (format!("{}% left", 100 - percent), format!("{percent}% used")), "{percent}");
+        assert_eq!(block(percent, true), format!("{}% left", 100 - percent), "{percent}");
+        assert_eq!(block(percent, false), format!("{percent}% used"), "{percent}");
     }
 }

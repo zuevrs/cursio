@@ -7873,15 +7873,24 @@ Asking {name}…	Спрашиваем {name}…
 Updated {ago}	Обновлено {ago}
 Refresh	Перезапросить
 {percent}% used	Использовано {percent}%
-{percent}% remaining	Осталось {percent}%
 Resets in {time}	Сброс через {time}
 Resets now	Сбрасывается сейчас
-{name} usage	Использование {name}
 At this pace it is full {when}	При таком темпе закончится {when}
 in {n} minute	через {n} минуту	через {n} минуты	через {n} минут
 in {n} hour	через {n} час	через {n} часа	через {n} часов
 in {n} day	через {n} день	через {n} дня	через {n} дней
 Used up faster than the time passes	Расходуется быстрее, чем идёт время
+5-hour	5 часов
+Weekly	Неделя
+Monthly	Месяц
+wk	нед.
+mo	мес.
+Limit reached	Лимит исчерпан
+Almost used up	Почти исчерпан
+Running low	Заканчивается
+Reset time unknown	Время сброса неизвестно
+# src/workspace/list_limits.rs
+{n} more plan	ещё {n} тариф	ещё {n} тарифа	ещё {n} тарифов
 Press the sign to read what is left.	Нажмите на знак, чтобы прочитать остаток.
 Press the sign: it starts {who}	Нажмите на знак: запустится {who}
 It starts {who} in the background and can take half a minute.	Запустится {who} в фоне, это может занять полминуты.

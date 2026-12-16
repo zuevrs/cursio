@@ -388,7 +388,9 @@ impl SettingsView {
         };
         let left = limits::showing_left();
         let mut line = div().w_full().pb(px(controls::SM)).flex().flex_wrap().items_center().gap_x(px(controls::MD)).gap_y(px(controls::XS));
-        for (place, (label, part)) in limits_card::pressing(said, 3).into_iter().enumerate() {
+        // The windows that press most first, all of them (a plan has three at the most): the one rule that the figure of the quiet lines is chosen by (`Said::ranked`).
+        for (place, share) in said.ranked().into_iter().enumerate() {
+            let (label, part) = (limits_card::short(share.period), share.part);
             let window = div()
                 .flex_none()
                 .flex()
@@ -396,7 +398,7 @@ impl SettingsView {
                 .gap(px(controls::SM))
                 .child(words(SharedString::from(label), format!("accounts-window-{at}-{place}-label")))
                 .child(named(limits_card::meter(part, Some(72.0), 4.0, Tone::Card, &theme), { let name = format!("accounts-window-{at}-{place}-meter"); move || name }))
-                .child(words(SharedString::from(limits_card::block_words(part, left).0), format!("accounts-window-{at}-{place}-words")));
+                .child(words(SharedString::from(limits_card::block_words(part, left)), format!("accounts-window-{at}-{place}-words")));
             line = line.child(window);
         }
         // How long ago it was told, in the words the plan's card has for it (`Updated 2h ago`), and in the language of the window.

@@ -1,7 +1,8 @@
 //! The subscription under the field, quietly (`build280_subscriptions_place`, the owner's A812: the Usage block leaves the Sessions panel and the plan has a place of its own, as
 //! MonoCode's: its line at the foot of the window, `0% 3h 30m · 0% 3d 5h`, and a press on it opens the card). ONE dim line under the field of a Thread whose agent can tell its plan on this
-//! computer, in the words of the foot of the tab list (`workspace/list_limits.rs`): the agent's mark and ONE figure, the window that presses most (`62%`), because the line is there for one
-//! decision, how much room the plan has left; each window with what is left of it and when it refills is in the tip and on the card that a press opens. Where the agent has told no numbers yet
+//! computer, in the words of the foot of the tab list (`workspace/list_limits.rs`): the agent's mark and ONE figure, the window that presses most (`Said::pressing`), with the ring of how much of it is used
+//! and its period beside it (`62% wk`), because the line is there for one decision, how much room the plan has left; each window with what is left of it and when it refills is in the tip, in the words of a
+//! screen reader and on the card that a press opens. Where the agent has told no numbers yet
 //! the line says how it stands in the place where the figure will stand (`Press to read`, `Could not read`, `Nothing used yet`, `Sign in`, `limits_card::state_words`), with
 //! the sign that asks again beside it; the two states before the first answer (`Not read yet`, `Reading…`) are said nowhere, for the answer may be that the agent has no plan and the line would come and go
 //! (`at_hand::standing`). The tab list draws numbers and nothing else (`at_hand::listed`), so this is the one place that says each state that holds for an agent that is on. A press opens the
@@ -39,13 +40,20 @@ pub(super) struct Standing<'a> {
     pub chip_in_bar: bool,
 }
 
-/// The window that the line says: how much of it is used and how it stands.
+/// The window that the line says: which period it is of, how much of it is used and how the plan stands (`limits_card::Headline`, the one that the foot of the tab list says too).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Piece {
+    pub period: crate::limits::Period,
     /// How much of it is used, in whole per cent as the card says it.
     pub percent: u32,
     /// How it stands, by the rail's own levels: a figure at `Warn` is drawn in the ink of a warning.
     pub level: Level,
+}
+
+impl Piece {
+    fn head(&self) -> limits_card::Headline {
+        limits_card::Headline { period: self.period, percent: self.percent, level: self.level }
+    }
 }
 
 /// What the line says: the window that presses most, or the state that stands in its place.
@@ -79,8 +87,8 @@ pub(super) fn plan(standing: &Standing) -> Option<Strip> {
     }
     let said = standing.said?;
     // The window that presses most is the one that stops the work first, so its figure says how much room the plan has; the ink is the worst that any window has (`limits_card::headline`).
-    let (percent, level) = limits_card::headline(said)?;
-    let piece = Piece { percent, level };
+    let head = limits_card::headline(said)?;
+    let piece = Piece { period: head.period, percent: head.percent, level: head.level };
     // Where even it is under the number the line is for, there is nothing to say. With `FROM_PERCENT` at 0 the line is always there and the comparison cannot fail, which is what clippy says
     // and why it is let through: the number is the owner's to change, not a thing to be written out of the code.
     #[allow(clippy::absurd_extreme_comparisons)]
@@ -125,14 +133,15 @@ impl ChatView {
         let dim_ink = if quiet { theme.text_faint } else { dim(theme) };
         // The figure is in the ink of a warning where the window is going, and says what is used or what is left as the bars do (`limits_left`); the rule above goes by what is used.
         let figure_ink = if piece.level == Level::Ok || quiet { dim_ink } else { legible(theme.warn, theme) };
+        // The ring, the figure and the period are the one box that the foot of the tab list draws (`limits_card::headline_figure`), so the two places say the same window in the same way.
         let words = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(S1))
             .text_size(px(META))
-            .child(div().text_color(figure_ink).child(SharedString::from(limits_card::figure(piece.percent, crate::limits::showing_left()))))
-            .children(left.said.age().map(|age| div().text_color(dim_ink).child(SharedString::from(age.to_string()))));
+            .child(limits_card::headline_figure(&piece.head(), crate::limits::showing_left(), META, figure_ink, dim_ink, "chat-limits"))
+            .children(left.said.age().map(|age| div().text_color(dim_ink).child(SharedString::from(limits_card::old_words(age)))));
         let bare = theme.pill_hover.opacity(0.0);
         let look = ButtonCustomVariant::new(cx).color(bare).foreground(dim_ink).hover(theme.pill_hover).active(crate::design::press(&theme));
         let button = Button::new("chat-limits-pill")
@@ -145,6 +154,8 @@ impl ChatView {
             .text_size(px(META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-limits"))
+            // A reader hears the agent and each window by its period in the direction of the figure, as the foot of the tab list's piece says it (the pill is a row of cells with no word of its own).
+            .accessibility_label(SharedString::from(limits_card::spoken(&who, &left.said, crate::limits::showing_left())))
             .child(div().flex().items_center().gap(px(S1)).child(limits_card::mark(&who, dim(theme), META)).child(words));
         // The tip says each window in the card's own words, used or left as the figure does: not the words of the bar's chip, which say what is left whatever the figure says.
         let tip = limits_card::tip_of(tr!("Subscription").to_string(), &left.said, crate::limits::showing_left(), theme);
@@ -193,7 +204,7 @@ const LINE_STEM: &str = "chat-limits-line";
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::limits::{Pace, Part};
+    use crate::limits::{Pace, Part, Period};
 
     fn part(percent: u32, pace: Pace) -> Part {
         Part { percent, fill: percent as f32 / 100.0, pace, resets_in: "3h 30m".to_string(), at: "17:00".to_string() }
@@ -227,12 +238,12 @@ mod tests {
     #[test]
     fn at_eighty_five_the_figure_that_presses_is_the_one_in_the_ink_of_a_warning() {
         let strip = plan(&standing(Some(&said(Some(85), Some(30), None)))).unwrap();
-        assert_eq!(strip.piece, Some(Piece { percent: 85, level: Level::Warn }));
+        assert_eq!(strip.piece, Some(Piece { period: Period::Five, percent: 85, level: Level::Warn }));
         // A window that goes faster than its time is a warning at any figure, as the rail says it, and where another window is more used the warning is still the line's.
         let over = Said { five: Some(part(20, Pace::Over)), ..said(None, Some(10), None) };
-        assert_eq!(plan(&standing(Some(&over))).unwrap().piece, Some(Piece { percent: 20, level: Level::Warn }));
+        assert_eq!(plan(&standing(Some(&over))).unwrap().piece, Some(Piece { period: Period::Five, percent: 20, level: Level::Warn }));
         let beside = Said { five: Some(part(20, Pace::Over)), ..said(None, Some(50), None) };
-        assert_eq!(plan(&standing(Some(&beside))).unwrap().piece, Some(Piece { percent: 50, level: Level::Warn }));
+        assert_eq!(plan(&standing(Some(&beside))).unwrap().piece, Some(Piece { period: Period::Week, percent: 50, level: Level::Warn }));
     }
 
     #[test]

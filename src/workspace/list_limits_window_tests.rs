@@ -1,13 +1,14 @@
 //! The limits at the foot of the tab list (b2837, `list_limits.rs`): ONE piece for each agent that is switched on and has told its plan, in one row between the rows of the tabs and the foot's buttons: the
-//! figure of the window that presses most, and nothing else (`limits::at_hand::listed`), with the sign that asks again where the numbers are old. The rows give it their room (the list is as much shorter as the strip is tall, the foot stays
-//! where it was), nothing stands there for an agent that has told nothing, whatever state it is in, for one that is off, or where the person turned the line off, a press on a line opens the card of its plan
-//! and goes nowhere else, a press on its sign asks the agent, and in the narrowest column a line never reaches out of the column. A real window of GPUI's test platform with stand-in panes; which agents are on is
-//! what the test says (`on_in_test`), what an agent told is the stand-in of `limits::told_in_test` or what the agent's own stand-in answers when it is asked (the press that asks is the sign of a card, or of
-//! a line of old numbers; a test that has no sign to press asks by `limits::ask_now`, as the sign does), and nothing is read from the agents' files or written.
+//! ring, the figure and the period of the window that presses most, and nothing else (`limits::at_hand::listed`), with the sign that asks again where the numbers are old. The rows give it their room (the
+//! list is as much shorter as the strip is tall, the foot stays where it was), nothing stands there for an agent that has told nothing, whatever state it is in, for one that is off, or where the person turned
+//! the line off, a press on a piece opens the card of its plan and goes nowhere else, a press on its sign asks the agent, and in the narrowest column the row stays one row, nothing reaches out of the column
+//! and the agents that have no room in it are behind a chip that opens a menu of them. A real window of GPUI's test platform with stand-in panes; which agents are on is what the test says (`on_in_test`), what an
+//! agent told is the stand-in of `limits::told_in_test` or what the agent's own stand-in answers when it is asked (the press that asks is the sign of a card, or of a line of old numbers; a test that has no
+//! sign to press asks by `limits::ask_now`, as the sign does), and nothing is read from the agents' files or written. What a screen reader is given is read from the nodes that the test seam keeps.
 
 use super::agent_switch::on_in_test;
 use super::list_limits;
-use super::popover_kit::{click, spots};
+use super::popover_kit::{arrived, click, spots};
 use super::sidebar_hide_tests::settle;
 use super::tab_list_rows_tests::open;
 use super::*;
@@ -48,6 +49,18 @@ fn near(a: f32, b: f32) -> bool {
 
 fn strip_names(seen: &BTreeMap<String, [f32; 4]>) -> Vec<&String> {
     seen.keys().filter(|name| name.starts_with("side-limits")).collect()
+}
+
+/// What a reader is given of the control that is named `name`: its role, its name and its value, as the test seam keeps them (the test platform has no reader, so a test that reads this tells the
+/// window that one is reading: `screen_reader::hear`).
+fn heard(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> Option<(Option<gpui_kit::Role>, String, String)> {
+    cx.update_window(handle, |_, window, _| {
+        gpui_kit::base::test_support::snapshots(window)
+            .iter()
+            .find(|node| node.path().last().is_some_and(|id| id.to_string() == name))
+            .map(|node| (node.role(), node.label().unwrap_or_default().to_string(), node.value().unwrap_or_default().to_string()))
+    })
+    .expect("the window is open")
 }
 
 /// The bars say what is left while this lives and what is used again after it: the choice is the thread's own in a test, and the next test on the thread must not meet it.
@@ -92,6 +105,68 @@ fn a_line_stands_between_the_rows_and_the_foot_for_an_agent_that_told_and_the_ro
     assert!(words[0] >= piece[0] - 0.5 && words[0] + words[2] <= piece[0] + piece[2] + 0.5, "the words end inside the piece: {piece:?} {words:?}");
     assert!(figure[0] >= words[0] - 0.5 && figure[0] + figure[2] <= words[0] + words[2] + 0.5, "and the figure inside the words: {words:?} {figure:?}");
     assert!(piece[0] >= strip[0] - 0.5 && piece[0] + piece[2] <= strip[0] + strip[2] + 0.5, "and the piece inside the strip: {strip:?} {piece:?}");
+    // The ring of how much is used and the period of the window stand in the words with the figure: the figure never comes apart from its period.
+    let (ring, period) = (after["side-limits-claude-code-ring"], after["side-limits-claude-code-period"]);
+    assert!(ring[0] + ring[2] <= figure[0] + 0.5 && figure[0] + figure[2] <= period[0] + 0.5, "the ring, the figure and the period in this order: {ring:?} {figure:?} {period:?}");
+    assert!(period[0] + period[2] <= words[0] + words[2] + 0.5, "and the period is in the words: {words:?} {period:?}");
+}
+
+#[gpui_kit::test]
+fn a_piece_is_the_ring_the_figure_and_the_period_of_the_window_that_presses_most_and_a_reader_hears_the_window_by_its_period(cx: &mut TestAppContext) {
+    let _heard = crate::chat_ui::screen_reader::hear();
+    let _on = on_in_test(&[("Codex", false)]);
+    // Codex on a plan that has only a week: 8% of it is used, and no 5-hour window is made up for it.
+    let _told = crate::testkit::limits::told_in_test("Codex", Said { five: None, week: Some(part(8)), month: None, resets: None, old: None });
+    let (_guard, handle, ws, _clock) = scene(cx);
+    let seen = boxes(cx, handle, &ws);
+    let (words, ring, figure, period) = (seen["side-limits-codex-words"], seen["side-limits-codex-ring"], seen["side-limits-codex-window-0"], seen["side-limits-codex-period"]);
+    assert!(ring[0] + ring[2] <= figure[0] + 0.5 && figure[0] + figure[2] <= period[0] + 0.5, "the ring, the figure and the period are in this order: {ring:?} {figure:?} {period:?}");
+    assert!(period[0] - (figure[0] + figure[2]) < 8.0, "the period is right after its figure, never a line away: {figure:?} {period:?}");
+    for each in [ring, figure, period] {
+        assert!(each[0] >= words[0] - 0.5 && each[0] + each[2] <= words[0] + words[2] + 0.5, "inside the words of the piece: {words:?} {each:?}");
+        assert!((each[1] + each[3] / 2.0 - (figure[1] + figure[3] / 2.0)).abs() <= 3.0, "on one line: {figure:?} {each:?}");
+    }
+    let (role, name, _) = heard(cx, handle, "side-limits-codex").expect("a reader finds the piece");
+    assert_eq!(role, Some(gpui_kit::Role::Button), "as the thing that is pressed");
+    assert!(name.starts_with("Codex.") && name.contains("Weekly limit: 8% used"), "the agent, and the window by its period and the direction of its figure: {name}");
+    assert!(!name.contains("5-hour"), "a plan that has only a week has no 5-hour window said for it: {name}");
+}
+
+#[gpui_kit::test]
+fn a_plan_with_nothing_used_is_a_zero_in_both_periods_and_never_a_missing_reading(cx: &mut TestAppContext) {
+    let _heard = crate::chat_ui::screen_reader::hear();
+    let _on = on_in_test(&[("Antigravity", false)]);
+    let _agy = crate::testkit::limits::antigravity_present_in_test();
+    let _told = crate::testkit::limits::told_in_test("Antigravity", told(0, 0));
+    let (_guard, handle, ws, _clock) = scene(cx);
+    let seen = boxes(cx, handle, &ws);
+    for part in ["", "-ring", "-window-0", "-period"] {
+        assert!(seen.contains_key(&format!("side-limits-antigravity{part}")), "a plan that used nothing has its piece with its ring, its figure and its period: {:?}", strip_names(&seen));
+    }
+    let (_, name, _) = heard(cx, handle, "side-limits-antigravity").expect("a reader finds the piece");
+    assert!(name.contains("5-hour limit: 0% used") && name.contains("Weekly limit: 0% used"), "both periods say 0, and they are not said as nothing: {name}");
+    assert!(!name.contains("Updated"), "numbers that are fresh have no age: {name}");
+}
+
+#[gpui_kit::test]
+fn a_high_short_window_is_the_figure_and_is_said_first_and_in_words_and_where_left_is_asked_for_everything_says_left(cx: &mut TestAppContext) {
+    let _heard = crate::chat_ui::screen_reader::hear();
+    let _on = on_in_test(&[("Claude Code", false)]);
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told(78, 8));
+    let (_guard, handle, ws, _clock) = scene(cx);
+    boxes(cx, handle, &ws);
+    let (_, name, _) = heard(cx, handle, "side-limits-claude-code").expect("a reader finds the piece");
+    let (five, week) = (name.find("5-hour limit: 78% used"), name.find("Weekly limit: 8% used"));
+    assert!(five.is_some() && week.is_some() && five < week, "the window that presses most is said first: {name}");
+    assert!(name.contains("Running low"), "a window that is going says so in words, and not in its colour alone: {name}");
+    {
+        let _left = SayingLeft::on();
+        boxes(cx, handle, &ws);
+        let (_, name, _) = heard(cx, handle, "side-limits-claude-code").expect("a reader finds the piece");
+        assert!(name.contains("5-hour limit: 22% left") && name.contains("Weekly limit: 92% left"), "every figure of the piece is said as left: {name}");
+        assert!(!name.contains(" used"), "and none as used: {name}");
+        assert!(name.find("5-hour").is_some_and(|five| name.find("Weekly").is_some_and(|week| five < week)), "the window that presses most (by what is used) is still first: {name}");
+    }
 }
 
 #[gpui_kit::test]
@@ -358,10 +433,10 @@ fn the_card_of_a_line_has_its_own_sign_in_where_the_agent_asks_for_one_and_no_nu
     assert!(after.contains_key("limits-menu-sign-in"), "the answer was a sign-in and nothing is told: the card has the door to it: {:?}", after.keys().filter(|name| name.starts_with("limits-menu")).collect::<Vec<_>>());
 }
 
-// MENDED to the new fact: a line was a mark, a meter and the words of two windows, and a window that did not fit was clipped; the agents are ONE row of pieces now, and a piece goes to a row of its own where
-// the column has no room for it. What stays is that nothing reaches out of the column and that the strip is as tall as the rows that were drawn.
+// MENDED to the new fact: the agents were pieces that went to rows of their own where the column had no room (the strip was as tall as the rows that were drawn); they are ONE row now, and the ones that
+// have no room in it are behind a chip. What stays is that nothing reaches out of the column, and that the strip is as tall as the rule says.
 #[gpui_kit::test]
-fn in_the_narrowest_column_no_piece_reaches_out_of_it_and_the_strip_is_as_tall_as_the_rows_that_were_drawn(cx: &mut TestAppContext) {
+fn in_the_narrowest_column_nothing_reaches_out_of_it_and_the_strip_is_one_row_as_tall_as_it_was_told(cx: &mut TestAppContext) {
     let _on = on_in_test(&[("Claude Code", false), ("Codex", false), ("Antigravity", false)]);
     let _agy = crate::testkit::limits::antigravity_present_in_test();
     let _claude = crate::testkit::limits::told_in_test("Claude Code", told(100, 100));
@@ -373,14 +448,147 @@ fn in_the_narrowest_column_no_piece_reaches_out_of_it_and_the_strip_is_as_tall_a
         cx.update(|cx| ws.update(cx, |ws, _| ws.sidebar.width = Some(width)));
         let seen = boxes(cx, handle, &ws);
         let (side, strip) = (seen["sidebar"], seen["side-limits"]);
-        let pieces: Vec<[f32; 4]> = ["claude-code", "codex", "antigravity"].iter().map(|who| seen[&format!("side-limits-{who}")]).collect();
-        for piece in &pieces {
-            assert!(piece[0] >= side[0] - 0.5 && piece[0] + piece[2] <= side[0] + side[2] + 0.5, "{width}: the piece is inside the column: {side:?} {piece:?}");
+        let drawn: Vec<(&str, [f32; 4])> = ["claude-code", "codex", "antigravity", "more"]
+            .into_iter()
+            .filter_map(|who| seen.get(&format!("side-limits-{who}")).map(|found| (who, *found)))
+            .collect();
+        assert!(drawn.iter().any(|(who, _)| *who == "claude-code"), "{width}: the agent that presses most is always in the row: {:?}", strip_names(&seen));
+        for (who, found) in &drawn {
+            assert!(found[0] >= side[0] - 0.5 && found[0] + found[2] <= side[0] + side[2] + 0.5, "{width}: {who} is inside the column: {side:?} {found:?}");
         }
-        let mut tops: Vec<i32> = pieces.iter().map(|piece| (piece[1] * 2.0).round() as i32).collect();
-        tops.sort_unstable();
+        let mut tops: Vec<i32> = drawn.iter().map(|(_, found)| (found[1] * 2.0).round() as i32).collect();
         tops.dedup();
-        assert!(near(strip[3], list_limits::height(tops.len())), "{width}: the strip is as tall as the {} row(s) that were drawn: {strip:?}", tops.len());
-        assert!(tops.len() <= pieces.len(), "{width}: no more rows than pieces");
+        assert_eq!(tops.len(), 1, "{width}: one row, however many agents there are: {drawn:?}");
+        assert!(near(strip[3], list_limits::height(1)), "{width}: the strip is as tall as the rule says for one row: {strip:?}");
     }
+}
+
+#[gpui_kit::test]
+fn where_the_row_has_no_room_for_every_agent_a_chip_stands_for_the_rest_and_a_press_on_it_opens_a_menu_of_them_that_opens_their_cards(cx: &mut TestAppContext) {
+    let _heard = crate::chat_ui::screen_reader::hear();
+    let _on = on_in_test(&[("Claude Code", false), ("Codex", false), ("Antigravity", false)]);
+    let _agy = crate::testkit::limits::antigravity_present_in_test();
+    let _claude = crate::testkit::limits::told_in_test("Claude Code", told(100, 100));
+    let _codex = crate::testkit::limits::told_in_test("Codex", told(62, 38));
+    let _antigravity = crate::testkit::limits::told_in_test("Antigravity", told(5, 5));
+    let (_guard, handle, ws, _clock) = scene(cx);
+    cx.update(|cx| ws.update(cx, |ws, _| ws.sidebar.width = Some(crate::sidebar::LEAST)));
+    let narrow = boxes(cx, handle, &ws);
+    assert!(narrow.contains_key("side-limits-more"), "the column has no room for three: a chip stands for the rest: {:?}", strip_names(&narrow));
+    let shown: Vec<&str> = ["claude-code", "codex", "antigravity"].into_iter().filter(|who| narrow.contains_key(&format!("side-limits-{who}"))).collect();
+    assert!(shown.first() == Some(&"claude-code") && shown.len() < 3, "the agent that presses most stays, and not every agent is in the row: {shown:?}");
+    let (strip, chip) = (narrow["side-limits"], narrow["side-limits-more"]);
+    assert!(near(strip[3], list_limits::height(1)), "the row is as tall with the chip as without it: {strip:?}");
+    assert!(shown.iter().all(|who| narrow[&format!("side-limits-{who}")][0] + narrow[&format!("side-limits-{who}")][2] <= chip[0] + 0.5), "the chip is after the pieces: {chip:?}");
+    // A reader finds the chip as a button that is named by what it stands for.
+    let (role, name, _) = heard(cx, handle, "side-limits-more").expect("a reader finds the chip");
+    assert_eq!(role, Some(gpui_kit::Role::Button));
+    let hidden: Vec<&str> = ["Claude Code", "Codex", "Antigravity"].into_iter().filter(|who| !shown.iter().any(|shown| who.to_lowercase().replace(' ', "-") == *shown)).collect();
+    assert!(hidden.iter().all(|who| name.contains(who)) && !name.contains("Claude Code"), "named by the agents that it stands for: {name}");
+
+    click(cx, handle, "side-limits", "side-limits-more");
+    let menu = boxes(cx, handle, &ws);
+    let rows: Vec<&String> = menu.keys().filter(|name| name.starts_with("limits-more-")).collect();
+    assert_eq!(rows.len(), hidden.len(), "a line for each agent that has no piece, and for no other: {rows:?}");
+    click(cx, handle, "limits-more", "limits-more-0");
+    let card = boxes(cx, handle, &ws);
+    assert!(card.keys().any(|name| name.starts_with("limits-menu-head")), "a press on a line opens the card of that plan: {:?}", card.keys().filter(|name| name.starts_with("limits-")).collect::<Vec<_>>());
+    assert!(!card.keys().any(|name| name.starts_with("limits-more-")), "and the menu of the rest is gone, so that two menus are never open");
+
+    // With the column as wide as it goes every agent has its piece and no chip stands in the row.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.sidebar.menu = None));
+    cx.update(|cx| ws.update(cx, |ws, _| ws.sidebar.width = Some(crate::sidebar::MOST)));
+    let wide = boxes(cx, handle, &ws);
+    assert!(!wide.contains_key("side-limits-more"), "room for all: no chip: {:?}", strip_names(&wide));
+}
+
+#[gpui_kit::test]
+fn the_card_has_one_figure_for_each_window_the_one_that_presses_most_first_and_a_reader_hears_each_by_its_period_in_the_direction_of_the_figure(cx: &mut TestAppContext) {
+    let _heard = crate::chat_ui::screen_reader::hear();
+    let _on = on_in_test(&[("Codex", false)]);
+    let _told = crate::testkit::limits::told_in_test("Codex", told(15, 33));
+    let (_guard, handle, ws, _clock) = scene(cx);
+    boxes(cx, handle, &ws);
+    click(cx, handle, "side-limits", "side-limits-codex");
+    arrived(cx, handle, "limits-menu");
+    let open = boxes(cx, handle, &ws);
+    // The week presses more, so it is the first section, and each section is a meter that a reader finds by the window's name.
+    let (first, second) = (heard(cx, handle, "limits-menu-0").expect("the first section"), heard(cx, handle, "limits-menu-1").expect("the second section"));
+    assert_eq!((first.0, first.1.as_str()), (Some(gpui_kit::Role::Meter), "Weekly limit"));
+    assert!(first.2.starts_with("33% used"), "its value is its one figure, in the direction that the figure is said: {}", first.2);
+    assert_eq!((second.0, second.1.as_str()), (Some(gpui_kit::Role::Meter), "5-hour limit"));
+    assert!(second.2.starts_with("15% used"), "{}", second.2);
+    for at in 0..2 {
+        let name = |part: &str| format!("limits-menu-{at}-{part}");
+        for part in ["title", "resets", "used", "bar"] {
+            assert!(open.contains_key(&name(part)), "{} is drawn: {:?}", name(part), open.keys().filter(|name| name.starts_with("limits-menu")).collect::<Vec<_>>());
+        }
+        assert!(!open.contains_key(&name("left")), "a window is one figure: what is left is not said beside what is used");
+        let (title, used, bar) = (open[&name("title")], open[&name("used")], open[&name("bar")]);
+        assert!(title[0] + title[2] <= used[0] + 0.5, "the period at the left of the figure: {title:?} {used:?}");
+        assert!(bar[1] >= title[1] + title[3] - 0.5 && bar[1] >= used[1] + used[3] - 0.5, "the bar is under the line of the words and the figure: {title:?} {used:?} {bar:?}");
+        assert!(bar[0] <= title[0] + 0.5 && bar[0] + bar[2] >= used[0] + used[2] - 0.5, "and as wide as that line: {title:?} {used:?} {bar:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn where_left_is_asked_for_the_card_says_each_window_as_left_in_its_figure_its_value_and_its_bar(cx: &mut TestAppContext) {
+    let _heard = crate::chat_ui::screen_reader::hear();
+    let _left = SayingLeft::on();
+    let _on = on_in_test(&[("Codex", false)]);
+    let _told = crate::testkit::limits::told_in_test("Codex", told(15, 33));
+    let (_guard, handle, ws, _clock) = scene(cx);
+    boxes(cx, handle, &ws);
+    click(cx, handle, "side-limits", "side-limits-codex");
+    arrived(cx, handle, "limits-menu");
+    boxes(cx, handle, &ws);
+    let first = heard(cx, handle, "limits-menu-0").expect("the first section");
+    assert!(first.2.starts_with("67% left") && !first.2.contains("used"), "the week, 33% used, is 67% left: {}", first.2);
+    let (_, name, _) = heard(cx, handle, "side-limits-codex").expect("a reader finds the piece under the card");
+    assert!(name.contains("Weekly limit: 67% left") && name.contains("5-hour limit: 85% left"), "the piece says the same direction as the card: {name}");
+}
+
+#[gpui_kit::test]
+fn a_card_that_is_open_over_a_piece_follows_the_answer_that_comes_while_it_is_open(cx: &mut TestAppContext) {
+    let _heard = crate::chat_ui::screen_reader::hear();
+    let _on = on_in_test(&[("Antigravity", false)]);
+    let _agy = crate::testkit::limits::antigravity_present_in_test();
+    // It told a while ago: its numbers are old, and the card of its plan opens over the piece.
+    let _first = crate::testkit::limits::answer_antigravity_in_test(Ok(said_a_while_ago()));
+    assert!(limits::ask_now("Antigravity"), "the first question went out");
+    let (_guard, handle, ws, _clock) = scene(cx);
+    boxes(cx, handle, &ws);
+    let (_, piece, _) = heard(cx, handle, "side-limits-antigravity").expect("a reader finds the piece");
+    assert!(piece.contains("Updated"), "numbers that are old say how old they are: {piece}");
+    click(cx, handle, "side-limits", "side-limits-antigravity");
+    let open = boxes(cx, handle, &ws);
+    assert!(open.contains_key("limits-menu-0-used"), "the card has the numbers it was told: {:?}", open.keys().filter(|name| name.starts_with("limits-menu")).collect::<Vec<_>>());
+    assert!(heard(cx, handle, "limits-menu-0").is_some_and(|node| node.2.starts_with("61% used")), "the week is 61% used");
+    // A question that went out from elsewhere (its Thread's line, or the card's own sign) comes back with other numbers while the card is open.
+    let now = limits::now();
+    let fresh = limits::Limits { week: Some(limits::Window { used: 70.0, resets_at: now + 4 * 86_400 }), seen_at: now, ..said_when_asked() };
+    let _second = crate::testkit::limits::answer_antigravity_in_test(Ok(fresh));
+    assert!(limits::ask_now("Antigravity"), "the second question went out");
+    let after = boxes(cx, handle, &ws);
+    assert!(after.contains_key("limits-menu-0-used"), "the card is still open: {:?}", after.keys().filter(|name| name.starts_with("limits-menu")).collect::<Vec<_>>());
+    assert!(heard(cx, handle, "limits-menu-0").is_some_and(|node| node.2.starts_with("70% used")), "and says what came, not what it had");
+    let (_, piece, _) = heard(cx, handle, "side-limits-antigravity").expect("a reader finds the piece");
+    assert!(!piece.contains("Updated"), "the numbers are fresh: the piece does not say that they are old: {piece}");
+}
+
+#[gpui_kit::test]
+fn numbers_that_went_while_the_card_was_open_leave_no_zero_in_their_place(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Antigravity", false)]);
+    let _agy = crate::testkit::limits::antigravity_present_in_test();
+    let numbers = crate::testkit::limits::told_in_test("Antigravity", told(40, 10));
+    let (_guard, handle, ws, _clock) = scene(cx);
+    boxes(cx, handle, &ws);
+    click(cx, handle, "side-limits", "side-limits-antigravity");
+    let open = boxes(cx, handle, &ws);
+    assert!(open.contains_key("limits-menu-0-used"), "the card has the numbers: {:?}", open.keys().filter(|name| name.starts_with("limits-menu")).collect::<Vec<_>>());
+    // Every window it told is over: what the agent said is void, and nothing is drawn in its place that says that it is 0.
+    drop(numbers);
+    let after = boxes(cx, handle, &ws);
+    assert!(!after.keys().any(|name| name.starts_with("limits-menu-0")), "no section is left for a window that nothing told: {:?}", after.keys().filter(|name| name.starts_with("limits-menu")).collect::<Vec<_>>());
+    assert!(!after.keys().any(|name| name.starts_with("side-limits-antigravity")), "and no piece: {:?}", strip_names(&after));
 }

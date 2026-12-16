@@ -38,5 +38,5 @@ fn the_words_of_a_reset_are_the_same_seconds_in_a_russian_window() {
     }
     // The pace line is made from the same words: half of a week gone, 80% used, is 21 hours to full.
     let part = Part { percent: 80, fill: 0.8, pace: Pace::Over, resets_in: crate::elapsed::span_fine(302_400), at: "17:00".to_string() };
-    assert_eq!(full_in_of(Which::Week, &part), Some(super::pace::FullIn::Hours(21)));
+    assert_eq!(full_in_of(Period::Week, &part), Some(super::pace::FullIn::Hours(21)));
 }

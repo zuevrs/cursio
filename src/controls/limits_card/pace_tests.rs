@@ -128,26 +128,26 @@ fn the_line_has_the_three_forms_of_a_count_in_russian_in_each_unit_and_no_englis
 #[test]
 fn a_window_has_a_pace_line_where_the_pace_says_when_it_is_full_and_nowhere_else() {
     // Half of a week has passed (3d 12h are left) and 80% is used: the other 20% takes a quarter of what has passed, 21 hours.
-    assert_eq!(full_in_of(Which::Week, &over(80, "3d 12h")), Some(FullIn::Hours(21)));
+    assert_eq!(full_in_of(Period::Week, &over(80, "3d 12h")), Some(FullIn::Hours(21)));
     // Two hours of the five have passed (three are left) and 60% is used: the other 40% takes two thirds of the two hours, one hour and twenty minutes.
-    assert_eq!(full_in_of(Which::Five, &over(60, "3h")), Some(FullIn::Hours(1)));
+    assert_eq!(full_in_of(Period::Five, &over(60, "3h")), Some(FullIn::Hours(1)));
     // A month, ten days gone, 20 left, half used: another ten days.
-    assert_eq!(full_in_of(Which::Month, &over(50, "20d")), Some(FullIn::Days(10)));
+    assert_eq!(full_in_of(Period::Month, &over(50, "20d")), Some(FullIn::Days(10)));
     // The same numbers in a window that the card does not mark as going faster than its time say nothing: the line follows the dot beside the figure, and never says what the dot does not.
-    assert_eq!(full_in_of(Which::Week, &on(80, "3d 12h")), None);
-    assert_eq!(full_in_of(Which::Week, &Part { pace: Pace::Under, ..over(80, "3d 12h") }), None);
+    assert_eq!(full_in_of(Period::Week, &on(80, "3d 12h")), None);
+    assert_eq!(full_in_of(Period::Week, &Part { pace: Pace::Under, ..over(80, "3d 12h") }), None);
     // Marked as going faster, but the window's numbers do not say when: the first tenth of the five hours, a window that is used up, one that is not used, and one that resets now.
-    assert_eq!(full_in_of(Which::Five, &over(30, "4h 50m")), None);
-    assert_eq!(full_in_of(Which::Five, &over(100, "1h")), None);
-    assert_eq!(full_in_of(Which::Five, &over(0, "3h")), None);
-    assert_eq!(full_in_of(Which::Five, &over(60, "now")), None);
+    assert_eq!(full_in_of(Period::Five, &over(30, "4h 50m")), None);
+    assert_eq!(full_in_of(Period::Five, &over(100, "1h")), None);
+    assert_eq!(full_in_of(Period::Five, &over(0, "3h")), None);
+    assert_eq!(full_in_of(Period::Five, &over(60, "now")), None);
     // A time that is no time, and a reset further off than the window is long, are no place in the window to read a pace from.
-    assert_eq!(full_in_of(Which::Five, &over(60, "")), None);
-    assert_eq!(full_in_of(Which::Five, &over(60, "soon")), None);
-    assert_eq!(full_in_of(Which::Five, &over(60, "6h")), None);
+    assert_eq!(full_in_of(Period::Five, &over(60, "")), None);
+    assert_eq!(full_in_of(Period::Five, &over(60, "soon")), None);
+    assert_eq!(full_in_of(Period::Five, &over(60, "6h")), None);
     // It is not used further ahead of its time than the margin: 99% used with ten minutes left of the five hours is only about on its pace.
-    assert_eq!(full_in_of(Which::Five, &over(99, "10m")), None);
-    assert_eq!(full_in_of(Which::Five, &over(97, "20m")), None);
+    assert_eq!(full_in_of(Period::Five, &over(99, "10m")), None);
+    assert_eq!(full_in_of(Period::Five, &over(97, "20m")), None);
 }
 
 #[test]
@@ -164,19 +164,23 @@ fn the_line_under_the_blocks_is_said_only_for_a_window_that_goes_faster_and_has_
     assert!(!unexplained(&said(None, None, None)));
 }
 
+// MENDED to the new fact: a section has no frame, so the line that says when a window is full stands in its section with the room of the section (`SECTION_GAP`), and the one line under the sections has
+// the gap of the column (`GAP`): they are two heights now, and each is measured against the same windows with the pace turned off, so that the words of a section (which may wrap) are the same on both sides.
 #[test]
-fn the_height_counts_a_line_in_each_block_that_has_one_and_the_line_under_the_blocks_once() {
-    let line = design::SM + card_kit::NOTE_LINE;
+fn the_height_counts_a_line_in_each_section_that_has_one_and_the_line_under_the_sections_once() {
+    let (in_section, under) = (SECTION_GAP + card_kit::NOTE_LINE, GAP + card_kit::NOTE_LINE);
     let quiet = height(&said(Some(on(60, "3h")), Some(on(80, "3d 12h")), None));
-    // The week goes faster and says when it is full: its block is one line taller, and nothing is added under the blocks.
-    assert!(same(height(&said(Some(on(60, "3h")), Some(over(80, "3d 12h")), None)) - quiet, line));
-    // Both say it: a line in each block.
-    assert!(same(height(&said(Some(over(60, "3h")), Some(over(80, "3d 12h")), None)) - quiet, 2.0 * line));
-    // A window that goes faster and says no more than that: the one line under the blocks, however many say it.
-    assert!(same(height(&said(Some(over(10, "3h 30m")), Some(on(80, "3d 12h")), None)) - quiet, line));
-    assert!(same(height(&said(Some(over(10, "3h 30m")), Some(over(10, "3h 30m")), None)) - quiet, line));
-    // One of each is a line in the block and the line under the blocks.
-    assert!(same(height(&said(Some(over(10, "3h 30m")), Some(over(80, "3d 12h")), None)) - quiet, 2.0 * line));
+    // The week goes faster and says when it is full: its section is one line taller, and nothing is added under the sections.
+    assert!(same(height(&said(Some(on(60, "3h")), Some(over(80, "3d 12h")), None)) - quiet, in_section));
+    // Both say it: a line in each section.
+    assert!(same(height(&said(Some(over(60, "3h")), Some(over(80, "3d 12h")), None)) - quiet, 2.0 * in_section));
+    // A window that goes faster and says no more than that: the one line under the sections, however many say it.
+    let calm = height(&said(Some(on(10, "3h 30m")), Some(on(80, "3d 12h")), None));
+    assert!(same(height(&said(Some(over(10, "3h 30m")), Some(on(80, "3d 12h")), None)) - calm, under));
+    let both = height(&said(Some(on(10, "3h 30m")), Some(on(10, "3h 30m")), None));
+    assert!(same(height(&said(Some(over(10, "3h 30m")), Some(over(10, "3h 30m")), None)) - both, under));
+    // One of each is a line in the section and the line under the sections.
+    assert!(same(height(&said(Some(over(10, "3h 30m")), Some(over(80, "3d 12h")), None)) - calm, in_section + under));
 }
 
 #[test]

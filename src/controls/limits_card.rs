@@ -1,8 +1,12 @@
-//! The card of ONE agent's plan limits (`design39_rich_cards_modes_limits_hover`, the owner's picture b01 of MonoCode): the agent's mark and name with when what it told is from,
-//! then a block for each window it told (`5-hour limit`, `Weekly limit`, `Monthly limit`, the month being where a plan has one in the week's place: Codex on Free and Go): the
-//! window's name and `N% used`, a thin bar, `N% remaining` and `Resets in 3h 30m`, and under them, for a window that is used up faster than its time passes, one dim line of when it is full at
-//! that pace (`pace`). It is made of the kit (`card_kit`) and of what `limits::Said` already says, so the foot's card of the Usage panel, the list beside the plan's row of the Thread's menu and
-//! the plan part of an agent's page in Settings draw the same card, and a number is said in one place.
+//! The card of ONE agent's plan limits (`design39_rich_cards_modes_limits_hover`, the owner's picture b01 of MonoCode, and the compact usage that he confirmed on 12-16): the agent's mark and name with when what it
+//! told is from, then a section for each window it told, the one that presses most first (`Said::ranked`, the order of the foot of the tab list's own figure): one line with the period and when it resets at its
+//! left (`Weekly \u{b7} Resets in 6d 3h`, `5-hour`, `Weekly`, `Monthly`, the month being where a plan has one in the week's place: Codex on Free and Go) and ONE figure at its right, `N% used` (or `N% left` where
+//! the person asked the bars to say that), and under the line a bar that is filled as far as the figure says; a window that is used up faster than its time passes has under them one dim line of when it is full
+//! at that pace (`pace`). The sections stand in no frame of their own, and a hairline is between two of them. It is made of the kit (`card_kit`) and of what `limits::Said` already says, so the foot's
+//! card of the Usage panel, the list beside the plan's row of the Thread's menu and the plan part of an agent's page in Settings draw the same card, and a number is said in one place.
+//!
+//! The quiet lines of the plan (the foot of the tab list, the line under the field) say the section that comes first as ONE figure with its ring and its period beside it (`headline`,
+//! `headline_figure`): `8% wk` of the week and `8% 5h` of the 5 hours are not the same thing.
 //!
 //! The bar is a fill, so its colour is a DOT token (`done`, `waiting`, `danger`, by the same level as the rail's bars: `rail::Level`), never the accent. The card reaches no
 //! network: the agent told these numbers a while ago and the card says how long (`Updated 4m ago`). The agents that can be asked again, Codex, Antigravity and Cursor Agent (`limits::can_ask`), have a refresh
@@ -12,7 +16,7 @@
 use super::card_kit::{self, Lead, Row};
 use crate::design::{self, Tone};
 use crate::limits::at_hand::{self, Kind, Outcome};
-use crate::limits::{Ask, Pace, Part, Said};
+use crate::limits::{Ask, Pace, Part, Period, Said, Share};
 use crate::rail::Level;
 use crate::scale::px;
 use crate::sessions::Product;
@@ -41,60 +45,78 @@ pub struct Facts<'a> {
     pub plan: Option<String>,
 }
 
-/// The three windows that an agent can tell.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Which {
-    Five,
-    Week,
-    Month,
-}
-
-impl Which {
-    fn title(self) -> &'static str {
-        match self {
-            Which::Five => tr!("5-hour limit"),
-            Which::Week => tr!("Weekly limit"),
-            Which::Month => tr!("Monthly limit"),
-        }
-    }
-
-    /// How long the window stands for, in seconds.
-    fn span(self) -> u64 {
-        match self {
-            Which::Five => crate::limits::FIVE_HOURS as u64,
-            Which::Week => crate::limits::WEEK as u64,
-            Which::Month => crate::limits::MONTH as u64,
-        }
-    }
-
-    /// The window as the quiet line under the field says it.
-    fn short(self) -> &'static str {
-        match self {
-            Which::Five => tr!("5h"),
-            Which::Week => tr!("Week"),
-            Which::Month => tr!("Month"),
-        }
+/// The window of a period in full: the name of its section in the card, and of the window in what a screen reader says.
+pub fn title(period: Period) -> &'static str {
+    match period {
+        Period::Five => tr!("5-hour limit"),
+        Period::Week => tr!("Weekly limit"),
+        Period::Month => tr!("Monthly limit"),
     }
 }
 
-/// The plan as a person reads it: the agent's own word with a capital and the word `plan` (`plus` is `Plus plan`), none where the agent said nothing or only blanks.
-pub fn plan_words(plan: Option<&str>) -> Option<String> {
+/// The window as the label of a small meter says it (the bars of an account in Settings).
+pub fn short(period: Period) -> &'static str {
+    match period {
+        Period::Five => tr!("5h"),
+        Period::Week => tr!("Week"),
+        Period::Month => tr!("Month"),
+    }
+}
+
+/// The period as the word that leads a window's line in the card (`Weekly \u{b7} Resets in 6d 3h`): one word, where `title` is the window in full.
+pub fn period_word(period: Period) -> &'static str {
+    match period {
+        Period::Five => tr!("5-hour"),
+        Period::Week => tr!("Weekly"),
+        Period::Month => tr!("Monthly"),
+    }
+}
+
+/// The period as the quiet lines of the plan say it beside a figure, in a word or two that stands next to the number and is never left to wrap away from it (`8% wk`, `78% 5h`).
+pub fn tag(period: Period) -> &'static str {
+    match period {
+        Period::Five => tr!("5h"),
+        Period::Week => tr!("wk"),
+        Period::Month => tr!("mo"),
+    }
+}
+
+/// How long a window of this period stands for, in seconds.
+fn span_of(period: Period) -> u64 {
+    period.span().max(0) as u64
+}
+
+/// The plan's name as the agent says it, with a capital (`plus` is `Plus`): none where the agent said nothing or only blanks.
+pub fn plan_name(plan: Option<&str>) -> Option<String> {
     let plan = plan?.trim();
     let mut letters = plan.chars();
     let first = letters.next()?;
-    let plan = format!("{}{}", first.to_uppercase(), letters.as_str());
-    Some(tr_f!("{plan} plan", plan = plan))
+    Some(format!("{}{}", first.to_uppercase(), letters.as_str()))
 }
 
-/// The words under the agent's name in the head: the plan where the agent says it, then when it told (`Plus plan \u{b7} Updated 4m ago`), while Codex is being asked that it is
+/// The plan as a person reads it where nothing else says whose it is: its name and the word `plan` (`plus` is `Plus plan`), none where the agent said nothing or only blanks.
+pub fn plan_words(plan: Option<&str>) -> Option<String> {
+    plan_name(plan).map(|plan| tr_f!("{plan} plan", plan = plan))
+}
+
+/// The words under the agent's name in a head: the plan where the agent says it, then when it told (`Plus plan \u{b7} Updated 4m ago`), while Codex is being asked that it is
 /// (`Asking Codex...`), and when asking went wrong what went wrong in its place (it is for half a minute, and then the age is back). One line, whatever it says: the card's height
-/// is counted before it opens (`height`).
+/// is counted before it opens (`height`). A place that has the agent's name above it says the plan by its name alone (`card_note`).
 pub fn head_note(name: &str, plan: Option<&str>, updated: Option<&str>, ask: Option<&Ask>) -> Option<String> {
+    words_under_name(name, plan_words(plan), updated, ask)
+}
+
+/// The words under the agent's name in the head of its usage card, where the name is the title: the same as `head_note` but the plan stands by its name alone (`Plus \u{b7} Updated 4m ago`).
+pub fn card_note(name: &str, plan: Option<&str>, updated: Option<&str>, ask: Option<&Ask>) -> Option<String> {
+    words_under_name(name, plan_name(plan), updated, ask)
+}
+
+fn words_under_name(name: &str, plan: Option<String>, updated: Option<&str>, ask: Option<&Ask>) -> Option<String> {
     match ask {
         Some(Ask::Asking) => Some(tr_f!("Asking {name}\u{2026}", name = name)),
         Some(Ask::Failed(words)) => Some(on_the_line(words)),
         _ => {
-            let words: Vec<String> = plan_words(plan).into_iter().chain(updated.map(|ago| tr_f!("Updated {ago}", ago = ago))).collect();
+            let words: Vec<String> = plan.into_iter().chain(updated.map(|ago| tr_f!("Updated {ago}", ago = ago))).collect();
             (!words.is_empty()).then(|| words.join(" \u{b7} "))
         }
     }
@@ -175,20 +197,16 @@ pub fn meter(part: &Part, width: Option<f32>, height: f32, on: Tone, theme: &The
         .child(div().h_full().w(gpui_kit::relative(part.shown_fill().clamp(0.0, 1.0))).shaped(Form::Round).bg(tone))
 }
 
-/// The windows that the agent told, the most used first and no more than `most` of them, each with its short name (`5h`, `Week`, `Month`).
-/// Two windows that are as used as each other stand in the card's order. The quiet lines say the one that presses most (`headline`), and the card that a press on them opens has all of them.
-pub fn pressing(said: &Said, most: usize) -> Vec<(&'static str, &Part)> {
-    let mut windows: Vec<(&'static str, &Part)> = told(said).into_iter().map(|(which, part)| (which.short(), part)).collect();
-    // The sort is stable, so a tie keeps the card's order.
-    windows.sort_by_key(|window| std::cmp::Reverse(window.1.percent));
-    windows.truncate(most);
-    windows
-}
-
 /// The figure of a window as the quiet lines of the plan say it (the foot of the tab list and the line under the field): what is used (`62%`), or what is left where the person asked the bars to say that
 /// (`38% left`, `limits_left`). The rule that draws a figure in the ink of a warning goes by what is used.
 pub fn figure(percent: u32, left: bool) -> String {
     if left { tr_f!("{percent}% left", percent = 100u32.saturating_sub(percent)) } else { format!("{percent}%") }
+}
+
+/// How full the ring beside a figure is: what is used, or what is left where the bars say that, as the figure beside it says. A window that used nothing is an empty ring and says `0%`, and a window that
+/// is used up is a full one: the ring is made of the figure and never of what the agent said before it was cut to a whole percent, so the two cannot differ (`figures::ring_step`).
+pub fn ring_share(percent: u32, left: bool) -> f64 {
+    f64::from(if left { 100u32.saturating_sub(percent) } else { percent.min(100) })
 }
 
 /// The agent's mark for the quiet lines of the plan, flat as the marks of the list are: its logo at the small size of an icon in `ink`, or its letters at `size` where it has no logo.
@@ -199,35 +217,105 @@ pub fn mark(who: &str, ink: Hsla, size: f32) -> AnyElement {
     }
 }
 
-/// What the quiet lines of the plan (the foot of the tab list, the line under the field) say of ONE agent: how much of the window that presses most is used, and how the plan stands by the worst of its
-/// windows, so that a window that is going faster than its time is not left unsaid where another is more used. None where no window was told.
-pub fn headline(said: &Said) -> Option<(u32, Level)> {
-    let &(_, tightest) = pressing(said, 1).first()?;
-    let level = told(said).into_iter().map(|(_, part)| Level::of(part)).fold(Level::Ok, |worst, level| match (worst, level) {
+/// What the quiet lines of the plan (the foot of the tab list, the line under the field) say of ONE agent: the window that presses most, with its period (`Said::pressing`, the one rule for it: the figure, the
+/// ring and the period are all that window's, whichever way the bars are asked to say it), how much of it is used, and how the plan stands by the worst of ALL its windows, so that a window that is going faster
+/// than its time is not left unsaid where another is more used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Headline {
+    pub period: Period,
+    /// How much of the window is used, in whole per cent as the card says it.
+    pub percent: u32,
+    pub level: Level,
+}
+
+/// The headline of a plan. None where no window was told. A window that was told and used nothing is a headline of `0%` (a figure of 0 is a figure).
+pub fn headline(said: &Said) -> Option<Headline> {
+    let share = said.pressing()?;
+    let level = said.shares().into_iter().map(|share| Level::of(share.part)).fold(Level::Ok, |worst, level| match (worst, level) {
         (Level::Danger, _) | (_, Level::Danger) => Level::Danger,
         (Level::Warn, _) | (_, Level::Warn) => Level::Warn,
         _ => Level::Ok,
     });
-    Some((tightest.percent, level))
+    Some(Headline { period: share.period, percent: share.part.percent, level })
+}
+
+/// How big the ring beside a figure is: the size of the agent's mark, so that the two read as a pair.
+pub const RING: f32 = super::ICON_SMALL;
+
+/// The quiet lines' figure of a headline, in one box that never breaks: the ring of how much is used, the figure (`8%`) and the period it is of (`wk`) right after it. A figure that warns is drawn in `ink` and
+/// in the medium weight, so that it does not rest on its colour alone (the ring says how full the window is by its shape, and the words of a screen reader say it too). `period_ink` is the quiet ink of the period.
+/// The parts are named `{stem}-ring`, `{stem}-window-0` (the figure) and `{stem}-period` for a script.
+pub fn headline_figure(head: &Headline, left: bool, size: f32, ink: Hsla, period_ink: Hsla, stem: &str) -> Div {
+    let named = |part: &str, element: Div| {
+        let name = format!("{stem}-{part}");
+        crate::probe::named(element, move || name)
+    };
+    let said = div().flex_none().text_color(ink).when(head.level != Level::Ok, |this| this.font_weight(crate::theme::medium())).child(SharedString::from(figure(head.percent, left)));
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(design::XS))
+        .text_size(px(size))
+        .child(named("ring", div().flex_none().size(px(RING)).child(crate::widgets::ring(ring_share(head.percent, left), RING, ink))))
+        .child(named("window-0", said))
+        .child(named("period", div().flex_none().text_color(period_ink).child(tag(head.period))))
+}
+
+/// The windows of a plan, as they are said: the one that presses most first (`Said::ranked`).
+fn told(said: &Said) -> Vec<Share<'_>> {
+    said.ranked()
 }
 
 /// What resting the pointer on one of the quiet lines of the plan says of each window the agent told (the foot of the tab list, the line under the field): a line in the card's own words and the window's
-/// language (`5-hour limit: 85% used · Resets in 1h (13:58)`). The window is said used or left as the figure of the line says it (`block_words`), so that a tip never gives the number of the figure
-/// another meaning.
+/// language (`5-hour limit: 85% used · Resets in 1h (13:58)`), the one that presses most first. The window is said used or left as the figure of the line says it (`block_words`), so that a tip never gives the
+/// number of the figure another meaning.
 pub fn window_lines(said: &Said, left: bool) -> Vec<String> {
     told(said)
         .into_iter()
-        .map(|(which, part)| {
-            let (head, _) = block_words(part, left);
-            let clock = if part.at.is_empty() { String::new() } else { format!(" ({})", part.at) };
-            format!("{}: {head} \u{b7} {}{clock}", which.title(), resets_words(part))
+        .map(|share| {
+            let head = block_words(share.part, left);
+            format!("{}: {head} \u{b7} {}", title(share.period), resets_line(share.part))
         })
         .collect()
+}
+
+/// The word that says a window is going, for what is read and for the card, where the figure's colour is not seen: `Limit reached` from the whole, `Almost used up` from nine in ten, `Running low` from three in four
+/// (the rail's own levels: `Level::of`). None under that, and a window that goes faster than its time says it in its own line (`pace`, `unexplained`).
+pub fn state_word(part: &Part) -> Option<&'static str> {
+    match part.percent {
+        100.. => Some(tr!("Limit reached")),
+        90.. => Some(tr!("Almost used up")),
+        75.. => Some(tr!("Running low")),
+        _ => None,
+    }
+}
+
+/// One window as a screen reader says it, in the direction of the figure beside it and with its period in full: `Weekly limit: 8% used. Resets in 6d 9h (Tue 08:59)`, and `Weekly limit: 92% left`
+/// where the bars say what is left. A window that is going says so after it, in words.
+pub fn window_spoken(share: Share<'_>, left: bool) -> String {
+    let mut words = vec![format!("{}: {}", title(share.period), block_words(share.part, left)), resets_line(share.part)];
+    words.extend(state_word(share.part).map(str::to_string));
+    words.join(". ")
+}
+
+/// What a screen reader says of a plan's quiet line: the agent, each window it told (the one that presses most first, as the figure is), and how long ago it told them where that is long ago. Said in the
+/// direction of the figure (`left`), so that a number is never read as used where the eye reads it as left.
+pub fn spoken(who: &str, said: &Said, left: bool) -> String {
+    let mut words = vec![who.to_string()];
+    words.extend(told(said).into_iter().map(|share| window_spoken(share, left)));
+    words.extend(updated_line(said));
+    words.join(". ")
 }
 
 /// How long ago the agent told the numbers, in the words the card's head has, where that is long ago.
 pub fn updated_line(said: &Said) -> Option<String> {
     said.age().map(|ago| tr_f!("Updated {ago}", ago = ago))
+}
+
+/// How long ago the numbers were told as the quiet lines say it, after a window's figure and its period (`62% 5h \u{b7} 12m ago`): the dot keeps the age from being read as one more period.
+pub(crate) fn old_words(age: &str) -> String {
+    format!("\u{b7} {age}")
 }
 
 /// The tooltip of one of the quiet lines of the plan: `title`, a small line under it for each window (`window_lines`), and last, under all of them, how long ago it was told (`updated_line`). A tip
@@ -236,74 +324,167 @@ pub fn tip_of(title: String, said: &Said, left: bool, theme: Theme) -> impl Fn(&
     crate::widgets::tip_stack_of(vec![(SharedString::from(title), None)], window_lines(said, left), updated_line(said).map(SharedString::from), theme)
 }
 
-/// What a window's block says besides its name and when it resets: `42% used` over `58% remaining`, and where the person asked the bars to say what is left (`limits_left`), `58% left` over
-/// `42% used`. A block always has both numbers; the head is the one that the bar's fill says.
-pub(crate) fn block_words(part: &Part, left: bool) -> (String, String) {
-    if left {
-        (tr_f!("{percent}% left", percent = 100u32.saturating_sub(part.percent)), tr_f!("{percent}% used", percent = part.percent))
+/// What a window's section says of how much: ONE figure, `42% used`, and where the person asked the bars to say what is left (`limits_left`), `58% left`. The bar under it is filled as far as this
+/// says (`Part::shown_fill`), and the other number is never beside it: a second figure of the same window is one more thing to read and to disagree with.
+pub(crate) fn block_words(part: &Part, left: bool) -> String {
+    if left { tr_f!("{percent}% left", percent = 100u32.saturating_sub(part.percent)) } else { tr_f!("{percent}% used", percent = part.percent) }
+}
+
+/// The words after `Resets`: `in 3h 30m`, `now` when it is time, and, where the agent's time is not a time (nothing says when), that it is not known: never a time that is made up.
+fn resets_words(part: &Part) -> String {
+    if part.resets_in == "now" {
+        tr!("Resets now").to_string()
+    } else if part.resets_in.trim().is_empty() {
+        tr!("Reset time unknown").to_string()
     } else {
-        (tr_f!("{percent}% used", percent = part.percent), tr_f!("{percent}% remaining", percent = 100u32.saturating_sub(part.percent)))
+        tr_f!("Resets in {time}", time = part.resets_in)
     }
 }
 
-/// The words after `Resets`: `in 3h 30m`, or `now` when it is time.
-fn resets_words(part: &Part) -> String {
-    if part.resets_in == "now" { tr!("Resets now").to_string() } else { tr_f!("Resets in {time}", time = part.resets_in) }
+/// When a window resets as the card says it: the words (`Resets in 3h 30m`) and, where the time of the clock is known and the reset is not here already, the clock after them (`(17:00)`).
+fn resets_line(part: &Part) -> String {
+    let words = resets_words(part);
+    if part.at.trim().is_empty() || part.resets_in == "now" || part.resets_in.trim().is_empty() { words } else { format!("{words} ({})", part.at) }
 }
 
-/// One window as a block, the `at`th of those the agent told: its name at the left and `N% used` at the right, the bar, `N% remaining` and when it resets, and under them, where the pace says
-/// when the window is full (`full_in_of`), that line. The block is named `{stem}-{at}` and its parts `{stem}-{at}-title`, `-used`, `-bar`, `-left`, `-resets` and, where there is one, `-pace`:
-/// a script reads the first window as the first block, whichever window it is.
-fn window_block(at: usize, which: Which, part: &Part, stem: &str, on: Tone, theme: &Theme) -> Div {
-    let name = |part: &str, element: Div| crate::probe::named(element, { let name = if part.is_empty() { format!("{stem}-{at}") } else { format!("{stem}-{at}-{part}") }; move || name });
-    let (used, remaining) = block_words(part, crate::limits::showing_left());
-    let top = div()
-        .w_full()
+/// The room between the parts of a window's section: its line of words and figure, its bar, and what is said under it.
+const SECTION_GAP: f32 = design::XS + 2.0;
+
+/// How tall a window's section is while its words stand on one line, counted high: that line, the room, and the bar. A section whose words may wrap has more lines (`lines_more`).
+const SECTION: f32 = card_kit::TITLE_LINE + SECTION_GAP + BAR;
+
+/// From how many chars the words at the left of a section (`Weekly \u{b7} Resets in 6d 3h (Tue 08:59)`) may not fit beside the figure in the card's width and are counted as two lines. The card is told how tall
+/// it is before it opens (`height`), so a section that might wrap is counted as one that does and never as one that is short.
+const WRAPS_AT: usize = 30;
+
+/// From how many chars one part of those words (`Resets in 6d 3h (Tue 08:59)`) is longer than what the card's width leaves beside the figure of a language whose word for `used` is long (Russian), so that the
+/// card cuts the part in two itself and the section has a third line.
+const PART_AT: usize = 27;
+
+/// The ink of the figure of a window: the text's own where all is well, and the words' pair (`warn`, `danger`) where the window is going, as a WORD is (the dots' tokens are for the bar and the dot).
+fn figure_ink(level: Level, theme: &Theme) -> Hsla {
+    match level {
+        Level::Ok => theme.text,
+        Level::Warn => theme.warn,
+        Level::Danger => theme.danger,
+    }
+}
+
+/// What a window's section says at its left, in the order that it is read, each with the name that a script knows it by: the period (`Weekly`), where the window is going the word for it (`Almost used up`,
+/// so that it is said without the ink), and when it resets (`Resets in 6d 3h (Tue 08:59)`). Never a time that is made up: where nothing says when, the words say that it is not known.
+fn left_words(share: Share<'_>) -> Vec<(&'static str, String)> {
+    let mut words = vec![("title", period_word(share.period).to_string())];
+    words.extend(state_word(share.part).map(|word| ("state", word.to_string())));
+    words.push(("resets", resets_line(share.part)));
+    words
+}
+
+/// How many lines beyond the first the words at the left of a section may need in the width of the card (`WRAPS_AT`, `PART_AT`), counted high.
+fn lines_more(share: Share<'_>) -> usize {
+    let words = left_words(share);
+    let chars: usize = words.iter().map(|(_, text)| text.chars().count()).sum::<usize>() + 3 * (words.len() - 1);
+    usize::from(chars > WRAPS_AT) + usize::from(words.iter().any(|(_, text)| text.chars().count() > PART_AT))
+}
+
+/// The room between two parts of the words of a section: the middle dot that separates them stands in the middle of it.
+const DOT_ROOM: f32 = 10.0;
+
+/// The middle dot at the left of a part of a section's words, outside the part's own box (see `window_block`).
+fn dot_before_part(theme: &Theme) -> Div {
+    div().absolute().top(px(0.0)).left(px(-(DOT_ROOM / 2.0 + 1.5))).text_color(theme.text_faint).child("\u{b7}")
+}
+
+/// The room between the words of a reset time and its clock: the width of one space.
+const CLOCK_ROOM: f32 = 3.0;
+
+/// One part of the words of a section, as a unit that is not broken inside. A reset time with its clock (`Resets in 6d 3h (Tue 08:59)`) is two of them side by side, so that where the card is narrow the clock
+/// goes whole to the next line and its last number is never left alone on one.
+fn unit_of(text: String) -> Div {
+    let unit = div().relative().min_w_0();
+    let cut = text.rsplit_once(" (").filter(|(_, clock)| clock.ends_with(')')).map(|(words, clock)| (words.to_string(), format!("({clock}")));
+    match cut {
+        Some((words, clock)) => unit.flex().flex_wrap().gap_x(px(CLOCK_ROOM)).child(SharedString::from(words)).child(SharedString::from(clock)),
+        None => unit.child(SharedString::from(text)),
+    }
+}
+
+/// One window as a section, the `at`th of those the agent told, as the owner's picture has it: at the left one line of words (`Weekly \u{b7} Resets in 6d 3h`, the period first, and the time that is the one to go
+/// to the next line where there is no room for it), at the right its ONE figure (`11% used`), and under them the bar, filled as far as the figure says. Where the window is going the word for it is among the
+/// words (`state_word`), and where the pace says when the window is full (`full_in_of`) that is one dim line under the bar. The section is named `{stem}-{at}` and its parts `{stem}-{at}-title`, `-state`,
+/// `-resets`, `-used`, `-bar` and `-pace`: a script reads the first window as the first section, whichever window it is. It stands in no frame of its own, and a reader finds it as a meter with the
+/// window's name and the figure's words.
+fn window_block(at: usize, share: Share<'_>, stem: &str, on: Tone, theme: &Theme) -> AnyElement {
+    let Share { period, part } = share;
+    let id = format!("{stem}-{at}");
+    let name = |part: &str, element: Div| {
+        let name = if part.is_empty() { format!("{stem}-{at}") } else { format!("{stem}-{at}-{part}") };
+        crate::probe::named(element, move || name)
+    };
+    let left = crate::limits::showing_left();
+    let level = Level::of(part);
+    let ink = figure_ink(level, theme);
+    let words = left_words(share);
+    // Each part is a unit that does not break, so that the reset time goes whole to the next line where the card is narrow. The dot between two parts hangs at the left of the part that follows it, outside its box
+    // and in the room that the gap leaves: where that part begins a line the dot is outside the words' box and is cut, so that no line of the words ends or begins with a dot.
+    let sentence = div()
+        .flex_1()
+        .min_w_0()
+        .pt(px(2.0))
+        .flex()
+        .flex_wrap()
+        .gap_x(px(DOT_ROOM))
+        .overflow_hidden()
+        .text_size(px(card_kit::NOTE))
+        .line_height(px(card_kit::NOTE_LINE))
+        .text_color(theme.text_dim)
+        .children(words.into_iter().enumerate().map(|(place, (part_name, text))| {
+            let unit = unit_of(text);
+            let unit = if part_name == "state" { unit.text_color(ink).font_weight(crate::theme::medium()) } else { unit };
+            let unit = if place == 0 { unit } else { unit.child(dot_before_part(theme)) };
+            name(part_name, unit)
+        }));
+    let figure = div()
+        .flex_none()
         .flex()
         .items_center()
-        .justify_between()
-        .gap(px(design::SM))
+        .gap(px(design::XS))
         .text_size(px(card_kit::TITLE))
         .line_height(px(card_kit::TITLE_LINE))
         .font_weight(crate::theme::medium())
-        .child(name("title", div().min_w_0().truncate().text_color(theme.text_dim).child(which.title())))
-        .child(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(design::XS))
-                // The mark of a window that is used up faster than its time passes: a dot of the one token that says it, before the figure.
-                .when(part.pace == Pace::Over, |this| this.child(crate::widgets::dot(theme.waiting, 5.0)))
-                .child(name("used", div().text_color(theme.text).child(SharedString::from(used)))),
-        );
+        // The mark of a window that is used up faster than its time passes: a dot of the one token that says it, before the figure.
+        .when(part.pace == Pace::Over, |this| this.child(crate::widgets::dot(theme.waiting, 5.0)))
+        .child(name("used", div().text_color(ink).child(SharedString::from(block_words(part, left)))));
+    let top = div().w_full().flex().items_start().justify_between().gap(px(design::SM)).child(sentence).child(figure);
     let bar = name("bar", meter(part, None, BAR, on, theme));
-    let foot = div()
-        .w_full()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(design::SM))
-        .text_size(px(card_kit::NOTE))
-        .line_height(px(card_kit::NOTE_LINE))
-        .text_color(theme.text_faint)
-        .child(name("left", div().min_w_0().truncate().child(SharedString::from(remaining))))
-        .child(name("resets", div().flex_none().child(SharedString::from(resets_words(part)))));
-    // One dim line, never a second row of numbers: the same size and ink as the line above it, and cut with an ellipsis rather than wrapped where the card is narrow.
-    let line = full_in_of(which, part).map(|full| {
+    // One dim line, never a second row of numbers: the same size and ink as the words above it, and cut with an ellipsis rather than wrapped where the card is narrow.
+    let line = full_in_of(period, part).map(|full| {
         name(
             "pace",
             div().w_full().min_w_0().truncate().text_size(px(card_kit::NOTE)).line_height(px(card_kit::NOTE_LINE)).text_color(theme.text_faint).child(SharedString::from(pace::words(full))),
         )
     });
-    name("", card_kit::block(theme, on).child(top).child(bar).child(foot).children(line))
+    let section = div().id(SharedString::from(id.clone())).w_full().min_w_0().flex().flex_col().gap(px(SECTION_GAP)).child(top).child(bar).children(line);
+    let section = crate::probe::named(section, move || id);
+    // A reader hears the window by name and the figure by its direction, then when it resets: the section is a meter of 0 to 100, whose value is what the figure says.
+    let section = section
+        .role(gpui_kit::Role::Meter)
+        .aria_label(SharedString::from(title(period)))
+        .aria_value(SharedString::from(format!("{}. {}", block_words(part, left), resets_line(part))))
+        .aria_min_numeric_value(0.0)
+        .aria_max_numeric_value(100.0)
+        .aria_numeric_value(f64::from(part.shown_percent()));
+    // The test seam keeps the node, so that a test can read what a reader is offered (inert outside a test).
+    #[cfg(test)]
+    let section = gpui_kit::TestSupportExt::test_support(section);
+    section.into_any_element()
 }
 
-/// The windows that the agent told as blocks, one for each (each with its own pace line where the pace says when it is full), and under them one quiet line where a window goes faster than its time
-/// and there is no pace line to say what that comes to: what `body` draws under its head, and what a place that has a head of its own (the card of an agent in Settings) draws under that head.
-/// Parts are named `{stem}-{at}...` (`window_block`).
+/// The windows that the agent told as sections, one for each, the one that presses most first (each with its own pace line where the pace says when it is full), a hairline between two of them, and under
+/// them one quiet line where a window goes faster than its time and there is no pace line to say what that comes to: what `body` draws under its head, and what a place that has a head of its own (the
+/// card of an agent in Settings) draws under that head. Parts are named `{stem}-{at}...` (`window_block`).
 pub fn windows(said: &Said, stem: &str, on: Tone, theme: &Theme) -> Vec<AnyElement> {
-    let mut column: Vec<AnyElement> = told(said).into_iter().enumerate().map(|(at, (which, part))| window_block(at, which, part, stem, on, theme).into_any_element()).collect();
+    let sections: Vec<AnyElement> = told(said).into_iter().enumerate().map(|(at, share)| window_block(at, share, stem, on, theme)).collect();
+    let mut column = card_kit::between(sections, |_| card_kit::hairline(theme, on, 0.0).into_any_element());
     if unexplained(said) {
         column.push(
             div()
@@ -327,22 +508,22 @@ pub fn windows(said: &Said, stem: &str, on: Tone, theme: &Theme) -> Vec<AnyEleme
 /// parts for a script (`{stem}-head`, `{stem}-five-block`, ...), and `on` is the tone of what the card stands on.
 pub fn body(facts: Facts<'_>, mark: AnyElement, tail: Vec<AnyElement>, stem: &str, on: Tone, theme: &Theme) -> Div {
     let Facts { name, said, updated, ask, plan } = facts;
-    let mut head = Row::new(Lead::Mark(mark), tr_f!("{name} usage", name = name)).parts(format!("{stem}-head"));
-    if let Some(note) = head_note(name, plan.as_deref(), updated.as_deref(), ask.as_ref()) {
+    let mut head = Row::new(Lead::Mark(mark), name.to_string()).parts(format!("{stem}-head"));
+    if let Some(note) = card_note(name, plan.as_deref(), updated.as_deref(), ask.as_ref()) {
         head = head.note(note);
     }
     if !tail.is_empty() {
         head = head.tail(div().flex().items_center().gap(px(design::XS)).children(tail));
     }
-    div().w_full().flex().flex_col().gap(px(design::SM)).child(head.build(theme)).children(windows(said, stem, on, theme))
+    div().w_full().min_w_0().flex().flex_col().gap(px(design::SM)).child(head.build(theme)).children(windows(said, stem, on, theme))
 }
 
 /// The card of an agent that has told no numbers: its head with the sign at the right end, one quiet line under it that says what stands in the way (or what the sign does), and under the line the button of the door
 /// to a sign-in where the agent asks for one. The line is named `{stem}-unasked`. For the half minute after a failed ask the head says what went wrong, and the line does not say it again beside it.
 #[allow(clippy::too_many_arguments)]
 pub fn plain(name: &str, ask: &Ask, mark: AnyElement, tail: Vec<AnyElement>, stem: &str, theme: &Theme, words: String, door: Option<AnyElement>) -> Div {
-    let mut head = Row::new(Lead::Mark(mark), tr_f!("{name} usage", name = name)).parts(format!("{stem}-head"));
-    let note = head_note(name, None, None, Some(ask));
+    let mut head = Row::new(Lead::Mark(mark), name.to_string()).parts(format!("{stem}-head"));
+    let note = card_note(name, None, None, Some(ask));
     let words = on_the_line(&words);
     let again = note.as_deref() == Some(words.as_str());
     if let Some(note) = note {
@@ -360,7 +541,7 @@ pub fn plain(name: &str, ask: &Ask, mark: AnyElement, tail: Vec<AnyElement>, ste
             },
         )
     });
-    div().w_full().flex().flex_col().gap(px(design::SM)).child(head.build(theme)).children(line).children(door.map(|door| div().w_full().flex().justify_start().child(door)))
+    div().w_full().min_w_0().flex().flex_col().gap(px(design::SM)).child(head.build(theme)).children(line).children(door.map(|door| div().w_full().flex().justify_start().child(door)))
 }
 
 /// What a press on the card's door does: the window starts the agent's own sign-in in a new tab.
@@ -458,18 +639,10 @@ pub fn state_hint(who: &str, kind: Kind) -> String {
     state_line(&name, kind, could.as_deref())
 }
 
-/// The windows that the agent told, in the order the card draws them.
-fn told(said: &Said) -> Vec<(Which, &Part)> {
-    [(Which::Five, said.five.as_ref()), (Which::Week, said.week.as_ref()), (Which::Month, said.month.as_ref())]
-        .into_iter()
-        .filter_map(|(which, part)| Some((which, part?)))
-        .collect()
-}
-
 /// Whether a window is marked as used up faster than its time passes (the dot beside its figure) and has no pace line of its own to say what that comes to: the window's numbers, such as the
-/// agent told them, give no clear forecast (`full_in_of`). The card then says the one thing that it always said, once, under the blocks.
+/// agent told them, give no clear forecast (`full_in_of`). The card then says the one thing that it always said, once, under the sections.
 fn unexplained(said: &Said) -> bool {
-    told(said).iter().any(|&(which, part)| part.pace == Pace::Over && full_in_of(which, part).is_none())
+    said.shares().iter().any(|share| share.part.pace == Pace::Over && full_in_of(share.period, share.part).is_none())
 }
 
 /// How many seconds a length of time stands for as `elapsed::span_fine` writes it in the language that is spoken (`Part::resets_in`): `3d 4h`, `2h 10m`, `35m`, `42s`, and `3д 4ч`, `2ч 10мин` in a
@@ -491,8 +664,8 @@ pub(crate) fn seconds_of(span: &str) -> u64 {
 /// When a window is full at the pace it has had, where the pace says it (`pace::full_in`): only a window that is marked as going faster than its time (`Pace::Over`, the dot beside its figure), and
 /// that the agent told a time to its reset for, which is inside the window's own length. How much of the window's time has passed is what that time leaves of its length. None for `now` (the reset is
 /// here or past) and for a text that is no time.
-fn full_in_of(which: Which, part: &Part) -> Option<pace::FullIn> {
-    let span = which.span();
+fn full_in_of(period: Period, part: &Part) -> Option<pace::FullIn> {
+    let span = span_of(period);
     let left = seconds_of(&part.resets_in);
     if part.pace != Pace::Over || left == 0 || left >= span {
         return None;
@@ -500,18 +673,26 @@ fn full_in_of(which: Which, part: &Part) -> Option<pace::FullIn> {
     pace::full_in(part.fill, (span - left) as f32 / span as f32, span as i64)
 }
 
-/// How tall a block is, counted high: its padding, the line of the name, the bar, the line under it and the gaps between them, and the edge of its box.
-const BLOCK: f32 = 2.0 * design::MD + card_kit::TITLE_LINE + design::SM + BAR + design::SM + card_kit::NOTE_LINE + 2.0;
+/// What the column of the card puts between the head and the first section, and between a section and the hairline after it: a little more than the room inside a section, so that two sections do
+/// not run into one.
+const GAP: f32 = design::SM;
 
-/// How tall the body of the card is for what the agent told, counted high (never short of what is drawn): the head, a block for each window, a line in each block that has a pace line, and the
-/// one line under the blocks where a window goes faster than its time and says no more, with the gaps between them. A menu is told how tall it is before it opens (`newroom::menus::left`),
-/// and one that is told too little is put over the head of the pane.
+/// How tall the body of the card is for what the agent told, counted high (never short of what is drawn): the head, a section for each window, a line in each section that has a pace line, a hairline
+/// between two sections with the room round it, and the one line under the sections where a window goes faster than its time and says no more. A menu is told how tall it is before it opens
+/// (`newroom::menus::left`), and one that is told too little is put over the head of the pane.
 pub fn height(said: &Said) -> f32 {
-    // A line of the card is its own height and the gap that the column puts before it.
-    let line = design::SM + card_kit::NOTE_LINE;
-    let paced = told(said).iter().filter(|&&(which, part)| full_in_of(which, part).is_some()).count();
-    let under = if unexplained(said) { line } else { 0.0 };
-    card_kit::row_height(1.0, true) + told(said).len() as f32 * (design::SM + BLOCK) + paced as f32 * line + under
+    let shares = said.shares();
+    // A line under a section's figures is its own height and the room that the section puts before it; one under all the sections has the gap that the column puts before it.
+    let paced = shares.iter().filter(|share| full_in_of(share.period, share.part).is_some()).count();
+    let wrapped: usize = shares.iter().map(|share| lines_more(*share)).sum();
+    let under = if unexplained(said) { GAP + card_kit::NOTE_LINE } else { 0.0 };
+    let rules = shares.len().saturating_sub(1);
+    card_kit::row_height(1.0, true)
+        + shares.len() as f32 * (GAP + SECTION)
+        + wrapped as f32 * card_kit::NOTE_LINE
+        + rules as f32 * (GAP + 1.0)
+        + paced as f32 * (SECTION_GAP + card_kit::NOTE_LINE)
+        + under
 }
 
 /// The line that the head of the plan's card says under the agent's name for `who` as it stands now: the plan where the agent says it and when it told (`Plus plan \u{b7} Updated 4m ago`), that it is being
@@ -555,24 +736,68 @@ mod tests {
         assert_eq!(updated_words(1_000 - 240, 1_000), Some("4m ago".to_string()));
     }
 
+    /// A window that resets soon and says no time of the clock: its words stand on one line (`Weekly \u{b7} Resets in 3h`) in the card's width.
+    fn quick(percent: u32, pace: Pace) -> Part {
+        Part { resets_in: "3h".to_string(), at: String::new(), ..part(percent, pace) }
+    }
+
+    // MENDED to the new fact: the card has no frame round a window, a hairline stands between two sections, and the figure under the bar (`58% remaining`) is gone, so a section is the line of its words and
+    // figure and the bar, with the lines more that its words may need beside the figure (`lines_more`).
     #[test]
-    fn the_height_counts_the_head_a_block_for_each_window_and_the_line_of_the_pace() {
+    fn the_height_counts_the_head_a_section_for_each_window_the_hairline_between_them_and_the_line_of_the_pace() {
         let said = |five: Option<Part>, week: Option<Part>| Said { five, week, month: None, resets: None, old: None };
         let none = height(&said(None, None));
-        let one = height(&said(Some(part(10, Pace::On)), None));
-        let two = height(&said(Some(part(10, Pace::On)), Some(part(20, Pace::On))));
-        assert_eq!(one - none, design::SM + BLOCK);
-        assert_eq!(two - one, design::SM + BLOCK);
-        let faster = height(&said(Some(part(10, Pace::Over)), None));
-        assert_eq!(faster - one, design::SM + card_kit::NOTE_LINE, "the line that says the pace is counted once, not for each window");
-        assert_eq!(height(&said(Some(part(10, Pace::Over)), Some(part(20, Pace::Over)))) - two, design::SM + card_kit::NOTE_LINE);
+        let one = height(&said(Some(quick(10, Pace::On)), None));
+        let two = height(&said(Some(quick(10, Pace::On)), Some(quick(20, Pace::On))));
+        assert_eq!(one - none, GAP + SECTION);
+        assert_eq!(two - one, GAP + SECTION + GAP + 1.0, "the second section has the hairline that stands between them");
+        let faster = height(&said(Some(quick(10, Pace::Over)), None));
+        assert_eq!(faster - one, GAP + card_kit::NOTE_LINE, "the line that says the pace is counted once, not for each window");
+        assert_eq!(height(&said(Some(quick(10, Pace::Over)), Some(quick(20, Pace::Over)))) - two, GAP + card_kit::NOTE_LINE);
     }
 
     #[test]
-    // MENDED to the new fact: the quiet lines say the window that presses most (`headline`); `pressing` still puts the windows most used first, and the card's order breaks a tie.
+    fn a_section_whose_words_may_not_fit_beside_its_figure_is_counted_with_a_line_more() {
+        let said = |five: Part| Said { five: Some(five), week: None, month: None, resets: None, old: None };
+        let short_words = height(&said(quick(10, Pace::On)));
+        let long_words = height(&said(part(10, Pace::On)));
+        assert_eq!(long_words - short_words, card_kit::NOTE_LINE, "a time of the clock after the reset is more words than the card holds on a line");
+        // The word of a window that is going is among the words, so it counts as they do.
+        let going = height(&said(quick(95, Pace::On)));
+        assert_eq!(going - short_words, card_kit::NOTE_LINE, "`5-hour \u{b7} Almost used up \u{b7} Resets in 3h` is longer than the card's line");
+    }
+
+    #[test]
+    fn a_part_of_the_words_that_the_card_cuts_in_two_itself_is_counted_with_a_third_line() {
+        let said = |five: Part| Said { five: Some(five), week: None, month: None, resets: None, old: None };
+        let two_lines = height(&said(part(10, Pace::On)));
+        let long_part = Part { resets_in: "6d 23h".to_string(), at: "Wed 15:58".to_string(), ..part(10, Pace::On) };
+        assert!(resets_line(&long_part).chars().count() > PART_AT, "the reset with its day and its time of the clock is the longest part there is");
+        assert_eq!(height(&said(long_part)) - two_lines, card_kit::NOTE_LINE, "a part that is longer than the room beside the figure takes two lines itself");
+    }
+
+    #[test]
+    fn the_words_of_a_section_are_the_period_then_the_state_where_it_goes_then_the_reset_and_never_a_made_up_time() {
+        fn share(period: Period, part: &Part) -> Share<'_> {
+            Share { period, part }
+        }
+        let steady = quick(10, Pace::On);
+        let names = |words: Vec<(&'static str, String)>| words.into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+        assert_eq!(names(left_words(share(Period::Week, &steady))), ["title", "resets"]);
+        let words = left_words(share(Period::Week, &steady));
+        assert_eq!((words[0].1.as_str(), words[1].1.as_str()), ("Weekly", "Resets in 3h"));
+        assert_eq!(names(left_words(share(Period::Week, &quick(92, Pace::On)))), ["title", "state", "resets"]);
+        // Where nothing says when the window resets the words say that: the card never shows a time that nothing told.
+        let unknown = Part { resets_in: String::new(), at: "17:00".to_string(), ..part(10, Pace::On) };
+        assert_eq!(left_words(share(Period::Week, &unknown)).last().map(|(_, text)| text.as_str()), Some("Reset time unknown"));
+        assert_eq!(resets_line(&unknown), "Reset time unknown", "and its clock, which cannot be a time of this window, is not put after it");
+    }
+
+    #[test]
+    // MENDED to the new fact: the card draws its sections in the order that the figure of the quiet lines is chosen by (`Said::ranked`): the one that presses most first, and the card's order breaks a tie.
     fn the_windows_that_press_most_come_most_used_first_and_the_card_order_breaks_a_tie() {
         let said = |five: Option<Part>, week: Option<Part>, month: Option<Part>| Said { five, week, month, resets: None, old: None };
-        let names = |said: &Said| pressing(said, 2).iter().map(|(label, part)| format!("{label} {}", part.percent)).collect::<Vec<_>>();
+        let names = |said: &Said| told(said).iter().map(|share| format!("{} {}", short(share.period), share.part.percent)).collect::<Vec<_>>();
         assert_eq!(names(&said(Some(part(46, Pace::On)), Some(part(71, Pace::On)), None)), ["Week 71", "5h 46"], "the week presses more, so it is first");
         assert_eq!(names(&said(Some(part(71, Pace::On)), Some(part(71, Pace::On)), None)), ["5h 71", "Week 71"], "as used as each other: the card's order");
         assert_eq!(names(&said(None, Some(part(71, Pace::On)), None)), ["Week 71"], "a window that was not told is not there");
@@ -580,22 +805,22 @@ mod tests {
         assert!(names(&said(None, None, None)).is_empty());
         assert_eq!(
             names(&said(Some(part(10, Pace::On)), Some(part(20, Pace::On)), Some(part(90, Pace::On)))),
-            ["Month 90", "Week 20"],
-            "three windows are told and only the two that press are named"
+            ["Month 90", "Week 20", "5h 10"],
+            "three windows are told and the card has all of them, the one that presses most first"
         );
-        assert_eq!(pressing(&said(Some(part(10, Pace::On)), Some(part(20, Pace::On)), None), 1).len(), 1);
     }
 
     #[test]
     fn the_headline_is_the_window_that_presses_most_in_the_ink_of_the_worst_window_there_is() {
         let said = |five: Option<Part>, week: Option<Part>, month: Option<Part>| Said { five, week, month, resets: None, old: None };
-        assert_eq!(headline(&said(Some(part(18, Pace::On)), Some(part(9, Pace::On)), None)), Some((18, Level::Ok)));
-        assert_eq!(headline(&said(Some(part(78, Pace::On)), Some(part(40, Pace::On)), None)), Some((78, Level::Warn)), "from three in four it warns");
-        assert_eq!(headline(&said(Some(part(60, Pace::On)), Some(part(95, Pace::On)), None)), Some((95, Level::Danger)));
+        let head = |period, percent, level| Some(Headline { period, percent, level });
+        assert_eq!(headline(&said(Some(part(18, Pace::On)), Some(part(9, Pace::On)), None)), head(Period::Five, 18, Level::Ok));
+        assert_eq!(headline(&said(Some(part(78, Pace::On)), Some(part(40, Pace::On)), None)), head(Period::Five, 78, Level::Warn), "from three in four it warns");
+        assert_eq!(headline(&said(Some(part(60, Pace::On)), Some(part(95, Pace::On)), None)), head(Period::Week, 95, Level::Danger));
         // A window that is going faster than its time warns where another is more used: the figure is the tightest window's, the warning is the plan's.
-        assert_eq!(headline(&said(Some(part(20, Pace::Over)), Some(part(50, Pace::On)), None)), Some((50, Level::Warn)));
-        assert_eq!(headline(&said(Some(part(20, Pace::Over)), None, None)), Some((20, Level::Warn)));
-        assert_eq!(headline(&said(None, None, Some(part(8, Pace::On)))), Some((8, Level::Ok)));
+        assert_eq!(headline(&said(Some(part(20, Pace::Over)), Some(part(50, Pace::On)), None)), head(Period::Week, 50, Level::Warn));
+        assert_eq!(headline(&said(Some(part(20, Pace::Over)), None, None)), head(Period::Five, 20, Level::Warn));
+        assert_eq!(headline(&said(None, None, Some(part(8, Pace::On)))), head(Period::Month, 8, Level::Ok));
         assert_eq!(headline(&said(None, None, None)), None, "no window told, no figure");
     }
 
@@ -619,11 +844,11 @@ mod tests {
     #[test]
     fn a_month_is_told_after_the_week_and_has_its_own_words() {
         let said = Said { five: None, week: None, month: Some(part(8, Pace::On)), resets: None, old: None };
-        assert_eq!(pressing(&said, 2).iter().map(|(label, _)| *label).collect::<Vec<_>>(), ["Month"]);
+        assert_eq!(told(&said).iter().map(|share| short(share.period)).collect::<Vec<_>>(), ["Month"]);
         assert_eq!(told(&said).len(), 1);
-        assert_eq!((Which::Month.title(), Which::Month.short()), ("Monthly limit", "Month"));
-        let all = Said { five: Some(part(46, Pace::On)), week: Some(part(71, Pace::On)), month: Some(part(8, Pace::On)), resets: None, old: None };
-        assert_eq!(height(&all) - height(&Said { month: None, ..all.clone() }), design::SM + BLOCK, "a block for the month, counted as the others are");
+        assert_eq!((title(Period::Month), short(Period::Month)), ("Monthly limit", "Month"));
+        let all = Said { five: Some(quick(46, Pace::On)), week: Some(quick(71, Pace::On)), month: Some(quick(8, Pace::On)), resets: None, old: None };
+        assert_eq!(height(&all) - height(&Said { month: None, ..all.clone() }), GAP + SECTION + GAP + 1.0, "a section for the month and its hairline, counted as the others are");
     }
 
     #[test]
@@ -641,7 +866,22 @@ mod tests {
     }
 
     #[test]
+    fn the_head_of_the_card_names_the_plan_by_its_name_alone_under_the_name_of_the_agent() {
+        assert_eq!(card_note("Codex", Some("prolite"), Some("1m ago"), None), Some("Prolite \u{b7} Updated 1m ago".to_string()));
+        assert_eq!(card_note("Codex", Some("pro"), None, None), Some("Pro".to_string()));
+        assert_eq!(card_note("Codex", Some("  "), Some("4m ago"), None), Some("Updated 4m ago".to_string()), "a plan of blanks is no plan");
+        // Asking and failing take the line whole, as they do under any head.
+        assert_eq!(card_note("Codex", Some("plus"), Some("4m ago"), Some(&Ask::Asking)), Some("Asking Codex\u{2026}".to_string()));
+        assert_eq!(card_note("Codex", Some("plus"), None, Some(&Ask::Failed("Codex did not answer".to_string()))), Some("Codex did not answer".to_string()));
+        // Settings says the plan with its word where nothing above it says whose it is.
+        assert_eq!(head_note("Codex", Some("prolite"), Some("1m ago"), None), Some("Prolite plan \u{b7} Updated 1m ago".to_string()));
+    }
+
+    #[test]
     fn the_plan_is_the_agents_word_with_a_capital() {
+        assert_eq!(plan_name(Some("plus")), Some("Plus".to_string()));
+        assert_eq!(plan_name(Some(" \u{e9}quipe ")), Some("\u{c9}quipe".to_string()));
+        assert_eq!(plan_name(Some("")), None);
         assert_eq!(plan_words(Some("plus")), Some("Plus plan".to_string()));
         assert_eq!(plan_words(Some("Free")), Some("Free plan".to_string()));
         assert_eq!(plan_words(Some("")), None);
@@ -655,6 +895,61 @@ mod tests {
         now.resets_in = "now".to_string();
         assert_eq!(resets_words(&now), "Resets now");
         assert_eq!(resets_words(&part(40, Pace::On)), "Resets in 3h 30m");
+        assert_eq!(resets_line(&now), "Resets now", "a time of the clock is not put after a reset that is here");
+    }
+
+    #[test]
+    fn the_ring_is_filled_as_far_as_the_figure_says_in_the_direction_it_says_it() {
+        assert_eq!((ring_share(8, false), ring_share(8, true)), (8.0, 92.0));
+        assert_eq!((ring_share(0, false), ring_share(0, true)), (0.0, 100.0), "a window that used nothing is an empty ring where used is said, and a full one where left is");
+        assert_eq!((ring_share(100, false), ring_share(100, true)), (100.0, 0.0));
+        assert_eq!((ring_share(130, false), ring_share(130, true)), (100.0, 0.0), "a figure over a hundred never goes past the ring");
+    }
+
+    #[test]
+    fn the_word_of_a_window_that_is_going_comes_where_the_rails_levels_do() {
+        let word = |percent| state_word(&part(percent, Pace::On));
+        assert_eq!((word(0), word(74)), (None, None));
+        assert_eq!((word(75), word(89)), (Some("Running low"), Some("Running low")));
+        assert_eq!((word(90), word(99)), (Some("Almost used up"), Some("Almost used up")));
+        assert_eq!(word(100), Some("Limit reached"));
+        for percent in [0, 74, 75, 89, 90, 99, 100] {
+            assert_eq!(state_word(&part(percent, Pace::On)).is_some(), Level::of(&part(percent, Pace::On)) != Level::Ok, "{percent}: the word and the level that draws the bar agree");
+        }
+    }
+
+    #[test]
+    fn a_reader_is_told_the_window_by_its_period_and_the_figure_by_its_direction() {
+        let week = part(8, Pace::On);
+        let share = Share { period: Period::Week, part: &week };
+        assert_eq!(window_spoken(share, false), "Weekly limit: 8% used. Resets in 3h 30m (17:00)");
+        assert_eq!(window_spoken(share, true), "Weekly limit: 92% left. Resets in 3h 30m (17:00)");
+        let full = part(100, Pace::On);
+        assert_eq!(window_spoken(Share { period: Period::Five, part: &full }, false), "5-hour limit: 100% used. Resets in 3h 30m (17:00). Limit reached");
+        let said = Said { five: Some(part(70, Pace::On)), week: Some(part(8, Pace::On)), month: None, resets: None, old: Some("as of 12m ago".to_string()) };
+        let words = spoken("Codex", &said, false);
+        assert!(words.starts_with("Codex. 5-hour limit: 70% used."), "the window that presses most is first, and the agent before it: {words}");
+        assert!(words.contains("Weekly limit: 8% used") && words.ends_with("Updated 12m ago"), "{words}");
+        assert!(!spoken("Codex", &said, true).contains("used"), "where the bars say what is left, nothing is read as used");
+    }
+
+    #[test]
+    fn the_headline_of_a_window_that_used_nothing_is_a_zero_and_the_period_is_the_one_that_presses() {
+        let said = |five: Option<Part>, week: Option<Part>| Said { five, week, month: None, resets: None, old: None };
+        // Both windows are at nothing: a figure of 0 is a figure, and the card's order (the 5 hours first) breaks the tie.
+        assert_eq!(headline(&said(Some(part(0, Pace::Under)), Some(part(0, Pace::Under)))), Some(Headline { period: Period::Five, percent: 0, level: Level::Ok }));
+        // A plan that has only a week has no 5-hour window made up for it.
+        let week_only = headline(&said(None, Some(part(8, Pace::On)))).unwrap();
+        assert_eq!((week_only.period, week_only.percent), (Period::Week, 8));
+        // A high short window is the figure even where the week is more used than most.
+        assert_eq!(headline(&said(Some(part(78, Pace::On)), Some(part(8, Pace::On)))).map(|head| (head.period, head.percent, head.level)), Some((Period::Five, 78, Level::Warn)));
+    }
+
+    #[test]
+    fn the_words_that_lead_a_line_and_stand_beside_a_figure_are_one_word_for_each_period() {
+        assert_eq!([Period::Five, Period::Week, Period::Month].map(period_word), ["5-hour", "Weekly", "Monthly"]);
+        assert_eq!([Period::Five, Period::Week, Period::Month].map(tag), ["5h", "wk", "mo"]);
+        assert_eq!([Period::Five, Period::Week, Period::Month].map(title), ["5-hour limit", "Weekly limit", "Monthly limit"]);
     }
 }
 
