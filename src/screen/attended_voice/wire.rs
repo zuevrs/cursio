@@ -2,8 +2,8 @@
 //!
 //! A request is one JSON object of version 1 with the words (`utterance`) and the host's facts (`host`, the key that the controller of the boundary also keeps for the
 //! host alone). The facts are the Thread, who is speaking, the host's clock, the lease the controller holds for the Thread (as `LeaseFacts` of the boundary), the
-//! microphone's own (`voice`: what is listened to, whether the agent is working the window, whether steps are kept to repeat, and the one step that waits for a yes) and
-//! the last look at the window (`seen`). The words are the one thing that is not trusted: nothing of them is believed but their letters.
+//! microphone's own (`voice`: what is listened to, and what the host knows besides: whether the agent is working the window, whether steps are kept to repeat, and the one step
+//! that waits for a yes) and the last look at the window (`seen`). The words are the one thing that is not trusted: nothing of them is believed but their letters.
 //! A key that is not one of those is refused, and so is a key that would carry a grant, an identity or a claim of who is asking, wherever it is, and so is a request of
 //! the boundary itself (an `op`, a `selector`, an `action`): this door takes words and gives requests, and does not take them.
 
@@ -153,8 +153,8 @@ fn lease_of(value: &Value, thread: &str) -> Result<Option<Lease>, Why> {
 struct Voice {
     capture: String,
     latest: u32,
-    working: bool,
-    can_replay: bool,
+    working: Option<bool>,
+    can_replay: Option<bool>,
     pending: Option<Pending>,
 }
 
@@ -169,14 +169,14 @@ fn voice_of(value: &Value) -> Result<Voice, Why> {
         None | Some(Value::Null) => None,
         Some(pending) => Some(pending_of(pending)?),
     };
-    Ok(Voice { capture, latest, working: flag(map, "working")?, can_replay: flag(map, "can_replay")?, pending })
+    Ok(Voice { capture, latest, working: known(map, "working")?, can_replay: known(map, "can_replay")?, pending })
 }
 
-/// A key that holds a bool, or none, which is no.
-fn flag(map: &Map<String, Value>, key: &str) -> Result<bool, Why> {
+/// A key that holds a bool, or none, which is not known.
+fn known(map: &Map<String, Value>, key: &str) -> Result<Option<bool>, Why> {
     match map.get(key) {
-        None | Some(Value::Null) => Ok(false),
-        Some(Value::Bool(flag)) => Ok(*flag),
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(flag)) => Ok(Some(*flag)),
         Some(_) => Err(refusal::BAD_HOST),
     }
 }
@@ -193,7 +193,7 @@ fn pending_of(value: &Value) -> Result<Pending, Why> {
         _ => None,
     };
     let kind = ACTION_KINDS.iter().copied().find(|known| Some(*known) == kind).ok_or(refusal::BAD_PENDING)?;
-    Ok(Pending { selector: selector.clone(), kind, previewed: flag(map, "previewed")? })
+    Ok(Pending { selector: selector.clone(), kind, previewed: known(map, "previewed")?.unwrap_or(false) })
 }
 
 /// A selector that names an element by what it is, and is not too big to be sent on.
@@ -249,7 +249,8 @@ pub(super) fn answer(decision: &Decision) -> Value {
         Decision::Pass(why) => (why, "pass", true, false),
         Decision::Ignore(why) => (why, "ignore", true, false),
         Decision::Refuse(why) => (why, "refuse", false, false),
-        Decision::Ask(ask) => (&ask.why, "ask", true, ask.consume),
+        // What is asked is the words and nothing besides: they are not also a message to the agent.
+        Decision::Ask(ask) => (&ask.why, "ask", true, true),
     };
     let mut out = Map::new();
     out.insert("v".into(), json!(VERSION));

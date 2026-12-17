@@ -210,3 +210,35 @@ pub(super) fn classify(words: &[String]) -> Option<Intent> {
     }
     None
 }
+
+/// Whether partial words may still turn into one of the phrases: what is said so far is the start of one, with the last word perhaps cut short, or it is a phrase with only
+/// politeness after it. What can still be a command is not yet a clarification, so nothing is held back for it until it is said whole. Nothing said yet (or only politeness)
+/// may still become one; a word that turns the phrase round, or words that start no phrase, cannot.
+pub(super) fn may_become_a_command(heard: &[String]) -> bool {
+    let mut said: Vec<&str> = Vec::new();
+    for word in heard.iter().map(String::as_str) {
+        if said.last() != Some(&word) {
+            said.push(word);
+        }
+    }
+    while said.first().is_some_and(|word| FILLERS.contains(word)) {
+        said.remove(0);
+    }
+    if said.is_empty() {
+        return true;
+    }
+    if said.iter().any(|word| NEGATIONS.contains(word)) {
+        return false;
+    }
+    [STOP, SHOW_ERROR, RESUME, REPLAY_ALONE, REPLAY_FRESH, DO_IT].iter().flat_map(|phrases| phrases.iter()).any(|phrase| starts(&said, &words(phrase)))
+}
+
+/// Whether `said` is the start of `phrase`, or the whole of it and then only politeness (cut short or not).
+fn starts(said: &[&str], phrase: &[String]) -> bool {
+    if said.len() > phrase.len() {
+        let (head, tail) = said.split_at(phrase.len());
+        return head.iter().zip(phrase).all(|(a, b)| *a == b.as_str()) && tail.iter().all(|word| FILLERS.iter().any(|filler| filler.starts_with(word)));
+    }
+    let last = said.len() - 1;
+    said.iter().zip(phrase).enumerate().all(|(at, (a, b))| if at == last { b.starts_with(a) } else { *a == b.as_str() })
+}

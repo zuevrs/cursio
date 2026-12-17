@@ -1,10 +1,11 @@
 //! What a screen does with words: the decision, made from the words and the host's facts and from nothing else.
 //!
 //! It is a function and keeps nothing. What a request is asked for is the controller's to take or refuse; what comes of the words that are not for the screen is for the
-//! window's speech to go on with. Whatever it is not sure of is `Pass` (the words go where they would have gone) or a refusal, never a request: an utterance that is not
-//! plainly one of the few phrases of the grammar is not a word for the screen. A request that comes out of here is a request of the boundary, in the Thread's own name,
-//! made of what the host said the lease is and of nothing that was said: no target is taken from words, and no action is ever asked for. What a person must give first (an
-//! authority to work a window, a yes to one step) is asked for and never taken: it is given on the screen, once, by the person's hand, and a word is not that.
+//! window's speech to go on with. Whatever it is not sure of is `Pass` (the words go where they would have gone, and the controller holds a lease back for words that are
+//! for the agent) or a refusal, never a request: an utterance that is not plainly one of the few phrases of the grammar is not a word for the screen. A request that comes out of
+//! here is a request of the boundary, in the Thread's own name, made of what the host said the lease is and of nothing that was said: no target is taken from words, and no
+//! action and no repeat is ever asked for (the agent works, and repeats, under the lease). What a person must give first (an authority to work a window, a yes to one step) is
+//! asked for and never taken: it is given on the screen, once, by the person's hand, and a word is not that.
 
 use super::context::{Authority, Context, Kind, Lease, Op, Said, Scope, Seen, State};
 use super::find;
@@ -49,11 +50,12 @@ pub(crate) mod why {
     pub(crate) const LOOK_FIRST: Why = Why::yes("look_first", "look at the window first: the tree, before anything is pointed at");
     pub(crate) const SHOW_ERROR: Why = Why::yes("show_error", "point at the error: looking only, with no input");
     pub(crate) const NO_ERROR_SEEN: Why = Why::yes("no_error_seen", "no error is to be seen in the window, so the words are the agent's");
-    pub(crate) const TALKING_OVER: Why = Why::yes("talking_over", "the person is speaking: hold the window back until they say to go on");
+    pub(crate) const TALKING_OVER: Why = Why::yes("talking_over", "the person is speaking over the agent at work: the window is held back until they say to go on");
     pub(crate) const RESUME: Why = Why::yes("resume", "the person says to go on: the window is looked at again first");
     pub(crate) const NOT_HELD: Why = Why::yes("not_held", "nothing is held back, so the words are the agent's");
     pub(crate) const NEEDS_AUTHORITY: Why = Why::yes("needs_authority", "to work the window the person must give the authority on the screen, for this window only");
-    pub(crate) const REPLAY: Why = Why::yes("replay", "repeat the kept steps, finding each element again by what it is");
+    pub(crate) const REPEAT: Why = Why::yes("repeat", "the agent repeats the kept steps itself, finding each element again by what it is");
+    pub(crate) const REPEAT_FRESH: Why = Why::yes("repeat_fresh", "the agent repeats the kept steps in the new build, on the window that is lent now, finding each element by what it is");
     pub(crate) const NOTHING_TO_REPEAT: Why = Why::yes("nothing_to_repeat", "no steps are kept for this Thread, so the words are the agent's");
     pub(crate) const NOTHING_PENDING: Why = Why::yes("nothing_pending", "no step waits for a yes, so the words are the agent's");
     pub(crate) const PREVIEW_TARGET: Why = Why::yes("preview_target", "point at the element first: nothing is done until the person says yes on the screen");
@@ -88,8 +90,6 @@ pub(crate) struct Ask {
     pub why: Why,
     /// The request of the boundary, in the Thread's name. Without one, what is asked is the person's: an authority, or a yes to one step.
     pub request: Option<Value>,
-    /// The words are this request and nothing besides: they are not also a message to the agent.
-    pub consume: bool,
     /// What the host does when this has been done, and the words are what it asks with again (for as long as `ASK_AGAIN_WITHIN_MS`).
     pub next: Option<&'static str>,
     /// The authority that the person has to give first.
@@ -106,7 +106,6 @@ impl Ask {
         Ask {
             why,
             request: Some(Value::Object(request)),
-            consume: true,
             next: None,
             authority: None,
             approval: None,
@@ -130,8 +129,7 @@ pub(crate) fn decide(ctx: &Context, said: &Said) -> Decision {
         return partial(ctx, said);
     }
     match grammar::classify(&grammar::words(&said.text)) {
-        // Whatever else is said to the agent while it works the window holds the window back too: it may well be a correction, and the window waits for the person to say to go on.
-        None => talking_over(ctx, said).unwrap_or(Decision::Pass(why::NOT_FOR_THE_SCREEN)),
+        None => Decision::Pass(why::NOT_FOR_THE_SCREEN),
         Some(Intent::Stop) => stop(ctx, said),
         Some(Intent::ShowError) => show_error(ctx, said),
         Some(Intent::Resume) => resume(ctx, said),
@@ -163,7 +161,7 @@ fn request(ctx: &Context, lease: &Lease, op: Op) -> Map<String, Value> {
     out.insert("op".into(), json!(op.word()));
     out.insert("thread".into(), json!(ctx.thread));
     out.insert("lease".into(), json!(lease.id));
-    if !matches!(op, Op::Stop | Op::Pause | Op::Resume) {
+    if !matches!(op, Op::Stop | Op::Resume) {
         out.insert("window".into(), json!(lease.window));
         out.insert("generation".into(), json!(lease.generation));
     }
@@ -204,22 +202,15 @@ fn needs_authority(said: &Said) -> Decision {
     Decision::Ask(ask)
 }
 
-/// Words that may still change: nothing is asked of the screen by them, but the first of them holds the window back while it is worked.
+/// Words that may still change: nothing is asked of the screen by them. But a person who starts to speak over an agent that works the window holds it back at once, so that nobody
+/// is worked over, and does not wait for the end of the sentence: unless what is said may still turn into a command, it is for the agent (`Pass`, which is what holds a lease back
+/// for a question, as the whole words would). The host does not send partial words on. A window that is not worked, or that is only looked at, or held already, has nothing to hold.
 fn partial(ctx: &Context, said: &Said) -> Decision {
-    talking_over(ctx, said).unwrap_or(Decision::Ignore(why::PARTIAL))
-}
-
-/// A person who speaks while the agent works the window holds it back, so that nobody is worked over. Only the host knows that the agent is working it now. The words go on as
-/// they were (they are not this request): a clarification is the agent's, and the window waits until the person says to go on.
-fn talking_over(ctx: &Context, said: &Said) -> Option<Decision> {
-    let spoken = !grammar::words(&said.text).is_empty();
     match (ctx.state(), &ctx.lease) {
-        (State::Acting, Some(lease)) if ctx.working && spoken && lease.scope == Scope::Window => {
-            let mut ask = Ask::of(why::TALKING_OVER, request(ctx, lease, Op::Pause), said);
-            ask.consume = false;
-            Some(Decision::Ask(ask))
+        (State::Acting, Some(lease)) if ctx.working != Some(false) && lease.scope == Scope::Window && !grammar::may_become_a_command(&grammar::words(&said.text)) => {
+            Decision::Pass(why::TALKING_OVER)
         }
-        _ => None,
+        _ => Decision::Ignore(why::PARTIAL),
     }
 }
 
@@ -283,11 +274,12 @@ fn do_it(ctx: &Context, said: &Said) -> Decision {
     Decision::Ask(ask)
 }
 
-/// «Повтори сам» and «повтори в новой сборке»: the kept steps are repeated with no hand on the window, which is work, so the authority to do is asked for first, on the screen,
-/// for a window and never a display. Each step finds its element again by what it is. In a build that was made after a fix the window is another one: nothing of the old
-/// window is carried over (the request is made of the lease of the window that is lent now), the tree of it is looked at first, and the authority is asked for again.
+/// «Повтори сам» and «повтори в новой сборке»: the agent is told to repeat the kept steps with no hand on the window, which is work, so the authority to do is asked for first, on
+/// the screen, for one window and never a display, and the words wait for it (`ask_again`). With it the words are the agent's: it repeats under its own lease, which finds each
+/// step's element again by what it is, and is the lease of the window that is lent now: after a fix the window is another one, nothing of the old window is carried over (this
+/// door asks for no repeat, and sends no id of any window), and the authority is asked for again, because the old lease ended with the old window.
 fn replay(ctx: &Context, said: &Said, fresh: bool) -> Decision {
-    if !ctx.can_replay {
+    if ctx.can_replay == Some(false) {
         return Decision::Pass(why::NOTHING_TO_REPEAT);
     }
     let lease = match lent(ctx, why::NOT_SHARED) {
@@ -299,10 +291,5 @@ fn replay(ctx: &Context, said: &Said, fresh: bool) -> Decision {
     if lease.authority != Authority::Do {
         return needs_authority(said);
     }
-    if fresh && current(ctx, lease).is_none() {
-        return look_first(ctx, lease, said);
-    }
-    let mut ask = Ask::of(why::REPLAY, request(ctx, lease, Op::Replay), said);
-    ask.evidence = Some(json!({"heard": said.source.word(), "intent": "replay", "fresh": fresh, "found_by": "meaning"}));
-    Decision::Ask(ask)
+    Decision::Pass(if fresh { why::REPEAT_FRESH } else { why::REPEAT })
 }

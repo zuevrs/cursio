@@ -1,9 +1,10 @@
-//! Speaking over the agent at work holds the window back at once, and the words go on to the agent as they did; partial words that are old hold nothing; and only the person's
-//! own word lets a held window go on, or takes it back.
+//! Speaking over the agent at work: the first words that cannot be a command hold the window back at once (the controller holds a lease back for words that are for the agent),
+//! words that are old hold nothing, and only the person's own word lets a held window go on, or takes it back.
 
 use super::roundtrip::{host_of, person, rig};
 use super::*;
 use crate::screen::attended;
+use std::sync::Arc;
 
 /// The host's facts when the agent is working the window now: a lease for work, and the microphone at the opening `c1` with its newest partial at `latest`.
 fn at_work(latest: u32) -> Value {
@@ -25,11 +26,10 @@ fn partial_words(host: &Value, seq: u32, text: &str) -> Value {
 }
 
 #[test]
-fn the_first_words_over_an_agent_at_work_hold_the_window_back_and_still_go_to_the_agent() {
+fn the_first_words_that_cannot_be_a_command_hold_the_window_back_and_are_for_the_agent() {
     let out = handle(&partial_words(&at_work(1), 1, "подожди"));
-    assert_eq!((out["ok"].as_bool(), route(&out), why_of(&out), out["consume"].as_bool()), (Some(true), "ask", "talking_over", Some(false)));
-    assert_eq!(out["request"], json!({"v": 1, "op": "pause", "thread": "t1", "lease": "l1"}));
-    assert!(out.get("next").is_none() && out.get("authority").is_none() && out.get("approval").is_none());
+    assert_eq!((out["ok"].as_bool(), route(&out), why_of(&out), out["consume"].as_bool()), (Some(true), "pass", "talking_over", Some(false)));
+    assert!(out.get("request").is_none() && out.get("next").is_none() && out.get("authority").is_none() && out.get("approval").is_none(), "{out}");
 }
 
 #[test]
@@ -68,39 +68,37 @@ fn a_silence_or_a_noise_is_not_speech() {
 }
 
 #[test]
-fn words_said_whole_over_an_agent_at_work_hold_the_window_too() {
-    // A host that is only given the last words of a talk, or the words of a keyboard, still holds the window at the first of them.
-    for text in ["подожди, а почему ты нажал туда?", "нет, не туда", "wait, not that one", "а что это за окно?"] {
+fn partial_words_that_may_still_become_a_command_hold_nothing_until_they_cannot() {
+    for text in ["с", "сто", "стоп", "стоп стоп стоп", "стоп пожал", "ну", "ну покажи", "покаж", "покажи", "покажи ошиб", "show me", "продол", "повтори", "повтори в нов", "do", "go a"] {
+        let out = handle(&partial_words(&at_work(1), 1, text));
+        assert_eq!((route(&out), why_of(&out)), ("ignore", "partial_words"), "{text}");
+    }
+    for text in ["подожди", "а почему", "не", "нет не туда", "wait why", "покажи мне что", "стоп стоп а почему", "stopping now", "а"] {
+        let out = handle(&partial_words(&at_work(1), 1, text));
+        assert_eq!((route(&out), why_of(&out)), ("pass", "talking_over"), "{text}");
+    }
+}
+
+#[test]
+fn where_the_host_does_not_say_whether_the_agent_works_the_window_a_person_who_speaks_holds_it() {
+    let mut unknown = at_work(1);
+    unknown["voice"] = json!({"capture": "c1", "latest": 1});
+    assert_eq!(why_of(&handle(&partial_words(&unknown, 1, "подожди"))), "talking_over");
+    let mut idle = at_work(1);
+    idle["voice"]["working"] = json!(false);
+    assert_eq!(why_of(&handle(&partial_words(&idle, 1, "подожди"))), "partial_words", "the host says that nothing is being done");
+}
+
+#[test]
+fn final_words_that_are_not_a_command_are_the_agents_and_the_controller_holds_the_lease_for_them() {
+    for text in ["подожди, а почему ты нажал туда?", "нет, не туда", "wait, not that one"] {
         let out = handle(&said(&at_work(0), text));
-        assert_eq!((route(&out), why_of(&out), out["consume"].as_bool()), ("ask", "talking_over", Some(false)), "{text}");
-        assert_eq!(out["request"], json!({"v": 1, "op": "pause", "thread": "t1", "lease": "l1"}), "{text}");
+        assert_eq!((route(&out), why_of(&out), out["consume"].as_bool()), ("pass", "not_for_the_screen", Some(false)), "{text}");
     }
-    let mut state = ctx(Some(lent(Authority::Do)));
-    state.working = true;
-    match decide(&state, &Said::typed("use the other button")) {
-        Decision::Ask(ask) => assert_eq!((ask.why.token, ask.consume, ask.request.map(|request| request["op"].clone())), ("talking_over", false, Some(json!("pause")))),
-        other => panic!("words typed over an agent at work hold it: {other:?}"),
-    }
-    // The words of a command are that command, and hold nothing besides.
+    // A command is that command, and holds nothing besides.
     for (text, why) in [("стоп", "stop"), ("покажи ошибку", "look_first")] {
         assert_eq!(why_of(&handle(&said(&at_work(0), text))), why, "{text}");
     }
-    // Where the window is not being worked, the same words are the agent's alone.
-    let mut not_working = at_work(0);
-    not_working["voice"]["working"] = json!(false);
-    let mut viewing = at_work(0);
-    viewing["lease"]["authority"] = json!("view");
-    let mut display = at_work(0);
-    display["lease"]["scope"] = json!("display");
-    for (what, host) in [("the agent is not working it", not_working), ("it is only looked at", viewing), ("it is a display", display), ("it is held back already", held())] {
-        let out = handle(&said(&host, "нет, не туда"));
-        assert_eq!((route(&out), why_of(&out)), ("pass", "not_for_the_screen"), "{what}");
-    }
-    // Old words hold nothing.
-    let mut late = said(&at_work(0), "нет, не туда");
-    late["utterance"]["at_ms"] = json!(100);
-    late["host"]["now_ms"] = json!(20_000);
-    assert_eq!(why_of(&handle(&late)), "stale");
 }
 
 #[test]
@@ -181,30 +179,31 @@ fn speaking_over_the_agent_holds_the_window_and_only_the_persons_word_lets_it_go
     let rig = rig();
     let grant = rig.grant("t1", attended::Authority::Do);
     let looked = rig.look("t1", &grant);
-    let mut at_work = host_of(&grant, "do", false, Some(&looked));
-    at_work["voice"] = json!({"capture": "c1", "latest": 1, "working": true});
+    let front: Arc<dyn attended::Adapter> = Arc::new(handle);
 
-    // The person starts to speak: the window is held back at once, and the backend drops what it had queued.
-    let out = handle(&partial_words(&at_work, 1, "подожди"));
-    assert_eq!(why_of(&out), "talking_over", "{out}");
-    let held = rig.ask(&person(), out["request"].clone());
-    assert_eq!(held["ok"], json!(true), "{held}");
+    // The person starts to speak: the controller holds the window back at once, as a question, and the backend drops what it had queued.
+    let mic = attended::Mic { capture: "c1".to_string(), latest: 1 };
+    let partial = json!({"kind": "partial", "source": "voice", "text": "подожди", "capture": "c1", "seq": 1});
+    assert_eq!(rig.controller.hear(&*front, "t1", &partial, Some(&mic)), attended::Heard::Pass);
     assert_eq!(rig.fake.pauses(), 1);
-    assert!(rig.told().iter().any(|event| matches!(event, attended::Event::Held { thread, .. } if thread == "t1")), "the window was told");
+    assert!(rig.told().iter().any(|event| matches!(event, attended::Event::Held { thread, why, .. } if thread == "t1" && *why == attended::Pause::Question)), "the window was told");
 
     // The agent cannot work it, and cannot let itself go on.
     let refused = rig.click("t1", &grant, &looked["frame"], "Save");
     assert_eq!((refused["ok"].clone(), refused["code"].clone()), (json!(false), json!("paused")), "{refused}");
     let own = rig.ask(&attended::Asker::new("t1", attended::Caller::Agent), json!({"v": 1, "op": "resume", "lease": grant.lease}));
     assert_eq!(own["code"], json!("needs_person"), "{own}");
+    // More words of the same talk, and the last of them, hold it no further.
+    let last = json!({"kind": "final", "source": "voice", "text": "подожди, не туда", "capture": "c1"});
+    assert_eq!(rig.controller.hear(&*front, "t1", &last, Some(&mic)), attended::Heard::Pass);
+    assert_eq!(rig.fake.pauses(), 1, "held back once");
 
     // The person's word lets it go on, and the screen has to be looked at again before anything is done.
-    let mut held_back = host_of(&grant, "do", true, Some(&looked));
-    held_back["voice"] = json!({"capture": "c1", "latest": 0});
-    let out = handle(&said(&held_back, "продолжай"));
-    assert_eq!((route(&out), why_of(&out)), ("ask", "resume"), "{out}");
-    let went_on = rig.ask(&person(), out["request"].clone());
-    assert_eq!(went_on["ok"], json!(true), "{went_on}");
+    let go_on = json!({"kind": "final", "source": "typed", "text": "продолжай"});
+    match rig.controller.hear(&*front, "t1", &go_on, None) {
+        attended::Heard::Asked { consume: true, reply } => assert_eq!(reply["ok"], json!(true), "{reply}"),
+        other => panic!("the word to go on is the person's request: {other:?}"),
+    }
     assert_eq!(rig.fake.resumes(), 1);
     let old = rig.click("t1", &grant, &looked["frame"], "Save");
     assert_eq!(old["code"], json!("stale"), "{old}");

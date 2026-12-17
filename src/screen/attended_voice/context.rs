@@ -5,15 +5,14 @@
 
 use serde_json::Value;
 
-/// What the adapter may ask the controller for. There is no `act` among them: a word never works a window.
+/// What the adapter may ask the controller for: to look, to point, to go on and to stop. A word never works a window, so there is no `act` among them, and it never holds one
+/// back on its own request either: the controller holds a lease back for words that are for the agent, and that is how a person who speaks over the agent holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Op {
     Preview,
     Show,
-    Pause,
     Stop,
     Resume,
-    Replay,
 }
 
 impl Op {
@@ -21,10 +20,8 @@ impl Op {
         match self {
             Op::Preview => "preview",
             Op::Show => "show",
-            Op::Pause => "pause",
             Op::Stop => "stop",
             Op::Resume => "resume",
-            Op::Replay => "replay",
         }
     }
 }
@@ -164,10 +161,10 @@ pub(crate) struct Context {
     pub capture: String,
     pub latest: u32,
     pub seen: Option<Seen>,
-    /// The agent is working the window right now: a person who speaks over it holds it back.
-    pub working: bool,
-    /// The Thread has kept steps that can be repeated.
-    pub can_replay: bool,
+    /// Whether the agent is working the window right now, when the host knows it. Unknown is taken as working: a person who speaks over the agent holds it back.
+    pub working: Option<bool>,
+    /// Whether the Thread has kept steps that can be repeated, when the host knows it. Unknown is taken as yes, and the agent says so if there are none.
+    pub can_replay: Option<bool>,
     pub pending: Option<Pending>,
 }
 
@@ -181,8 +178,8 @@ impl Context {
             capture: String::new(),
             latest: 0,
             seen: None,
-            working: false,
-            can_replay: false,
+            working: None,
+            can_replay: None,
             pending: None,
         }
     }

@@ -344,7 +344,7 @@ fn typed_words_are_read_like_spoken_ones_and_have_no_capture() {
     let state = ctx(Some(lent(Authority::Do)));
     match (decide(&state, &Said::typed("stop")), decide(&state, &Said::heard("c1", "stop"))) {
         (Decision::Ask(by_hand), Decision::Ask(by_voice)) => {
-            assert_eq!((by_hand.why, by_hand.request, by_hand.consume), (by_voice.why, by_voice.request, by_voice.consume));
+            assert_eq!((by_hand.why, by_hand.request), (by_voice.why, by_voice.request));
             assert_eq!(by_hand.evidence, Some(json!({"heard": "typed"})), "only what it says of where the words came from differs");
         }
         other => panic!("typing and speaking both ask: {other:?}"),
@@ -384,7 +384,6 @@ fn an_answer_is_whole_whichever_it_is() {
     let asked = Decision::Ask(Ask {
         why: super::decide::why::STOP,
         request: Some(json!({"v": 1})),
-        consume: true,
         next: Some("ask_again"),
         authority: None,
         approval: None,
@@ -408,7 +407,6 @@ fn an_answer_is_whole_whichever_it_is() {
     let out = answer(&Decision::Ask(Ask {
         why: super::decide::why::STOP,
         request: Some(json!({"v": 1})),
-        consume: true,
         next: Some("ask_again"),
         authority: None,
         approval: None,

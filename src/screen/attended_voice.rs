@@ -16,14 +16,16 @@
 //! controller, or a word that the words are not for the screen. The tree is read first (`find`), and a thing is pointed at by its `ref` and never by a name or a place.
 //!
 //! What the voice can ask for is this and no more: to look, to point at the error, to point at the step that waits (never to do it: the person's yes is a hand on the screen),
-//! to hold the window back when the person speaks over the agent at work (by the first partial words, or by the last words when that is all the host has, and by typed words
-//! as well), to go on after being held back, to stop, and to repeat the kept steps (alone, or in a build that was made after a
-//! fix). What the person has to give first (the authority to work a window) is asked for in the answer and never taken from it.
+//! to go on after being held back, and to stop. It asks for no action and for no repeat: the controller refuses a word that works a window, so a repeat is the agent's, under its own
+//! lease. What it does for the rest is to say what the words are. A person who speaks over the agent at work holds it back at once: the first partial words that cannot become a
+//! command are answered `pass` (words for the agent), and the controller holds a lease back for words that are for the agent, as it does for the whole of them. «Повтори сам»
+//! and a repeat in a build made after a fix ask for the authority to work one window first (asked for in the answer and never taken from it; the words wait for it), and then
+//! the words are the agent's, which finds each step's element again by what it is. After a fix the old lease ended with the old window, and nothing of that window is carried over.
 //!
-//! Until the Thread's controller calls `handle` no word reaches the screen, and the voice that is there already (the conversation in `voice`, which sends final words to the
-//! Thread) is not touched: a screen that nothing is wired to listens to nobody.
+//! The controller calls `handle` through `Controller::hear`, and carries out what it asks as far as a word goes. Until the window's speech calls `hear` no word reaches the screen,
+//! and the voice that is there already (the conversation in `voice`, which sends final words to the Thread) is not touched: a screen that nothing is wired to listens to nobody.
 
-// Until the Thread's screen control calls the door, only the tests read it, and a door that nothing opens does nothing.
+// Until the window's speech calls the controller's `hear`, only the tests read this door, and a door that nothing opens does nothing.
 #![cfg_attr(
     not(test),
     expect(dead_code, unused_imports, reason = "the Thread's screen control calls this door when it is wired in; until then its tests read it")
@@ -45,10 +47,10 @@ pub(crate) use decide::{ASK_AGAIN_WITHIN_MS, Decision, Need, decide};
 ///
 /// Request: `{"v": 1, "utterance": {...}, "host": {...}}`. The `utterance` is `{"kind": "partial" | "final", "text": ..., "source": "voice" | "typed", "capture", "seq",
 /// "at_ms"}`. The `host` is `{"thread", "caller": "person", "now_ms", "lease"?, "voice"?, "seen"?}` where `lease` is the controller's `LeaseFacts` (`id`, `thread`, `window`,
-/// `generation`, `frame`, `scope`, `authority`, `left_ms`, `paused`; none: nothing is lent), `voice` is `{"capture", "latest", "working", "can_replay", "pending"}` (the
-/// microphone's opening that is listened to now and the place of its newest partial; whether the agent is working the window right now; whether the Thread has kept steps to
-/// repeat; and the one step that waits for the person's yes: `{"selector", "action", "previewed"}`, by what the element is and the kind of its action) and `seen` is
-/// `{"frame", "tree"}` (the last look at the window).
+/// `generation`, `frame`, `scope`, `authority`, `left_ms`, `paused`; none: nothing is lent), `voice` is `{"capture", "latest", "working"?, "can_replay"?, "pending"?}` (the
+/// microphone's opening that is listened to now and the place of its newest partial; and what the host knows besides, each of it left out when it does not: whether the agent is
+/// working the window right now (not known is taken as working), whether the Thread has kept steps to repeat (not known is taken as yes), and the one step that waits for the
+/// person's yes: `{"selector", "action", "previewed"}`, by what the element is and the kind of its action) and `seen` is `{"frame", "tree"}` (the last look at the window).
 ///
 /// Answer: always `v`, `ok` (a bool), `reason` (words for a person), `route`, `why` (a word that never changes) and `consume`, and `code` when not `ok`. The route is `pass` (not for
 /// the screen: the words go where they would have gone), `ignore` (a partial or stale words: nothing is done for the screen, and the words go on as they would have, as `consume: false`
