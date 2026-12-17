@@ -218,15 +218,15 @@ impl Held {
     }
 
     /// The picture has been decoded (`image`) and is drawn in a room of `room` pixels: begins, once, to shrink it in the background where that takes a good part of its pixels away. The views that
-    /// draw it are told when it is done.
-    fn begin_shrinking(&mut self, image: &Arc<RenderImage>, room: (u32, u32), view: EntityId, cx: &mut App) {
+    /// draw it are told when it is done. `view` is none for a picture that no frame draws (`shrink_the_unseen`): there is nobody to tell.
+    fn begin_shrinking(&mut self, image: &Arc<RenderImage>, room: (u32, u32), view: Option<EntityId>, cx: &mut App) {
         match &mut self.fitting {
             Fitting::Untouched => {
                 let Some(to) = shrunk_size(image, room) else {
                     self.fitting = Fitting::Whole;
                     return;
                 };
-                self.fitting = Fitting::Shrinking(vec![view]);
+                self.fitting = Fitting::Shrinking(view.into_iter().collect());
                 let (path, whole) = (self.path.clone(), image.clone());
                 let shrinking = cx.background_executor().spawn(async move { shrink(&whole, to) });
                 cx.spawn(async move |cx| {
@@ -236,7 +236,9 @@ impl Held {
                 .detach();
             }
             Fitting::Shrinking(views) => {
-                if !views.contains(&view) {
+                if let Some(view) = view
+                    && !views.contains(&view)
+                {
                     views.push(view);
                 }
             }
@@ -347,7 +349,7 @@ impl Pictures {
                 Some(Ok(image)) => {
                     // It is drawn as it was decoded this time; the copy at the size of its box takes its place when the background has made it.
                     if let Some(room) = fit {
-                        held.begin_shrinking(&image, room, window.current_view(), cx);
+                        held.begin_shrinking(&image, room, Some(window.current_view()), cx);
                     }
                     Some(Ok(image))
                 }
@@ -355,8 +357,23 @@ impl Pictures {
             }
         };
         self.held.push(held);
+        self.shrink_the_unseen(cx);
         self.let_go(ROOM, window, cx);
         picture
+    }
+
+    /// Begins to shrink every picture that was read after the frame that asked for it was over. A row that leaves the list's reach while its picture is being read is not drawn again to say that the
+    /// picture has come, so the decoded picture of the whole file would be held as it is, at the weight of its pixels and of a texture that was never made, until the bound pushed it out. A Thread
+    /// that was opened while its rows were still arriving held two of them for good, and a photograph of twelve megapixels weighs a hundred megabytes to the bound. It is asked whenever a picture is
+    /// drawn, at the top of each frame of a Thread (`thread_framed`) and once a Thread's list has been still (`let_go_of_far`).
+    fn shrink_the_unseen(&mut self, cx: &mut App) {
+        for held in &mut self.held {
+            if let (Some(room), Fitting::Untouched) = (held.fit, &held.fitting)
+                && let Some(Ok(image)) = held.decoded()
+            {
+                held.begin_shrinking(&image, room, None, cx);
+            }
+        }
     }
 
     /// The mended copy of `image` (`bled`), made once for the pictures that have the same pixels and are held together (b2966): a second scene whose layer is the very same picture under another
@@ -419,6 +436,8 @@ impl Pictures {
         };
         let (gone, kept): (Vec<Held>, Vec<Held>) = std::mem::take(&mut self.held).into_iter().partition(far);
         self.held = kept;
+        // What stays and was read after its row was gone is shrunk now: nothing will draw it to ask.
+        self.shrink_the_unseen(cx);
         let count = gone.len();
         for held in gone {
             drop_textures(held, window.as_deref_mut(), cx);
@@ -456,7 +475,8 @@ fn drop_textures(held: Held, mut window: Option<&mut Window>, cx: &mut App) {
 }
 
 /// The Thread `view` begins a frame: the pictures that it draws from now on are its own, and the ones of its own that this frame does not draw are known by that (`let_go_of_far`). It is
-/// asked at the top of the Thread's draw, before its rows are laid out, and a frame of any other view does not ask it.
+/// asked at the top of the Thread's draw, before its rows are laid out, and a frame of any other view does not ask it. The frame that a picture's reading ends with is a frame of the Thread,
+/// and the rows of it may draw no picture to look at the cache, so the pictures that were read after their rows were gone are looked at here too (`shrink_the_unseen`).
 pub fn thread_framed(view: EntityId, cx: &mut App) {
     if !cx.has_global::<Pictures>() {
         cx.set_global(Pictures::default());
@@ -467,6 +487,7 @@ pub fn thread_framed(view: EntityId, cx: &mut App) {
         Some((_, began)) => *began = now,
         None => threads.push((view, now)),
     }
+    cx.update_global::<Pictures, _>(|pictures, cx| pictures.shrink_the_unseen(cx));
 }
 
 /// The Thread `view` is gone: its frames are no more, and the pictures it drew are held under the bound alone.
@@ -650,8 +671,11 @@ fn arrived(cx: &mut App, path: &Path, room: (u32, u32), small: Option<RenderImag
             }
             None => held.fitting = Fitting::Whole,
         }
-        // It is wanted as it arrives: it is counted as drawn now, so that the next picture that is drawn does not let it go before it has been drawn once.
-        held.drawn = crate::widgets::now();
+        // It is wanted as it arrives: it is counted as drawn now, so that the next picture that is drawn does not let it go before it has been drawn once. A picture that no frame was drawing is not
+        // wanted by any, and keeps the time that it was last drawn at: it is the first to go when the bound is over.
+        if !views.is_empty() {
+            held.drawn = crate::widgets::now();
+        }
         for view in views {
             cx.notify(view);
         }
@@ -674,6 +698,58 @@ pub(crate) struct HeldFigures {
     pub counted: usize,
     /// The decoded pixels alone, which is what the process holds in its own memory.
     pub pixels: usize,
+}
+
+/// What the cache holds now, as the `pictures` step of a scripted run says it (an offscreen build): the first line is the totals (how many pictures are held, the bytes that the bound counts for
+/// them, the decoded pixels alone, how many are in each state of being held), and with `all` one line follows for each picture, the one drawn longest ago first: its state, its size in pixels, what
+/// it weighs, how many other holders its decoded picture has beside the cache, whose frames draw it and how long ago.
+#[cfg(feature = "offscreen")]
+pub(crate) fn readout(cx: &App, all: bool) -> String {
+    let Some(pictures) = cx.try_global::<Pictures>() else { return "pictures none\n".to_string() };
+    let now = crate::widgets::now();
+    let (mut counted, mut states, mut lines) = (0usize, [0usize; 5], String::new());
+    for held in &pictures.held {
+        let weight = held.weight();
+        counted += weight;
+        let decoded = held.decoded().and_then(Result::ok);
+        let state = match &held.fitting {
+            Fitting::Small(_) => 2,
+            Fitting::Shrinking(_) => 1,
+            Fitting::Refused => 4,
+            Fitting::Whole => 3,
+            Fitting::Untouched if decoded.is_some() => 3,
+            Fitting::Untouched => 0,
+        };
+        states[state] += 1;
+        if !all {
+            continue;
+        }
+        let name = ["reading", "shrinking", "small", "whole", "refused"][state];
+        let size = decoded.as_ref().map_or((0, 0), |image| (image.size(0).width.0, image.size(0).height.0));
+        // The picture was cloned out of the cache for this look, so the cache's own hold and this one are not other holders.
+        let others = decoded.as_ref().map_or(0, |image| Arc::strong_count(image).saturating_sub(2));
+        let owner = match held.owner {
+            Owner::Nobody => "nobody".to_string(),
+            Owner::Thread(thread) => format!("thread-{}", thread.as_u64()),
+            Owner::Shared => "shared".to_string(),
+        };
+        let name_of_file = held.path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let fit = held.fit.map_or_else(|| "-".to_string(), |(width, height)| format!("{width}x{height}"));
+        lines.push_str(&format!(
+            "picture {name_of_file} {name} {}x{} fit={fit} weight={weight} others={others} owner={owner} drawn_ms_ago={}\n",
+            size.0,
+            size.1,
+            now.saturating_duration_since(held.drawn).as_millis()
+        ));
+    }
+    let [reading, shrinking, small, whole, refused] = states;
+    let totals = format!(
+        "pictures held={} counted_bytes={counted} pixel_bytes={} reading={reading} shrinking={shrinking} small={small} whole={whole} refused={refused} threads={}\n",
+        pictures.held.len(),
+        counted / COPIES,
+        pictures.threads.len()
+    );
+    totals + &lines
 }
 
 /// What the cache holds of the pictures of files now: which, and how many bytes (`HeldFigures`).

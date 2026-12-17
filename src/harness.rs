@@ -145,6 +145,8 @@
 //!                     window is open and the hand is in it says `inwindow main` before the `render`)
 //! settingsshot /tmp/s.png [backdrop]   a picture of the settings window whichever window the hand is in, as `render` takes one of the window that the hand is in
 //! scale /tmp/s.txt       the window's scale: how many pixels a point is (2 on a Retina Mac, 1.25 on a PC at 125 per cent), as a number on a line
+//! pictures /tmp/p.txt [all]   what the bounded cache of pictures holds now (an offscreen build): a line of totals (pictures held, the bytes its bound counts, the decoded pixels, how many
+//!                     are reading, shrinking, held small, held whole or refused) and, with `all`, a line for each picture, the one drawn longest ago first
 //! dpi 150             on Windows, tell the window that it is on a screen of 150 per cent, as it is when it is moved to one: the pictures that follow are
 //!                     drawn at that scale (`start@1.5x.png`) and the window keeps its size in points. Nothing of the display is set. A Mac says it has no such step
 //! resize 900 600      resize the window (points); `resize settings 900 600` is the settings window
@@ -2772,6 +2774,15 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 f32::from(area.size.height)
                             ),
                         );
+                    }
+                }
+                #[cfg(feature = "offscreen")]
+                "pictures" => {
+                    let mut parts = rest.split_whitespace();
+                    let path = parts.next().map_or_else(|| script_file("cursio-pictures.txt"), str::to_string);
+                    let text = cx.update(|cx| crate::picture_cache::readout(cx, parts.next() == Some("all")));
+                    if let Err(error) = std::fs::write(&path, text) {
+                        eprintln!("cursio: cannot write {path}: {}", crate::io_words::why_at(std::path::Path::new(&path), &error));
                     }
                 }
                 "scale" => {
