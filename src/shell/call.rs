@@ -64,6 +64,25 @@ struct Seat {
     /// When the conversation began, and how many whole seconds it had lasted when it was last looked at (it stops counting when it is over).
     began: Instant,
     lasted: u64,
+    /// The voice of the window is the conversation's for as long as the seat is (see `HasTheVoice`).
+    _voice: HasTheVoice,
+}
+
+/// A conversation that is on, or about to begin, has the voice: nothing is read aloud over it, and an answer that was being read is silenced (`voice::reader::floor`). The seat holds it, so that every way the
+/// seat goes (the panel's End, a failure, the window closing) lets go of it.
+struct HasTheVoice;
+
+impl HasTheVoice {
+    fn new() -> HasTheVoice {
+        crate::voice::reader::floor::call_begins();
+        HasTheVoice
+    }
+}
+
+impl Drop for HasTheVoice {
+    fn drop(&mut self) {
+        crate::voice::reader::floor::call_ends();
+    }
 }
 
 struct Intro {
@@ -148,6 +167,7 @@ impl Shell {
             shown: None,
             began: now,
             lasted: 0,
+            _voice: HasTheVoice::new(),
         });
         if self.talk.seat.as_ref().is_some_and(|seat| seat.intro.is_none()) {
             self.call_start(window, cx);

@@ -1235,6 +1235,8 @@ impl ChatView {
         let lift = if over.line.is_some() { foot_chips::STRIP } else { 0.0 };
         // The way back to the latest stands S2 over the row: the scroller lifts it one rem (16) and its renderer adds the rest.
         strip_reach.set((lift - 16.0).max(0.0));
+        // What is read aloud stands over that strip too, at the right of the list's foot (`read_aloud_bar`).
+        let reading = self.read_aloud_bar(lift, cx);
         // Where the field stands: in the middle of the pane, or at the foot, where a list of offers that would reach over the head puts it.
         let middle = self.field_stands(wants_middle, lift) == newroom::Stand::Middle;
         let offers = self.offers_list(lift, window, cx);
@@ -1550,6 +1552,9 @@ impl ChatView {
                         cx.stop_propagation();
                     }
                 }))
+                // Select-all, by the keyboard that is on the words of an answer, brings the bar that a drag brings over a selection; the block that has the keyboard selects as it did
+                // (`select_by_key`). It is asked here, over the whole Thread, and not in the composer's own chain: the words of an answer are not under the composer.
+                .capture_action(cx.listener(|this, _: &gpui_kit::component::input::SelectAll, window, cx| this.select_by_key(window, cx)))
                 // Command-F, Command-G and Shift-Command-G are the window's find of a terminal; with the keyboard in the chat they are the
                 // chat's own (asked before the window is: the one that stops it takes it).
                 .capture_action(cx.listener(|this, _: &OpenFind, window, cx| {
@@ -1727,6 +1732,12 @@ impl ChatView {
                                 named(div().flex_1().min_h_0().relative().when(list_in < 1.0, |this| this.opacity(list_in)), || "chat-transcript".to_string())
                                     // A press anywhere in the Thread lets go of the lines that were selected in a block of code; the press in a line of a block begins its own after it (`code_pick`).
                                     .capture_any_mouse_down(cx.listener(|this, _: &gpui_kit::MouseDownEvent, _, cx| this.let_go_of_code_pick(cx)))
+                                    // Where the pointer was last let go here is where a selection that the keyboard makes puts its bar (`select_by_key`), noted before anything inside can take the release.
+                                    .capture_any_mouse_up(cx.listener(|this, event: &gpui_kit::MouseUpEvent, _, _| {
+                                        if event.button == gpui_kit::MouseButton::Left {
+                                            this.spans.borrow_mut().note_up(event.position);
+                                        }
+                                    }))
                                     // A selection, in what the agent said or in his words, is finished where the pointer is let go.
                                     .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| this.look_at_selection(event.position, window, cx)))
                                     .child(cursor::top_of_list(&self.spans))
@@ -1764,6 +1775,7 @@ impl ChatView {
                 .child(rest::pane_mark(&marks, &view))
                 .children(placed)
                 .children(selection)
+                .children(reading)
                 .children(format)
                 .children(self.msg_menu_layer(window, cx))
                 .children(self.small_menu_layer(window, cx))

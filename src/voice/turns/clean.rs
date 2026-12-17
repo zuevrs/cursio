@@ -93,25 +93,25 @@ fn undoubled(reply: &str) -> &str {
 }
 
 /// The opening of a fenced block of code: the mark and how many of it.
-fn opens_fence(line: &str) -> Option<(char, usize)> {
+pub(crate) fn opens_fence(line: &str) -> Option<(char, usize)> {
     let mark = line.chars().next().filter(|mark| matches!(mark, '`' | '~'))?;
     let size = line.chars().take_while(|c| *c == mark).count();
     (size >= 3).then_some((mark, size))
 }
 
-fn closes_fence(line: &str, mark: char, size: usize) -> bool {
+pub(crate) fn closes_fence(line: &str, mark: char, size: usize) -> bool {
     let count = line.chars().take_while(|c| *c == mark).count();
     count >= size && line[count * mark.len_utf8()..].trim().is_empty()
 }
 
 /// A line of marks that only divides: `---`, `***`, `=====`.
-fn is_rule(line: &str) -> bool {
+pub(crate) fn is_rule(line: &str) -> bool {
     let mut marks = line.chars().filter(|c| !c.is_whitespace());
     let Some(first) = marks.next() else { return false };
     matches!(first, '-' | '*' | '_' | '=' | '~' | '#') && marks.clone().count() >= 2 && marks.all(|c| c == first)
 }
 
-fn is_table_row(line: &str) -> bool {
+pub(crate) fn is_table_row(line: &str) -> bool {
     if line.starts_with('|') {
         return true;
     }
@@ -120,7 +120,7 @@ fn is_table_row(line: &str) -> bool {
 }
 
 /// Whether a line is the output of a program and no sentence: a timestamp, a bracketed level, a frame of a stack, a line of a diff, a prompt, a place in a file.
-fn is_log_line(line: &str) -> bool {
+pub(crate) fn is_log_line(line: &str) -> bool {
     let first = line.split_whitespace().next().unwrap_or_default();
     if has_timestamp(line) || line.starts_with("$ ") || line.starts_with("@@ ") || line.starts_with("diff --git") {
         return true;
@@ -187,7 +187,7 @@ fn is_place(first: &str) -> bool {
 }
 
 /// The words of a line without the marks of Markdown.
-fn plain(line: &str) -> String {
+pub(crate) fn plain(line: &str) -> String {
     let mut line = line;
     // A heading, a quote, a list item.
     line = line.trim_start_matches('#').trim_start();
@@ -256,7 +256,7 @@ fn link_end(chars: &[char], open: usize) -> Option<((usize, usize), usize)> {
     Some((label, close + 1))
 }
 
-fn strip_bullet(line: &str) -> &str {
+pub(crate) fn strip_bullet(line: &str) -> &str {
     for bullet in ["- ", "* ", "+ ", "\u{2022} "] {
         if let Some(rest) = line.strip_prefix(bullet) {
             return rest.trim_start();
@@ -283,7 +283,7 @@ fn is_symbol(c: char) -> bool {
 }
 
 /// A sentence ends in a mark; a line that has none gets one, so that a heading and each item are said with a pause.
-fn with_stop(mut words: String) -> String {
+pub(crate) fn with_stop(mut words: String) -> String {
     if !words.ends_with(['.', '!', '?', '\u{2026}', ':', ';', ',']) {
         words.push('.');
     }

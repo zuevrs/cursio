@@ -151,6 +151,8 @@ pub(super) struct Spans {
     /// The rows of the list that were drawn in the frame that is being drawn, by their number in the list, and how tall each is (`note_row`): what the list is told when the frame has
     /// drawn them (`take_laid`), so that it knows the heights of rows that it laid out none of.
     laid: Vec<(usize, f32)>,
+    /// Where the pointer was last let go over the list (`note_up`).
+    up: Option<Point<Pixels>>,
 }
 
 /// How much of a card that is out of sight must be over the list for it to come into sight: this many points, or all of it where it is lower.
@@ -398,9 +400,34 @@ impl Spans {
         &self.rows
     }
 
+    /// The pointer was let go over the list at `at`: where a selection that the keyboard makes puts its bar (`ChatView::select_by_key`).
+    pub(super) fn note_up(&mut self, at: Point<Pixels>) {
+        self.up = Some(at);
+    }
+
+    /// Where the pointer was last let go over the list, if it was.
+    pub(super) fn last_up(&self) -> Option<Point<Pixels>> {
+        self.up
+    }
+
     /// Where the left and the right of the list were drawn the last time, in the window's points: none before it has been drawn.
     pub(super) fn sides(&self) -> Option<(f32, f32)> {
         self.sides
+    }
+
+    /// Where the bottom right corner of the list was drawn the last time, in the window's points: what a small bar that floats over the end of the list stands against. None before the list has
+    /// been drawn.
+    pub(super) fn corner(&self) -> Option<(f32, f32)> {
+        self.sides.filter(|_| self.bottom > self.top).map(|(_, right)| (right, self.bottom))
+    }
+
+    /// How far down the rows that were drawn of the item `ix` the height `y` of the window is, from 0 to 1: none where none of its rows was drawn or they have no height. It is a guess for an item that is
+    /// only partly in sight, and only a tie-break for what is read from it (`read_aloud::chosen`).
+    pub(super) fn fraction_of(&self, ix: usize, y: f32) -> Option<f32> {
+        let (top, bottom) = self.rows.iter().filter(|(at, ..)| *at == ix).fold(None, |span: Option<(f32, f32)>, (_, top, bottom)| {
+            Some(span.map_or((*top, *bottom), |(from, to)| (from.min(*top), to.max(*bottom))))
+        })?;
+        (bottom - top > 1.0).then(|| ((y - top) / (bottom - top)).clamp(0.0, 1.0))
     }
 
     /// The item whose row was drawn over this height of the window, as the last frame drew the list.
@@ -847,8 +874,8 @@ pub(super) struct Picked {
 }
 
 impl Picked {
-    /// The bar over `text` at `at`, as it is when the pointer is let go: with all its buttons, in no row yet (the first frame that draws
-    /// it says which), and not seen to be held.
+    /// The bar over `text` at `at`, as it is when the pointer is let go: with the two buttons that every bar has (the row it was let go in
+    /// gives the rest, `selection::bar_actions`), in no row yet (the first frame that draws it says which), and not seen to be held.
     pub(super) fn new(text: impl Into<String>, at: Point<Pixels>) -> Self {
         Picked { text: text.into(), at, seen: false, pressed: false, row: None, actions: vec![selection::BarAction::Quote, selection::BarAction::Copy] }
     }
@@ -920,6 +947,7 @@ impl ChatView {
     /// would be, so that one that ends in a tool's row has none whatever it took on the way. The selection is the window's: it is asked
     /// once the text has had its say in the matter.
     pub(super) fn look_at_selection(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.spans.borrow_mut().note_up(at);
         let view = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
             view.update(cx, |this, cx| {
@@ -950,6 +978,19 @@ impl ChatView {
             })
             .ok();
         });
+    }
+
+    /// Select-all by the keyboard over the words of an answer that has the keyboard (a block of the Thread's text; not a field, which selects its own): the block makes the selection when this
+    /// returns, and the bar that a drag brings over a selection comes over this one too, where the pointer was last let go in the list. Without a place to put it there is no bar, as before.
+    pub(super) fn select_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.context_stack().iter().any(|context| context.contains("Input")) {
+            return;
+        }
+        // The list's notes are let go of before the bar is asked for: it writes to them.
+        let up = self.spans.borrow().last_up();
+        if let Some(at) = up {
+            self.look_at_selection(at, window, cx);
+        }
     }
 
     /// Whether the list stands where it is for a selection of the Thread's words that was made here and that the window still has. The list follows the end of an answer that is written, and
@@ -992,6 +1033,7 @@ impl ChatView {
                 window.focus(&self.focus, cx);
             }
             selection::BarAction::Copy => cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text)),
+            selection::BarAction::Read => self.read_from_selection(&text, cx),
         }
     }
 
@@ -1124,8 +1166,11 @@ impl ChatView {
             let id = action.name();
             // Its key, as the key caps of the window draw it: lit a step while the pointer is on the action.
             let keys = action.keys().filter(|_| caps).map(crate::controls::key_caps).unwrap_or_default();
+            // Each action is a stop of the Tab key, pressed by Enter and Space as by a click: an action that has no key of its own (`Read from here`) is still done without the pointer.
+            let stop = self.stop_handle(id, cx);
             named(
-                div()
+                crate::controls::key_stop(
+                    div()
                     .id(id)
                     .group(id)
                     .h(px(selection::ACTION_H))
@@ -1156,6 +1201,10 @@ impl ChatView {
                             move || format!("{id}-keys"),
                         ))
                     }),
+                    &stop,
+                    id,
+                    &theme,
+                ),
                 move || id.to_string(),
             )
         };

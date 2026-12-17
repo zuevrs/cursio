@@ -17,6 +17,10 @@ impl ChatView {
     /// The window says this from inside its own update (a click on a tab, a key, a tab that closes), where it is leased and cannot be read. What the beat counts includes what only the window
     /// knows (`counts_a_making` asks it for the room of the field of a Thread that has not begun), so the beat is looked at when that update is over and not here.
     pub(crate) fn set_in_front(&mut self, in_front: bool, cx: &mut Context<Self>) {
+        if !in_front {
+            // A reading aloud that went on over a Thread that nobody sees would have nothing to stop it by (`read_aloud_hold`).
+            self.read_aloud_hold(cx);
+        }
         if !self.reveal.set_behind(!in_front) {
             return;
         }

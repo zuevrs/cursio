@@ -50,6 +50,14 @@ numbered! {
     /// One thing said aloud.
     SpeechId
 }
+
+impl SpeechId {
+    /// The `n`th thing said in a reading of one reply aloud (`voice::reader`), which is no conversation: the reading takes a number of the same series as a
+    /// conversation does, so that a late word about what it said is never taken for one of another reading's, or of a conversation's.
+    pub(crate) fn in_reading(reading: Call, n: u32) -> SpeechId {
+        SpeechId::new(reading, n)
+    }
+}
 numbered! {
     /// One message of the person that the conversation hands to the Thread, and the reply that is waited for. Never used again, not even for a
     /// second try at the same words.

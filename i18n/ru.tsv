@@ -10805,3 +10805,12 @@ Cursio is already in {agent}.	Cursio уже подключён к {agent}.
 Setting up {agent}…	Настраиваем {agent}…
 Cursio is in {agent}.	Cursio подключён к {agent}.
 Cursio could not be put into {agent}: the reason is below.	Cursio не удалось подключить к {agent}: причина ниже.
+Read from here	Читать отсюда
+Some of it was not read: no voice for {language} is installed	Часть не прочитана: голос для {language} не установлен
+No voice for {language} is installed	Голос для {language} не установлен
+This computer has no voice to read with	На этом компьютере нет голоса для чтения
+The voice could not start	Голос не удалось запустить
+Nothing to read from here: code, tables and logs are not read aloud	Здесь нечего читать: код, таблицы и логи вслух не читаются
+There is nothing to read from here	Здесь нечего читать
+A voice call is going on, so nothing is read aloud now	Идёт голосовой звонок, поэтому сейчас вслух ничего не читается
+Reading aloud	Читаю вслух

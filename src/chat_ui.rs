@@ -178,6 +178,7 @@ use scroller::{MessageScroller, MessageScrollerState};
 // What VoiceOver and Narrator say of the Thread: a name and a role for each row, and the line of the work as a status.
 pub(crate) mod screen_reader;
 mod selection;
+mod read_aloud;
 pub(crate) use selection::{BAR_CONTEXT, QuoteSelection};
 mod slash;
 mod slots;
@@ -1824,6 +1825,9 @@ pub struct ChatView {
     his_pick: Option<selection::HisPick>,
     /// What is selected in the lines of a block of code, which the kit's selection does not hold either (see `code_pick`).
     code_pick: Option<code_pick::CodePick>,
+    /// An answer that is read aloud from a paragraph that was chosen with the bar over a selection, or the word about a reading that could not begin (see `read_aloud`). Never more than one in
+    /// a Thread, and one in the whole program (`voice::reader::floor`).
+    read_aloud: Option<read_aloud::ReadAloud>,
     /// Where the right button went down on the Thread with nothing inside taking it: the menu of the pane opens where the button comes up, if that is not far from here
     /// (`pane_menu_up`). Kept from the press to the release, because a message opens its own menu on the press and leaves the release to bubble up to the root.
     pane_press: Option<gpui_kit::Point<gpui_kit::Pixels>>,
@@ -2633,6 +2637,7 @@ impl ChatView {
             selection_holds: false,
             his_pick: None,
             code_pick: None,
+            read_aloud: None,
             pane_press: None,
             find: {
                 let mut find = find::Find::default();

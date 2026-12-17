@@ -298,6 +298,7 @@ mod paste_hidden;
 mod paste_screenshot_folder;
 mod retry_line;
 mod selection_bar_keys;
+mod read_aloud;
 #[cfg(windows)]
 mod ctrl_c_stops_on_windows;
 mod selection_bar_esc_field;

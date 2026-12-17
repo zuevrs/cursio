@@ -27,6 +27,8 @@ pub(super) enum BarAction {
     Quote,
     /// Put the words on the clipboard.
     Copy,
+    /// Read the answer aloud from the paragraph that the words begin in, to its end (`ChatView::read_from_selection`). Only an answer of the agent has it.
+    Read,
 }
 
 impl BarAction {
@@ -35,6 +37,7 @@ impl BarAction {
         match self {
             BarAction::Quote => "chat-selection-quote",
             BarAction::Copy => "chat-selection-copy",
+            BarAction::Read => "chat-selection-read",
         }
     }
 
@@ -43,6 +46,7 @@ impl BarAction {
         match self {
             BarAction::Quote => tr!("Quote"),
             BarAction::Copy => tr!("Copy"),
+            BarAction::Read => tr!("Read from here"),
         }
     }
 
@@ -52,6 +56,7 @@ impl BarAction {
         match self {
             BarAction::Quote => quote_keys(),
             BarAction::Copy => Some(copy_keys()),
+            BarAction::Read => None,
         }
     }
 }
@@ -139,8 +144,9 @@ pub(super) fn measure(window: &Window, text: &str, size: f32, weight: FontWeight
 /// tool's row it gives none, as one that began there would.
 pub(super) fn bar_actions(item: &Item) -> Vec<BarAction> {
     match item {
-        // What the agent said, and what the user said that the agent has taken up (a message that still waits in the queue is no row).
-        Item::Said(_) | Item::User { queued: false, .. } => vec![BarAction::Quote, BarAction::Copy],
+        // What the agent said: it can also be read aloud. And what the user said that the agent has taken up (a message that still waits in the queue is no row).
+        Item::Said(_) => vec![BarAction::Quote, BarAction::Copy, BarAction::Read],
+        Item::User { queued: false, .. } => vec![BarAction::Quote, BarAction::Copy],
         _ => Vec::new(),
     }
 }
@@ -533,11 +539,18 @@ mod tests {
         Item::Tool(Tool { id: "1".into(), title: "Run it".into(), kind: "execute".into(), state: ToolState::Done, details: vec![], whole: vec![], parent: None, agent: None, args: None, purpose: None })
     }
 
+    // Mended to the new fact: an answer's bar also reads it aloud (`Read`), which his words, that the voice has no business with, do not have.
     #[test]
-    fn what_the_agent_said_gives_a_bar_that_quotes_and_copies() {
+    fn what_the_agent_said_gives_a_bar_that_quotes_copies_and_reads() {
         let said = Item::Said("The answer is forty-two.".into());
         assert!(bar_for(&said));
-        assert_eq!(bar_actions(&said), [BarAction::Quote, BarAction::Copy]);
+        assert_eq!(bar_actions(&said), [BarAction::Quote, BarAction::Copy, BarAction::Read]);
+    }
+
+    #[test]
+    fn only_what_the_agent_said_can_be_read_aloud() {
+        assert!(!bar_actions(&user("fix the build", false)).contains(&BarAction::Read));
+        assert_eq!(BarAction::Read.keys(), None, "no key is bound to it, and a key that is not bound is never drawn");
     }
 
     #[test]
@@ -572,6 +585,7 @@ mod tests {
     fn the_buttons_keep_the_names_that_scripts_click_them_by() {
         assert_eq!(BarAction::Quote.name(), "chat-selection-quote");
         assert_eq!(BarAction::Copy.name(), "chat-selection-copy");
+        assert_eq!(BarAction::Read.name(), "chat-selection-read");
         assert_eq!((BarAction::Quote.label(), BarAction::Copy.label()), ("Quote", "Copy"));
     }
 
