@@ -20,6 +20,13 @@
 //! - `notice`, `status`: what is told to a person (only what asks something of them, or is a result, once), and what a screen shows of each trigger.
 //! - `driver`: the adapter that a scheduler thread, a feed of pull requests and a window call. It starts no thread of its own.
 //! - `door`: the one way to a run, through the same grant-checked task dispatcher that every other task of an assistant goes through. Where no grant covers a run, the task waits for a yes.
+//!
+//! ## What a window or a scheduler calls
+//!
+//! Everything is on `Triggers` and `Driver`, and a screen may rely on these names, on the shapes of `Status` (what a trigger waits for, when it is next due, how it stands in one word, its last receipts,
+//! the counts of runs and skips, and what the runs cost where the agent said), `Notice` and `Woke`, and on the keys of the file (`record`). `Triggers::make` makes a trigger, switched off; `Driver::run_now`
+//! tries it or checks now; `enable`, `disable`, `pause` and `resume` are a person's words; `statuses` and `notices` are what is shown and what is told. A scheduler calls `step`, and a feed of pull requests
+//! calls `github`; a restart needs nothing else.
 
 pub mod book;
 pub mod claim;
