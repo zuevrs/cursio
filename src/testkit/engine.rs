@@ -169,6 +169,10 @@ pub(crate) mod plugin_scenes {
 pub(crate) mod osc {
     pub(crate) use crate::osc::with_ceiling;
 }
+#[cfg(windows)]
+pub(crate) mod os_fs {
+    pub(crate) use crate::os_fs::rename_refusals;
+}
 pub(crate) mod procinfo {
     pub(crate) use crate::procinfo::{HomePin, home_is_pinned_in_test, pin_home_in_test};
     #[cfg(windows)]

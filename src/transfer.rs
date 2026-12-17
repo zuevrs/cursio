@@ -438,7 +438,10 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
     let (Some(folder), Some(name)) = (target.parent(), target.file_name().and_then(|name| name.to_str())) else {
         return Err(Failure::Said(tr_f!("{path} is not a place a file can go to.", path = plan.to)));
     };
-    let part = folder.join(format!(".{name}.cursio-part-{}", std::process::id()));
+    // The part is this fetch's alone: one that a program still held when an earlier fetch of the file gave up is taken away later (`atomic_file::take_away`), and a name that this process
+    // used before would refuse every fetch of the file until then.
+    static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let part = folder.join(format!(".{name}.cursio-part-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
     // The part of an earlier fetch of this file that was cut off with its process (a kill, a crash, a power cut) is nobody's now, and stays in the person's folder for good.
     crate::atomic_file::clear_pieces_of_dead(folder, &format!(".{name}.cursio-part-"));
     // What comes from another computer is the person's, and is private until they say otherwise: the file that is made for it is
@@ -450,8 +453,9 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
         .mode(mode)
         .open(&part)
         .map_err(|error| Failure::Said(tr_f!("cannot write in {folder}: {why}", folder = folder.display(), why = crate::io_words::why(&error))))?;
+    // A Windows does not take away a part that a program holds (a virus scanner that is looking at it): it is kept for the next write of the process to ask for again.
     let gone = |failure: Failure| {
-        let _ = std::fs::remove_file(&part);
+        crate::atomic_file::take_away(&part);
         failure
     };
     let mut sink = Watching::new(io::BufWriter::new(file), cancel, tell);
@@ -555,6 +559,11 @@ mod far_names_tests;
 #[cfg(test)]
 #[path = "transfer_drop_cancel_tests.rs"]
 mod drop_cancel_tests;
+
+/// A fetch that fails while a program holds the part that it wrote or the file that it was to replace: what it tells, what is left in the folder, and what goes once the program lets go.
+#[cfg(all(test, windows))]
+#[path = "transfer_held_part_tests.rs"]
+mod held_part_tests;
 
 #[cfg(test)]
 mod tests {

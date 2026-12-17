@@ -1315,7 +1315,9 @@ fn keep_file(bytes: &[u8], stem: &str, extension: &str, dir: &Path) -> std::io::
         .and_then(|mut file| file.write_all(bytes))
         .and_then(|()| crate::os_fs::rename_over(&staging, &path));
     if written.is_err() {
-        let _ = std::fs::remove_file(&staging);
+        // A Windows does not take away a part that a program holds (a virus scanner that is looking at it): it is kept for the next write of the process to ask for again. No other
+        // write names it (the number is this one's), and nothing sweeps the folder's hidden files, so it would stay for good otherwise.
+        crate::atomic_file::take_away(&staging);
     }
     written?;
     Ok(path)
@@ -1334,6 +1336,10 @@ fn keep_context_file_within(bytes: &[u8], stem: &str, extension: &str, dir: &Pat
     crate::kept_pictures::held_to(&path, dir, most);
     Ok(path)
 }
+
+/// What `keep_file` does where a program holds the file that it is to replace or the part that it made for it (a viewer, a virus scanner): what it tells, and what is left in the folder.
+#[cfg(all(test, windows))]
+mod keep_file_held_tests;
 
 /// What the conversation asks of the window.
 pub enum ChatEvent {
