@@ -20,7 +20,8 @@
 //! lease. What it does for the rest is to say what the words are. A person who speaks over the agent at work holds it back at once: the first partial words that cannot become a
 //! command are answered `pass` (words for the agent), and the controller holds a lease back for words that are for the agent, as it does for the whole of them. «Повтори сам»
 //! and a repeat in a build made after a fix ask for the authority to work one window first (asked for in the answer and never taken from it; the words wait for it), and then
-//! the words are the agent's, which finds each step's element again by what it is. After a fix the old lease ended with the old window, and nothing of that window is carried over.
+//! the window is looked at and the words go on to the agent, which finds each step's element again by what it is: an `ask` of a look with `consume: false`, and not a `pass`,
+//! which would hold the lease back from the very agent the words are said to. After a fix the old lease ended with the old window, and nothing of that window is carried over.
 //!
 //! The controller calls `handle` through `Controller::hear`, and carries out what it asks as far as a word goes. Until the window's speech calls `hear` no word reaches the screen,
 //! and the voice that is there already (the conversation in `voice`, which sends final words to the Thread) is not touched: a screen that nothing is wired to listens to nobody.

@@ -249,8 +249,8 @@ pub(super) fn answer(decision: &Decision) -> Value {
         Decision::Pass(why) => (why, "pass", true, false),
         Decision::Ignore(why) => (why, "ignore", true, false),
         Decision::Refuse(why) => (why, "refuse", false, false),
-        // What is asked is the words and nothing besides: they are not also a message to the agent.
-        Decision::Ask(ask) => (&ask.why, "ask", true, true),
+        // What is asked is, as a rule, the words and nothing besides: they are not also a message to the agent. Words that tell the agent to work are both.
+        Decision::Ask(ask) => (&ask.why, "ask", true, ask.consume),
     };
     let mut out = Map::new();
     out.insert("v".into(), json!(VERSION));

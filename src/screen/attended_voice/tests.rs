@@ -387,6 +387,7 @@ fn an_answer_is_whole_whichever_it_is() {
     let asked = Decision::Ask(Ask {
         why: super::decide::why::STOP,
         request: Some(json!({"v": 1})),
+        consume: true,
         next: Some("ask_again"),
         authority: None,
         approval: None,
@@ -407,13 +408,18 @@ fn an_answer_is_whole_whichever_it_is() {
     }
     let out = answer(&Decision::Refuse(super::decide::why::HELD));
     assert_eq!((out["ok"].clone(), out["code"].clone(), out["route"].clone()), (json!(false), json!("paused"), json!("refuse")));
-    let out = answer(&Decision::Ask(Ask {
+    let also_the_agents = Ask {
         why: super::decide::why::STOP,
         request: Some(json!({"v": 1})),
+        consume: false,
         next: Some("ask_again"),
         authority: None,
         approval: None,
         evidence: Some(json!({"n": 1})),
-    }));
+    };
+    let out = answer(&Decision::Ask(also_the_agents.clone()));
     assert_eq!((out["request"].clone(), out["next"].clone(), out["evidence"].clone()), (json!({"v": 1}), json!("ask_again"), json!({"n": 1})));
+    assert_eq!(out["consume"], json!(false), "what is asked may be asked beside the words that go to the agent");
+    let out = answer(&Decision::Ask(Ask { consume: true, ..also_the_agents }));
+    assert_eq!(out["consume"], json!(true));
 }
