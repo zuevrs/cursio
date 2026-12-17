@@ -1,0 +1,299 @@
+//! What a Thread may do, as its agent last said it, and what becomes of that when a session is made again for the same Thread.
+//!
+//! A session that is made again for a Thread (the agent begun again for another account, woken or restarted for an update, or the Thread opened again from the list) comes up with the
+//! access that the agent gives it. Codex's adapter matches the permissions that the saved session had to one of its modes, and a profile that the saved session had and the agent does not
+//! offer now (renamed, removed, or forbidden by a policy) is its default mode, with no word of it. The chip says the new mode and nothing else does, and the next message would go out
+//! with rights that the person never gave the Thread.
+//!
+//! The access is the agent's `mode` setting. What the Thread had is the value that the agent last said of it (`Guard::seen`), and for a Thread that is opened again the one that was kept on
+//! disk under its session (`scopes/`). When the new session is up and what was asked of it again has been answered, the value that it says is compared with the one the Thread had: by
+//! the id, and by what the card of the agent says of that id (`vendors::power::mode_row`), never by the name, which the agent may change, and never by a guess. A value that is wider, or
+//! that is not known to be as narrow (an id that no row names, or none said at all), holds what would be sent: the messages stay where they are and are shown waiting, with a line that
+//! says what changed, until the person presses Send now on one or picks an access. A narrower value holds nothing and is said. An agent whose card has no row for its modes is not
+//! touched: nothing is known of it here, and nothing is held for it.
+
+use super::*;
+use crate::vendors::power::{Level, mode_row};
+
+/// The setting that is the access of a Thread: the agent's mode, as `mode_now` reads it.
+const ACCESS: &str = "mode";
+
+/// The most records that the folder keeps: one for each session that said its access, the oldest go first.
+const KEPT: usize = 256;
+
+/// What an agent said its access is: the id of the value of its `mode` setting and the name that it gave the value. The id is what is compared; the name is what the person reads.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Scope {
+    /// The agent that said it, as the Thread names it: a record of another agent's is not read.
+    agent: String,
+    value: String,
+    name: String,
+}
+
+/// How the access that a session came up with stands against the one the Thread had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shift {
+    /// The same value, or another that the card puts at the same step of the ladder.
+    Same,
+    /// Known to be narrower.
+    Narrower,
+    /// Known to be wider.
+    Broader,
+    /// Not known: an id that no row of the card names, on either side, or no value said at all.
+    Unclear,
+}
+
+/// A change of the access that waits for the person's word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Held {
+    was: Scope,
+    now: Option<Scope>,
+}
+
+/// What the engine keeps of the access of its Thread.
+#[derive(Debug, Default)]
+pub(super) struct Guard {
+    /// What the agent last said, or what the person last chose, while nobody was comparing.
+    seen: Option<Scope>,
+    /// What the Thread had before a session was made again for it, until the one that came up is judged.
+    restoring: Option<Scope>,
+    /// What was asked of the new session again has been asked, and may be answered: only then is it judged.
+    ready: bool,
+    /// What waits for the person's word.
+    pub(super) held: Option<Held>,
+    /// What was last written, and where, so that it is written once.
+    written: Option<(PathBuf, Scope)>,
+}
+
+/// The words of a value that the person reads: its name, and its id where the agent gave none.
+fn words_of(choice: &chat::Choose) -> String {
+    if choice.name.trim().is_empty() { choice.value.clone() } else { choice.name.clone() }
+}
+
+/// The records past `KEPT`, the oldest, are taken away.
+fn prune(folder: &Path) {
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    let mut records: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".scope.json"))
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+        .collect();
+    if records.len() <= KEPT {
+        return;
+    }
+    records.sort();
+    let extra = records.len() - KEPT;
+    for (_, file) in records.into_iter().take(extra) {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+impl Engine {
+    /// Whether the access of this Thread is looked after: a window is there to say what changed, and the card of the agent says what each of its modes allows. An agent whose card has no row
+    /// for its modes is left as it was: a change of its mode is not known to be wider or narrower.
+    fn scope_tracked(&self) -> bool {
+        self.chat.on && self.vendor().is_some_and(|card| !card.power.mode_power.is_empty())
+    }
+
+    /// What the agent says its access is now: the value of its `mode` setting, when the setting lists it. None where there is no such setting, or it says no value that it lists.
+    fn access_now(&self) -> Option<Scope> {
+        let setting = self.settings.iter().find(|setting| setting.id == ACCESS)?;
+        let choice = setting.choices.iter().find(|choice| choice.value == setting.current)?;
+        Some(Scope { agent: self.who.clone(), value: choice.value.clone(), name: words_of(choice) })
+    }
+
+    /// Whether a change of the access waits for the agent's answer: the setting says what was asked then, and not yet what the agent holds.
+    fn access_change_waits(&self) -> bool {
+        self.changes.values().any(|change| change.id == ACCESS && !change.taken_back)
+    }
+
+    /// How `now` stands against `was`, by the ids and by the rows of the card. The same id is the same, whatever the card knows of it. Two ids that the card names are as the card ranks them. Anything
+    /// else, a name that was changed included, is not known to be narrower.
+    fn scope_shift(&self, was: &Scope, now: Option<&Scope>) -> Shift {
+        let Some(now) = now else { return Shift::Unclear };
+        if was.value == now.value {
+            return Shift::Same;
+        }
+        let level = |value: &str| self.vendor().and_then(|card| mode_row(card, value)).map_or(Level::Unknown, |row| row.level);
+        let (before, after) = (level(&was.value), level(&now.value));
+        if after.above(before) {
+            Shift::Broader
+        } else if before.above(after) {
+            Shift::Narrower
+        } else if before != Level::Unknown && after != Level::Unknown {
+            Shift::Same
+        } else {
+            Shift::Unclear
+        }
+    }
+
+    /// A session is about to say its settings, for a Thread that has had one: what the Thread had is what is judged against. `carrying` is for the agent that is begun again or woken, which has it
+    /// in memory; a Thread that is opened again from its list has it on disk, where the session that is asked for was kept. A Thread that has none of either is a new one, and takes what it is given.
+    pub(super) fn scope_begin(&mut self, carrying: bool) {
+        self.scope.restoring = None;
+        self.scope.ready = false;
+        if !self.scope_tracked() {
+            return;
+        }
+        self.scope.restoring = if carrying {
+            self.scope.seen.clone()
+        } else if self.opts.fork.is_none() {
+            self.opts.resume.clone().and_then(|session| self.scope_read(&session))
+        } else {
+            None
+        };
+    }
+
+    /// What was asked of the new session again has been asked: the access that it says is judged, as soon as no change of it waits for the agent.
+    pub(super) fn scope_end(&mut self, out: &mut Vec<Out>) {
+        self.scope.ready = true;
+        self.scope_look(out);
+    }
+
+    /// Whether nothing is to begin: the access waits for the person's word, or for the agent's answer to the change of it that a session that was made again was asked for (it is judged when that
+    /// comes, and the first turn of the session is not sent in the access that the answer may refuse).
+    pub(super) fn scope_waits(&self) -> bool {
+        self.scope.held.is_some() || (self.scope.restoring.is_some() && self.access_change_waits())
+    }
+
+    /// `scope_look` at a time when the Thread may be at rest: what waited for the access goes where that is settled.
+    pub(super) fn scope_followed(&mut self, out: &mut Vec<Out>) {
+        if self.scope_look(out) && self.phase == Phase::Idle && !self.queue.is_empty() {
+            self.next(out);
+        }
+    }
+
+    /// The settings were told. Where nobody compares, the value that the agent says is what the Thread has. Where a session was made again, it is judged now, if it is time. True where that
+    /// is settled, or a hold is let go of: what waited for it may go.
+    pub(super) fn scope_look(&mut self, out: &mut Vec<Out>) -> bool {
+        if !self.scope_tracked() || self.access_change_waits() {
+            return false;
+        }
+        let now = self.access_now();
+        let Some(was) = self.scope.restoring.clone() else {
+            if let Some(now) = now {
+                self.scope.seen = Some(now);
+                self.scope_write();
+            }
+            return false;
+        };
+        if !self.scope.ready {
+            return false;
+        }
+        let shift = self.scope_shift(&was, now.as_ref());
+        match (shift, now) {
+            (Shift::Same | Shift::Narrower, Some(now)) => {
+                self.scope.restoring = None;
+                self.scope.seen = Some(now.clone());
+                self.scope_write();
+                if shift == Shift::Narrower {
+                    self.scope_say(&was, Some(&now), false, out);
+                }
+                self.scope.held = None;
+                true
+            }
+            (_, now) => {
+                let held = Held { was, now };
+                if self.scope.held.as_ref() != Some(&held) {
+                    self.scope_say(&held.was, held.now.as_ref(), true, out);
+                    self.scope.held = Some(held);
+                }
+                false
+            }
+        }
+    }
+
+    /// The Thread says what changed: a line in red where it holds what would be sent, a quiet one where it only tells.
+    fn scope_say(&mut self, was: &Scope, now: Option<&Scope>, holds: bool, out: &mut Vec<Out>) {
+        let who = self.who.clone();
+        let words = match (now, holds) {
+            (Some(now), true) => tr_f!(
+                "{who} now works in {now}; it had {was}. Nothing is sent until you press Send now on a message that waits, or pick an access.",
+                who = who,
+                now = now.name,
+                was = was.name
+            ),
+            (Some(now), false) => tr_f!("{who} now works in {now}; it had {was}.", who = who, now = now.name, was = was.name),
+            (None, _) => tr_f!(
+                "{who} does not say what access it has now; it had {was}. Nothing is sent until you press Send now on a message that waits, or pick an access.",
+                who = who,
+                was = was.name
+            ),
+        };
+        let shown = if holds { format!("{} {words}", self.look.red("\u{2717}")) } else { self.look.dim(&format!("\u{b7} {words}")) };
+        self.note(out, &shown);
+        self.window(out, chat::Event::Note { text: words, bad: holds });
+    }
+
+    /// The person picks an access: that is their word for what the Thread has, whatever the agent came up with. Where something waits for the access, it waits for the agent to have the one that was
+    /// picked, and not for the request: an agent that refuses it keeps what waits where it was, and says again what it has.
+    pub(super) fn scope_chosen(&mut self, id: &str, value: &str) {
+        if id != ACCESS || !self.scope_tracked() {
+            return;
+        }
+        let chosen = self.settings.iter().find(|setting| setting.id == ACCESS).and_then(|setting| setting.choices.iter().find(|choice| choice.value == value));
+        let Some(choice) = chosen else { return };
+        let picked = Scope { agent: self.who.clone(), value: choice.value.clone(), name: words_of(choice) };
+        if self.scope.held.is_some() || self.scope.restoring.is_some() {
+            self.scope.restoring = Some(picked.clone());
+            self.scope.ready = true;
+        }
+        self.scope.seen = Some(picked);
+    }
+
+    /// The person pressed Send now on a message that waits: they have read what changed and go on in the access that the agent has.
+    pub(super) fn scope_accepted(&mut self) {
+        if self.scope.held.take().is_none() {
+            return;
+        }
+        self.scope.restoring = None;
+        if let Some(now) = self.access_now() {
+            self.scope.seen = Some(now);
+            self.scope_write();
+        }
+    }
+
+    /// A turn that would begin while the access waits for the person's word is put first in the queue, shown waiting, and begins when they have given it. None for the words that wait.
+    pub(super) fn scope_holds_back(&mut self, prompt: Saying, announce: bool, out: &mut Vec<Out>) -> Option<Saying> {
+        if !self.scope_waits() {
+            return Some(prompt);
+        }
+        if announce {
+            self.window(out, chat::Event::User { text: prompt.text.clone(), queued: true, files: prompt.files.clone() });
+        }
+        self.queue.push_front(prompt);
+        self.save_queue();
+        None
+    }
+
+    /// Where the record of the access of a session is kept: by the folder and the session, in the state folder (a test's own, for a test).
+    fn scope_path(&self, session: &str) -> PathBuf {
+        let key = format!("scope-session:{}:{session}", self.opts.cwd.display());
+        self.queue_home().join("scopes").join(format!("{:016x}.scope.json", crate::scrollsave::checksum(key.as_bytes())))
+    }
+
+    /// What the access of the session `session` was when it was last said, kept on disk: none where nothing was kept, where it cannot be read, or where another agent said it.
+    fn scope_read(&self, session: &str) -> Option<Scope> {
+        let bytes = std::fs::read(self.scope_path(session)).ok()?;
+        let record: Scope = serde_json::from_slice(&bytes).ok()?;
+        (record.agent == self.who && !record.value.is_empty()).then_some(record)
+    }
+
+    /// What the agent last said of the access is kept under the session, once for each value. A record that cannot be written is the Thread's loss only: what comes of it is that a Thread
+    /// opened again has nothing to be judged against.
+    fn scope_write(&mut self) {
+        let Some(seen) = self.scope.seen.clone() else { return };
+        let Some(session) = self.session.clone().filter(|session| !session.is_empty()) else { return };
+        let path = self.scope_path(&session);
+        if self.scope.written.as_ref().is_some_and(|(at, said)| *at == path && *said == seen) {
+            return;
+        }
+        let Ok(bytes) = serde_json::to_vec(&seen) else { return };
+        if crate::atomic_file::write(&path, &bytes, crate::atomic_file::Mode::Exact(0o600)).is_ok() {
+            if let Some(folder) = path.parent() {
+                prune(folder);
+            }
+            self.scope.written = Some((path, seen));
+        }
+    }
+}

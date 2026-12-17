@@ -11381,3 +11381,7 @@ The plugin did not get ready for an agent	Плагин не подготовле
 {name} is ready for an agent	{name} готов для агента
 {name} cannot show its scene, so the background is as it was before	{name} не может показать свою сцену, поэтому фон такой же, как раньше
 A plugin of another computer is not changed from here	Плагин другого компьютера нельзя изменить отсюда
+# src/acp/engine/scope.rs
+{who} now works in {now}; it had {was}. Nothing is sent until you press Send now on a message that waits, or pick an access.	{who} теперь работает в режиме «{now}»; раньше был «{was}». Ничего не отправляется, пока вы не нажмёте «Отправить сейчас» на сообщении в очереди или не выберете доступ.
+{who} now works in {now}; it had {was}.	{who} теперь работает в режиме «{now}»; раньше был «{was}».
+{who} does not say what access it has now; it had {was}. Nothing is sent until you press Send now on a message that waits, or pick an access.	{who} не сообщает, какой у него сейчас доступ; раньше был «{was}». Ничего не отправляется, пока вы не нажмёте «Отправить сейчас» на сообщении в очереди или не выберете доступ.

@@ -108,6 +108,8 @@ impl Engine {
     /// wakes is to be what it was. The window is told that the Thread is ready, and the message that waited begins its turn.
     pub(super) fn woke(&mut self, result: Value, out: &mut Vec<Out>) {
         let wanted: Vec<(String, String)> = self.settings.iter().map(|setting| (setting.id.clone(), setting.current.clone())).collect();
+        // What the Thread may do is what it had before the session says its own; it is judged when what it was is asked again (`scope.rs`).
+        self.scope_begin(true);
         self.waking = false;
         self.begun_again = false;
         self.replaying = false;
@@ -125,6 +127,7 @@ impl Engine {
         for (id, value) in wanted {
             self.change(&id, &value, out);
         }
+        self.scope_end(out);
         self.next(out);
     }
 

@@ -1104,6 +1104,8 @@ impl Engine {
         // What the chips of the session that was left showed (`account.rs`) is what the Thread shows, and the new session says its own: it is asked for again below.
         let shown: Vec<(String, String)> =
             if self.switching.is_some() { self.settings.iter().map(|setting| (setting.id.clone(), setting.current.clone())).collect() } else { Vec::new() };
+        // What the Thread may do is what it had before this session says its own (`scope.rs`); it is judged when what the chips showed has been asked again.
+        self.scope_begin(self.switching.is_some());
         // The window of each model that the agent lists, for the ring of an agent that says only the count of tokens (`total_tokens.rs`).
         self.totals.learn(&result);
         self.learn_settings(&result, out);
@@ -1187,6 +1189,8 @@ impl Engine {
             let hint = self.look.dim("Ctrl-C stops what it is doing \u{b7} Ctrl-D leaves");
             self.note(out, &hint);
         }
+        // The access that the session came up with is judged against the one the Thread had, before the messages that wait are shown or begin (`scope.rs`).
+        self.scope_end(out);
         self.restore_queue(out);
         // The files that the agent reads when a session begins are as it has read them now. A session opened in a Thread that is up (`swap`) keeps what the
         // program began with.
@@ -1542,6 +1546,8 @@ impl Engine {
 
     fn told_settings(&mut self, out: &mut Vec<Out>) {
         self.plan_file_mode_seen();
+        // What the agent says its access is now: kept, or judged against what the Thread had where a session was made again (`scope.rs`). A hold that is let go of lets what waited go.
+        self.scope_followed(out);
         // A window draws a control for what it is told, so what the agent cannot do is not told (`thread_caps::Run::drawn`).
         let items = self.caps.drawn(&self.settings);
         let event = chat::Event::Settings { items };
@@ -2011,6 +2017,8 @@ impl Engine {
             && result.as_ref().is_ok_and(|answer| settings_of(answer.get("configOptions")).iter().any(|setting| setting.id == id && setting.current != value));
         let taken = result.is_ok() && !listed_other;
         self.changed_told(id, before, value, result, out);
+        // An answer that lists no settings leaves them as they were, and what the agent holds is judged where this was the last change of the access that waited (`scope.rs`).
+        self.scope_followed(out);
         if for_side {
             self.side_wait = false;
             if taken {

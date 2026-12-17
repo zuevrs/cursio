@@ -15,6 +15,11 @@ impl Engine {
             self.enter(Phase::Idle);
             return;
         }
+        // The access that the agent came up with waits for the person's word, or for the agent's answer to the one it was asked for again (`scope.rs`): what waits, waits.
+        if self.scope_waits() {
+            self.enter(Phase::Idle);
+            return;
+        }
         // `Restart agent` was pressed while the turn was at work: now that it is over the agent is begun again, and what waits goes to it when it is up (`woke`).
         if std::mem::take(&mut self.restart_after_stop) && self.restart_now(out) {
             return;
@@ -108,6 +113,10 @@ impl Engine {
         if prompt.text.trim().is_empty() && prompt.files.is_empty() {
             return self.next(out);
         }
+        // Words that would begin while the access waits for the person's word wait with it, first in the queue (`scope.rs`).
+        let Some(prompt) = self.scope_holds_back(prompt, announce, out) else {
+            return;
+        };
         // Every turn begins here, whatever sent it (a message, a retry, words that waited, a report of a helper), so this is the one place that
         // looks at the account in use. Where it is not the one the agent runs on, the agent is begun again first and the turn goes when it is up.
         if self.session.is_some()
@@ -771,8 +780,9 @@ impl Engine {
     /// `send_now` and `send_now_stopping`: the one rule, with `steer` saying whether an agent that takes a message into a turn is given it so.
     fn send_now_by(&mut self, at: usize, text: &str, steer: bool, out: &mut Vec<Out>) {
         let Some(place) = self.queued_at(at, text) else { return };
-        // The person pressed it: a queue that was brought back from the disk and waits for them goes on.
+        // The person pressed it: a queue that was brought back from the disk and waits for them goes on, and so does what waits for their word on the access (`scope.rs`).
         self.queue_paused = false;
+        self.scope_accepted();
         if steer && matches!(self.phase, Phase::Turn(_)) && self.again.waiting.is_none() && self.steer_in_agent(place, out) {
             return;
         }
@@ -1143,7 +1153,7 @@ impl Engine {
             self.held_wakes.push_back(report);
             return;
         }
-        if self.phase == Phase::Idle && self.queue.is_empty() && !self.queue_paused && !self.waits_for_compaction() && !self.keep_waits() {
+        if self.phase == Phase::Idle && self.queue.is_empty() && !self.queue_paused && !self.waits_for_compaction() && !self.keep_waits() && !self.scope_waits() {
             self.begin_turn(Saying::wake(report), false, false, out);
         } else {
             // Queue behind the current turn without steering (`omp/follow_up` or `session/cancel`) and without
@@ -1308,7 +1318,7 @@ impl Engine {
         }
         // A window is told of it as it is said: what has to wait is shown waiting (and so does what is said to a side before it reads only). So are words that find the agent on another account than the
         // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
-        let free = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction() && !self.keep_waits();
+        let free = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction() && !self.keep_waits() && !self.scope_waits();
         let moved = free && self.session.is_some() && self.account_moved().is_some();
         // A message that would begin finds out first whether there is room for it under the limit on how many Threads work at once: where there is
         // none it is shown waiting, as every message is that has to wait, and the place that it takes otherwise is the one its turn begins in (`room.rs`).

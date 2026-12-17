@@ -103,6 +103,8 @@ mod late_state;
 mod said;
 // Messages that wait, combined into one before they are sent and split again, by name (`chat::Input::QueueJoin`, `QueueSplit`).
 mod joined;
+// What a Thread may do as its agent last said it, judged again when a session is made again for it (`vendors::power`): a wider access waits for the person's word.
+mod scope;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -1268,6 +1270,8 @@ pub struct Engine {
     pub(super) later: Vec<Pending>,
     /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
     queue_paused: bool,
+    /// The access that the agent last said (`scope.rs`), and the change of it that waits for the person's word.
+    scope: scope::Guard,
     /// Where the queue files of this Thread are kept, when a test gives it a folder of its own: the Threads of the tests that run side by side in one
     /// process are all in `/work/project` with the session `s1`, and the state folder of the process is one for all of them. None is the state folder.
     #[cfg(test)]
@@ -1558,6 +1562,7 @@ impl Engine {
             helper_stops: Vec::new(),
             later: Vec::new(),
             queue_paused: false,
+            scope: scope::Guard::default(),
             #[cfg(test)]
             queue_folder: None,
             held_wakes: VecDeque::new(),
@@ -2348,7 +2353,12 @@ impl Engine {
                     self.settle_questions_pick(pending, &[], Some(&text), out);
                 }
             }
-            chat::Input::Set { id, value } => self.change(&id, &value, out),
+            chat::Input::Set { id, value } => {
+                // An access that the person picks is their word for what the Thread has (`scope.rs`): what waited for it goes when the agent has it, which is now where nothing had to be asked.
+                self.scope_chosen(&id, &value);
+                self.change(&id, &value, out);
+                self.scope_followed(out);
+            }
             // A Stop on the card of a start that `npx` is fetching for ends that wait (`stop_the_fetch`): only where the card was told, for a key that is pressed in the first seconds
             // of a start has no Stop in front of it and ends nothing. Anywhere else it is the turn's.
             chat::Input::Cancel if self.by_npx && matches!(self.phase, Phase::Init(_)) && self.fetching_told.is_some_and(|(since, _)| since == self.since) => {

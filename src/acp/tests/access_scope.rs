@@ -1,0 +1,531 @@
+//! What a Thread may do, as its agent says it, when a session is made again for the Thread (`engine/scope.rs`): the agent let go of and woken, begun again for an update or for another account, or the Thread
+//! opened again from its list. A permission profile that the agent lists is one more value of its `mode`, worded as the agent words it, and the card of the agent says what each of its modes allows, by the id and
+//! never by the name. What the Thread had is compared with what the new session comes up with: a wider access, or one that is not known to be as narrow, holds what waits (the messages that waited, what is
+//! typed meanwhile, the reports of helpers) until the person presses Send now on a message or picks an access, and the Thread says so. The agents here are stand-ins that say what Codex's adapter said (the
+//! recording `real_asks/codex-2.13.0-guardian.json` for the presets, and the permission profiles of adapter 2.16.1 as its source words them: a mode of its own for each, `permission-profile:<name>`) and what
+//! Claude Code's says. No agent runs, and nothing is kept outside the folders that each test makes.
+
+use super::asleep::{claude, comes_back};
+use super::dialect_helpers::{ends_turn, say, setting, thread_of, values};
+use super::*;
+use crate::accounts;
+use crate::sessions::Product;
+use crate::testkit::scratch::Scratch;
+use crate::vendors::VendorId;
+use crate::vendors::power::mode_row;
+use crate::wire::{AgentState, SubagentWake};
+
+const RECORDED: &str = include_str!("real_asks/codex-2.13.0-guardian.json");
+
+/// A permission profile of the person's config as the adapter lists it: the value that it is picked by, its name and its line.
+type Profile = (&'static str, &'static str, &'static str);
+
+const REVIEW: Profile = ("permission-profile:review", "review", "Reads the folder and writes nothing.");
+
+/// The `mode` option of Codex's adapter: the four presets as they were recorded, with `current` picked, and after them in a group of their own the profiles, where there are any.
+fn codex_mode(current: &str, profiles: &[Profile]) -> Value {
+    let recording: Value = serde_json::from_str(RECORDED).expect("a recording");
+    let mut option = recording["mode_option"].clone();
+    option["currentValue"] = json!(current);
+    if !profiles.is_empty() {
+        let presets = option["options"].clone();
+        let named: Vec<Value> = profiles.iter().map(|(id, name, words)| json!({"value": id, "name": name, "description": words})).collect();
+        option["options"] = json!([
+            {"group": "sandbox-modes", "name": "Sandbox modes", "options": presets},
+            {"group": "permission-profiles", "name": "Permission profiles", "options": named},
+        ]);
+    }
+    option
+}
+
+/// What Codex's adapter answers to the request that begins or loads a session, in the mode `current`.
+fn said_in(current: &str, profiles: &[Profile]) -> Value {
+    json!({"sessionId": "s1", "configOptions": [codex_mode(current, profiles)]})
+}
+
+/// `said` as an adapter says it that does not offer the value `value`: a profile that was removed, an access that its policy forbids.
+fn without(mut said: Value, value: &str) -> Value {
+    fn drop_value(entries: &mut Vec<Value>, value: &str) {
+        entries.retain(|entry| entry["value"] != value);
+        for entry in entries.iter_mut() {
+            if let Some(inner) = entry.get_mut("options").and_then(Value::as_array_mut) {
+                drop_value(inner, value);
+            }
+        }
+    }
+    if let Some(entries) = said["configOptions"][0].get_mut("options").and_then(Value::as_array_mut) {
+        drop_value(entries, value);
+    }
+    said
+}
+
+/// What Claude Code's adapter says of its session: the mode `current`, of the values that it `offers`.
+fn claude_said(current: &str, offers: &[&str]) -> Value {
+    let names = [("default", "Default"), ("acceptEdits", "Accept Edits"), ("bypassPermissions", "Bypass Permissions")];
+    let options: Vec<Value> = names.iter().filter(|(id, _)| offers.contains(id)).map(|(id, name)| json!({"value": id, "name": name})).collect();
+    json!({"sessionId": "s1", "configOptions": [{"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": current, "options": options}]})
+}
+
+/// The lines that say what the access of the Thread came to, each with whether it holds what waits (it is red then).
+fn access_notes(told: &[chat::Event]) -> Vec<(String, bool)> {
+    notes(told).into_iter().filter(|(text, _)| text.contains(" now works in ") || text.contains("does not say what access")).collect()
+}
+
+/// The request that asked the agent for a value of its mode, the last one.
+fn mode_asked(talk: &Talk) -> Option<Value> {
+    talk.sent.iter().rev().find(|sent| sent["method"] == "session/set_config_option" && sent["params"]["configId"] == "mode").cloned()
+}
+
+/// The agent takes the change that was asked of it, and says its options as they are now.
+fn agent_takes(talk: &mut Talk, asked: &Value, said: Value) {
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked["id"], "result": {"configOptions": said["configOptions"]}}));
+}
+
+fn agent_refuses(talk: &mut Talk, asked: &Value) {
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked["id"], "error": {"code": -32602, "message": "that mode is not allowed here"}}));
+}
+
+/// A Thread of Codex in the session `s1` that came up in `access` and has had one turn: it can be let go of, and it waits for the next.
+fn waiting(access: &str) -> Talk {
+    let mut talk = Talk::new(thread_of(VendorId::Codex));
+    up_with(&mut talk, comes_back());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": said_in(access, &[])}));
+    say(&mut talk, "hi");
+    ends_turn(&mut talk, "end_turn");
+    talk.heard();
+    talk
+}
+
+/// The agent that was begun again says who it is, and answers the request for the session with `said`.
+fn answers_load(talk: &mut Talk, said: Value) {
+    talk.hears(json!({"jsonrpc": "2.0", "id": last_id(talk), "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+        "agentCapabilities": comes_back(),
+        "authMethods": [],
+    }}));
+    let load = talk.sent.last().expect("something was asked").clone();
+    assert_eq!(load["method"], "session/load", "{load}");
+    talk.hears(json!({"jsonrpc": "2.0", "id": load["id"], "result": said}));
+}
+
+/// The agent is let go of, a message wakes it, and the session that it loads comes up as `said`.
+fn wakes_saying(talk: &mut Talk, said: Value) {
+    talk.says(chat::Input::Sleep);
+    assert_eq!(talk.sleeps, 1, "the agent is let go of");
+    say(talk, "again");
+    assert_eq!(talk.wakes, ["s1"], "and begun again for the next message");
+    answers_load(talk, said);
+}
+
+/// A helper of the Thread says that it is done: what it reports is told to the Thread as a message of its own.
+fn helper_done() -> chat::Input {
+    chat::Input::SubagentWake(SubagentWake {
+        background: 0,
+        parent_pane: 1,
+        child_pane: 5,
+        child_name: Some("helper-5".into()),
+        state: AgentState::Done,
+        message: Some("all done".into()),
+        ask: None,
+        report: Some("[cursio] pane 5 (helper-5) finished in 3s. Its last answer: \"all done\"".into()),
+        waited: false,
+    })
+}
+
+// ---- what the agent says of its profiles
+
+#[test]
+fn a_permission_profile_is_one_more_value_of_the_mode_with_the_words_the_adapter_gave_it_and_no_level_of_its_own() {
+    let mut talk = Talk::new(thread_of(VendorId::Codex));
+    up_with(&mut talk, json!({}));
+    let mut said = said_in("agent", &[REVIEW]);
+    // The older list says the same modes again, and the profile in it is worded once more: it is no second mode and no second row.
+    said["modes"] = json!({"currentModeId": "agent", "availableModes": [
+        {"id": "read-only", "name": "Read-only", "description": "Requires approval to edit files and access the internet."},
+        {"id": REVIEW.0, "name": REVIEW.1, "description": REVIEW.2},
+    ]});
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": said}));
+    let items = settings_told(&talk.heard());
+    assert_eq!(items.iter().filter(|item| item.id == "mode" || item.category == "mode").count(), 1, "one setting is the mode: {items:?}");
+    let mode = setting(&items, "mode");
+    assert_eq!(values(mode), ["read-only", "workspace-write", "agent", "agent-full-access", REVIEW.0], "each value once, as the adapter listed them");
+    assert_eq!(mode.current, "agent");
+    let profile = mode.choices.last().expect("the profile is a value");
+    assert_eq!((profile.name.as_str(), profile.note.as_str(), profile.group.as_str()), (REVIEW.1, REVIEW.2, "Permission profiles"));
+    let card = VendorId::Codex.spec();
+    assert!(mode_row(card, REVIEW.0).is_none(), "the card of the agent names no profile, so none is given a level");
+    assert!(["read-only", "workspace-write", "agent", "agent-full-access"].iter().all(|id| mode_row(card, id).is_some()), "while it names the presets");
+}
+
+#[test]
+fn an_adapter_that_says_only_the_older_list_of_modes_has_its_profile_as_one_of_them_and_is_asked_by_the_older_request() {
+    let mut talk = Talk::new(thread_of(VendorId::Codex));
+    up_with(&mut talk, json!({}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1", "modes": {"currentModeId": REVIEW.0, "availableModes": [
+        {"id": "read-only", "name": "Read-only", "description": "Requires approval to edit files and access the internet."},
+        {"id": "agent", "name": "Auto review", "description": "Only ask for actions detected as potentially unsafe"},
+        {"id": REVIEW.0, "name": REVIEW.1, "description": REVIEW.2},
+    ]}}}));
+    let items = settings_told(&talk.heard());
+    let mode = setting(&items, "mode");
+    assert_eq!(mode.current, REVIEW.0, "the profile that is on is the one that the Thread says");
+    assert_eq!(values(mode), ["read-only", "agent", REVIEW.0]);
+    assert_eq!(mode.choices[2].note, REVIEW.2, "with the agent's line");
+    talk.says(chat::Input::Set { id: "mode".into(), value: "read-only".into() });
+    let asked = talk.sent.last().expect("a request");
+    assert_eq!((asked["method"].as_str(), asked["params"]["modeId"].as_str()), (Some("session/set_mode"), Some("read-only")), "{asked}");
+}
+
+// ---- an agent that is woken or begun again for an update
+
+#[test]
+fn a_wake_that_the_agent_takes_in_the_access_the_thread_had_holds_nothing_back() {
+    let mut talk = waiting("read-only");
+    wakes_saying(&mut talk, said_in("agent", &[]));
+    let asked = mode_asked(&talk).expect("what the Thread had is asked of the agent again");
+    assert_eq!((asked["params"]["configId"].as_str(), asked["params"]["value"].as_str()), (Some("mode"), Some("read-only")), "{asked}");
+    assert_eq!(prompts_sent(&talk), ["hi"], "the message that waited does not go in an access that the agent may still refuse");
+    agent_takes(&mut talk, &asked, said_in("read-only", &[]));
+    assert_eq!(prompts_sent(&talk), ["hi", "again"], "it goes when the agent has the access that the Thread had");
+    assert!(access_notes(&talk.heard()).is_empty(), "and nothing is said of an access that did not change");
+}
+
+#[test]
+fn a_wake_whose_agent_refuses_the_access_the_thread_had_holds_what_waits_until_the_person_says_so() {
+    let mut talk = waiting("read-only");
+    wakes_saying(&mut talk, said_in("agent", &[]));
+    let asked = mode_asked(&talk).expect("asked of the agent again");
+    agent_refuses(&mut talk, &asked);
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "one line says what changed: {told:?}");
+    assert!(said[0].1, "and it is red, for it holds what waits: {said:?}");
+    assert!(said[0].0.contains("Auto review") && said[0].0.contains("Read-only"), "it says what the agent has and what the Thread had: {said:?}");
+    assert_eq!(prompts_sent(&talk), ["hi"]);
+    assert_eq!(talk.engine.queued_words(), ["again"], "the message that woke the agent waits");
+    // What is typed meanwhile waits behind it.
+    say(&mut talk, "and this");
+    assert_eq!(talk.engine.queued_words(), ["again", "and this"]);
+    assert_eq!(prompts_sent(&talk), ["hi"]);
+    // Send now is the person's word for it: the message goes, once, and the one behind it follows the turn.
+    talk.says(chat::Input::SendNow { at: 0, text: "again".into() });
+    assert_eq!(prompts_sent(&talk), ["hi", "again"]);
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(prompts_sent(&talk), ["hi", "again", "and this"]);
+    assert!(access_notes(&talk.heard()).is_empty(), "what the person has accepted is not said again");
+}
+
+#[test]
+fn a_wake_in_which_the_access_the_thread_had_is_no_longer_offered_holds_what_waits_until_an_access_is_picked() {
+    let mut talk = waiting("read-only");
+    wakes_saying(&mut talk, without(said_in("agent", &[]), "read-only"));
+    assert!(mode_asked(&talk).is_none(), "an access that is not offered is not asked for");
+    let told = talk.heard();
+    assert_eq!(access_notes(&told).len(), 1, "{told:?}");
+    assert_eq!(prompts_sent(&talk), ["hi"]);
+    // The report of a helper waits with it, behind the message that woke the agent.
+    talk.says(helper_done());
+    assert_eq!(prompts_sent(&talk), ["hi"]);
+    assert_eq!(talk.engine.queued_words().len(), 2, "{:?}", talk.engine.queued_words());
+    // The person picks an access: that is their word for it, and the message goes first.
+    talk.says(chat::Input::Set { id: "mode".into(), value: "agent".into() });
+    assert_eq!(prompts_sent(&talk), ["hi", "again"]);
+}
+
+#[test]
+fn an_agent_that_does_not_answer_what_was_asked_again_is_judged_by_what_it_said_and_a_late_answer_that_is_the_access_it_had_lets_what_waits_go() {
+    let mut talk = waiting("read-only");
+    wakes_saying(&mut talk, said_in("agent", &[]));
+    let asked = mode_asked(&talk).expect("asked of the agent again");
+    assert_eq!(prompts_sent(&talk), ["hi"], "while the answer is awaited nothing goes");
+    talk.later(CHANGE_WITHIN + Duration::from_secs(1));
+    talk.ev(Ev::Tick);
+    let said = access_notes(&talk.heard());
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].1, "{said:?}");
+    assert_eq!(prompts_sent(&talk), ["hi"], "the access that it said is the one it has");
+    // The answer comes late and says that the agent has the access that the Thread had: what waits is let go, as it is for an answer in time.
+    agent_takes(&mut talk, &asked, said_in("read-only", &[]));
+    assert_eq!(prompts_sent(&talk), ["hi", "again"]);
+}
+
+#[test]
+fn an_agent_that_is_begun_again_for_an_update_is_judged_as_one_that_wakes() {
+    let mut talk = waiting("read-only");
+    talk.says(chat::Input::RestartAgent);
+    assert_eq!(talk.wakes, ["s1"], "the program is begun again for the session that the Thread has");
+    answers_load(&mut talk, without(said_in("agent", &[]), "read-only"));
+    assert_eq!(access_notes(&talk.heard()).len(), 1, "what the update brought is said");
+    say(&mut talk, "go");
+    assert_eq!(prompts_sent(&talk), ["hi"], "and what is typed after it waits");
+    assert_eq!(talk.engine.queued_words(), ["go"]);
+}
+
+// ---- a Thread that is opened again
+
+/// The Thread `options` that came up in `said` and is closed with `behind` waiting after its turn, the folder `state` keeping what a Thread keeps for a session.
+fn closed(state: &Scratch, options: Options, said: Value, behind: &[&str]) {
+    let mut talk = Talk::new(options);
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    up_with(&mut talk, comes_back());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": said}));
+    if !behind.is_empty() {
+        say(&mut talk, "the turn");
+        for words in behind {
+            say(&mut talk, words);
+        }
+    }
+}
+
+/// The Thread `options` that goes back to the session `s1`, in the folder `state`, and is answered with `said`.
+fn reopened(state: &Scratch, options: Options, said: Value) -> Talk {
+    let mut talk = Talk::new(Options { resume: Some("s1".into()), ..options });
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    up_with(&mut talk, json!({"loadSession": true, "sessionCapabilities": {"resume": {}}}));
+    let begins = talk
+        .sent
+        .iter()
+        .find(|line| line["method"].as_str().is_some_and(|method| method.starts_with("session/") && method != "session/prompt"))
+        .expect("a request that goes back to the session")
+        .clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": begins["id"], "result": said}));
+    talk
+}
+
+fn codex_in(folder: &Path) -> Options {
+    Options { cwd: folder.to_path_buf(), ..thread_of(VendorId::Codex) }
+}
+
+/// A Codex Thread that was closed in `had`, and one that is opened again in `now`, in the same folder and with the folder `state` for what is kept: what the opened one told.
+fn reopens(state: &Scratch, had: (&str, &[Profile]), now: Value) -> (Talk, Vec<chat::Event>) {
+    closed(state, codex_in(&std::env::temp_dir()), said_in(had.0, had.1), &[]);
+    let mut talk = reopened(state, codex_in(&std::env::temp_dir()), now);
+    let told = talk.heard();
+    (talk, told)
+}
+
+#[test]
+fn a_thread_opened_again_in_a_wider_access_than_it_last_had_holds_what_waited_in_it_until_the_person_says_so() {
+    let state = Scratch::new("access-reopen-wider");
+    closed(&state, codex_in(&std::env::temp_dir()), said_in("read-only", &[]), &["then this"]);
+    let mut talk = reopened(&state, codex_in(&std::env::temp_dir()), said_in("agent", &[]));
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1 && said[0].0.contains("Auto review") && said[0].0.contains("Read-only"), "{said:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, queued: true, .. } if text == "then this")), "what waited is shown waiting: {told:?}");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent on the person's behalf: {:?}", talk.sent_methods());
+    talk.says(chat::Input::SendNow { at: 0, text: "then this".into() });
+    assert_eq!(prompts_sent(&talk), ["then this"], "the message that the person pressed goes");
+    ends_turn(&mut talk, "end_turn");
+    say(&mut talk, "and now this");
+    assert_eq!(prompts_sent(&talk), ["then this", "and now this"], "and the Thread goes on in the access that they accepted");
+}
+
+#[test]
+fn a_thread_opened_again_in_a_narrower_or_the_same_access_holds_nothing_and_says_only_what_got_narrower() {
+    let renamed: Profile = (REVIEW.0, "Review (strict)", REVIEW.2);
+    let cases: [(&str, (&str, &[Profile]), Value, bool); 5] = [
+        ("the same", ("agent", &[]), said_in("agent", &[]), false),
+        ("narrower", ("agent-full-access", &[]), said_in("read-only", &[]), true),
+        ("another value at the same step of the card", ("agent", &[]), said_in("workspace-write", &[]), false),
+        ("a profile that the adapter renamed", (REVIEW.0, &[REVIEW]), said_in(REVIEW.0, &[renamed]), false),
+        ("a policy that offers less than the Thread had", ("agent-full-access", &[]), without(without(said_in("workspace-write", &[]), "agent"), "agent-full-access"), true),
+    ];
+    for (n, (what, had, now, said_it)) in cases.into_iter().enumerate() {
+        let state = Scratch::new(&format!("access-reopen-fine-{n}"));
+        let (mut talk, told) = reopens(&state, had, now);
+        let said = access_notes(&told);
+        assert_eq!(said.len(), usize::from(said_it), "{what}: {told:?}");
+        assert!(said.iter().all(|(_, holds)| !holds), "{what}: it holds nothing: {said:?}");
+        say(&mut talk, "go");
+        assert_eq!(prompts_sent(&talk), ["go"], "{what}: the first message goes");
+    }
+}
+
+#[test]
+fn a_profile_that_is_gone_or_forbidden_is_held_as_not_known_to_be_as_narrow_and_the_default_is_not_taken_for_it() {
+    // The adapter matches the profile that the saved session had to what it offers now, and where it is gone (renamed, removed, forbidden by a policy) it begins the session in its own default.
+    let state = Scratch::new("access-profile-gone");
+    let (mut talk, told) = reopens(&state, (REVIEW.0, &[REVIEW]), said_in("agent", &[]));
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1 && said[0].0.contains("Auto review") && said[0].0.contains("it had review"), "{said:?}");
+    say(&mut talk, "go");
+    assert!(prompts_sent(&talk).is_empty(), "{:?}", talk.sent_methods());
+    assert_eq!(talk.engine.queued_words(), ["go"]);
+    let shown = talk.heard();
+    assert!(shown.iter().any(|event| matches!(event, chat::Event::User { text, queued: true, .. } if text == "go")), "it is shown waiting: {shown:?}");
+}
+
+#[test]
+fn a_name_is_never_read_as_a_level() {
+    // A profile that no row of the card names is not known to be as narrow, whatever it is called, and an id that a row names is what the row says, whatever the agent calls it.
+    let called = |name: &'static str| -> Profile { ("permission-profile:other", name, "") };
+    let mut full_called_read_only = said_in("agent-full-access", &[]);
+    full_called_read_only["configOptions"][0]["options"][3]["name"] = json!("Read-only");
+    let cases = [
+        ("a profile called Read-only", said_in("permission-profile:other", &[called("Read-only")])),
+        ("a profile called Full access", said_in("permission-profile:other", &[called("Full access")])),
+        ("the widest id, renamed", full_called_read_only),
+    ];
+    for (n, (what, now)) in cases.into_iter().enumerate() {
+        let state = Scratch::new(&format!("access-name-{n}"));
+        let (_, told) = reopens(&state, ("read-only", &[]), now);
+        let said = access_notes(&told);
+        assert_eq!(said.len(), 1, "{what}: {told:?}");
+        assert!(said[0].1, "{what}: {said:?}");
+    }
+}
+
+#[test]
+fn an_agent_that_says_no_access_at_all_is_held_with_the_words_that_it_does_not_say() {
+    let mut no_value = said_in("agent", &[]);
+    no_value["configOptions"][0].as_object_mut().expect("an option").remove("currentValue");
+    let cases = [("no value that is on", no_value), ("no mode", json!({"sessionId": "s1", "configOptions": []}))];
+    for (n, (what, now)) in cases.into_iter().enumerate() {
+        let state = Scratch::new(&format!("access-says-none-{n}"));
+        let (mut talk, told) = reopens(&state, ("read-only", &[]), now);
+        let said = access_notes(&told);
+        assert_eq!(said.len(), 1, "{what}: {told:?}");
+        assert!(said[0].1 && said[0].0.contains("does not say what access it has now") && said[0].0.contains("Read-only"), "{what}: {said:?}");
+        say(&mut talk, "go");
+        assert!(prompts_sent(&talk).is_empty(), "{what}: {:?}", talk.sent_methods());
+    }
+}
+
+#[test]
+fn what_a_thread_had_is_kept_for_its_folder_and_its_agent_and_no_other() {
+    let state = Scratch::new("access-two-projects");
+    let one = Scratch::new("access-project-one");
+    let two = Scratch::new("access-project-two");
+    closed(&state, codex_in(one.create()), said_in("read-only", &[]), &[]);
+    // The same session name in another folder is another Thread: nothing was kept for it, and it takes the access that it is given.
+    let mut other_folder = reopened(&state, codex_in(two.create()), said_in("agent", &[]));
+    assert!(access_notes(&other_folder.heard()).is_empty());
+    say(&mut other_folder, "go");
+    assert_eq!(prompts_sent(&other_folder), ["go"]);
+    // Another agent that said its access in the same folder and session is no record of this one.
+    let three = Scratch::new("access-project-three");
+    closed(&state, Options { cwd: three.create().to_path_buf(), ..claude() }, claude_said("default", &["default", "acceptEdits"]), &[]);
+    let mut other_agent = reopened(&state, codex_in(three.path()), said_in("agent", &[]));
+    assert!(access_notes(&other_agent.heard()).is_empty());
+    // And the folder that it was kept for is held to it.
+    let mut same_folder = reopened(&state, codex_in(one.path()), said_in("agent", &[]));
+    assert_eq!(access_notes(&same_folder.heard()).len(), 1);
+}
+
+#[test]
+fn what_a_report_of_a_helper_would_start_waits_for_the_person_with_the_rest() {
+    let state = Scratch::new("access-helper-report");
+    closed(&state, codex_in(&std::env::temp_dir()), said_in("read-only", &[]), &[]);
+    let mut talk = reopened(&state, codex_in(&std::env::temp_dir()), said_in("agent", &[]));
+    assert_eq!(access_notes(&talk.heard()).len(), 1);
+    talk.says(helper_done());
+    assert!(prompts_sent(&talk).is_empty(), "the report waits: {:?}", talk.sent_methods());
+    assert_eq!(talk.engine.queued_words().len(), 1, "{:?}", talk.engine.queued_words());
+    talk.says(chat::Input::Set { id: "mode".into(), value: "read-only".into() });
+    let asked = mode_asked(&talk).expect("the access that the person picked is asked of the agent");
+    assert!(prompts_sent(&talk).is_empty(), "it waits until the agent has the access that was picked: {:?}", talk.sent_methods());
+    agent_takes(&mut talk, &asked, said_in("read-only", &[]));
+    assert_eq!(prompts_sent(&talk).len(), 1, "the access that the person picked, and that the agent has, lets it go: {:?}", talk.sent_methods());
+}
+
+#[test]
+fn an_access_that_the_person_picks_and_the_agent_refuses_keeps_what_waits_held() {
+    let state = Scratch::new("access-pick-refused");
+    closed(&state, codex_in(&std::env::temp_dir()), said_in("read-only", &[]), &[]);
+    let mut talk = reopened(&state, codex_in(&std::env::temp_dir()), said_in("agent-full-access", &[]));
+    assert_eq!(access_notes(&talk.heard()).len(), 1);
+    say(&mut talk, "go");
+    talk.says(chat::Input::Set { id: "mode".into(), value: "read-only".into() });
+    let asked = mode_asked(&talk).expect("asked of the agent");
+    assert!(prompts_sent(&talk).is_empty(), "the pick is not the agent having it: {:?}", talk.sent_methods());
+    agent_refuses(&mut talk, &asked);
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text.contains("did not change"))), "the refusal is said as any is: {told:?}");
+    assert_eq!(talk.engine.queued_words(), ["go"]);
+    assert!(prompts_sent(&talk).is_empty(), "the message that the person's pick did not move waits: {:?}", talk.sent_methods());
+    // A pick that the agent takes at last lets it go.
+    talk.says(chat::Input::Set { id: "mode".into(), value: "read-only".into() });
+    let again = mode_asked(&talk).expect("asked once more");
+    agent_takes(&mut talk, &again, said_in("read-only", &[]));
+    assert_eq!(prompts_sent(&talk), ["go"]);
+}
+
+// ---- an agent that is begun again for another account
+
+const NOW: i64 = 1_760_000_000;
+
+/// Two accounts of Claude in a folder of the test's own, `alpha` in use and `work` made.
+struct Profiles {
+    _scratch: Scratch,
+    base: PathBuf,
+}
+
+impl Profiles {
+    fn new(name: &str) -> Profiles {
+        let scratch = Scratch::new(name);
+        let base = scratch.create().join("accounts");
+        accounts::add_in(&base, Product::Claude, "alpha", NOW).unwrap();
+        accounts::add_in(&base, Product::Claude, "work", NOW).unwrap();
+        Profiles { _scratch: scratch, base }
+    }
+
+    fn dir(&self, name: &str) -> PathBuf {
+        accounts::profile_dir_in(&self.base, Product::Claude, name)
+    }
+
+    fn switch_to(&self, name: &str) {
+        accounts::use_profile_in(&self.base, Product::Claude, name, NOW).unwrap();
+    }
+}
+
+/// The agent that was begun again answers `initialize` and the session `session`, which comes up as `said`.
+fn comes_up(talk: &mut Talk, session: &str, mut said: Value) {
+    assert_eq!(talk.sent.last().unwrap()["method"], "initialize", "the new connection is greeted first");
+    talk.hears(json!({"jsonrpc": "2.0", "id": last_id(talk), "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+        "agentCapabilities": {},
+        "authMethods": [],
+    }}));
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
+    said["sessionId"] = json!(session);
+    talk.hears(json!({"jsonrpc": "2.0", "id": last_id(talk), "result": said}));
+}
+
+#[test]
+fn a_session_begun_again_for_another_account_is_judged_like_any_other_and_what_the_one_that_was_left_says_late_changes_nothing() {
+    let profiles = Profiles::new("access-account");
+    let mut talk = Talk::new(claude());
+    talk.engine.watch_account(profiles.base.clone(), Product::Claude, Some(profiles.dir("alpha")));
+    talk.up_saying(claude_said("acceptEdits", &["default", "acceptEdits", "bypassPermissions"]));
+    talk.heard();
+    // The person narrows the access, and the agent has not answered when the account is changed.
+    talk.says(chat::Input::Set { id: "mode".into(), value: "default".into() });
+    let old = mode_asked(&talk).expect("asked of the session that is left");
+    profiles.switch_to("work");
+    say(&mut talk, "and then this");
+    assert_eq!(talk.restarts, 1, "the agent is begun again for the account that is in use");
+    talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
+    // The session of the other account has no value as narrow as the one that was chosen.
+    comes_up(&mut talk, "s2", claude_said("acceptEdits", &["acceptEdits", "bypassPermissions"]));
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1 && said[0].0.contains("Accept Edits") && said[0].0.contains("it had Default"), "{said:?}");
+    assert!(prompts_sent(&talk).is_empty(), "the turn that waited for the account does not begin: {:?}", talk.sent_methods());
+    // What the session that was left says now, as the answer to its request and as an update of it, is nothing of this one.
+    let narrow = claude_said("default", &["default", "acceptEdits", "bypassPermissions"]);
+    talk.hears(json!({"jsonrpc": "2.0", "id": old["id"], "result": {"configOptions": narrow["configOptions"]}}));
+    talk.hears(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": {"sessionUpdate": "config_option_update", "configOptions": narrow["configOptions"]}}}));
+    assert!(prompts_sent(&talk).is_empty(), "{:?}", talk.sent_methods());
+    assert!(access_notes(&talk.heard()).is_empty(), "and nothing is said again");
+    assert_eq!(picked_now(&mut talk, "mode"), "acceptEdits", "the chip says what the session that is up says");
+    // The person's word is what lets it go: the turn begins, in the session of the other account.
+    talk.says(chat::Input::Set { id: "mode".into(), value: "acceptEdits".into() });
+    let prompt = talk.sent.iter().rev().find(|sent| sent["method"] == "session/prompt").expect("the turn that waited began");
+    assert_eq!((prompt["params"]["sessionId"].as_str(), prompt["params"]["prompt"][0]["text"].as_str()), (Some("s2"), Some("and then this")), "{prompt}");
+}

@@ -179,9 +179,13 @@ pub(super) struct Plan {
     pub(super) own: Option<ModeControl>,
 }
 
-/// What a value is worded as in the chip when the table has no level for it: the agent's own title of it, else the agent's own name of the mode that is on.
+/// What a value is worded as in the chip when the table has no level for it: the agent's own title of it, else the agent's own name of the mode that is on. An agent that names none is `Unknown`:
+/// the chip never says nothing of the access, and never a word that the agent did not say.
 fn own_words(control: &ModeControl, choices: &[Choice]) -> String {
-    choices.iter().find(|choice| choice.current).map_or_else(|| control.chip.clone(), |choice| choice.title.clone())
+    choices.iter().find(|choice| choice.current).map_or_else(
+        || if control.chip.trim().is_empty() { tr!("Unknown").to_string() } else { control.chip.clone() },
+        |choice| choice.title.clone(),
+    )
 }
 
 /// The agent's option that the chip is of: its mode. (An agent that has no mode and has a sandbox or an approval keeps the chips of those, as they were: they are shown when they differ
