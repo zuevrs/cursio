@@ -261,7 +261,15 @@ fn app_away() -> &'static str {
     "quit Cursio with Quit and End All Panes and drag it from Applications to the Trash by hand"
 }
 
-#[cfg(not(target_os = "macos"))]
+/// A PC has no Trash to drag the app to. A copy that Windows Setup put in place is taken out under Settings, Apps, by the uninstaller that Setup left beside the builds (`pc::Leaving::Setup`), which
+/// takes away what Setup wrote besides the folder (the entry of Apps, the Start menu, the menu of Explorer, the PATH): deleting the folder alone would leave those pointing at nothing. A copy that was
+/// unpacked from a zip has no uninstaller, and its folder is the whole of it.
+#[cfg(windows)]
+fn app_away() -> &'static str {
+    "quit Cursio with Quit and End All Panes and take it out under Settings, Apps (Windows Setup left an uninstaller there); a copy that was unpacked from a zip has none, and its folder is deleted by hand"
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn app_away() -> &'static str {
     "quit Cursio with Quit and End All Panes and delete the folder of the program by hand"
 }
@@ -551,7 +559,7 @@ impl Disk for Looking<'_> {
 
 fn the_command_link(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, String> {
     if cfg!(windows) {
-        let _ = writeln!(out, "Windows has no link of Cursio's: the launcher cursio.cmd is in the folder of the program, which is deleted by hand.");
+        let _ = writeln!(out, "Windows has no link of Cursio's: the launcher cursio.cmd is in the folder of the program, which goes when the program is taken away.");
         return Ok(Told::Nothing);
     }
     // A command that is run in a pane has the folder of the panes' own link on its PATH. That link is a row of `PLACES` that stays, and the page says that this command touches none

@@ -155,3 +155,21 @@ fn the_table_is_whole_each_row_says_what_it_is_and_what_stays_says_how_to_take_i
     assert_eq!(PLACES.iter().take(3).map(|row| row.key).collect::<Vec<_>>(), ["settings", "state", "panes"]);
     assert_eq!(PLACES.last().map(|row| row.key), Some("app"));
 }
+
+/// The line that takes the app away is the one of the system that runs the command. A copy that Windows Setup put in place has an uninstaller that takes away what Setup wrote besides the
+/// folder, so a PC is not told to delete the folder alone (the entry of Apps, the Start menu, the menu of Explorer and the PATH would be left pointing at nothing); a copy from a zip has no
+/// uninstaller, and the line says that its folder is deleted by hand.
+#[test]
+fn the_line_that_takes_the_app_away_is_the_one_of_the_system_that_runs_the_command() {
+    let away = app_away();
+    assert!(away.starts_with("quit Cursio with Quit and End All Panes and "), "{away}");
+    if cfg!(target_os = "macos") {
+        assert!(away.ends_with("drag it from Applications to the Trash by hand"), "{away}");
+    } else if cfg!(windows) {
+        assert!(away.contains("under Settings, Apps") && away.contains("uninstaller"), "a copy of Setup is taken out by its uninstaller: {away}");
+        assert!(away.contains("unpacked from a zip") && away.ends_with("its folder is deleted by hand"), "a copy from a zip is its folder: {away}");
+        assert!(!away.contains("delete the folder of the program by hand"), "the folder alone is not the advice for a copy of Setup: {away}");
+    } else {
+        assert!(away.ends_with("delete the folder of the program by hand"), "{away}");
+    }
+}

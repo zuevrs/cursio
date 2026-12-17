@@ -1201,7 +1201,7 @@ pub fn run_for(agent: &str) -> String {
     )
 }
 
-/// Where this build is and where its server listens on Windows, to be written in the line of a hook (`outside_paths` of a Unix): the program, which a test is never
+/// Where this build is and where its server listens on Windows, to be written in the line of a hook (`outside_paths` of a Unix): the program (`outside_program`), which a test is never
 /// given as the one it runs as (it would be run as a hook, with the names of tests for its arguments), and the file that is the socket. The line takes only the places that
 /// the three shells read alike (`os_shell::hook_line_outside`), so a place with a letter of its own in it is no part of the settings.
 #[cfg(windows)]
@@ -1209,8 +1209,19 @@ fn outside_paths() -> Option<(String, String)> {
     #[cfg(test)]
     let bin = Some(r"C:\nonexistent\cursio.exe".to_string());
     #[cfg(not(test))]
-    let bin = std::env::current_exe().ok().map(|path| crate::os_fs::plain(&path).to_string_lossy().into_owned());
+    let bin = std::env::current_exe().ok().map(|path| outside_program(&path));
     Some((bin?, config::socket_path().to_string_lossy().into_owned()))
+}
+
+/// The program that the line of a hook outside a pane runs, for the Cursio that runs as `exe`. The line is written into an agent's own settings and stays there through every update,
+/// and a Windows install keeps each build in a folder of its own (`<root>\<build>\cursio.exe`) that an update takes away once newer builds have pushed it out. Outside a pane the line
+/// tests that its program is there before it runs it, so a line that named the folder of the build that wrote it went quiet one day: it ran nothing and said nothing, `hooks status`
+/// still said that the hooks were in, and the agents that a person started in a terminal of their own were no longer told to Cursio. What stays beside the folders is the launcher
+/// `cursio.cmd`, which runs the build that `current` names and is a console program in the end (rule 10 of `docs/WINDOWS.md`): it is what the status line of Claude Code names
+/// as well (`install::stable_program`). A program that is not the file of the build that `current` names, or has no launcher beside its folder, is written as it is.
+#[cfg(any(windows, test))]
+fn outside_program(exe: &std::path::Path) -> String {
+    crate::install::stable_program(&crate::os_fs::plain(exe)).to_string_lossy().into_owned()
 }
 
 /// What an agent is set to run on Windows: one PowerShell line, which `cmd`, PowerShell and a Git Bash all read the same. In a pane it runs `CURSIO_BIN`, as the
@@ -1574,6 +1585,9 @@ mod open_pipe_tests;
 /// The path of a file that a hook names, from the folder of the work, with the separators of the system.
 #[cfg(test)]
 mod windows_paths_tests;
+/// The program that the line of a hook outside a pane runs on a Windows install: the launcher that an update leaves, and not the folder of a build.
+#[cfg(test)]
+mod windows_launcher_tests;
 #[cfg(all(test, windows))]
 mod odd_names_tests;
 #[cfg(test)]
