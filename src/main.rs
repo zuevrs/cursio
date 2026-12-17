@@ -45,6 +45,10 @@ mod assistant_grants;
 // server and the tests build it, and what asks for it first in the window takes the gate off.
 #[cfg(any(test, not(feature = "gui")))]
 mod assistant_tasks;
+// What wakes an assistant to work in the background, and the file that the wakes are kept in (`assistant_triggers.rs`). Nothing in the window asks for it yet, so the window's own build leaves it out; the
+// session server and the tests build it, and what asks for it first in the window takes the gate off.
+#[cfg(any(test, not(feature = "gui")))]
+mod assistant_triggers;
 // The assistants a person keeps, and the file they are kept in (`assistants.rs`). Nothing in the window asks for them yet, so the window's own build leaves them out; the session
 // server and the tests build them, and what asks for them first in the window takes the gate off.
 #[cfg(any(test, not(feature = "gui")))]

@@ -1,0 +1,109 @@
+//! What a person is told, and when: a decision that is theirs, or a result that is real, once each.
+//!
+//! A trigger that runs by itself must not talk by itself. What it says is only:
+//!
+//! - a DECISION that waits for the person: a run that waits for a yes (no grant covers it), a question its Thread asked, a blocker it reported, a run that went on past its time, a run that cannot be
+//!   told to have started, and a trigger that paused itself (its guard, a lost allowance, a change of what it runs as). Each is said once, when it comes, and is not said again by the events that come
+//!   after it and are held back behind it;
+//! - a RESULT that is real: a run that ended and said what it did, and a run that failed of its own accord.
+//!
+//! Nothing else is said: a skipped event, an event that changed nothing, a computer that was asleep, a lost network, a Thread that was interrupted, a run the person stopped, and the pause the person
+//! asked for are all in the history and on the trigger's line, and nowhere in a notification. Where the person's own Thread is to hear that a task ended, the task layer already owes it that, once, with
+//! a receipt (`assistant_tasks`): this module says nothing to a Thread, so that the Thread that made a trigger is never told the same thing twice.
+//!
+//! A notice is taken (`Book::take_notices`) in the same change that marks it told, so that two screens that ask at once cannot both say it.
+
+use super::book::Book;
+use super::record::{Pause, Stage, State, TriggerId};
+use crate::assistants::id::AssistantId;
+
+/// What kind of thing is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoticeKind {
+    /// Something that waits for the person.
+    Decision,
+    /// Something that came to an end.
+    Result,
+}
+
+/// One thing to tell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notice {
+    pub trigger: TriggerId,
+    pub assistant: AssistantId,
+    /// The run it is about, where it is about one.
+    pub n: Option<u64>,
+    pub kind: NoticeKind,
+    /// What the trigger is called.
+    pub title: String,
+    /// What there is to say, in a line.
+    pub words: String,
+}
+
+/// The head of what is said of a stage, and what kind of thing it is; none for a stage that nothing is said of.
+fn said(stage: Stage) -> Option<(NoticeKind, &'static str)> {
+    match stage {
+        Stage::Waiting => Some((NoticeKind::Decision, "waits for your yes")),
+        Stage::NeedsYou => Some((NoticeKind::Decision, "needs your answer")),
+        Stage::Blocked => Some((NoticeKind::Decision, "could not go on")),
+        Stage::Unproven => Some((NoticeKind::Decision, "may not have started")),
+        Stage::TimedOut => Some((NoticeKind::Decision, "is taking longer than it may")),
+        Stage::Finished => Some((NoticeKind::Result, "finished")),
+        Stage::Failed => Some((NoticeKind::Result, "failed")),
+        Stage::Claimed | Stage::Running | Stage::Stopped | Stage::Interrupted | Stage::Offline | Stage::Skipped => None,
+    }
+}
+
+impl Book {
+    /// What is to be told now, at most `most` things, marked told so that it is not told again. A pause that the person asked for is not told to them.
+    pub fn take_notices(&mut self, most: usize) -> Vec<Notice> {
+        let mut out = Vec::new();
+        for at in 0..self.triggers.len() {
+            if out.len() >= most {
+                return out;
+            }
+            let one = &self.triggers[at];
+            let State::Paused { why, note, .. } = &one.state else { continue };
+            if one.cursor.pause_told || *why == Pause::Manual {
+                continue;
+            }
+            out.push(Notice {
+                trigger: one.id.clone(),
+                assistant: one.assistant.clone(),
+                n: None,
+                kind: NoticeKind::Decision,
+                title: one.name.clone(),
+                words: format!("{}: {note}", why.words()),
+            });
+            self.trigger_mut(at).cursor.pause_told = true;
+        }
+        for slot in 0..self.receipts.len() {
+            if out.len() >= most {
+                break;
+            }
+            let line = &self.receipts[slot];
+            let Some((kind, head)) = said(line.stage) else { continue };
+            let told = if kind == NoticeKind::Decision { line.told_decision } else { line.told_result };
+            if told {
+                continue;
+            }
+            let title = self.get(&line.trigger).map(|one| one.name.clone());
+            let notice = title.map(|title| Notice {
+                trigger: line.trigger.clone(),
+                assistant: line.assistant.clone(),
+                n: Some(line.n),
+                kind,
+                title,
+                words: if line.why.is_empty() { head.to_string() } else { format!("{head}: {}", line.why) },
+            });
+            let line = self.receipt_mut(slot);
+            if kind == NoticeKind::Decision {
+                line.told_decision = true;
+            } else {
+                line.told_result = true;
+            }
+            out.extend(notice);
+        }
+        out
+    }
+}

@@ -1,0 +1,578 @@
+//! The doing: what the clock, the disk, GitHub and a person say, turned into claims, runs and words, in the order that keeps every promise of this module.
+//!
+//! A `Driver` is handed the places it works through (the triggers' file, the tasks' file, the door that makes a run, the eyes that look at files, a meter of cost) and is asked, from outside, to
+//! `step` (what is due by the clock or by the files), to hear GitHub (`github`), to run one by hand (`run_now`), to switch on (`enable`, `resume`), to follow what became of the runs (`settle`, also
+//! done at every step), and to say how things stand (`statuses`, `notices`). It starts no thread and no timer: a caller that wires it in calls `step` as often as it likes, and a caller that never
+//! does costs nothing.
+//!
+//! In every path the order is the same, and a model is asked only at the end of it:
+//!
+//! 1. a trigger that is not ON is not looked at (switched off, paused and done ones cost nothing: no disk, no clock arithmetic past the state);
+//! 2. the event is found by cheap local means: arithmetic on the clock, a fingerprint of the files, a news item from the listener of GitHub. An unchanged fingerprint, a moment handled already, a
+//!    news item heard a moment ago and an event that is outside the project end here, with nothing written and nothing woken;
+//! 3. what the trigger would run as is asked, and compared with what it was switched on for; a change pauses it;
+//! 4. the place is claimed in the file, whole or not at all (`claim`): limits, duplicates and the run that is not over are decided there, under the file's turn;
+//! 5. only then is the run handed out, as a task, through the door (`door`), and what came of it is written (`landing`).
+//!
+//! What the driver remembers in memory only is what must not outlive the program: when a file was last looked at, which content was seen, how long a run was seen going while the computer was awake,
+//! which claims this program is starting now. Everything else is in the file, so that a restart changes nothing.
+
+use super::book::Book;
+use super::claim::{Advance, Decision, Granted, Want};
+use super::door::{Barred, Door, Launched, Shot};
+use super::event::{self, GITHUB_AT_ONCE, GITHUB_MEMORY, Source};
+use super::limits::{Active, Caps, Held};
+use super::make::zone_of;
+use super::notice::Notice;
+use super::record::{Cause, Pause, Quota, Spent, Stage, State, Trigger, TriggerId, press_of};
+use super::settle::{Update, Watched, follow};
+use super::status::{Looked, Status};
+use super::store::Triggers;
+use super::watch::{Cache, Eyes, LOOK_EVERY, Trouble};
+use super::{Fault, one_line};
+use crate::assistant_tasks::record::{Access, Operation, Origin};
+use crate::assistant_tasks::store::Tasks;
+use crate::gitops::PrEvent;
+use crate::schedule::{self, Spec};
+use crate::scheduler::github::Heard;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// The longest gap, in seconds, between two steps that still counts as time that the computer was awake: a longer one is a sleep, a stall or a clock that jumped, and no run is held to it.
+pub const STEP_GAP: i64 = 30;
+/// How long, in seconds, a change of files that was held back is left alone before it is looked at again.
+const HELD_BACKOFF: i64 = 60;
+/// How long, in seconds, a look that could not be made is left alone before it is tried again.
+const TROUBLE_BACKOFF: i64 = 60;
+/// How many things are told to a person in one go.
+pub const NOTICES_AT_ONCE: usize = 16;
+
+/// What a run of a trigger cost, as far as anyone can say: the agent's own report of its Thread, where it gives one.
+pub trait Meter: Sync {
+    fn spent(&self, task: &Operation) -> Option<Spent>;
+}
+
+/// No meter: no figure is known, and none is invented.
+pub struct Unmetered;
+
+impl Meter for Unmetered {
+    fn spent(&self, _task: &Operation) -> Option<Spent> {
+        None
+    }
+}
+
+/// What one wake came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Woke {
+    /// A Thread was started for the run `n`.
+    Started { n: u64 },
+    /// The run `n` is written down and waits for a person's yes: nothing runs.
+    Waiting { n: u64, why: String },
+    /// A start may have been made and cannot be told: it is not made again.
+    Unproven { n: u64, why: String },
+    /// Nothing was started, for certain: the run `n` was claimed first, or none was.
+    Refused { n: Option<u64>, barred: Barred },
+    /// A limit or a run that is not over holds it back; a line says so, and nothing woke.
+    Held(Held),
+    /// The same event was handled already: nothing was written and nothing woke.
+    Duplicate,
+    /// The trigger is not in a state to wake, or was changed meanwhile: nothing was written.
+    Quiet(&'static str),
+    /// A file or the disk would not let it be written down, so nothing was started.
+    Trouble(String),
+}
+
+/// What one step did, for a test and for a log.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Stepped {
+    /// How many looks at files were made.
+    pub looks: u32,
+    pub woke: Vec<(TriggerId, Woke)>,
+    /// How many times of a trigger passed with the computer not there, and were written as one line each.
+    pub missed: u32,
+    /// How many receipts were brought up to date with their tasks.
+    pub settled: usize,
+    pub trouble: Vec<String>,
+}
+
+#[derive(Default)]
+struct Mind {
+    next_look: i64,
+    cache: Cache,
+    /// A fingerprint that differs from the baseline, and since when it has been seen: a change counts once it stays as it is for `debounce`.
+    pending: Option<(String, i64)>,
+    /// The files are to be taken as they are at the next look, not as news: a run that could change them has just ended.
+    absorb: bool,
+    looked: Looked,
+}
+
+#[derive(Default)]
+struct Memory {
+    last: Option<i64>,
+    per: HashMap<TriggerId, Mind>,
+    awake: HashMap<(TriggerId, u64), i64>,
+    launching: HashSet<(TriggerId, u64)>,
+}
+
+impl Memory {
+    fn mind(&mut self, id: &TriggerId) -> &mut Mind {
+        self.per.entry(id.clone()).or_default()
+    }
+}
+
+/// Whether two spellings of a project's folder are the same place.
+fn same_folder(one: &str, other: &str) -> bool {
+    one == other
+        || matches!((crate::os_fs::canonical(one), crate::os_fs::canonical(other)), (Ok(first), Ok(second)) if first == second)
+}
+
+/// What a run is told of what woke it, for the news that the brief cannot know.
+fn github_line(event: PrEvent, numbers: &[u64]) -> String {
+    let list = numbers.iter().map(|number| format!("#{number}")).collect::<Vec<_>>().join(", ");
+    match event {
+        PrEvent::Opened => format!("GitHub: pull request {list} was opened in this project's repository."),
+        PrEvent::ReviewRequested => format!("GitHub: a review of pull request {list} was asked of you."),
+        PrEvent::ChecksFailed => format!("GitHub: the checks of pull request {list} failed."),
+    }
+}
+
+/// The text a run starts from: the brief, and the line that says what woke it where it was news.
+fn packet_of(one: &Trigger, line: Option<&str>) -> String {
+    match line {
+        Some(line) => format!("{}\n\n{line}", one.brief),
+        None => one.brief.clone(),
+    }
+}
+
+/// The places a driver works through, and what it remembers.
+pub struct Driver<'a> {
+    pub triggers: &'a Triggers,
+    pub tasks: &'a Tasks,
+    pub door: &'a dyn Door,
+    pub eyes: &'a dyn Eyes,
+    pub meter: &'a dyn Meter,
+    pub caps: Caps,
+    memory: Mutex<Memory>,
+}
+
+impl<'a> Driver<'a> {
+    pub fn new(triggers: &'a Triggers, tasks: &'a Tasks, door: &'a dyn Door, eyes: &'a dyn Eyes, meter: &'a dyn Meter, caps: Caps) -> Driver<'a> {
+        Driver { triggers, tasks, door, eyes, meter, caps, memory: Mutex::new(Memory::default()) }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Memory> {
+        self.memory.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Writes a change to the file; a fault of the file is told in `out` once, and the caller goes on without the change.
+    fn write<T>(&self, out: &mut Stepped, change: impl FnOnce(&mut Book) -> Result<T, Fault>) -> Option<T> {
+        match self.triggers.change(change) {
+            Ok(value) => Some(value),
+            Err(fault) => {
+                let words = one_line(&fault.to_string());
+                if !out.trouble.contains(&words) {
+                    out.trouble.push(words);
+                }
+                None
+            }
+        }
+    }
+
+    /// How long since the last step, in seconds, if it was short enough to be time that the computer was awake; the moment of this step is kept.
+    fn tick(&self, now: i64) -> i64 {
+        let mut memory = self.lock();
+        let gap = match memory.last {
+            Some(last) if now > last && now - last <= STEP_GAP => now - last,
+            _ => 0,
+        };
+        memory.last = Some(now);
+        gap
+    }
+
+    /// The tasks that use a place now, as the task layer says: the ones of this trigger, of its assistant (its helpers and their children among them) and all of them.
+    fn active(&self, one: &Trigger) -> Active {
+        let tasks = self.tasks.read();
+        let automation = one.id.automation();
+        let mut active = Active::default();
+        for task in tasks.all().iter().filter(|task| task.is_active()) {
+            active.all += 1;
+            if task.owner == one.assistant {
+                active.assistant += 1;
+            }
+            if matches!(&task.origin, Origin::Scheduled { automation: of, .. } if *of == automation) {
+                active.trigger += 1;
+            }
+        }
+        active
+    }
+
+    /// Does what a step does: brings the receipts up to date with their tasks, then looks at every trigger that is on and takes the events that are due.
+    pub fn step(&self, now: i64) -> Stepped {
+        let mut out = Stepped::default();
+        let gap = self.tick(now);
+        out.settled = self.settle_at(now, gap, &mut out.trouble);
+        let book = self.triggers.read();
+        for one in book.all().iter().filter(|one| one.is_enabled()) {
+            match Source::parse(&one.when) {
+                Ok(Source::Time(spec)) => self.time(one, &spec, now, &mut out),
+                Ok(Source::Files { glob, debounce }) => self.files(one, &glob, debounce, book.is_busy(&one.id), now, &mut out),
+                Ok(Source::Github(_)) | Err(_) => {}
+            }
+        }
+        out
+    }
+
+    /// A time: the latest moment that is due and was not handled, run if it is on time, or written down as missed if the computer was not there for it.
+    fn time(&self, one: &Trigger, spec: &Spec, now: i64, out: &mut Stepped) {
+        let Ok(zone) = zone_of(one.tz.as_deref()) else { return };
+        let State::Enabled { since } = one.state else { return };
+        let handled = one.cursor.handled.unwrap_or(since);
+        let once = matches!(spec, Spec::Once { .. });
+        let Some(moment) = event::moment(spec, &zone, handled, now) else {
+            if once && let Some(at) = schedule::instant_of(spec, &zone).filter(|at| *at <= handled.min(now)) {
+                self.write(out, |book| book.over(&one.id, at, now));
+            }
+            return;
+        };
+        if !moment.on_time() {
+            out.missed += 1;
+            self.write(out, |book| book.missed(&one.id, moment.due, moment.passed, once, now));
+            return;
+        }
+        let want = Want {
+            trigger: one.id.clone(),
+            cause: Cause::Time { due: moment.due },
+            key: event::time_key(moment.due),
+            advance: Advance::Time { due: moment.due, once },
+            memory: 0,
+            defer: false,
+            active: Active::default(),
+            passed: moment.passed,
+            seen: one.revision,
+            note: String::new(),
+        };
+        let woke = self.wake(one, want, None, now);
+        out.woke.push((one.id.clone(), woke));
+    }
+
+    /// Files: a look, at most every `LOOK_EVERY` seconds, and an event only when the fingerprint differs from what was last handled and has stayed so for `debounce`.
+    fn files(&self, one: &Trigger, glob: &str, debounce: i64, busy: bool, now: i64, out: &mut Stepped) {
+        let mut cache = {
+            let mut memory = self.lock();
+            let mind = memory.mind(&one.id);
+            if mind.next_look > now + LOOK_EVERY {
+                mind.next_look = now;
+            }
+            if now < mind.next_look {
+                return;
+            }
+            mind.next_look = now + LOOK_EVERY;
+            std::mem::take(&mut mind.cache)
+        };
+        let seen = self.eyes.look(Path::new(&one.folder), glob, &mut cache);
+        self.lock().mind(&one.id).cache = cache;
+        out.looks += 1;
+        let fingerprint = match seen {
+            Ok(seen) => seen.fingerprint,
+            Err(trouble) => return self.trouble_of_look(one, &trouble, now, out),
+        };
+        let baseline = one.cursor.baseline.clone();
+        let news = baseline.as_deref().is_some_and(|base| base != fingerprint);
+        let (absorb, ready) = {
+            let mut memory = self.lock();
+            let mind = memory.mind(&one.id);
+            mind.looked.looks = mind.looked.looks.saturating_add(1);
+            mind.looked.at = now;
+            mind.looked.news = news;
+            if !news {
+                mind.looked.quiet = mind.looked.quiet.saturating_add(1);
+                mind.pending = None;
+            }
+            // What a run does to the files is not what starts the next one: where a run that may change them is going, or has just ended, the files are taken as they are.
+            let absorb = std::mem::take(&mut mind.absorb) || (busy && one.access == Access::Edit);
+            let ready = news
+                && !absorb
+                && match &mind.pending {
+                    Some((pending, since)) if *pending == fingerprint => now - *since >= debounce,
+                    _ => {
+                        mind.pending = Some((fingerprint.clone(), now));
+                        debounce == 0
+                    }
+                };
+            (absorb, ready)
+        };
+        if baseline.is_none() || (news && absorb) {
+            self.write(out, |book| book.set_baseline(&one.id, &fingerprint));
+            return;
+        }
+        if !ready {
+            return;
+        }
+        let want = Want {
+            trigger: one.id.clone(),
+            cause: Cause::Files,
+            key: event::files_key(&fingerprint),
+            advance: Advance::Baseline(fingerprint),
+            memory: 0,
+            defer: true,
+            active: Active::default(),
+            passed: 0,
+            seen: one.revision,
+            note: String::new(),
+        };
+        let line = format!("Files that match `{glob}` changed in this project.");
+        let woke = self.wake(one, want, Some(&line), now);
+        {
+            let mut memory = self.lock();
+            let mind = memory.mind(&one.id);
+            match &woke {
+                Woke::Held(_) => mind.next_look = now + HELD_BACKOFF,
+                Woke::Quiet(_) | Woke::Trouble(_) => {}
+                _ => mind.pending = None,
+            }
+        }
+        out.woke.push((one.id.clone(), woke));
+    }
+
+    /// A look that could not be made: a glob that is too broad pauses the trigger (a look that was cut would take the part for the whole); anything else is one line, and the next try is later.
+    fn trouble_of_look(&self, one: &Trigger, trouble: &Trouble, now: i64, out: &mut Stepped) {
+        match trouble {
+            Trouble::TooBroad(words) => {
+                self.write(out, |book| book.pause(&one.id, Pause::TooBroad, words, now));
+            }
+            Trouble::Missing(words) | Trouble::Unreadable(words) => {
+                let barred = Barred::Trouble(words.clone());
+                self.write(out, |book| book.barred(&one.id, Cause::Files, "files:trouble".to_string(), &Advance::Nothing, &barred, now));
+                self.lock().mind(&one.id).next_look = now + TROUBLE_BACKOFF;
+            }
+        }
+    }
+
+    /// What the listener of GitHub heard, handed to the triggers that wait for it in the folder it was heard in. A pull request that was heard a moment ago is the same news; more than one at once is one run.
+    pub fn github(&self, heard: &[Heard], now: i64) -> Stepped {
+        let mut out = Stepped::default();
+        let book = self.triggers.read();
+        for news in heard {
+            for one in book.all().iter().filter(|one| one.is_enabled()) {
+                let Ok(Source::Github(event)) = Source::parse(&one.when) else { continue };
+                if event != news.event || !same_folder(&one.folder, &news.folder) {
+                    continue;
+                }
+                match &news.outcome {
+                    Err(trouble) => {
+                        let barred = Barred::Trouble(format!("GitHub could not be asked: {}", trouble.words));
+                        let cause = Cause::Github { event: event.word().to_string(), number: 0 };
+                        self.write(&mut out, |book| book.barred(&one.id, cause, format!("github:{}", trouble.kind), &Advance::Nothing, &barred, now));
+                    }
+                    Ok(numbers) if numbers.is_empty() => {}
+                    Ok(numbers) => {
+                        let first = numbers[0];
+                        let rest = numbers.len().saturating_sub(GITHUB_AT_ONCE);
+                        let note = if rest > 0 { format!("{rest} more came with it, covered by this run: {}", list_of(&numbers[GITHUB_AT_ONCE..])) } else { String::new() };
+                        let want = Want {
+                            trigger: one.id.clone(),
+                            cause: Cause::Github { event: event.word().to_string(), number: first },
+                            key: event::github_key(event, first),
+                            advance: Advance::Nothing,
+                            memory: GITHUB_MEMORY,
+                            defer: false,
+                            active: Active::default(),
+                            passed: 0,
+                            seen: one.revision,
+                            note,
+                        };
+                        let woke = self.wake(one, want, Some(&github_line(event, numbers)), now);
+                        out.woke.push((one.id.clone(), woke));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// An event is a wake: what the trigger would run as is asked and compared with what it was switched on for, the place is claimed in the file, and only then is the run handed out.
+    fn wake(&self, one: &Trigger, mut want: Want, line: Option<&str>, now: i64) -> Woke {
+        let stand = match self.door.stand(one) {
+            Ok(stand) => stand,
+            Err(barred) => return self.refuse(&want, barred, now),
+        };
+        if !want.cause.by_hand()
+            && let Some(approved) = &one.approved
+            && let Some(what) = approved.differs(&stand)
+        {
+            return self.refuse(&want, Barred::Changed(format!("{what} is not what it was switched on for")), now);
+        }
+        want.active = self.active(one);
+        let decision = match self.triggers.change(|book| book.decide(&want, &self.caps, now)) {
+            Ok(decision) => decision,
+            Err(fault) => return Woke::Trouble(one_line(&fault.to_string())),
+        };
+        match decision {
+            Decision::Go(granted) => self.start(one, &granted, line, now),
+            Decision::Duplicate => Woke::Duplicate,
+            Decision::Held(held) => Woke::Held(held),
+            Decision::Quiet(why) => Woke::Quiet(why),
+        }
+    }
+
+    /// A wake that could not be made a run before anything was claimed. What a person asked for is answered and nothing is written; an event is written down once and used up.
+    fn refuse(&self, want: &Want, barred: Barred, now: i64) -> Woke {
+        if !want.cause.by_hand() {
+            let written = self.triggers.change(|book| book.barred(&want.trigger, want.cause.clone(), want.key.clone(), &want.advance, &barred, now));
+            if let Err(fault) = written {
+                return Woke::Trouble(one_line(&fault.to_string()));
+            }
+        }
+        Woke::Refused { n: None, barred }
+    }
+
+    /// Hands the run out, outside the file, and writes what came of it.
+    fn start(&self, one: &Trigger, granted: &Granted, line: Option<&str>, now: i64) -> Woke {
+        let n = granted.n;
+        let key = (one.id.clone(), n);
+        let packet = packet_of(one, line);
+        self.lock().launching.insert(key.clone());
+        let launched = self.door.launch(one, &Shot { run: n, packet: &packet });
+        let written = self.triggers.change(|book| book.landed(&one.id, n, &launched, now));
+        self.lock().launching.remove(&key);
+        if let Err(fault) = written {
+            // The claim stays as it was. The task, if one was made, is found by its key at the next look at what became of the runs.
+            return Woke::Trouble(one_line(&fault.to_string()));
+        }
+        match launched {
+            Launched::Started { .. } => Woke::Started { n },
+            Launched::Waiting { why, .. } => Woke::Waiting { n, why },
+            Launched::Unproven { why, .. } => Woke::Unproven { n, why },
+            Launched::Refused(barred) => Woke::Refused { n: Some(n), barred },
+        }
+    }
+
+    /// Runs the trigger by hand, as a person's own act: a trial before it is switched on, or one check now. It is allowed while the trigger is off or paused, and counts in every limit like any other run.
+    pub fn run_now(&self, id: &TriggerId, cause: Cause, now: i64) -> Result<Woke, Fault> {
+        if !cause.by_hand() {
+            return Err(Fault::Text("only a run that a person asks for is made this way".to_string()));
+        }
+        let book = self.triggers.read();
+        let one = book.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+        let note = if cause == Cause::Trial { "tried by hand, to see what it does" } else { "run by hand" };
+        let want = Want {
+            trigger: id.clone(),
+            cause,
+            key: format!("hand:{now}"),
+            advance: Advance::Nothing,
+            memory: 0,
+            defer: false,
+            active: Active::default(),
+            passed: 0,
+            seen: one.revision,
+            note: note.to_string(),
+        };
+        Ok(self.wake(one, want, None, now))
+    }
+
+    /// Switches the trigger on for what it would run as now. It must have been tried by hand as it is.
+    pub fn enable(&self, id: &TriggerId, now: i64) -> Result<(), Fault> {
+        let one = self.triggers.read().get(id).cloned().ok_or_else(|| Fault::Unknown(id.clone()))?;
+        let stand = self.door.stand(&one).map_err(|barred| Fault::Scope(barred.words().to_string()))?;
+        self.triggers.change(|book| book.enable(id, stand, now))
+    }
+
+    /// Puts a paused trigger back on, for what it would run as now: a person's yes to the changes that paused it.
+    pub fn resume(&self, id: &TriggerId, now: i64) -> Result<(), Fault> {
+        let one = self.triggers.read().get(id).cloned().ok_or_else(|| Fault::Unknown(id.clone()))?;
+        let stand = self.door.stand(&one).map_err(|barred| Fault::Scope(barred.words().to_string()))?;
+        self.triggers.change(|book| book.resume(id, stand, now))
+    }
+
+    /// Switches the trigger off by a person's word. A run that is going is left to go on.
+    pub fn disable(&self, id: &TriggerId, now: i64) -> Result<(), Fault> {
+        self.triggers.change(|book| book.disable(id, now))
+    }
+
+    /// Pauses the trigger by a person's word: it is not told to them as news.
+    pub fn pause(&self, id: &TriggerId, now: i64) -> Result<(), Fault> {
+        self.triggers.change(|book| book.pause(id, Pause::Manual, "paused by you", now))
+    }
+
+    /// Brings every receipt that is not over up to date with its task, at the moment `now`.
+    pub fn settle(&self, now: i64) -> usize {
+        let mut trouble = Vec::new();
+        self.settle_at(now, 0, &mut trouble)
+    }
+
+    fn settle_at(&self, now: i64, gap: i64, trouble: &mut Vec<String>) -> usize {
+        let book = self.triggers.read();
+        let tasks = self.tasks.read();
+        let following: Vec<_> = book.receipts().iter().filter(|line| line.stage.is_open() || (line.stage == Stage::Unproven && line.task.is_some())).collect();
+        if following.is_empty() {
+            return 0;
+        }
+        let facts: Vec<(i64, bool)> = {
+            let mut memory = self.lock();
+            following
+                .iter()
+                .map(|line| {
+                    let key = (line.trigger.clone(), line.n);
+                    if line.stage == Stage::Running && gap > 0 {
+                        *memory.awake.entry(key.clone()).or_insert(0) += gap;
+                    }
+                    (memory.awake.get(&key).copied().unwrap_or(0), memory.launching.contains(&key))
+                })
+                .collect()
+        };
+        let mut updates: Vec<Update> = Vec::new();
+        for (line, (awake, launching)) in following.iter().zip(facts) {
+            let minutes = book.get(&line.trigger).map_or(Quota::default().minutes, |one| one.quota.minutes);
+            let task = line.task.as_ref().and_then(|id| tasks.get(id)).or_else(|| tasks.by_press(&press_of(&line.trigger, line.n)));
+            if let Some(mut update) = follow(line, task, &Watched { awake, minutes, launching }, now) {
+                if !update.stage.is_open()
+                    && let Some(task) = task
+                {
+                    update.spent = self.meter.spent(task);
+                }
+                updates.push(update);
+            }
+        }
+        if updates.is_empty() {
+            return 0;
+        }
+        let mut out = Stepped::default();
+        let written = self.write(&mut out, |book| {
+            let mut count = 0;
+            for update in &updates {
+                if book.apply(update, now)? {
+                    count += 1;
+                }
+            }
+            Ok(count)
+        });
+        trouble.extend(out.trouble);
+        let Some(count) = written else { return 0 };
+        let mut memory = self.lock();
+        for update in updates.iter().filter(|update| !update.stage.is_open()) {
+            memory.awake.remove(&(update.trigger.clone(), update.n));
+            let waits_for_files = book.get(&update.trigger).is_some_and(|one| one.access == Access::Edit && matches!(Source::parse(&one.when), Ok(Source::Files { .. })));
+            if waits_for_files {
+                memory.mind(&update.trigger).absorb = true;
+            }
+        }
+        count
+    }
+
+    /// How every trigger stands, for a screen.
+    pub fn statuses(&self, now: i64) -> Vec<Status> {
+        let book = self.triggers.read();
+        let memory = self.lock();
+        book.statuses(now, |id| memory.per.get(id).map_or(Looked::default(), |mind| mind.looked))
+    }
+
+    /// What is to be told to a person now, each thing once.
+    pub fn notices(&self, most: usize) -> Vec<Notice> {
+        self.triggers.change(|book| Ok(book.take_notices(most))).unwrap_or_default()
+    }
+}
+
+fn list_of(numbers: &[u64]) -> String {
+    numbers.iter().map(|number| format!("#{number}")).collect::<Vec<_>>().join(", ")
+}

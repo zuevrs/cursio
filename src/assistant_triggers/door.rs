@@ -1,0 +1,181 @@
+//! The one way from a trigger to a run: a task of the assistant, through the same grant-checked dispatcher that every other task of an assistant goes through.
+//!
+//! A trigger starts nothing of its own. A run is a TASK (`assistant_tasks`): written down with who is answerable, who does it as which account, where, and with what brief; said yes to by whoever owns the
+//! grants (`Authority`); then started once, through the door that a person's own Thread start goes through. Where no grant covers it the task is left WAITING FOR A YES, which is a decision that a person
+//! sees and takes, and nothing runs. With the default authority, which covers nothing, that is every run.
+//!
+//! The door is a trait so that what a trigger decides (when, how often, what to skip) is tested without a task layer, and what the task layer decides is tested through the real one with stand-ins
+//! (`fixtures`). `stand` asks everything that can be asked WITHOUT writing anything (the assistant, the folder, the agent, the account, the budget), so that a run that cannot be made leaves no task
+//! behind.
+
+use super::one_line;
+use super::record::{Stand, Trigger};
+use crate::assistant_tasks::dispatch::{Dispatched, Dispatcher, Here};
+use crate::assistant_tasks::id::OperationId;
+use crate::assistant_tasks::propose::Proposal;
+use crate::assistant_tasks::record::Origin;
+use crate::assistant_tasks::refusal::Refused;
+use crate::assistants::agent::Part;
+use crate::assistants::binding::Identity;
+use crate::assistants::boundary::Denied;
+use crate::assistants::permit::{Ask, Refused as PermitRefused};
+use std::path::Path;
+
+/// Why nothing was started, and what a trigger does about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Barred {
+    /// The assistant, or its allowance in the folder, is gone: the trigger is paused, for a person to look at.
+    Scope(String),
+    /// The agent, model, account, Computer or folder is not what the trigger was switched on for: it is paused, and never goes on as another.
+    Changed(String),
+    /// The agent that does the work cannot be used now (signed out, switched off, not installed).
+    Agent(String),
+    /// The folder's budget is spent.
+    Budget(String),
+    /// The task layer's own caps hold it back.
+    Limit(String),
+    /// Something that is not the trigger's fault: the disk, the tasks' file.
+    Trouble(String),
+    /// A start was refused at the door, for certain: nothing was started. It counts as a failure of the run.
+    NotStarted(String),
+}
+
+impl Barred {
+    pub fn words(&self) -> &str {
+        match self {
+            Barred::Scope(words)
+            | Barred::Changed(words)
+            | Barred::Agent(words)
+            | Barred::Budget(words)
+            | Barred::Limit(words)
+            | Barred::Trouble(words)
+            | Barred::NotStarted(words) => words,
+        }
+    }
+}
+
+/// What a launch came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Launched {
+    /// The Thread was started: this is its task, and the agent's own name for it.
+    Started { task: OperationId, native: String },
+    /// The task is written down and waits for a person's yes (no grant covers it): nothing runs.
+    Waiting { task: OperationId, why: String },
+    /// A start may have been made and it cannot be told: nothing is sent again.
+    Unproven { task: Option<OperationId>, why: String },
+    /// Nothing was started, for certain.
+    Refused(Barred),
+}
+
+/// What is handed out for one run.
+#[derive(Clone, Copy, Debug)]
+pub struct Shot<'a> {
+    /// The number of the run, with which the task is known in the task layer: a launch that is made twice is one task.
+    pub run: u64,
+    /// The brief, with the line that says what happened where something did: exactly what the Thread is told.
+    pub packet: &'a str,
+}
+
+/// How a run is made.
+pub trait Door: Sync {
+    /// What the trigger would run as now, asked of what is in hand and writing nothing, or why it could not run.
+    fn stand(&self, trigger: &Trigger) -> Result<Stand, Barred>;
+
+    /// Hands the run out as a task and starts it, once.
+    fn launch(&self, trigger: &Trigger, shot: &Shot<'_>) -> Launched;
+}
+
+/// The words of an assistant's refusal, as the trigger acts on it.
+fn barred(refused: PermitRefused) -> Barred {
+    let words = one_line(&refused.to_string());
+    match refused {
+        PermitRefused::Place(Denied::Unreadable(_)) => Barred::Trouble(words),
+        PermitRefused::Assistant(_) | PermitRefused::Place(_) => Barred::Scope(words),
+        PermitRefused::OtherAgent { .. } | PermitRefused::Binding(_) => Barred::Changed(words),
+        PermitRefused::Agent(_) => Barred::Agent(words),
+    }
+}
+
+/// What the task layer said, as what became of the launch. `task` is the task that was written down, where one was.
+fn land(refused: Refused, task: Option<OperationId>) -> Launched {
+    let words = one_line(&refused.to_string());
+    match refused {
+        Refused::Grant(_) => match task {
+            Some(task) => Launched::Waiting { task, why: words },
+            None => Launched::Refused(Barred::Trouble(words)),
+        },
+        Refused::Assistant(permit) => Launched::Refused(barred(permit)),
+        Refused::ForeignThread | Refused::Account { .. } | Refused::Elsewhere { .. } | Refused::Changed(_) => Launched::Refused(Barred::Changed(words)),
+        Refused::Fault(crate::assistant_tasks::Fault::Limit(_)) => Launched::Refused(Barred::Limit(words)),
+        Refused::Fault(_) | Refused::NoBrief => Launched::Refused(Barred::Trouble(words)),
+        Refused::Budget(_) => Launched::Refused(Barred::Budget(words)),
+        Refused::Isolation(_) | Refused::NotStarted(_) => Launched::Refused(Barred::NotStarted(words)),
+        Refused::Unproven(_) => Launched::Unproven { task, why: words },
+        // A start never says these: they are what a message to a task's Thread, a stop or an answer says. They are named so that a refusal that
+        // is added later is decided here; a delivery that cannot be told is never sent again, and the rest is a trouble to look at.
+        Refused::SendUnproven(_) | Refused::StopUnproven(_) | Refused::AnswerUnproven(_) => Launched::Unproven { task, why: words },
+        Refused::NoThread | Refused::Unasked | Refused::NotSent(_) | Refused::NotStopped(_) | Refused::NotATasksThread | Refused::NotAnswered(_) => {
+            Launched::Refused(Barred::Trouble(words))
+        }
+    }
+}
+
+/// The door that goes through the task layer: the dispatcher, with the grants, the starter and the budget that it was given, and what is in hand about the agent now.
+pub struct TaskDoor<'a> {
+    pub dispatcher: &'a Dispatcher<'a>,
+    pub here: Here<'a>,
+}
+
+impl Door for TaskDoor<'_> {
+    fn stand(&self, trigger: &Trigger) -> Result<Stand, Barred> {
+        let people = self.dispatcher.people.read();
+        let assistant = people.get(&trigger.assistant).ok_or_else(|| Barred::Scope("the assistant is not there any more".to_string()))?;
+        let host = self.dispatcher.starter.computer().to_string();
+        let who = Identity { host: host.clone(), agent: assistant.seat_for(Part::Works).agent.clone(), account: self.here.account.to_string() };
+        let ask = Ask { assistant: &trigger.assistant, part: Part::Works, folder: Path::new(&trigger.folder), who: &who, binding: None, facts: &self.here.facts };
+        let permit = people.permit(&ask).map_err(barred)?;
+        if let Some(words) = self.dispatcher.spend.over(&permit.cleared.folder) {
+            return Err(Barred::Budget(one_line(&words)));
+        }
+        Ok(Stand {
+            host,
+            account: who.account.clone(),
+            agent: permit.ready.key.to_string(),
+            model: permit.ready.model.clone(),
+            project: permit.cleared.project.clone(),
+            folder: permit.cleared.folder.to_string_lossy().into_owned(),
+        })
+    }
+
+    fn launch(&self, trigger: &Trigger, shot: &Shot<'_>) -> Launched {
+        let stand = match self.stand(trigger) {
+            Ok(stand) => stand,
+            Err(barred) => return Launched::Refused(barred),
+        };
+        let people = self.dispatcher.people.read();
+        let origin = Origin::Scheduled { automation: trigger.id.automation(), run: shot.run.to_string() };
+        let ask = Proposal {
+            owner: &trigger.assistant,
+            caller: &trigger.source,
+            origin: &origin,
+            press: None,
+            host: &stand.host,
+            account: &stand.account,
+            folder: Path::new(&trigger.folder),
+            access: trigger.access,
+            title: &trigger.name,
+            packet: shot.packet,
+        };
+        let id = match self.dispatcher.tasks.propose(&people, &self.here.facts, &self.dispatcher.limits, &ask) {
+            Ok(proposed) => proposed.id,
+            Err(refused) => return land(refused, None),
+        };
+        if let Err(refused) = self.dispatcher.approve(&id, &self.here) {
+            return land(refused, Some(id));
+        }
+        match self.dispatcher.dispatch(&id, &self.here) {
+            Ok(Dispatched::Started { native, .. } | Dispatched::Already { native }) => Launched::Started { task: id, native },
+            Err(refused) => land(refused, Some(id)),
+        }
+    }
+}
