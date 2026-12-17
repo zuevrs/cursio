@@ -20,12 +20,23 @@ pub(super) struct On {
     pub env: Option<(&'static str, PathBuf)>,
 }
 
-/// Which login `product` is on, by the store in `base`. `own` says whether the person set the folder variable himself, which a profile never replaces.
-pub(super) fn on_in(base: &Path, product: Product, own: impl Fn(&str) -> bool) -> On {
-    profile_in(base, product, own).unwrap_or_else(|| On { login: OWN_LOGIN.to_string(), env: None })
+impl On {
+    /// The person's own login, which the program has by itself.
+    pub(super) fn own() -> On {
+        On { login: OWN_LOGIN.to_string(), env: None }
+    }
 }
 
+/// Which login `product` is on, by the store in `base`. `own` says whether the person set the folder variable himself, which a profile never replaces.
+pub(super) fn on_in(base: &Path, product: Product, own: impl Fn(&str) -> bool) -> On {
+    profile_in(base, product, own).unwrap_or_else(On::own)
+}
+
+/// The account in use, as a Thread's agent is put on it: only an agent that the accounts have (`accounts::PRODUCTS`) is, so a program that has none (Grok, Antigravity) is never given a folder.
 fn profile_in(base: &Path, product: Product, own: impl Fn(&str) -> bool) -> Option<On> {
+    if !crate::accounts::PRODUCTS.contains(&product) {
+        return None;
+    }
     let var = crate::accounts::env_var(product)?;
     if own(var) {
         return None;
@@ -46,6 +57,25 @@ fn store() -> Option<PathBuf> {
     crate::accounts::store_is_named_in_test().then(crate::accounts::accounts_dir)
 }
 
+/// Which login `product` is on now, by the store of this computer.
+pub(super) fn on(product: Product) -> On {
+    match store() {
+        Some(base) => on_in(&base, product, is_set),
+        None => On::own(),
+    }
+}
+
+/// Whether the person set `var` in the environment that this runs in: what they set is theirs, and no profile replaces it, as for a Thread's agent.
+#[cfg(not(test))]
+fn is_set(var: &str) -> bool {
+    std::env::var_os(var).is_some()
+}
+
+/// A build for a test reads none, for the computer that runs it may have set any: a test that needs one says it to `on_in`.
+#[cfg(test)]
+fn is_set(_: &str) -> bool {
+    false
+}
 
 /// Whether a reading that says it was told on `whose` is of the login `in_use`. A reading that says nothing of it (one that was kept before logins were named) is the person's own login's, since
 /// that is all there was; where no login is known, every reading is taken.
@@ -79,7 +109,7 @@ impl Logins {
     /// The logins that the agents are on now, by the store of this computer.
     pub(super) fn now() -> Logins {
         let Some(base) = store() else { return Logins::on_own() };
-        Logins::now_in(&base, |var| std::env::var_os(var).is_some())
+        Logins::now_in(&base, is_set)
     }
 
     /// Every agent on the person's own login.

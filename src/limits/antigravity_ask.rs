@@ -225,7 +225,10 @@ pub fn ask_now(name: &str) -> bool {
     if out {
         return false;
     }
-    in_the_background(|| settle(ask(), super::now()));
+    in_the_background(|| {
+        let on = super::login::on(crate::sessions::Product::Antigravity);
+        settle(ask(&on), super::now(), &on.login)
+    });
     true
 }
 
@@ -240,8 +243,13 @@ fn in_the_background(job: impl FnOnce() + Send + 'static) {
     job();
 }
 
-/// What follows an answer: what Antigravity said goes where `read` and the feed take it from, and what went wrong is kept for the card to say.
-fn settle(outcome: Result<Limits, Failure>, now: i64) {
+/// What follows an answer: what Antigravity said goes where `read` and the feed take it from, and what went wrong is kept for the card to say. The question was put to the login that was in use when it began
+/// (`asked_on`): where the account moved while it was out, the answer is the other login's and is let go of, with nothing said of it and nothing asked again for it (`codex_ask::settle`).
+pub(super) fn settle(outcome: Result<Limits, Failure>, now: i64, asked_on: &str) {
+    if super::login::on(crate::sessions::Product::Antigravity).login != asked_on {
+        with_book(|book| book.standing = Standing::Idle);
+        return;
+    }
     super::at_hand::note("Antigravity", match &outcome {
         Ok(_) => super::at_hand::Outcome::Told,
         Err(failure) => failure.outcome(failure.words()),
@@ -274,15 +282,15 @@ fn asking(program: PathBuf) -> Launch {
     Launch { program, args: vec!["-p".to_string(), "/usage".to_string()] }
 }
 
-/// The question, on the Antigravity that this computer has.
+/// The question, on the Antigravity that this computer has, on the account that is in use (`on`).
 #[cfg(not(test))]
-fn ask() -> Result<Limits, Failure> {
-    run(&asking(crate::agents::on_path("agy")), WITHIN, super::now())
+fn ask(on: &super::login::On) -> Result<Limits, Failure> {
+    run_on(&asking(crate::agents::on_path("agy")), WITHIN, super::now(), on.env.as_ref())
 }
 
 /// A build for a test starts nothing: the question is answered what the test said (`answer_in_test`), or that there is no Antigravity.
 #[cfg(test)]
-fn ask() -> Result<Limits, Failure> {
+fn ask(_: &super::login::On) -> Result<Limits, Failure> {
     ANSWER.with(|answer| answer.borrow().clone()).unwrap_or(Err(Failure::NotInstalled))
 }
 
@@ -324,14 +332,20 @@ pub(crate) fn answer_in_test(outcome: Result<Limits, Failure>) -> Answering {
 
 /// Starts the program with no terminal and in a group of its own, reads what it prints (what it says to its error stream too: where it says that no account is signed in is its own choice) and ends it with what it
 /// started, whatever the answer was. Gives up after `within`.
-pub(crate) fn run(launch: &Launch, within: Duration, now: i64) -> Result<Limits, Failure> {
-    let (text, success) = run_text(launch, within)?;
+pub(crate) fn run_on(launch: &Launch, within: Duration, now: i64, account: Option<&(&'static str, PathBuf)>) -> Result<Limits, Failure> {
+    let (text, success) = run_text_on(launch, within, account)?;
     answer_of(&text, success, now)
+}
+
+/// `run_on` on the person's own login, which is what the program has when nothing is said: the tests of `run_on` start a stand-in so.
+#[cfg(test)]
+pub(crate) fn run(launch: &Launch, within: Duration, now: i64) -> Result<Limits, Failure> {
+    run_on(launch, within, now, None)
 }
 
 /// The start and the reading of `run`, with what the program printed handed back as it is: the text of both its streams, and how it ended when that is known. A program that prints a document (`usage_ask`
 /// reads a JSON one) is read by its own reader and not by the report's.
-pub(crate) fn run_text(launch: &Launch, within: Duration) -> Result<(String, Option<bool>), Failure> {
+pub(crate) fn run_text_on(launch: &Launch, within: Duration, account: Option<&(&'static str, PathBuf)>) -> Result<(String, Option<bool>), Failure> {
     let deadline = Instant::now() + within;
     let mut command = crate::os_exec::command(&launch.program);
     command
@@ -343,6 +357,9 @@ pub(crate) fn run_text(launch: &Launch, within: Duration) -> Result<(String, Opt
         .env("TERM", "dumb")
         .env("NO_COLOR", "1")
         .env("PATH", crate::catalogue::path_for_agents());
+    if let Some((var, dir)) = account {
+        command.env(var, dir);
+    }
     // A program with no terminal of its own cannot disturb ours, and its group can be ended whole.
     crate::os_process::lead_session(&mut command);
     let mut child = match crate::catalogue::spawn_until(&mut command, deadline) {
@@ -1092,6 +1109,6 @@ mod tests {
     #[test]
     fn with_no_answer_given_a_build_for_a_test_starts_no_program() {
         ANSWER.with(|answer| assert!(answer.borrow().is_none()));
-        assert_eq!(ask(), Err(Failure::NotInstalled));
+        assert_eq!(ask(&crate::limits::login::On::own()), Err(Failure::NotInstalled));
     }
 }

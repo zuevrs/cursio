@@ -14,12 +14,13 @@
 
 use super::antigravity_ask::Failure;
 #[cfg(not(test))]
-use super::antigravity_ask::run_text;
+use super::antigravity_ask::run_text_on;
 #[cfg(not(test))]
 use super::codex_ask::Launch;
 #[cfg(not(test))]
 use super::usage_json::{self, Style};
 use super::{Ask, Limits};
+use crate::sessions::Product;
 use crate::vendors::VendorId;
 use std::path::Path;
 #[cfg(not(test))]
@@ -54,6 +55,14 @@ impl Which {
             VendorId::Grok => Some(Which::Grok),
             VendorId::Omp => Some(Which::Omp),
             _ => None,
+        }
+    }
+
+    /// The agent as the accounts know it: the logins that its readings are told apart by.
+    const fn product(self) -> Product {
+        match self {
+            Which::Grok => Product::Grok,
+            Which::Omp => Product::Omp,
         }
     }
 
@@ -289,7 +298,10 @@ fn start(which: Which, pressed: bool) -> bool {
     if !taken {
         return false;
     }
-    in_the_background(move || settle(which, ask(which), super::now(), pressed));
+    in_the_background(move || {
+        let on = super::login::on(which.product());
+        settle(which, ask(which, &on), super::now(), pressed, &on.login)
+    });
     true
 }
 
@@ -305,8 +317,16 @@ fn in_the_background(job: impl FnOnce() + Send + 'static) {
 }
 
 /// What follows an answer: what the agent said goes where `read` and the feed take it from, and what went wrong is kept for the card to say where a person pressed the sign. Either way the time of the end is
-/// kept, so that the Thread does not ask again before `KEPT` has passed.
-fn settle(which: Which, outcome: Result<Limits, Failure>, now: i64, pressed: bool) {
+/// kept, so that the Thread does not ask again before `KEPT` has passed. The question was put to the login that was in use when it began (`asked_on`): where the account moved while it was out, the answer is
+/// the other login's and is let go of, with nothing said of it, and the login now in use may be asked at once (`codex_ask::settle`).
+pub(super) fn settle(which: Which, outcome: Result<Limits, Failure>, now: i64, pressed: bool, asked_on: &str) {
+    if super::login::on(which.product()).login != asked_on {
+        with_book(which, |book| {
+            book.standing = Standing::Idle;
+            book.finished = None;
+        });
+        return;
+    }
     super::at_hand::note(which.who(), match &outcome {
         Ok(_) => super::at_hand::Outcome::Told,
         Err(failure) => failure.outcome(words(which, failure)),
@@ -342,17 +362,17 @@ fn put_in_the_feed(which: Which, told: Limits) {
 #[cfg(test)]
 fn put_in_the_feed(_: Which, _: Limits) {}
 
-/// The question, on the program that this computer has. It is started and read as Antigravity's CLI is (`antigravity_ask::run_text`: no terminal, a group of its own, a deadline, what it prints on both
+/// The question, on the program that this computer has. It is started and read as Antigravity's CLI is (`antigravity_ask::run_text_on`: no terminal, a group of its own, a deadline, what it prints on both
 /// streams read), with the folder of Cursio's own as its place and no word of any Thread.
 #[cfg(not(test))]
-fn ask(which: Which) -> Result<Limits, Failure> {
-    let (text, success) = run_text(&Launch { program: crate::agents::on_path(which.binary()), args: which.args() }, WITHIN)?;
+fn ask(which: Which, on: &super::login::On) -> Result<Limits, Failure> {
+    let (text, success) = run_text_on(&Launch { program: crate::agents::on_path(which.binary()), args: which.args() }, WITHIN, on.env.as_ref())?;
     usage_json::read(which.style(), &text, success, super::now())
 }
 
 /// A build for a test starts nothing: the question is answered what the test said (`answer_in_test`), or that the program is not installed.
 #[cfg(test)]
-fn ask(which: Which) -> Result<Limits, Failure> {
+fn ask(which: Which, _: &super::login::On) -> Result<Limits, Failure> {
     ANSWERS.with(|answers| answers.borrow()[which.at()].clone()).unwrap_or(Err(Failure::NotInstalled))
 }
 

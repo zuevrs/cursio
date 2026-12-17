@@ -185,7 +185,10 @@ pub fn ask_now(name: &str) -> bool {
     if out {
         return false;
     }
-    in_the_background(|| settle(ask(), super::now()));
+    in_the_background(|| {
+        let on = super::login::on(crate::sessions::Product::Cursor);
+        settle(ask(&on), super::now(), &on.login)
+    });
     true
 }
 
@@ -200,8 +203,13 @@ fn in_the_background(job: impl FnOnce() + Send + 'static) {
     job();
 }
 
-/// What follows an answer: what Cursor Agent said goes where `read` and the feed take it from, and what went wrong is kept for the card to say.
-fn settle(outcome: Result<Limits, Failure>, now: i64) {
+/// What follows an answer: what Cursor Agent said goes where `read` and the feed take it from, and what went wrong is kept for the card to say. The question was put to the login that was in use when it began
+/// (`asked_on`): where the account moved while it was out, the answer is the other login's and is let go of, with nothing said of it and nothing asked again for it (`codex_ask::settle`).
+pub(super) fn settle(outcome: Result<Limits, Failure>, now: i64, asked_on: &str) {
+    if super::login::on(crate::sessions::Product::Cursor).login != asked_on {
+        with_book(|book| book.standing = Standing::Idle);
+        return;
+    }
     super::at_hand::note("Cursor Agent", match &outcome {
         Ok(_) => super::at_hand::Outcome::Told,
         Err(failure) => failure.outcome(words(failure)),
@@ -234,16 +242,16 @@ fn asking(program: PathBuf) -> Launch {
     Launch { program, args: vec![COMMAND.to_string()] }
 }
 
-/// The question, on the Cursor Agent that this computer has. It is started and read as Antigravity's CLI is (`antigravity_ask::run`: no terminal, a group of its own, a deadline, what it prints on both
-/// streams read and masked), with the folder of Cursio's own as its place and no word of any Thread.
+/// The question, on the Cursor Agent that this computer has. It is started and read as Antigravity's CLI is (`antigravity_ask::run_on`: no terminal, a group of its own, a deadline, what it prints on both
+/// streams read and masked), with the folder of Cursio's own as its place and no word of any Thread, and on the account that is in use (`on`), as a Thread's Cursor Agent is.
 #[cfg(not(test))]
-fn ask() -> Result<Limits, Failure> {
-    super::antigravity_ask::run(&asking(crate::agents::on_path(VendorId::Cursor.spec().tui_binary)), WITHIN, super::now())
+fn ask(on: &super::login::On) -> Result<Limits, Failure> {
+    super::antigravity_ask::run_on(&asking(crate::agents::on_path(VendorId::Cursor.spec().tui_binary)), WITHIN, super::now(), on.env.as_ref())
 }
 
 /// A build for a test starts nothing: the question is answered what the test said (`answer_in_test`), or that there is no Cursor Agent.
 #[cfg(test)]
-fn ask() -> Result<Limits, Failure> {
+fn ask(_: &super::login::On) -> Result<Limits, Failure> {
     ANSWER.with(|answer| answer.borrow().clone()).unwrap_or(Err(Failure::NotInstalled))
 }
 

@@ -2636,3 +2636,7 @@ mod race_tests;
 /// A reading of the limits is of the login that told it: a switch of the account lets go of the old one's, whatever its plan, and the first look of a run takes what its own login kept.
 #[cfg(test)]
 mod login_tests;
+
+/// What is asked of an agent is asked of the account in use, and an answer that comes after the account moved is let go of.
+#[cfg(test)]
+mod ask_login_tests;
