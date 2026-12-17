@@ -792,7 +792,7 @@ impl Workspace {
             if new.search_threads() {
                 self.goto.words_stale();
             } else {
-                self.goto.forget_words();
+                self.forget_thread_words();
             }
             self.refresh_palette(cx);
         }

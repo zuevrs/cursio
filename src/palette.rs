@@ -22,13 +22,19 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
+// The tests of the rows (`words_tests`, `task_look`) make a Thread's time out of it.
+#[cfg(test)]
+use std::time::UNIX_EPOCH;
 
 // What a query is and how candidates are scored is the engine's (`fuzzy`); the window's code still says `goto` for it.
 pub(crate) use crate::fuzzy as goto;
 use crate::fuzzy::{boundary, fuzzy_folded, lower};
 mod command_key;
 mod foot;
+// The chips under the field that narrow the words of the Threads (project, agent, author, period, archive), and the strip that shows what stands next to the message that is lit.
+mod filters;
+mod near;
 // What the one search does with the lines that `text_find` found in the text of the files (`%`, b1620).
 mod text_look;
 pub use text_look::TextIn;
@@ -85,6 +91,11 @@ mod titles_tests;
 #[cfg(test)]
 #[path = "palette/words_tests.rs"]
 mod words_tests;
+
+// The chips that narrow the words of the Threads, and the messages that stand next to the one that is lit.
+#[cfg(test)]
+#[path = "palette/words_filter_tests.rs"]
+mod words_filter_tests;
 
 #[cfg(test)]
 #[path = "palette/text_folding_tests.rs"]
@@ -3896,7 +3907,11 @@ impl Entry {
     /// row that is narrow cuts the quiet line at its end, and what is cut is then the name, which the sentence has half said already. `project` is what the project of the Thread is
     /// called where it is drawn (`Config::project_label`).
     pub fn words(hit: &crate::session_index::Hit, now: SystemTime, project: &str) -> Entry {
-        let ago = crate::elapsed::ago_at(now, crate::asked::time_of_secs(hit.at).unwrap_or(UNIX_EPOCH));
+        // When the MESSAGE was said, where its line says: the time that the Thread was last written to is no time of the message, and a message that has no time of its own says that it has none.
+        let ago = match hit.said_at.and_then(crate::asked::time_of_secs) {
+            Some(at) => crate::elapsed::ago_at(now, at),
+            None => tr!("time unknown").to_string(),
+        };
         let cut = crate::graphemes::head(hit.title.trim(), WORDS_TITLE);
         let thread = if cut.len() < hit.title.trim().len() { format!("{cut}\u{2026}") } else { cut.to_string() };
         let said = if hit.who == crate::session_index::Who::You { format!("{} \u{b7} ", tr!("You")) } else { String::new() };
@@ -4409,8 +4424,36 @@ pub struct Sources {
     /// What is said while the files or the Threads are still being read and nothing that is typed is found yet (`no_files` or `no_words`, as they say it); empty when no read is going on. The rows that the
     /// read will bring are not there yet, and that is no sign that nothing matches.
     pub reading: String,
+    /// What this window may look through of the words of the Threads: the accounts that are in use, the projects that are listed and which Threads the person put away (`session_index::Scope`).
+    /// None where no window says it: nothing is left out.
+    pub scope: Option<Arc<crate::session_index::Scope>>,
+    /// What the chips under the field narrow the words of the Threads to. The palette's own: it is kept when the window gives it new sources (`Palette::set_sources`).
+    pub narrowing: crate::session_index::Narrowing,
+    /// What the rows said while they were made, for what is drawn under them (`Looked`). The palette's own as well.
+    pub looked: Looked,
     /// What the words typed after `=` are looked for in: the tasks that assistants gave to other agents, with the rights each of them has now (`task_find`). None where the window has no such door.
     pub tasks: Option<Arc<dyn crate::task_find::port::Tasks>>,
+}
+
+/// What the look through the words of the Threads found out while the rows were made, for what is drawn beside them: what the chips can be turned to (`Facets`), and the strip of the row that is lit
+/// (`near::Made`). It is written as the rows are made, which a function that is given the sources only to read cannot do to them, so it is a cell that the clones share.
+#[derive(Clone, Default)]
+pub struct Looked {
+    facets: Arc<std::sync::Mutex<crate::session_index::Facets>>,
+    near: Arc<std::sync::Mutex<Option<near::Made>>>,
+}
+
+impl Looked {
+    /// What the last look through the words offered to choose from.
+    fn facets(&self) -> crate::session_index::Facets {
+        self.facets.lock().map(|facets| facets.clone()).unwrap_or_default()
+    }
+
+    fn found(&self, facets: &crate::session_index::Facets) {
+        if let Ok(mut kept) = self.facets.lock() {
+            kept.clone_from(facets);
+        }
+    }
 }
 
 impl Sources {
@@ -5079,6 +5122,11 @@ impl Palette {
         self.narrow
     }
 
+    /// Whether a chip of the words of the Threads is on and no row is left: the list then says that the chips are why, and how to take them off (`empty_words`).
+    fn filters_left_nothing(&self) -> bool {
+        self.filtering() && self.rows.is_empty() && self.one.as_ref().is_some_and(|one| !one.sources.narrowing.is_open())
+    }
+
     /// Whether its rows are what a look that was asked for came back with, and not entries: the text of the files after `%`, the tasks of assistants after `=`. They have no rows until the look comes
     /// and say what it is doing in their place (`empty_words`).
     fn narrowed_to_a_look(&self) -> bool {
@@ -5120,6 +5168,10 @@ impl Palette {
         let Some(one) = &mut self.one else {
             return;
         };
+        // What the palette keeps in its sources itself (the chips and what the rows said) is not the window's to give: it stays.
+        let mut sources = sources;
+        sources.narrowing = std::mem::take(&mut one.sources.narrowing);
+        sources.looked = std::mem::take(&mut one.sources.looked);
         one.sources = sources;
         // The project may be known now (the files came), and the words after `%` wait for it.
         self.look_in_text(cx);
@@ -5167,9 +5219,21 @@ impl Palette {
         if self.narrow != Narrow::All {
             out.push_str(&format!("  narrowed: {}\n", self.narrow.name()));
         }
+        // The words of the Threads: which chips are on, and what stands next to the message that is lit, as the window draws them.
+        if self.filtering()
+            && let Some(one) = &self.one
+        {
+            out.push_str(&format!("  filters: {}\n", filters::plain(&one.sources.narrowing)));
+        }
+        if let (Some(one), Some(Choice::Words(hit))) = (&self.one, self.rows.get(self.selected).map(|row| &row.entry.choice)) {
+            match near::around(one, hit) {
+                Some(around) => out.push_str(&format!("  preview: {} before, {} after\n", around.before.len(), around.after.len())),
+                None => out.push_str("  preview: none\n"),
+            }
+        }
         out.push_str(&self.pick_lede_told());
-        // Under `%` the list says what the look is doing while it has no rows (the files are read, no file says the words), as the window draws it.
-        if self.narrowed_to_a_look() && self.rows.is_empty() {
+        // Under `%` the list says what the look is doing while it has no rows (the files are read, no file says the words), as the window draws it; so do the words of the Threads when a chip left none.
+        if (self.narrowed_to_a_look() || self.filters_left_nothing()) && self.rows.is_empty() {
             let (title, hint) = self.empty_words(cx);
             out.push_str(&format!("  nothing: {title}\n"));
             if let Some(hint) = hint {
@@ -5179,6 +5243,7 @@ impl Palette {
         // The files, when they are what the list has no rows for: that they are still read, that they did not come (with the button that asks again), that the project has none, as the window draws it.
         if self.rows.is_empty()
             && !self.narrowed_to_a_look()
+            && !self.filters_left_nothing()
             && self.one.as_ref().is_some_and(|one| self.narrow == Narrow::Files || !one.sources.files_read.is_whole())
         {
             let (title, hint) = self.empty_words(cx);
@@ -5817,6 +5882,95 @@ impl Palette {
         true
     }
 
+    /// Whether the list is of the words of the Threads, which the chips under the field narrow (`filter_chips`).
+    fn filtering(&self) -> bool {
+        self.one.is_some() && self.narrow == Narrow::Words && self.ask.is_none()
+    }
+
+    /// What a chip of a project or of an agent can be turned to now.
+    fn offered(&self) -> filters::Offered {
+        match &self.one {
+            Some(one) => filters::Offered::of(&one.sources.looked.facets(), one.sources.scope.as_deref()),
+            None => filters::Offered::default(),
+        }
+    }
+
+    /// A chip of the words of the Threads is pressed, or turned by its key (`forward` false: to the value before): the words are looked for again as the chips now narrow them, and the light goes to the
+    /// best row.
+    fn turn_filter(&mut self, chip: filters::Chip, forward: bool, cx: &mut Context<Self>) {
+        if !self.filtering() {
+            return;
+        }
+        let offered = self.offered();
+        if let Some(one) = &mut self.one {
+            filters::turn(&mut one.sources.narrowing, chip, forward, &offered);
+        }
+        self.refilter(cx);
+    }
+
+    /// `Reset`: every chip of the words of the Threads is off, and the words are looked for as they were typed.
+    fn reset_filters(&mut self, cx: &mut Context<Self>) {
+        if !self.filtering() {
+            return;
+        }
+        if let Some(one) = &mut self.one {
+            one.sources.narrowing = crate::session_index::Narrowing::default();
+        }
+        self.refilter(cx);
+    }
+
+    /// Option or Alt and a number (`command_key::filter`): the chip that has that number is turned, with Shift to the value before; `0` turns every chip off. True when the key is used up. Where the list is
+    /// not of the words of the Threads the key is the field's.
+    fn filter_by_number(&mut self, number: usize, back: bool, cx: &mut Context<Self>) -> bool {
+        if !self.filtering() {
+            return false;
+        }
+        if number == 0 {
+            self.reset_filters(cx);
+            return true;
+        }
+        let Some(chip) = number.checked_sub(1).and_then(|place| filters::Chip::ALL.get(place)).copied() else { return false };
+        self.turn_filter(chip, !back, cx);
+        true
+    }
+
+    /// The chips under the field while the list is of the words of the Threads: one for each thing the words can be narrowed to, and `Reset` once any is on. A chip that is on says its value and is filled; one
+    /// that is off says what it narrows. A press turns it to the next value, and Shift to the one before.
+    fn filter_chips(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let theme = self.theme;
+        let Some(one) = &self.one else { return div() };
+        let narrowing = &one.sources.narrowing;
+        let mut chips: Vec<gpui_kit::AnyElement> = Vec::new();
+        for (place, chip) in filters::Chip::ALL.into_iter().enumerate() {
+            let on = filters::said(narrowing, chip, |folder| one.sources.project_name(folder));
+            let face = on.clone().unwrap_or_else(|| chip.label().to_string());
+            chips.push(
+                probe::named(
+                    controls::chip(SharedString::from(format!("palette-filter-{}", chip.slug())), face, theme)
+                        .on(Tone::Floating)
+                        .selected(on.is_some())
+                        .tooltip(crate::widgets::tip_for_icon(chip.about(), command_key::filter(place), theme))
+                        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.turn_filter(chip, !event.modifiers().shift, cx))),
+                    move || format!("palette-filter-{}", chip.slug()),
+                )
+                .into_any_element(),
+            );
+        }
+        if !narrowing.is_open() {
+            chips.push(
+                probe::named(
+                    controls::chip("palette-filter-reset", tr!("Reset"), theme)
+                        .on(Tone::Floating)
+                        .tooltip(crate::widgets::tip_for_icon(tr!("Turn every filter off"), Some(command_key::filters_off()), theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reset_filters(cx))),
+                    || "palette-filter-reset".to_string(),
+                )
+                .into_any_element(),
+            );
+        }
+        div().flex_none().px(px(controls::MD)).pb(px(controls::SM)).flex().items_center().gap(px(controls::XS)).children(chips)
+    }
+
     /// The row that is lit and how many rows are listed (a window test asks where a key put the light).
     #[cfg(test)]
     pub(crate) fn lit_of(&self) -> (usize, usize) {
@@ -5860,6 +6014,12 @@ impl Palette {
         match (keystroke.key.as_str(), m.control, m.platform, m.shift) {
             // A page that was opened from another one goes back to it; the first page, and a search that was opened on its own, is put away.
             ("escape", ..) => cx.emit(if self.returns { PaletteEvent::Back } else { PaletteEvent::Dismiss }),
+            // Option or Alt and a number turn the chips of the words of the Threads (`filter_by_number`), with Shift the other way round. With Control too it would be a letter's, as AltGr's is: that is left to the field.
+            (digit, false, false, shift) if m.alt && self.filtering() && digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
+                if !digit.parse::<usize>().is_ok_and(|number| self.filter_by_number(number, shift, cx)) {
+                    return;
+                }
+            }
             // Control and a number is the chip that has it (`chip_by_number`); with Alt too it is a letter's, as AltGr's is, and on a PC it is Go to tab's, which the window binds.
             (digit, true, false, false) if command_key::chips_by_number() && !m.alt && digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
                 if !digit.parse::<usize>().is_ok_and(|number| self.chip_by_number(number, window, cx)) {
@@ -6185,7 +6345,7 @@ fn across(entries: &[Entry], one: &One, query: &str) -> Vec<Row> {
             _ => None,
         })
         .collect();
-    if let Some(found) = words_found(one, query, goto::most_rows(Kind::Words, goto::How::Typed), &titled) {
+    if let Some(found) = words_found(one, query, goto::most_rows(Kind::Words, goto::How::Typed), &titled, false) {
         let now = crate::sessions::wall_now();
         rows.extend(found.hits.iter().map(|hit| words_row(hit, now, Kind::Words.heading(), &one.sources)));
         if found.more > 0 {
@@ -6197,10 +6357,30 @@ fn across(entries: &[Entry], one: &One, query: &str) -> Vec<Row> {
 
 /// The Threads that say the words that are typed, one message for each Thread, the best first, when the index of the words is there and
 /// the query has words in it that are looked for (a single letter is not).
-fn words_found(one: &One, query: &str, most: usize, titled: &[(crate::sessions::Product, String)]) -> Option<crate::session_index::Found> {
+///
+/// What this window may look through (`Sources::scope`) is asked wherever the words are looked for. What the chips narrow it to (`Sources::narrowing`) is asked only in the list of the words
+/// (`narrowed`), which is where the chips stand; and what that look found to choose from is kept for them (`Looked`), whether or not it found a Thread.
+fn words_found(one: &One, query: &str, most: usize, titled: &[(crate::sessions::Product, String)], narrowed: bool) -> Option<crate::session_index::Found> {
     let index = one.sources.words.as_ref()?;
-    let words = crate::session_index::Words::parse(query)?;
-    let found = index.search_beyond(&words, most, titled, &one.sources.carried);
+    let Some(words) = crate::session_index::Words::parse(query) else {
+        if narrowed {
+            one.sources.looked.found(&crate::session_index::Facets::default());
+        }
+        return None;
+    };
+    let open = crate::session_index::Narrowing::default();
+    let ask = crate::session_index::Ask {
+        words: &words,
+        most,
+        titled,
+        carried: &one.sources.carried,
+        narrowing: if narrowed { &one.sources.narrowing } else { &open },
+        scope: one.sources.scope.as_deref(),
+    };
+    let found = index.search_asked(&ask);
+    if narrowed {
+        one.sources.looked.found(&found.facets);
+    }
     (!found.hits.is_empty()).then_some(found)
 }
 
@@ -6254,7 +6434,7 @@ fn within(entries: &[Entry], one: &One, narrow: Narrow, query: &str) -> Vec<Row>
             .collect(),
         Narrow::Words => {
             let now = crate::sessions::wall_now();
-            words_found(one, query, most, &[]).map(|found| found.hits.iter().map(|hit| words_row(hit, now, "", &one.sources)).collect()).unwrap_or_default()
+            words_found(one, query, most, &[], true).map(|found| found.hits.iter().map(|hit| words_row(hit, now, "", &one.sources)).collect()).unwrap_or_default()
         }
         // `set bell`: the words are looked for among the switches, whose own words (what the page says of each) find them as well.
         // They are a table with the page's own order: the words decide, not the length of a name (`rank_table`, b596).
@@ -6930,6 +7110,10 @@ fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<Stri
         Narrow::Words if crate::session_index::Words::parse(rest).is_none() => {
             (tr!("Words of three letters or more").to_string(), None)
         }
+        // With a chip on, what the chips leave out may be what says them: the line says so, and the chip that is on is what to take off.
+        Narrow::Words if !one.sources.narrowing.is_open() => {
+            (tr!("No Thread says these words with these filters").to_string(), Some(tr!("Turn a filter off, or press Reset").to_string()))
+        }
         Narrow::Words => (tr!("No Thread says these words").to_string(), None),
         Narrow::Files if !typed => {
             // A project that fills the list has more files than it names: the count says `100,000+`, and its noun is the many form.
@@ -7094,8 +7278,28 @@ impl Render for Palette {
                 }),
             )
         });
+        // While the list is of the words of the Threads the chips that narrow them stand where the chips of the prefixes do while nothing is typed (`filter_chips`).
+        let filter_row = (self.filtering() && !themes && !past).then(|| self.filter_chips(cx));
+        // While the row that is lit is a message that was found, what stands next to it stands under the list (`near`).
+        let lit_words: Option<crate::session_index::Hit> = match self.rows.get(self.selected).map(|row| &row.entry.choice) {
+            Some(Choice::Words(hit)) if !empty => Some((**hit).clone()),
+            _ => None,
+        };
+        let around = match (&self.one, &lit_words) {
+            (Some(one), Some(hit)) => near::around(one, hit),
+            _ => None,
+        };
+        let strip_room = around.as_ref().map_or(0.0, near::height);
+        let strip = match (&around, &lit_words) {
+            (Some(around), Some(hit)) => Some(near::strip(around, hit, crate::sessions::wall_now(), &theme)),
+            _ => None,
+        };
         // The list is as tall as its rows ask; when that is not what it was, it glides there (`glide`), and the foot with it.
-        let list_asked = if empty { 0.0 } else { list_shown(&self.stops, f32::from(viewport.height), prefixes.is_some(), pinned + self.pick_room()) } + pinned;
+        let list_asked = if empty {
+            0.0
+        } else {
+            list_shown(&self.stops, f32::from(viewport.height), prefixes.is_some() || filter_row.is_some(), pinned + self.pick_room() + strip_room)
+        } + pinned;
         self.glide.ask(list_asked, shown, (f32::from(viewport.width), f32::from(viewport.height)));
         let list = self.glide.of(probe::named(
             div().id("palette-list").h(px(list_asked)).child(self.list.clone()),
@@ -7179,6 +7383,7 @@ impl Render for Palette {
                             }),
                     )
                     .children(prefixes)
+                    .children(filter_row)
                     .child(design::divider(&theme, Tone::Floating))
                     .when_some(lede, |card, lede| card.child(lede).child(design::divider(&theme, Tone::Floating)))
                     .when(empty, |card| match (reading_folder, files_failed) {
@@ -7187,6 +7392,7 @@ impl Render for Palette {
                         (None, None) => card.child(self.empty_step(nothing, try_this, way, typed, &theme, cx)),
                     })
                     .when(shown, |card| card.child(list))
+                    .when_some(strip, |card, strip| card.child(design::divider(&theme, Tone::Floating)).child(strip))
                     .when_some(hint, |card, hint| card.child(hint))
                     .child(design::divider(&theme, Tone::Floating))
                     .child(

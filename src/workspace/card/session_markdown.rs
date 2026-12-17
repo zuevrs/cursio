@@ -54,7 +54,7 @@ mod tests {
     use super::*;
 
     fn said(who: Who, text: &str) -> Said {
-        Said { who, text: text.into() }
+        Said { who, at: None, text: text.into() }
     }
 
     #[test]

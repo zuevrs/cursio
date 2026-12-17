@@ -184,8 +184,8 @@ fn said_in(product: Product, line: &Value, into: &mut Vec<PreviewRow>) {
 /// When the line says that it was written, in milliseconds since 1970, in the place where the agent that wrote it puts the time: the line's own
 /// `timestamp` (an ISO 8601 text) for Claude Code, Codex, omp and pi, and for omp and pi the message's own, which is in milliseconds, where the
 /// line has none that reads. None where there is no time that reads or it is not after 1970: a preview with no time shows none, and never the
-/// time that it was read.
-fn said_at(product: Product, line: &Value) -> Option<u64> {
+/// time that it was read. The index of the words that were said (`session_index`) stamps each message with it.
+pub(crate) fn said_at(product: Product, line: &Value) -> Option<u64> {
     let own = line.get("timestamp").and_then(Value::as_str).and_then(millis_of);
     match product {
         Product::Claude | Product::Codex => own,

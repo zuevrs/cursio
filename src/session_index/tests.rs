@@ -23,7 +23,7 @@ fn write_lines(path: &Path, lines: &[Value]) {
 }
 
 fn said(who: Who, text: &str) -> Said {
-    Said { who, text: text.into() }
+    Said { who, at: None, text: text.into() }
 }
 
 fn record(id: &str, at: u64, messages: &[(Who, &str)]) -> Arc<Record> {

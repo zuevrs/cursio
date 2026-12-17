@@ -28,10 +28,14 @@ pub(super) fn passes(held: &[u32], spans: &[Span]) -> bool {
 }
 
 /// The message of a Thread that a query finds, from the message `first` on: the first that holds every word and has the most of them themselves, and not only words that begin
-/// with them. The number of the words themselves and the place of the message. Each message that is tested is counted into `looked`.
-pub(super) fn best_message(messages: &[Box<[u32]>], first: usize, spans: &[Span], looked: &mut usize) -> Option<(usize, usize)> {
+/// with them. The number of the words themselves and the place of the message. Each message that is tested is counted into `looked`. A message that `allowed` says no to (the author
+/// and the period that the person narrowed to) is not tested.
+pub(super) fn best_message(messages: &[Box<[u32]>], first: usize, spans: &[Span], looked: &mut usize, allowed: &dyn Fn(usize) -> bool) -> Option<(usize, usize)> {
     let mut best: Option<(usize, usize)> = None;
     for (place, message) in messages.iter().enumerate().skip(first) {
+        if !allowed(place) {
+            continue;
+        }
         *looked += 1;
         let mut exact = 0;
         let mut all = true;
@@ -61,5 +65,5 @@ pub(super) fn standing(held: &[u32], messages: &[Box<[u32]>], first: usize, span
     if let ([span], 0) = (spans, first) {
         return Some((usize::from(holds(held, span) == Some(true)), None));
     }
-    best_message(messages, first, spans, looked).map(|(exact, place)| (exact, Some(place)))
+    best_message(messages, first, spans, looked, &|_| true).map(|(exact, place)| (exact, Some(place)))
 }

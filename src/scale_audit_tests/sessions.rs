@@ -51,6 +51,7 @@ fn records(threads: usize, seed: u64) -> Vec<Arc<Record>> {
             let messages = (0..40)
                 .map(|number| Said {
                     who: if number % 2 == 0 { Who::You } else { Who::Agent },
+                    at: None,
                     text: format!("{} {}", input::sentence(&mut rng, number), input::sentence(&mut rng, number + 1)).into_boxed_str(),
                 })
                 .collect();

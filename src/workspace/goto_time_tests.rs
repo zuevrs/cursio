@@ -1,5 +1,6 @@
-//! A message found by its words whose time is no time that a clock holds (the file of a session says a number of seconds as large as a number can be): the row of the one search
-//! is made, and the way back to its Thread is gone, all the same. The time that is shown for it is the first day of the clock, as it is for a session of the panel (`asked::time_of`).
+//! A Thread whose own time is no time that a clock holds (the file of a session says a number of seconds as large as a number can be): the row of the one search is made, and the
+//! way back to its Thread is gone, all the same. The row says when the MESSAGE was said, or that it is not known, and never the time of the Thread: so a message that has no time of its own
+//! reads the same under a Thread of any time. (Before the row went by the message this was the first day of the clock, as it is for a session of the panel (`asked::time_of`).)
 
 use super::*;
 use crate::palette::Entry;
@@ -24,13 +25,13 @@ fn hit_at(at: u64) -> Hit {
         file: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/bin/sh")),
         len: 1,
         stamp: 1,
-        messages: vec![Said { who: Who::You, text: "please regenerate the lockfile".into() }],
+        messages: vec![Said { who: Who::You, at: None, text: "please regenerate the lockfile".into() }],
     });
     Index::build(vec![record]).search(&Words::parse("lockfile").unwrap(), 8).hits.into_iter().next().expect("the Thread says the word")
 }
 
 #[test]
-fn the_row_of_a_message_whose_time_is_no_time_says_the_first_day_of_the_clock_and_is_made() {
+fn the_row_of_a_message_that_has_no_time_reads_the_same_under_a_thread_of_any_time_and_is_made() {
     let now = SystemTime::now();
     let at_the_start = Entry::words(&hit_at(0), now, "api");
     for at in [u64::MAX, 1 << 62, 253_402_300_800] {

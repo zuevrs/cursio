@@ -52,7 +52,7 @@ fn what_is_settled_by_the_words_a_thread_holds_is_what_a_look_at_every_message_s
             let mut counted = 0;
             let settled = standing(&held, &messages, 0, &spans, &mut counted);
             let mut looked = 0;
-            let read = best_message(&messages, 0, &spans, &mut looked);
+            let read = best_message(&messages, 0, &spans, &mut looked, &|_| true);
             assert_eq!(settled.map(|(exact, _)| exact), read.map(|(exact, _)| exact), "{itself}: {:?}", (spans[0].lo, spans[0].exact));
             assert_eq!(settled.is_some(), read.is_some());
             assert_eq!(looked, messages.len(), "a Thread that is read is read through, to find the best message of it");
@@ -64,8 +64,8 @@ fn what_is_settled_by_the_words_a_thread_holds_is_what_a_look_at_every_message_s
 fn the_message_that_is_shown_is_the_first_with_the_word_itself_or_else_the_first_with_the_beginning() {
     let spans = [beginning(true)];
     let mut looked = 0;
-    assert_eq!(best_message(&thread(true), 0, &spans, &mut looked), Some((1, 2)), "the word itself in the third, though `context` came before");
-    assert_eq!(best_message(&thread(false), 0, &spans, &mut looked), Some((0, 1)), "no message has the word itself: the first that begins with it");
+    assert_eq!(best_message(&thread(true), 0, &spans, &mut looked, &|_| true), Some((1, 2)), "the word itself in the third, though `context` came before");
+    assert_eq!(best_message(&thread(false), 0, &spans, &mut looked, &|_| true), Some((0, 1)), "no message has the word itself: the first that begins with it");
     assert_eq!(looked, 6);
 }
 

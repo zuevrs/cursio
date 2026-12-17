@@ -17,7 +17,7 @@ fn thread(id: &str, at: u64, title: &str, messages: &[(Who, &str)]) -> Arc<Recor
         file: std::env::current_exe().unwrap(),
         len: 1,
         stamp: 1,
-        messages: messages.iter().map(|(who, text)| Said { who: *who, text: (*text).into() }).collect(),
+        messages: messages.iter().map(|(who, text)| Said { who: *who, at: None, text: (*text).into() }).collect(),
     })
 }
 

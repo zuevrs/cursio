@@ -32,7 +32,7 @@ fn open(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle,
             file: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/bin/sh")),
             len: 1,
             stamp: 1,
-            messages: vec![Said { who: Who::You, text: "please regenerate the lockfile".into() }],
+            messages: vec![Said { who: Who::You, at: None, text: "please regenerate the lockfile".into() }],
         });
         let sources = Sources { words: Some(Arc::new(Index::build(vec![record]))), ..Sources::default() };
         Palette::new(Go { entries: Vec::new(), sources, recent: Vec::new(), query: "lockfile".to_string(), mono: "Menlo".into() }, Theme::new(Appearance::Dark), window, cx)

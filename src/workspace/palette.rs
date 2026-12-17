@@ -89,6 +89,8 @@ impl Workspace {
 
     /// Opens the one search (tabs, sessions, files, commands, history and what the palette always had), with `query` typed in it.
     pub(super) fn open_one(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // A search that was left by a message that it found is not come back to once another has been opened.
+        self.nav.search_return = None;
         // The Board is put away as the search opens: the card that its keys are on is asked now, for the three rows that stand for its buttons (`overview/acts_by_name.rs`).
         self.goto.board = self.board_doors(cx);
         let sources = self.goto_sources(cx);
@@ -200,13 +202,18 @@ impl Workspace {
                     this.keep_text_hits(palette, &choice, cx);
                     // The page goes while the pages behind it stay; a pick that opens another page puts this one behind it, and any other pick ends the search (`stack_page`).
                     let page = palette.clone();
+                    let message = page.read(cx).is_one() && matches!(choice, Choice::Words(_));
                     // The card of the Board that the search was opened over goes with the pick, for the rows that press its buttons (`Goto::board`), and with no other.
                     let board = this.goto.board.take();
                     this.leave_palette(window, cx);
                     this.goto.board = board;
+                    this.goto.found_in = None;
                     this.run_choice(choice, alternate, other, window, cx);
                     this.goto.board = None;
                     this.stack_page(&page, cx);
+                    // A message that was gone to leaves the search whole behind it: Back brings it in front again as it was left (`reopen_search`).
+                    let found_in = this.goto.found_in.take();
+                    this.nav.search_return = found_in.filter(|_| message).map(|pane| (page.clone(), pane));
                 }
                 PaletteEvent::Preview(id) => this.preview_scheme(id, window, cx),
                 PaletteEvent::Answer { what, state, text } => {
@@ -420,6 +427,20 @@ impl Workspace {
         if let Some(front) = &self.palette {
             front.update(cx, |front, _| front.set_returns(true));
         }
+    }
+
+    /// Back, after a message that the search found was gone to: the search is in front again as it was left, its words, its filters, its row and how far it was scrolled, and what it looks through is
+    /// read again now (the Threads may have changed while it stood aside).
+    pub(super) fn reopen_search(&mut self, page: Entity<Palette>, window: &mut Window, cx: &mut Context<Self>) {
+        self.goto.pages.clear();
+        self.show_palette(page.clone(), window, cx);
+        page.update(cx, |page, cx| {
+            page.set_returns(false);
+            page.restored(window, cx);
+        });
+        self.refresh_palette(cx);
+        self.refresh_standings(cx);
+        self.keep_standings_fresh(cx);
     }
 
     /// Escape, or Backspace on an empty line, on a page that was opened from another: the page goes, and the one it was opened from is in front again as it was left, its words, its row and how far it

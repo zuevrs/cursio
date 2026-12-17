@@ -71,8 +71,9 @@ struct Cand<'a> {
     exact: usize,
     who: Option<Who>,
     text: &'a str,
-    /// For a message of the Thread: the session in the index, and how many messages before it say the words too (what the Thread finds the message by).
-    at: Option<(usize, usize)>,
+    /// For a message of the Thread: the session in the index, the place of the message among those the index keeps of it, and how many messages before it say the words too (what the
+    /// Thread finds the message by).
+    at: Option<(usize, usize, usize)>,
 }
 
 impl Cand<'_> {
@@ -147,12 +148,12 @@ fn of_thread<'a>(ctx: &mut Ctx<'a>, place: usize, into: &mut Vec<Cand<'a>>) {
         first = 1;
         ctx.read(&brief.text);
         if let Some(exact) = tally(ctx.words, &brief.text) {
-            into.push(Cand { part: Part::Assignment, exact, who: None, text: &brief.text, at: Some((place, 0)) });
+            into.push(Cand { part: Part::Assignment, exact, who: None, text: &brief.text, at: Some((place, 0, 0)) });
         }
     }
     let looking = ctx.looking.as_ref().expect("checked above");
     if let Some(found) = index.best_in(place, first, looking, &mut ctx.looked) {
-        into.push(Cand { part: Part::Reply, exact: found.exact, who: Some(found.who), text: found.text, at: Some((place, found.nth)) });
+        into.push(Cand { part: Part::Reply, exact: found.exact, who: Some(found.who), text: found.text, at: Some((place, found.message, found.nth)) });
     }
 }
 
@@ -220,21 +221,10 @@ fn row_of(ctx: &Ctx<'_>, view: &View<'_>, best: &Cand<'_>) -> Hit {
         part = Part::Answer;
     }
     let source = match (best.at, ctx.index) {
-        (Some((place, nth)), Some(index)) => {
+        (Some((place, message, nth)), Some(index)) => {
+            // The hit is made where every hit is (`session_index::Hit::new`), so that the one search and the tasks of assistants say the same of a message.
             let record = index.record_at(place);
-            Source::Message(Box::new(crate::session_index::Hit {
-                product: record.product,
-                id: record.id.clone(),
-                cwd: record.cwd.clone(),
-                title: record.title.clone(),
-                at: record.at,
-                file: record.file.clone(),
-                who: best.who.unwrap_or(Who::You),
-                sentence: line.clone(),
-                marks: marks.clone(),
-                nth,
-                words: ctx.words.clone(),
-            }))
+            Source::Message(Box::new(crate::session_index::Hit::new(record, message, nth, line.clone(), marks.clone(), ctx.words.clone())))
         }
         _ => thread_source(view),
     };

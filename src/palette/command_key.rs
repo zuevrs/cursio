@@ -67,6 +67,24 @@ pub(super) fn chip(place: usize) -> Option<&'static str> {
     }
 }
 
+/// The keys that turn the chip at `place` (the first is 0) of the words of the Threads under the field: Option and its number, `\u{2325}1`, and on a PC `Alt+1`; with Shift they turn it the other way.
+/// Control and a number is a chip of the prefixes on a Mac and Go to tab on a PC, so the filters have the keys that are free on both.
+pub(super) fn filter(place: usize) -> Option<&'static str> {
+    Some(match place {
+        0 => chord_or("\u{2325}1", "alt-1"),
+        1 => chord_or("\u{2325}2", "alt-2"),
+        2 => chord_or("\u{2325}3", "alt-3"),
+        3 => chord_or("\u{2325}4", "alt-4"),
+        4 => chord_or("\u{2325}5", "alt-5"),
+        _ => return None,
+    })
+}
+
+/// The keys that turn every filter off: Option and 0, and on a PC `Alt+0`.
+pub(super) fn filters_off() -> &'static str {
+    chord_or("\u{2325}0", "alt-0")
+}
+
 /// Whether Control and a number picks a chip in this window: where a chip has the keys that say so (`chip`), the tooltip and the key are one rule.
 pub(super) fn chips_by_number() -> bool {
     chip(0).is_some()

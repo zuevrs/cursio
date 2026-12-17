@@ -18,7 +18,7 @@ fn thread(id: &str, at: u64, messages: &[&str]) -> Arc<Record> {
         messages: messages
             .iter()
             .enumerate()
-            .map(|(place, text)| Said { who: if place % 2 == 0 { Who::You } else { Who::Agent }, text: (*text).into() })
+            .map(|(place, text)| Said { who: if place % 2 == 0 { Who::You } else { Who::Agent }, at: None, text: (*text).into() })
             .collect(),
     })
 }

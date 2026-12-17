@@ -65,6 +65,17 @@ pub(super) struct Goto {
     /// The Threads that were opened from a message that was found, and have not begun yet: what to look for in each, by its pane. A Thread
     /// is told when it begins (`chat_changed`), and the list is kept short, the oldest let go of.
     waiting_hits: Vec<(PaneId, session_index::Words, usize)>,
+    /// How the message that such a Thread is to be shown at begins, and which of those that begin so it is (`Index::occurrence`), by its pane: what tells one of a phrase that was said again and again from
+    /// the others, where the count of the messages that say the words is not what the Thread has.
+    waiting_exact: Vec<(PaneId, u64, usize)>,
+    /// Where the Threads may be looked through, as the last read of them found it (`Here`), and what the search of the words may look through, made of that and of the marks of the Threads that were put away
+    /// (`words_scope`): the second is made again when the first or the marks change.
+    here: Option<Arc<Here>>,
+    /// How many times `here` was made: what the scope is kept by (an address would be another read's as soon as the first was let go of).
+    here_made: u64,
+    scope: Option<(u64, u64, Arc<session_index::Scope>)>,
+    /// The pane that the Thread of the message that was picked last in the search is in: what Back asks before it brings the search back (`nav_history`).
+    pub(super) found_in: Option<PaneId>,
     /// The lines of the files that the search listed when one of them was picked, and which of them that was (`text_hits.rs`).
     pub(super) text_hits: Option<super::text_hits::TextHits>,
     /// What was typed in the one search when it was put away last, for the palette that opens with it (`palette_keeps_text`, b3632). Only in the window's memory: nothing of it is written.
@@ -111,6 +122,11 @@ impl Goto {
             words_at: None,
             reading_words: None,
             waiting_hits: Vec::new(),
+            waiting_exact: Vec::new(),
+            here: None,
+            here_made: 0,
+            scope: None,
+            found_in: None,
             text_hits: None,
             typed: String::new(),
             waiting_messages: Vec::new(),
@@ -128,11 +144,28 @@ impl Goto {
 
     /// A Thread that is about to begin in the pane `pane` is to be shown at the message that says `words` (the `nth` of them).
     fn hit_waits(&mut self, pane: PaneId, words: session_index::Words, nth: usize) {
+        self.waiting_exact.retain(|(waiting, ..)| *waiting != pane);
         self.waiting_hits.retain(|(waiting, ..)| *waiting != pane);
         self.waiting_hits.push((pane, words, nth));
         if self.waiting_hits.len() > WAITING_HITS {
             self.waiting_hits.remove(0);
         }
+    }
+
+    /// The Thread that is about to begin in `pane` is told how the message to show begins and which of those that begin so it is (`open_found_words`), after `hit_waits`.
+    fn hit_exact(&mut self, pane: PaneId, anchor: u64, occurrence: usize) {
+        self.waiting_exact.retain(|(waiting, ..)| *waiting != pane);
+        self.waiting_exact.push((pane, anchor, occurrence));
+        if self.waiting_exact.len() > WAITING_HITS {
+            self.waiting_exact.remove(0);
+        }
+    }
+
+    /// How the message begins that the Thread that began in `pane` is to be shown at, and which of those that begin so it is.
+    pub(super) fn take_exact(&mut self, pane: PaneId) -> Option<(u64, usize)> {
+        let at = self.waiting_exact.iter().position(|(waiting, ..)| *waiting == pane)?;
+        let (_, anchor, occurrence) = self.waiting_exact.remove(at);
+        Some((anchor, occurrence))
     }
 
     /// A Thread that is about to begin in the pane `pane` is to be shown at the person's `number`-th message (from 1), which a link named (`open_thread_link`).
@@ -171,6 +204,12 @@ impl Goto {
         let at = self.waiting_hits.iter().position(|(waiting, ..)| *waiting == pane)?;
         let (_, words, nth) = self.waiting_hits.remove(at);
         Some((words, nth))
+    }
+
+    /// What a read of the Threads found out about where they are (`Here`): the scope of the search is made again from it.
+    fn set_here(&mut self, here: Here) {
+        self.here = Some(Arc::new(here));
+        self.here_made += 1;
     }
 
     /// The index of the words of the Threads is looked at again the next time the search opens (the size that it may take was changed).
@@ -288,8 +327,10 @@ impl Workspace {
             labels,
             carried,
             reading,
+            scope: self.words_scope(),
             // The assistants and their tasks are this Mac's: a window that shows another Computer looks through none.
             tasks: if self.machine.is_some() { None } else { self.goto.tasks.clone() },
+            ..Sources::default()
         }
     }
 
@@ -303,7 +344,7 @@ impl Workspace {
         let Some(limit) = session_index::limit_of(self.config.search_threads_mb()) else {
             // No word of a Thread stays on the disk while this is off, whatever left it there (a file that an older run wrote, or a read that was
             // under way when the switch was pressed).
-            self.goto.forget_words();
+            self.forget_thread_words();
             return (None, tr!("Searching the words of Threads is off. Settings, Agents turns it on.").to_string());
         };
         let stale = self.goto.words_at.is_none_or(|at| at.elapsed() >= WORDS_FRESH);
@@ -335,17 +376,22 @@ impl Workspace {
                     .spawn(async move {
                         let homes = sessions::Homes::here()?;
                         let sources = word_sources(&homes, &projects, sessions::wall_now());
-                        Some(session_index::refresh_keeping(&path, &sources, limit, earlier.as_deref()))
+                        let here = Here::of(&homes, &projects);
+                        Some((session_index::refresh_keeping(&path, &sources, limit, earlier.as_deref()), here))
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     this.goto.reading_words = None;
                     // Turned off while the files were read: what that read saved is not kept.
                     if session_index::limit_of(this.config.search_threads_mb()).is_none() {
-                        this.goto.forget_words();
+                        this.forget_thread_words();
                         return;
                     }
                     this.goto.words_at = Some(Instant::now());
+                    let outcome = outcome.map(|(refreshed, here)| {
+                        this.goto.set_here(here);
+                        refreshed
+                    });
                     match outcome {
                         Some(session_index::Refreshed::New(index)) => this.goto.words = Some(index),
                         _ if this.goto.words.is_none() => this.goto.words = known,
@@ -357,6 +403,47 @@ impl Workspace {
         }
         let why = if self.goto.words.is_none() { tr!("Reading the Threads\u{2026}").to_string() } else { String::new() };
         (self.goto.words.clone(), why)
+    }
+
+    /// The words of the Threads are let go of (`Goto::forget_words`), and so is the search that Back would bring in front again, which holds them in its list.
+    pub(super) fn forget_thread_words(&mut self) {
+        self.goto.forget_words();
+        self.nav.search_return = None;
+    }
+
+    /// What the search of the words may look through in this window, made of where the last read of the Threads found them (`Here`) and of which of them the person put away: the accounts in use, the
+    /// places of the projects the window lists, and the Threads that Cursio began. Made again only when the read or the marks changed (a palette that is open keeps asking for it). None while no
+    /// read has come: what the last run saved is looked through as it stands until then.
+    pub(super) fn words_scope(&mut self) -> Option<Arc<session_index::Scope>> {
+        let here = self.goto.here.clone()?;
+        let key = (self.goto.here_made, self.files.card.marks_version);
+        if let Some((read, marks, scope)) = &self.goto.scope
+            && (*read, *marks) == key
+        {
+            return Some(scope.clone());
+        }
+        let scope = Arc::new(session_index::Scope {
+            accounts: here.accounts.clone(),
+            projects: here.projects.clone(),
+            fenced: true,
+            begun: here.begun.clone(),
+            archived: Some(self.archived_by_marks()),
+            now: 0,
+        });
+        self.goto.scope = Some((key.0, key.1, scope.clone()));
+        Some(scope)
+    }
+
+    /// Why a message that was found cannot be gone to, when it cannot: the file of its Thread is not there any more, or the Thread is not in a place that this window looks through now (the project was
+    /// taken out of the lists, or the account that is in use changed, since the search listed it).
+    fn found_is_gone(&mut self, hit: &session_index::Hit) -> Option<String> {
+        if let Some(scope) = self.words_scope()
+            && !scope.lets(hit)
+        {
+            return Some(tr!("That Thread is not in a place that this window looks through any more.").to_string());
+        }
+        let there = crate::stuck_disk::exists_in("found", &hit.file).unwrap_or(true);
+        (!there).then(|| tr!("That Thread is not there any more.").to_string())
     }
 
     /// The files of the project of the pane in front, how far their reading has come, and what to say of that in place of a list. Those the Files card read are used when they are of that project,
@@ -640,6 +727,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.goto.found_in = None;
+        if let Some(gone) = self.found_is_gone(hit) {
+            cx.emit(WorkspaceEvent::Tell(gone));
+            return;
+        }
         let past = sessions::Past {
             product: hit.product,
             id: hit.id.clone(),
@@ -650,6 +742,8 @@ impl Workspace {
             archived: false,
             named: false,
         };
+        // The message is told apart from the others that say the same words by how it begins and by which of those that begin so it is, where the index still holds the Thread as the search saw it.
+        let exact = self.goto.words.as_ref().and_then(|index| index.occurrence(hit)).map(|occurrence| (hit.anchor, occurrence));
         // The Thread is open in a pane of this window already: that pane comes to the front, and shows the message if it shows a Thread (it is
         // not opened a second time: two panes in one session make each other wait).
         if !beside
@@ -658,15 +752,23 @@ impl Workspace {
             self.reveal(holder.pane, window, cx);
             let chat = self.panes.get(&holder.pane).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone());
             if let Some(chat) = chat {
-                chat.update(cx, |chat, cx| chat.show_hit(hit.words.clone(), hit.nth, cx));
+                chat.update(cx, |chat, cx| match exact {
+                    Some((anchor, occurrence)) => chat.show_exact_hit(hit.words.clone(), hit.nth, anchor, occurrence, cx),
+                    None => chat.show_hit(hit.words.clone(), hit.nth, cx),
+                });
             }
+            self.goto.found_in = Some(holder.pane);
             return;
         }
         let as_chat = !own_screen && hit.product.resume_as_chat(&hit.id).is_some();
-        if let Some(pane) = self.resume_found_pane(&past, as_chat, beside, window, cx)
-            && as_chat
-        {
-            self.goto.hit_waits(pane, hit.words.clone(), hit.nth);
+        if let Some(pane) = self.resume_found_pane(&past, as_chat, beside, window, cx) {
+            self.goto.found_in = Some(pane);
+            if as_chat {
+                self.goto.hit_waits(pane, hit.words.clone(), hit.nth);
+                if let Some((anchor, occurrence)) = exact {
+                    self.goto.hit_exact(pane, anchor, occurrence);
+                }
+            }
         }
     }
 
@@ -713,6 +815,30 @@ impl Workspace {
             tab.name = Some(name);
         }
         self.session_taken_up(&key, cx);
+    }
+}
+
+/// Where the Threads may be looked through, as a read of them found it (`goto_words`): the folder that each agent keeps its Threads in for the account in use, the places of each project that the window lists
+/// (the folder and its Worktrees), and the Threads that Cursio began. Made out of the way of the window, with the files that the index was made of.
+struct Here {
+    accounts: Vec<(sessions::Product, PathBuf)>,
+    projects: Vec<(PathBuf, Vec<PathBuf>)>,
+    begun: std::collections::HashSet<(String, String)>,
+}
+
+impl Here {
+    fn of(homes: &sessions::Homes, projects: &[PathBuf]) -> Here {
+        use sessions::Product;
+        Here {
+            accounts: vec![
+                (Product::Claude, homes.claude.clone()),
+                (Product::Codex, homes.codex.clone()),
+                (Product::Omp, homes.omp.clone()),
+                (Product::Pi, homes.pi.clone()),
+            ],
+            projects: projects.iter().map(|root| (root.clone(), sessions::project_roots(root))).collect(),
+            begun: sessions::begun::all().into_iter().map(|kept| (kept.agent, kept.id)).collect(),
+        }
     }
 }
 
@@ -906,6 +1032,10 @@ mod goto_recent_tab_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "goto_time_tests.rs"]
 mod goto_time_tests;
+// The search of the words from the window's side: where it may look, the way to a message that is gone or revoked, the very message, and Back to the search.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "goto_search_tests.rs"]
+mod goto_search_tests;
 // A session of any project that the window lists is found, and its row says which project it is of.
 #[cfg(test)]
 #[path = "goto_everywhere_tests.rs"]

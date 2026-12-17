@@ -395,10 +395,14 @@ impl Workspace {
                 self.show_saved_page(id, window, cx);
             }
             // A Thread that was opened from a message that the one search found is told which message: it shows it when it has them all.
+            let exact = self.goto.take_exact(id);
             if let Some((words, nth)) = self.goto.take_hit(id)
                 && let Some(chat) = self.panes.get(&id).and_then(|pane| pane.chat.clone())
             {
-                chat.update(cx, |chat, cx| chat.show_hit(words, nth, cx));
+                chat.update(cx, |chat, cx| match exact {
+                    Some((anchor, occurrence)) => chat.show_exact_hit(words, nth, anchor, occurrence, cx),
+                    None => chat.show_hit(words, nth, cx),
+                });
             }
             // A Thread that a link opened at a message of the person (`open_thread_link`) is told which, and shows it when it has them all.
             if let Some(number) = self.goto.take_message(id)

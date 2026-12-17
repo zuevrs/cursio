@@ -143,6 +143,7 @@ const CLOCK: &str = "the scripted app has a fixed clock (`widgets::deterministic
 const MEMORY: &str = "the verdict of the Mac's memory (`memory::pressure`) is read by the window and by the tests only, so it is built for them";
 const SCRIPTED_HOME: &str = "the layout of the folders of the agents in a home of its own (`Folders::under`) is asked for by the tests and by the scripted app (built with `offscreen`), which gives Settings, Agents such a home, and never by the app that is shipped";
 const TASK_DOORS: &str = "what an assistant may do with work that it handed out, beyond the start and the look at it (more words to a Thread that exists, an answer to its question, the reading back of the book), is asked for by the tests and the session server's commands only, until the window offers it";
+const PALETTE_ONLY: &str = "the messages that stand next to a hit in the palette and the ring of periods that narrows the words of the Threads are asked for by the palette alone, so a build with no window leaves them out";
 
 /// What the engine still says about the window: the file, the kind, how many times, and what takes it out. The table only gets shorter.
 const ALLOWED: &[(&str, Kind, usize, &str)] = &[
@@ -196,6 +197,8 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/limits.rs",                  Kind::Window,     1, CLOCK),
     ("src/limits.rs",                  Kind::Gate,       1, CLOCK),
     ("src/memory/pressure.rs",         Kind::Gate,      19, MEMORY), // six more since the verdict for Linux and Windows came (idle tabs sleep sooner); the window-side items of that file would need ONE gate on a module to leave the table again
+    // A NEW row, the fact of a deliberate change: the module that finds the messages next to a hit, its two names and the ring of periods are the palette's alone, so three gates, which go when that module moves to the window's side.
+    ("src/session_index.rs",          Kind::Gate,       3, PALETTE_ONLY),
     ("src/small_jobs.rs",             Kind::Gate,       2, WINDOW_ASKS), // MENDED to the new fact (a new Thread starts at the level a person picked last): `picked` and the two names it gives are asked for by the window only, and the row goes when that module moves to the window's side
     ("src/vendors/mod.rs",            Kind::Gate,       1, WINDOW_ASKS), // the table of what each vendor calls its servers (`vendors::service`), read by the words of a failed connection (`thread_states::reach`), which a build with a window and the tests hold
     ("src/welcome/choice.rs",         Kind::Window,     1, WINDOW_ASKS), // what Continue would change for the chosen agent is read from the dry run of Settings, Agents, which the first screen says it by

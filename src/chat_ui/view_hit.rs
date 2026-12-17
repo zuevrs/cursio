@@ -18,6 +18,8 @@ pub(super) struct Seek {
     /// The words, and how many of the messages that say them come before the one that was meant (the oldest first): waiting for the Thread
     /// to have all its messages.
     wanted: Option<(Words, usize)>,
+    /// How the message that was meant begins and which of the messages that begin so and say the words it is, where the search knows it: what tells a phrase that was said again and again from itself.
+    exact: Option<(u64, usize)>,
     /// The person's N-th message (from 1) that a link named, waiting in the same way for the Thread to have all its messages (`show_message`).
     message: Option<usize>,
     /// The item that is lit, and the first word that was looked for (the part of a long answer that holds it is the part that is lit).
@@ -52,6 +54,22 @@ pub(super) fn item_of_hit(items: &[Item], words: &Words, nth: usize) -> Option<u
     Some(last)
 }
 
+/// The item that a hit is, told apart by how its message begins (`anchor_of`, the first words of it) and by which of the messages that begin so and say the words it is (`occurrence`, from 0, the oldest
+/// first): a phrase that was said again and again is the one that was found, and not the one that the count of the messages that say the words happens to point at. A Thread that has no message that begins
+/// so (the Thread draws what it was told in another way) is asked by the count (`item_of_hit`).
+pub(super) fn item_of_exact_hit(items: &[Item], words: &Words, nth: usize, exact: Option<(u64, usize)>) -> Option<usize> {
+    if let Some((anchor, occurrence)) = exact {
+        let mut same = items.iter().enumerate().filter_map(|(ix, item)| match item {
+            Item::User { text, queued: false, .. } | Item::Said(text) if words.say(text) && crate::session_index::anchor_of(text) == anchor => Some(ix),
+            _ => None,
+        });
+        if let Some(ix) = same.nth(occurrence) {
+            return Some(ix);
+        }
+    }
+    item_of_hit(items, words, nth)
+}
+
 /// The first words of a paragraph as the Thread draws them, for the part of a long answer that holds a passage to be told by: the first line without the marks of Markdown that begin it
 /// or stand in it, and its first six words.
 fn lead_words(paragraph: &str) -> String {
@@ -70,9 +88,19 @@ pub(super) fn item_of_message(prompts: &prompt_index::PromptIndex, number: usize
 impl ChatView {
     /// Shows the message that the one search meant, as soon as the Thread has its messages (at once when it has them).
     pub(crate) fn show_hit(&mut self, words: Words, nth: usize, cx: &mut Context<Self>) {
+        self.show_exact_hit_of(words, nth, None, cx);
+    }
+
+    /// `show_hit` for a message that the search can tell from the others that say the same words: it begins as `anchor` says and is the `occurrence`-th (from 0) of those that begin so and say them.
+    pub(crate) fn show_exact_hit(&mut self, words: Words, nth: usize, anchor: u64, occurrence: usize, cx: &mut Context<Self>) {
+        self.show_exact_hit_of(words, nth, Some((anchor, occurrence)), cx);
+    }
+
+    fn show_exact_hit_of(&mut self, words: Words, nth: usize, exact: Option<(u64, usize)>, cx: &mut Context<Self>) {
         self.seek.word = words.list().first().map(|word| word.to_string()).unwrap_or_default();
         self.seek.nth = 0;
         self.seek.wanted = Some((words, nth));
+        self.seek.exact = exact;
         self.seek.message = None;
         self.seek.lit = None;
         self.seek.hold = None;
@@ -150,8 +178,9 @@ impl ChatView {
                 }
             }
         } else if let Some((words, nth)) = self.seek.wanted.take() {
+            let exact = self.seek.exact.take();
             let Some(log) = self.terminal.read(cx).chat() else { return };
-            item_of_hit(&log.items, &words, nth)
+            item_of_exact_hit(&log.items, &words, nth, exact)
         } else {
             self.seek.message.take().and_then(|number| item_of_message(&self.prompts(cx), number))
         };
@@ -270,5 +299,31 @@ mod tests {
         assert_eq!(item_of_hit(&items, &words("cach"), 0), Some(0));
         assert_eq!(item_of_hit(&items, &words("cafe"), 0), Some(0));
         assert_eq!(item_of_hit(&items, &words("CACHET"), 0), Some(0));
+    }
+
+    #[test]
+    fn a_phrase_that_was_said_again_and_again_is_the_one_that_the_search_found_and_not_the_one_that_the_count_points_at() {
+        let items = vec![
+            user("continue the cache work"),
+            Item::Said("which part?".to_string()),
+            user("continue the cache work"),
+            Item::Said("the cache work, then".to_string()),
+            user("Continue the cache work"),
+        ];
+        let both = words("continue cache");
+        let anchor = crate::session_index::anchor_of("continue the cache work");
+        // The three begin alike: each is told by how many that begin so came before it.
+        for (occurrence, item) in [0, 2, 4].into_iter().enumerate() {
+            assert_eq!(item_of_exact_hit(&items, &both, 9, Some((anchor, occurrence))), Some(item), "the {occurrence}th that begins so");
+        }
+        // A message that says the words came before them in the Thread and that the count did not have: the count would point at the wrong one, and how it begins does not.
+        let more = [vec![Item::Said("an old note: continue cache".to_string())], items.clone()].concat();
+        assert_eq!(item_of_hit(&more, &both, 1), Some(1));
+        assert_eq!(item_of_exact_hit(&more, &both, 1, Some((anchor, 1))), Some(3));
+        // A Thread that has no message that begins so, or fewer of them than were counted, or a hit that was not told apart: the count decides, as it did.
+        assert_eq!(item_of_exact_hit(&items, &both, 1, Some((anchor.wrapping_add(1), 0))), item_of_hit(&items, &both, 1));
+        assert_eq!(item_of_exact_hit(&items, &both, 2, Some((anchor, 7))), item_of_hit(&items, &both, 2));
+        assert_eq!(item_of_exact_hit(&items, &both, 2, None), item_of_hit(&items, &both, 2));
+        assert_eq!(item_of_exact_hit(&[], &both, 0, Some((anchor, 0))), None);
     }
 }

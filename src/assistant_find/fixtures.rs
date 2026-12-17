@@ -399,7 +399,7 @@ pub(crate) fn thread(product: Product, native: &str, messages: &[(Who, &str)]) -
         file: std::env::current_exe().unwrap(),
         len: 1,
         stamp: 1,
-        messages: messages.iter().map(|(who, text)| Said { who: *who, text: (*text).into() }).collect(),
+        messages: messages.iter().map(|(who, text)| Said { who: *who, at: None, text: (*text).into() }).collect(),
     })
 }
 

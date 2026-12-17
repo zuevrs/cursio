@@ -28,12 +28,24 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead as _, Read as _};
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod rank;
 use rank::{Span, best_message, holds, passes, standing};
+
+// What a person narrows the words to, what this window may look through, and the messages that stand next to a hit.
+mod narrow;
+pub use narrow::{Archive, Facets, Narrowing, Scope};
+// What the palette draws and turns, and nothing else names: the session server has no window to show a neighbouring message or a chip in.
+#[cfg(any(test, feature = "gui"))]
+mod around;
+#[cfg(any(test, feature = "gui"))]
+pub use around::{Around, Near};
+#[cfg(any(test, feature = "gui"))]
+pub use narrow::Period;
 
 // What one Thread says of some words, for the tasks of assistants (`assistant_find`), which name the Thread they mean.
 pub(crate) mod within;
@@ -220,11 +232,19 @@ pub enum Who {
     Agent,
 }
 
-/// A message: who said it and what, in the words that were written (cut at `MOST_TEXT` letters).
+/// A message: who said it, when its line says that it was said, and what, in the words that were written (cut at `MOST_TEXT` letters).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Said {
     pub who: Who,
+    /// Seconds after 1970 where the line of the message has a time that reads (`sessions::tail::said_at`); none where it has not. A time is never made up for a message
+    /// that has none, and never the moment that the file was read: a row says the time it is not sure of as unknown.
+    pub at: Option<NonZeroU32>,
     pub text: Box<str>,
+}
+
+/// The time of a message in the seconds that the index keeps: none for a time that is not after 1970 or that a second count of 32 bits does not hold (the year 2106).
+fn seconds_of(millis: Option<u64>) -> Option<NonZeroU32> {
+    millis.and_then(|millis| u32::try_from(millis / 1000).ok()).and_then(NonZeroU32::new)
 }
 
 /// What is kept of one session: where it was, what it is called, the file it came from as that file was (its size and time, so that a
@@ -301,15 +321,15 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|window| window == needle)
 }
 
-/// The words of a message, kept: cut at whole letters, and none at all for a message that is blank.
-fn keep(who: Who, text: &str, into: &mut Vec<Said>, bytes: &mut usize) {
+/// The words of a message, kept: cut at whole letters, and none at all for a message that is blank. `at` is the time its line says.
+fn keep(who: Who, at: Option<NonZeroU32>, text: &str, into: &mut Vec<Said>, bytes: &mut usize) {
     let text = text.trim();
     if text.is_empty() || *bytes >= MOST_PER_THREAD {
         return;
     }
     let text = graphemes::head(text, MOST_TEXT);
     *bytes += text.len();
-    into.push(Said { who, text: text.into() });
+    into.push(Said { who, at, text: text.into() });
 }
 
 fn words_of(content: Option<&Value>) -> String {
@@ -332,6 +352,8 @@ fn parts_that_are_text(content: Option<&Value>, kind: &str) -> Vec<String> {
 /// `codex_handoff_line`, `omp_handoff_line`): what an agent put in front of the first message, a tool's result, what was thought, and the
 /// lines of a sub-agent are not words that were said.
 fn said_in(product: Product, line: &Value, into: &mut Vec<Said>, bytes: &mut usize) {
+    // The time that the line says, the same one that the preview of a Thread shows under a row (`sessions::tail::said_at`): the parts of one answer share it.
+    let at = seconds_of(crate::sessions::tail::said_at(product, line));
     match product {
         Product::Claude => {
             if crate::handoff::is_unsaid(line) {
@@ -343,12 +365,12 @@ fn said_in(product: Product, line: &Value, into: &mut Vec<Said>, bytes: &mut usi
                 Some("user") => {
                     let said = words_of(content);
                     if !said.trim().is_empty() && !crate::handoff::is_added(&said) {
-                        keep(Who::You, &said, into, bytes);
+                        keep(Who::You, at, &said, into, bytes);
                     }
                 }
                 Some("assistant") => {
                     for text in parts_that_are_text(content, "text") {
-                        keep(Who::Agent, &text, into, bytes);
+                        keep(Who::Agent, at, &text, into, bytes);
                     }
                 }
                 _ => {}
@@ -364,8 +386,8 @@ fn said_in(product: Product, line: &Value, into: &mut Vec<Said>, bytes: &mut usi
             }
             let said = words_of(payload.get("content"));
             match payload.get("role").and_then(Value::as_str) {
-                Some("user") if !said.trim().is_empty() && !crate::handoff::is_added(&said) => keep(Who::You, &said, into, bytes),
-                Some("assistant") => keep(Who::Agent, &said, into, bytes),
+                Some("user") if !said.trim().is_empty() && !crate::handoff::is_added(&said) => keep(Who::You, at, &said, into, bytes),
+                Some("assistant") => keep(Who::Agent, at, &said, into, bytes),
                 _ => {}
             }
         }
@@ -379,12 +401,12 @@ fn said_in(product: Product, line: &Value, into: &mut Vec<Said>, bytes: &mut usi
                 Some("user") => {
                     let said = words_of(content);
                     if !said.trim().is_empty() && !crate::handoff::is_added(&said) {
-                        keep(Who::You, &said, into, bytes);
+                        keep(Who::You, at, &said, into, bytes);
                     }
                 }
                 Some("assistant") => {
                     for text in parts_that_are_text(content, "text") {
-                        keep(Who::Agent, &text, into, bytes);
+                        keep(Who::Agent, at, &text, into, bytes);
                     }
                 }
                 _ => {}
@@ -479,22 +501,75 @@ pub struct Hit {
     pub id: String,
     pub cwd: String,
     pub title: String,
+    /// When the Thread was last written to, in seconds.
     pub at: u64,
     pub file: PathBuf,
     pub who: Who,
+    /// When the message was said, in seconds, where its line says (`Said::at`). None is not the time of the Thread: a row that has none says it is not known.
+    pub said_at: Option<u64>,
+    /// Which of the messages that the index keeps of the Thread this one is (from 0, the oldest first): what the preview of its neighbours and the way back to it are found by.
+    pub place: usize,
+    /// The size and the time of the Thread's file as the index read it (`Record::len`, `Record::stamp`): a hit of a file that is not as it was is not the same hit.
+    pub seen: (u64, u64),
     /// The sentence that says the words, on one line.
     pub sentence: String,
     /// The places (in letters of `sentence`) that are the words.
     pub marks: Vec<usize>,
     pub nth: usize,
+    /// What the message begins with, folded and short (`anchor_of`): the Thread tells the very message from another that says the same words by it, where the count `nth` has gone out
+    /// of step with the messages that the Thread draws.
+    pub anchor: u64,
     pub words: Words,
 }
+
+impl Hit {
+    /// The hit that is the message `place` of `record`, with the line to show for it. The one way a hit is made (the search of the palette and the tasks of assistants both make theirs
+    /// here), so that a hit is the same hit whoever found it.
+    pub fn new(record: &Record, place: usize, nth: usize, sentence: String, marks: Vec<usize>, words: Words) -> Hit {
+        let said = record.messages.get(place);
+        Hit {
+            product: record.product,
+            id: record.id.clone(),
+            cwd: record.cwd.clone(),
+            title: record.title.clone(),
+            at: record.at,
+            file: record.file.clone(),
+            who: said.map_or(Who::You, |said| said.who),
+            said_at: said.and_then(|said| said.at).map(|at| u64::from(at.get())),
+            place,
+            seen: (record.len, record.stamp),
+            sentence,
+            marks,
+            nth,
+            anchor: said.map_or(0, |said| anchor_of(&said.text)),
+            words,
+        }
+    }
+}
+
+/// A short number that tells a message from the others of its Thread by how it begins: the folded words of its first letters, hashed. The Thread draws the message as it was
+/// said, so the same letters make the same number there (`chat_ui::view_hit`).
+pub fn anchor_of(text: &str) -> u64 {
+    let mut folded = String::new();
+    for letter in text.trim().chars().take(ANCHOR_LETTERS) {
+        let letter = fold(letter);
+        if letter.is_alphanumeric() {
+            folded.push(letter);
+        }
+    }
+    checksum(folded.as_bytes())
+}
+
+/// How many letters of a message begin the number that stands for it.
+const ANCHOR_LETTERS: usize = 160;
 
 /// What a query found: one hit for each Thread that says the words, the best Threads first, and how many Threads more say them.
 #[derive(Debug, Default)]
 pub struct Found {
     pub hits: Vec<Hit>,
     pub more: usize,
+    /// The projects and the agents that the Threads which say the words are filed under, for the chips that offer them.
+    pub facets: Facets,
 }
 
 fn span(vocab: &[Box<str>], word: &Word) -> Span {
@@ -598,18 +673,39 @@ impl Index {
         self.search_counted(words, most, titled, carried, &mut 0)
     }
 
+    /// `search_beyond`, narrowed to what a person asked (`ask.narrowing`) among what this window may look through (`ask.scope`): the Threads that say the words in a message that the author and
+    /// the period let through, of the project and the agent that were chosen, put away or not as the archive says. The facets of what was found say which projects and agents there are to
+    /// choose from.
+    pub fn search_asked(&self, ask: &Ask<'_>) -> Found {
+        self.search_asked_counted(ask, &mut 0)
+    }
+
     /// `search_beyond`, with the count of the messages that it looked at added to `looked`: the work of a query, which a test bounds. A query of one word looks at the messages of the Threads that
     /// are shown (and of those that the list has by their titles) and at no other, however many Threads say the word (`rank::standing`), so a beginning that most Threads have costs a pass
     /// over the words that each Thread holds and not over all the messages.
     fn search_counted(&self, words: &Words, most: usize, titled: &[(Product, String)], carried: &[String], looked: &mut usize) -> Found {
+        self.search_asked_counted(&Ask { words, most, titled, carried, narrowing: &Narrowing::default(), scope: None }, looked)
+    }
+
+    fn search_asked_counted(&self, ask: &Ask<'_>, looked: &mut usize) -> Found {
+        let Ask { words, most, titled, carried, narrowing, scope } = *ask;
         let mut spans: Vec<Span> = words.words.iter().map(|word| span(&self.vocab, word)).collect();
         if spans.iter().any(|span| span.lo >= span.hi) {
             return Found::default();
         }
         // The rarest word first: most messages are done with at the first test.
         spans.sort_by_key(|span| span.hi - span.lo);
-        // For each Thread that says the words: how many of them it says themselves, where it is, and the place of its message where the messages were looked at.
-        let mut found: Vec<(usize, usize, Option<usize>)> = Vec::new();
+        let now = match scope {
+            Some(scope) if scope.now > 0 => scope.now,
+            _ => seconds(SystemTime::now()),
+        };
+        let by_message = narrowing.by_message();
+        // The projects that the Threads found are filed under, each once; and where each folder is filed, so that it is asked once.
+        let mut keys: Vec<PathBuf> = Vec::new();
+        let mut filed: HashMap<&str, usize> = HashMap::new();
+        // For each Thread that says the words and passes what the window asked: how many of them it says themselves, where it is, the place of its message where the messages were looked at,
+        // and the project it is filed under.
+        let mut found: Vec<(usize, usize, Option<usize>, usize)> = Vec::new();
         for (at, record) in self.records.iter().enumerate() {
             if carried.contains(&record.id) {
                 continue;
@@ -618,13 +714,56 @@ impl Index {
             if !passes(&self.held[at], &spans) {
                 continue;
             }
+            // What this window may look through, and the Threads that the person put away, are asked of the Threads that say the words and of no other.
+            let archived = match scope {
+                Some(scope) => {
+                    if !scope.allows(record) {
+                        continue;
+                    }
+                    scope.is_archived(record)
+                }
+                None => false,
+            };
+            match narrowing.archive {
+                Archive::Hidden if archived => continue,
+                Archive::Only if !archived => continue,
+                _ => {}
+            }
             let base = self.starts[at] as usize;
             let by_title = titled.iter().any(|(product, id)| *product == record.product && *id == record.id);
             let first = usize::from(by_title && record.messages.first().is_some_and(|said| said.who == Who::You));
-            if let Some((exact, place)) = standing(&self.held[at], &self.tokens[base..base + record.messages.len()], first, &spans, looked) {
-                found.push((exact, at, place));
-            }
+            let messages = &self.tokens[base..base + record.messages.len()];
+            let settled = if by_message {
+                // The author and the period are asked of each message, so no Thread is settled by the words that it holds.
+                let allowed = |place: usize| {
+                    let said = &record.messages[place];
+                    narrowing.lets_through(said.who, said.at.map(|at| u64::from(at.get())), record.at, now)
+                };
+                best_message(messages, first, &spans, looked, &allowed).map(|(exact, place)| (exact, Some(place)))
+            } else {
+                standing(&self.held[at], messages, first, &spans, looked)
+            };
+            let Some((exact, place)) = settled else { continue };
+            let project = match filed.get(record.cwd.as_str()) {
+                Some(project) => *project,
+                None => {
+                    let key = scope.map_or_else(|| PathBuf::from(&record.cwd), |scope| scope.project_of(&record.cwd));
+                    let project = keys.iter().position(|known| *known == key).unwrap_or_else(|| {
+                        keys.push(key);
+                        keys.len() - 1
+                    });
+                    filed.insert(record.cwd.as_str(), project);
+                    project
+                }
+            };
+            found.push((exact, at, place, project));
         }
+        // What can be chosen from is counted before the project and the agent that were chosen are asked: the chip of each offers the others as well.
+        let candidates: Vec<(usize, Product)> = found.iter().map(|(_, at, _, project)| (*project, self.records[*at].product)).collect();
+        let facets = narrow::facets_of(&candidates, &keys, narrowing);
+        found.retain(|(_, at, _, project)| {
+            narrowing.project.as_ref().is_none_or(|chosen| *chosen == keys[*project]) && narrowing.agent.is_none_or(|chosen| chosen == self.records[*at].product)
+        });
         found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let mut hits = Vec::new();
         let mut more = 0;
@@ -632,7 +771,7 @@ impl Index {
         // file in it: when a whole folder of Threads has been taken away, that was a question for each Thread that says the words, and on Windows a
         // question about a path that is not there costs a few times what it does on a Mac.
         let mut folders_gone: HashSet<&Path> = HashSet::new();
-        for (_, at, place) in found {
+        for (_, at, place, _) in found {
             if hits.len() >= most {
                 more += 1;
                 continue;
@@ -652,31 +791,30 @@ impl Index {
             // A Thread that was settled by the words it holds is read for its message now that it is shown.
             let place = match place {
                 Some(place) => place,
-                None => match best_message(&self.tokens[base..base + record.messages.len()], 0, &spans, looked) {
+                None => match best_message(&self.tokens[base..base + record.messages.len()], 0, &spans, looked, &|_| true) {
                     Some((_, place)) => place,
                     None => continue,
                 },
             };
             *looked += place;
             let nth = (0..place).filter(|&earlier| spans.iter().all(|span| holds(&self.tokens[base + earlier], span).is_some())).count();
-            let said = &record.messages[place];
-            let (sentence, marks) = excerpt(&said.text, words);
-            hits.push(Hit {
-                product: record.product,
-                id: record.id.clone(),
-                cwd: record.cwd.clone(),
-                title: record.title.clone(),
-                at: record.at,
-                file: record.file.clone(),
-                who: said.who,
-                sentence,
-                marks,
-                nth,
-                words: words.clone(),
-            });
+            let (sentence, marks) = excerpt(&record.messages[place].text, words);
+            hits.push(Hit::new(record, place, nth, sentence, marks, words.clone()));
         }
-        Found { hits, more }
+        Found { hits, more, facets }
     }
+}
+
+/// What a query asks of the index: the words, how many Threads to show, the Threads that the list has by their titles already (`search_beyond`), the Threads that a tab carries, and what
+/// the person narrowed it to and what this window may look through at all (none: everything the index has, as the tests and a server have it).
+#[derive(Clone, Copy)]
+pub struct Ask<'a> {
+    pub words: &'a Words,
+    pub most: usize,
+    pub titled: &'a [(Product, String)],
+    pub carried: &'a [String],
+    pub narrowing: &'a Narrowing,
+    pub scope: Option<&'a Scope>,
 }
 
 /// Where the sentence that ends `text` begins: after the last full stop in it (a `.`, `!`, `?` or ellipsis followed by a space, or a new line).
@@ -774,7 +912,8 @@ fn excerpt(text: &str, words: &Words) -> (String, Vec<usize>) {
 
 // ---- keeping it on the disk ----------------------------------------------------------------------------------------
 
-const MAGIC: &[u8; 8] = b"CTWIDX01";
+/// The mark of the file. A file of an older version (`CTWIDX01`, which kept no time for a message) is not read: the index is made again, as it has been at every change of what is kept.
+const MAGIC: &[u8; 8] = b"CTWIDX02";
 
 fn put_text(out: &mut Vec<u8>, text: &str) {
     out.extend_from_slice(&(text.len() as u32).to_le_bytes());
@@ -843,6 +982,8 @@ impl Index {
                     Who::You => 0,
                     Who::Agent => 1,
                 });
+                // Zero is no time: a message with none is told so, and is not given the moment the Thread was last written to.
+                out.extend_from_slice(&said.at.map_or(0, NonZeroU32::get).to_le_bytes());
                 put_text(&mut out, &said.text);
             }
         }
@@ -880,7 +1021,8 @@ impl Index {
                     1 => Who::Agent,
                     _ => return None,
                 };
-                said.push(Said { who, text: cursor.text()?.into() });
+                let at = NonZeroU32::new(cursor.u32()?);
+                said.push(Said { who, at, text: cursor.text()?.into() });
             }
             records.push(Arc::new(Record { product, id, cwd, title, at, file, len, stamp, messages: said }));
         }
@@ -1142,3 +1284,11 @@ mod held_tests;
 mod rank_tests;
 #[cfg(test)]
 mod bounded_tests;
+#[cfg(test)]
+mod times_tests;
+#[cfg(test)]
+mod narrow_tests;
+#[cfg(test)]
+mod around_tests;
+#[cfg(test)]
+mod large_tests;

@@ -822,6 +822,13 @@ impl Workspace {
         self.files.card.marks.standing(key, Some(at)).in_the_fold()
     }
 
+    /// `session_archived` for the one search to ask of the Threads it finds, out of the way of the window (`session_index::Scope::archived`): the marks as they stand now, asked by agent, id and the
+    /// second that the Thread was last written to.
+    pub(in crate::workspace) fn archived_by_marks(&self) -> Arc<dyn Fn(crate::sessions::Product, &str, u64) -> bool + std::marker::Send + std::marker::Sync> {
+        let marks = self.files.card.marks.clone();
+        Arc::new(move |product, id, at| marks.standing(&crate::sessions::name_key(product, id), crate::asked::time_of_secs(at)).in_the_fold())
+    }
+
     /// Whether the list is of all folders. A project on another computer is of that computer's folder only: it has no question
     /// for the others.
     pub(super) fn session_all(&self) -> bool {

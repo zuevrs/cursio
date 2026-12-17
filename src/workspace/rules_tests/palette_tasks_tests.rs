@@ -252,7 +252,7 @@ fn message_that_says(word: &str) -> MessageHit {
         file: std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("/bin/sh")),
         len: 1,
         stamp: 1,
-        messages: SAID.iter().map(|(by_person, text)| Spoken { who: if *by_person { Who::You } else { Who::Agent }, text: (*text).into() }).collect(),
+        messages: SAID.iter().map(|(by_person, text)| Spoken { who: if *by_person { Who::You } else { Who::Agent }, at: None, text: (*text).into() }).collect(),
     });
     Index::build(vec![record]).search(&Words::parse(word).unwrap(), 8).hits.into_iter().next().expect("the Thread says the word")
 }

@@ -22,7 +22,7 @@ fn thread(id: &str, at: u64, title: &str, said: &[(Who, &str)]) -> Arc<Record> {
         file: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/bin/sh")),
         len: 1,
         stamp: 1,
-        messages: said.iter().map(|(who, text)| Said { who: *who, text: (*text).into() }).collect(),
+        messages: said.iter().map(|(who, text)| Said { who: *who, at: None, text: (*text).into() }).collect(),
     })
 }
 

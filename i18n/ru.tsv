@@ -11539,3 +11539,25 @@ The Thread ended before it finished a turn	Тред закончился, не �
 This start is being made already	Этот запуск уже идёт
 That Thread is not on this Computer	Этот Тред не на этом компьютере
 That is not the Thread that the task began	Это не тот Тред, что был запущен для задачи
+# The filters of the one search of the words said in Threads, what its row says of when a message was said, and what it says where a message cannot be gone to (src/palette/filters.rs, src/palette.rs, src/workspace/goto.rs)
+time unknown	время неизвестно
+Author	Автор
+Period	Период
+By you	От вас
+By the agent	От агента
+Past day	За день
+Past week	За неделю
+Past month	За месяц
+Past year	За год
+Not archived	Без архивных
+Archived only	Только архивные
+Only the Threads of one Project	Только Треды одного проекта
+Only the Threads of one agent	Только Треды одного агента
+Only what you said, or only what the agent said	Только ваши сообщения или только сообщения агента
+Only what was said lately	Только недавние сообщения
+Leave out the archived Threads, or look only through them	Не искать в архивных Тредах или искать только в них
+Turn every filter off	Выключить все фильтры
+Turn a filter off, or press Reset	Выключите фильтр или нажмите «Сбросить»
+No Thread says these words with these filters	С такими фильтрами ни один Тред не содержит этих слов
+That Thread is not there any more.	Этого Треда больше нет.
+That Thread is not in a place that this window looks through any more.	Этот Тред лежит не там, где это окно теперь ищет.
