@@ -40,8 +40,8 @@ mod wire;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use context::{Authority, Context, Lease, Pending, Said, Scope};
-pub(crate) use decide::{ASK_AGAIN_WITHIN_MS, Decision, Need, decide};
+pub(crate) use context::{Authority, Context, Lease, Said, Scope};
+pub(crate) use decide::{ASK_AGAIN_WITHIN_MS, Decision, decide};
 
 /// The door of the boundary, version 1: a request in, an answer out.
 ///

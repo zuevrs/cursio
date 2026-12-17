@@ -2,7 +2,7 @@
 //! window. With it the words are the agent's, which repeats under its own lease and finds each element again by what it is; the voice asks for no repeat of its own, and in a
 //! build made after a fix the window is another one, so nothing of the old one is carried over.
 
-use super::roundtrip::{host_of, person, rig};
+use super::roundtrip::{host_of, rig};
 use super::*;
 use crate::screen::attended;
 
