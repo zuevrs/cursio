@@ -15,8 +15,8 @@
 Adapters: `standin` (plumbing only), `transcribe-cli` (the local engine through its command line; `--adapter-args
 "--cli PATH --model PATH"`), `transcribe-py` (the same engine through its Python binding, for a computer without a
 compiler; `--adapter-args "--site DIR --model PATH"`), `mac-analyzer` and `mac-sfspeech` (the macOS recognizers;
-`--mac-bin PATH` from `build-mac`), or `cmd` with the whole command in `--adapter-args` for an adapter of your own
-(see `measure.py` for the protocol).
+`--mac-bin PATH` from `build-mac`), `windows-sapi` (the desktop recognizers that Windows lists, driven by files; Windows
+only), or `cmd` with the whole command in `--adapter-args` for an adapter of your own (see `measure.py` for the protocol).
 
 Nothing here uses the network, asks for a permission, opens a microphone or starts an agent. A run reads audio
 files and writes one JSON file.
@@ -37,6 +37,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import corpus  # noqa: E402
+import hostinfo  # noqa: E402
 import measure  # noqa: E402
 import report  # noqa: E402
 import stage  # noqa: E402
@@ -58,6 +59,8 @@ def adapter_argv(name, extra, mac_bin=None):
         return [sys.executable, "-B", os.path.join(ADAPTERS, "transcribe_cli.py")] + extra
     if name == "transcribe-py":
         return [sys.executable, "-B", os.path.join(ADAPTERS, "transcribe_py.py")] + extra
+    if name == "windows-sapi":
+        return [sys.executable, "-B", os.path.join(ADAPTERS, "windows_sapi.py")] + extra
     if name in ("mac-analyzer", "mac-sfspeech"):
         if not mac_bin:
             raise SystemExit("--mac-bin is needed: build the helper with `build-mac`")
@@ -72,13 +75,18 @@ def adapter_argv(name, extra, mac_bin=None):
 def machine_info():
     """What a reader needs to know about the computer, and nothing that names its owner."""
     info = {
-        "os": platform.platform(),
-        "machine": platform.machine(),
+        "os": None,
+        "machine": None,
         "cpus": os.cpu_count(),
         "python": platform.python_version(),
         "chip": None,
         "memory_gb": None,
     }
+    if sys.platform == "win32":
+        # Not `platform.platform()`: on Windows that asks WMI, which can hang a run before it begins (see hostinfo.py).
+        info.update(hostinfo.windows_machine())
+    else:
+        info.update({"os": platform.platform(), "machine": platform.machine()})
     if sys.platform == "darwin":
         for key, command in (("chip", ["sysctl", "-n", "machdep.cpu.brand_string"]), ("memory_gb", ["sysctl", "-n", "hw.memsize"])):
             try:
@@ -294,7 +302,7 @@ def parser():
     three.set_defaults(func=cmd_build_mac)
 
     def adapter_options(p):
-        p.add_argument("--adapter", required=True, choices=["standin", "transcribe-cli", "transcribe-py", "mac-analyzer", "mac-sfspeech", "cmd"])
+        p.add_argument("--adapter", required=True, choices=["standin", "transcribe-cli", "transcribe-py", "mac-analyzer", "mac-sfspeech", "windows-sapi", "cmd"])
         p.add_argument("--adapter-args", default="")
         p.add_argument("--mac-bin")
         p.add_argument("--lang", action="append", choices=LOCALES)

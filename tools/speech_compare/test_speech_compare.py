@@ -11,17 +11,22 @@ import io
 import json
 import math
 import os
+import platform
 import re
 import stat
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import corpus  # noqa: E402
+import hostinfo  # noqa: E402
 import measure  # noqa: E402
 import report  # noqa: E402
 import speech_compare  # noqa: E402
@@ -641,6 +646,332 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual((apart.count("Apple M4, macOS"), apart.count("Core i7, Windows")), (1, 1))
         unnamed = report.render({"meta": {}, "arms": {"a": {"adapter": "x", "probes": {}, "runs": []}}}, phrases)
         self.assertIn("unknown", unnamed)
+
+
+FAKE_SYSTEM_HELPER = '''\
+import argparse, json, os, sys
+parser = argparse.ArgumentParser()
+parser.add_argument("-Recognizer")
+parser.add_argument("-List")
+args = parser.parse_args()
+if os.environ.get("FAKE_HELPER_MODE") == "refuse":
+    print(json.dumps({"type": "unavailable", "reason": "Windows does not list the recognizer " + args.Recognizer}), flush=True)
+    sys.exit(0)
+print(json.dumps({"type": "ready", "recognizer": args.Recognizer, "name": "Stand-in Recognizer", "culture": "en-US", "load_ms": 5.0}), flush=True)
+if os.environ.get("FAKE_HELPER_MODE") == "heavy":
+    import time
+    block = bytearray(60 * 1024 * 1024)
+    for offset in range(0, len(block), 4096):
+        block[offset] = 1
+    end = time.process_time() + 0.3
+    while time.process_time() < end:
+        pass
+for index, path in enumerate(l.strip() for l in open(args.List, encoding="utf-8") if l.strip()):
+    line = {"type": "sample", "index": index, "first_partial_ms": None, "partials": 0, "final_ms": 3.0}
+    if os.path.basename(path).startswith("bad"):
+        line.update({"status": "error", "text": "", "error": "the file would not play"})
+    else:
+        line.update({"status": "ok", "text": " heard " + os.path.basename(path) + " "})
+    print(json.dumps(line), flush=True)
+'''
+
+WINDOWS_SPEECH_LANGUAGES = ["de-DE", "en-GB", "en-US", "fr-FR", "ja-JP"]  # a list of the shape of the real one: no Russian
+
+SAYS_ITS_USAGE = '''\
+import json, sys
+if sys.argv[1] == "probe":
+    print(json.dumps({"type": "probe", "engine": "usage", "available": True, "reason": "ok", "details": {}}))
+else:
+    print(json.dumps({"type": "header", "engine": "usage", "version": "1", "provenance": "simulated", "load_ms": 1.0}), flush=True)
+    print(json.dumps({"type": "sample", "index": 0, "status": "ok", "text": "x", "first_partial_ms": None, "final_ms": 1.0, "partials": 0}), flush=True)
+    print(json.dumps({"type": "usage", "cpu_user_s": %(user)s, "cpu_sys_s": 0.5, "peak_rss_mb": %(peak)s}), flush=True)
+'''
+
+
+class WindowsSystemAdapter(unittest.TestCase):
+    """The system arm on Windows, against a fixture that stands in for the registry and a helper that prints what the real one prints."""
+
+    ADAPTER = os.path.join(HERE, "adapters", "windows_sapi.py")
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.helper = os.path.join(self.folder.name, "helper.py")
+        with open(self.helper, "w", encoding="utf-8") as handle:
+            handle.write(FAKE_SYSTEM_HELPER)
+        self.paths = []
+        for name in ("one.wav", "bad.wav"):
+            path = os.path.join(self.folder.name, name)
+            wav(path)
+            self.paths.append(path)
+
+    def fixture(self, tokens, languages=None):
+        path = os.path.join(self.folder.name, "fixture.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"tokens": tokens, "windows_languages": WINDOWS_SPEECH_LANGUAGES if languages is None else languages}, handle)
+        return path
+
+    def argv(self, fixture, helper=True):
+        extra = ["--helper", '%s "%s"' % (sys.executable, self.helper)] if helper else []
+        return [sys.executable, "-B", self.ADAPTER, "--fixture", fixture] + extra
+
+    def test_a_language_that_no_list_of_windows_has_is_unsupported_and_one_that_is_listed_but_not_installed_is_unavailable(self):
+        nothing = self.argv(self.fixture([]), helper=False)
+        russian = measure.probe(nothing, "ru")
+        english = measure.probe(nothing, "en")
+        self.assertEqual((russian["available"], russian["gap"], russian.get("supported")), (False, "language_unsupported", False))
+        self.assertEqual((english["available"], english["gap"], english.get("supported")), (False, "asset_missing", None))
+        self.assertEqual(english["details"]["recognizers_listed"], 0)
+        self.assertIn("fixture", english["details"])
+
+    def test_only_a_desktop_recognizer_is_free_speech_and_a_recognizer_for_phrases_never_stands_in_for_it(self):
+        phrases_only = [{"id": "MS-1033-80-TELE", "name": "Telephony", "languages": "409;9"}]
+        found = measure.probe(self.argv(self.fixture(phrases_only), helper=False), "en")
+        self.assertEqual((found["available"], found["gap"]), (False, "recognizer_unavailable"))
+        self.assertIn("not free speech", found["reason"])
+        desktop = [{"id": "MS-1033-80-DESK", "name": "Microsoft Speech Recognizer 8.0 for Windows (English - US)", "languages": "409;9"}]
+        found = measure.probe(self.argv(self.fixture(desktop), helper=False), "en")
+        self.assertTrue(found["available"], found)
+        self.assertEqual(found["details"]["dictation_recognizers_for_language"], ["MS-1033-80-DESK"])
+        # An English recognizer is not one for Russian, whatever the lists say.
+        self.assertEqual(measure.probe(self.argv(self.fixture(desktop), helper=False), "ru")["gap"], "language_unsupported")
+
+    def test_a_listed_russian_desktop_recognizer_would_be_taken_and_the_locale_numbers_are_read_as_hex(self):
+        russian = [{"id": "MS-1049-80-DESK", "name": "Russian", "languages": "419;19"}]
+        found = measure.probe(self.argv(self.fixture(russian, languages=WINDOWS_SPEECH_LANGUAGES + ["ru-RU"]), helper=False), "ru")
+        self.assertTrue(found["available"], found)
+
+    def test_the_samples_of_a_desktop_recognizer_come_through_and_a_stand_in_helper_is_called_simulated(self):
+        desktop = [{"id": "MS-1033-80-DESK", "name": "US English", "languages": "409;9"}]
+        record = measure.run(self.argv(self.fixture(desktop)), "en", self.paths)
+        self.assertEqual(record["header"]["provenance"], "simulated")
+        self.assertIn("MS-1033-80-DESK", record["header"]["engine"])
+        self.assertIn("stand-in helper", record["header"]["engine"])
+        self.assertEqual([item["status"] for item in record["results"]], ["ok", "error"])
+        self.assertEqual(record["results"][0]["text"], "heard one.wav")
+        self.assertEqual(record["results"][1]["error"], "the file would not play")
+        self.assertEqual(record["exit_code"], 0)
+
+    def test_what_a_program_that_an_adapter_started_cost_is_added_to_the_adapters_own_numbers_and_unknown_stays_unknown(self):
+        def run_with(user, peak):
+            script = os.path.join(self.folder.name, "usage_adapter.py")
+            with open(script, "w", encoding="utf-8") as handle:
+                handle.write(SAYS_ITS_USAGE % {"user": user, "peak": peak})
+            return measure.run([sys.executable, "-B", script], "en", self.paths[:1])
+
+        known = run_with("1.5", "4000.0")
+        self.assertEqual(known["started_programs"], {"cpu_user_s": 1.5, "cpu_sys_s": 0.5, "peak_rss_mb": 4000.0})
+        self.assertGreaterEqual(known["cpu_user_s"], 1.5)  # the adapter's own seconds are on top
+        self.assertEqual(known["peak_rss_mb"], 4000.0)  # the larger of the two peaks
+        unknown = run_with("None", "None")  # the script is Python: None is what it prints as null
+        self.assertIsNone(unknown["cpu_user_s"])
+        self.assertIsNone(unknown["peak_rss_mb"])
+        self.assertEqual(unknown["started_programs"]["cpu_user_s"], None)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows leaves the children out of the numbers of a process")
+    def test_what_the_helper_really_cost_is_counted_and_not_lost_with_its_process(self):
+        desktop = [{"id": "MS-1033-80-DESK", "name": "US English", "languages": "409;9"}]
+        record = measure.run(self.argv(self.fixture(desktop)), "en", self.paths, env={"FAKE_HELPER_MODE": "heavy"})
+        started = record["started_programs"]
+        self.assertIsNotNone(started, record["stderr_tail"])
+        self.assertGreaterEqual(started["peak_rss_mb"], 55.0)  # the helper holds 60 MB, the adapter itself far less
+        self.assertGreaterEqual(started["cpu_user_s"] + started["cpu_sys_s"], 0.25)
+        self.assertGreaterEqual(record["peak_rss_mb"], 55.0)
+        self.assertGreaterEqual(record["cpu_user_s"] + record["cpu_sys_s"], 0.25)
+
+    def test_a_language_without_a_recognizer_makes_every_sample_unavailable_and_no_helper_is_started(self):
+        record = measure.run(self.argv(self.fixture([])), "ru", self.paths)
+        self.assertEqual({item["status"] for item in record["results"]}, {"unavailable"})
+        self.assertIn("ru is not among the 5 speech languages that Windows lists", record["unavailable"])
+        self.assertIsNone(record["header"])
+
+    def test_a_helper_that_refuses_or_does_not_exist_is_unavailable_not_a_crash(self):
+        desktop = [{"id": "MS-1033-80-DESK", "name": "US English", "languages": "409;9"}]
+        env = {"FAKE_HELPER_MODE": "refuse"}
+        record = measure.run(self.argv(self.fixture(desktop)), "en", self.paths, env=env)
+        self.assertIn("does not list the recognizer MS-1033-80-DESK", record["unavailable"])
+        self.assertEqual({item["status"] for item in record["results"]}, {"unavailable"})
+        missing = [sys.executable, "-B", self.ADAPTER, "--fixture", self.fixture(desktop), "--helper", os.path.join(self.folder.name, "nothing-here.exe")]
+        record = measure.run(missing, "en", self.paths)
+        self.assertIn("did not start", record["unavailable"])
+
+    def test_the_report_tells_the_two_gaps_apart_and_scores_nothing_for_an_arm_that_cannot_run(self):
+        phrases = {p["id"]: p for p in corpus.load()["phrases"]}
+        argv = self.argv(self.fixture([]), helper=False)
+        probes = {lang: measure.probe(argv, lang) for lang in ("ru", "en")}
+        text = report.render({"meta": {}, "arms": {"windows-system": {"adapter": "windows-sapi", "provenance": "none", "probes": probes, "runs": []}}}, phrases, split="heldout")
+        self.assertRegex(text, r"\| windows-system \| ru \| no \| unsupported \| language_unsupported \|")
+        self.assertRegex(text, r"\| windows-system \| en \| no \| unavailable \| asset_missing \|")
+        self.assertIn("Nothing was run.", text)
+
+    def test_the_adapter_is_one_of_the_named_presets(self):
+        argv = speech_compare.adapter_argv("windows-sapi", ["--fixture", "x"], None)
+        self.assertTrue(argv[2].endswith("windows_sapi.py"))
+        self.assertEqual(argv[-2:], ["--fixture", "x"])
+
+    def test_the_system_arm_never_listens_goes_online_installs_or_writes(self):
+        def code(path, comment):
+            text = read_text(path)
+            text = re.sub(r'""".*?"""', "", text, flags=re.S)
+            return "\n".join(line for line in text.splitlines() if not line.strip().startswith(comment))
+
+        helper = code(os.path.join(HERE, "adapters", "windows_sapi.ps1"), "#")
+        self.assertIn("SetInputToWaveFile", helper)
+        for word in ("SetInputToDefaultAudioDevice", "SetInputToAudioStream", "Windows.Media.SpeechRecognition", "Invoke-WebRequest", "Invoke-RestMethod", "Start-Process", "Add-WindowsCapability",
+                     "Install-", "Set-ItemProperty", "New-Item", "Out-File", "Set-Content", "Add-Content", "Remove-Item", "Register-", "schtasks"):
+            self.assertNotIn(word, helper)
+        adapter = code(self.ADAPTER, "#")
+        for word in ("HKEY_CURRENT_USER", "SetValueEx", "CreateKey", "DeleteKey", "KEY_WRITE", "KEY_SET_VALUE", "KEY_ALL_ACCESS", "Windows.Media.SpeechRecognition", "WIN32_", "wmic", "CIM"):
+            self.assertNotIn(word, adapter)
+        # The list of tokens, one token, its attributes and the list of languages: each opened for reading (KEY_READ, which is also the default).
+        self.assertEqual(adapter.count("winreg.OpenKey("), 4)
+
+    @unittest.skipUnless(sys.platform == "win32", "reads the registry of Windows")
+    def test_this_computer_is_asked_through_the_registry_alone_and_answers_with_a_known_gap(self):
+        began = time.monotonic()
+        found = {lang: measure.probe([sys.executable, "-B", self.ADAPTER], lang) for lang in ("ru", "en")}
+        self.assertLess(time.monotonic() - began, 30.0)  # a question that went through WMI could take minutes
+        for record in found.values():
+            self.assertIsInstance(record["details"]["recognizers_listed"], int, record)
+            self.assertNotIn("fixture", record["details"])
+            if record["available"]:
+                self.assertTrue(record["details"]["dictation_recognizers_for_language"], record)
+            else:
+                self.assertIn(record["gap"], {"language_unsupported", "asset_missing", "recognizer_unavailable"}, record)
+
+    @unittest.skipUnless(sys.platform == "win32", "the helper is PowerShell with System.Speech")
+    def test_the_real_helper_says_unavailable_for_a_recognizer_that_windows_does_not_list(self):
+        made_up = [{"id": "MS-9999-80-DESK", "name": "Made up", "languages": "409;9"}]
+        record = measure.run(self.argv(self.fixture(made_up), helper=False), "en", self.paths, startup_s=120.0)
+        self.assertIn("Windows does not list the recognizer MS-9999-80-DESK", record["unavailable"] or "", record["stderr_tail"])
+        self.assertIsNone(record["header"])
+        self.assertEqual({item["status"] for item in record["results"]}, {"unavailable"})
+
+    @unittest.skipUnless(sys.platform == "win32", "the helper is PowerShell")
+    def test_the_helper_reads_a_whole_file_phrase_by_phrase_against_an_engine_made_up_for_the_test(self):
+        """No recognizer is needed: `ClipText` is given an object that answers the way System.Speech documents (a phrase, null for a rejected stretch, null at the end)."""
+        script = os.path.join(self.folder.name, "made_up_engine.ps1")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(
+                "param([string]$Helper, [string]$Clip)\n"
+                ". $Helper -FunctionsOnly\n"
+                "function Engine($steps) {\n"
+                "    $engine = [pscustomobject]@{ Steps = (New-Object System.Collections.Queue); AudioPosition = [TimeSpan]::Zero; Opened = '' }\n"
+                "    foreach ($step in $steps) { $engine.Steps.Enqueue($step) }\n"
+                "    $engine | Add-Member -MemberType ScriptMethod -Name SetInputToWaveFile -Value { param($path) $this.Opened = $path }\n"
+                "    $engine | Add-Member -MemberType ScriptMethod -Name Recognize -Value {\n"
+                "        if ($this.Steps.Count -eq 0) { return $null }\n"
+                "        $step = $this.Steps.Dequeue()\n"
+                "        $this.AudioPosition = [TimeSpan]::FromSeconds($step.At)\n"
+                "        if ($step.Fail) { throw 'the file would not play' }\n"
+                "        if ($null -eq $step.Text) { return $null }\n"
+                "        return [pscustomobject]@{ Text = $step.Text }\n"
+                "    }\n"
+                "    return $engine\n"
+                "}\n"
+                "function Case($name, $steps) {\n"
+                "    try { Write-Output ('{0}=[{1}]' -f $name, (ClipText (Engine $steps) $Clip)) } catch { Write-Output ('{0}=error:{1}' -f $name, (FirstLine $_)) }\n"
+                "}\n"
+                # The file is 0.2 s long: a position of 0.2 is its end.
+                "Case 'two_phrases' @(@{ At = 0.1; Text = 'hello' }, @{ At = 0.2; Text = 'world' })\n"
+                "Case 'rejected_stretch_in_the_middle' @(@{ At = 0.05; Text = 'one' }, @{ At = 0.1; Text = $null }, @{ At = 0.2; Text = 'two' })\n"
+                "Case 'null_at_the_end' @(@{ At = 0.1; Text = 'a' }, @{ At = 0.1; Text = $null })\n"
+                "Case 'nothing_heard' @(@{ At = 0.2; Text = $null })\n"
+                "Case 'stuck_on_nulls' @(1..10 | ForEach-Object { @{ At = 0.0; Text = $null } })\n"
+                "Case 'first_call_fails' @(@{ At = 0.0; Fail = $true })\n"
+                "Case 'later_call_fails' @(@{ At = 0.1; Text = 'kept' }, @{ At = 0.1; Fail = $true })\n"
+            )
+        shell = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        done = subprocess.run(
+            [shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Helper", os.path.join(HERE, "adapters", "windows_sapi.ps1"), "-Clip", self.paths[0]],
+            capture_output=True, timeout=120, env=measure.clean_env(),
+        )
+        said = dict(line.split("=", 1) for line in done.stdout.decode("utf-8", "replace").splitlines() if "=" in line)
+        self.assertEqual(
+            said,
+            {
+                "two_phrases": "[hello world]",
+                "rejected_stretch_in_the_middle": "[one two]",
+                "null_at_the_end": "[a]",
+                "nothing_heard": "[]",
+                "stuck_on_nulls": "[]",
+                "first_call_fails": "error:the file would not play",
+                "later_call_fails": "[kept]",
+            },
+            done.stderr.decode("utf-8", "replace")[-600:],
+        )
+
+    @unittest.skipUnless(sys.platform == "win32", "a job object is a Windows thing")
+    def test_a_helper_ends_with_the_adapter_that_started_it(self):
+        import ctypes  # pylint: disable=import-outside-toplevel
+        from ctypes import wintypes  # pylint: disable=import-outside-toplevel
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        parent_code = (
+            "import subprocess, sys, time\n"
+            "sys.path.insert(0, %r)\n"
+            "import windows_sapi\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+            "job = windows_sapi.Job(child)\n"
+            "print(child.pid, job.tied, flush=True)\n"
+            "time.sleep(120)\n"
+        ) % os.path.join(HERE, "adapters")
+        parent = subprocess.Popen([sys.executable, "-B", "-c", parent_code], stdout=subprocess.PIPE)
+        held = []  # a handle to the helper keeps its number ours, so that nothing else can be stopped by mistake
+
+        def clean_up():
+            parent.kill()
+            parent.wait()
+            parent.stdout.close()
+            for handle in held:
+                kernel32.TerminateProcess(handle, 1)  # only if the helper is still there, which is what the test is about
+                kernel32.CloseHandle(handle)
+
+        self.addCleanup(clean_up)
+        pid, tied = parent.stdout.readline().decode().split()
+        handle = kernel32.OpenProcess(0x00100001, False, int(pid))  # SYNCHRONIZE | PROCESS_TERMINATE
+        self.assertTrue(handle, "the helper could not be opened")
+        held.append(handle)
+        self.assertEqual(tied, "True")
+        self.assertNotEqual(kernel32.WaitForSingleObject(handle, 0), 0, "the helper runs as long as its adapter does")
+        parent.kill()
+        parent.wait()
+        self.assertEqual(kernel32.WaitForSingleObject(handle, 10000), 0, "the helper was still running ten seconds after its adapter was stopped")
+
+
+class NamingTheComputer(unittest.TestCase):
+    """A run names its computer, and on Windows that must never wait for Windows Management (WMI), which can hang."""
+
+    def test_the_build_decides_between_windows_10_and_11_and_the_update_revision_is_kept(self):
+        values = {"DisplayVersion": "25H2", "UBR": 8457}
+        for build, product in ((26200, "Windows 11"), (22000, "Windows 11"), (19045, "Windows 10")):
+            version = mock.Mock(major=10, build=build)
+            with mock.patch.object(sys, "getwindowsversion", create=True, return_value=version):
+                with mock.patch.object(hostinfo, "_registry_value", side_effect=lambda path, name, view=0: values.get(name)):
+                    self.assertEqual(hostinfo.windows_name(), "%s 25H2 build %d.8457" % (product, build))
+
+    def test_a_registry_that_has_nothing_leaves_the_name_short_and_never_raises(self):
+        with mock.patch.object(sys, "getwindowsversion", create=True, return_value=mock.Mock(major=10, build=26200)):
+            with mock.patch.object(hostinfo, "_registry_value", return_value=None):
+                self.assertEqual(hostinfo.windows_name(), "Windows 11 build 26200")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_the_computer_is_described_without_asking_windows_management(self):
+        refused = {name: mock.Mock(side_effect=AssertionError("platform.%s asks WMI on Windows" % name)) for name in ("platform", "machine", "uname", "win32_ver", "system", "release", "version", "processor")}
+        with mock.patch.multiple(platform, **refused):
+            info = speech_compare.machine_info()
+            line = speech_compare.machine_line(info)
+            made_on = corpus.system_name()
+        self.assertTrue(info["os"].startswith("Windows "), info)
+        self.assertIn("build", info["os"])
+        self.assertTrue(info["machine"] and info["chip"] and info["memory_gb"] > 0, info)
+        self.assertNotIn("None", line)
+        self.assertTrue(made_on.startswith("Windows "), made_on)
 
 
 class Safety(unittest.TestCase):

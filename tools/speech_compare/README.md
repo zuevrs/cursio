@@ -26,6 +26,8 @@ python3 tools/speech_compare/speech_compare.py --help    every command
 | `adapters/transcribe_py.py` | the same engine through its own Python binding: the route for a computer with no compiler |
 | `adapters/_pinned.py` | what those two adapters share: the pins and the check of the model file |
 | `adapters/builtin_mac.swift` | the recognizers that ship with macOS, driven by files |
+| `adapters/windows_sapi.py`, `.ps1` | the desktop recognizers that Windows lists, driven by files (reads the registry to probe; the helper is PowerShell with `System.Speech`) |
+| `hostinfo.py` | names a Windows computer from the registry, never through WMI (which can hang) |
 | `adapters/standin.py` | a stand-in for tests: plumbing only, never a result |
 | `textnorm.py`, `report.py` | the scoring rules and the comparison text |
 
@@ -63,7 +65,7 @@ that is moved to another computer is checked with `corpus verify` and `run` refu
   first partial is `n/a`. Warm times are from the second pass of one process; cold starts are new processes (the
   system file cache is not emptied, so the first start after a new file is the only truly cold read).
 - Resources are read by the runner from outside: processor seconds and the most memory a process held. On Windows
-  these use the system's process counters and were not tested where this was written.
+  these use the system's process counters (run on a Windows 11 computer; the memory is the peak working set).
 - Every cell that was not measured says `unknown`. A report that holds a stand-in says `PLUMBING ONLY` on top.
   The result kind of an arm is `native` (a real recognizer on a real computer), `simulated` (a stand-in) or
   `no engine answered` (nothing ran; the locale lines say why).
@@ -86,6 +88,19 @@ python3 tools/speech_compare/speech_compare.py probe --adapter mac-sfspeech --ma
   says that a fixture said so). It also runs only for a program that was already allowed to use speech recognition;
   this helper never asks, so a fresh command line tool is reported as `not_authorized`.
 - `transcribe-cli` is the local engine. It runs only when the program and the pinned model file are present.
+- `windows-sapi` is the system arm on Windows: the desktop recognizers (ids ending `-DESK`, the rule of the app's own
+  `src/speech/windows/sapi.rs`) that Windows lists under `HKLM\SOFTWARE\Microsoft\Speech\Recognizers\Tokens`, driven by
+  files and never by the microphone. `probe` reads the registry only (no COM, no WMI, nothing under the user's keys) and
+  tells three gaps apart: `language_unsupported` (the language is not among the speech languages that Windows lists in
+  `Speech_OneCore\ServiceLanguages`, so Windows itself offers no recognizer for it: `unsupported`; this is read from that
+  list, not checked against Microsoft's catalogue), `asset_missing` (Windows lists the language but no desktop recognizer
+  is installed) and `recognizer_unavailable` (only a recognizer that follows given phrases is there, which is not free
+  speech): both of the last two are `unavailable`.
+  Windows' online dictation is never used, and nothing is installed or changed. The helper starts only for a recognizer
+  that is listed, is tied to the adapter by a job object (it ends when the adapter does) and reports what it cost in a
+  `usage` line, because Windows leaves a child out of the adapter's own numbers. `--adapter-args "--fixture FILE"` stands
+  in for the registry and `"--helper COMMAND"` for the PowerShell helper, for tests on a computer that has no recognizer;
+  a run with a helper of that kind says `simulated`.
 
 An arm that cannot run is recorded with the reason and no quality numbers. It is never run anyway.
 
@@ -156,6 +171,15 @@ python tools\speech_compare\speech_compare.py run --audio corpus --adapter trans
 The probe says which library it loaded (by SHA-256) and which commit it is; a commit that is not the pinned one is
 flagged in the report, not hidden. Add `--backend cpu` to the adapter arguments for the processor-only run.
 
+The system arm of the same computer, on the same audio (it needs no file of its own; it only says what Windows has):
+
+```
+python tools\speech_compare\speech_compare.py probe --adapter windows-sapi
+python tools\speech_compare\speech_compare.py run --audio corpus --adapter windows-sapi ^
+    --label windows-system --out results\windows-system.json --passes 1 --cold 0
+python tools\speech_compare\speech_compare.py score --results results\windows-system.json results\windows-local-engine.json --split heldout
+```
+
 An adapter of your own for the system recognizer of that computer is any program that speaks the protocol in
 `measure.py`; run it with `--adapter cmd --adapter-args "PROGRAM ARGS"`.
 
@@ -169,7 +193,10 @@ An adapter of your own for the system recognizer of that computer is any program
 - On macOS and Linux the runner counts the processor time and the most memory of the adapter and of the programs it
   waited for. On Windows it reads the counters of the adapter process only, so the command-line route (the engine is
   a child there) under-reports; use `transcribe-py` (the engine runs inside the adapter) when those numbers matter.
-  The Windows counters were not run where this was written.
+  An adapter that works in a child of its own can say what the child cost with a `usage` line (see `measure.py`), which
+  the runner adds; `windows-sapi` does, and `transcribe-cli` does not.
+- On Windows a computer is named from the registry and the process counters, never from WMI (`platform.platform()` asks
+  it on Python 3.12 and later, and on some computers the answer never comes).
 - The first start of a freshly built engine with embedded GPU shaders compiles them once (about 5 seconds on an Apple
   M4, measured with the Rust binding probe; later starts take tens of milliseconds). That cost shows in the first cold
   run only, which is why the report names the first-ever start apart from the median.

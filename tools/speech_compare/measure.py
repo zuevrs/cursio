@@ -20,10 +20,16 @@ An adapter is any program that speaks this small protocol; the runner never load
         {"type": "unavailable", "reason": str}                       (instead of the header, then exit)
         {"type": "sample", "index": int, "status": "ok" | "error", "text": str, "first_partial_ms": float | null,
          "final_ms": float, "partials": int, "error": str}
+        {"type": "usage", "cpu_user_s": float, "cpu_sys_s": float, "peak_rss_mb": float}   (optional, last)
 
 All times of an adapter are milliseconds on a monotonic clock that it keeps itself. The runner adds what only
 an outside observer can say: when each line arrived, how long the process lived, how much processor it used
 and the most memory it held. A sample that is not reported is `missing`. Nothing is retried.
+
+An adapter that does the work in a program of its own (a helper that it starts and waits for) says what that program cost
+with the `usage` line, because on Windows the numbers of a process leave out its children. The runner adds the processor
+seconds to the adapter's and takes the larger of the two peaks, which is how the same numbers come out on macOS and Linux
+for a child that was waited for. The helper's own figures stay in `started_programs`.
 """
 
 import collections
@@ -55,7 +61,7 @@ def _pump(stream, tag, lines):
     lines.put((time.monotonic(), tag, None))
 
 
-def _windows_usage(proc):
+def windows_usage(proc):
     """User and system seconds and the peak working set in MB of an exited child, where Windows says so."""
     try:
         import ctypes
@@ -128,7 +134,7 @@ def _reap(proc, grace_s):
     except subprocess.TimeoutExpired:
         _kill(proc)
         proc.wait()
-    user, kernel, peak = _windows_usage(proc)
+    user, kernel, peak = windows_usage(proc)
     return proc.returncode, None, user, kernel, peak
 
 
@@ -173,6 +179,7 @@ def run(argv, lang, paths, startup_s=300.0, idle_s=120.0, total_s=3600.0, env=No
         "cpu_user_s": None,
         "cpu_sys_s": None,
         "peak_rss_mb": None,
+        "started_programs": None,
         "stray_lines": 0,
         "results": [],
         "stderr_tail": "",
@@ -240,7 +247,12 @@ def run(argv, lang, paths, startup_s=300.0, idle_s=120.0, total_s=3600.0, env=No
             elif kind == "sample" and isinstance(item.get("index"), int) and 0 <= item["index"] < len(paths):
                 item["arrival_ms"] = round(1000.0 * (at - began), 1)
                 seen.setdefault(item["index"], item)
+            elif kind == "usage" and record["started_programs"] is None:
+                record["started_programs"] = {key: item.get(key) for key in ("cpu_user_s", "cpu_sys_s", "peak_rss_mb")}
         code, sig, user, kernel, peak = _reap(proc, grace_s=10.0)
+        started = record["started_programs"]
+        if started:
+            user, kernel, peak = _plus(user, started["cpu_user_s"]), _plus(kernel, started["cpu_sys_s"]), _larger(peak, started["peak_rss_mb"])
         record["wall_ms"] = round(1000.0 * (time.monotonic() - began), 1)
         proc.stdout.close()
         proc.stderr.close()
@@ -257,6 +269,21 @@ def run(argv, lang, paths, startup_s=300.0, idle_s=120.0, total_s=3600.0, env=No
         item["path"] = os.path.basename(paths[index])
         record["results"].append(item)
     return record
+
+
+def _number(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _plus(own, theirs):
+    """A total that is unknown when either part is, never a guess."""
+    own, theirs = _number(own), _number(theirs)
+    return None if own is None or theirs is None else own + theirs
+
+
+def _larger(own, theirs):
+    own, theirs = _number(own), _number(theirs)
+    return None if own is None or theirs is None else max(own, theirs)
 
 
 def _missing(index, status):

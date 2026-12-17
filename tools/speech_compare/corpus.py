@@ -15,8 +15,10 @@ import json
 import os
 import platform
 import subprocess
+import sys
 import tempfile
 
+import hostinfo
 import wavtools
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -162,6 +164,8 @@ def build(out_dir, doc=None, speak=system_say, only=None):
 
 def system_name():
     """The system that made a corpus, for the lock: its name, version and build."""
+    if sys.platform == "win32":
+        return hostinfo.windows_name()  # `platform.platform()` asks WMI on Windows, which can hang
     build_number = ""
     try:
         build_number = subprocess.run(["sw_vers", "-buildVersion"], capture_output=True, text=True, timeout=10).stdout.strip()
