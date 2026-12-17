@@ -8,13 +8,14 @@ fn rank(kind: Over) -> usize {
     match kind {
         Over::Leaving => 0,
         Over::Preview => 1,
-        Over::Budget => 2,
-        Over::Unsent => 3,
-        Over::Continuing => 4,
-        Over::Compact => 5,
-        Over::Lost => 6,
-        Over::Notice => 7,
-        Over::Ahead => 8,
+        Over::Range => 2,
+        Over::Budget => 3,
+        Over::Unsent => 4,
+        Over::Continuing => 5,
+        Over::Compact => 6,
+        Over::Lost => 7,
+        Over::Notice => 8,
+        Over::Ahead => 9,
     }
 }
 
@@ -27,6 +28,8 @@ fn the_order_names_every_kind_once_and_puts_what_stops_the_person_before_what_of
     // A switch that waits and a budget that holds every send come before the offers; the offers before what only gives back or tells. MENDED to the new fact: the card of what another agent
     // would receive (a look that the person asked for) stands after the card that asks about the programs and before the rest, so that a card that was asked for is never covered by an offer.
     assert!(rank(Over::Leaving) < rank(Over::Preview) && rank(Over::Preview) < rank(Over::Budget));
+    // MENDED to the new fact: the card of a run of messages that the person picked to copy is the second look that was asked for, and stands right after the first, before the budget and every offer.
+    assert!(rank(Over::Preview) < rank(Over::Range) && rank(Over::Range) < rank(Over::Budget));
     assert!(rank(Over::Budget) < rank(Over::Continuing));
     // A switch that waits and a budget that holds every send come before the offers; the offers before what only gives back or tells.
     // (Mended to the new fact: the person's own message that the agent may not have stands after the budget and before every offer to go on, for a `Continue` would go on from a turn that

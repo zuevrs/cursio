@@ -29,13 +29,15 @@ pub(super) enum Over {
     Unsent,
     /// What another agent would receive, shown before the switch to it is made (`handoff_preview.rs`): the person asked for it, and the switch waits for the answer.
     Preview,
+    /// The Markdown of a run of messages that the person picked to copy, shown before it is copied (`range_copy.rs`): the person asked for it, and nothing is copied until Copy is pressed.
+    Range,
 }
 
 impl Over {
     /// All of them, in the order in which they may stand: what stops the person from going on first (a switch that waits, a budget that holds every send), then the person's own message that
     /// may not have arrived (a press of `Continue` would go on from a turn that the agent never began), then what offers a way on (to go on after a restart, to compact), then what gives back or
     /// tells (a lost answer, the branch, the plan's limit).
-    pub(super) const ORDER: [Over; 9] = [Over::Leaving, Over::Preview, Over::Budget, Over::Unsent, Over::Continuing, Over::Compact, Over::Lost, Over::Notice, Over::Ahead];
+    pub(super) const ORDER: [Over; 10] = [Over::Leaving, Over::Preview, Over::Range, Over::Budget, Over::Unsent, Over::Continuing, Over::Compact, Over::Lost, Over::Notice, Over::Ahead];
 }
 
 /// Whether the place over the field is taken, while the kinds are asked one after another in the order.

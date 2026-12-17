@@ -1073,6 +1073,8 @@ mod select_all_words;
 mod indent_kept_again;
 // The menu of an answer copies the words as shown and, on a line of its own, the Markdown as it was written; the copy at the end of a stopped turn gives the words of every answer of it.
 mod copy_forms;
+// A run of messages picked from the menus of its two ends and copied as Markdown, after a card that shows it: both orders, one message, a message that goes or changes, an answer that is still written.
+mod range_copy;
 // The page of Node.js, pressed on the card or the band of a Thread whose Node.js is missing, opens where a link of the Thread opens.
 mod node_page;
 // The words that the find looks for are lit in the answer, place by place, and the count of the bar goes by places.

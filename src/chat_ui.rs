@@ -110,6 +110,8 @@ mod glide;
 mod govern;
 mod handoff_bar;
 pub(crate) mod handoff_preview;
+// A run of the Thread's messages that is picked from their menus and copied as Markdown, after a card that shows it (`range_copy.rs`).
+mod range_copy;
 mod heads;
 mod held;
 mod mermaid;
@@ -1836,6 +1838,8 @@ pub struct ChatView {
     govern: govern::State,
     /// How much of the conversation a hand-off or a fork carries, and the changes that go with it (see `handoff_bar`).
     handoff: handoff_bar::State,
+    /// The run of messages that is being picked to be copied as Markdown, and the card that shows it (see `range_copy`).
+    range: range_copy::State,
     /// The first item that is built into a row. In a very long conversation the ones before it are left out until the reader asks for
     /// them (see `chat_msgs::first_from`), so that a conversation of thousands of items costs what its last rows cost. 0 is all of it.
     from: usize,
@@ -2748,6 +2752,7 @@ impl ChatView {
             session_allowed_tools: HashSet::new(),
             govern: govern::State::default(),
             handoff: handoff_bar::State::default(),
+            range: range_copy::State::default(),
             from,
             widened: false,
             copied: None,

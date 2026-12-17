@@ -1022,6 +1022,8 @@ impl ChatView {
         self.settle_leaving(cx);
         // The card that shows what another agent would receive goes where a turn began, and is made again where the Thread changed under it (`handoff_preview.rs`).
         self.settle_handoff_preview(cx);
+        // The card that shows a run of messages to be copied is made again where the Thread changed under it, and says so where the run is gone (`range_copy.rs`).
+        self.settle_range_copy(cx);
         // The box that edits his message holds only while its message is still one that can be edited (a turn that began, or a list that was
         // cut under it, closes it).
         if let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) {

@@ -1084,6 +1084,11 @@ impl ChatView {
                     cx.stop_propagation();
                     return;
                 }
+                // The card that shows a run of messages that was picked to be copied is up: Escape puts it away, and does not stop the agent.
+                if this.cancel_range_copy(window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 // The box that edits his message is open: Escape closes it, and does not stop the agent.
                 if this.editing.is_some() {
                     this.close_edit(Some(window), cx);
@@ -1374,7 +1379,7 @@ impl ChatView {
         let clear = move |piece: AnyElement| if lift > 0.0 { div().w_full().min_w_0().pb(px(lift)).child(piece).into_any_element() } else { piece };
         // What asks the person something stands over the field ONE at a time, in the order of `over_order` (his A1146: up to twelve strips stood there, each with a frame of its own): the first that has
         // something to say takes the place, and each of the others is told that the place is taken, as it is told that the Thread asks, and draws nothing; it is asked again in the frame after.
-        // A switch of agent that would end programs (`leaving.rs`, b2080), a spent budget (`budget_guard.rs`, b1721: nothing is sent while it stands), an omp that died in the middle of a turn and
+        // A switch of agent that would end programs (`leaving.rs`, b2080), the cards that show what another agent would receive and what a run of messages would copy as Markdown (`handoff_preview.rs`, `range_copy.rs`: the person asked for them), a spent budget (`budget_guard.rs`, b1721: nothing is sent while it stands), an omp that died in the middle of a turn and
         // was opened again (`continue_where.rs`), the offer to compact a quiet Thread that holds a lot (`compact_offer.rs`, b2837), the words of an answer that a question took with it
         // (`ask_dock/lost_answer.rs`, b2079), the one line that says the folder is on another branch (`branch_notice.rs`), and a NEW Thread's plan that is full before the first message
         // (`limit_ahead.rs`, b2853).
@@ -1385,6 +1390,7 @@ impl ChatView {
             let strip = match kind {
                 over_order::Over::Leaving => self.leaving_strip(taken, cx),
                 over_order::Over::Preview => self.handoff_preview_strip(taken, cx),
+                over_order::Over::Range => self.range_strip(taken, cx),
                 over_order::Over::Budget => self.budget_strip(taken, cx),
                 over_order::Over::Unsent => self.unsent_strip(taken, cx),
                 over_order::Over::Continuing => self.continue_strip(taken, cx),
@@ -1656,6 +1662,11 @@ impl ChatView {
                     }
                     // The card that shows what another agent would receive is up: Escape puts it away wherever the keyboard is in the chat, and stops there.
                     if keys.key == "escape" && plain && this.cancel_handoff_preview(window, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    // The card that shows a run of messages that was picked to be copied is up: Escape puts it away wherever the keyboard is in the chat, and stops there.
+                    if keys.key == "escape" && plain && this.cancel_range_copy(window, cx) {
                         cx.stop_propagation();
                         return;
                     }

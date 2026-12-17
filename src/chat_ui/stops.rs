@@ -91,7 +91,7 @@ impl ChatView {
     ) {
         // A press on a diagram has its card tell the row (`visual::take_press`), whatever the message has besides: the menu has a line for it.
         let diagram = super::visual::take_press(at);
-        let Some((actions, can_edit, request, markdown)) = self.terminal.read(cx).chat().and_then(|log| {
+        let Some((actions, can_edit, request, markdown, range)) = self.terminal.read(cx).chat().and_then(|log| {
             let item = log.items.get(ix)?;
             let now = chat_msgs::Now::of(log);
             let mut actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), now);
@@ -106,7 +106,9 @@ impl ChatView {
             let request = chat_msgs::request_line(&log.items, ix, |at| log.author_of(at), crate::limits::now());
             // What the agent said has a second form of Copy, the Markdown it wrote it in; the first form is the words as the window shows them.
             let markdown = chat_msgs::copy_markdown(item).is_some();
-            (!actions.is_empty() || can_edit || diagram.is_some() || request.is_some()).then_some((actions, can_edit, request, markdown))
+            // A message begins a range of messages to copy, and ends one that was begun (`range_copy.rs`).
+            let range = self.range_offers(item);
+            (!actions.is_empty() || can_edit || diagram.is_some() || request.is_some() || range.from).then_some((actions, can_edit, request, markdown, range))
         }) else {
             return;
         };
@@ -206,6 +208,45 @@ impl ChatView {
                         on.update(cx, |this, cx| {
                             this.close_msg_menu(window, cx);
                             this.copy_message_as(ix, chat_msgs::CopyForm::Markdown, cx);
+                        })
+                        .ok();
+                    }),
+                ));
+            }
+            // A run of messages is copied as Markdown by picking its two ends from their menus, in either order: the card that shows it comes once both are picked (`range_copy.rs`).
+            if range.from {
+                let on = view.clone();
+                lines.push((
+                    MSG_MENU_COPY,
+                    crate::controls::menu_item(move |_, _| {
+                        named(
+                            crate::controls::menu_line(tr!("Copy range from here\u{2026}"), crate::controls::MenuLook::default(), true, theme),
+                            move || format!("msg-menu-range-from-{ix}"),
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        on.update(cx, |this, cx| {
+                            this.close_msg_menu(window, cx);
+                            this.range_from(ix, cx);
+                        })
+                        .ok();
+                    }),
+                ));
+            }
+            if range.to {
+                let on = view.clone();
+                lines.push((
+                    MSG_MENU_COPY,
+                    crate::controls::menu_item(move |_, _| {
+                        named(
+                            crate::controls::menu_line(tr!("Copy range to here\u{2026}"), crate::controls::MenuLook::default(), true, theme),
+                            move || format!("msg-menu-range-to-{ix}"),
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        on.update(cx, |this, cx| {
+                            this.close_msg_menu(window, cx);
+                            this.range_to(ix, cx);
                         })
                         .ok();
                     }),

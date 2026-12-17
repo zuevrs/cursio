@@ -4977,7 +4977,7 @@ mod token_words_tests;
 pub(crate) mod filed_rows;
 pub use filed_rows::Rows;
 #[cfg(feature = "gui")]
-pub use filed_rows::{remove_home_folder, Mark as RowsMark, RowId};
+pub use filed_rows::{remove_home_folder, Mark as RowsMark};
 #[cfg(test)]
 mod filed_rows_tests;
 // The name of a row stays with it while rows come and go around it.
