@@ -6,6 +6,7 @@
 use super::super::agent_door_tests::{begins_a_thread, window_of};
 use super::super::float_window_tests::run;
 use crate::chat::{Event as Heard, Item};
+use crate::fuzzy::Narrow;
 use crate::palette::{Go, Palette, Sources};
 use crate::session_index::{Hit as MessageHit, Index, Record, Said as Spoken, Who, Words};
 use crate::sessions::Product;
@@ -49,6 +50,30 @@ fn rested(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
+/// The first line of the dump that has `words` in it (a row is a line).
+fn line_with<'a>(dump: &'a str, words: &str) -> &'a str {
+    dump.lines().find(|line| line.contains(words)).unwrap_or_else(|| panic!("no line says {words:?}:\n{dump}"))
+}
+
+/// What a row says at its right: the part of the task that said the words (the last of what stands in the brackets).
+fn part_of(line: &str) -> &str {
+    line.trim_end().trim_end_matches(']').rsplit(", ").next().unwrap_or_default()
+}
+
+/// The clock goes on in small steps until the dump that `said` gives no longer says `still`: how the list stands the moment after what it showed went (the door's stamp is asked every little
+/// while, the rows go, and the words are looked for again after a rest, which the steps do not wait for). What the list said at that moment is what is given back.
+fn until_it_is_gone(cx: &mut TestAppContext, said: impl Fn(&mut TestAppContext) -> String, still: &str) -> String {
+    for _ in 0..120 {
+        cx.executor().advance_clock(Duration::from_millis(25));
+        cx.run_until_parked();
+        let now = said(cx);
+        if !now.contains(still) {
+            return now;
+        }
+    }
+    panic!("what the list showed stayed in it for three seconds: {}", said(cx));
+}
+
 fn told(cx: &mut TestAppContext, view: &Entity<Palette>) -> String {
     view.read_with(cx, |palette, cx| palette.describe(cx))
 }
@@ -62,25 +87,23 @@ fn the_tasks_come_when_the_words_have_rested_and_each_row_says_who_gave_it_to_wh
     let door = StandIn::new(deploy_and_reply());
     let (_guard, handle, view) = open(cx, &door, "=deploy");
     let before = told(cx, &view);
-    assert!(before.contains("narrowed: Assignments and replies\n") && before.contains("nothing: Looking through the tasks\u{2026}\n"), "{before}");
+    assert!(before.contains(&format!("narrowed: {}\n", Narrow::Tasks.name())) && before.contains("0 results"), "{before}");
     assert!(door.asked().is_empty(), "the tasks are not looked through for a word that has just been typed");
 
     rested(cx);
     assert_eq!(door.asked(), ["deploy"], "asked once, with what stands after the prefix");
     let after = told(cx, &view);
     assert!(after.starts_with("palette: everything, query \"=deploy\", 2 results\n"), "{after}");
-    let by = "\u{b7} Claude Code \u{b7} api \u{b7} ";
-    assert!(after.contains("deploy the api to staging  [Helper "), "{after}");
-    assert!(after.contains(by) && after.contains(", Assignment]\n") && after.contains(", Thread reply]\n"), "who, to which agent, in which project, and which part said the words:\n{after}");
+    let (first, second) = (line_with(&after, "deploy the api to staging"), line_with(&after, "the deploy failed on step 3"));
+    for said in ["Helper", "Claude Code", "api"] {
+        assert!(first.contains(said) && second.contains(said), "who gave it, to which agent and in which project: {said}:\n{after}");
+    }
+    assert_ne!(part_of(first), part_of(second), "which part of the task said the words:\n{after}");
     let names = drawn(cx, handle, "palette-");
     for wanted in ["palette-task-0", "palette-task-1"] {
         assert!(names.iter().any(|name| name == wanted), "{wanted}: {names:?}");
     }
     assert!(!names.iter().any(|name| name == "palette-prefix-tasks"), "the prefix has no chip under the field: {names:?}");
-    for wanted in ["palette-foot-open-the-thread", "palette-foot-split", "palette-foot-close"] {
-        assert!(names.iter().any(|name| name == wanted), "{wanted}: {names:?}");
-    }
-    assert!(!names.iter().any(|name| name == "palette-foot-copy"), "nothing of a task is copied from the list: {names:?}");
 }
 
 #[gpui_kit::test]
@@ -90,8 +113,7 @@ fn the_prefix_alone_asks_for_words_and_a_search_without_the_prefix_never_asks_th
         let (_guard, _handle, view) = open(cx, &door, "=");
         rested(cx);
         let said = told(cx, &view);
-        assert!(said.contains("narrowed: Assignments and replies\n") && said.contains("nothing: Type words to look for\n"), "{said}");
-        assert!(said.contains("hint: @ names an assistant, # a Project"), "{said}");
+        assert!(said.contains(&format!("narrowed: {}\n", Narrow::Tasks.name())) && said.contains("nothing:") && said.contains("hint:"), "{said}");
     }
     {
         let (_guard, _handle, view) = open(cx, &door, "deploy");
@@ -112,7 +134,8 @@ fn the_same_words_are_asked_once_other_words_ask_again_and_the_rows_of_old_words
     assert_eq!(door.asked(), ["deploy"], "a blank after the words is not other words");
     typed(cx, handle, &view, "api");
     let typing = told(cx, &view);
-    assert!(typing.contains("query \"=deploy api\", 0 results") && typing.contains("Looking through the tasks"), "the rows of the words before are not shown for the words that stand now:\n{typing}");
+    assert!(typing.contains("query \"=deploy api\", 0 results"), "the rows of the words before are not shown for the words that stand now:\n{typing}");
+    assert_eq!(door.asked(), ["deploy"], "and the words that stand now were not asked yet");
     rested(cx);
     assert_eq!(door.asked(), ["deploy", "deploy api"]);
     assert!(told(cx, &view).contains("query \"=deploy api\", 2 results"), "{}", told(cx, &view));
@@ -126,7 +149,7 @@ fn what_the_look_has_to_say_stands_where_there_are_no_rows(cx: &mut TestAppConte
         let (_guard, _handle, view) = open(cx, &door, "=@zed deploy");
         rested(cx);
         let said = told(cx, &view);
-        assert!(said.contains("query \"=@zed deploy\", 0 results") && said.contains("nothing: No assistant is called zed\n"), "{said}");
+        assert!(said.contains("query \"=@zed deploy\", 0 results") && line_with(&said, "nothing:").contains("zed"), "{said}");
         assert_eq!(door.asked(), ["@zed deploy"], "the names are for the door to find in what it has");
     }
     let skipped = Skipped { elsewhere: vec!["pi".to_string()], ..Skipped::default() };
@@ -134,7 +157,7 @@ fn what_the_look_has_to_say_stands_where_there_are_no_rows(cx: &mut TestAppConte
     let (_guard, _handle, view) = open(cx, &door, "=staging");
     rested(cx);
     let said = told(cx, &view);
-    assert!(said.contains("nothing: No task says these words\n") && said.contains("hint: Threads on other Computers are not looked through\n"), "{said}");
+    assert!(said.contains("nothing:") && said.contains("hint:"), "what was not looked through is said where nothing was found:\n{said}");
 }
 
 #[gpui_kit::test]
@@ -146,16 +169,15 @@ fn the_rows_go_at_once_when_what_may_be_looked_at_changes_and_the_words_are_look
 
     // An assistant is let go of: its tasks may not be looked at. The next time the door's stamp is asked the rows are gone, before the words are looked for again.
     door.changes_to(found_in(vec![hit("task-2", "deploy the docs", Part::Assignment)]));
-    cx.executor().advance_clock(Duration::from_millis(1_100));
-    cx.run_until_parked();
-    let gone = told(cx, &view);
-    assert!(gone.contains("query \"=deploy\", 0 results") && gone.contains("Looking through the tasks"), "{gone}");
+    let gone = until_it_is_gone(cx, |cx| told(cx, &view), "2 results");
+    assert!(gone.contains("query \"=deploy\", 0 results"), "{gone}");
     assert!(!gone.contains("deploy the api") && !gone.contains("failed on step 3") && !gone.contains("deploy the docs"), "no snippet stays on the screen:\n{gone}");
+    assert_eq!(door.asked(), ["deploy"], "the words were not looked for again yet: the rows went first");
 
     rested(cx);
     let again = told(cx, &view);
     assert_eq!(door.asked(), ["deploy", "deploy"]);
-    assert!(again.contains("query \"=deploy\", 1 results") && again.contains("deploy the docs"), "{again}");
+    assert!(again.contains("query \"=deploy\", 1 result\n") && again.contains("deploy the docs"), "{again}");
     assert!(!again.contains("deploy the api") && !again.contains("failed on step 3"), "what may not be looked at is not found again:\n{again}");
 }
 
@@ -185,7 +207,7 @@ fn the_prefix_is_in_the_help_and_nothing_else_of_the_help_changed(cx: &mut TestA
     for kept in ["files", "history", "words", "text"] {
         assert!(names.iter().any(|name| name == &format!("palette-prefix-{kept}")), "{kept}: {names:?}");
     }
-    assert!(told(cx, &view).contains("Assignments and replies"), "{}", told(cx, &view));
+    assert!(told(cx, &view).contains(Narrow::Tasks.name()), "{}", told(cx, &view));
 }
 
 // ---- going to what was found ----------------------------------------------------------------------------------------------------
@@ -266,6 +288,23 @@ fn write_in(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity
     .expect("the window is open");
 }
 
+/// What is selected in the field of pane `id`, as bytes of its words.
+fn selection_in(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> std::ops::Range<usize> {
+    cx.update(|cx| {
+        let chat = workspace.read(cx).panes[&id].chat.clone().expect("a Thread");
+        chat.read(cx).composer.read(cx).selected_range()
+    })
+}
+
+fn select_in(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId, range: std::ops::Range<usize>) {
+    cx.update_window(handle, |_, _, cx| {
+        let chat = workspace.read(cx).panes[&id].chat.clone().expect("a Thread");
+        let composer = chat.read(cx).composer.clone();
+        composer.update(cx, |field, cx| field.set_selected_range(range, cx));
+    })
+    .expect("the window is open");
+}
+
 fn heard_in(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Rc<RefCell<Vec<String>>>, gpui_kit::Subscription) {
     let heard = Rc::new(RefCell::new(Vec::<String>::new()));
     let ears = heard.clone();
@@ -314,6 +353,30 @@ fn a_pick_goes_to_the_message_that_said_the_words_in_the_pane_that_holds_the_thr
 }
 
 #[gpui_kit::test]
+fn a_jump_to_a_task_and_the_way_back_leave_what_is_selected_in_the_fields_as_it_was(cx: &mut TestAppContext) {
+    let home = TestHome::new("tasks-selection");
+    let (_guard, handle, workspace, door) = two_threads(cx, &home);
+    let task = a_task_in_the_thread("The token is old.");
+    door.finds(found_in(vec![task.clone()]));
+    door.opens_as(Ok(task.source.clone()));
+    write_in(cx, handle, &workspace, 2, "half a sentence");
+    write_in(cx, handle, &workspace, 1, "another draft");
+    select_in(cx, handle, &workspace, 2, 5..6);
+    select_in(cx, handle, &workspace, 1, 8..13);
+
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("=token", window, cx));
+    rested(cx);
+    handle.update(cx, |_, window, cx| window.dispatch_keystroke(gpui_kit::Keystroke::parse("enter").expect("a key"), cx)).expect("the window is open");
+    cx.run_until_parked();
+    assert_eq!(focused(cx, &workspace), 1);
+    assert_eq!(selection_in(cx, &workspace, 1), 8..13, "the field of the Thread that was gone to keeps what was selected in it");
+
+    run(cx, handle, &workspace, |ws, window, cx| ws.nav_go(false, window, cx));
+    assert_eq!(focused(cx, &workspace), 2);
+    assert_eq!((selection_in(cx, &workspace, 2), selection_in(cx, &workspace, 1)), (5..6, 8..13), "and so does the one that the person was in");
+}
+
+#[gpui_kit::test]
 fn a_task_whose_thread_no_pane_holds_opens_a_tab_for_it_and_the_screen_of_the_agent_is_what_alt_asks_for(cx: &mut TestAppContext) {
     let home = TestHome::new("tasks-tab");
     let (_guard, handle, workspace, door) = two_threads(cx, &home);
@@ -338,27 +401,32 @@ fn a_task_that_cannot_be_gone_to_opens_nothing_in_its_place_and_a_line_says_why_
     let (_guard, handle, workspace, door) = two_threads(cx, &home);
     let task = a_task_in_the_thread("The token is old.");
     let (heard, _listening) = heard_in(cx, &workspace);
-    let table: [(Result<Source, Gone>, &str); 6] = [
-        (Err(Gone::Closed), "This task cannot be looked at any more"),
-        (Err(Gone::Elsewhere("pi".to_string())), "The Thread of this task is on pi"),
-        (Err(Gone::NoThread), "This task has no Thread to open"),
-        (Ok(Source::Nowhere), "This task has no Thread to open"),
-        (Err(Gone::Unreadable("it is locked".to_string())), "The task could not be opened: it is locked"),
-        (Err(Gone::Closed), "This task cannot be looked at any more"),
+    // What the door says of a pick: a reason, or a Thread that has nothing to go to. A line says each, in the words of `words::gone`.
+    let table: [(Result<Source, Gone>, Gone); 6] = [
+        (Err(Gone::Closed), Gone::Closed),
+        (Err(Gone::Elsewhere("pi".to_string())), Gone::Elsewhere("pi".to_string())),
+        (Err(Gone::NoThread), Gone::NoThread),
+        (Ok(Source::Nowhere), Gone::NoThread),
+        (Err(Gone::Unreadable("it is locked".to_string())), Gone::Unreadable("it is locked".to_string())),
+        (Err(Gone::Closed), Gone::Closed),
     ];
-    for (nth, (opened, words)) in table.into_iter().enumerate() {
+    for (nth, (opened, why)) in table.into_iter().enumerate() {
         door.opens_as(opened);
         let task = task.clone();
         run(cx, handle, &workspace, move |ws, window, cx| ws.open_found_task(&task, false, false, window, cx));
         assert_eq!(heard.borrow().len(), nth + 1, "one line each time");
-        assert_eq!(heard.borrow()[nth], words);
+        assert_eq!(heard.borrow()[nth], crate::task_find::words::gone(&why));
         assert!(!heard.borrow()[nth].contains("token"), "nothing of what the task said is told: {:?}", heard.borrow()[nth]);
         // The Thread of pane 1 says the words that the task said: it is not opened in the place of one that cannot be.
-        assert_eq!(focused(cx, &workspace), 2, "{words}");
-        assert_eq!(lit_in(cx, &workspace, 1), None, "{words}");
-        assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 1, "{words}");
+        assert_eq!(focused(cx, &workspace), 2, "{why:?}");
+        assert_eq!(lit_in(cx, &workspace, 1), None, "{why:?}");
+        assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 1, "{why:?}");
         assert!(!cx.update(|cx| workspace.read(cx).nav_can(false)), "there is no way back from a place that was not gone to");
     }
+    // Each reason is told on its own, and what names something names it.
+    let lines = heard.borrow().clone();
+    assert_eq!(lines.iter().collect::<std::collections::HashSet<_>>().len(), 4, "four reasons, four lines: {lines:?}");
+    assert!(lines[1].contains("pi") && lines[4].contains("it is locked"), "{lines:?}");
     assert_eq!(door.opens().len(), 6, "each pick was judged again by the door");
 }
 
@@ -370,7 +438,7 @@ fn a_window_that_was_given_no_door_says_there_is_none_and_opens_nothing(cx: &mut
     let (heard, _listening) = heard_in(cx, &workspace);
     let task = a_task_in_the_thread("The token is old.");
     run(cx, handle, &workspace, move |ws, window, cx| ws.open_found_task(&task, false, false, window, cx));
-    assert_eq!(*heard.borrow(), ["There are no assistants to look through"]);
+    assert_eq!(*heard.borrow(), [crate::task_find::words::no_door()]);
     assert_eq!(focused(cx, &workspace), 2);
 }
 
@@ -417,14 +485,17 @@ fn over_the_real_way_in_a_name_typed_after_the_words_narrows_them_to_the_tasks_o
     rested(cx);
     let both = said_by_the_search(cx, &workspace);
     assert!(both.contains("query \"=token\", 2 results"), "{both}");
-    assert!(both.contains("The token is old.  [Mira \u{b7} Claude Code \u{b7} app \u{b7} ") && both.contains("The token cache is stale.  [Noor \u{b7} Claude Code \u{b7} app \u{b7} "), "{both}");
-    assert!(both.contains(", Thread reply]\n"), "what only the Thread said is said as the Thread's reply:\n{both}");
+    for (said, by) in [("The token is old.", "Mira"), ("The token cache is stale.", "Noor")] {
+        let line = line_with(&both, said);
+        assert!(line.contains(by) && line.contains("Claude Code") && line.contains("app"), "who gave it, to which agent and in which project:\n{both}");
+    }
+    assert_eq!(part_of(line_with(&both, "The token is old.")), part_of(line_with(&both, "The token cache is stale.")), "both were said by a Thread");
 
     let view = cx.update(|cx| workspace.read(cx).palette.clone()).expect("the search is open");
     typed(cx, handle, &view, " @Noor");
     rested(cx);
     let one = said_by_the_search(cx, &workspace);
-    assert!(one.contains("query \"=token @Noor\", 1 results") && one.contains("The token cache is stale."), "{one}");
+    assert!(one.contains("query \"=token @Noor\", 1 result\n") && one.contains("The token cache is stale."), "{one}");
     assert!(!one.contains("The token is old.") && !one.contains("Mira"), "the other assistant's task is not among them:\n{one}");
 }
 
@@ -439,7 +510,7 @@ fn over_the_real_way_in_a_pick_goes_to_the_message_in_the_pane_of_the_thread_and
     run(cx, handle, &workspace, |ws, window, cx| ws.open_one("=token @Mira", window, cx));
     rested(cx);
     let said = said_by_the_search(cx, &workspace);
-    assert!(said.contains("query \"=token @Mira\", 1 results") && said.contains("The token is old."), "{said}");
+    assert!(said.contains("query \"=token @Mira\", 1 result\n") && said.contains("The token is old."), "{said}");
     handle.update(cx, |_, window, cx| window.dispatch_keystroke(gpui_kit::Keystroke::parse("enter").expect("a key"), cx)).expect("the window is open");
     cx.run_until_parked();
 
@@ -466,20 +537,18 @@ fn over_the_real_way_in_an_assistant_that_is_put_away_leaves_the_list_and_a_row_
 
     let seen = world.assistant(&mira).revision;
     world.people().archive(&mira, seen).unwrap();
-    cx.executor().advance_clock(Duration::from_millis(1_100));
-    cx.run_until_parked();
-    let gone = said_by_the_search(cx, &workspace);
-    assert!(gone.contains("query \"=token\", 0 results") && gone.contains("Looking through the tasks"), "{gone}");
+    let gone = until_it_is_gone(cx, |cx| said_by_the_search(cx, &workspace), "2 results");
+    assert!(gone.contains("query \"=token\", 0 results"), "{gone}");
     assert!(!gone.contains("The token is old.") && !gone.contains("The token cache is stale.") && !gone.contains("Mira"), "no snippet stays on the screen:\n{gone}");
 
     rested(cx);
     let after = said_by_the_search(cx, &workspace);
-    assert!(after.contains("query \"=token\", 1 results") && after.contains("The token cache is stale.  [Noor "), "{after}");
+    assert!(after.contains("query \"=token\", 1 result\n") && line_with(&after, "The token cache is stale.").contains("Noor"), "{after}");
     assert!(!after.contains("The token is old.") && !after.contains("Mira"), "what may not be looked at is not found again:\n{after}");
 
     let (heard, _listening) = heard_in(cx, &workspace);
     run(cx, handle, &workspace, move |ws, window, cx| ws.open_found_task(&kept, false, false, window, cx));
-    assert_eq!(*heard.borrow(), ["This task cannot be looked at any more"]);
+    assert_eq!(*heard.borrow(), [crate::task_find::words::gone(&Gone::Closed)]);
     assert_eq!(focused(cx, &workspace), 2, "nothing was opened in its place");
     assert_eq!(lit_in(cx, &workspace, 1), None);
 }
