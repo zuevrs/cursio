@@ -73,6 +73,21 @@ fn a_heartbeat_and_what_is_not_json_change_nothing_and_tell_nobody(cx: &mut Test
 }
 
 #[gpui_kit::test]
+fn a_heartbeat_is_still_the_program_printing_for_the_clock_of_its_output(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_session, terminal, _told) = pane(85, cx);
+    begin(cx, &terminal);
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.age(Duration::from_secs(3600))));
+    let silent = cx.update(|cx| terminal.read(cx).silent_for());
+    assert!(silent >= Duration::from_secs(3600), "a pane that printed nothing for an hour is silent for an hour: {silent:?}");
+    // The heartbeat no longer wakes the pane when it comes alone (`Sink::feed`), and the wake was what told this clock that the program printed: a Thread at work whose program beats
+    // is not one that went quiet (`forget_stale`).
+    hear(cx, &terminal, Event::Beat);
+    let silent = cx.update(|cx| terminal.read(cx).silent_for());
+    assert!(silent < Duration::from_secs(5), "a heartbeat is the program printing: {silent:?}");
+}
+
+#[gpui_kit::test]
 fn an_agent_that_could_not_be_opened_tells_its_window_once_for_the_whole_of_its_card(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_session, terminal, told) = pane(84, cx);

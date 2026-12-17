@@ -1154,6 +1154,11 @@ impl Terminal {
         let Ok(event) = serde_json::from_str::<chat::Event>(json) else {
             return false;
         };
+        // A heartbeat is the program printing, as it was when it woke the pane (`Sink::feed` no longer wakes it for a heartbeat that comes alone, and the wake is what told the
+        // clock of the program's output): a Thread whose agent is at work is not forgotten as interrupted while its program beats (`forget_stale`).
+        if matches!(event, chat::Event::Beat) {
+            self.activity.output(Instant::now());
+        }
         match self.chat_hearing.hear(&event) {
             chat::Next::Skip => return false,
             // It was here before this window: it is asked to say all of it again. It has spoken all the same, and if it ends before it answers the pane is no start that

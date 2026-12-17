@@ -107,6 +107,16 @@ pub fn is_over(json: &str) -> bool {
     json.len() == OVER.len() && json == OVER.as_str()
 }
 
+/// What is said if `Event::Beat` is not JSON, which it always is.
+pub(crate) const BEAT_IS_JSON: &str = "Event::Beat is JSON (hevaruk)";
+
+/// Whether the JSON of a frame is `Event::Beat`, without parsing every frame that comes by: the heartbeat that a Thread at rest tells once a second (`Sink::feed`).
+pub fn is_beat(json: &str) -> bool {
+    static BEAT: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| serde_json::to_string(&Event::Beat).expect(BEAT_IS_JSON));
+    json.len() == BEAT.len() && json == BEAT.as_str()
+}
+
 /// The operating system command that carries an `Event`.
 pub const EVENT_CODE: &str = "7700";
 /// The one that carries an `Input`.

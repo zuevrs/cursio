@@ -1193,6 +1193,12 @@ impl Scanner {
         Scanner { state: State::default(), command: Vec::new(), kitty: None, limit }
     }
 
+    /// Whether the scanner stands in plain output with no command half heard: the next byte begins whatever it begins, and no command that is heard
+    /// next has a beginning in an earlier piece of the output.
+    pub fn is_between_commands(&self) -> bool {
+        matches!(self.state, State::Ground)
+    }
+
     /// Looks through output for requests to tell the user something, which
     /// are handed back in order. What agents report is not one.
     #[cfg(test)]

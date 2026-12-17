@@ -507,15 +507,15 @@ impl Sink {
 
     /// What `cursio acp` said of its conversation, when it comes with the key of this pane. What else says one (a file that
     /// holds it and was printed, a page, a banner, another pane's key, or none) is dropped: not shown, not kept, and not
-    /// repeated in any line. The pane is never turned into a chat by what it says of itself.
-    fn hear_chat(&self, frame: &str) {
+    /// repeated in any line. The pane is never turned into a chat by what it says of itself. Whether what was said is the pane's own heartbeat.
+    fn hear_chat(&self, frame: &str) -> bool {
         let mut chatter = lock(&self.chatter);
         if let Some(json) = chatter.key.as_ref().and_then(|key| chat::open(frame, key)) {
             if chat::is_over(json) {
                 chatter.key = None;
             }
             self.proxy.send(Incoming::Chat(json.to_string()));
-            return;
+            return chat::is_beat(json);
         }
         chatter.dropped += 1;
         // Once for a pane, and only for whoever asks for the debugging lines: how many, and nothing of what they said.
@@ -525,6 +525,7 @@ impl Sink {
         if let Some(words) = chatter.unheard.take() {
             self.proxy.send(Incoming::Problem(words));
         }
+        false
     }
 
     /// Parses what a program printed into the terminal, a piece at a time (`FEED_PIECE`): the screen is let go of between the pieces, so that
@@ -532,6 +533,9 @@ impl Sink {
     pub fn feed(&self, bytes: &[u8]) {
         let mut parser = lock(&self.parser);
         let mut rest = bytes;
+        // Whether any piece is more than the heartbeat of the pane's Thread, which a Thread at rest says once a second and which puts nothing on the screen: the window is woken for
+        // the rest, and a pane that says nothing else is not drawn again for each beat of it (`Terminal::handle_events`).
+        let mut woken = false;
         let held = loop {
             let (piece, after) = rest.split_at(rest.len().min(FEED_PIECE));
             let held = {
@@ -562,16 +566,35 @@ impl Sink {
                 }
                 let held = parser.sync_bytes_count();
                 if let Some(until) = parser.sync_timeout().sync_timeout() { self.proxy.send(Incoming::SyncUntil(until)) }
-                for heard in lock(&self.scanner).hear(piece) {
+                let (heard, between) = {
+                    let mut scanner = lock(&self.scanner);
+                    let between = scanner.is_between_commands();
+                    (scanner.hear(piece), between)
+                };
+                // A piece is the heartbeat and nothing else when it began between two commands, every command in it is a heartbeat of this pane, and they fill it to the last byte
+                // (`ESC ] code ; frame BEL`): there is no text, no other command and no half of one in it, so the screen is what it was.
+                let mut beats = between && !heard.is_empty();
+                let mut framed = 0;
+                for heard in heard {
                     match heard {
-                        Heard::Notice(notice) => self.proxy.send(Incoming::Notice(notice)),
-                        Heard::Progress(progress) => self.proxy.send(Incoming::Progress(progress)),
-                        Heard::Chat(frame) => self.hear_chat(&frame),
+                        Heard::Notice(notice) => {
+                            beats = false;
+                            self.proxy.send(Incoming::Notice(notice));
+                        }
+                        Heard::Progress(progress) => {
+                            beats = false;
+                            self.proxy.send(Incoming::Progress(progress));
+                        }
+                        Heard::Chat(frame) => {
+                            framed += chat::EVENT_CODE.len() + 4 + frame.len();
+                            beats &= self.hear_chat(&frame);
+                        }
                         // What an agent reports is the server's to hear, and so are the words a program says of its state: the server keeps
                         // them and answers the program, and a window's own copy says nothing of them.
-                        Heard::Report(_) | Heard::ProgramStatus(_) => {}
+                        Heard::Report(_) | Heard::ProgramStatus(_) => beats = false,
                     }
                 }
+                woken |= !(beats && framed == piece.len());
                 held
             };
             rest = after;
@@ -580,7 +603,7 @@ impl Sink {
             }
         };
         // Output held back by a synchronized update is not worth a redraw yet.
-        if held < bytes.len() {
+        if held < bytes.len() && woken {
             self.proxy.wake();
         }
     }
@@ -6026,6 +6049,11 @@ mod end_server_tests;
 #[cfg(test)]
 #[path = "session_bell_tests.rs"]
 mod bell_tests;
+
+/// What a pane's Thread at rest wakes the window for: a heartbeat that comes alone wakes it for nothing, and anything that comes with it wakes it as it did (`Sink::feed`).
+#[cfg(test)]
+#[path = "session_beat_tests.rs"]
+mod beat_tests;
 
 /// The clock of the row that says a server turns: how long a server that was asked, or said that it begins, is waited for when it says nothing more (`turn_unanswered`, `turn_at`).
 #[cfg(test)]
