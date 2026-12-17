@@ -24,6 +24,10 @@ use tree::{AxNode, MOST_TREE_DEPTH, TreeSnapshot};
 // Nothing is lent until the host installs the one controller, so until then every door of it is closed.
 pub mod attended;
 
+// The proof of it against an app that is not Cursio: a fixture in two builds, a stand-in for the agent, and that controller as it is (`screen/attended_proof.rs`).
+#[cfg(test)]
+mod attended_proof;
+
 pub const USAGE: &str = "\
 usage: cursio screen windows [--app NAME] [--all] [--json]
                               the windows on the screen, front to back

@@ -1,0 +1,28 @@
+{
+  "app": "AttendedFixture",
+  "title": "Attended Fixture",
+  "builds": {
+    "a": {
+      "bundle": "test.attended.fixture.a",
+      "elements": [
+        { "role": "toolbar", "name": "Main", "kind": "container", "within": [] },
+        { "role": "button", "name": "Save", "kind": "button", "within": [["toolbar", "Main"]] },
+        { "role": "button", "name": "Delete", "kind": "button", "within": [["toolbar", "Main"]] },
+        { "role": "textfield", "name": "Name", "kind": "field", "within": [] },
+        { "role": "textfield", "name": "Password", "kind": "secret", "within": [] },
+        { "role": "statictext", "name": "Status", "kind": "label", "within": [] }
+      ]
+    },
+    "b": {
+      "bundle": "test.attended.fixture.b",
+      "elements": [
+        { "role": "group", "name": "Actions", "kind": "container", "within": [] },
+        { "role": "button", "name": "Save changes", "kind": "button", "within": [["group", "Actions"]] },
+        { "role": "button", "name": "Delete", "kind": "button", "within": [["group", "Actions"]] },
+        { "role": "textfield", "name": "Name", "kind": "field", "within": [] },
+        { "role": "textfield", "name": "Password", "kind": "secret", "within": [] },
+        { "role": "statictext", "name": "Status", "kind": "label", "within": [] }
+      ]
+    }
+  }
+}
