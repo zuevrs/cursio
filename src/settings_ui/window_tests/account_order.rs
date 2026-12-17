@@ -3,6 +3,7 @@
 //! so what is tried is the kit's own drag; a key goes through the window's own dispatch to the row that has the keyboard.
 
 use super::accounts_page::{accounts_said, told, the_page};
+use super::agent_list::scrolled_to;
 use super::agents_calm::press_into;
 use super::computers_order::{carry_to, release};
 use super::rows_keyboard::{keyboard_is, tap};
@@ -59,6 +60,8 @@ fn an_account_taken_by_hand_and_let_go_on_another_takes_its_place_and_the_rotati
     assert_eq!(next_of(cx, &view).as_deref(), Some("bravo"), "nobody has put them in an order: the names decide");
     assert!(!drawn(cx, handle).has("agent-account-order-reset-claude"), "there is no way back to an order that nobody left");
 
+    // The rows are taken into the body of the page first, as a script scrolls (a press on a row below the window falls on nothing).
+    scrolled_to(cx, handle, &view, "agent-account-drag-claude-bravo");
     let end = carry_to(cx, handle, "agent-account-drag-claude-delta", "agent-account-drag-claude-bravo");
     // While it is carried the row that it would take the place of is lit, and a card with its name follows the pointer.
     let carried = drawn(cx, handle);
@@ -86,6 +89,7 @@ fn an_account_let_go_on_its_own_row_moves_nothing(cx: &mut TestAppContext) {
     let now = crate::limits::now();
     four_ready(&base, now);
     let (_guard, handle, view) = the_page(cx, &base);
+    scrolled_to(cx, handle, &view, "agent-account-drag-claude-charlie");
     let end = carry_to(cx, handle, "agent-account-drag-claude-charlie", "agent-account-drag-claude-charlie");
     assert!(!drawn(cx, handle).has("agent-account-lit-claude-charlie"), "an account is not lit over its own row");
     release(cx, handle, end);
