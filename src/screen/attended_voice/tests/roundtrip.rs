@@ -7,25 +7,30 @@ use crate::screen::attended::fake::{Element, Fake};
 use crate::screen::attended::rig::Rig;
 
 /// A window with an error in it, over the controller.
-fn rig() -> Rig {
+pub(super) fn rig() -> Rig {
     Rig::over(Fake::new("Fixture").with_element(Element::new("alert", "Error: could not save")))
 }
 
 /// The person in the Thread `t1`: what the voice's requests are asked as.
-fn person() -> attended::Asker {
+pub(super) fn person() -> attended::Asker {
     attended::Asker::new("t1", attended::Caller::Person)
 }
 
-/// What the host asks the voice: the Thread, the person, the lease as the controller holds it, the last look at the window when there was one, and the words.
-fn spoken(grant: &attended::Grant, authority: &str, looked: Option<&Value>, text: &str) -> Value {
+/// The host's facts: the Thread, the person, the lease as the controller holds it (held back or not) and the last look at the window when there was one.
+pub(super) fn host_of(grant: &attended::Grant, authority: &str, held: bool, looked: Option<&Value>) -> Value {
     let frame = looked.and_then(|looked| looked["frame"].as_str());
     let mut host = json!({"thread": "t1", "caller": "person", "now_ms": 1_000, "lease": {
         "id": grant.lease, "thread": "t1", "window": grant.window, "generation": grant.generation, "frame": frame,
-        "scope": "window", "authority": authority, "left_ms": 60_000, "paused": false}});
+        "scope": "window", "authority": authority, "left_ms": 60_000, "paused": held}});
     if let (Some(looked), Some(frame)) = (looked, frame) {
         host["seen"] = json!({"frame": frame, "tree": looked["tree"]});
     }
-    json!({"v": 1, "host": host, "utterance": {"kind": "final", "text": text, "capture": "c1"}})
+    host
+}
+
+/// What the host asks the voice when the person has said `text` whole.
+pub(super) fn spoken(grant: &attended::Grant, authority: &str, looked: Option<&Value>, text: &str) -> Value {
+    json!({"v": 1, "host": host_of(grant, authority, false, looked), "utterance": {"kind": "final", "text": text, "capture": "c1"}})
 }
 
 #[test]
@@ -120,6 +125,7 @@ fn every_code_the_voice_refuses_with_is_one_of_the_boundarys() {
         refusal::BAD_ID,
         refusal::BAD_NUMBER,
         refusal::BAD_LEASE,
+        refusal::BAD_PENDING,
         refusal::BAD_SEEN,
         refusal::BAD_UTTERANCE,
         refusal::NEEDS_PERSON,

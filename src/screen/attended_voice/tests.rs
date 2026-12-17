@@ -1,13 +1,17 @@
-//! The door and the first spoken words: the door refuses what is not whole, words are read by their letters alone, `stop` asks wherever something is lent, and the error
-//! on a window is pointed at by what the tree says and with no input.
+//! The door and the spoken words: the door refuses what is not whole, words are read by their letters alone, `stop` asks wherever something is lent, and the error on a
+//! window is pointed at by what the tree says and with no input. What goes beyond one word (holding back, going on, the step that waits, repeating) has a file of its own.
 
 use super::decide::{Ask, Why};
 use super::wire::{answer, refusal};
 use super::*;
 use serde_json::{Value, json};
 
+mod hold;
+mod replay;
 mod roundtrip;
 mod show;
+mod transcript;
+mod work;
 
 /// The facts of a lease of the Thread `t1`, as the controller tells them.
 fn lease(authority: &str) -> Value {
@@ -89,6 +93,11 @@ fn the_hosts_facts_must_be_of_the_boundarys_kinds() {
         ("voice", json!({"capture": 5}), refusal::BAD_ID),
         ("voice", json!({"latest": -1}), refusal::BAD_NUMBER),
         ("voice", json!({"latest": 4_294_967_296_u64}), refusal::BAD_NUMBER),
+        ("voice", json!({"working": "yes"}), refusal::BAD_HOST),
+        ("voice", json!({"can_replay": 1}), refusal::BAD_HOST),
+        ("voice", json!({"pending": "click Delete"}), refusal::BAD_PENDING),
+        ("voice", json!({"pending": {"selector": {"x": 1, "y": 2}, "action": "click"}}), refusal::BAD_PENDING),
+        ("voice", json!({"say": "hello"}), refusal::UNKNOWN_KEY),
         ("seen", json!("f1"), refusal::BAD_SEEN),
         ("seen", json!({"frame": "f1"}), refusal::BAD_SEEN),
         ("seen", json!({"frame": "f1", "tree": "window"}), refusal::BAD_SEEN),
@@ -308,26 +317,52 @@ fn lent_of(host: &Value) -> Lease {
 #[test]
 fn words_of_another_capture_or_an_older_place_or_a_late_hour_are_stale() {
     let lent = host(Some(lease("do")));
-    let mut other = said(&lent, "стоп");
+    let mut other = said(&lent, "покажи ошибку");
     other["host"]["voice"] = json!({"capture": "c2"});
     let out = handle(&other);
     assert_eq!((route(&out), why_of(&out)), ("ignore", "stale"), "the host listens to another opening of the microphone now");
 
-    let mut older = said(&lent, "стоп");
+    let mut older = said(&lent, "покажи ошибку");
     older["host"]["voice"] = json!({"capture": "c1", "latest": 3});
-    older["utterance"] = json!({"kind": "partial", "text": "стоп", "capture": "c1", "seq": 2});
+    older["utterance"] = json!({"kind": "partial", "text": "покажи ошибку", "capture": "c1", "seq": 2});
     assert_eq!(why_of(&handle(&older)), "stale");
 
-    let mut held_up = said(&lent, "стоп");
+    let mut held_up = said(&lent, "покажи ошибку");
     held_up["utterance"]["at_ms"] = json!(100);
     held_up["host"]["now_ms"] = json!(10_000);
     assert_eq!(why_of(&handle(&held_up)), "stale", "a command that comes ten seconds late is not the one that was said");
     held_up["host"]["now_ms"] = json!(4_000);
     assert_eq!(route(&handle(&held_up)), "ask", "four seconds is a slow recognizer, not a stale word");
 
-    let mut same = said(&lent, "стоп");
+    let mut same = said(&lent, "покажи ошибку");
     same["host"]["voice"] = json!({"capture": "c1", "latest": 3});
     assert_eq!(route(&handle(&same)), "ask");
+}
+
+#[test]
+fn a_stop_is_never_too_late_or_of_another_opening() {
+    let lent = host(Some(lease("do")));
+    let mut other = said(&lent, "стоп");
+    other["host"]["voice"] = json!({"capture": "c2"});
+    let out = handle(&other);
+    assert_eq!((route(&out), why_of(&out)), ("ask", "stop"), "taking the lease back is safe, whichever opening of the microphone said it");
+
+    let mut held_up = said(&lent, "stop");
+    held_up["utterance"]["at_ms"] = json!(100);
+    held_up["host"]["now_ms"] = json!(60_000);
+    let out = handle(&held_up);
+    assert_eq!((route(&out), why_of(&out)), ("ask", "stop"), "and however late it comes");
+    assert_eq!(out["request"]["op"], json!("stop"));
+
+    // What is not a stop is still too late, and so are the first words of one: they never stop anything.
+    let mut go_on = said(&lent, "покажи ошибку");
+    go_on["utterance"]["at_ms"] = json!(100);
+    go_on["host"]["now_ms"] = json!(60_000);
+    assert_eq!(why_of(&handle(&go_on)), "stale");
+    let mut partial = said(&lent, "стоп");
+    partial["utterance"] = json!({"kind": "partial", "text": "стоп", "capture": "c1", "seq": 1, "at_ms": 100});
+    partial["host"]["now_ms"] = json!(60_000);
+    assert_eq!(why_of(&handle(&partial)), "stale");
 }
 
 #[test]
@@ -372,7 +407,15 @@ fn the_typed_door_decides_the_same_as_the_json_one() {
 
 #[test]
 fn an_answer_is_whole_whichever_it_is() {
-    let asked = Decision::Ask(Ask { why: super::decide::why::STOP, request: Some(json!({"v": 1})), consume: true, next: Some("ask_again"), evidence: Some(json!({"n": 1})) });
+    let asked = Decision::Ask(Ask {
+        why: super::decide::why::STOP,
+        request: Some(json!({"v": 1})),
+        consume: true,
+        next: Some("ask_again"),
+        authority: None,
+        approval: None,
+        evidence: Some(json!({"n": 1})),
+    });
     let decisions = [
         Decision::Pass(super::decide::why::NOT_SHARED),
         Decision::Ignore(super::decide::why::STALE),
@@ -388,6 +431,14 @@ fn an_answer_is_whole_whichever_it_is() {
     }
     let out = answer(&Decision::Refuse(super::decide::why::HELD));
     assert_eq!((out["ok"].clone(), out["code"].clone(), out["route"].clone()), (json!(false), json!("paused"), json!("refuse")));
-    let out = answer(&Decision::Ask(Ask { why: super::decide::why::STOP, request: Some(json!({"v": 1})), consume: true, next: Some("ask_again"), evidence: Some(json!({"n": 1})) }));
+    let out = answer(&Decision::Ask(Ask {
+        why: super::decide::why::STOP,
+        request: Some(json!({"v": 1})),
+        consume: true,
+        next: Some("ask_again"),
+        authority: None,
+        approval: None,
+        evidence: Some(json!({"n": 1})),
+    }));
     assert_eq!((out["request"].clone(), out["next"].clone(), out["evidence"].clone()), (json!({"v": 1}), json!("ask_again"), json!({"n": 1})));
 }

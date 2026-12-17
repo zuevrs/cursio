@@ -3,9 +3,10 @@
 //! It is a function and keeps nothing. What a request is asked for is the controller's to take or refuse; what comes of the words that are not for the screen is for the
 //! window's speech to go on with. Whatever it is not sure of is `Pass` (the words go where they would have gone) or a refusal, never a request: an utterance that is not
 //! plainly one of the few phrases of the grammar is not a word for the screen. A request that comes out of here is a request of the boundary, in the Thread's own name,
-//! made of what the host said the lease is and of nothing that was said: no target is taken from words, and no action is ever asked for.
+//! made of what the host said the lease is and of nothing that was said: no target is taken from words, and no action is ever asked for. What a person must give first (an
+//! authority to work a window, a yes to one step) is asked for and never taken: it is given on the screen, once, by the person's hand, and a word is not that.
 
-use super::context::{Context, Kind, Lease, Op, Said, Scope, State};
+use super::context::{Authority, Context, Kind, Lease, Op, Said, Scope, Seen, State};
 use super::find;
 use super::grammar::{self, Intent};
 use serde_json::{Map, Value, json};
@@ -14,6 +15,8 @@ use serde_json::{Map, Value, json};
 const MOST_PARTIAL_AGE_MS: u64 = 1_500;
 /// The last words of a talk that come later than this are not acted on: a command that arrives half a minute late is not the one that was said.
 const MOST_FINAL_AGE_MS: u64 = 6_000;
+/// How long an order stands while what it needs is done on the screen (`ask_again`): after this the words are no longer the person's order of now.
+pub(crate) const ASK_AGAIN_WITHIN_MS: u64 = 60_000;
 
 /// Why something was decided: a word that never changes (`token`), the words for a person, and for a refusal the code of the boundary that goes with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +49,15 @@ pub(crate) mod why {
     pub(crate) const LOOK_FIRST: Why = Why::yes("look_first", "look at the window first: the tree, before anything is pointed at");
     pub(crate) const SHOW_ERROR: Why = Why::yes("show_error", "point at the error: looking only, with no input");
     pub(crate) const NO_ERROR_SEEN: Why = Why::yes("no_error_seen", "no error is to be seen in the window, so the words are the agent's");
+    pub(crate) const TALKING_OVER: Why = Why::yes("talking_over", "the person is speaking: hold the window back until they say to go on");
+    pub(crate) const RESUME: Why = Why::yes("resume", "the person says to go on: the window is looked at again first");
+    pub(crate) const NOT_HELD: Why = Why::yes("not_held", "nothing is held back, so the words are the agent's");
+    pub(crate) const NEEDS_AUTHORITY: Why = Why::yes("needs_authority", "to work the window the person must give the authority on the screen, for this window only");
+    pub(crate) const REPLAY: Why = Why::yes("replay", "repeat the kept steps, finding each element again by what it is");
+    pub(crate) const NOTHING_TO_REPEAT: Why = Why::yes("nothing_to_repeat", "no steps are kept for this Thread, so the words are the agent's");
+    pub(crate) const NOTHING_PENDING: Why = Why::yes("nothing_pending", "no step waits for a yes, so the words are the agent's");
+    pub(crate) const PREVIEW_TARGET: Why = Why::yes("preview_target", "point at the element first: nothing is done until the person says yes on the screen");
+    pub(crate) const APPROVE_ON_SCREEN: Why = Why::yes("approve_on_screen", "the person says yes to this one step on the screen, with their hand");
     pub(crate) const VIEW_ONLY: Why = Why::no("view_only", "view_only", "a display is looked at, and nothing else is done to it");
     pub(crate) const HELD: Why = Why::no("paused", "held", "held back: only the person lets it go on");
 }
@@ -57,22 +69,33 @@ pub(crate) enum Decision {
     Pass(Why),
     /// Nothing is done, and the words are not taken for anything: a partial, or words that are no longer current.
     Ignore(Why),
-    /// The controller is asked.
+    /// The controller is asked, or the person is.
     Ask(Ask),
     /// Not allowed, and why. Nothing is asked.
     Refuse(Why),
 }
 
-/// A request for the controller, and what goes with it.
+/// What the person must give first, on the screen and by hand: an authority to work one window. It is asked for here and only ever given there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Need {
+    pub scope: Scope,
+    pub level: Authority,
+}
+
+/// A request for the controller, or for the person, and what goes with it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Ask {
     pub why: Why,
-    /// The request of the boundary, in the Thread's name. Without one, only what is in `authority` is asked of the person first.
+    /// The request of the boundary, in the Thread's name. Without one, what is asked is the person's: an authority, or a yes to one step.
     pub request: Option<Value>,
     /// The words are this request and nothing besides: they are not also a message to the agent.
     pub consume: bool,
-    /// What the host does when this has been done, and the words are what it asks with again.
+    /// What the host does when this has been done, and the words are what it asks with again (for as long as `ASK_AGAIN_WITHIN_MS`).
     pub next: Option<&'static str>,
+    /// The authority that the person has to give first.
+    pub authority: Option<Need>,
+    /// The kind of the one step that waits for the person's yes on the screen. Never what would be typed.
+    pub approval: Option<&'static str>,
     /// What was found out and what is promised: for the strip to say, never for a request to carry.
     pub evidence: Option<Value>,
 }
@@ -80,23 +103,43 @@ pub(crate) struct Ask {
 impl Ask {
     /// A request that the words are, and that nothing is promised of beyond the heard words themselves.
     fn of(why: Why, request: Map<String, Value>, said: &Said) -> Ask {
-        Ask { why, request: Some(Value::Object(request)), consume: true, next: None, evidence: Some(json!({"heard": said.source.word()})) }
+        Ask {
+            why,
+            request: Some(Value::Object(request)),
+            consume: true,
+            next: None,
+            authority: None,
+            approval: None,
+            evidence: Some(json!({"heard": said.source.word()})),
+        }
+    }
+
+    /// The person is asked for something, and the words wait for it.
+    fn needing(why: Why, said: &Said) -> Ask {
+        Ask { why, request: None, ..Ask::of(why, Map::new(), said) }
     }
 }
 
 /// What to do with `said` in the screen of `ctx`.
 pub(crate) fn decide(ctx: &Context, said: &Said) -> Decision {
-    if is_stale(ctx, said) {
+    let intent = if said.kind == Kind::Final { grammar::classify(&grammar::words(&said.text)) } else { None };
+    // A stop is never too late: taking the lease back is the safe thing to do with the person's words, whatever their age or opening of the microphone.
+    if intent != Some(Intent::Stop) && is_stale(ctx, said) {
         return Decision::Ignore(why::STALE);
     }
-    // What may still change is never a command.
+    // What may still change is never a command. It may hold the window back, because a person who starts to speak is not to be worked over.
     if said.kind == Kind::Partial {
-        return Decision::Ignore(why::PARTIAL);
+        return partial(ctx, said);
     }
-    match grammar::classify(&grammar::words(&said.text)) {
-        None => Decision::Pass(why::NOT_FOR_THE_SCREEN),
+    match intent {
+        // Whatever else is said to the agent while it works the window holds the window back too: it may well be a correction, and the window waits for the person to say to go on.
+        None => talking_over(ctx, said).unwrap_or(Decision::Pass(why::NOT_FOR_THE_SCREEN)),
         Some(Intent::Stop) => stop(ctx, said),
         Some(Intent::ShowError) => show_error(ctx, said),
+        Some(Intent::Resume) => resume(ctx, said),
+        Some(Intent::DoIt) => do_it(ctx, said),
+        Some(Intent::ReplayAlone) => replay(ctx, said, false),
+        Some(Intent::ReplayFresh) => replay(ctx, said, true),
     }
 }
 
@@ -115,14 +158,14 @@ fn is_stale(ctx: &Context, said: &Said) -> bool {
     false
 }
 
-/// A request of the boundary for the lease of the Thread: its own words and the lease's, and no other.
+/// A request of the boundary for the lease of the Thread: its own words and the lease's, and no other. Stopping, holding and letting go on name the lease alone.
 fn request(ctx: &Context, lease: &Lease, op: Op) -> Map<String, Value> {
     let mut out = Map::new();
     out.insert("v".into(), json!(1));
     out.insert("op".into(), json!(op.word()));
     out.insert("thread".into(), json!(ctx.thread));
     out.insert("lease".into(), json!(lease.id));
-    if op != Op::Stop {
+    if !matches!(op, Op::Stop | Op::Pause | Op::Resume) {
         out.insert("window".into(), json!(lease.window));
         out.insert("generation".into(), json!(lease.generation));
     }
@@ -132,35 +175,136 @@ fn request(ctx: &Context, lease: &Lease, op: Op) -> Map<String, Value> {
     out
 }
 
+/// The lease that words about the window are about, or what is decided where there is none to be about: nothing lent is the agent's (`nothing`), held back waits for the
+/// person, and a display is looked at and nothing else.
+fn lent(ctx: &Context, nothing: Why) -> Result<&Lease, Decision> {
+    match (ctx.state(), &ctx.lease) {
+        (State::Off, _) | (_, None) => Err(Decision::Pass(nothing)),
+        (State::Paused, _) => Err(Decision::Refuse(why::HELD)),
+        (_, Some(lease)) if lease.scope == Scope::Display => Err(Decision::Refuse(why::VIEW_ONLY)),
+        (_, Some(lease)) => Ok(lease),
+    }
+}
+
+/// The last look, when it is the one the lease holds: the frame that a pointing has to carry.
+fn current<'a>(ctx: &'a Context, lease: &Lease) -> Option<&'a Seen> {
+    ctx.seen.as_ref().filter(|seen| lease.frame.as_deref() == Some(seen.frame.as_str()))
+}
+
+/// The tree comes first: the window is looked at, and the words are asked again with what was seen.
+fn look_first(ctx: &Context, lease: &Lease, said: &Said) -> Decision {
+    let mut ask = Ask::of(why::LOOK_FIRST, request(ctx, lease, Op::Preview), said);
+    ask.next = Some("ask_again");
+    Decision::Ask(ask)
+}
+
+/// What the person is asked for first when the lease only looks and the words are about working: the authority to do, for a window.
+fn needs_authority(said: &Said) -> Decision {
+    let mut ask = Ask::needing(why::NEEDS_AUTHORITY, said);
+    ask.authority = Some(Need { scope: Scope::Window, level: Authority::Do });
+    ask.next = Some("ask_again");
+    Decision::Ask(ask)
+}
+
+/// Words that may still change: nothing is asked of the screen by them, but the first of them holds the window back while it is worked.
+fn partial(ctx: &Context, said: &Said) -> Decision {
+    talking_over(ctx, said).unwrap_or(Decision::Ignore(why::PARTIAL))
+}
+
+/// A person who speaks while the agent works the window holds it back, so that nobody is worked over. Only the host knows that the agent is working it now. The words go on as
+/// they were (they are not this request): a clarification is the agent's, and the window waits until the person says to go on.
+fn talking_over(ctx: &Context, said: &Said) -> Option<Decision> {
+    let spoken = !grammar::words(&said.text).is_empty();
+    match (ctx.state(), &ctx.lease) {
+        (State::Acting, Some(lease)) if ctx.working && spoken && lease.scope == Scope::Window => {
+            let mut ask = Ask::of(why::TALKING_OVER, request(ctx, lease, Op::Pause), said);
+            ask.consume = false;
+            Some(Decision::Ask(ask))
+        }
+        _ => None,
+    }
+}
+
 /// `stop` ends the control and takes the lease back, whatever it was doing. Where nothing is lent, the word is the agent's, which may well be told to stop.
 fn stop(ctx: &Context, said: &Said) -> Decision {
     let Some(lease) = &ctx.lease else { return Decision::Pass(why::NOTHING_TO_STOP) };
     Decision::Ask(Ask::of(why::STOP, request(ctx, lease, Op::Stop), said))
 }
 
+/// The person's word to go on, after the lease was held back: only a held lease goes on, and only by this. The controller looks at the window again first, and the agent has to
+/// look again before it does anything. Where nothing is held, the word is the agent's.
+fn resume(ctx: &Context, said: &Said) -> Decision {
+    match (ctx.state(), &ctx.lease) {
+        (State::Paused, Some(lease)) => Decision::Ask(Ask::of(why::RESUME, request(ctx, lease, Op::Resume), said)),
+        _ => Decision::Pass(why::NOT_HELD),
+    }
+}
+
 /// «Покажи ошибку»: the error on the window is pointed at, and nothing else is done. It is the tree that finds it (a look first when there is none, or it is not the
 /// frame the lease holds), and it is the element's `ref` that is pointed at, so no word of the window and no place on the screen is ever sent. A display is looked at and not
 /// pointed at, and a lease that is held back waits for the person.
 fn show_error(ctx: &Context, said: &Said) -> Decision {
-    let lease = match (ctx.state(), &ctx.lease) {
-        (State::Off, _) | (_, None) => return Decision::Pass(why::NOT_SHARED),
-        (State::Paused, _) => return Decision::Refuse(why::HELD),
-        (_, Some(lease)) => lease,
+    let lease = match lent(ctx, why::NOT_SHARED) {
+        Ok(lease) => lease,
+        Err(decision) => return decision,
     };
-    if lease.scope == Scope::Display {
-        return Decision::Refuse(why::VIEW_ONLY);
-    }
-    let current = ctx.seen.as_ref().filter(|seen| lease.frame.as_deref() == Some(seen.frame.as_str()));
-    let Some(seen) = current else {
-        let mut ask = Ask::of(why::LOOK_FIRST, request(ctx, lease, Op::Preview), said);
-        ask.next = Some("ask_again");
-        return Decision::Ask(ask);
-    };
+    let Some(seen) = current(ctx, lease) else { return look_first(ctx, lease, said) };
     let Some(found) = find::error_in(&seen.tree) else { return Decision::Pass(why::NO_ERROR_SEEN) };
     let mut show = request(ctx, lease, Op::Show);
     show.insert("frame".into(), json!(seen.frame));
     show.insert("selector".into(), json!({ "ref": found.reference }));
     let mut ask = Ask::of(why::SHOW_ERROR, show, said);
     ask.evidence = Some(json!({"heard": said.source.word(), "intent": "error", "candidates": found.candidates, "input": "none"}));
+    Decision::Ask(ask)
+}
+
+/// «Сделай»: the step that the agent proposed is shown first, by its element, and then the person is asked for their yes on the screen. The word is never the yes, and this
+/// door never asks for the step to be done: only the person's hand on the screen does that.
+fn do_it(ctx: &Context, said: &Said) -> Decision {
+    let Some(pending) = &ctx.pending else { return Decision::Pass(why::NOTHING_PENDING) };
+    let lease = match lent(ctx, why::NOT_SHARED) {
+        Ok(lease) => lease,
+        Err(decision) => return decision,
+    };
+    if lease.authority != Authority::Do {
+        return needs_authority(said);
+    }
+    let Some(frame) = &lease.frame else { return look_first(ctx, lease, said) };
+    if pending.previewed {
+        let mut ask = Ask::needing(why::APPROVE_ON_SCREEN, said);
+        ask.next = None;
+        ask.approval = Some(pending.kind);
+        return Decision::Ask(ask);
+    }
+    let mut show = request(ctx, lease, Op::Show);
+    show.insert("frame".into(), json!(frame));
+    show.insert("selector".into(), pending.selector.clone());
+    let mut ask = Ask::of(why::PREVIEW_TARGET, show, said);
+    ask.next = Some("ask_again");
+    ask.evidence = Some(json!({"heard": said.source.word(), "intent": "do", "kind": pending.kind, "input": "none"}));
+    Decision::Ask(ask)
+}
+
+/// «Повтори сам» and «повтори в новой сборке»: the kept steps are repeated with no hand on the window, which is work, so the authority to do is asked for first, on the screen,
+/// for a window and never a display. Each step finds its element again by what it is. In a build that was made after a fix the window is another one: nothing of the old
+/// window is carried over (the request is made of the lease of the window that is lent now), the tree of it is looked at first, and the authority is asked for again.
+fn replay(ctx: &Context, said: &Said, fresh: bool) -> Decision {
+    if !ctx.can_replay {
+        return Decision::Pass(why::NOTHING_TO_REPEAT);
+    }
+    let lease = match lent(ctx, why::NOT_SHARED) {
+        Ok(lease) => lease,
+        // Nothing is lent to this Thread: that is what is asked for.
+        Err(Decision::Pass(_)) => return needs_authority(said),
+        Err(decision) => return decision,
+    };
+    if lease.authority != Authority::Do {
+        return needs_authority(said);
+    }
+    if fresh && current(ctx, lease).is_none() {
+        return look_first(ctx, lease, said);
+    }
+    let mut ask = Ask::of(why::REPLAY, request(ctx, lease, Op::Replay), said);
+    ask.evidence = Some(json!({"heard": said.source.word(), "intent": "replay", "fresh": fresh, "found_by": "meaning"}));
     Decision::Ask(ask)
 }

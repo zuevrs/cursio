@@ -15,6 +15,11 @@
 //! words ask for is decided from the words and the host's facts and nothing else (`decide`), and what comes out is a request of the boundary for the host to give the
 //! controller, or a word that the words are not for the screen. The tree is read first (`find`), and a thing is pointed at by its `ref` and never by a name or a place.
 //!
+//! What the voice can ask for is this and no more: to look, to point at the error, to point at the step that waits (never to do it: the person's yes is a hand on the screen),
+//! to hold the window back when the person speaks over the agent at work (by the first partial words, or by the last words when that is all the host has, and by typed words
+//! as well), to go on after being held back, to stop (a stop is never too late, whatever its age), and to repeat the kept steps (alone, or in a build that was made after a
+//! fix). What the person has to give first (the authority to work a window) is asked for in the answer and never taken from it.
+//!
 //! Until the Thread's controller calls `handle` no word reaches the screen, and the voice that is there already (the conversation in `voice`, which sends final words to the
 //! Thread) is not touched: a screen that nothing is wired to listens to nobody.
 
@@ -33,20 +38,24 @@ mod wire;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use context::{Authority, Context, Lease, Said, Scope};
-pub(crate) use decide::{Decision, decide};
+pub(crate) use context::{Authority, Context, Lease, Pending, Said, Scope};
+pub(crate) use decide::{ASK_AGAIN_WITHIN_MS, Decision, Need, decide};
 
 /// The door of the boundary, version 1: a request in, an answer out.
 ///
 /// Request: `{"v": 1, "utterance": {...}, "host": {...}}`. The `utterance` is `{"kind": "partial" | "final", "text": ..., "source": "voice" | "typed", "capture", "seq",
 /// "at_ms"}`. The `host` is `{"thread", "caller": "person", "now_ms", "lease"?, "voice"?, "seen"?}` where `lease` is the controller's `LeaseFacts` (`id`, `thread`, `window`,
-/// `generation`, `frame`, `scope`, `authority`, `left_ms`, `paused`; none: nothing is lent), `voice` is `{"capture", "latest"}` (the microphone's opening that is listened to
-/// now, and the place of its newest partial) and `seen` is `{"frame", "tree"}` (the last look at the window).
+/// `generation`, `frame`, `scope`, `authority`, `left_ms`, `paused`; none: nothing is lent), `voice` is `{"capture", "latest", "working", "can_replay", "pending"}` (the
+/// microphone's opening that is listened to now and the place of its newest partial; whether the agent is working the window right now; whether the Thread has kept steps to
+/// repeat; and the one step that waits for the person's yes: `{"selector", "action", "previewed"}`, by what the element is and the kind of its action) and `seen` is
+/// `{"frame", "tree"}` (the last look at the window).
 ///
 /// Answer: always `v`, `ok` (a bool), `reason` (words for a person), `route`, `why` (a word that never changes) and `consume`, and `code` when not `ok`. The route is `pass` (not for
-/// the screen: the words go where they would have gone), `ignore` (a partial or stale words: nothing is done and the words are not taken for anything), `ask` (a `request` of the
-/// boundary for the controller, which the host gives it with `caller: person`; `consume`: the words are that request and not also a message to the agent; `next: "ask_again"`:
-/// when it is done, ask again with the same words and what was seen; `evidence`: what was found, for the strip to say) or `refuse` (`ok: false`, with the `code` of the boundary).
+/// the screen: the words go where they would have gone), `ignore` (a partial or stale words: nothing is done for the screen, and the words go on as they would have, as `consume: false`
+/// says of both), `ask` (a `request` of the boundary for the controller, which the host gives it with `caller: person`; `consume`: the words are that request and not also a
+/// message to the agent; `next: "ask_again"` and `within_ms`: when what is needed has been done, ask again with the same words and what was seen, for as long as that;
+/// `authority` (`{"needed", "scope", "level", "given": "on_screen"}`) and `approval` (`{"needed", "kind", "given": "on_screen"}`): what the person gives first, by hand, on the
+/// screen; `evidence`: what was found, for the strip to say) or `refuse` (`ok: false`, with the `code` of the boundary).
 pub(crate) fn handle(request: &serde_json::Value) -> serde_json::Value {
     wire::handle(request)
 }

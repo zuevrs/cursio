@@ -14,6 +14,14 @@ pub(super) enum Intent {
     Stop,
     /// Point at the error that is on the window, and nothing else.
     ShowError,
+    /// Go on, after being held back.
+    Resume,
+    /// Do the step that was proposed: it is shown first, and the person's yes is given on the screen, never here.
+    DoIt,
+    /// Repeat the kept steps on its own: it asks for the authority to work the window.
+    ReplayAlone,
+    /// The same, in a build that was made after a fix: the window is another one, so it is looked for and asked for again.
+    ReplayFresh,
 }
 
 /// Words that mean nothing to the command that they stand beside: politeness, a hesitation, the name of the app.
@@ -69,6 +77,61 @@ const SHOW_ERROR: &[&str] = &[
     "where is the error on the screen",
     "point at the error",
     "highlight the error",
+];
+
+/// What lets a held lease go on. Only the person's own explicit word does, and a silence or a regained focus never does.
+const RESUME: &[&str] = &[
+    "продолжай",
+    "продолжи",
+    "продолжить",
+    "продолжаем",
+    "поехали",
+    "возобнови",
+    "возобновить",
+    "давай дальше",
+    "resume",
+    "continue",
+    "go on",
+    "carry on",
+    "keep going",
+];
+
+/// What asks for the proposed step to be done. It is shown first, and nothing is done by the word.
+const DO_IT: &[&str] = &["сделай", "сделай это", "делай", "делай это", "выполни", "выполни это", "давай", "do it", "do that", "go ahead", "make it so"];
+
+/// What asks for the kept steps to be repeated without anyone's hand on the window.
+const REPLAY_ALONE: &[&str] = &[
+    "повтори сам",
+    "повтори сама",
+    "повтори это сам",
+    "повтори самостоятельно",
+    "сделай сам",
+    "сделай сама",
+    "сделай это сам",
+    "сделай самостоятельно",
+    "replay it yourself",
+    "repeat it yourself",
+    "do it yourself",
+    "run it yourself",
+    "repeat on your own",
+    "do it on your own",
+];
+
+/// What asks for the kept steps to be repeated in the build that was made after a fix.
+const REPLAY_FRESH: &[&str] = &[
+    "повтори в новой сборке",
+    "повтори на новой сборке",
+    "повтори в свежей сборке",
+    "повтори в новом билде",
+    "повтори на новом билде",
+    "повтори после исправления",
+    "проверь в новой сборке",
+    "проверь еще раз в новой сборке",
+    "replay on the new build",
+    "replay in the new build",
+    "repeat on the new build",
+    "run it again on the new build",
+    "try it again on the new build",
 ];
 
 /// The words of `text` as the grammar reads them: small letters in one form (`fold::lower`), `ё` as `е`, an apostrophe inside a word taken out (`don't` is `dont`), every other
@@ -132,6 +195,18 @@ pub(super) fn classify(words: &[String]) -> Option<Intent> {
     }
     if is_one_of(&core, SHOW_ERROR) {
         return Some(Intent::ShowError);
+    }
+    if is_one_of(&core, RESUME) {
+        return Some(Intent::Resume);
+    }
+    if is_one_of(&core, REPLAY_ALONE) {
+        return Some(Intent::ReplayAlone);
+    }
+    if is_one_of(&core, REPLAY_FRESH) {
+        return Some(Intent::ReplayFresh);
+    }
+    if is_one_of(&core, DO_IT) {
+        return Some(Intent::DoIt);
     }
     None
 }

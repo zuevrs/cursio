@@ -10,7 +10,10 @@ use serde_json::Value;
 pub(crate) enum Op {
     Preview,
     Show,
+    Pause,
     Stop,
+    Resume,
+    Replay,
 }
 
 impl Op {
@@ -18,7 +21,10 @@ impl Op {
         match self {
             Op::Preview => "preview",
             Op::Show => "show",
+            Op::Pause => "pause",
             Op::Stop => "stop",
+            Op::Resume => "resume",
+            Op::Replay => "replay",
         }
     }
 }
@@ -51,12 +57,15 @@ pub(crate) enum Authority {
 }
 
 impl Authority {
-    pub(crate) fn parse(word: &str) -> Option<Authority> {
-        match word {
-            "view" => Some(Authority::View),
-            "do" => Some(Authority::Do),
-            _ => None,
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Authority::View => "view",
+            Authority::Do => "do",
         }
+    }
+
+    pub(crate) fn parse(word: &str) -> Option<Authority> {
+        [Authority::View, Authority::Do].into_iter().find(|authority| authority.word() == word)
     }
 }
 
@@ -131,6 +140,17 @@ pub(crate) struct Seen {
     pub tree: Value,
 }
 
+/// A step that the agent proposed and the person has not yet said yes to: what it is, in the words of the boundary, and whether the person has been shown it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Pending {
+    /// The element as the agent named it: only the keys of a selector, and no place on the screen.
+    pub selector: Value,
+    /// What would be done to it, by its kind alone: what is typed is never kept here.
+    pub kind: &'static str,
+    /// The element has been pointed at, and the person has seen which it is.
+    pub previewed: bool,
+}
+
 /// The facts of the host that the words are decided against.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Context {
@@ -144,12 +164,27 @@ pub(crate) struct Context {
     pub capture: String,
     pub latest: u32,
     pub seen: Option<Seen>,
+    /// The agent is working the window right now: a person who speaks over it holds it back.
+    pub working: bool,
+    /// The Thread has kept steps that can be repeated.
+    pub can_replay: bool,
+    pub pending: Option<Pending>,
 }
 
 impl Context {
     /// A Thread with nothing lent and nothing seen, at a time.
     pub(crate) fn new(thread: &str, now_ms: u64) -> Context {
-        Context { thread: thread.to_string(), now_ms, lease: None, capture: String::new(), latest: 0, seen: None }
+        Context {
+            thread: thread.to_string(),
+            now_ms,
+            lease: None,
+            capture: String::new(),
+            latest: 0,
+            seen: None,
+            working: false,
+            can_replay: false,
+            pending: None,
+        }
     }
 
     pub(crate) fn state(&self) -> State {

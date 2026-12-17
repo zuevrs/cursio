@@ -2,11 +2,12 @@
 //!
 //! A request is one JSON object of version 1 with the words (`utterance`) and the host's facts (`host`, the key that the controller of the boundary also keeps for the
 //! host alone). The facts are the Thread, who is speaking, the host's clock, the lease the controller holds for the Thread (as `LeaseFacts` of the boundary), the
-//! microphone's own (`voice`) and the last look at the window (`seen`). The words are the one thing that is not trusted: nothing of them is believed but their letters.
+//! microphone's own (`voice`: what is listened to, whether the agent is working the window, whether steps are kept to repeat, and the one step that waits for a yes) and
+//! the last look at the window (`seen`). The words are the one thing that is not trusted: nothing of them is believed but their letters.
 //! A key that is not one of those is refused, and so is a key that would carry a grant, an identity or a claim of who is asking, wherever it is, and so is a request of
 //! the boundary itself (an `op`, a `selector`, an `action`): this door takes words and gives requests, and does not take them.
 
-use super::context::{Authority, Context, Kind, Lease, Said, Scope, Seen, Source};
+use super::context::{Authority, Context, Kind, Lease, Pending, Said, Scope, Seen, Source};
 use super::decide::{self, Decision, Why};
 use serde_json::{Map, Value, json};
 
@@ -22,7 +23,14 @@ const MOST_TEXT: usize = 4_096;
 const TOP_KEYS: &[&str] = &["v", "utterance", "host"];
 const HOST_KEYS: &[&str] = &["thread", "caller", "now_ms", "lease", "voice", "seen"];
 const LEASE_KEYS: &[&str] = &["id", "thread", "window", "generation", "frame", "scope", "authority", "left_ms", "paused"];
-const VOICE_KEYS: &[&str] = &["capture", "latest"];
+const VOICE_KEYS: &[&str] = &["capture", "latest", "working", "can_replay", "pending"];
+const PENDING_KEYS: &[&str] = &["selector", "action", "previewed"];
+/// The keys of a selector of the boundary that name an element by what it is. A place on the screen is none of them.
+const SELECTOR_KEYS: &[&str] = &["ref", "role", "name", "within", "nth"];
+/// The kinds of one action of the boundary: only the kind is kept here, and what would be typed or pressed is not.
+const ACTION_KINDS: &[&str] = &["click", "type", "key", "scroll", "focus"];
+/// The longest selector that is kept for pointing, in bytes of its JSON.
+const MOST_SELECTOR: usize = 2_000;
 const SEEN_KEYS: &[&str] = &["frame", "tree"];
 const SAID_KEYS: &[&str] = &["kind", "text", "source", "capture", "seq", "at_ms"];
 
@@ -45,6 +53,7 @@ pub(super) mod refusal {
     pub(crate) const BAD_ID: Why = Why::no("bad_request", "bad_id", "an opaque word is 1 to 128 characters of one line");
     pub(crate) const BAD_NUMBER: Why = Why::no("bad_request", "bad_number", "a number is whole and not negative");
     pub(crate) const BAD_LEASE: Why = Why::no("bad_request", "bad_lease", "a lease is as the boundary tells it");
+    pub(crate) const BAD_PENDING: Why = Why::no("bad_request", "bad_pending", "a step that waits for a yes is an element by what it is, and the kind of its action");
     pub(crate) const BAD_SEEN: Why = Why::no("bad_request", "bad_seen", "a look is a frame and a tree");
     pub(crate) const BAD_UTTERANCE: Why = Why::no("bad_request", "bad_utterance", "words are a kind and a text of a bounded length");
     pub(crate) const NEEDS_PERSON: Why = Why::no("needs_person", "needs_person", "only the person's own words are heard here: an agent's or a bot's are not");
@@ -76,8 +85,8 @@ pub(super) fn read(request: &Value) -> Result<(Context, Said), Why> {
         None | Some(Value::Null) => None,
         Some(lease) => lease_of(lease, thread)?,
     };
-    let (capture, latest) = match host.get("voice") {
-        None | Some(Value::Null) => (String::new(), 0),
+    let voice = match host.get("voice") {
+        None | Some(Value::Null) => Voice::default(),
         Some(voice) => voice_of(voice)?,
     };
     let seen = match host.get("seen") {
@@ -85,7 +94,8 @@ pub(super) fn read(request: &Value) -> Result<(Context, Said), Why> {
         Some(seen) => Some(seen_of(seen)?),
     };
     let said = said_of(top.get("utterance").ok_or(refusal::BAD_UTTERANCE)?)?;
-    Ok((Context { thread: thread.to_string(), now_ms, lease, capture, latest, seen }, said))
+    let Voice { capture, latest, working, can_replay, pending } = voice;
+    Ok((Context { thread: thread.to_string(), now_ms, lease, capture, latest, seen, working, can_replay, pending }, said))
 }
 
 /// The keys of an object, each of them allowed: a claim is refused as a claim, a key of a request of the boundary (at the top) as one, and any other as unknown.
@@ -138,13 +148,58 @@ fn lease_of(value: &Value, thread: &str) -> Result<Option<Lease>, Why> {
     Ok(Some(Lease { id: id.to_string(), window: window.to_string(), generation: generation.to_string(), frame, scope, authority, paused }))
 }
 
-/// The microphone's facts: the opening that is listened to now, and the place of the newest partial it has had.
-fn voice_of(value: &Value) -> Result<(String, u32), Why> {
+/// What the host says of the voice's side of the Thread.
+#[derive(Default)]
+struct Voice {
+    capture: String,
+    latest: u32,
+    working: bool,
+    can_replay: bool,
+    pending: Option<Pending>,
+}
+
+/// The microphone's facts: the opening that is listened to now, the place of the newest partial it has had, whether the agent is working the window right now, whether the
+/// Thread has kept steps to repeat, and the step that waits for a yes, if one does.
+fn voice_of(value: &Value) -> Result<Voice, Why> {
     let map = value.as_object().ok_or(refusal::BAD_HOST)?;
     keys(map, VOICE_KEYS, false)?;
     let capture = opaque(map, "capture")?.unwrap_or_default().to_string();
     let latest = number(map, "latest")?.map_or(Ok(0), u32::try_from).map_err(|_| refusal::BAD_NUMBER)?;
-    Ok((capture, latest))
+    let pending = match map.get("pending") {
+        None | Some(Value::Null) => None,
+        Some(pending) => Some(pending_of(pending)?),
+    };
+    Ok(Voice { capture, latest, working: flag(map, "working")?, can_replay: flag(map, "can_replay")?, pending })
+}
+
+/// A key that holds a bool, or none, which is no.
+fn flag(map: &Map<String, Value>, key: &str) -> Result<bool, Why> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(flag)) => Ok(*flag),
+        Some(_) => Err(refusal::BAD_HOST),
+    }
+}
+
+/// The step that waits for the person's yes: an element named by what it is (the agent's words, so only ever the keys of a selector, and bounded), the kind of its action, and
+/// whether the person has been shown it.
+fn pending_of(value: &Value) -> Result<Pending, Why> {
+    let map = value.as_object().ok_or(refusal::BAD_PENDING)?;
+    keys(map, PENDING_KEYS, false)?;
+    let selector = map.get("selector").filter(|selector| selector_is_fit(selector)).ok_or(refusal::BAD_PENDING)?;
+    let kind = match map.get("action") {
+        Some(Value::String(word)) => Some(word.as_str()),
+        Some(Value::Object(action)) => action.get("kind").and_then(Value::as_str),
+        _ => None,
+    };
+    let kind = ACTION_KINDS.iter().copied().find(|known| Some(*known) == kind).ok_or(refusal::BAD_PENDING)?;
+    Ok(Pending { selector: selector.clone(), kind, previewed: flag(map, "previewed")? })
+}
+
+/// A selector that names an element by what it is, and is not too big to be sent on.
+fn selector_is_fit(selector: &Value) -> bool {
+    let Some(map) = selector.as_object() else { return false };
+    !map.is_empty() && map.keys().all(|key| SELECTOR_KEYS.contains(&key.as_str())) && selector.to_string().len() <= MOST_SELECTOR
 }
 
 /// The last look at the window: the frame and the tree it showed.
@@ -212,6 +267,13 @@ pub(super) fn answer(decision: &Decision) -> Value {
         }
         if let Some(next) = ask.next {
             out.insert("next".into(), json!(next));
+            out.insert("within_ms".into(), json!(decide::ASK_AGAIN_WITHIN_MS));
+        }
+        if let Some(need) = &ask.authority {
+            out.insert("authority".into(), json!({"needed": true, "scope": need.scope.word(), "level": need.level.word(), "given": "on_screen"}));
+        }
+        if let Some(kind) = ask.approval {
+            out.insert("approval".into(), json!({"needed": true, "kind": kind, "given": "on_screen"}));
         }
         if let Some(evidence) = &ask.evidence {
             out.insert("evidence".into(), evidence.clone());
