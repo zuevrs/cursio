@@ -311,6 +311,10 @@ pub(super) fn signature_at(
         signature(item).hash(&mut hasher);
     }
     slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold, slot.over)).hash(&mut hasher);
+    // A message that a plugin draws is another row than one that Cursio draws, and is measured again when its tree comes (`message_book`); one that no plugin draws hashes what it always did.
+    if let Some(drawn) = super::message_book::marker(log, at, slots.get(at).is_none_or(|slot| matches!(slot.shown, Shown::Plain))) {
+        drawn.hash(&mut hasher);
+    }
     // A message that was said before the agent was up has the mark that says it waits, a line more in its row, until the agent has it. A row with no mark
     // hashes what it hashed before, so a conversation that has none is signed as it always was.
     if let Item::User { queued: false, .. } = item
@@ -1336,6 +1340,15 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             named(div().w_full().text_color(dim(theme)).child(SharedString::from(words)), move || format!("msg-toolong-{ix}")).into_any_element()
         } else {
             selection::HisWords::new(ix, SharedString::from(words), view.read_with(cx, |this, _| this.his_selected(ix)).ok().flatten(), theme.term.selection, view.clone()).into_any_element()
+        };
+        // What a plugin made of the words, when one draws what the person said and its tree is there: the tree, with the words as Cursio sets them where it places `body`. The card, its corner and its keys stay.
+        let set = match if too_long { None } else { super::message_book::user_tree(text, files, ix, view, cx) } {
+            Some(tree) => {
+                let mono = view.read_with(cx, |this, _| this.mono.clone()).unwrap_or_default();
+                let drawn = super::message_tree::draw(&tree, super::message_tree::Slots { body: Some(set), blocks: Vec::new() }, theme, &mono);
+                named(div().w_full().flex().flex_col().child(drawn), move || format!("chat-plugin-user-{ix}")).into_any_element()
+            }
+            None => set,
         };
         let spoken = div()
             .w_full()

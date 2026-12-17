@@ -50,6 +50,10 @@ pub struct Panel {
 #[derive(Debug, Serialize)]
 pub struct Answer {
     pub gave: Value,
+    /// For the function that draws a message (`render_message`): that the window would take what it gave as a tree, and how big it is. Not there for another function, nor for a tree
+    /// that the window would refuse, which is a problem of the report instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tree: Option<String>,
 }
 
 /// The most nodes of a panel that are written out in its outline, and the most lines that the code printed which are kept.
@@ -101,8 +105,35 @@ pub(super) fn rows(report: &Report) -> Vec<(&'static str, String)> {
     }
     if let (Some(asked), Some(answer)) = (&report.asked, &report.answer) {
         rows.push(("called", format!("{}({}) gave {}", say(&asked.function), asked.with, answer.gave)));
+        if let Some(tree) = &answer.tree {
+            rows.push(("tree", tree.clone()));
+        }
     }
     rows
+}
+
+/// What the window would make of what `render_message` gave for the message that was made up (`ask.with`): the tree is read by the function that reads every answer in the window, so a tree
+/// that the window would refuse is a problem here, in the same words, and one that it takes is described in a line. None for any other function.
+fn tree_check(ask: &Ask, gave: &Value, report: &mut Report) -> Option<String> {
+    if ask.function != crate::plugin_message::FUNCTION {
+        return None;
+    }
+    let listed = ask.with.get("blocks").and_then(Value::as_array).map_or(0, Vec::len);
+    match crate::plugin_message::tree::parse(gave, listed) {
+        Ok(tree) => {
+            let nodes = format!("{} node{}", tree.nodes, if tree.nodes == 1 { "" } else { "s" });
+            let message = match (tree.body, tree.blocks.len()) {
+                (true, _) => "the whole message is placed in it".to_string(),
+                (false, 0) => "the words of the message are not placed in it, so Cursio would not show them".to_string(),
+                (false, one) => format!("{one} block{} of the message {} placed in it", if one == 1 { "" } else { "s" }, if one == 1 { "is" } else { "are" }),
+            };
+            Some(format!("taken, {nodes}; {message}"))
+        }
+        Err(refusal) => {
+            report.fail(format!("the tree that `{}` gave is not taken: {}", crate::plugin_message::FUNCTION, say(&refusal.to_string())));
+            None
+        }
+    }
 }
 
 /// Runs the code of the plugin in `dir` once, and reads what the engine was asked for.
@@ -140,7 +171,10 @@ pub(super) fn run(manifest: &PluginManifest, dir: &Path, ask: Option<&Ask>, repo
         Ok(vm) => {
             if let Some(ask) = ask {
                 match vm.call(&ask.function, ask.with.clone()) {
-                    Ok(gave) => report.answer = Some(Answer { gave }),
+                    Ok(gave) => {
+                        let tree = tree_check(ask, &gave, report);
+                        report.answer = Some(Answer { gave, tree });
+                    }
                     Err(failure) => report.fail(format!("calling `{}` failed: {}", say(&ask.function), say(&failure.to_string()))),
                 }
             }

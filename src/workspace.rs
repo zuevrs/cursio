@@ -143,6 +143,8 @@ mod roster_card;
 mod roster_logic_tests;
 pub(crate) mod plugins;
 mod plugin_viewers;
+#[cfg(feature = "luau")]
+mod plugin_messages;
 pub(crate) mod plugin_panels;
 mod carry_on;
 mod lazy_shells;

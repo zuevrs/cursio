@@ -23,7 +23,7 @@ pub const MAX_FILES: usize = 8;
 
 /// The longest message that is offered to a plugin at all, in bytes: a longer one is drawn as Cursio draws it. A message that a plugin draws is one row of the Thread, whole, so the room
 /// that a message may take is held to what a person reads at a time (a long answer is otherwise cut into a row for each block, which a layout cannot do).
-pub const MAX_MESSAGE: usize = 32 * 1024;
+pub const MAX_MESSAGE: usize = 16 * 1024;
 
 /// What kind of block of a message a block of the subject is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

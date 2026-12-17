@@ -57,6 +57,8 @@ macro_rules! words {
                 }
             }
 
+            /// The word that a step goes by, which the tests read back.
+            #[cfg(test)]
             pub fn word(self) -> &'static str {
                 match self {
                     $(Self::$variant => $word),+
@@ -200,6 +202,7 @@ pub struct Tree {
 
 impl Tree {
     /// A tree that holds nothing but the whole message, which is what a message is with no plugin: the layout that Cursio draws.
+    #[cfg(test)]
     pub fn stock() -> Tree {
         Tree { root: Node::Body, nodes: 1, body: true, blocks: Vec::new() }
     }

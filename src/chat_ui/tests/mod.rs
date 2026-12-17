@@ -45,6 +45,8 @@ mod big_turn;
 mod slash_runs;
 mod never_ran_calls;
 mod media_row;
+// Which messages a plugin that draws messages is offered, and how the rows stand with it and without it.
+mod message_offers;
 mod model_menu_plan;
 mod models_odd_shapes;
 mod form_calm_rule;

@@ -20,7 +20,8 @@ use crate::luau_host::runner::{Runner, Standing};
 use crate::luau_host::told::Told;
 use crate::luau_host::{Spec, api};
 use crate::plugin_host::luau_door::EngineDoor;
-use crate::plugin_host::{ApprovalStore, Budgets, Engine, EngineEffect};
+use crate::plugin_host::{ApprovalStore, Budgets, Engine, EngineEffect, messages};
+use crate::plugin_message::choice::Candidate;
 use crate::plugin_proto::{LUAU_ENTRY, PluginStatus};
 
 /// What a plugin was started from: the digest of its manifest and the digest of the code that was read. Another pair is another plugin, and the one that runs is stopped for it.
@@ -45,6 +46,8 @@ struct Live {
     log_of: (u32, usize),
     /// The start (by the runner's count) and the reason that were last written to the log for the plugin's standing: a start that failed is written once, and so is a failure that came while it ran.
     said: Option<(u32, String)>,
+    /// What its manifest lets it draw of the messages of a Thread, when it asked (`plugin_host::messages::grant`): the one that was read with the code it runs, so that a manifest edited later grants nothing until the plugin is started again.
+    grant: Option<messages::Grant>,
 }
 
 /// Every plugin that the window runs.
@@ -95,6 +98,7 @@ impl Host {
     fn start(&mut self, run: Run, approvals: &ApprovalStore, now: Instant, out: &mut Vec<EngineEffect>) {
         let id = run.found.id.clone();
         let pinned = Pinned::of(&run);
+        let grant = run.found.manifest.as_ref().ok().and_then(messages::grant);
         let mut engine = Engine::new(self.budgets.clone(), self.data_dir.clone(), None, false);
         engine.sync(vec![run.found.clone()], &HashSet::from([id.clone()]), approvals, &BTreeMap::new(), now);
         let door = Arc::new(EngineDoor::new(engine, &id, &self.data_dir.join("plugin-pictures")));
@@ -111,7 +115,7 @@ impl Host {
         };
         let mut runner = Runner::new(self.budgets.clone(), make);
         let _ = runner.enable(now);
-        let mut live = Live { pinned, runner, door, log_of: (0, 0), said: None };
+        let mut live = Live { pinned, runner, door, log_of: (0, 0), said: None, grant };
         settle(&id, &mut live, now, out);
         self.live.insert(id, live);
     }
@@ -150,6 +154,24 @@ impl Host {
     /// for the peek, or the words of why it was not given; what the code did meanwhile comes out in the effects, as for a command.
     pub fn view(&mut self, plugin: &str, function: &str, argument: Json, now: Instant) -> (Result<Json, Told>, Vec<EngineEffect>) {
         self.call(plugin, function, argument, now)
+    }
+
+    /// Plugin `plugin` is asked for the tree of one message: its function `render_message` is called with `subject` (`plugin_message::subject`). The answer is the function's own, a tree for the Thread to read, or
+    /// the words of why it was not given; what the code did meanwhile comes out in the effects, as for a command.
+    pub fn render_message(&mut self, plugin: &str, subject: Json, now: Instant) -> (Result<Json, Told>, Vec<EngineEffect>) {
+        self.call(plugin, crate::plugin_message::FUNCTION, subject, now)
+    }
+
+    /// The plugins that could draw the messages of a Thread, as the choice (`plugin_message::choice`) looks at them: each that asked for it and holds the permission, whether its code runs, and
+    /// whether its switch is among `chosen`. A plugin that is not started in this window is not here at all.
+    pub fn message_candidates(&self, chosen: &[String]) -> Vec<Candidate> {
+        self.live
+            .iter()
+            .filter_map(|(id, live)| {
+                let grant = live.grant.as_ref()?;
+                Some(Candidate { id: id.clone(), api: grant.api, roles: grant.roles.clone(), runs: live.runner.standing() == Standing::Running, chosen: chosen.contains(id) })
+            })
+            .collect()
     }
 
     /// The function `function` of a plugin that runs, called with `argument`: what a command and a viewer have in common.

@@ -54,3 +54,14 @@ license = "MIT"
 capabilities = ["file_viewers"]
 tags = ["csv", "table", "viewer", "files"]
 source = "plugins/csv-table"
+
+[[plugin]]
+id = "thread-layouts"
+name = "Thread Layouts"
+version = "0.1.0"
+description = "Set the messages of a Thread as your own layout: the agent's under a name line and a rule, block by block, and yours with a small label and the names of the files that went along"
+author = "Cursio"
+license = "MIT"
+capabilities = ["messages"]
+tags = ["thread", "messages", "layout", "example"]
+source = "plugins/thread-layouts"

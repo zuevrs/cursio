@@ -873,6 +873,8 @@ pub(super) fn build_rows_range(
         let item_sig = sigs.get(ix - from).copied().unwrap_or(0);
         if let Item::Said(text) = item
             && matches!(slot.shown, Shown::Plain)
+            // An answer that a plugin draws is one row, whole (`message_book`): the tree places its blocks, which the rows of a long answer would stand apart.
+            && super::message_book::offer(log, ix, true).is_none()
             && let Some(cached) = ensure_split_said(said_blocks, ix, text)
         {
             let parts_len = cached.blocks.len();
@@ -1624,6 +1626,37 @@ fn spaced(block: AnyElement, gap: Option<f32>) -> AnyElement {
     }
 }
 
+/// An answer that a plugin drew: its tree, with the answer's own views where the tree places them. The words that the find lights are shared out to the views in the order of the answer and not in the order
+/// that the tree places them in, so that the place that is looked at is counted as the answer says its words (a tree that leaves a block out, or sets it first, does not move the numbers).
+#[allow(clippy::too_many_arguments)]
+fn plugin_answer(
+    tree: &crate::plugin_message::tree::Tree,
+    parts: &Arc<[SharedBlock]>,
+    ix: usize,
+    open_at: Option<usize>,
+    rest: &RefCell<Option<Lights>>,
+    motion: Option<&TextViewMotion>,
+    theme: Theme,
+    mono: &SharedString,
+    view: &WeakEntity<ChatView>,
+    cx: &App,
+) -> AnyElement {
+    let lit: Vec<Option<Lights>> = (0..parts.len()).map(|at| share(rest, |lights| parts[at].count(&lights.matcher))).collect();
+    let block = |at: usize| column_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx, motion, lit[at].clone());
+    let body = tree.body.then(|| {
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .children((0..parts.len()).map(|at| spaced(block(at), at.checked_sub(1).map(|up| gap_between(&parts[up], &parts[at])))))
+            .into_any_element()
+    });
+    let blocks = (0..parts.len()).map(|at| tree.blocks.contains(&at).then(|| block(at))).collect();
+    // The name tells a script that the answer is a plugin's drawing and not Cursio's (the rows of both are `chat-said-IX`).
+    let drawn = super::message_tree::draw(tree, super::message_tree::Slots { body, blocks }, theme, mono);
+    named(div().w_full().flex().flex_col().child(drawn), move || format!("chat-plugin-said-{ix}")).into_any_element()
+}
+
 /// What the agent says: Markdown, set in the parts that `blocks` cuts it into. What it said in a turn is copied from the end of the turn
 /// (see `footer_row`); a block of code has a way to copy itself, and a block of a diagram, a picture or a table is a card with the
 /// drawing of it (see `visual`). `writing` is the agent still saying it: a block that is not closed yet is shown as its source.
@@ -1645,6 +1678,8 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
     // The words that the find lights in this answer, shared out to its views in the order that they are drawn.
     let rest = RefCell::new(view.read_with(cx, |this, _| this.lights_of(ix, theme)).ok().flatten());
     let on_menu = view.clone();
+    // The tree that a plugin made for the answer, when one draws it and the tree is there: the answer's own views stand in it where it places them.
+    let tree = super::message_book::said_tree(text, ix, writing, &parts, view, cx);
     let body = div()
         .id(("chat-said-row", ix))
         .w_full()
@@ -1659,12 +1694,15 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
         .on_mouse_up(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseUpEvent, window, cx| {
             cx.stop_propagation();
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
-        })
-        .children((0..parts.len()).map(|at| {
+        });
+    let body = match tree {
+        Some(tree) => body.child(plugin_answer(&tree, &parts, ix, open_at, &rest, motion.as_ref(), theme, mono, view, cx)),
+        None => body.children((0..parts.len()).map(|at| {
             let mine = share(&rest, |lights| parts[at].count(&lights.matcher));
             let block = column_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx, motion.as_ref(), mine);
             spaced(block, at.checked_sub(1).map(|up| gap_between(&parts[up], &parts[at])))
-        }));
+        })),
+    };
     let body = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
         Some(stop) => crate::controls::key_stop(body, &stop, format!("msg-row-{ix}"), &theme),
         None => body,

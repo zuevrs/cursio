@@ -40,9 +40,16 @@ mod subject_tests;
 #[path = "plugin_message/book_tests.rs"]
 mod book_tests;
 
+#[cfg(test)]
+#[path = "plugin_message/guide_tests.rs"]
+mod guide_tests;
+
 /// The version of the contract that this Cursio speaks, which `[messages] api` of a manifest names and the subject says (`api`). A plugin that names another version is refused where its
 /// manifest is read (`plugin_host::messages`), and is never half understood.
 pub const API: u32 = 1;
+
+/// The function of a plugin's code that makes the tree of a message: it is called with the subject (`subject`) and returns the tree (`tree`).
+pub const FUNCTION: &str = "render_message";
 
 /// The key of the switch of a plugin's card that chooses it to draw messages: `[plugin.ID] messages = true` in the config file. It is a setting that the window reads itself, as
 /// `parallax` of a plugin that gives scenes is, and a plugin that declares `[messages]` gets the switch whether it writes the row or not (`plugin_host::messages`).
@@ -75,4 +82,9 @@ impl Role {
             _ => None,
         }
     }
+}
+
+/// The line that the log of the plugin gets when it is held down for messages (`book::Book::fault`): for how long, and the last thing that went wrong.
+pub fn held_line(why: &str) -> String {
+    format!("[window] messages: not drawn for {} seconds, because it failed three times in a minute (last: {why})", book::DOWN_FOR.as_secs())
 }

@@ -187,6 +187,80 @@ It returns the document, a tree of the nodes of a panel, and the peek shows it i
 
 `cursio plugin check DIR --call view_table --with JSON` runs the function once on data that you make up (the `input` above, as JSON), as the window would. The plugin `plugins/csv-table` is a viewer to copy: quoted fields, commas and line breaks inside quotes, text in any language, and a filter that finds words and never reads them as a pattern.
 
+## Draw the messages of a Thread
+
+A plugin of kind `luau` can set the messages of a Thread in a layout of its own: what a person said and what an agent said, one message at a time. Cursio draws every message as it always did until a person turns the plugin's switch on. The card of a plugin that has the table below shows the switch `Draw the messages of Threads`, which is off, and `messages = true` under `[plugin.ID]` in the config file is the same choice. Installing, updating or turning a plugin on never turns it on. One plugin draws at a time: with two switches on none draws, and the log of each says so. Turning the switch off, or the plugin off, gives the Thread back to Cursio.
+
+A plugin asks for this in `plugin.toml`. It says the word `messages` in `capabilities`, names `0.1.0-alpha.15` or newer in `engines.cursio` (a Cursio that is older would ignore the table, and this way it refuses the plugin and says which Cursio it needs), and has the table itself:
+
+```toml
+capabilities = ["messages"]
+
+[engines]
+cursio = "0.1.0-alpha.15"
+
+[messages]
+api = 1
+roles = ["agent", "user"]
+```
+
+- `api` is the version of this contract that the plugin was written for. It is `1`, and a plugin that names another is refused.
+- `roles` says which messages it draws, `"agent"`, `"user"` or both. A table with no `roles` means both.
+
+The code is the function `render_message`. It is called when a message that is complete comes into view, and again when the words of the message change. It is given the message as it is lent to a plugin, and nothing more:
+
+```lua
+function render_message(subject)
+  -- subject.role   = "agent" or "user"
+  -- subject.id     = "9f3a01c2-14"    the same each time for the same message of the same Thread
+  -- subject.agent  = "omp"            who is speaking, for a message of an agent, when it is known
+  -- subject.text   = "..."            the words of the message, subject.cut is true when they were cut short
+  -- subject.words  = 120              how many words the message has, subject.bytes how many bytes
+  -- subject.blocks = { { index = 1, kind = "prose", text = "..." }, { index = 2, kind = "code", lang = "lua", text = "..." } }
+  -- subject.files  = { "shot.png" }   the names, never the paths, of what went along with a message of a person
+  return { kind = "col", gap = "sm", children = { { kind = "text", text = "A reply", style = "caption" }, { kind = "body" } } }
+end
+```
+
+`subject.blocks` lists what the message is made of, in the order it stands: `prose`, `heading` (with `level`), `code` (with `lang`), `quote`, `list`, `call`, `rule` and `fold`. Each has the `text` it holds and `cut`, which is true when the text of the block was cut short. The function returns a tree, and the Thread draws it where the message stood. A tree is one node, which holds the others.
+
+The kinds are `col`, `row`, `text`, `badge`, `icon`, `rule`, `space`, `body` and `block`.
+
+- `col` and `row` hold `children`, one under another or side by side. They take `gap`, `pad`, `pad_x`, `pad_y`, `align`, `justify`, `width`, `fill`, `tone`, `edge` and `round`. `pad` is the room inside on every side, and `pad_x` and `pad_y` say it for the two directions.
+- `text` takes `text`, `style`, `weight`, `italic`, `ink`, `lines` (a whole number from 1 to 20, the rest is cut with an ellipsis) and `align`. `badge` takes `text` and `ink`.
+- `icon` is one drawn sign (`name`, `ink`), `rule` is a line across (`tone`) and `space` is room (`size`).
+- `body` is the whole message, drawn by Cursio as it draws it without a plugin. `block` (with `index`, from 1) is one block of `subject.blocks`, drawn the same way. Use `body` or blocks, never both, and place a block once.
+
+A property has no number, colour or font. It takes one of a few words, each a step of a scale that Cursio keeps, in the colours of the theme in use.
+
+- `gap`, `pad`, `pad_x`, `pad_y` and `size` take one of `none`, `xs`, `sm`, `md` and `lg`.
+- `align` of a box takes one of `start`, `center`, `end` and `stretch`.
+- `justify` takes one of `start`, `center`, `end` and `between`.
+- `width` takes one of `fill`, `fit`, `half` and `wide`.
+- `tone` takes one of `neutral`, `accent`, `ok`, `warn` and `danger`.
+- `fill` takes one of `none`, `quiet` and `tint`.
+- `edge` takes one of `none`, `start`, `end`, `top` and `bottom`.
+- `round` takes one of `none`, `small` and `card`.
+- `ink` takes one of `normal`, `dim`, `faint`, `accent`, `ok`, `warn` and `danger`.
+- `style` takes one of `body`, `small`, `caption`, `title`, `heading` and `code`.
+- `weight` takes one of `normal` and `strong`.
+- `align` of a text takes one of `start`, `center` and `end`.
+- `name` of an icon takes one of `agent`, `check`, `alert`, `star`, `sparkles`, `file`, `code`, `think`, `zap`, `pin`, `eye`, `chat`, `terminal`, `globe` and `pencil`.
+
+A tree is read once, and strictly. A kind or a property that is not listed, a word that is not one of the steps, a second `body`, a block that the message does not have, or a tree over the limits refuses the whole tree, in words that say which node is wrong, and the message stays as Cursio draws it. A tree may have 160 nodes, 8 levels, 2 KiB of words in a node and 16 KiB in all, and may place 64 blocks.
+
+What a plugin is given and what it cannot do:
+
+- It is given the one message and nothing else: no other message, no transcript, no path, no file, no shell, no network and no agent. The subject holds 24 KiB of the words of a message, 1 KiB of each block, 64 blocks and 8 file names at most. A message of more than 16 KiB, one that has no words, and one that still waits in the queue are drawn by Cursio.
+- A message that is still being written is drawn by Cursio as it comes in, and is offered to the plugin when it is complete. Until the tree arrives a message is Cursio's, and it changes when the tree comes, with the Thread keeping its place. An answer that comes late, or for words that have changed since, is dropped.
+- A tree draws and nothing else. It has nothing to press, type in or drag, and no node that is laid over another or leaves the box of its message. Its own words are plain: no Markdown, no link and no picture, and the characters that move or hide words are left out.
+- The buttons of a message, its menu, the questions that wait for an answer, the permissions, the warnings, a failure and the end of a turn are Cursio's. They are never offered to a plugin, and no tree can stand in for one of them or cover it.
+- The words of a message stay the message's. `body` and `block` are the real views, so selecting, searching, links, code blocks, copy and quote work as they do without a plugin, and copy gives the words as they were said, whatever the tree sets round them.
+
+A plugin has 400 ms to answer for a message. 6 asks are out at once, 64 wait, and the last 256 trees are kept. A plugin that is late or fails 3 times within a minute is set aside for 2 minutes: every message is Cursio's, the log of the plugin says why, and it is asked again after that. A plugin that is turned off, that does not load, or that the window stops for running too long gives the Thread back at once.
+
+`cursio plugin check DIR --call render_message --with JSON` runs the function once on a message that you make up (the `subject` above, as JSON), as the window would, and reads the tree it gives as the window does: a line `tree` says that it is taken, or the check fails and says which node is wrong. The plugin `plugins/thread-layouts` is a layout to copy: it sets an answer under a name line and a rule, block by block, with the headings of a long answer in one line, and it sets what a person said under a small label with the names of the files that went along.
+
 ## An example to copy
 
 The folder [`plugins/project-grounds`](../plugins/project-grounds/plugin.toml) is a plugin of this repository to copy from; the app does not carry it (the scenes that come with the app are those of Open Scenes). It gives the Threads a choice of grounds: twelve painted scenes, each in three layers (a sky, a far layer and a near one) that move a little with the pointer, and the far and the near one also drift slowly on their own. The row `Scene parallax`, under the background in Settings, Appearance, says how far (Off, Subtle, Normal or Deep): it is the choice `parallax` in the plugin's own `[[settings]]`, and the step that a person picks is kept in `[plugin.project-grounds]`. It also has a few lines of Luau that choose a ground for a project. A project that is named in `grounds.luau` gets the scene that is written there, and any other gets one by the letters of its folder's name, so a project keeps its ground from one day to the next.

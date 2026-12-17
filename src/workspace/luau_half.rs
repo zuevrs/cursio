@@ -33,6 +33,9 @@ pub(crate) struct LuauHalf {
     wake: Option<UnboundedSender<Said>>,
     #[cfg(feature = "luau")]
     _hears: Option<Task<()>>,
+    /// Where the Thread's asks for the trees of messages go: the thread's orders, which are here once the half is (`message_book`).
+    #[cfg(feature = "luau")]
+    orders: std::rc::Rc<std::cell::RefCell<Option<std::sync::mpsc::Sender<Order>>>>,
     /// How each plugin that is on stands, as the half last said.
     pub(super) standing: BTreeMap<String, PluginStatus>,
     /// The list as the server last said it, before `standing` is laid over it.
@@ -101,6 +104,24 @@ impl Workspace {
                 }
             }
         }));
+        // The Thread asks for the tree of a message through the half, and each ask has a little while: what is not drawn by then stays what Cursio draws.
+        let (orders, weak, asyncly) = (self.plugin_state.luau.orders.clone(), cx.entity().downgrade(), cx.to_async());
+        crate::chat_ui::message_book::install(std::rc::Rc::new(move |asks| {
+            for ask in asks {
+                let ticket = ask.id;
+                if let Some(orders) = orders.borrow().as_ref() {
+                    let by = std::time::Instant::now() + crate::plugin_message::book::WAIT;
+                    let _ = orders.send(Order::Render { plugin: ask.plugin, ticket, subject: ask.subject, blocks: ask.blocks, by });
+                }
+                let weak = weak.clone();
+                asyncly
+                    .spawn(async move |cx| {
+                        cx.background_executor().timer(crate::plugin_message::book::WAIT).await;
+                        weak.update(cx, |this, cx| this.plugin_message_due(ticket, cx)).ok();
+                    })
+                    .detach();
+            }
+        }));
         self.luau_follow();
     }
 
@@ -124,12 +145,16 @@ impl Workspace {
         let luau = &mut self.plugin_state.luau;
         if luau.half.is_none() {
             let Some(wake) = luau.wake.clone().filter(|_| any) else { return };
-            luau.half = Some(Half::start(move |said| {
+            let half = Half::start(move |said| {
                 let _ = wake.unbounded_send(said);
-            }));
+            });
+            *luau.orders.borrow_mut() = Some(half.sender());
+            luau.half = Some(half);
         }
         if let Some(half) = &luau.half {
             half.send(Order::Sync(wanted));
+            // Who draws the messages of Threads is the half's to work out, from what runs and from the switches that this computer's file has.
+            half.send(Order::Messages(crate::plugin_message::choice::chosen(&self.config)));
         }
     }
 
@@ -147,6 +172,13 @@ impl Workspace {
         let Some(half) = self.plugin_state.luau.half.as_ref().filter(|_| code && self.machine.is_none()) else { return false };
         half.send(Order::View { plugin: plugin.to_string(), function: function.to_string(), ticket, argument });
         true
+    }
+
+    /// A line for the log of plugin `plugin`, from what only the window knows.
+    pub(super) fn luau_note(&mut self, plugin: &str, line: String) {
+        if let Some(half) = &self.plugin_state.luau.half {
+            half.send(Order::Note { plugin: plugin.to_string(), line });
+        }
     }
 
     /// What the half said: what the code drew is drawn as what a program drew is, and how the plugins stand is laid over the list.
@@ -170,6 +202,8 @@ impl Workspace {
             }
             Said::Problem { message } => self.plugin_problem(&message, window, cx),
             Said::Viewed { plugin, ticket, drawn } => self.preview_viewer_answer(&plugin, ticket, drawn, window, cx),
+            Said::Messages(resolved) => self.plugin_messages_provider(resolved, cx),
+            Said::Rendered { ticket, tree } => self.plugin_message_answer(ticket, tree, cx),
         }
     }
 }

@@ -38,3 +38,5 @@ mod host_tests;
 mod half_tests;
 #[cfg(test)]
 mod viewing_tests;
+#[cfg(test)]
+mod messaging_tests;

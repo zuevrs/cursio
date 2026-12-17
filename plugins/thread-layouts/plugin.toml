@@ -1,0 +1,15 @@
+id = "thread-layouts"
+name = "Thread Layouts"
+version = "0.1.0"
+description = "Set the messages of a Thread as your own layout: the agent's under a name line and a rule, block by block, and yours with a small label and the names of the files that went along"
+kind = "luau"
+capabilities = ["messages"]
+
+[engines]
+cursio = "0.1.0-alpha.15"
+
+# It draws the messages of Threads, the agent's and yours, with its function `render_message` in init.luau, and only once the switch `Draw the messages of Threads` in its card is on. The buttons, the questions
+# and the warnings of a Thread are never its to draw.
+[messages]
+api = 1
+roles = ["agent", "user"]

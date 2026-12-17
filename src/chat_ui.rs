@@ -204,6 +204,9 @@ mod turn;
 mod undo;
 mod unread;
 mod user_box;
+// The messages that a plugin draws: which are offered to it, what it answered, and the tree drawn (`plugin_message`).
+pub(crate) mod message_book;
+mod message_tree;
 pub(crate) mod visual;
 mod rows;
 mod row_items;
