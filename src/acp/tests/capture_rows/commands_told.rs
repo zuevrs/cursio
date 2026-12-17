@@ -110,3 +110,68 @@ fn no_command_row_of_a_hermes_recording_holds_a_bullet_of_its_terminal_result() 
         }
     }
 }
+
+/// The Thread of a recording, run live, with each frame that the agent said given to `change` first: one frame of a real command, ended the way another command would end.
+fn live_changed(name: &str, vendor: VendorId, change: impl Fn(&mut Value)) -> Rig {
+    let mut steps = steps_of(&read(name));
+    for step in &mut steps {
+        if let Step::Agent(line) = step {
+            change(line);
+        }
+    }
+    let mut rig = Rig::new(vendor, None);
+    rig.run(&steps);
+    rig
+}
+
+/// How the row of a call stands.
+fn state_of(rig: &Rig, id: &str) -> chat::ToolState {
+    let rows = rows_of(&rig.log);
+    row_for(&rows, id).unwrap_or_else(|| panic!("the recording has no row {id}")).state
+}
+
+#[test]
+fn a_command_of_devin_that_came_out_with_a_code_says_it_though_the_update_that_ends_the_call_has_no_word_of_it() {
+    // `git status` in a folder that is no repository: the words and the code (`_meta.terminal_exit`) come in updates that are still `in_progress`, and the update that ends the call is
+    // `completed` and nothing more.
+    let rig = live("devin-2026-12-11-plan", VendorId::Devin);
+    assert_eq!(told_of(&rig, "T3"), (vec!["fatal: not a git repository (or any of the parent directories): .git".to_string()], Some(128)));
+    assert_eq!(state_of(&rig, "T3"), chat::ToolState::Done);
+}
+
+#[test]
+fn a_command_that_cursor_agent_ends_as_completed_with_a_code_says_what_the_shell_said_and_the_code() {
+    // The program ends every call of its shell tool `completed`, the ones that came out with a code too, and gives what the shell said in `rawOutput`. The recording is of a command that
+    // went well; this one ends the way a failed command does.
+    let failed = |line: &mut Value| {
+        if let Some(update) = line.pointer_mut("/params/update")
+            && update["toolCallId"] == "T1"
+            && update["status"] == "completed"
+        {
+            update["rawOutput"] = json!({"exitCode": 2, "stdout": "", "stderr": "sleep: invalid time interval\n"});
+        }
+    };
+    let rig = live_changed("cursor-2026-11-25-long-command", VendorId::Cursor, failed);
+    assert_eq!(told_of(&rig, "T1"), (vec!["sleep: invalid time interval".to_string()], Some(2)));
+    assert_eq!(state_of(&rig, "T1"), chat::ToolState::Done, "the agent said the call is completed");
+    assert_eq!(told_of(&live("cursor-2026-11-25-long-command", VendorId::Cursor), "T1"), (Vec::new(), None));
+}
+
+#[test]
+fn a_command_of_grok_that_came_out_with_a_code_says_what_it_printed_and_the_code_and_not_the_exit_line_of_its_words_for_the_model() {
+    // The recorded `echo done`, ended with what a command that came out with 1 would have where the program puts it: the words in `content`, the code in `rawOutput`, and over the words
+    // that it gives its model the line `exit: 1`.
+    let failed = |line: &mut Value| {
+        if let Some(update) = line.pointer_mut("/params/update")
+            && update["toolCallId"] == "T2"
+            && update["status"] == "completed"
+        {
+            update["content"][0]["content"]["text"] = json!("boom\n");
+            update["rawOutput"]["exit_code"] = json!(1);
+            update["rawOutput"]["output_for_prompt"] = json!("exit: 1\nboom\n");
+        }
+    };
+    let rig = live_changed("grok-2026-12-11-history", VendorId::Grok, failed);
+    assert_eq!(told_of(&rig, "T2"), (vec!["boom".to_string()], Some(1)));
+    assert_eq!(told_of(&live("grok-2026-12-11-history", VendorId::Grok), "T2"), (vec!["done".to_string()], None));
+}
