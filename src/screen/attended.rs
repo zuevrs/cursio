@@ -84,6 +84,11 @@
 //! finds no lease, or one already held back, changes nothing, so a monitor may send every input it sees. The voice cannot say yes to a risky action: that is a
 //! click on the question (`approve`), never a word.
 //!
+//! Every way a lease is held or ends has a reason of its own in the events, so that the strip can say whose doing it was: held back (`Pause`) by the person's own Pause
+//! (`Person`), their hands on the mouse or the keyboard (`Manual`), a question to the agent (`Question`), the window not in front (`Focus`), or the agent's own request
+//! (`Agent`); ended (`Ended`) by the person's stop (`Stopped`), two Escapes (`Escape`), the agent saying it is done (`Agent`), the time (`Expired`), the Thread (`ThreadEnded`),
+//! another window (`Replaced`) or the window going (`WindowGone`).
+//!
 //! What the person says to a Thread goes to the spoken front (`attended_voice::handle`) through `Controller::hear(front, thread, utterance, mic)`. The controller gives
 //! the front the facts that only it holds (the Thread, the person, the clock, the lease, whether steps are kept to be repeated, the one step that waits for a yes, the last
 //! tree the agent was given) and carries out what the front asks as the person's own, but only as far as a word goes: `preview`, `show`, `pause`, `resume` and `stop`, never

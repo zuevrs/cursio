@@ -176,9 +176,11 @@ fn a_repeat_asks_for_the_authority_to_work_first_and_a_word_never_gives_it() {
     let grant = rig.grant_for(THREAD, Authority::Do, 600_000);
     let frame = rig.look(THREAD, &grant)["frame"].clone();
     assert_eq!(rig.click(THREAD, &grant, &frame, "Save")["ok"], true);
-    // With the authority the words are the agent's, which repeats under its own lease: the lease is left as it is.
-    assert_eq!(hear(&rig, "repeat it yourself"), Heard::Pass);
+    // With the authority the words are the agent's, which repeats under its own lease: they go on to it, the lease is left as it is, and no word repeats anything.
+    let heard = hear(&rig, "repeat it yourself");
+    assert!(matches!(heard, Heard::Pass | Heard::Asked { consume: false, .. }), "{heard:?}");
     assert_eq!(rig.fake.pauses(), 0, "the person sent the agent on, and did not talk to it");
+    assert_eq!(rig.fake.clicks(), ["Save"]);
 
     for (what, lent) in [("nothing is lent", None), ("only looking is lent", Some(Authority::View))] {
         rig.controller.signal(Signal::Stop);

@@ -472,8 +472,8 @@ fn a_window_that_is_closed_or_is_a_new_one_ends_the_lease() {
 
 #[test]
 fn every_pause_and_every_end_has_a_word_of_its_own() {
-    let pauses = [Pause::Manual, Pause::Question, Pause::Focus, Pause::Agent].map(Pause::word);
-    let ends = [Ended::Stopped, Ended::Expired, Ended::ThreadEnded, Ended::Replaced, Ended::WindowGone].map(Ended::word);
+    let pauses = [Pause::Manual, Pause::Question, Pause::Focus, Pause::Agent, Pause::Person].map(Pause::word);
+    let ends = [Ended::Stopped, Ended::Expired, Ended::ThreadEnded, Ended::Replaced, Ended::WindowGone, Ended::Escape, Ended::Agent].map(Ended::word);
     for words in [pauses.as_slice(), ends.as_slice()] {
         let mut sorted = words.to_vec();
         sorted.sort_unstable();

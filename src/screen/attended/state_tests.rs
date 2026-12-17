@@ -59,7 +59,7 @@ fn a_view_built_late_draws_what_one_that_was_there_from_the_start_draws() {
     rig.ask(&Rig::person(), json!({ "v": 1, "op": "pause" }));
     same(&rig, "held");
     let held = now(&rig);
-    assert_eq!(held.lent.as_ref().and_then(|lent| lent.held), Some(Pause::Manual));
+    assert_eq!(held.lent.as_ref().and_then(|lent| lent.held), Some(Pause::Person), "the person's own Pause is not their hands on the mouse");
     assert!(held.asking.is_none(), "a question is taken back when the lease is held");
     rig.controller.resume(THREAD).unwrap();
     same(&rig, "gone on");

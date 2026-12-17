@@ -119,7 +119,7 @@ fn two_escapes_in_quick_succession_take_the_lease_away_and_one_does_not() {
     assert_eq!(rig.fake.stops(), 1, "the backend dropped what it had queued");
     let refused = rig.click(THREAD, &grant, &seen["frame"], "Save");
     assert_eq!(code(&refused), "revoked", "{refused}");
-    assert!(rig.told().iter().any(|event| matches!(event, Event::Ended { why: Ended::Stopped, .. })));
+    assert!(rig.told().iter().any(|event| matches!(event, Event::Ended { why: Ended::Escape, .. })), "two Escapes are their own reason");
     assert!(rig.logged().contains("lease taken away (double Escape)"), "{}", rig.logged());
 }
 
@@ -182,4 +182,35 @@ fn no_word_of_an_agent_is_a_signal() {
     }
     assert_eq!(code(&rig.ask(&agent, json!({ "v": 1, "op": "resume", "lease": grant.lease }))), "needs_person");
     assert_eq!(rig.fake.pauses(), 0);
+}
+
+#[test]
+fn a_pause_and_an_end_say_who_it_was_that_asked() {
+    let rig = Rig::new();
+    let grant = rig.grant(THREAD, Authority::Do);
+    let held = |rig: &Rig, who: &super::Asker| rig.ask(who, json!({ "v": 1, "op": "pause", "lease": grant.lease }));
+    held(&rig, &Rig::person());
+    rig.controller.resume(THREAD).unwrap();
+    held(&rig, &Rig::agent(THREAD));
+    rig.controller.resume(THREAD).unwrap();
+    rig.controller.signal(Signal::ManualInput);
+    assert_eq!(held_for(&rig), [Pause::Person, Pause::Agent, Pause::Manual]);
+
+    // The agent that says it is done is not the person who stops it, and neither is two Escapes.
+    let ended = |rig: &Rig| -> Vec<Ended> {
+        rig.told()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Ended { why, .. } => Some(why),
+                _ => None,
+            })
+            .collect()
+    };
+    rig.ask(&Rig::agent(THREAD), json!({ "v": 1, "op": "stop", "lease": grant.lease }));
+    let told = rig.look(THREAD, &grant);
+    assert_eq!((code(&told), ended(&rig)), ("revoked", vec![Ended::Agent]), "{told}");
+    assert!(told["reason"].as_str().is_some_and(|reason| reason.contains("agent")), "{told}");
+    let grant = rig.grant(THREAD, Authority::Do);
+    rig.ask(&Rig::person(), json!({ "v": 1, "op": "stop", "lease": grant.lease }));
+    assert_eq!(ended(&rig), [Ended::Agent, Ended::Stopped]);
 }

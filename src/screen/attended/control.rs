@@ -367,7 +367,7 @@ impl Controller {
             if request.lease.as_ref().is_some_and(|claimed| *claimed != lease.id) {
                 return Refusal::new(Code::WrongLease, "that is not the lease the host holds").into();
             }
-            desk.end(Ended::Stopped)
+            desk.end(if asker.caller == Caller::Person { Ended::Stopped } else { Ended::Agent })
         };
         if ended.is_some() {
             self.tell_adapter("stop", asker);
@@ -386,7 +386,7 @@ impl Controller {
             if request.lease.as_ref().is_some_and(|claimed| *claimed != lease.id) {
                 return Refusal::new(Code::WrongLease, "that is not the lease the host holds").into();
             }
-            desk.hold(if asker.caller == Caller::Person { Pause::Manual } else { Pause::Agent })
+            desk.hold(if asker.caller == Caller::Person { Pause::Person } else { Pause::Agent })
         };
         if held {
             self.tell_adapter("pause", asker);

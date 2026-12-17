@@ -95,7 +95,7 @@ impl Controller {
             desk.last_escape = if double { None } else { Some(now) };
             double
         };
-        double && self.take_away("double Escape", Ended::Stopped)
+        double && self.take_away("double Escape", Ended::Escape)
     }
 
     /// Lets the held lease go on, as the person's own word: the same as `resume` of the Thread that holds it.

@@ -21,6 +21,8 @@ pub enum Pause {
     Focus,
     /// The agent held itself back to ask.
     Agent,
+    /// The person pressed Pause, or said it. Hands on the mouse or the keyboard are `Manual`.
+    Person,
 }
 
 impl Pause {
@@ -30,6 +32,7 @@ impl Pause {
             Pause::Question => "question",
             Pause::Focus => "focus",
             Pause::Agent => "agent",
+            Pause::Person => "person",
         }
     }
 
@@ -39,6 +42,7 @@ impl Pause {
             Pause::Question => "held back because the person asked something",
             Pause::Focus => "held back because the window is not in front",
             Pause::Agent => "held back at the agent's own request",
+            Pause::Person => "held back because the person paused it",
         }
     }
 }
@@ -47,7 +51,7 @@ impl Pause {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
 pub enum Ended {
-    /// The person (double Esc, the stop button, the word) or the agent stopped it.
+    /// The person stopped it: the stop button, or the word.
     Stopped,
     Expired,
     /// The Thread it was for ended.
@@ -56,6 +60,10 @@ pub enum Ended {
     Replaced,
     /// The window closed, or is another one now.
     WindowGone,
+    /// The person pressed Escape twice.
+    Escape,
+    /// The agent said it is done.
+    Agent,
 }
 
 impl Ended {
@@ -66,6 +74,8 @@ impl Ended {
             Ended::ThreadEnded => "thread_ended",
             Ended::Replaced => "replaced",
             Ended::WindowGone => "window_gone",
+            Ended::Escape => "escape",
+            Ended::Agent => "agent",
         }
     }
 
@@ -77,6 +87,8 @@ impl Ended {
             Ended::ThreadEnded => Refusal::new(Code::Revoked, "the Thread this was for has ended"),
             Ended::Replaced => Refusal::new(Code::Revoked, "the person chose another window: look again"),
             Ended::WindowGone => Refusal::new(Code::WindowGone, "the window is not there any more"),
+            Ended::Escape => Refusal::new(Code::Revoked, "the person pressed Escape twice: do not ask again, say in the Thread what is needed"),
+            Ended::Agent => Refusal::new(Code::Revoked, "the agent ended this itself: the person gives it again"),
         }
     }
 }
