@@ -60,6 +60,14 @@
 //! The host builds the one controller and hands it to `install`; the code that carries an agent's words into the app calls `door(&Asker, &request)`, which
 //! fails closed until then.
 //!
+//! ## A replay
+//!
+//! After a code fix and a fresh build the window is another one, the old lease went with it, and the person lends the new window. `replay` (with the new
+//! `lease`, `window` and `generation`) then does steps again: the `recipe` the agent gives, or the steps this Thread has worked (kept in memory while the Thread is
+//! open, each naming its element by what it is, never by a reference of a frame or a place). Each step is a look at the window and one `act` on an element found
+//! afresh, with every check an act has: the policy, the person's yes to a risky step, the person's hands. It stops at the first step that is not done and says how
+//! far it got (`evidence.replayed` of `evidence.of`), so that the agent can go on with the steps that are left. A bot prepares a replay and does not do it.
+//!
 //! ## What the person's hands and voice do
 //!
 //! The native layers and the voice call `Controller::signal(Signal)`, which holds nothing of what was said or where: `ManualInput` (a hand on the mouse or
@@ -108,6 +116,8 @@ mod budget_tests;
 mod door_tests;
 #[cfg(test)]
 mod lifetime_tests;
+#[cfg(test)]
+mod replay_tests;
 #[cfg(test)]
 mod route_tests;
 #[cfg(test)]

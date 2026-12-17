@@ -6,15 +6,18 @@
 //! or a lease that is not as it was when the request began, is refused. `stop` and `pause` are the exception that proves it: they only take power
 //! away, so they never wait for a request that is in the middle of the window.
 
+mod replay;
 mod signal;
 
 pub use signal::{DOUBLE_ESC_MS, Signal};
 
-use super::approval::{self, APPROVAL_MS, Declined, Pending, Ticket};
+use super::approval::{self, APPROVAL_MS, Declined, Fingerprint, Pending, Ticket};
 use super::budget::{self, Stats, Used};
 use super::lease::{Desk, Ended, Lease, Pause};
 use super::route::{Event, Intent, Target};
-use super::{Action, Adapter, Asker, Authority, Caller, Code, HOST_KEY, Host, Op, Refusal, Request, Response, Scope, forwarded};
+use super::{
+    Action, Adapter, Asker, Authority, Caller, Code, HOST_KEY, Host, Op, Refusal, Request, Response, Scope, Selector, Step, forwarded,
+};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -292,28 +295,17 @@ impl Controller {
 
     fn run(&self, asker: &Asker, request: &Request) -> Response {
         let app = self.desk.locked().lease.as_ref().map(|lease| lease.app.clone()).unwrap_or_default();
-        if matches!(request.op, Op::Preview | Op::Show | Op::Act) {
-            self.desk.locked().stats.entry(asker.thread.clone()).or_default().requests += 1;
-        }
         let reply = match request.op {
             Op::Stop => self.stop_by(asker, request),
             Op::Pause => self.pause_by(asker, request),
             Op::Resume => self.resume_by(asker, request),
-            Op::Preview | Op::Show | Op::Act => self.work(asker, request),
-            Op::Replay => not_connected("replay").into(),
+            Op::Preview | Op::Show | Op::Act => self.worked(asker, request),
+            Op::Replay => self.replay_by(asker, request),
         };
         let what = match &request.action {
             Some(action) => format!("{} {}", request.op.word(), action.kind()),
             None => request.op.word().to_string(),
         };
-        if !reply.ok && matches!(request.op, Op::Preview | Op::Show | Op::Act) {
-            let mut desk = self.desk.locked();
-            desk.stats.entry(asker.thread.clone()).or_default().refused += 1;
-            if request.op != Op::Preview {
-                let (code, reason) = (reply.code.unwrap_or(Code::Failed), reply.reason.clone());
-                desk.outbox.push(Event::Refused { thread: asker.thread.clone(), op: request.op, code, reason });
-            }
-        }
         let outcome = if reply.ok { "done".to_string() } else { format!("refused ({})", reply.code.unwrap_or(Code::Failed).word()) };
         (self.log)(&format!("attended: {} {what} in {}: {outcome}", asker.caller.word(), if app.is_empty() { "no window" } else { &app }));
         reply
@@ -480,11 +472,11 @@ impl Controller {
     }
 
     /// The person's yes for exactly this, if they have given it and it is still good: it is spent now.
-    fn take_ticket(&self, lease: &Lease, fingerprint: &str, now: u64) -> Option<String> {
+    fn take_ticket(&self, lease: &Lease, fingerprint: &Fingerprint, now: u64) -> Option<String> {
         let mut desk = self.desk.locked();
         desk.expire(now);
         let fits = desk.slate.ticket.as_ref().is_some_and(|ticket| {
-            ticket.lease == lease.id && ticket.fingerprint == fingerprint && lease.frame.as_deref() == Some(ticket.frame.as_str())
+            ticket.lease == lease.id && ticket.fingerprint == *fingerprint && lease.frame.as_deref() == Some(ticket.frame.as_str())
         });
         if fits { desk.slate.ticket.take().map(|ticket| ticket.id) } else { None }
     }
@@ -506,7 +498,7 @@ impl Controller {
         if desk.epoch != epoch {
             return Refusal::new(Code::Stale, "the lease changed while this was being asked").into();
         }
-        let same = |lease_id: &str, frame_seen: &str, seen: &str| lease_id == lease.id && frame_seen == frame && seen == fingerprint;
+        let same = |lease_id: &str, frame_seen: &str, seen: &Fingerprint| lease_id == lease.id && frame_seen == frame && *seen == fingerprint;
         if desk.slate.declined.as_ref().is_some_and(|no| same(&no.lease, &no.frame, &no.fingerprint)) {
             return Refusal::new(Code::Denied, "the person said no to this: do not ask again unless the screen is another one").into();
         }
@@ -709,6 +701,9 @@ impl Controller {
         match self.reconcile(&lease, &done, matches!(intent, Intent::Work(_))) {
             Ok(()) => {
                 if done.ok {
+                    if let (Intent::Work(action), Some(selector)) = (&intent, &request.selector) {
+                        self.keep_step(&asker.thread, selector, &target, action);
+                    }
                     let thread = asker.thread.clone();
                     self.announce(match intent {
                         Intent::Work(action) => Event::Worked { thread, target, kind: action.kind() },
@@ -719,6 +714,19 @@ impl Controller {
             }
             Err(refusal) => refusal.into(),
         }
+    }
+
+    /// Keeps what was just done as a step of the Thread's recipe, naming the element by what it is: a reference belongs to one frame and is of no use in another.
+    fn keep_step(&self, thread: &str, selector: &Selector, target: &Target, action: &Action) {
+        let semantic = match &selector.reference {
+            None => Some(selector.clone()),
+            Some(_) if !target.role.is_empty() && !target.name.is_empty() => {
+                Some(Selector { role: Some(target.role.clone()), name: Some(target.name.clone()), ..Selector::default() })
+            }
+            Some(_) => None,
+        };
+        let step = semantic.map(|selector| Step { selector, action: action.clone() });
+        self.desk.locked().recipes.entry(thread.to_string()).or_default().keep(step);
     }
 
     /// What happened, to be told once the request is over.

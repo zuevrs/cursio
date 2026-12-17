@@ -140,6 +140,21 @@ impl Fake {
         locked(&self.inner).frame += 1;
     }
 
+    /// A fresh build that no longer has the element called `name`.
+    pub fn without(&self, name: &str) {
+        locked(&self.inner).elements.retain(|element| element.name != name);
+    }
+
+    /// A fresh build that has one more element.
+    pub fn add(&self, element: Element) {
+        locked(&self.inner).elements.push(element);
+    }
+
+    /// A fresh build that lays its elements out in another order: a reference of the old tree points elsewhere.
+    pub fn reverse(&self) {
+        locked(&self.inner).elements.reverse();
+    }
+
     /// The window was closed and another with the same number opened: a new generation.
     pub fn recreate(&self) {
         let mut me = locked(&self.inner);

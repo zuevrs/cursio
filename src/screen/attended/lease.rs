@@ -6,7 +6,7 @@
 use super::approval::Slate;
 use super::budget::{Stats, Used};
 use super::route::Event;
-use super::{Authority, Code, LeaseFacts, Refusal, Scope};
+use super::{Authority, Code, LeaseFacts, MOST_STEPS, Refusal, Scope, Step};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Why a lease is held: after any of these only the person lets it go on.
@@ -120,6 +120,31 @@ impl Lease {
     }
 }
 
+/// What a Thread has worked so far, as steps that name their elements by what they are: kept in memory for as long as the Thread is open, to be done again
+/// against a fresh build. What was typed is in it, and `Debug` does not show it.
+#[derive(Clone, Default)]
+pub(super) struct Recipe {
+    pub steps: Vec<Step>,
+    /// Too long to keep, or a step whose element has no name to find it by: it is not offered for a replay.
+    pub broken: bool,
+}
+
+impl std::fmt::Debug for Recipe {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "Recipe({} steps{})", self.steps.len(), if self.broken { ", broken" } else { "" })
+    }
+}
+
+impl Recipe {
+    /// Keeps one more step, or notes that the recipe cannot be kept whole.
+    pub fn keep(&mut self, step: Option<Step>) {
+        match step {
+            Some(step) if self.steps.len() < MOST_STEPS => self.steps.push(step),
+            _ => self.broken = true,
+        }
+    }
+}
+
 /// What the controller holds of leases: the live one, and how the last one ended, so that an agent that comes back with it is told why.
 #[derive(Debug, Default)]
 pub(super) struct Desk {
@@ -137,6 +162,8 @@ pub(super) struct Desk {
     pub stats: BTreeMap<String, Stats>,
     /// When the person last pressed Escape, while there was a lease: a second one soon after takes it away.
     pub last_escape: Option<u64>,
+    /// What each open Thread has worked, to be done again.
+    pub recipes: BTreeMap<String, Recipe>,
 }
 
 impl Desk {
@@ -144,6 +171,7 @@ impl Desk {
     pub fn close(&mut self, thread: &str) -> Option<Lease> {
         self.threads.remove(thread);
         self.stats.remove(thread);
+        self.recipes.remove(thread);
         if self.lease.as_ref().is_some_and(|lease| lease.thread == thread) { self.end(Ended::ThreadEnded) } else { None }
     }
 

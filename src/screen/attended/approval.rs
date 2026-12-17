@@ -11,13 +11,23 @@ use super::{Action, Request};
 /// How long a question stays open, and how long a yes stays good.
 pub const APPROVAL_MS: u64 = 60_000;
 
+/// What a request would do, kept to be compared; whatever may have been typed in it is not shown by `Debug`.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Fingerprint(String);
+
+impl std::fmt::Debug for Fingerprint {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("Fingerprint(..)")
+    }
+}
+
 /// What is asked of the person, until they answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Pending {
     pub id: String,
     pub lease: String,
     pub frame: String,
-    pub fingerprint: String,
+    pub fingerprint: Fingerprint,
     pub expires_ms: u64,
 }
 
@@ -27,7 +37,7 @@ pub(super) struct Ticket {
     pub id: String,
     pub lease: String,
     pub frame: String,
-    pub fingerprint: String,
+    pub fingerprint: Fingerprint,
     pub expires_ms: u64,
 }
 
@@ -36,7 +46,7 @@ pub(super) struct Ticket {
 pub(super) struct Declined {
     pub lease: String,
     pub frame: String,
-    pub fingerprint: String,
+    pub fingerprint: Fingerprint,
 }
 
 /// The one question, the one yes and the one no that the desk can hold.
@@ -49,10 +59,10 @@ pub(super) struct Slate {
 
 /// What a request would do, as one string: the element, the action and its text. Two requests that would do the same are equal; it is kept in memory for a minute at
 /// the most, and never told to anybody.
-pub(super) fn fingerprint(request: &Request) -> String {
+pub(super) fn fingerprint(request: &Request) -> Fingerprint {
     let selector = request.selector.as_ref().map(|selector| selector.to_value().to_string()).unwrap_or_default();
     let action = request.action.as_ref().map(Action::to_value).map(|action| action.to_string()).unwrap_or_default();
-    format!("{selector}\n{action}")
+    Fingerprint(format!("{selector}\n{action}"))
 }
 
 impl Slate {
