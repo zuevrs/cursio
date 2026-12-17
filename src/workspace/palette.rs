@@ -1594,6 +1594,9 @@ impl Workspace {
             }
             // The Thread that a message is in, as the row of a session goes back to it: with ⌥ the agent's own screen, with ⌘ beside this pane.
             Choice::Words(hit) => self.open_found_words(&hit, other, alternate, window, cx),
+            // The Thread of a task of an assistant (`=`), at the message that was found, when the task may still be looked at (`open_found_task`).
+            #[cfg(test)] // task seam
+            Choice::Task(hit) => self.open_found_task(&hit, other, alternate, window, cx),
             // Enter opens the file in the viewer, as the quick open of an editor does; the name of the file goes to the pane in front with the other key of the row (`⌘↵`, the act `Add to prompt`
             // that the quick find of the Files card has on its Enter), and says so where nothing takes it.
             Choice::File(_) if alternate && !self.front_takes_text() => self.say_nothing_takes_it(cx),

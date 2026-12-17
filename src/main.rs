@@ -32,7 +32,8 @@ mod agents_health;
 mod ask;
 mod asked;
 // The search of the tasks that assistants gave to other agents (`assistant_find.rs`). It looks through the two files below, so the window's own build leaves it out for the same reason, until
-// the palette's prefix `=` is given a way to it. What it finds and the door it is looked through by (`task_find.rs`) are plain data, and are built with it.
+// the palette's prefix `=` is given a way to it. What it finds and the door it is looked through by (`task_find.rs`) are plain data, and are built with it. The palette and the window have their
+// side of it already, built for the tests and marked `// task seam`: what is left to do is to take those marks and the gates off, and to give `Sources::tasks` the door of `assistant_find`.
 #[cfg(any(test, not(feature = "gui")))]
 mod assistant_find;
 #[cfg(any(test, not(feature = "gui")))]

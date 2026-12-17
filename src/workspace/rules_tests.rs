@@ -12,3 +12,4 @@ mod palette_foot_tests;
 mod palette_scroll_tests;
 mod palette_fits_tests;
 mod palette_text_tests;
+mod palette_tasks_tests;

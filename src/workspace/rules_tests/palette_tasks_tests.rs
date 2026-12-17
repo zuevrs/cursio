@@ -1,0 +1,372 @@
+//! The tasks that assistants gave to other agents, in the one search (`=`, `task_find`): the words typed after the prefix are looked for once they have rested, each row says who gave the task, to which agent,
+//! in which project and which part of it said the words, what may be looked at is judged again while rows are shown, and a pick goes to the message that said them, or says why it cannot, and opens no other Thread.
+//! A window of GPUI's test platform holds the one search with a door that has no store behind it (`stand_in`); nothing real is run and no agent is started.
+
+use super::super::agent_door_tests::{begins_a_thread, window_of};
+use super::super::float_window_tests::run;
+use crate::chat::{Event as Heard, Item};
+use crate::palette::{Go, Palette, Sources};
+use crate::session_index::{Hit as MessageHit, Index, Record, Said as Spoken, Who, Words};
+use crate::sessions::Product;
+use crate::task_find::hit::{Found, Gone, Part, Said, Skipped, Source};
+use crate::task_find::port::Tasks;
+use crate::testkit::task_find::stand_in::{StandIn, hit};
+use crate::testkit::agent_sheet::test_home::TestHome;
+use crate::theme::{Appearance, Theme};
+use crate::workspace::popover_kit::{drawn, window};
+use crate::layout::PaneId;
+use crate::workspace::{Workspace, WorkspaceEvent};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+use std::sync::Arc;
+use std::time::Duration;
+use std::{cell::RefCell, rc::Rc};
+
+/// What a look found: `hits`, and nothing else to say.
+fn found_in(hits: Vec<crate::task_find::hit::Hit>) -> Found {
+    Found { hits, ..Found::default() }
+}
+
+fn deploy_and_reply() -> Vec<crate::task_find::hit::Hit> {
+    vec![hit("task-1", "deploy the api to staging", Part::Assignment), hit("task-1", "the deploy failed on step 3", Part::Reply)]
+}
+
+/// The one search with `query` typed, over a door that has no store behind it, before the words have rested.
+fn open(cx: &mut TestAppContext, door: &Arc<StandIn>, query: &str) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Palette>) {
+    let door: Arc<dyn Tasks> = door.clone();
+    let query = query.to_string();
+    window(cx, move |window, cx| {
+        let sources = Sources { tasks: Some(door), ..Sources::default() };
+        Palette::new(Go { entries: Vec::new(), sources, recent: Vec::new(), query, mono: "Menlo".into() }, Theme::new(Appearance::Dark), window, cx)
+    })
+}
+
+/// The words have rested and the tasks were looked through.
+fn rested(cx: &mut TestAppContext) {
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+}
+
+fn told(cx: &mut TestAppContext, view: &Entity<Palette>) -> String {
+    view.read_with(cx, |palette, cx| palette.describe(cx))
+}
+
+fn typed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Palette>, words: &str) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |palette, cx| palette.type_text(words, window, cx))).unwrap();
+}
+
+#[gpui_kit::test]
+fn the_tasks_come_when_the_words_have_rested_and_each_row_says_who_gave_it_to_whom_where_and_which_part(cx: &mut TestAppContext) {
+    let door = StandIn::new(deploy_and_reply());
+    let (_guard, handle, view) = open(cx, &door, "=deploy");
+    let before = told(cx, &view);
+    assert!(before.contains("narrowed: Assignments and replies\n") && before.contains("nothing: Looking through the tasks\u{2026}\n"), "{before}");
+    assert!(door.asked().is_empty(), "the tasks are not looked through for a word that has just been typed");
+
+    rested(cx);
+    assert_eq!(door.asked(), ["deploy"], "asked once, with what stands after the prefix");
+    let after = told(cx, &view);
+    assert!(after.starts_with("palette: everything, query \"=deploy\", 2 results\n"), "{after}");
+    let by = "\u{b7} Claude Code \u{b7} api \u{b7} ";
+    assert!(after.contains("deploy the api to staging  [Helper "), "{after}");
+    assert!(after.contains(by) && after.contains(", Assignment]\n") && after.contains(", Thread reply]\n"), "who, to which agent, in which project, and which part said the words:\n{after}");
+    let names = drawn(cx, handle, "palette-");
+    for wanted in ["palette-task-0", "palette-task-1"] {
+        assert!(names.iter().any(|name| name == wanted), "{wanted}: {names:?}");
+    }
+    assert!(!names.iter().any(|name| name == "palette-prefix-tasks"), "the prefix has no chip under the field: {names:?}");
+    for wanted in ["palette-foot-open-the-thread", "palette-foot-split", "palette-foot-close"] {
+        assert!(names.iter().any(|name| name == wanted), "{wanted}: {names:?}");
+    }
+    assert!(!names.iter().any(|name| name == "palette-foot-copy"), "nothing of a task is copied from the list: {names:?}");
+}
+
+#[gpui_kit::test]
+fn the_prefix_alone_asks_for_words_and_a_search_without_the_prefix_never_asks_the_door(cx: &mut TestAppContext) {
+    let door = StandIn::new(deploy_and_reply());
+    {
+        let (_guard, _handle, view) = open(cx, &door, "=");
+        rested(cx);
+        let said = told(cx, &view);
+        assert!(said.contains("narrowed: Assignments and replies\n") && said.contains("nothing: Type words to look for\n"), "{said}");
+        assert!(said.contains("hint: @ names an assistant, # a Project"), "{said}");
+    }
+    {
+        let (_guard, _handle, view) = open(cx, &door, "deploy");
+        rested(cx);
+        let said = told(cx, &view);
+        assert!(!said.contains("narrowed:") && !said.contains("Helper"), "the ordinary search is as it was: {said}");
+    }
+    assert!(door.asked().is_empty(), "nothing is asked of the tasks unless the prefix and words were typed");
+}
+
+#[gpui_kit::test]
+fn the_same_words_are_asked_once_other_words_ask_again_and_the_rows_of_old_words_do_not_stay(cx: &mut TestAppContext) {
+    let door = StandIn::new(deploy_and_reply());
+    let (_guard, handle, view) = open(cx, &door, "=deploy");
+    rested(cx);
+    typed(cx, handle, &view, " ");
+    rested(cx);
+    assert_eq!(door.asked(), ["deploy"], "a blank after the words is not other words");
+    typed(cx, handle, &view, "api");
+    let typing = told(cx, &view);
+    assert!(typing.contains("query \"=deploy api\", 0 results") && typing.contains("Looking through the tasks"), "the rows of the words before are not shown for the words that stand now:\n{typing}");
+    rested(cx);
+    assert_eq!(door.asked(), ["deploy", "deploy api"]);
+    assert!(told(cx, &view).contains("query \"=deploy api\", 2 results"), "{}", told(cx, &view));
+}
+
+#[gpui_kit::test]
+fn what_the_look_has_to_say_stands_where_there_are_no_rows(cx: &mut TestAppContext) {
+    let door = StandIn::new(Vec::new());
+    door.finds(Found { said: Said::NoSuchAssistant("zed".to_string()), ..Found::default() });
+    {
+        let (_guard, _handle, view) = open(cx, &door, "=@zed deploy");
+        rested(cx);
+        let said = told(cx, &view);
+        assert!(said.contains("query \"=@zed deploy\", 0 results") && said.contains("nothing: No assistant is called zed\n"), "{said}");
+        assert_eq!(door.asked(), ["@zed deploy"], "the names are for the door to find in what it has");
+    }
+    let skipped = Skipped { elsewhere: vec!["pi".to_string()], ..Skipped::default() };
+    door.finds(Found { skipped, ..Found::default() });
+    let (_guard, _handle, view) = open(cx, &door, "=staging");
+    rested(cx);
+    let said = told(cx, &view);
+    assert!(said.contains("nothing: No task says these words\n") && said.contains("hint: Threads on other Computers are not looked through\n"), "{said}");
+}
+
+#[gpui_kit::test]
+fn the_rows_go_at_once_when_what_may_be_looked_at_changes_and_the_words_are_looked_for_again_with_the_rights_as_they_are(cx: &mut TestAppContext) {
+    let door = StandIn::new(deploy_and_reply());
+    let (_guard, _handle, view) = open(cx, &door, "=deploy");
+    rested(cx);
+    assert!(told(cx, &view).contains("query \"=deploy\", 2 results"), "{}", told(cx, &view));
+
+    // An assistant is let go of: its tasks may not be looked at. The next time the door's stamp is asked the rows are gone, before the words are looked for again.
+    door.changes_to(found_in(vec![hit("task-2", "deploy the docs", Part::Assignment)]));
+    cx.executor().advance_clock(Duration::from_millis(1_100));
+    cx.run_until_parked();
+    let gone = told(cx, &view);
+    assert!(gone.contains("query \"=deploy\", 0 results") && gone.contains("Looking through the tasks"), "{gone}");
+    assert!(!gone.contains("deploy the api") && !gone.contains("failed on step 3") && !gone.contains("deploy the docs"), "no snippet stays on the screen:\n{gone}");
+
+    rested(cx);
+    let again = told(cx, &view);
+    assert_eq!(door.asked(), ["deploy", "deploy"]);
+    assert!(again.contains("query \"=deploy\", 1 results") && again.contains("deploy the docs"), "{again}");
+    assert!(!again.contains("deploy the api") && !again.contains("failed on step 3"), "what may not be looked at is not found again:\n{again}");
+}
+
+#[gpui_kit::test]
+fn a_look_during_which_the_rights_changed_shows_nothing_of_what_it_found(cx: &mut TestAppContext) {
+    let door = StandIn::new(vec![hit("task-1", "the secret deploy key", Part::Assignment)]);
+    door.changes_during_the_next_look(found_in(vec![hit("task-2", "deploy the docs", Part::Assignment)]));
+    let (_guard, _handle, view) = open(cx, &door, "=deploy");
+    cx.executor().advance_clock(Duration::from_millis(250));
+    cx.run_until_parked();
+    let first = told(cx, &view);
+    assert_eq!(door.asked(), ["deploy"]);
+    assert!(!first.contains("secret") && first.contains("0 results"), "the look that the change came in the middle of is not shown:\n{first}");
+
+    rested(cx);
+    let second = told(cx, &view);
+    assert_eq!(door.asked(), ["deploy", "deploy"], "it is made again with the rights as they are now");
+    assert!(second.contains("deploy the docs") && !second.contains("secret"), "{second}");
+}
+
+#[gpui_kit::test]
+fn the_prefix_is_in_the_help_and_nothing_else_of_the_help_changed(cx: &mut TestAppContext) {
+    let door = StandIn::new(Vec::new());
+    let (_guard, handle, view) = open(cx, &door, "?");
+    let names = drawn(cx, handle, "palette-");
+    assert!(names.iter().any(|name| name == "palette-prefix-tasks"), "the help lists it: {names:?}");
+    for kept in ["files", "history", "words", "text"] {
+        assert!(names.iter().any(|name| name == &format!("palette-prefix-{kept}")), "{kept}: {names:?}");
+    }
+    assert!(told(cx, &view).contains("Assignments and replies"), "{}", told(cx, &view));
+}
+
+// ---- going to what was found ----------------------------------------------------------------------------------------------------
+
+/// What the Thread of pane 1 says: the person's words, then the agent's.
+const SAID: [(bool, &str); 3] = [(true, "Why does login fail?\n\nIt worked on Monday."), (false, "The token is old."), (false, "I renewed it.")];
+
+/// The session of pane 1, as the Thread says it began (`begins_a_thread`).
+const SESSION: &str = "agent-door-1";
+
+/// Two Threads in one tab, the first of which has said `SAID`, with the keyboard in the second and a door that finds nothing yet.
+fn two_threads(cx: &mut TestAppContext, home: &TestHome) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, Arc<StandIn>) {
+    let (guard, handle, workspace) = window_of(cx, home, &[(1, "claude"), (2, "claude")], false);
+    begins_a_thread(&workspace, 1, "Claude Code", home, cx);
+    begins_a_thread(&workspace, 2, "Claude Code", home, cx);
+    let events: Vec<Heard> = SAID
+        .iter()
+        .map(|(by_person, text)| if *by_person { Heard::User { text: text.to_string(), queued: false, files: Vec::new() } } else { Heard::Said { text: text.to_string(), fresh: true } })
+        .collect();
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&1].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
+    });
+    cx.run_until_parked();
+    let door = StandIn::new(Vec::new());
+    let given: Arc<dyn Tasks> = door.clone();
+    run(cx, handle, &workspace, move |ws, window, cx| {
+        ws.goto.set_test_tasks(Some(given));
+        ws.focus_pane(2, window, cx);
+    });
+    (guard, handle, workspace, door)
+}
+
+/// The hit that the index of the words gives for `word` in the Thread of pane 1, as the one search of words goes to it.
+fn message_that_says(word: &str) -> MessageHit {
+    let record = Arc::new(Record {
+        product: Product::Claude,
+        id: SESSION.to_string(),
+        cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+        title: "Fix the login bug".to_string(),
+        at: 1_700_000_000,
+        file: std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("/bin/sh")),
+        len: 1,
+        stamp: 1,
+        messages: SAID.iter().map(|(by_person, text)| Spoken { who: if *by_person { Who::You } else { Who::Agent }, text: (*text).into() }).collect(),
+    });
+    Index::build(vec![record]).search(&Words::parse(word).unwrap(), 8).hits.into_iter().next().expect("the Thread says the word")
+}
+
+fn focused(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> PaneId {
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.tabs[ws.active].focused
+    })
+}
+
+/// The item of pane `id` that is lit, with the words of it.
+fn lit_in(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> Option<String> {
+    cx.update(|cx| {
+        let pane = &workspace.read(cx).panes[&id];
+        let at = pane.chat.as_ref()?.read(cx).lit_item()?;
+        match pane.terminal.read(cx).chat()?.items.get(at)? {
+            Item::User { text, .. } | Item::Said(text) => Some(text.clone()),
+            _ => None,
+        }
+    })
+}
+
+fn draft_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> String {
+    cx.update(|cx| workspace.read(cx).panes[&id].chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_default())
+}
+
+fn write_in(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId, words: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        let chat = workspace.read(cx).panes[&id].chat.clone().expect("a Thread");
+        chat.update(cx, |chat, cx| chat.typed_apart(words, window, cx));
+    })
+    .expect("the window is open");
+}
+
+fn heard_in(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Rc<RefCell<Vec<String>>>, gpui_kit::Subscription) {
+    let heard = Rc::new(RefCell::new(Vec::<String>::new()));
+    let ears = heard.clone();
+    let listening = cx.update(|cx| {
+        cx.subscribe(workspace, move |_, event: &WorkspaceEvent, _| {
+            if let WorkspaceEvent::Tell(words) = event {
+                ears.borrow_mut().push(words.clone());
+            }
+        })
+    });
+    (heard, listening)
+}
+
+fn a_task_in_the_thread(sentence: &str) -> crate::task_find::hit::Hit {
+    crate::task_find::hit::Hit { source: Source::Message(Box::new(message_that_says("token"))), ..hit("task-1", sentence, Part::Reply) }
+}
+
+#[gpui_kit::test]
+fn a_pick_goes_to_the_message_that_said_the_words_in_the_pane_that_holds_the_thread_and_back_returns_with_the_drafts_as_they_were(cx: &mut TestAppContext) {
+    let home = TestHome::new("tasks-jump");
+    let (_guard, handle, workspace, door) = two_threads(cx, &home);
+    let task = a_task_in_the_thread("The token is old.");
+    door.finds(found_in(vec![task.clone()]));
+    door.opens_as(Ok(task.source.clone()));
+    write_in(cx, handle, &workspace, 2, "half a sentence");
+    write_in(cx, handle, &workspace, 1, "another draft");
+    assert_eq!(focused(cx, &workspace), 2);
+
+    // The one search is opened over the window with the words typed after the prefix, and Return goes to the row: the door judges the task again before anything opens.
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("=token", window, cx));
+    rested(cx);
+    assert!(cx.update(|cx| workspace.read(cx).palette.is_some()));
+    let names = drawn(cx, handle, "palette-");
+    assert!(names.iter().any(|name| name == "palette-task-0"), "{names:?}");
+    handle.update(cx, |_, window, cx| window.dispatch_keystroke(gpui_kit::Keystroke::parse("enter").expect("a key"), cx)).expect("the window is open");
+    cx.run_until_parked();
+
+    assert_eq!(door.opens(), ["task-1"], "the door was asked where it goes, at the pick");
+    assert_eq!(focused(cx, &workspace), 1, "the Thread that did the task is in front");
+    assert_eq!(lit_in(cx, &workspace, 1).as_deref(), Some("The token is old."), "at the message that said the words");
+    assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 1, "a pane that holds the Thread is brought to the front, and no second one is opened");
+    assert!(cx.update(|cx| workspace.read(cx).nav_can(false)), "there is a way back");
+    run(cx, handle, &workspace, |ws, window, cx| ws.nav_go(false, window, cx));
+    assert_eq!(focused(cx, &workspace), 2, "Back is where the person was");
+    assert_eq!((draft_of(cx, &workspace, 2), draft_of(cx, &workspace, 1)), ("half a sentence".to_string(), "another draft".to_string()), "what was written is as it was");
+}
+
+#[gpui_kit::test]
+fn a_task_whose_thread_no_pane_holds_opens_a_tab_for_it_and_the_screen_of_the_agent_is_what_alt_asks_for(cx: &mut TestAppContext) {
+    let home = TestHome::new("tasks-tab");
+    let (_guard, handle, workspace, door) = two_threads(cx, &home);
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let elsewhere = "e0000007-bbbb-4ccc-8ddd-000000000007";
+    door.opens_as(Ok(Source::Thread { product: Product::Claude, id: elsewhere.to_string(), cwd, title: "Release chores".to_string() }));
+    let task = crate::task_find::hit::Hit { source: Source::Nowhere, ..hit("task-9", "ship the release", Part::Assignment) };
+    let tabs = cx.update(|cx| workspace.read(cx).tabs.len());
+    run(cx, handle, &workspace, move |ws, window, cx| ws.open_found_task(&task, true, false, window, cx));
+    let (count, typed) = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        let pane = ws.tabs[ws.active].focused;
+        (ws.tabs.len(), ws.panes[&pane].terminal.read(cx).initial_command().unwrap_or_default().to_string())
+    });
+    assert_eq!(count, tabs + 1, "a tab was opened for the Thread");
+    assert!(typed.contains(elsewhere), "the session is what is typed into the tab: {typed}");
+}
+
+#[gpui_kit::test]
+fn a_task_that_cannot_be_gone_to_opens_nothing_in_its_place_and_a_line_says_why_without_saying_the_task(cx: &mut TestAppContext) {
+    let home = TestHome::new("tasks-gone");
+    let (_guard, handle, workspace, door) = two_threads(cx, &home);
+    let task = a_task_in_the_thread("The token is old.");
+    let (heard, _listening) = heard_in(cx, &workspace);
+    let table: [(Result<Source, Gone>, &str); 6] = [
+        (Err(Gone::Closed), "This task cannot be looked at any more"),
+        (Err(Gone::Elsewhere("pi".to_string())), "The Thread of this task is on pi"),
+        (Err(Gone::NoThread), "This task has no Thread to open"),
+        (Ok(Source::Nowhere), "This task has no Thread to open"),
+        (Err(Gone::Unreadable("it is locked".to_string())), "The task could not be opened: it is locked"),
+        (Err(Gone::Closed), "This task cannot be looked at any more"),
+    ];
+    for (nth, (opened, words)) in table.into_iter().enumerate() {
+        door.opens_as(opened);
+        let task = task.clone();
+        run(cx, handle, &workspace, move |ws, window, cx| ws.open_found_task(&task, false, false, window, cx));
+        assert_eq!(heard.borrow().len(), nth + 1, "one line each time");
+        assert_eq!(heard.borrow()[nth], words);
+        assert!(!heard.borrow()[nth].contains("token"), "nothing of what the task said is told: {:?}", heard.borrow()[nth]);
+        // The Thread of pane 1 says the words that the task said: it is not opened in the place of one that cannot be.
+        assert_eq!(focused(cx, &workspace), 2, "{words}");
+        assert_eq!(lit_in(cx, &workspace, 1), None, "{words}");
+        assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 1, "{words}");
+        assert!(!cx.update(|cx| workspace.read(cx).nav_can(false)), "there is no way back from a place that was not gone to");
+    }
+    assert_eq!(door.opens().len(), 6, "each pick was judged again by the door");
+}
+
+#[gpui_kit::test]
+fn a_window_that_was_given_no_door_says_there_is_none_and_opens_nothing(cx: &mut TestAppContext) {
+    let home = TestHome::new("tasks-nodoor");
+    let (_guard, handle, workspace, _door) = two_threads(cx, &home);
+    run(cx, handle, &workspace, |ws, _, _| ws.goto.set_test_tasks(None));
+    let (heard, _listening) = heard_in(cx, &workspace);
+    let task = a_task_in_the_thread("The token is old.");
+    run(cx, handle, &workspace, move |ws, window, cx| ws.open_found_task(&task, false, false, window, cx));
+    assert_eq!(*heard.borrow(), ["There are no assistants to look through"]);
+    assert_eq!(focused(cx, &workspace), 2);
+}

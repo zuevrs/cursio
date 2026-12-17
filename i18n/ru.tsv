@@ -5539,6 +5539,10 @@ The commands of {name} are listed with {keys}.	Команды {name} показ�
 The commands of {name} are listed in the command history.	Команды {name} показываются в истории команд.
 {name} is not read: only zsh, bash, fish and PowerShell are.	{name} не читается: только zsh, bash, fish и PowerShell.
 No {} commands yet.	Команд {} пока нет.
+This task has no Thread to open	У этой задачи нет Треда, который можно открыть
+This task cannot be looked at any more	Эту задачу больше нельзя открыть
+The Thread of this task is on {computer}	Тред этой задачи находится на компьютере {computer}
+The task could not be opened: {why}	Не удалось открыть задачу: {why}
 # src/workspace/handoff.rs
 Fork this session	Ответвить эту сессию
 # src/workspace/handoff.rs
@@ -9098,6 +9102,27 @@ No file says these words	Ни один файл не содержит этих �
 Type words to look for	Введите слова для поиска
 Two letters or more, in one line	Две буквы и больше, в одной строке
 Words of two letters or more are looked for in the files	В файлах ищутся слова из двух букв и больше
+
+# src/palette/task_look.rs
+Looking through the tasks…	Просматриваем задачи…
+There are no assistants to look through	Нет ассистентов, среди которых можно искать
+No assistant is called {name}	Ассистента с именем {name} нет
+No Project of an assistant is called {name}	Ни у одного ассистента нет проекта {name}
+{was} is called {now} now	{was} теперь называется {now}
+The tasks could not be read: {why}	Не удалось прочитать задачи: {why}
+The look stopped at its limit, and no task said these words yet	Поиск дошёл до предела, и пока ни одна задача не содержит этих слов
+The look stopped at its limit	Поиск дошёл до предела
+No task says these words	Ни одна задача не содержит этих слов
+Threads on other Computers are not looked through	Треды на других компьютерах не просматриваются
+{n} more task	ещё {n} задача	ещё {n} задачи	ещё {n} задач
+{n} Thread could not be looked through	{n} Тред не удалось просмотреть	{n} Треда не удалось просмотреть	{n} Тредов не удалось просмотреть
+@ names an assistant, # a Project	@ — имя ассистента, # — проект
+Assignment	Поручение
+Result	Результат
+Thread reply	Ответ в Треде
+personal	личный
+Assignments and replies	Поручения и ответы
+what assistants asked for, and the replies	что поручали ассистенты, и ответы
 
 # Scene card: src/chat_ui/scene_card.rs, src/palette.rs
 Scene…	Сцена…

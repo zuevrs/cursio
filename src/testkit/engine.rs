@@ -40,6 +40,9 @@ pub(crate) mod agents {
 pub(crate) mod atomic_file {
     pub(crate) use crate::atomic_file::kit;
 }
+pub(crate) mod task_find {
+    pub(crate) use crate::task_find::stand_in;
+}
 #[cfg(feature = "gui")]
 pub(crate) mod browser {
     pub(crate) mod native {

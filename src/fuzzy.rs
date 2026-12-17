@@ -157,12 +157,21 @@ pub enum Narrow {
     /// `%`: the lines that say the words in the TEXT of the files of the project (`text_find`, his A994), file by file, and nothing else. The
     /// files are looked through where they are, on this computer or on the Computer the pane is on, when the words rest for a moment.
     Text,
+    /// `=`: the tasks that assistants gave to other agents, and what the Threads of those tasks said back (`task_find`): by their words, and by `@assistant` and `#project` typed with them, and nothing else.
+    /// Built for the tests until the window is given a door to the tasks (`Sources::tasks`).
+    #[cfg(test)] // task seam
+    Tasks,
 }
 
 impl Narrow {
     /// The ones that are typed before words, in the order the help lists them.
+    #[cfg(not(test))] // task seam
     pub const PREFIXED: [Narrow; 7] =
         [Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History, Narrow::Words, Narrow::Text];
+    /// The ones that are typed before words, in the order the help lists them; the tasks of assistants (`=`) come last.
+    #[cfg(test)] // task seam
+    pub const PREFIXED: [Narrow; 8] =
+        [Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History, Narrow::Words, Narrow::Text, Narrow::Tasks];
 
     /// The narrowings that Command-] and Command-[ walk over, in the order of the chips (`has_chip`): the whole list, then each prefix that shows one. The ones that show none (the words of the Threads and
     /// the text of the files) and the two that are not typed as a prefix (`set ` and the help) are not on the ring: a key from one of them goes to the whole list.
@@ -180,6 +189,10 @@ impl Narrow {
     /// Whether the prefix has a chip under the field before anything is typed. The words of the Threads and the text of the files have none:
     /// nothing of them is shown before a person types, a chip more would not fit the narrowest card, and the help (`?`) says the prefix.
     pub fn has_chip(self) -> bool {
+        #[cfg(test)] // task seam
+        if self == Narrow::Tasks {
+            return false;
+        }
         !matches!(self, Narrow::Words | Narrow::Text)
     }
 
@@ -197,6 +210,8 @@ impl Narrow {
             Narrow::History => Some('!'),
             Narrow::Words => Some('"'),
             Narrow::Text => Some('%'),
+            #[cfg(test)] // task seam
+            Narrow::Tasks => Some('='),
             Narrow::All | Narrow::Help | Narrow::Settings => None,
         }
     }
@@ -221,6 +236,8 @@ impl Narrow {
             Narrow::History => tr!("History"),
             Narrow::Words => tr!("Words in Threads"),
             Narrow::Text => tr!("Text in files"),
+            #[cfg(test)] // task seam
+            Narrow::Tasks => crate::task_find::words::name(),
             Narrow::Settings => tr!("Settings"),
             Narrow::Help => tr!("Prefixes"),
         }
@@ -237,6 +254,8 @@ impl Narrow {
             Narrow::History => "history",
             Narrow::Words => "words",
             Narrow::Text => "text",
+            #[cfg(test)] // task seam
+            Narrow::Tasks => "tasks",
             Narrow::Settings => "settings",
             Narrow::Help => "help",
         }
@@ -252,6 +271,8 @@ impl Narrow {
             Narrow::History => tr!("commands you ran"),
             Narrow::Words => tr!("words said in Threads"),
             Narrow::Text => tr!("lines in this project's files"),
+            #[cfg(test)] // task seam
+            Narrow::Tasks => crate::task_find::words::about(),
             Narrow::Settings => tr!("settings to turn on or off"),
             Narrow::All | Narrow::Help => "",
         }
@@ -274,6 +295,8 @@ pub fn split(query: &str) -> (Narrow, &str) {
         Some('!') => Narrow::History,
         Some('"') => Narrow::Words,
         Some('%') => Narrow::Text,
+        #[cfg(test)] // task seam
+        Some('=') => Narrow::Tasks,
         Some('?') if chars.as_str().trim().is_empty() => return (Narrow::Help, ""),
         _ => return (Narrow::All, query),
     };
@@ -1310,7 +1333,8 @@ mod tests {
     #[test]
     fn the_prefix_of_the_text_in_files_is_a_percent_sign_that_has_no_chip_and_no_kind_of_row() {
         assert_eq!(Narrow::Text.prefix(), Some('%'));
-        assert_eq!(Narrow::PREFIXED.last(), Some(&Narrow::Text), "the help lists it after the others");
+        // Mended to the new fact: the tasks of assistants (`=`) stand after it in the help, so it is the last but one and no longer the last.
+        assert_eq!(Narrow::PREFIXED[Narrow::PREFIXED.len() - 2], Narrow::Text, "the help lists it after the others, the tasks of assistants excepted");
         assert!(!Narrow::Text.has_chip());
         assert_eq!((Narrow::Text.name(), Narrow::Text.slug()), ("Text in files", "text"));
         assert!(Narrow::Text.about().contains("files"));
@@ -1321,6 +1345,25 @@ mod tests {
         assert_eq!(split("% two words"), (Narrow::Text, "two words"));
         assert_eq!(split("%"), (Narrow::Text, ""), "nothing after it is the prompt to type words");
         assert_eq!(split("100% sure"), (Narrow::All, "100% sure"), "only the first character narrows");
+    }
+
+    #[test]
+    fn the_prefix_of_the_tasks_of_assistants_is_an_equals_sign_that_has_no_chip_and_no_kind_of_row() {
+        assert_eq!(Narrow::Tasks.prefix(), Some('='));
+        assert_eq!(Narrow::PREFIXED.last(), Some(&Narrow::Tasks), "the help lists it last");
+        assert!(!Narrow::Tasks.has_chip() && !Narrow::chips().any(|narrow| narrow == Narrow::Tasks));
+        assert_eq!(Narrow::Tasks.slug(), "tasks");
+        assert!(!Narrow::Tasks.name().is_empty() && !Narrow::Tasks.about().is_empty());
+        // The rows of a look through the tasks are rows of their own (`palette/task_look.rs`): no kind of the list is one.
+        for kind in [Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Pane, Kind::Project, Kind::Session, Kind::File, Kind::History, Kind::Words] {
+            assert!(!Narrow::Tasks.wants(kind), "{kind:?}");
+        }
+        assert_eq!(split("=@helper deploy"), (Narrow::Tasks, "@helper deploy"));
+        assert_eq!(split("  = deploy"), (Narrow::Tasks, "deploy"));
+        assert_eq!(split("="), (Narrow::Tasks, ""), "nothing after it is the prompt to type words");
+        assert_eq!(split("a=b"), (Narrow::All, "a=b"), "only the first character narrows");
+        // It is not on the ring of Command-] and Command-[: a key from it goes to the whole list.
+        assert_eq!(Narrow::Tasks.next_filter(true), Narrow::All);
     }
 
     #[test]

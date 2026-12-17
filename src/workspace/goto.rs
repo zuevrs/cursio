@@ -81,6 +81,9 @@ pub(super) struct Goto {
     /// What the card that the keys of the Board were on offered, when the search was opened over the Board: the search puts the Board away as it opens, and `Fix CI`, `Merge` and `Bring back` stand for the
     /// buttons of that card for as long as the search is open and for the pick that ends it (`overview/acts_by_name.rs`).
     pub(super) board: Option<super::overview::Doors>,
+    /// The one door by which the tasks of assistants are looked through and gone to (`=`): the rights of each task are judged again at every call of it (`task_find`). The window has none of its own yet.
+    #[cfg(test)] // task seam
+    tasks: Option<Arc<dyn crate::task_find::port::Tasks>>,
 }
 
 #[cfg(test)]
@@ -116,6 +119,8 @@ impl Goto {
             standings: None,
             pages: Vec::new(),
             board: None,
+            #[cfg(test)] // task seam
+            tasks: None,
         }
     }
 
@@ -192,6 +197,12 @@ impl Goto {
         self.words_at = Some(Instant::now());
     }
 
+    /// The door that the tasks of assistants are looked through by, as if the window had been given it.
+    #[cfg(test)] // task seam
+    pub(super) fn set_test_tasks(&mut self, door: Option<Arc<dyn crate::task_find::port::Tasks>>) {
+        self.tasks = door;
+    }
+
     /// A tab is in front now.
     pub(super) fn visit(&mut self, tab: u64) {
         if self.visited.first() == Some(&tab) {
@@ -262,7 +273,22 @@ impl Workspace {
         } else {
             String::new()
         };
-        Sources { files, root, files_read, no_files, history, no_history, words, no_words, text_in, labels, carried, reading }
+        Sources {
+            files,
+            root,
+            files_read,
+            no_files,
+            history,
+            no_history,
+            words,
+            no_words,
+            text_in,
+            labels,
+            carried,
+            reading,
+            #[cfg(test)] // task seam
+            tasks: self.goto.tasks.clone(),
+        }
     }
 
     /// The index of the words said in the Threads, as it is now, and why there is none when there is none. When it was never read or is old,
@@ -640,6 +666,40 @@ impl Workspace {
         {
             self.goto.hit_waits(pane, hit.words.clone(), hit.nth);
         }
+    }
+
+    /// Goes to what a task of an assistant points to, that the one search found (`=`): the Thread that did the task, at the message that said the words where the index of the words knows which it is.
+    /// The door that found the task judges it again first (`Tasks::open`): a task that may not be looked at now is said so in a line, and no other Thread is opened in its place. The Thread is then
+    /// opened as a found message is (`open_found_words`): a pane that has it comes to the front as it is, and what stands in the field of any pane is left alone.
+    #[cfg(test)] // task seam
+    pub(super) fn open_found_task(&mut self, hit: &crate::task_find::hit::Hit, own_screen: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(door) = self.goto.tasks.clone() else {
+            cx.emit(WorkspaceEvent::Tell(crate::task_find::words::no_door().to_string()));
+            return;
+        };
+        let hit = hit.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let opened = cx.background_executor().spawn(async move { door.open(&hit) }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.task_opened(opened, own_screen, beside, window, cx));
+        })
+        .detach();
+    }
+
+    /// The door has judged the task again: the Thread opens where it says, or a line says why not.
+    #[cfg(test)] // task seam
+    fn task_opened(&mut self, opened: Result<crate::task_find::hit::Source, crate::task_find::hit::Gone>, own_screen: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::task_find::hit::{Gone, Source};
+        let gone = match opened {
+            Ok(Source::Message(found)) => return self.open_found_words(&found, own_screen, beside, window, cx),
+            Ok(Source::Thread { product, id, cwd, title }) => {
+                let past = sessions::Past { product, id, title, cwd: PathBuf::from(cwd), at: UNIX_EPOCH, file: None, archived: false, named: false };
+                let as_chat = !own_screen && product.resume_as_chat(&past.id).is_some();
+                return self.resume_found(&past, as_chat, beside, window, cx);
+            }
+            Ok(Source::Nowhere) => Gone::NoThread,
+            Err(gone) => gone,
+        };
+        cx.emit(WorkspaceEvent::Tell(crate::task_find::words::gone(&gone)));
     }
 
     /// What follows a session that was opened from the one search, as it follows one that was opened from the panel: a session that has a

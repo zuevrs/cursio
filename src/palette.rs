@@ -32,6 +32,9 @@ mod foot;
 // What the one search does with the lines that `text_find` found in the text of the files (`%`, b1620).
 mod text_look;
 pub use text_look::TextIn;
+// What the one search does with the tasks that assistants gave to other agents, found by `task_find` (`=`). Built for the tests until the window has a door to them (`Sources::tasks`).
+#[cfg(test)] // task seam
+mod task_look;
 // The words a row is found by in the language of the window and in English (`found_by`), and its English title for the ranker (`build302`).
 mod search_words;
 use search_words::{english_title, found_by, found_by_title};
@@ -3042,6 +3045,10 @@ pub enum Choice {
     /// A project of this Mac, in the list of `Continue in project...`: the Thread of the tab `tab`, a Thread that has no project, goes on in it with the conversation it has
     /// (`Workspace::continue_in_project`). Never found by the one search and never kept among what was picked lately (`key` is none): which Thread the list was opened for is the window's state.
     ContinueIn { tab: u64, root: PathBuf },
+    /// A task that an assistant gave to another agent, or what the Thread of that task said back (`=`, `task_find`): the Thread opens at the message that was found, when that message can still be read
+    /// (`Workspace::open_found_task`). Never kept among what was picked lately: what the window may show of a task is judged again each time it is looked for.
+    #[cfg(test)] // task seam
+    Task(Box<crate::task_find::hit::Hit>),
 }
 
 impl Choice {
@@ -3097,6 +3104,8 @@ impl Choice {
             | Choice::MovePaneToNewTab { .. }
             | Choice::Reconnect(_)
             | Choice::KeyHelp(_) => return None,
+            #[cfg(test)] // task seam
+            Choice::Task(_) => return None,
         })
     }
 
@@ -4362,6 +4371,9 @@ pub struct Sources {
     /// What is said while the files or the Threads are still being read and nothing that is typed is found yet (`no_files` or `no_words`, as they say it); empty when no read is going on. The rows that the
     /// read will bring are not there yet, and that is no sign that nothing matches.
     pub reading: String,
+    /// What the words typed after `=` are looked for in: the tasks that assistants gave to other agents, with the rights each of them has now (`task_find`). None where the window has no such door.
+    #[cfg(test)] // task seam
+    pub tasks: Option<Arc<dyn crate::task_find::port::Tasks>>,
 }
 
 impl Sources {
@@ -4427,6 +4439,9 @@ pub struct Palette {
     one: Option<One>,
     /// The look into the text of the files that was asked for last for the words after `%`, and what came of it (`text_look`).
     look: Option<text_look::Look>,
+    /// The look through the tasks that was asked for what stands after `=`, and what it came back with (`task_look`).
+    #[cfg(test)] // task seam
+    tasks_look: Option<task_look::Look>,
     /// What the list is narrowed to by the prefix that is typed.
     narrow: Narrow,
     /// What the list offers when it has nothing at all to list (`with_way`).
@@ -4556,6 +4571,8 @@ impl Palette {
         }
         // Opened on `%` and words, the files are looked through for them at once.
         palette.look_in_text(cx);
+        #[cfg(test)] // task seam
+        palette.look_in_tasks(cx);
         palette.rank_with(&query);
         palette
     }
@@ -4894,6 +4911,8 @@ impl Palette {
             side: None,
             one: None,
             look: None,
+            #[cfg(test)] // task seam
+            tasks_look: None,
             narrow: Narrow::All,
             way: None,
             stops: Vec::new(),
@@ -5021,6 +5040,16 @@ impl Palette {
         self.narrow
     }
 
+    /// Whether its rows are what a look that was asked for came back with, and not entries: the text of the files after `%`, the tasks of assistants after `=`. They have no rows until the look comes
+    /// and say what it is doing in their place (`empty_words`).
+    fn narrowed_to_a_look(&self) -> bool {
+        #[cfg(test)] // task seam
+        if self.narrow == Narrow::Tasks {
+            return true;
+        }
+        self.narrow == Narrow::Text
+    }
+
     /// The lines of the files that the list shows under `%`, in the order they stand: the file and the number of the line. The head row of a file is left out, because the first of
     /// its lines is a row of its own. After the last line that a file has a row for come the lines of it that say the words and have none (`text_look::walked`): F4 goes through
     /// every line that the file says them in, and the list shows the first five.
@@ -5056,6 +5085,8 @@ impl Palette {
         one.sources = sources;
         // The project may be known now (the files came), and the words after `%` wait for it.
         self.look_in_text(cx);
+        #[cfg(test)] // task seam
+        self.look_in_tasks(cx);
         let chosen = self.rows.get(self.selected).map(|row| row.entry.choice.clone()).filter(|_| self.by_hand);
         self.rank_with(&self.query(cx));
         self.selected = chosen.and_then(|chosen| self.rows.iter().position(|row| row.entry.choice == chosen)).unwrap_or_else(|| self.best.unwrap_or(0));
@@ -5101,7 +5132,7 @@ impl Palette {
         }
         out.push_str(&self.pick_lede_told());
         // Under `%` the list says what the look is doing while it has no rows (the files are read, no file says the words), as the window draws it.
-        if self.narrow == Narrow::Text && self.rows.is_empty() {
+        if self.narrowed_to_a_look() && self.rows.is_empty() {
             let (title, hint) = self.empty_words(cx);
             out.push_str(&format!("  nothing: {title}\n"));
             if let Some(hint) = hint {
@@ -5110,7 +5141,7 @@ impl Palette {
         }
         // The files, when they are what the list has no rows for: that they are still read, that they did not come (with the button that asks again), that the project has none, as the window draws it.
         if self.rows.is_empty()
-            && self.narrow != Narrow::Text
+            && !self.narrowed_to_a_look()
             && self.one.as_ref().is_some_and(|one| self.narrow == Narrow::Files || !one.sources.files_read.is_whole())
         {
             let (title, hint) = self.empty_words(cx);
@@ -5174,6 +5205,9 @@ impl Palette {
                     let at_right = if let Show::Value(at_right) = &entry.show { at_right.as_str() } else { "" };
                     format!("  [{}{at_right}]", folder.as_ref().map(|folder| format!("{folder}, ")).unwrap_or_default())
                 }
+                // A task of an assistant says who gave it, to whom, in which project, and when, under the words found; at its right, the part of it that said them.
+                #[cfg(test)] // task seam
+                (Choice::Task(_), Some(detail)) => format!("  [{detail}, {}]", if let Show::Value(part) = &entry.show { part.as_str() } else { "" }),
                 (Choice::Scheme(id), _) => format!("  [{id}{}]", if self.themes == Some(id) { ", in use" } else { "" }),
                 (Choice::Style(style), _) => named(style.word(), entry.show == Show::On),
                 (Choice::Pick { pick, .. }, _) => named(&format!("{pick:?}"), entry.show == Show::On),
@@ -5362,6 +5396,9 @@ impl Palette {
     fn refilter(&mut self, cx: &mut Context<Self>) {
         // What follows `%` is looked for in the files after the words have rested (`text_look`); the rows come when the look does.
         self.look_in_text(cx);
+        // What follows `=` is looked for in the tasks of assistants in the same way (`task_look`).
+        #[cfg(test)] // task seam
+        self.look_in_tasks(cx);
         // A path typed in the list of recent paths is looked into on the disk, and the rows are the names of the folder it says.
         self.look_in_paths(cx);
         self.rank_with(&self.query(cx));
@@ -5401,6 +5438,11 @@ impl Palette {
                 // The lines of the files are not entries: they are what the look that was asked for came back with (`text_look`).
                 if self.narrow == Narrow::Text {
                     self.rows = text_look::rows(self.look.as_ref(), one.sources.text_in.as_ref(), goto::split(query).1);
+                }
+                // The tasks of assistants are not entries either: they are what the look through them came back with (`task_look`), judged by what each task's rights are now.
+                #[cfg(test)] // task seam
+                if self.narrow == Narrow::Tasks {
+                    self.rows = task_look::rows(self.tasks_look.as_ref(), goto::split(query).1, crate::sessions::wall_now());
                 }
                 // The list that a `#` narrows to is a tree: the projects, the tabs in each and the panes of a tab, folded, found and lit as a tree is (`tree_rows`).
                 if self.narrow == Narrow::Tabs {
@@ -5508,6 +5550,9 @@ impl Palette {
                     Choice::Switch { .. } => switch_trailing(),
                     // The number of a line of a file, or how many lines of the file say the words: quietly at the right (b1620).
                     Choice::Text { .. } => Trailing::Command { show: entry.show.clone(), keys: None, chevron: false },
+                    // What part of a task the words were found in (the assignment, its result, a reply of the Thread), quietly at the right.
+                    #[cfg(test)] // task seam
+                    Choice::Task(_) => Trailing::Command { show: entry.show.clone(), keys: None, chevron: false },
                     // The tick of a row of a plugin's list of many is the row's own, as the mark of the style that is worn is.
                     Choice::PromptItem(_) => Trailing::Command { show: entry.show.clone(), keys: None, chevron: false },
                     _ => Trailing::None,
@@ -5630,6 +5675,9 @@ impl Palette {
         match choice {
             // The row that ends a list of the text of the files says that the look was cut: the list is narrowed to the text already, and there is nothing to run.
             Choice::More { narrow: Narrow::Text, .. } => {}
+            // The row that ends a list of tasks says what was left out of it: the words are what narrow it, and there is nothing to run.
+            #[cfg(test)] // task seam
+            Choice::More { narrow: Narrow::Tasks, .. } => {}
             // What stands for the rest of a group, and a prefix in the help, are not run: they narrow the search, for what is typed.
             Choice::More { narrow, .. } => {
                 let kept = words_of(self.narrow, &self.query(cx)).to_string();
@@ -5699,7 +5747,7 @@ impl Palette {
     /// the dimmed letters never describe a row other than the one that is lit. Only in the one search, never over the lines of a file's text or the words of the Threads, and not while a key is being
     /// recorded. The field draws it dimmed after the caret.
     fn ghost_tail(&self, cx: &gpui_kit::App) -> Option<String> {
-        if self.one.is_none() || self.ask.is_some() || self.key_recording.is_some() || matches!(self.narrow, Narrow::Text | Narrow::Words) {
+        if self.one.is_none() || self.ask.is_some() || self.key_recording.is_some() || matches!(self.narrow, Narrow::Text | Narrow::Words) || self.narrowed_to_a_look() {
             return None;
         }
         let row = self.rows.get(self.selected).filter(|row| !row.pinned && !matches!(row.entry.choice, Choice::More { .. } | Choice::Prefix(_)))?;
@@ -6249,6 +6297,9 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::MoveTabTo { .. } => "move-to-project",
         // `ctl palette-continue-in-project-0`: the rows of `Continue in project...`, the projects in the order the list puts them in.
         Choice::ContinueIn { .. } => "continue-in-project",
+        // `ctl palette-task-0`: the rows of what was found in the tasks of assistants (`=`), in the order they are listed.
+        #[cfg(test)] // task seam
+        Choice::Task(_) => "task",
         // `ctl palette-move-pane-to-0`: the rows of `Move pane to tab...`, the other tabs in the order of the row; `ctl palette-move-pane-to-new` is the row that a typed name makes at the foot of that list.
         Choice::MovePaneTo { .. } => "move-pane-to",
         Choice::MovePaneToNewTab { .. } => return "palette-move-pane-to-new".to_string(),
@@ -6462,6 +6513,9 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::OpenFolder(_) => assets::FOLDER,
         Choice::MoveTabTo { .. } => assets::FOLDER,
         Choice::ContinueIn { .. } => assets::FOLDER,
+        // A task wears the mark of the agent that was given it, as the words found in a Thread wear the mark of the Thread's agent.
+        #[cfg(test)] // task seam
+        Choice::Task(hit) => crate::mark::auto_logo(&hit.executor.agent).unwrap_or(assets::BOT),
         // A row of a plugin's list wears the picture that the plugin named for it (`Entry::logo`), and this one when it named none.
         Choice::PromptItem(_) => assets::CHEVRON_RIGHT,
         Choice::PromptOther => assets::PLUS,
@@ -6725,6 +6779,11 @@ impl Palette {
         if self.narrow == Narrow::Text {
             return self.text_said(one, words_of(self.narrow, &self.query(cx)));
         }
+        // The tasks of assistants: what the look says (it is read, the words are too short, no assistant is called so), and never a sentence of the lists.
+        #[cfg(test)] // task seam
+        if self.narrow == Narrow::Tasks {
+            return self.tasks_said(one, words_of(self.narrow, &self.query(cx)));
+        }
         nothing_in_one(one, self.narrow, words_of(self.narrow, &self.query(cx)))
     }
 
@@ -6780,11 +6839,16 @@ impl Palette {
             // Enter opens the file, as a quick open does; the name goes to the pane in front with the key that the other rows have for a second act, under the one name of that act.
             Choice::File(_) => vec![(ENTER, tr_const!("open the file")), (with_command, crate::design::keys_line::ADD_TO_PROMPT.word)],
             Choice::Text { .. } => vec![(ENTER, tr_const!("open the file"))],
+            // The Thread of the task opens at the message that was found, as a found message does; ⌘ puts it beside this pane.
+            #[cfg(test)] // task seam
+            Choice::Task(_) => vec![(ENTER, tr_const!("open the Thread")), (with_command, tr_const!("split"))],
             Choice::History(_) => vec![(ENTER, tr_const!("on the line")), (with_command, tr_const!("run"))],
             Choice::Agent(agent) => Forms::of(agent).keys(),
             Choice::Project(_) => vec![(ENTER, tr_const!("go there")), (with_command, tr_const!("new tab"))],
             // The row that says that a list of the text of the files was cut has no key: the words are what narrow it.
             Choice::More { narrow: Narrow::Text, .. } => Vec::new(),
+            #[cfg(test)] // task seam
+            Choice::More { narrow: Narrow::Tasks, .. } => Vec::new(),
             Choice::More { .. } => vec![(ENTER, tr_const!("show all"))],
             Choice::Prefix(_) => vec![(ENTER, tr_const!("use it"))],
             // The list of paths that is looked into: Tab completes the name, as a shell's own does.
