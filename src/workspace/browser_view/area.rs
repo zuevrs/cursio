@@ -124,13 +124,25 @@ fn page_words(url: &str, title: &str) -> String {
     }
 }
 
-/// The message that goes to the agent: where the picture of the part is, which page it is of, and the errors the console of the
+/// The page's window that a picture is of, in CSS pixels, and the width that the person narrowed it to when they did (a phone's, a tablet's, one they typed): what an agent needs to read
+/// the part against the layout that was on the screen, which the picture's own size (in device pixels, of the part alone) does not say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Viewed {
+    pub size: (u32, u32),
+    pub narrowed_to: Option<u32>,
+}
+
+/// The message that goes to the agent: where the picture of the part is, which page it is of, the size of the page's window when it is known, and the errors the console of the
 /// page has said, when it has said any.
-pub(super) fn report(path: &Path, size: (u32, u32), url: &str, title: &str, errors: &[String]) -> String {
+pub(super) fn report(path: &Path, size: (u32, u32), url: &str, title: &str, viewed: Option<Viewed>, errors: &[String]) -> String {
     let mut text = format!("Browser screenshot of part of the page ({} x {} px): {}", size.0, size.1, path.display());
     let page = page_words(url, title);
     if !page.is_empty() {
         text.push_str(&format!("\nPage: {page}"));
+    }
+    if let Some(viewed) = viewed.filter(|viewed| viewed.size.0 > 0 && viewed.size.1 > 0) {
+        // The page was laid out in a window of this width and nothing else of a device was set: a resize, and the message says no more of it.
+        text.push_str(&format!("\n{}", crate::browser::native::width::viewport_line(viewed.size, viewed.narrowed_to)));
     }
     if let Some(errors) = format_console_errors_for_agent(url, title, errors) {
         text.push_str("\n\n");
@@ -204,18 +216,34 @@ mod tests {
         assert_eq!(&png[16..24], &[0, 0, 0, 3, 0, 0, 0, 2], "the width and the height are in the header");
     }
 
+    // Mended to the new fact: the message also says the size of the page's window (`Viewed`), between the page and the errors, where it is known.
     #[test]
-    fn the_message_has_the_file_the_page_and_the_errors_when_there_are_any() {
+    fn the_message_has_the_file_the_page_the_window_and_the_errors_when_there_are_any() {
         let path = Path::new("/tmp/cursio-browser-501/shot-1.png");
-        let plain = report(path, (412, 236), "https://example.com/app", "Demo App", &[]);
+        let plain = report(path, (412, 236), "https://example.com/app", "Demo App", None, &[]);
         assert_eq!(
             plain,
             "Browser screenshot of part of the page (412 x 236 px): /tmp/cursio-browser-501/shot-1.png\nPage: \"Demo App\" (https://example.com/app)"
         );
-        let broken = report(path, (412, 236), "https://example.com/app", "", &["Uncaught TypeError: bad".to_string()]);
+        let broken = report(path, (412, 236), "https://example.com/app", "", None, &["Uncaught TypeError: bad".to_string()]);
         assert!(broken.starts_with("Browser screenshot of part of the page (412 x 236 px): /tmp/cursio-browser-501/shot-1.png\nPage: https://example.com/app\n\n"));
         assert!(broken.contains("Browser console errors on https://example.com/app (1 error):\n1. Uncaught TypeError: bad"), "{broken}");
-        let blank = report(path, (10, 10), "", "", &[]);
+        let blank = report(path, (10, 10), "", "", None, &[]);
         assert_eq!(blank, "Browser screenshot of part of the page (10 x 10 px): /tmp/cursio-browser-501/shot-1.png");
+    }
+
+    #[test]
+    fn the_message_says_the_size_of_the_window_the_page_was_laid_out_in_and_that_it_was_narrowed_only_when_it_was() {
+        let path = Path::new("/tmp/cursio-browser-501/shot-2.png");
+        let wide = report(path, (412, 236), "https://example.com/app", "", Some(Viewed { size: (1280, 720), narrowed_to: None }), &[]);
+        assert_eq!(
+            wide,
+            "Browser screenshot of part of the page (412 x 236 px): /tmp/cursio-browser-501/shot-2.png\nPage: https://example.com/app\nViewport: 1280 x 720 CSS px"
+        );
+        let phone = report(path, (390, 200), "", "", Some(Viewed { size: (390, 700), narrowed_to: Some(390) }), &["Uncaught TypeError: bad".to_string()]);
+        assert!(phone.contains("\nViewport: 390 x 700 CSS px (the window was narrowed to 390 px)\n\nBrowser console errors"), "the window comes before the errors: {phone}");
+        // A window that has no size yet is no window to tell of.
+        let none = report(path, (10, 10), "", "", Some(Viewed { size: (0, 0), narrowed_to: None }), &[]);
+        assert!(!none.contains("Viewport"), "{none}");
     }
 }

@@ -24,6 +24,8 @@ mod annotating;
 mod area;
 mod loading_bar;
 mod native_pane;
+// The width a page is laid out at (a phone's, a tablet's, one typed): the lines of the `...` and the card that takes a number.
+mod page_width;
 mod pane;
 mod start;
 mod tab_chip;
@@ -394,6 +396,9 @@ pub(super) struct Browser {
     /// The size of the page's window that the browser was last asked for, and the one the panel's size comes to.
     asked: (u32, u32),
     wanted: (u32, u32),
+    /// The width that the agent's pictures are laid out at (the person's own pages keep theirs for each tab), and the card that takes one that is typed (`page_width.rs`).
+    width: crate::browser::native::width::PageWidth,
+    sizing: page_width::Sizing,
     /// Whether `asked` is a size that was made up because the panel had no place yet (`first_viewport`): a picture of it is not of the page's window that the panel will have, and is put away
     /// when the panel's own size is asked for (`browser_put_away_made_up`).
     made_up: bool,
@@ -465,6 +470,8 @@ impl Browser {
             moved_at: None,
             asked: (0, 0),
             wanted: (0, 0),
+            width: crate::browser::native::width::PageWidth::default(),
+            sizing: page_width::Sizing::default(),
             made_up: false,
             resizing: None,
             pending: None,
@@ -1088,7 +1095,7 @@ impl Workspace {
         self.browser.pick = self.browser.pick.drag(at);
         let Some(rect) = self.browser.pick.rect() else { return };
         let (_, _, width, height) = self.browser.area.get();
-        let Some(image) = self.browser.picture.as_ref().map(|picture| picture.image.clone()) else {
+        let Some((image, window_size)) = self.browser.picture.as_ref().map(|picture| (picture.image.clone(), (picture.vw, picture.vh))) else {
             self.browser.pick = Pick::Off;
             return;
         };
@@ -1101,13 +1108,15 @@ impl Workspace {
         };
         self.browser.pick = Pick::Off;
         let (url, title, errors) = (self.browser.at.url.clone(), self.browser.at.title.clone(), self.browser.errors.clone());
+        // The window the picture is of, as the picture says it, and the width that was chosen for it: what the page looked like to the person is what the agent reads the part against.
+        let viewed = area::Viewed { size: window_size, narrowed_to: self.browser.width.css() };
         self.browser_say(tr!("Cutting out the part of the page\u{2026}").to_string(), Notice::Info, cx);
         cx.spawn(async move |this, cx| {
             let made = cx.background_executor().spawn(async move { area::keep(&image, crop) }).await;
             let _ = this.update(cx, |this, cx| match made {
                 // It goes the way the other things of the browser go to the agent: by the window's own task, which has the window.
                 Ok((path, size)) => {
-                    let text = area::report(&path, size, &url, &title, &errors);
+                    let text = area::report(&path, size, &url, &title, Some(viewed), &errors);
                     this.browser_deliver_to_agent(text, tr!(AREA_ADDED), None, cx);
                 }
                 Err(error) => this.browser_say(tr_f!("The picture was not kept: {error}", error = error), Notice::Trouble, cx),
@@ -1700,7 +1709,7 @@ impl Workspace {
         if width < 50.0 || height < 50.0 || !matches!(self.browser.conn, Conn::Live(_)) {
             return;
         }
-        let want = stream::viewport_for((width, height));
+        let want = crate::browser::native::width::view_size((width, height), self.browser.width);
         if want != self.browser.wanted {
             self.browser.wanted = want;
             self.browser.resizing = None;
@@ -2318,7 +2327,7 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return true;
         }
-        if self.native_find_type(text, window, cx) {
+        if self.native_find_type(text, window, cx) || self.width_type(text, window, cx) {
             return true;
         }
         if !self.browser.focus.is_focused(window) {

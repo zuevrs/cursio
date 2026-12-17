@@ -16,6 +16,8 @@ pub mod model;
 pub mod pick;
 pub mod recents;
 pub mod suggest;
+// How wide a page is laid out (a phone's width, a tablet's, one typed): the arithmetic, where no window is needed to test it.
+pub mod width;
 
 #[cfg(target_os = "macos")]
 mod macos;

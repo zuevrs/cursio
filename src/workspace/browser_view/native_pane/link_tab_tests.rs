@@ -6,7 +6,7 @@ use crate::workspace::float_window_tests::settle;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 fn tab(id: TabId, url: &str, loading: bool) -> NativeTab {
-    NativeTab { id, page: PageState { url: url.to_string(), loading, ..PageState::default() }, own_blank: url.is_empty(), scope: None }
+    NativeTab { id, page: PageState { url: url.to_string(), loading, ..PageState::default() }, own_blank: url.is_empty(), scope: None, width: Default::default() }
 }
 
 #[test]

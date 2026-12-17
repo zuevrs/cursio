@@ -103,6 +103,9 @@ mod tab_switch_tests;
 mod tab_bar_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod sleep_cycles_tests;
+// A page of a chosen width stands narrower in its card, and what a click, a pick or a zoom does there.
+#[cfg(all(test, feature = "offscreen"))]
+mod width_tests;
 
 /// Whose pages the pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +148,10 @@ pub(in crate::workspace) enum PageDo {
     PickArea,
     /// The page asked for again from the server with nothing of it taken from the cache (`Cmd::HardReload`), the line that has the chord of the key.
     HardReload,
+    /// The page laid out at a width that was chosen (`page_width.rs`): the panel's own, a phone's, a tablet's.
+    Width(crate::browser::native::width::PageWidth),
+    /// The card that takes a width that is typed.
+    WidthCustom,
 }
 
 /// A tab of the person's pages and what its page says of itself.
@@ -157,6 +164,8 @@ pub(super) struct NativeTab {
     /// Where the person last gave this tab an address from: the Computer, the Project and the browser. The pages it comes to are kept for the start page of that Project (`browser_note_visit`);
     /// a tab that was given no address by an address action of this window (a page that opened a tab itself) has none, and nothing of it is kept.
     scope: Option<Scope>,
+    /// The width that this tab's page is laid out at: the panel's own until the person chooses another (`page_width.rs`). It is the tab's and not the page's, so a reload, a new address and a zoom keep it.
+    pub(super) width: crate::browser::native::width::PageWidth,
 }
 
 /// The card that looks for words in the page.
@@ -228,6 +237,15 @@ fn tab_label(page: &PageState) -> String {
     }
     let place = shown_address(&page.url);
     if place.is_empty() { tr!("New tab").to_string() } else { place }
+}
+
+/// The rectangle that the web view is given inside the page's place: the place itself for the panel's width, else a rectangle of the width chosen (at the zoom that the page has) in the middle of it.
+fn narrowed(place: gpui_kit::Bounds<gpui_kit::Pixels>, chosen: crate::browser::native::width::PageWidth, zoom: f64) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    if chosen == crate::browser::native::width::PageWidth::Panel {
+        return place;
+    }
+    let frame = crate::browser::native::width::frame(f32::from(place.size.width), chosen, zoom);
+    gpui_kit::Bounds { origin: gpui_kit::point(place.origin.x + px(frame.left), place.origin.y), size: gpui_kit::size(px(frame.points), place.size.height) }
 }
 
 /// What a screen reader is told of the card that the page stands in, in the window's own tree: `Web page: ` and what the tab's chip calls the page, while a page is drawn in the card, and nothing
@@ -842,7 +860,7 @@ impl Workspace {
             native.host.zoom(id, zoom);
             page.zoom = zoom;
         }
-        native.tabs.push(NativeTab { id, page, own_blank: target.is_empty(), scope: None });
+        native.tabs.push(NativeTab { id, page, own_blank: target.is_empty(), scope: None, width: Default::default() });
         native.current = id;
         native.sheet = None;
         self.native_in_front_changed(Some(left), window, cx);
@@ -1262,6 +1280,15 @@ impl Workspace {
         self.browser_say(model::zoom_words(zoom), Notice::Info, cx);
     }
 
+    /// The tab in front is laid out at the width that was chosen. False where there is no tab or the width was its own already.
+    pub(super) fn native_set_width(&mut self, chosen: crate::browser::native::width::PageWidth) -> bool {
+        let Some(native) = self.browser.native.as_mut() else { return false };
+        let current = native.current;
+        let Some(tab) = native.tabs.iter_mut().find(|tab| tab.id == current) else { return false };
+        tab.width = chosen;
+        true
+    }
+
     /// What the first line of the `...` menu says: how far the page in front is zoomed.
     fn native_zoom_head(&self) -> String {
         model::zoom_words(self.native_tab().map_or(1.0, |tab| tab.page.zoom))
@@ -1359,12 +1386,15 @@ impl Workspace {
         if !self.native_person() {
             let page = self.browser_page_ready();
             let why = |line: MenuLine| MenuLine { why_not: (!line.enabled).then_some(tr!("Open a page first")), ..line };
-            return vec![vec![
-                self.annotate_menu_line(),
-                why(line(PageDo::PickInspect, "page-inspect-agent", tr!("Inspect element for agent"), page, None)),
-                why(line(PageDo::PickArea, "page-area", tr!("Add part of the page to the prompt"), page, None)),
-                why(line(PageDo::OpenOutside, "page-open-outside", tr!("Open this page in your browser"), external_page(&self.browser.at.url).is_some(), None)),
-            ]];
+            return vec![
+                vec![
+                    self.annotate_menu_line(),
+                    why(line(PageDo::PickInspect, "page-inspect-agent", tr!("Inspect element for agent"), page, None)),
+                    why(line(PageDo::PickArea, "page-area", tr!("Add part of the page to the prompt"), page, None)),
+                    why(line(PageDo::OpenOutside, "page-open-outside", tr!("Open this page in your browser"), external_page(&self.browser.at.url).is_some(), None)),
+                ],
+                self.width_lines(),
+            ];
         }
         let zoom = self.native_tab().map_or(1.0, |tab| tab.page.zoom);
         let opening = model::opening_zoom(self.config.browser_zoom);
@@ -1377,6 +1407,7 @@ impl Workspace {
                 line(PageDo::ZoomOut, "page-zoom-out", tr!("Zoom out"), page, crate::keymap::live::keys_or("smaller-text", "⌘−")),
                 line(PageDo::ZoomReset, "page-zoom-reset", tr!("Actual size"), page && (zoom - opening).abs() > 0.001, crate::keymap::live::keys_or("actual-text-size", "⌘0")),
             ],
+            self.width_lines(),
             vec![
                 self.annotate_menu_line(),
                 line(PageDo::Find, "page-find", tr!("Find in page"), page, crate::keymap::live::keys_or("find", "⌘F")),
@@ -1391,10 +1422,12 @@ impl Workspace {
 
     /// What stands over the panes for the person's pages: the card that finds words, and the rows under the address field. (The `...` menu is the pane's menu now and has its layer with the others.)
     pub(in crate::workspace) fn native_menu_layer(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        // The card of a typed width is the pictures' too, so it stands where the pages are none.
+        let width = self.width_card_layer(cx);
         if self.browser.native.is_none() {
-            return Vec::new();
+            return width.into_iter().collect();
         }
-        self.native_find_layer(cx).into_iter().chain(self.native_suggest_layer(cx)).collect()
+        self.native_find_layer(cx).into_iter().chain(width).chain(self.native_suggest_layer(cx)).collect()
     }
 
     /// Does what a page line of the head's `...` says. The pane menu is closed already (`line_do`).
@@ -1424,6 +1457,8 @@ impl Workspace {
             PageDo::PickInspect => self.toggle_browser_inspect(window, cx),
             PageDo::PickArea => self.toggle_browser_area(window, cx),
             PageDo::HardReload => self.browser_send(Cmd::HardReload),
+            PageDo::Width(chosen) => self.browser_choose_width(chosen, cx),
+            PageDo::WidthCustom => self.width_open_card(window, cx),
         }
         cx.notify();
     }
@@ -1766,6 +1801,8 @@ impl Workspace {
         let failure = self.native_tab().and_then(|tab| tab.page.failed.clone().map(|why| (tab.page.url.clone(), why)));
         let draws = !blank && sheet.is_none() && failure.is_none();
         let landmark = page_landmark(draws, self.native_tab().map(|tab| &tab.page));
+        // The page of a chosen width stands in the middle of its place, as wide as that width is at the zoom the page has; the place is the card's and the rest of it is the pane's ground (`page_width.rs`).
+        let (chosen, zoom) = self.native_tab().map_or((crate::browser::native::width::PageWidth::Panel, 1.0), |tab| (tab.width, tab.page.zoom));
         probe::named(
             div()
                 .id("browser-page")
@@ -1783,7 +1820,7 @@ impl Workspace {
                             // While a pane or a tab is carried the page stands aside: the drop places are drawn in the window and the pointer is the window's. A drag of files from outside the window that is in the window is the
                             // page's where it is over the card, so the page stays (Windows only: `native_drag_is_the_page_s`).
                             if page_stays(draws, cx.has_active_drag(), native_drag_is_the_page_s(host.as_ref())) {
-                                host.place(window, Some(bounds));
+                                host.place(window, Some(narrowed(bounds, chosen, zoom)));
                                 placed.set(true);
                             }
                         },
@@ -2005,6 +2042,7 @@ impl Workspace {
             out.push_str(&format!("  native page: {} | {} | loading {} | failed {}\n", tab.page.url, tab.page.title, tab.page.loading, tab.page.failed.is_some()));
         }
         out.push_str(&format!("  native keyboard: {:?}, picking {}\n", native.host.holder(), native.picking));
+        self.width_describe(out);
         // The card of rows under the address field, while there is one: a frame that nothing else changed lists no controls, so a script reads the card here.
         if let Some((rows, lit)) = self.native_card() {
             out.push_str(&format!("  native card: {rows} rows, lit {lit}\n"));

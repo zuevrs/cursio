@@ -20,7 +20,8 @@ impl Workspace {
         if !self.browser.annotate.is_on() {
             return;
         }
-        let (left, top, width, height) = self.browser.area.get();
+        // The page is where the system's view is: a page of a chosen width leaves the pane's ground at its sides, and a press there is not on it.
+        let (left, top, width, height) = self.native_page_place();
         let (x, y) = (f32::from(at.x), f32::from(at.y));
         if self.browser_shown() && x >= left && x < left + width && y >= top && y < top + height {
             return;

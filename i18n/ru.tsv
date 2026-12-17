@@ -1872,6 +1872,17 @@ The server may not be running, or not at that port	Сервер может бы�
 The server may be down or busy. Try again in a moment	Сервер может быть недоступен или занят. Попробуйте ещё раз чуть позже
 Check your connection to the network	Проверьте связь с сетью
 Try the address with https instead of http	Попробуйте адрес с https вместо http
+# src/workspace/browser_view/page_width.rs
+Page width	Ширина страницы
+Panel width	Ширина панели
+Phone width ({px} px)	Ширина телефона ({px} px)
+Tablet width ({px} px)	Ширина планшета ({px} px)
+Custom width…	Своя ширина…
+Width in px	Ширина в px
+Width {px} px	Ширина {px} px
+Width {px} px (the panel is narrower)	Ширина {px} px (панель уже)
+Type a width in pixels, like 412	Введите ширину в пикселях, например 412
+A width from {least} to {most} px	Ширина от {least} до {most} px
 # src/workspace/browser_view.rs
 Works with Chrome, Chromium, Brave and Edge	Работает с Chrome, Chromium, Brave и Edge
 CURSIO_BROWSER names it: change that, or choose another browser here	Браузер задан переменной CURSIO_BROWSER: измените её или выберите другой браузер здесь
