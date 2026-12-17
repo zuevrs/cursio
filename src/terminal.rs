@@ -62,6 +62,10 @@ const INBOX_CHUNK: usize = 32;
 /// How many bytes of chat text are applied between two looks at the clock, whatever the number of events: a Thread told again holds events of tens of kilobytes (a long answer, the text of a
 /// command), and `INBOX_CHUNK` of those are megabytes to read and apply before the clock is looked at, far past the slice.
 const INBOX_CHUNK_BYTES: usize = 256 * 1024;
+/// How often a pane that is out of sight asks to be drawn again for what its program prints (`Terminal::set_in_front`). The window reads of such a pane only what is told in whole
+/// seconds (how long it has been quiet, and the order of a list by that), so a second is as often as anything that it shows can change; a program that fills the line asked a hundred
+/// times a second, and the window drew itself for each.
+const OUT_OF_SIGHT_NOTICE: Duration = Duration::from_secs(1);
 
 /// What an event of the inbox weighs against `INBOX_CHUNK_BYTES`: the text of a chat event, which is what a told Thread is made of. Nothing else counts: a title, a bell or a size is small.
 fn inbox_weight(event: &Incoming) -> usize {
@@ -379,6 +383,14 @@ pub struct Terminal {
     /// Most of the history is let go of, for the time that the tab is in the
     /// background (see `lighten`).
     light: bool,
+    /// Whether the pane stands where a person looks at it: in the tab in front, or in a float of it that is shown. The window tells it at each change of tab and at its own look
+    /// (`set_in_front`); a pane that was told nothing is in front.
+    in_front: bool,
+    /// When a pane out of sight last asked to be drawn again for what its program printed (`OUT_OF_SIGHT_NOTICE`).
+    told_output_at: Option<Instant>,
+    /// Whether the program printed since the pane last asked to be drawn again, and was not asked for (`output_is_due`): the pane asks when it comes to the front, and a pane that has
+    /// told all there was has nothing to ask.
+    output_withheld: bool,
     /// Whether zsh is told to write each command to its history file as it is
     /// run, when this pane's shell is started.
     pub history_at_once: bool,
@@ -846,6 +858,9 @@ impl Terminal {
             wake_pending,
             scrollback,
             light: false,
+            in_front: true,
+            told_output_at: None,
+            output_withheld: false,
             history_at_once: true,
             shell_integration: true,
             command_blocks: true,
@@ -992,6 +1007,10 @@ impl Terminal {
         // and a line that is no event of ours change nothing that the window reads or draws. A Thread at rest hears nothing else, so it was asked to be drawn again, and its state was made again, a second after a
         // second for each Thread there is: forty Threads were forty tellings a second of a window that was left alone.
         let mut chat_news = events.is_empty() || events.iter().any(|event| !matches!(event, Incoming::Chat(_)));
+        // A batch of nothing but what the program printed, for a pane that nobody looks at: its screen is whole and in order whatever the window is told, and everything that is more than
+        // the screen (a title, a bell, a notice, a question, a folder, a command that is over) comes in a batch of its own kind, which is told as ever. The window is told of the printing itself
+        // once a second (`output_is_due`).
+        let output_only = !self.in_front && !events.is_empty() && events.iter().all(|event| matches!(event, Incoming::Pty(PtyEvent::Wakeup)));
         for event in events {
             match event {
                 Incoming::Pty(PtyEvent::Wakeup) => {
@@ -1131,6 +1150,35 @@ impl Terminal {
             }
         }
         if (!titles_only || title_news) && chat_news {
+            if !output_only || self.output_is_due() {
+                self.output_withheld = false;
+                cx.notify();
+            } else {
+                self.output_withheld = true;
+            }
+        }
+    }
+
+    /// Whether a pane out of sight, whose batch held nothing but what its program printed, is to ask to be drawn again for it now: the first time, and then once for each `OUT_OF_SIGHT_NOTICE`.
+    fn output_is_due(&mut self) -> bool {
+        let now = crate::widgets::now();
+        if self.told_output_at.is_some_and(|at| now.saturating_duration_since(at) < OUT_OF_SIGHT_NOTICE) {
+            return false;
+        }
+        self.told_output_at = Some(now);
+        true
+    }
+
+    /// Tells the pane where it stands: in front, where a person looks at it, or out of sight, in a tab behind the one in front. A pane out of sight takes in what its program prints as ever, and
+    /// asks to be drawn again for it once a second and not for each look (`handle_events`); the pane that comes to the front asks at once where something was printed after its last asking, for
+    /// the views that read it were not told of each piece. One that printed nothing since asks for nothing: a Thread that was a shell behind is told that it stands in front without a draw.
+    pub(crate) fn set_in_front(&mut self, in_front: bool, cx: &mut Context<Self>) {
+        if self.in_front == in_front {
+            return;
+        }
+        self.in_front = in_front;
+        self.told_output_at = None;
+        if in_front && std::mem::take(&mut self.output_withheld) {
             cx.notify();
         }
     }
@@ -3893,6 +3941,11 @@ mod light_place_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_bell_tests.rs"]
 mod bell_tests;
+
+/// What a pane out of sight tells its window while its program prints, and what it tells at once whatever it is told (`Terminal::set_in_front`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_hidden_tests.rs"]
+mod hidden_tests;
 
 /// What a paste is typed as, for text of every hard kind and of megabytes: its line breaks are returns, and in brackets nothing in it ends them or interrupts what reads them.
 #[cfg(test)]
