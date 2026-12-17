@@ -143,6 +143,7 @@ impl Workspace {
             Command::AskAgent => self.ask_agent(window, cx),
             Command::QuoteTerminal => self.quote_terminal(window, cx),
             Command::ExplainShortcut => self.explain_a_shortcut(window, cx),
+            Command::ShowWhileAway => cx.emit(WorkspaceEvent::WhileAway),
             Command::MarkAgent => {
                 if let Some(tab) = self.tabs.get(self.active) {
                     let id = tab.focused;

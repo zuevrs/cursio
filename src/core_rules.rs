@@ -113,7 +113,7 @@ const WINDOW: &[&str] = &[
     // What the window's text system remembers of what the text engine said about lines: it stands in front of the engine that the window's platform gives (`gpui_kit`), and is built only with a window.
     "text_memo",
     "theme", "theme_editor_ui", "this_computer", "thread_title", "thumb", "tray",
-    "tsp_cards_view", "tsp_view", "uninstall", "update_tried", "version_info", "view", "voice", "welcome_ui", "wheel", "whole_letters", "widgets",
+    "tsp_cards_view", "tsp_view", "uninstall", "update_tried", "version_info", "view", "voice", "welcome_ui", "wheel", "while_away", "whole_letters", "widgets",
     "window_capture", "windows", "words_running", "work_motion", "workspace",
 ];
 

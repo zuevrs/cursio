@@ -12219,3 +12219,13 @@ it is on no branch, not on {branch}	оно ни на какой ветке, а �
 the folder has no git folder of its own	у папки нет собственной git-папки
 {folder} is a Worktree of this project already, on {branch}, and was not touched	{folder} уже рабочее дерево этого проекта на {branch}; его не трогали
 part of a Worktree is left in {folder} ({why}), and nothing was removed	в {folder} осталась часть рабочего дерева ({why}); ничего не удалено
+Show what happened while away	Показать, что произошло в ваше отсутствие
+while away missed absence absent back returned review catch up activity news threads agents asks questions waiting finished failed unread rail card	пока вас не было отсутствие отсутствовал пропущенное вернулись вернулся обзор что произошло активность новости треды агенты вопросы ждёт ждут готово сбой непрочитанные боковая полоса карточка
+While away	Пока вас не было
+Nothing happened in your Threads while you were away	Пока вас не было, в ваших Тредах ничего не произошло
+That Thread has changed since the list was shown	Тред изменился с тех пор, как показали список
+failed {ago}	сбой {ago}
+finished {ago}	готово {ago}
+{n} new message	{n} новое сообщение	{n} новых сообщения	{n} новых сообщений
+enter open the first · e mark all read · esc	enter — открыть первое · e — отметить все прочитанными · esc
+enter open the first · esc	enter — открыть первое · esc

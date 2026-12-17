@@ -2668,8 +2668,8 @@ impl Render for CardView {
         if self.hands_over {
             self.shown = Some((card.clone(), shows));
         }
-        // The runs of the schedules are no agent: their card is a list.
-        if card.agent.key.1 == crate::runs_inbox::ENTRY {
+        // The runs of the schedules and what happened while away are no agent: their card is a list.
+        if rail::is_list(card.agent.key.1) {
             return self.runs_card(&card, cx);
         }
         let agent = card.agent.clone();
@@ -3926,7 +3926,7 @@ impl Host {
 }
 
 pub(super) fn card_can_clear(card: &Card) -> bool {
-    if card.agent.key.1 == crate::runs_inbox::ENTRY {
+    if rail::is_list(card.agent.key.1) {
         card.runs.iter().any(crate::runs_inbox::Row::can_be_read)
     } else {
         matches!(card.agent.look, Look::Done | Look::Error)
@@ -3953,11 +3953,11 @@ fn field_for(card: &Card) -> FieldFor {
 }
 
 fn card_can_reply(card: &Card) -> bool {
-    card.agent.key.1 != crate::runs_inbox::ENTRY && !rail::tools_of(&card.agent).is_empty() && card.pending.is_none()
+    !rail::is_list(card.agent.key.1) && !rail::tools_of(&card.agent).is_empty() && card.pending.is_none()
 }
 
 fn card_enter_reveals(key: &rail::Key, has_text: bool) -> bool {
-    key.1 == crate::runs_inbox::ENTRY || !has_text
+    rail::is_list(key.1) || !has_text
 }
 
 #[cfg(test)]
@@ -4016,6 +4016,8 @@ mod tests {
     mod scene;
     #[cfg(feature = "offscreen")]
     mod reply_kept;
+    #[cfg(feature = "offscreen")]
+    mod while_away_card;
     #[cfg(feature = "offscreen")]
     mod details_view;
     #[cfg(feature = "offscreen")]

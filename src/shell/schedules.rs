@@ -69,6 +69,10 @@ impl Shell {
 
     /// What the entry's card asks, when it is one of its events: whether it was.
     pub(super) fn on_run_event(&mut self, event: &RailEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // The card of what happened while away has the same rows and buttons, for Threads (`while_away.rs`).
+        if self.on_away_event(event, window, cx) {
+            return true;
+        }
         match event {
             RailEvent::OpenRun(key, run) => self.open_run(&key.0, *run, window, cx),
             RailEvent::ReadRun(key, run) => self.read_schedule_runs(&key.0, &[*run], cx),
@@ -131,8 +135,8 @@ impl Shell {
 
     /// What a click in the card would have done, for scripts: `runopen N`, `runread N`, `runsread`.
     pub(super) fn run_event_of(&self, what: &str, text: &str, cx: &App) -> Option<RailEvent> {
-        let key = self.rail_card.clone().filter(|key| key.1 == ENTRY)?;
-        let rows = self.schedule_rows(&key.0, cx);
+        let key = self.rail_card.clone().filter(|key| key.1 == ENTRY || key.1 == crate::while_away::AWAY)?;
+        let rows = if key.1 == ENTRY { self.schedule_rows(&key.0, cx) } else { self.away_list(cx).rows() };
         let row = || text.trim().parse::<usize>().ok().and_then(|n| rows.get(n.checked_sub(1)?));
         match what {
             "runopen" => row().map(|row| RailEvent::OpenRun(key.clone(), row.run)),

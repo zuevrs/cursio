@@ -1092,6 +1092,9 @@ pub enum Command {
     /// The next press, said in words and run by nobody: the key as it arrived, the commands that have it in the order they would run, what the window waits for after it, and who is given it
     /// where no command has it (`Workspace::explain_a_shortcut`, `keymap::explain`). It is listed over a window that has a pane, and has no key of its own.
     ExplainShortcut,
+    /// The rail's card of what the Threads did while the person was away: the questions that wait first, then what failed and what finished, a row for each Thread, with the way to its
+    /// own card or to the Thread (`while_away`). It is listed where a pane rang while nobody looked or an agent waits, and has no key of its own.
+    ShowWhileAway,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1459,6 +1462,7 @@ impl Command {
         Command::TalkToAssistant,
         Command::QuoteTerminal,
         Command::ExplainShortcut,
+        Command::ShowWhileAway,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1827,6 +1831,7 @@ impl Command {
             Command::TalkToAssistant => tr_const!("Talk to assistant\u{2026}"),
             Command::QuoteTerminal => tr_const!("Quote selection in Thread"),
             Command::ExplainShortcut => tr_const!("Explain a shortcut"),
+            Command::ShowWhileAway => tr_const!("Show what happened while away"),
         }
     }
 
@@ -2262,7 +2267,8 @@ impl Command {
             | Command::NewAssistant
             | Command::TalkToAssistant
             | Command::QuoteTerminal
-            | Command::ExplainShortcut => return None,
+            | Command::ExplainShortcut
+            | Command::ShowWhileAway => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
@@ -2869,6 +2875,7 @@ impl Command {
             Command::TalkToAssistant => tr_const!("assistant assistants talk ask open helper specialist thread chat agent personal project"),
             Command::QuoteTerminal => tr_const!("quote selected selection text terminal output excerpt command lines add attach chip thread agent prompt ask"),
             Command::ExplainShortcut => tr_const!("explain shortcut shortcuts key keys keyboard binding bound chord press what does this do conflict precedence fallback"),
+            Command::ShowWhileAway => tr_const!("while away missed absence absent back returned review catch up activity news threads agents asks questions waiting finished failed unread rail card"),
         }
     }
 }

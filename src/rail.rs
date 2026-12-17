@@ -181,6 +181,12 @@ pub struct Agent {
 /// outside Cursio, which are not to be clicked as panes are.
 pub const UNREACHABLE: u32 = 0x7fff_ffff;
 
+/// Whether a pane number on the rail is the entry of a list and not of an agent: the runs of the schedules (`runs_inbox::ENTRY`) and what happened while away
+/// (`while_away::AWAY`). Their cards list rows (`Card::runs`), have no reply to write and no pane to answer in.
+pub fn is_list(pane: u32) -> bool {
+    pane == crate::runs_inbox::ENTRY || pane == crate::while_away::AWAY
+}
+
 /// What the rail says of a computer that cannot be reached, in place of the agents it had (which may have finished,
 /// may have asked for something, may be where they were: nobody here knows, and a row that says "Needs you" for what
 /// may have been answered an hour ago is worse than none).
@@ -1584,7 +1590,7 @@ pub struct Card {
     /// An answer that was picked a moment ago and has not gone yet: it can
     /// still be taken back.
     pub pending: Option<Pending>,
-    /// The runs of the schedules that are news, for the entry that stands for them (`runs_inbox::ENTRY`): its card lists
+    /// The rows of a list, for the entry that stands for it (`is_list`: the runs of the schedules that are news, or the Threads that were missed): its card lists
     /// them. Empty for an agent.
     pub runs: Vec<crate::runs_inbox::Row>,
     /// The other asks that wait for the user, in the order of the queue (`waiting::Queue`).
@@ -2591,7 +2597,7 @@ pub fn card_height(card: &Card) -> f64 {
 /// anything to say) and the composer.
 pub fn card_height_with(card: &Card, limits: bool) -> f64 {
     let agent = &card.agent;
-    if agent.key.1 == crate::runs_inbox::ENTRY {
+    if is_list(agent.key.1) {
         return crate::runs_inbox::card_height(&card.runs);
     }
     let blocks = blocks_of(card, limits);
@@ -2960,9 +2966,9 @@ pub const DROP_WORDS: &str = tr_const!("Drop it in its reply");
 
 /// Whether a file that is let go on the tile of `agent` has anywhere to go: its card has a reply to write the path in. An agent that runs outside Cursio and
 /// the entry of a computer that cannot be reached have a row of buttons in place of one (`tools_of`), and the entry of the schedules' runs has none, so a drag
-/// over their tiles lights nothing and says nothing, and a drop on them is no drop.
+/// over their tiles lights nothing and says nothing, and a drop on them is no drop. The list of what happened while away has none either.
 pub fn takes_a_drop(agent: &Agent) -> bool {
-    agent.key.1 != crate::runs_inbox::ENTRY && !tools_of(agent).is_empty()
+    !is_list(agent.key.1) && !tools_of(agent).is_empty()
 }
 
 /// The bubble of a tile that a file is dragged over: one line, what letting go does. The lit square says which tile it is.

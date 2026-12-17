@@ -1917,6 +1917,10 @@ mod thread_unread;
 mod thread_unread_tests;
 // Mark as unread on any tab or pane, Option-Command-U, and the marks that a file keeps over a restart (`unread_marks`, his b4146).
 mod unread_marks;
+// What each pane says of what was seen, for the list of what happened while away (`while_away`, `shell/while_away.rs`).
+mod while_away;
+#[cfg(all(test, feature = "offscreen"))]
+mod while_away_tests;
 #[cfg(test)]
 mod unread_marks_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2996,6 +3000,8 @@ pub enum WorkspaceEvent {
     /// Help with a connection was asked for, from `Get help` on a card or the palette: the pane whose Thread has the trouble (none for the window as a whole), and the window opens the sheet
     /// (`Shell::open_connection_help`, `connection_help`).
     ConnectionHelp { pane: Option<PaneId> },
+    /// The rail's card of what the Threads did while the person was away is asked for, from the palette (`Shell::show_while_away`).
+    WhileAway,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

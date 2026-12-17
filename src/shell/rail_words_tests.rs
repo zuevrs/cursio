@@ -52,6 +52,18 @@ fn asks_name(id: u64) -> Vec<Event> {
     vec![Event::Ask { id, what: AskKind::Question, title: "Which name?".into(), details: Vec::new(), offers: Vec::new(), shape: Shape::default() }]
 }
 
+/// The agent asks which of three the person wants, to tick as many as they like, and gives a row for their own words as well (`several`), or to pick one of the three (not `several`).
+fn asks_which(id: u64, several: bool) -> Vec<Event> {
+    vec![Event::Ask {
+        id,
+        what: AskKind::Question,
+        title: "Which of these do you want?".into(),
+        details: Vec::new(),
+        offers: vec!["ALPHA".into(), "BRAVO".into(), "CHARLIE".into()],
+        shape: Shape { multi: several, free: Some("Other (type your own)".into()), ..Shape::default() },
+    }]
+}
+
 /// The agent asks leave to run a command, and offers three answers.
 fn asks_leave(id: u64) -> Vec<Event> {
     vec![Event::Ask {
@@ -126,6 +138,11 @@ fn waits(cx: &mut TestAppContext, o: &Opened, pane: u32) -> bool {
     o.shell.read_with(cx, |shell, _| shell.asks.of_pane(&(None, pane)).is_some())
 }
 
+/// Whether the question of the pane is one that words may answer, as the queue holds it: what the field of the card, the bar of the quick entry and the Board each read to offer a place for words.
+fn takes_words(cx: &mut TestAppContext, o: &Opened, pane: u32) -> Option<bool> {
+    o.shell.read_with(cx, |shell, _| shell.asks.of_pane(&(None, pane)).map(|ask| ask.free_text))
+}
+
 /// What the Thread in `pane` was told since it was made, as the program reads it.
 fn said_to(cx: &mut TestAppContext, o: &Opened, pane: u32) -> Vec<Input> {
     let written = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).terminal_of(pane).expect("the pane is there").read(cx).written_bytes());
@@ -178,6 +195,42 @@ fn words_at_a_question_with_choices_are_given_back_and_never_taken_for_a_yes(cx:
     }
     let said = voice(cx, &o).expect("the person is told why nothing was sent");
     assert!(said.contains("choose"), "{said}");
+}
+
+#[gpui_kit::test]
+fn words_at_a_choice_of_several_are_given_back_and_never_sent_as_the_empty_list_with_these_words(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx);
+    begin(cx, &o, FIRST, told(FIRST));
+    hear(cx, &o, FIRST, asks_which(31, true));
+    sync(cx, &o);
+    assert!(waits(cx, &o, FIRST));
+    assert_eq!(takes_words(cx, &o, FIRST), Some(false), "no place of the rail offers a field for words at it, though its Thread has a row for them");
+
+    // The card of the Thread sends the ticks together with the words (`Input::Pick`). The rail knows no ticks of it, and a `Reply` from here would tell the agent the empty list and these
+    // words over whatever the person ticked there.
+    for words in ["my own line", "1", "ALPHA", "2, 3"] {
+        reply(cx, &o, FIRST, words);
+        assert!(said_to(cx, &o, FIRST).is_empty(), "{words:?} was sent: {:?}", said_to(cx, &o, FIRST));
+        assert!(waits(cx, &o, FIRST), "{words:?} settled the question");
+    }
+    let said = voice(cx, &o).expect("the person is told why nothing was sent");
+    assert!(said.contains("choose"), "{said}");
+}
+
+#[gpui_kit::test]
+fn words_at_a_choice_of_one_that_takes_words_as_well_are_still_its_answer(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx);
+    begin(cx, &o, FIRST, told(FIRST));
+    hear(cx, &o, FIRST, asks_which(32, false));
+    sync(cx, &o);
+    assert!(waits(cx, &o, FIRST));
+    assert_eq!(takes_words(cx, &o, FIRST), Some(true), "one to pick that has a row for words of its own takes them");
+
+    reply(cx, &o, FIRST, "my own line");
+    assert_eq!(said_to(cx, &o, FIRST), vec![Input::Reply { ask: 32, text: "my own line".into() }], "one of three, or words of their own: the words are the answer, once");
+    assert!(!waits(cx, &o, FIRST), "and the question is answered for every place");
 }
 
 #[gpui_kit::test]

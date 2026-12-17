@@ -19,6 +19,16 @@ impl ChatView {
         self.terminal.read(cx).chat().is_some_and(|log| mark_for_unread(&log.items, self.read_mark).is_some())
     }
 
+    /// How many messages of the agent came after the last look at the Thread (the read mark): what a person who comes back to it has not read. A Thread whose mark stands at its end
+    /// (the mark that no one has set is the end) has none. The list of what happened while away says it (`while_away`); only `Said` is counted, as the jump chip at the foot does,
+    /// since a person is told of what the agent wrote and not of each call it made.
+    pub(crate) fn said_since_seen(&self, cx: &App) -> usize {
+        let Some(mark) = self.read_mark else { return 0 };
+        let Some(log) = self.terminal.read(cx).chat() else { return 0 };
+        let items: &[Item] = &log.items;
+        items.get(mark..).map_or(0, |rest| rest.iter().filter(|item| matches!(item, Item::Said(_))).count())
+    }
+
     /// `Mark as unread`: the read mark goes back to the beginning of the last turn and the list is asked to look again (`sync` returns where nothing arrived and nothing is dirty), so that the
     /// `New` line is drawn at once.
     pub(crate) fn mark_unread(&mut self, cx: &mut Context<Self>) {

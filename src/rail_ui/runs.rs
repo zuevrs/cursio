@@ -1,5 +1,5 @@
-//! The card of the entry that stands for the runs of the schedules: a row for each run that is news, with "Open" and
-//! "Mark read" on it, and "Mark all read" at the head. What the rows say is `runs_inbox`; this draws them.
+//! The card of an entry that stands for a list: the runs of the schedules that are news, or the Threads that were missed while away (`while_away`). A row for each, with "Open"
+//! and "Mark read" on it, and "Mark all read" at the head; the row of a Thread that asks has "Reply" in place of "Open". What the rows say is `runs_inbox`; this draws them.
 
 use super::*;
 use crate::probe::named;
@@ -63,7 +63,9 @@ fn state_chip(look: Look, said: &'static str, theme: &Theme) -> gpui_kit::Div {
 fn run_row(ix: usize, row: &Row, key: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
     let n = ix + 1;
     let run = row.run;
-    let open = named(small(("inbox-open", ix), assets::OPEN, tr!("Open"), theme), || format!("inbox-open-{n}")).on_click({
+    // A Thread that asks is answered on its own card, which the button brings: it says so.
+    let word = if key.1 == crate::while_away::AWAY && !row.can_be_read() { tr!("Reply") } else { tr!("Open") };
+    let open = named(small(("inbox-open", ix), assets::OPEN, word, theme), || format!("inbox-open-{n}")).on_click({
         let (pill, key) = (pill.clone(), key.clone());
         move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::OpenRun(key.clone(), run), cx)
     });
@@ -158,7 +160,7 @@ impl CardView {
                             .line_height(px(20.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text)
-                            .child(tr!("Automations")),
+                            .child(SharedString::from(agent.title().to_string())),
                     )
                     .child(
                         div()
@@ -203,10 +205,12 @@ impl CardView {
                 )
             });
 
-        let hint = if super::card_can_clear(card) {
-            tr!("enter open the newest \u{b7} e mark all read \u{b7} esc")
-        } else {
-            tr!("enter open the newest \u{b7} esc")
+        let away = key.1 == crate::while_away::AWAY;
+        let hint = match (away, super::card_can_clear(card)) {
+            (false, true) => tr!("enter open the newest \u{b7} e mark all read \u{b7} esc"),
+            (false, false) => tr!("enter open the newest \u{b7} esc"),
+            (true, true) => tr!("enter open the first \u{b7} e mark all read \u{b7} esc"),
+            (true, false) => tr!("enter open the first \u{b7} esc"),
         };
         let footer = div()
             .h(px(FOOTER as f32))

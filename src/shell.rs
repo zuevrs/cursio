@@ -39,6 +39,11 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 mod schedules;
+// What happened in the Threads while the person was away: the entry and the card that the palette brings, and what its rows do.
+mod while_away;
+// What that list does over stand-in Threads: who is in it, in which order, and what a press on a row does and does not do.
+#[cfg(all(test, feature = "offscreen"))]
+mod while_away_tests;
 mod asking;
 mod own_words;
 // The sheet that says what is wrong with a connection and prepares a draft for an agent that works (`connection_help`).
@@ -1404,6 +1409,7 @@ impl Shell {
             WorkspaceEvent::TellError(text) => self.say_own_words(source, text, true, window, cx),
             WorkspaceEvent::Inbox => self.open_inbox(window, cx),
             WorkspaceEvent::ScheduleRuns => self.show_schedule_runs(window, cx),
+            WorkspaceEvent::WhileAway => self.show_while_away(window, cx),
             WorkspaceEvent::PointAtScreen => self.point_at_screen(window, cx),
             WorkspaceEvent::QuickEntry => self.toggle_quick_entry(window, cx),
             WorkspaceEvent::QuickTerminal => self.quick_terminal_from_the_palette(window, cx),
@@ -3481,6 +3487,8 @@ impl Shell {
             };
             agents.insert(at, entry);
         }
+        // The list of what happened while away is on the rail only while its card is open, and after everything else.
+        agents.extend(self.away_entries(cx));
         agents
     }
 
@@ -3503,6 +3511,9 @@ impl Shell {
         let agent = agents.iter().find(|agent| &agent.key == key)?.clone();
         if key.1 == crate::runs_inbox::ENTRY {
             return Some(self.schedule_card(agent, cx));
+        }
+        if key.1 == crate::while_away::AWAY {
+            return Some(self.away_card(agent, cx));
         }
         // The screen of an agent of a computer that is not open is not here: what it asks was read over ssh.
         if self.is_far(key, cx) || agent.is_gone() {
@@ -4351,8 +4362,13 @@ impl Shell {
             "continue" => card.map(RailEvent::Continue),
             "forget" => card.map(RailEvent::Forget),
             "retry" => card.map(RailEvent::Retry),
-            // A row of the schedules' card: `runopen N`, `runread N`, `runsread`.
+            // A row of the card of the schedules' runs or of what happened while away: `runopen N`, `runread N`, `runsread`.
             "runopen" | "runread" | "runsread" => self.run_event_of(what, text, cx),
+            // The card of what happened while away, as the palette brings it.
+            "away" => {
+                self.show_while_away(window, cx);
+                return;
+            }
             // The pointer comes onto the rail, or goes off it.
             "hover" => Some(RailEvent::Hover(text.trim() != "off")),
             _ => None,

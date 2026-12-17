@@ -46,10 +46,10 @@ impl Target {
     }
 
     /// The target of the card of `agent`, whose Thread has the session `thread` where it is known. None for a card that has no reply to write in: an agent that
-    /// runs outside Cursio, the entry of a computer that cannot be reached and the entry of the schedules' runs have no pane to answer in, and what is typed
+    /// runs outside Cursio, the entry of a computer that cannot be reached and the entries of the lists (the schedules' runs, what happened while away) have no pane to answer in, and what is typed
     /// for them goes nowhere. It is the rule of the card's own reply (`rail_ui::card_can_reply`), read from the agent alone.
     pub fn of(agent: &Agent, thread: Option<&str>) -> Option<Target> {
-        if agent.key.1 == crate::runs_inbox::ENTRY || super::tools_of(agent).is_empty() {
+        if super::is_list(agent.key.1) || super::tools_of(agent).is_empty() {
             return None;
         }
         Some(Target::new(agent.machine(), agent.key.1).in_thread(thread))

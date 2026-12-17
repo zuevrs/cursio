@@ -314,7 +314,7 @@ fn part_of(command: Command) -> Part {
         TogglePromptBar => Part::In(1),
         // Only a word to the shell.
         AnswerAgents | PointAtScreen | QuickEntry | OpenSettings | OpenWelcome | AddComputer | ToolsForAgents | Quit | QuitAndEnd | NextWaiting
-        | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | TogglePaneStyle | ToggleExtendedPalette | ShowScheduleRuns | NewStandingAgent | AddChatAgent
+        | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | TogglePaneStyle | ToggleExtendedPalette | ShowScheduleRuns | ShowWhileAway | NewStandingAgent | AddChatAgent
         | TeachAgents | OpenPlugins | OpenSubscriptions | OpenCustomize | CustomizeSkills | CustomizeServers | CustomizeRules | CustomizeHooks | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile | CopyPaneNumber
         | CopyVersionInfo | CopyDiagnostics | CopySettingsPath | ToggleActivityIdle | ToggleEachProcess | GroupActivityBySession | GroupActivityByNeed | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide | TabsStripAt | ToolbarOnHover | ToolbarAlways | ToolbarHidden | RevealToolbar | ToggleOnlyOnline | ToggleTabStatus | OpenDiagnostics | ImportFromTerminal | NavButtons | ChooseScene | ConnectionHelp
         // The panel of the Quick Terminal is the shell's: the window says the word, and the setting that a press changes is written by the shell.

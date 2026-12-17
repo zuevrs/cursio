@@ -66,6 +66,7 @@ const THINGS: &[Thing] = &[
     Thing { name: "Customize", door: Command::OpenCustomize, english: &["customize", "skills", "mcp", "hooks", "rules"], older: &[], russian: &["настроить", "навыки"] },
     Thing { name: "Notices", door: Command::Notices, english: &["notices"], older: &["notifications", "messages"], russian: &["уведомления", "оповещения"] },
     Thing { name: "the Board", door: Command::ShowAllTabs, english: &["board"], older: &["kanban", "overview"], russian: &["доска", "обзор"] },
+    Thing { name: "what happened while away", door: Command::ShowWhileAway, english: &["away", "missed"], older: &["absence", "returned"], russian: &["отсутствие", "пропущенное"] },
 ];
 
 /// Where `command` stands among the commands for `query`; none when the query does not find it.

@@ -559,6 +559,9 @@ mod reply_group;
 mod resize_settle;
 #[cfg(feature = "gui")]
 mod runs_inbox;
+// What happened in the Threads while the person was away: the list that the rail's card shows (`Show what happened while away`).
+#[cfg(feature = "gui")]
+mod while_away;
 mod schedule_words;
 #[cfg(feature = "gui")]
 mod scale;

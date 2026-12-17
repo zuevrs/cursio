@@ -125,8 +125,8 @@ impl Plan {
         let mut asks: Vec<(Key, Kind)> = Vec::new();
         let mut finishes: Vec<Member> = Vec::new();
         for (place, agent) in agents.iter().enumerate() {
-            // The entry of a computer that cannot be reached and the one of the schedules' runs are no agents.
-            if agent.is_gone() || agent.key.1 == crate::runs_inbox::ENTRY {
+            // The entry of a computer that cannot be reached and the entries of the lists (the schedules' runs, what happened while away) are no agents.
+            if agent.is_gone() || super::is_list(agent.key.1) {
                 continue;
             }
             let was = self.seen.get(&agent.key).copied();

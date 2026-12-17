@@ -974,7 +974,9 @@ impl Workspace {
             };
             item.body = paragraphs.map(str::to_string).collect();
             item.options = waiting::choices(&ask.offers);
-            item.free_text = ask.shape.free.is_some();
+            // Words alone are no answer to a choice of several: the card of the Thread sends the ticks with them, and what the rail sent as the words would be the empty list over
+            // whatever the person ticked there.
+            item.free_text = ask.shape.free.is_some() && !ask.shape.multi;
             items.push(dressed(item, agent));
         }
         if let Some(ask) = terminal.ask.as_ref() {

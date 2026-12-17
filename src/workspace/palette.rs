@@ -1277,6 +1277,8 @@ impl Workspace {
                     // wherever it is and the jump key's in another tab or on another computer; a project to fold, or folded; the blocks of a shell, which only a Terminal has.
                     Command::NextTab | Command::PreviousTab => front.is_some() && command.listed_when(crate::os_words::windows_words()) && self.tabs_to_step_to(cx),
                     Command::AnswerAgents | Command::NextWaiting => command.listed_when(crate::os_words::windows_words()) && waits.get_or_init(|| self.waits(cx)).lists(**command),
+                    // The list of what happened while away stands where a pane rang while nobody looked, or an agent waits where nobody is looking, or another computer may have either.
+                    Command::ShowWhileAway => self.may_have_news_while_away(cx),
                     Command::FoldAllProjects => command.listed_when(crate::os_words::windows_words()) && !self.projects_to_fold().is_empty(),
                     Command::UnfoldProjects => command.listed_when(crate::os_words::windows_words()) && !self.folded.is_empty(),
                     Command::PreviousPrompt | Command::NextPrompt | Command::SelectLastOutput | Command::CopyLastOutput | Command::SelectBlockOutput => {

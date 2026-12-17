@@ -1139,6 +1139,7 @@ fn shows_in_the_first_window(event: &WorkspaceEvent) -> bool {
             | WorkspaceEvent::BringInAgents
             | WorkspaceEvent::TakeCursioOut
             | WorkspaceEvent::ScheduleRuns
+            | WorkspaceEvent::WhileAway
             | WorkspaceEvent::ChatAgents
             | WorkspaceEvent::Schedules(_)
             | WorkspaceEvent::TeachAgents
