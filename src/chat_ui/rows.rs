@@ -1453,6 +1453,8 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .when_some(card_plan.squeeze.filter(|_| place == 0), |card, width| card.w(px(width)));
         // A quote of an earlier Thread shows that Thread at the passage when it is pressed (or taken by Tab and pressed by Return).
         let chip = view_passages::quote_door(file_chip(card, ("user-file-chip", ix * 100 + at)), &files[at], ix * 100 + at, view, cx, theme);
+        // The same for a passage of this Thread that was cited: it shows where it was said.
+        let chip = view_cite::sent_door(chip, &files[at], ix * 100 + at, view, cx, theme);
         named(chip, move || name).into_any_element()
     });
     let cards = cards.collect();

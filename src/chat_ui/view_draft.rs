@@ -113,8 +113,9 @@ impl ChatView {
         let open = self.takes_words(cx);
         let placeholder = if open {
             // A plan that waits to be approved is answered in the field: the empty field says what Return does (`plan_waits_in_field`). It comes first:
-            // a plan that waits is an ask, and no prediction stands in the field while one is asked (`suggestion_now`), so the two never meet.
-            if self.plan_waits_in_field(cx) {
+            // a plan that waits is an ask, and no prediction stands in the field while one is asked (`suggestion_now`), so the two never meet. A file in the field (a citation of the plan
+            // among them) makes the message one that is sent as it is, which is no approval: the field does not say that Return implements then.
+            if self.plan_waits_in_field(cx) && self.files.is_empty() {
                 match self.send_choice.with {
                     crate::config::SendWith::Return => tr!("Tell it what to change, or press Enter to implement").to_string(),
                     // Return writes a line here, so it is the key that sends that implements.
@@ -1015,6 +1016,8 @@ impl ChatView {
         self.watch_the_model(cx);
         // The card that asks before a switch of agent ends what it left running goes when there is nothing left to ask about (`leaving.rs`).
         self.settle_leaving(cx);
+        // The card that shows what another agent would receive goes where a turn began, and is made again where the Thread changed under it (`handoff_preview.rs`).
+        self.settle_handoff_preview(cx);
         // The box that edits his message holds only while its message is still one that can be edited (a turn that began, or a list that was
         // cut under it, closes it).
         if let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) {

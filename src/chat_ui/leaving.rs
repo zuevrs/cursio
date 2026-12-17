@@ -130,6 +130,9 @@ impl ChatView {
 
     /// `Keep Alpha`: the Thread stays as it is, and the card goes.
     fn keep_this_agent(&mut self, cx: &mut Context<Self>) {
+        // What was approved on the card of what the agent would receive was for this switch, which is not made.
+        self.handoff.approved = None;
+        self.handoff.choices = Default::default();
         if self.leaving.take().is_some() {
             cx.notify();
         }

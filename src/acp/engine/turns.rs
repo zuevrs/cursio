@@ -1379,10 +1379,18 @@ impl Engine {
         let reviews: Vec<(&String, String)> =
             message.files.iter().filter(|path| crate::diff::is_review_file(path, &context)).filter_map(|path| crate::diff::review_text_of_file(path).map(|text| (path, text))).collect();
         blocks.extend(reviews.iter().map(|(_, text)| json!({"type": "text", "text": text})));
+        // The passages of the Thread that the person picked and wrote something about are chips for the person (`cited`), and for the agent ONE block after the others: each excerpt with its own
+        // comment, in the order of the chips. The files are read again here, bounded, and are citations only if their words are; any other file with such a name goes as a file does.
+        let cites: Vec<(&String, crate::cited::Cited)> =
+            message.files.iter().filter(|path| crate::cited::is_file(path, &context)).filter_map(|path| crate::cited::read_file(path).map(|one| (path, one))).collect();
+        if !cites.is_empty() {
+            let all: Vec<crate::cited::Cited> = cites.iter().map(|(_, one)| one.clone()).collect();
+            blocks.push(json!({"type": "text", "text": crate::cited::block_of(&all)}));
+        }
         // The pictures of one message share what a message holds of them (`dialect::MOST_PICTURES`): the first that fit go inside, the rest as links.
         let mut pictures = dialect::PictureBudget::default();
         let mut gone: Vec<&str> = Vec::new();
-        for path in message.files.iter().filter(|path| !annotate::is_file(path, &context) && !reviews.iter().any(|(told, _)| told == path)) {
+        for path in message.files.iter().filter(|path| !annotate::is_file(path, &context) && !reviews.iter().any(|(told, _)| told == path) && !cites.iter().any(|(told, _)| told == path)) {
             let block = self.file_block(path, takes, &mut pictures);
             // A file that is not there any more (taken away while the message waited) leaves no block: where the words are not blank the agent is told which file it was (`gone_files`).
             if block.is_none() && !Path::new(path).is_file() {

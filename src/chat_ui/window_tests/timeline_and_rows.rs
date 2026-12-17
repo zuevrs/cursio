@@ -1219,9 +1219,13 @@ fn a_selection_has_a_bar_over_the_pointer_whose_two_ways_quote_and_copy_it(cx: &
         assert!(!boxes.contains_key("chat-selection-ask"), "the agent is not asked on his behalf: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!(menu.1 + menu.3 <= f32::from(at.y) + 1.0, "the menu floats over the pointer: {menu:?} {at:?}");
         assert!(menu.0 >= 0.0 && menu.0 + menu.2 <= 860.0, "the menu is inside the window: {menu:?}");
-        // Quote in reply puts the words, quoted, in the field, and the menu is gone.
+        // Quote in reply keeps the words as a chip of a citation among the files of the message, with the place they stand in, and the menu is gone. (Mended to the new fact: the words stand whole in
+        // the answer, so they are no longer put, quoted, into the words of the field; words that stand in no message still are, see `at_citations`.)
         click(window, cx, "chat-selection-quote");
-        assert!(view.read(cx).draft(cx).contains("> forty-two"), "the quote is in the field: {:?}", view.read(cx).draft(cx));
+        let chips = view.read(cx).attached();
+        assert_eq!(chips.len(), 1, "the quote is a chip of a citation: {chips:?}");
+        assert_eq!(crate::chat_ui::thread_refs::cite::read(&chips[0]).map(|made| made.cited.text), Some("forty-two".to_string()), "and it holds the words that were selected");
+        assert!(view.read(cx).draft(cx).is_empty(), "the field's own words are as they were: {:?}", view.read(cx).draft(cx));
         assert!(view.read(cx).picked.is_none(), "the menu is let go of once it was used");
         // A script is told what was drawn last (`controls`): a bar that is gone is not listed where it was, with nothing forgetting it for the script.
         assert!(!crate::probe::all().contains("chat-selection-"), "the controls list no bar once it is gone:\n{}", crate::probe::all());

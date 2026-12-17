@@ -109,6 +109,7 @@ mod find_lights;
 mod glide;
 mod govern;
 mod handoff_bar;
+pub(crate) mod handoff_preview;
 mod heads;
 mod held;
 mod mermaid;
@@ -250,6 +251,7 @@ mod view_edit;
 mod view_find;
 mod view_hit;
 mod view_offers;
+mod view_cite;
 mod view_passages;
 // «Insert text» on a skill of the `/` list: its instructions go into the field as words that can be changed.
 mod skill_text;
@@ -1571,6 +1573,10 @@ pub enum ChatEvent {
     /// An assistant was chosen in the list of `@`: the window shows what would be handed to it and to whom, and hands over only after a press on that card (`Workspace::show_handover`). Nothing
     /// in the field was changed or sent.
     HandOver(Box<Handing>),
+    /// A press that is about what another agent would receive, before a switch to it (`handoff_preview`): Shift held on a row of the list of agents asks the window to make what that switch would
+    /// send and show it, a pin or a leave-out asks for it again, and `Switch to ...` says which payload the person saw. The window answers with the card (`ChatView::show_handoff_preview`) and makes the
+    /// switch only with exactly the payload that was approved (`Workspace::handoff_preview_ask`).
+    HandoffPreview { switch: handoff_preview::Switch, ask: handoff_preview::PreviewAsk },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1852,6 +1858,10 @@ pub struct ChatView {
     revert_asks: u64,
     /// His message that is being edited where it stands, while there is one (see `edit_box`).
     editing: Option<Edit>,
+    /// The comment of a citation that is being written (`view_cite`): which chip, and the field that holds the words.
+    cite_edit: Option<view_cite::CiteEdit>,
+    /// Where the list and the keyboard were before a citation took the list to its source, for Back (`view_cite`).
+    cite_from: Option<view_cite::CiteFrom>,
     /// The right-click / `ContextMenu` popup of a message row (`msg-menu`), while it is open.
     msg_menu: Option<MsgMenu>,
     msg_menu_return_focus: Option<FocusHandle>,
@@ -2738,6 +2748,8 @@ impl ChatView {
             revert_ask: None,
             revert_asks: 0,
             editing: None,
+            cite_edit: None,
+            cite_from: None,
             msg_menu: None,
             msg_menu_return_focus: None,
             edit_drafts: std::collections::BTreeMap::new(),

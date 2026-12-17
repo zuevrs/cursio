@@ -23,6 +23,8 @@ pub(super) struct Seek {
     /// The item that is lit, and the first word that was looked for (the part of a long answer that holds it is the part that is lit).
     lit: Option<usize>,
     word: String,
+    /// How many of the parts of that answer that say the word come before the one that is meant: a paragraph that was said twice is told apart by it (`show_passage`).
+    nth: usize,
     /// The wait that puts the light out; dropped with the light.
     hold: Option<gpui_kit::Task<()>>,
     /// The passage that the chip of a quote named, by its anchor, and what the quote called the Thread: waiting in the same way for the Thread to have all its messages (`show_passage`).
@@ -69,6 +71,7 @@ impl ChatView {
     /// Shows the message that the one search meant, as soon as the Thread has its messages (at once when it has them).
     pub(crate) fn show_hit(&mut self, words: Words, nth: usize, cx: &mut Context<Self>) {
         self.seek.word = words.list().first().map(|word| word.to_string()).unwrap_or_default();
+        self.seek.nth = 0;
         self.seek.wanted = Some((words, nth));
         self.seek.message = None;
         self.seek.lit = None;
@@ -79,6 +82,7 @@ impl ChatView {
     /// Shows the person's `number`-th message (from 1) that a link named, as soon as the Thread has its messages (at once when it has them): the list goes to it and it is lit, as a hit is.
     pub(crate) fn show_message(&mut self, number: usize, cx: &mut Context<Self>) {
         self.seek.word.clear();
+        self.seek.nth = 0;
         self.seek.wanted = None;
         self.seek.message = Some(number);
         self.seek.lit = None;
@@ -90,6 +94,7 @@ impl ChatView {
     /// not in the Thread (it was said there once and is not now, or what stood before it was changed), nothing is shown in its place and a note in the Thread says so.
     pub(crate) fn show_passage(&mut self, anchor: Box<PassageAnchor>, name: String, cx: &mut Context<Self>) {
         self.seek.word.clear();
+        self.seek.nth = 0;
         self.seek.wanted = None;
         self.seek.message = None;
         self.seek.passage = Some((anchor, name));
@@ -116,17 +121,29 @@ impl ChatView {
             };
             match passages::place_in(&log.items, &anchor) {
                 Place::At { item, part, .. } => {
-                    // An answer that is cut into rows is shown at the row that holds the first words of the passage.
-                    self.seek.word = match log.items.get(item) {
-                        Some(Item::Said(text)) => passages::paragraphs(text).get(part).map(|words| lead_words(words)).unwrap_or_default(),
-                        _ => String::new(),
+                    // An answer that is cut into rows is shown at the row that holds the first words of the passage: the one that says them for the n-th time where
+                    // the paragraphs before it begin with the same words, so that the second of two paragraphs that are the same is not shown as the first.
+                    let (word, nth) = match log.items.get(item) {
+                        Some(Item::Said(text)) => {
+                            let paragraphs = passages::paragraphs(text);
+                            let word = paragraphs.get(part).map(|words| lead_words(words)).unwrap_or_default();
+                            let before = &paragraphs[..part.min(paragraphs.len())];
+                            let nth = if word.is_empty() { 0 } else { before.iter().filter(|earlier| lead_words(earlier) == word).count() };
+                            (word, nth)
+                        }
+                        _ => (String::new(), 0),
                     };
+                    self.seek.word = word;
+                    self.seek.nth = nth;
                     Some(item)
                 }
                 gone => {
-                    let said = match gone {
-                        Place::Moved => tr_f!("The passage quoted from {name} is not where it was in this Thread, so nothing was shown in its place", name = name),
-                        _ => tr_f!("The passage quoted from {name} is not in this Thread any more, so nothing was shown in its place", name = name),
+                    // A passage that was cited in this very Thread has no other Thread's name to say (`view_cite`).
+                    let said = match (gone, name.is_empty()) {
+                        (Place::Moved, true) => tr!("The cited passage is not where it was in this Thread, so nothing was shown in its place").to_string(),
+                        (_, true) => tr!("The cited passage is not in this Thread any more, so nothing was shown in its place").to_string(),
+                        (Place::Moved, false) => tr_f!("The passage quoted from {name} is not where it was in this Thread, so nothing was shown in its place", name = name),
+                        (_, false) => tr_f!("The passage quoted from {name} is not in this Thread any more, so nothing was shown in its place", name = name),
                     };
                     self.terminal.update(cx, |terminal, cx| terminal.note(&said, cx));
                     return;
@@ -143,7 +160,7 @@ impl ChatView {
         self.reveal(ix, cx);
         // An answer that is cut into rows is shown at the row that holds the word, and not at the top of a long answer.
         let part = self.terminal.read(cx).chat().and_then(|log| match log.items.get(ix) {
-            Some(Item::Said(text)) => ensure_split_said(&self.said_blocks, ix, text).map(|cached| first_matching_part(&cached.blocks, &self.seek.word)),
+            Some(Item::Said(text)) => ensure_split_said(&self.said_blocks, ix, text).map(|cached| nth_matching_part(&cached.blocks, &self.seek.word, self.seek.nth)),
             _ => None,
         });
         if let (Some(row), Some(part)) = (self.list_row_of(ix), part.filter(|part| *part > 0)) {
@@ -182,6 +199,11 @@ impl ChatView {
     /// The word that the part of a long answer is chosen by, for the light of a hit (see `first_matching_part`).
     pub(super) fn hit_word(&self) -> &str {
         &self.seek.word
+    }
+
+    /// How many of the parts that say that word come before the one that is meant (`Seek::nth`).
+    pub(super) fn hit_nth(&self) -> usize {
+        self.seek.nth
     }
 
     /// The item that is lit as the place that a search, a link or a quote took the Thread to: what the tests of the window that holds the Thread ask of it.

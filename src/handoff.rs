@@ -23,6 +23,9 @@ use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 
 pub(crate) mod back;
+pub(crate) mod payload;
+
+use payload::{Choices, Part};
 
 /// How long a brief may be unless it is told otherwise, in characters.
 pub const DEFAULT_LIMIT: usize = 6_000;
@@ -183,6 +186,8 @@ pub struct Extras {
     /// out names the tool only then (b627), for a Thread that was begun with no tools would be sent to one that is not there. Said by the window, which
     /// knows the line that starts the Thread; a brief that is made without it says where the earlier Thread is and nothing of a tool.
     pub reads_threads: bool,
+    /// What the person pinned (made whole, never cut) and what they left out, part by part (`payload`).
+    pub choices: Choices,
 }
 
 /// The most of a diff that a brief keeps, in bytes: more than this is for the next agent to read with `git diff` itself.
@@ -447,6 +452,14 @@ const LEVELS: [Level; 6] = [
     Level { goal: 60, ask: 40, tail: 0, last: 60, files: 0, steps: 0 },
 ];
 
+/// What a part that the person pinned is made at, whatever the level of the rest: as much of it as is kept at all.
+static WHOLE: Level = Level { goal: MOST_KEPT_TEXT, ask: MOST_KEPT_TEXT, tail: LAST_ASKS, last: LAST_SAID, files: MOST_TOUCHED, steps: MOST_STEPS };
+
+/// The level that `part` is made at: its own, whole, where it was pinned, else the level that the brief is being fitted at.
+fn level_for<'a>(level: &'a Level, part: Part, choices: &Choices) -> &'a Level {
+    if choices.pinned.contains(&part) { &WHOLE } else { level }
+}
+
 /// Every line of a text as a quotation: what the person or the agent wrote cannot then be taken for a heading of the brief.
 fn quote(text: &str) -> String {
     text.lines().map(|line| if line.is_empty() { ">".to_string() } else { format!("> {line}") }).collect::<Vec<_>>().join("\n")
@@ -470,13 +483,30 @@ fn count(n: usize, one: &str, many: &str) -> String {
 /// The text that `render` makes at the first level of detail that is in `limit` characters. Where not even the least fits, the head of
 /// the least that there is, and the cut said.
 fn fit(limit: usize, render: impl Fn(&Level) -> String) -> String {
-    for level in &LEVELS {
+    fit_at(limit, render).text
+}
+
+/// How a brief was fitted to its limit: its words, the place in `LEVELS` of the level that fit (the last where none did), whether even the least level was cut at the end
+/// (`cut`), and how long that least level is (`least`), which is what a person who pinned parts is told they need.
+pub(crate) struct Fitted {
+    pub text: String,
+    pub level: usize,
+    pub cut: bool,
+    pub least: usize,
+}
+
+/// `fit`, saying how it fitted.
+fn fit_at(limit: usize, render: impl Fn(&Level) -> String) -> Fitted {
+    for (at, level) in LEVELS.iter().enumerate() {
         let text = render(level);
-        if text.chars().count() <= limit {
-            return text;
+        let len = text.chars().count();
+        if len <= limit {
+            return Fitted { text, level: at, cut: false, least: len };
         }
     }
-    let text = render(&LEVELS[LEVELS.len() - 1]);
+    let last = LEVELS.len() - 1;
+    let text = render(&LEVELS[last]);
+    let least = text.chars().count();
     let mark = format!("\n\n[cut: the rest of the brief did not fit in {limit} characters]");
     let room = limit.saturating_sub(mark.chars().count());
     let head = crate::graphemes::head(&text, room);
@@ -484,25 +514,34 @@ fn fit(limit: usize, render: impl Fn(&Level) -> String) -> String {
     if text.chars().count() > limit {
         text = crate::graphemes::head(&text, limit).to_string();
     }
-    text
+    Fitted { text, level: last, cut: true, least }
 }
 
 impl Brief {
     /// The brief as Markdown, in at most `limit` characters. What does not fit is cut, the oldest and the least first, and the
     /// foot of the brief says what.
     pub fn to_markdown(&self, limit: usize) -> String {
-        fit(limit, |level| self.render(level, false))
+        fit(limit, |level| self.render(level, false, &Choices::default()))
     }
 
     /// The brief for a hand-off of this `mode`: the whole of it as `to_markdown` makes it, or less of the talk and the changes themselves,
     /// or the plan and the to-dos alone. The words are in at most `limit` characters; the diff of `SummaryAndDiff` has room of its own
     /// (`MOST_DIFF`) after them, as it is what the mode is for.
     pub fn to_markdown_for(&self, mode: HandoffMode, extras: &Extras, limit: usize) -> String {
-        if mode == HandoffMode::Full {
-            return fit(limit, |level| self.render(level, extras.reads_threads));
+        self.fitted(mode, extras, limit).text
+    }
+
+    /// The same, and how it was fitted: which level of detail the rest of the brief had to be made at, and whether even the least was cut (`payload` says so to the person).
+    pub(crate) fn fitted(&self, mode: HandoffMode, extras: &Extras, limit: usize) -> Fitted {
+        let mut fitted = if mode == HandoffMode::Full {
+            fit_at(limit, |level| self.render(level, extras.reads_threads, &extras.choices))
+        } else {
+            fit_at(limit, |level| self.render_lean(mode, extras, level))
+        };
+        if mode.carries_diff() && !extras.choices.removed.contains(&Part::Diff) {
+            fitted.text.push_str(&changes_block(extras.diff.as_deref()));
         }
-        let body = fit(limit, |level| self.render_lean(mode, extras, level));
-        if mode.carries_diff() { format!("{body}{}", changes_block(extras.diff.as_deref())) } else { body }
+        fitted
     }
 
     /// What every brief says first: whom it is from and where.
@@ -589,16 +628,19 @@ impl Brief {
         }
     }
 
-    fn render(&self, level: &Level, reads_threads: bool) -> String {
+    fn render(&self, level: &Level, reads_threads: bool, choices: &Choices) -> String {
         let mut left: Vec<String> = Vec::new();
         let mut out = String::new();
         self.push_head(&mut out, "a brief");
-        self.push_goal(&mut out, level, &mut left);
+        if !choices.removed.contains(&Part::Goal) {
+            self.push_goal(&mut out, level_for(level, Part::Goal, choices), &mut left);
+        }
 
-        if self.asks > 1 {
+        if self.asks > 1 && !choices.removed.contains(&Part::Asked) {
+            let asked = level_for(level, Part::Asked, choices);
             out.push_str("\n## What was asked after that, in order\n\n");
             let later: Vec<&String> = self.asked.iter().skip(1).collect();
-            let shown = later.len().min(level.tail);
+            let shown = later.len().min(asked.tail);
             let between = self.asks - 1 - shown;
             if between > 0 {
                 out.push_str(&format!("({} in between left out)\n", count(between, "message", "messages")));
@@ -607,7 +649,7 @@ impl Brief {
             let first_shown = later.len() - shown;
             let mut cut_any = false;
             for (at, ask) in later.iter().skip(first_shown).enumerate() {
-                let (words, was_cut) = cut(ask, level.ask);
+                let (words, was_cut) = cut(ask, asked.ask);
                 cut_any |= was_cut;
                 out.push_str(&numbered(self.asks - shown + at + 1, &words));
                 out.push('\n');
@@ -618,10 +660,16 @@ impl Brief {
         }
 
         out.push_str("\n## Decisions\n\nNone recorded: nobody wrote them down, and they are not guessed here.\n");
-        self.push_files(&mut out, level, &mut left);
-        self.push_plan(&mut out, level, &mut left);
-        self.push_last(&mut out, level, &mut left);
-        push_left(&mut out, &left, &self.origin, reads_threads);
+        if !choices.removed.contains(&Part::Files) {
+            self.push_files(&mut out, level_for(level, Part::Files, choices), &mut left);
+        }
+        if !choices.removed.contains(&Part::Plan) {
+            self.push_plan(&mut out, level_for(level, Part::Plan, choices), &mut left);
+        }
+        if !choices.removed.contains(&Part::Last) {
+            self.push_last(&mut out, level_for(level, Part::Last, choices), &mut left);
+        }
+        push_left(&mut out, &left, &payload::left_by_person(HandoffMode::Full, choices), &self.origin, reads_threads);
         out
     }
 
@@ -631,18 +679,30 @@ impl Brief {
         let mut left: Vec<String> = Vec::new();
         let mut out = String::new();
         let what = if mode.carries_diff() { "a summary of it, with the changes it made" } else { "the plan of it and its to-dos" };
+        let choices = &extras.choices;
+        let kept = |part: Part| !choices.removed.contains(&part);
         self.push_head(&mut out, what);
         out.push_str(&format!("- Carries: {}\n", mode.label()));
-        self.push_goal(&mut out, level, &mut left);
-        self.push_plan(&mut out, level, &mut left);
-        push_todos(&mut out, &extras.todos, level, !mode.carries_diff(), &mut left);
+        if kept(Part::Goal) {
+            self.push_goal(&mut out, level_for(level, Part::Goal, choices), &mut left);
+        }
+        if kept(Part::Plan) {
+            self.push_plan(&mut out, level_for(level, Part::Plan, choices), &mut left);
+        }
+        if kept(Part::Todos) {
+            push_todos(&mut out, &extras.todos, level_for(level, Part::Todos, choices), !mode.carries_diff(), &mut left);
+        }
         if mode.carries_diff() {
-            self.push_last(&mut out, level, &mut left);
-            self.push_files(&mut out, level, &mut left);
+            if kept(Part::Last) {
+                self.push_last(&mut out, level_for(level, Part::Last, choices), &mut left);
+            }
+            if kept(Part::Files) {
+                self.push_files(&mut out, level_for(level, Part::Files, choices), &mut left);
+            }
         } else {
             out.push_str("\nWhat was said in the session is not in this brief, and neither are the changes it made.\n");
         }
-        push_left(&mut out, &left, &self.origin, extras.reads_threads);
+        push_left(&mut out, &left, &payload::left_by_person(mode, choices), &self.origin, extras.reads_threads);
         out
     }
 }
@@ -653,13 +713,22 @@ impl Brief {
 /// switched on) the foot says where the earlier Thread is, its agent, its session and its folder, and nothing of a tool that is not there (b627). Only an
 /// id that the tool takes is said, and a brief that left nothing out says none of it. The words of the first message (`first_prompt`) stay as they are:
 /// `carried_from` reads them back.
-fn push_left(out: &mut String, left: &[String], origin: &Origin, reads_threads: bool) {
-    if left.is_empty() {
+fn push_left(out: &mut String, left: &[String], by_person: &[Part], origin: &Origin, reads_threads: bool) {
+    if left.is_empty() && by_person.is_empty() {
         return;
     }
-    out.push_str("\n## Left out to fit\n\n");
-    for note in left {
-        out.push_str(&format!("- {note}\n"));
+    if !left.is_empty() {
+        out.push_str("\n## Left out to fit\n\n");
+        for note in left {
+            out.push_str(&format!("- {note}\n"));
+        }
+    }
+    // What the person asked to leave out is said apart from what did not fit: the next agent is not to think that it was too long.
+    if !by_person.is_empty() {
+        out.push_str("\n## Left out at the person's request\n\n");
+        for part in by_person {
+            out.push_str(&format!("- {}\n", part.brief_name()));
+        }
     }
     let Some(session) = origin.session.as_deref().filter(|session| crate::project::threads::fit_id(session)) else {
         return;
@@ -2154,3 +2223,6 @@ mod gone_session_tests;
 
 #[cfg(test)]
 mod back_tests;
+
+#[cfg(test)]
+mod payload_tests;

@@ -1074,6 +1074,16 @@ impl ChatView {
                     cx.stop_propagation();
                     return;
                 }
+                // The comment of a citation is being written: Escape puts it away as it was, and does not stop the agent.
+                if this.cancel_cite_edit(window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                // The card that shows what another agent would receive is up: Escape puts it away, and does not stop the agent.
+                if this.cancel_handoff_preview(window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 // The box that edits his message is open: Escape closes it, and does not stop the agent.
                 if this.editing.is_some() {
                     this.close_edit(Some(window), cx);
@@ -1374,6 +1384,7 @@ impl ChatView {
             let taken = held.is_taken();
             let strip = match kind {
                 over_order::Over::Leaving => self.leaving_strip(taken, cx),
+                over_order::Over::Preview => self.handoff_preview_strip(taken, cx),
                 over_order::Over::Budget => self.budget_strip(taken, cx),
                 over_order::Over::Unsent => self.unsent_strip(taken, cx),
                 over_order::Over::Continuing => self.continue_strip(taken, cx),
@@ -1633,6 +1644,16 @@ impl ChatView {
                     // The bar over a selection is up: Escape takes it away wherever the keyboard is in the chat (a press that selected has put it in
                     // the words that were pressed), and stops there: it is not the stop of the agent.
                     if keys.key == "escape" && plain && this.close_selection_bar(window, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    // The comment of a citation is being written: Escape puts it away as it was wherever the keyboard is in the chat, and stops there.
+                    if keys.key == "escape" && plain && this.cancel_cite_edit(window, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    // The card that shows what another agent would receive is up: Escape puts it away wherever the keyboard is in the chat, and stops there.
+                    if keys.key == "escape" && plain && this.cancel_handoff_preview(window, cx) {
                         cx.stop_propagation();
                         return;
                     }

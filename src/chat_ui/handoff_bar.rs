@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::gitops::{self, Scope};
+use crate::handoff::payload::Choices;
 use crate::handoff::{Extras, HandoffMode, MOST_DIFF};
 
 /// The most of a patch that is kept in the window while it waits to be handed over: the brief keeps `MOST_DIFF` of it.
@@ -29,6 +30,16 @@ pub(super) struct State {
     /// What was chosen on the switch of the hand-off door for this conversation, or none where nothing was: the window's default is what goes along then
     /// (`handoff_choice_with`, Settings `switch_carries`).
     pub mode: Option<HandoffMode>,
+    /// What the person pinned or left out of the preview of this switch: it is for that one switch, and it is gone when the preview is shut or the switch is made.
+    pub choices: Choices,
+    /// The card that shows what another agent would receive (`handoff_preview.rs`), while one stands.
+    pub preview: Option<super::handoff_preview::Preview>,
+    /// What the person approved on that card and the window has not switched by yet.
+    pub approved: Option<super::handoff_preview::Approved>,
+    /// A switch of agent was begun in this Thread and has not ended: a second one is not begun.
+    pub switching: bool,
+    /// How many asks for the card that the window has not answered yet (a press, a pin, a part left out): an answer that comes when the card was put away meanwhile finds none, and shows nothing.
+    pub asking: u32,
     changes: Option<Changes>,
     /// Where the changes are being read.
     reading: Option<PathBuf>,
@@ -61,7 +72,7 @@ impl ChatView {
             None
         };
         // Whether the Thread that takes the brief up has the tool that reads an earlier Thread is not the bar's to know: the window says it (`reads_threads`).
-        (mode, Extras { diff, todos, reads_threads: false })
+        (mode, Extras { diff, todos, reads_threads: false, choices: self.handoff.choices.clone() })
     }
 
     /// A level of the hand-off door was chosen: the mode is this from now on, and its changes are read where it has some.

@@ -51,6 +51,8 @@ mod picture_alone;
 // One large picture goes as a smaller copy of itself, in the request only, so that it cannot fail the whole turn.
 mod picture_sent_smaller;
 mod annotations;
+// The passages of the Thread that the person picked and wrote something about go to the agent as ONE block of words after their own.
+mod cited_prompt;
 mod send_now_compact;
 mod folder_removed;
 // The folders that a Project keeps beside its own, given to a Thread by the ids on its line and told back by what the engine did (`project_folders`).

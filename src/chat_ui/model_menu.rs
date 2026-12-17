@@ -615,8 +615,17 @@ fn agent_side(source: AgentsSource, live: LiveTheme, view: &WeakEntity<ChatView>
         let Some(list) = source(cx) else { return menu };
         let pick: agent_list::PickAgent = {
             let view = view.clone();
-            Rc::new(move |id: &str, alt: bool, _: &mut Window, cx: &mut App| {
-                view.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: id.to_string(), alt })).ok();
+            Rc::new(move |id: &str, alt: bool, window: &mut Window, cx: &mut App| {
+                // Shift on a row is a look at what the agent would receive (`handoff_preview`): the card stands over the field and nothing is switched.
+                let look = agent_list::looks_first(id, alt, window);
+                view.update(cx, |_, cx| {
+                    if look {
+                        cx.emit(ChatEvent::HandoffPreview { switch: super::handoff_preview::Switch::asked(id), ask: super::handoff_preview::PreviewAsk::Open })
+                    } else {
+                        cx.emit(ChatEvent::PickAgent { id: id.to_string(), alt })
+                    }
+                })
+                .ok();
             })
         };
         let menu = menu.max_h(px(360.0)).scrollable(true);

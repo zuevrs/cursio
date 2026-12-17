@@ -60,6 +60,7 @@ mod chat_options;
 mod chat_restart;
 mod checkpoint;
 mod chrome_buttons;
+mod cited;
 mod cli_hooks;
 mod closed_pipe;
 mod cmdblocks;

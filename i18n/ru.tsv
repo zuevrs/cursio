@@ -11261,3 +11261,51 @@ Parakeet TDT 0.6B v3	Parakeet TDT 0.6B v3
 CC BY 4.0	CC BY 4.0
 NVIDIA	NVIDIA
 MIT	MIT
+# src/chat_ui/view_cite.rs, thread_refs/cite.rs, context.rs, view_hit.rs: the passages of this Thread that are cited with a comment of their own
+The citation	Цитата
+Citation	Цитата
+Comment on this passage	Комментарий к фрагменту
+That passage is longer than a citation takes ({most} letters), so it is quoted in the message	Этот фрагмент длиннее, чем помещается в цитату ({most} букв), поэтому он процитирован в сообщении
+The comment could not be kept for the message: {}	Комментарий не удалось сохранить для сообщения: {}
+This citation has no record of where it came from, so there is nowhere to go	У этой цитаты нет записи о том, откуда она, поэтому перейти некуда
+The cited paragraph says something else now. The citation keeps the words as they were picked	Абзац, который вы цитировали, теперь говорит другое. Цитата хранит слова такими, какими вы их выбрали
+The cited passage is not where it was in this Thread, so nothing was shown in its place	Цитируемый фрагмент стоит в этом Треде не там, где стоял, поэтому вместо него ничего не показано
+The cited passage is not in this Thread any more, so nothing was shown in its place	Цитируемого фрагмента в этом Треде больше нет, поэтому вместо него ничего не показано
+The first message	Первое сообщение
+What was asked after	Что просили дальше
+Where it stopped	На чём остановились
+Files touched	Затронутые файлы
+The plan	План
+The to-dos	Список дел
+The changes	Изменения
+A new session of {to} starts from this brief. Nothing is sent until you switch.	Новая сессия {to} начнётся с этой сводки. Пока вы не переключитесь, ничего не отправляется.
+Everything that this level carries is left out, so there is nothing to send. Put something back.	Всё, что передаёт этот уровень, исключено, отправлять нечего. Верните что-нибудь.
+Hold {} to see what it gets first.	Удерживайте {}, чтобы сначала увидеть, что он получит.
+It could not be read, so nothing of it goes along.	Прочитать не удалось, поэтому ничего из этого не передаётся.
+It does not all fit in the room the brief has, so the rest is left out.	Всё это не помещается в объём сводки, поэтому остальное не включено.
+Leave out	Исключить
+Nothing was asked in this Thread that a brief could carry, so {to} starts with nothing to read. The old messages stay above.	В этом Треде не было ничего, что могла бы передать сводка, поэтому {to} начнёт без текста для чтения. Прежние сообщения остаются выше.
+Only the names go along. The agent has to open the files itself.	Передаются только имена. Агенту придётся открыть файлы самому.
+Pin: keep it whole	Закрепить: оставить целиком
+Something changed since you looked, so this is the list as it is now. Look it over, then switch.	С тех пор как вы смотрели, что-то изменилось, поэтому здесь список в нынешнем виде. Просмотрите его и переключайтесь.
+Switch to {to}	Переключить на {to}
+The brief is kept to {limit} letters, so what does not fit is cut, the least important first.	Сводка ограничена {limit} символами, поэтому то, что не помещается, обрезается, начиная с наименее важного.
+The changes themselves go along, not only their names.	Передаются сами изменения, а не только их имена.
+There is nothing of it to send.	Отправлять из этого нечего.
+What goes along at this level does not have it.	На этом уровне это не передаётся.
+What you pinned needs {need} letters and the brief has room for {room}. Nothing is dropped in its place: unpin something or leave something else out.	Закреплённое занимает {need} символов, а в сводке места на {room}. Вместо него ничего не отбрасывается: открепите что-нибудь или исключите другое.
+What {to} will receive	Что получит {to}
+You left this out. It is not in what goes along, and the brief says so.	Вы исключили это. Этого нет в передаваемом, и сводка об этом сообщает.
+contents, in full	содержимое, целиком
+cut: {kept} of {of} items	обрезано: {kept} из {of} пунктов
+cut: {kept} of {of} letters	обрезано: {kept} из {of} символов
+cut: {kept} of {of} lines	обрезано: {kept} из {of} строк
+in full	целиком
+left out	исключено
+names only	только имена
+not at this level	не на этом уровне
+nothing to send	нечего отправлять
+{mode} · {letters} letters, about {tokens} tokens (an estimate)	{mode} · {letters} символов, около {tokens} токенов (оценка)
+{to} opens its own earlier session in this Thread again, as the agent itself resumes it, and is told only what it has not seen: {letters} letters. The brief below is kept in case that session does not open.	{to} снова открывает в этом Треде собственную прежнюю сессию, так, как агент возобновляет её сам, и ему сообщают только то, чего он не видел: {letters} символов. Сводка ниже сохранена на случай, если та сессия не откроется.
+{to} was in this Thread before, but a new session starts from this brief, because {why}. Nothing is sent until you switch.	{to} уже был в этом Треде, но новая сессия начнётся с этой сводки, потому что {why}. Пока вы не переключитесь, ничего не отправляется.
+The Thread changed, so this is what it would receive now.	Тред изменился, поэтому здесь то, что агент получил бы сейчас.

@@ -302,6 +302,7 @@ pub fn read(thread: &Thread, root: &Path, tools: bool) -> Result<String, String>
     Ok(block(thread, Some(&excerpt_of(&brief)), tools))
 }
 
+pub mod cite;
 pub mod passages;
 pub mod quote;
 

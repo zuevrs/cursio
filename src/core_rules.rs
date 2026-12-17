@@ -47,7 +47,7 @@ const CORE: &[&str] = &[
     "accounts", "acp", "action_list", "activity", "adapters", "agent_sense", "agent_sheet", "agents", "agents_health",
     "answer_files", "appearance", "ask", "asked", "assistant_find", "assistant_grants", "assistant_tasks", "assistant_triggers", "assistants", "atomic_file", "briefing", "browser", "build_stamp", "catalogue",
     "chat", "chat_kept", "chat_offer", "chat_options", "chat_restart", "chat_tools", "checkpoint", "chrome_buttons",
-    "cli_hooks", "closed_pipe", "cmdblocks", "code_fence", "codex_bridge", "codex_hooks", "command_link", "complete", "completions",
+    "cited", "cli_hooks", "closed_pipe", "cmdblocks", "code_fence", "codex_bridge", "codex_hooks", "command_link", "complete", "completions",
     "config", "config_edit", "control", "crash_file", "cursor_store", "customize", "deed_voice", "deeplink", "diff", "disk", "disk_seen", "doctor",
     "dotenv", "elapsed", "elicit", "error_line", "escapes", "facts", "far", "far_path", "fence", "figures", "file_find",
     "firstrun", "flavour", "fold", "font_cells", "font_face", "fuzzy", "git_pace", "gitops", "graphemes", "handoff",

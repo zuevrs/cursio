@@ -3567,6 +3567,12 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
         {
             pill = context::Pill { kind, label: words.label, tip: Some(words.tip) };
         }
+        // A passage of the Thread that was cited and was sent is still called by its first words, and says them with the comment when it is rested on.
+        if kind == context::Kind::Citation
+            && let Some(words) = super::thread_refs::cite::sent_words(path)
+        {
+            pill = context::Pill { kind, label: words.label, tip: Some(words.tip) };
+        }
         // The comments of a review that was sent are still ONE chip, `Review`, and say each comment (its file, its line and its words) when it is rested on.
         if kind == context::Kind::Review
             && let Some((tip, _)) = super::review_chip::sent_words(path)
@@ -3603,7 +3609,9 @@ pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, 
     // The same for a review: its words are what the program told the agent, and the card says its name and how many comments it holds.
     // The same for a window that a key took the picture of: its words are the names that the program wrote, and the card says them.
     // The same for a quote: its words are the passage with a line that says whose it is, and the card says the Thread it came from.
-    let (size, lines) = if matches!(pill.kind, context::Kind::Thread | context::Kind::Annotation | context::Kind::Review | context::Kind::Window | context::Kind::Quote) { (None, None) } else { (size, lines) };
+    // The same for a citation: its file is the record of the passage, the comment and the place, and the card says the first words of the passage and of the comment.
+    let (size, lines) =
+        if matches!(pill.kind, context::Kind::Thread | context::Kind::Annotation | context::Kind::Review | context::Kind::Window | context::Kind::Quote | context::Kind::Citation) { (None, None) } else { (size, lines) };
     let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), crate::controls::ICON, theme.text_dim));
     // An annotation is called by what it is and its number (`Annotation 2`), which says its kind already: the element it stands for is in its tip.
     // A review is called `Review`, and what stands under its name is how many comments it holds and in how many files (`review_chip::under`).
@@ -3611,6 +3619,7 @@ pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, 
         context::Kind::Annotation => String::new(),
         context::Kind::Review => super::review_chip::sent_words(path).map(|(_, under)| under).unwrap_or_default(),
         context::Kind::Quote => super::thread_refs::quote::sent_words(path).map(|words| words.under).unwrap_or_default(),
+        context::Kind::Citation => super::thread_refs::cite::sent_words(path).map(|words| words.under).unwrap_or_default(),
         _ => kind_under(pill),
     };
     attachment_card(pill.label.clone(), context_tip(pill, path), media, under, size, lines, id, theme)

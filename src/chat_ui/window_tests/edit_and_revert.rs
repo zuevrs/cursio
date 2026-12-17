@@ -115,7 +115,11 @@ fn a_drag_over_his_words_selects_them_and_brings_the_bar_that_quotes_them_and_op
         let boxes = frames_of(window, cx);
         assert!(boxes.contains_key("chat-selection-menu"), "the bar is drawn");
         click_named(window, cx, "chat-selection-quote");
-        assert!(view.read(cx).draft(cx).starts_with("> "), "the quote is in the field: {:?}", view.read(cx).draft(cx));
+        // Mended to the new fact: his words stand whole in his message, so Quote keeps them as a chip of a citation and puts nothing quoted into the field's words.
+        let chips = view.read(cx).attached();
+        assert_eq!(chips.len(), 1, "the quote is a chip of a citation: {chips:?}");
+        assert_eq!(crate::chat_ui::thread_refs::cite::read(&chips[0]).map(|made| made.cited.text), Some(words.trim().to_string()), "and it holds his words");
+        assert!(view.read(cx).draft(cx).is_empty(), "the field's own words are as they were: {:?}", view.read(cx).draft(cx));
         assert!(view.read(cx).picked.is_none(), "and the bar is gone");
         // A press after it, with nothing selected any more, is still the press that edits the message.
         click_named(window, cx, "msg-box-3");

@@ -352,17 +352,40 @@ pub(super) fn answer_sites(text: &str) -> Arc<[Site]> {
 
 /// The first part of an answer that says the plain words `query` (a search of the window's brought the Thread to it): the part to light, or the
 /// first where none does.
+#[cfg(test)]
 pub(super) fn first_matching_part(blocks: &[SharedBlock], query: &str) -> usize {
+    nth_matching_part(blocks, query, 0)
+}
+
+/// The `nth` part of an answer (from 0) that says the plain words `query`: the same as `first_matching_part` where `nth` is 0.
+pub(super) fn nth_matching_part(blocks: &[SharedBlock], query: &str, nth: usize) -> usize {
     let query = query.trim();
     if query.is_empty() {
         return 0;
     }
-    first_part_matching(blocks, &Matcher::new(query, Options::default()))
+    nth_part_matching(blocks, &Matcher::new(query, Options::default()), nth)
 }
 
 /// The first part of an answer that says what `matcher` asks: the part that the find lights, or the first where none does.
 pub(super) fn first_part_matching(blocks: &[SharedBlock], matcher: &Matcher) -> usize {
-    blocks.iter().position(|b| b.says(matcher)).unwrap_or(0)
+    nth_part_matching(blocks, matcher, 0)
+}
+
+/// The `nth` part of an answer (from 0) that says what `matcher` asks: the last one where fewer say it, and the first part where none does. A passage that stands in a paragraph that the
+/// answer says more than once is the part that says it for the `nth` time, and not always the first.
+pub(super) fn nth_part_matching(blocks: &[SharedBlock], matcher: &Matcher, nth: usize) -> usize {
+    let mut seen = 0;
+    let mut last = None;
+    for (at, block) in blocks.iter().enumerate() {
+        if block.says(matcher) {
+            if seen == nth {
+                return at;
+            }
+            last = Some(at);
+            seen += 1;
+        }
+    }
+    last.unwrap_or(0)
 }
 
 /// How many blocks or bytes an answer may have before each block is given a row of its own in the list: a short answer fits in one
@@ -371,8 +394,8 @@ pub(super) fn first_part_matching(blocks: &[SharedBlock], matcher: &Matcher) -> 
 pub(super) const SPLIT_BLOCKS: usize = 12;
 pub(super) const SPLIT_BYTES: usize = 1_200;
 
-/// The last question that `first_part_with` was asked (the words and how they are read) and the part that it answered.
-type FirstHit = Option<((String, Options), usize)>;
+/// The last question that `nth_part_with` was asked (the words, how they are read and which of the parts that say them) and the part that it answered.
+type FirstHit = Option<((String, Options, usize), usize)>;
 
 /// The key that `place_counts` was last asked with (`Lights::key`) and the places that it answered.
 type PlacesAsked = (u64, Arc<[usize]>);
@@ -405,12 +428,17 @@ impl CachedSaid {
     /// `first_part_matching` of this answer for the words `query`, read as `options` say, asked once for each: an answer of a thousand parts has a row
     /// for each of them, each row asks in each frame which part holds the word that is looked for, and the question reads the whole answer (b476).
     pub(super) fn first_part_with(&self, query: &str, options: Options) -> usize {
+        self.nth_part_with(query, options, 0)
+    }
+
+    /// The same for the `nth` part that says the words (`nth_part_matching`), which is how a passage of an answer that says a paragraph twice is told from the other one.
+    pub(super) fn nth_part_with(&self, query: &str, options: Options, nth: usize) -> usize {
         let mut last = self.first_hit.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match last.as_ref() {
-            Some(((asked, how), part)) if asked == query && *how == options => *part,
+            Some(((asked, how, which), part)) if asked == query && *how == options && *which == nth => *part,
             _ => {
-                let part = if query.is_empty() { 0 } else { first_part_matching(&self.blocks, &Matcher::new(query, options)) };
-                *last = Some(((query.to_string(), options), part));
+                let part = if query.is_empty() { 0 } else { nth_part_matching(&self.blocks, &Matcher::new(query, options), nth) };
+                *last = Some(((query.to_string(), options, nth), part));
                 part
             }
         }
@@ -1674,7 +1702,7 @@ pub(super) fn said_part_row(
                 .find
                 .row_hit(ix)
                 .filter(|_| cached.first_part_with(this.find.query(), this.find.options()) == part)
-                .or_else(|| this.hit_light(ix).filter(|_| cached.first_part_with(this.hit_word().trim(), Options::default()) == part));
+                .or_else(|| this.hit_light(ix).filter(|_| cached.nth_part_with(this.hit_word().trim(), Options::default(), this.hit_nth()) == part));
             let who = (part == 0 && slot.head).then(|| log.author_of(ix).to_string());
             let motion = reveal::motion_for(this.said_blocks.cut(), ix);
             // The room that the block over this one leaves is the pair's, as in the answer that is one row.

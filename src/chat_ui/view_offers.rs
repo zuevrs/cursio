@@ -2073,6 +2073,12 @@ impl ChatView {
             };
             // What a mention read is a pill with its name; a file is a card.
             match &file.pill {
+                // A passage of the Thread that was cited: a press shows where it was said, the pencil writes its comment (`view_cite`). A draft that came back from the disk has these as files
+                // with no pill, and they are known by their names.
+                _ if view_cite::is_citation(&file.path) => {
+                    let chip = self.cite_chip(at, squeeze, x, &show, cx);
+                    super::motion::chip_in(arriving[at], chip, ("chat-file-in", at))
+                }
                 Some(pill) => {
                     let card = context_card(pill, &file.path, Some(file.size), file.lines, ("chat-context", at), theme)
                         .on_click(remove)
@@ -2166,6 +2172,7 @@ impl ChatView {
                 .pr(px(attach_row::DRAFT_RIGHT))
                 .when(!shown.is_empty(), |this| this.child(named(attach_row::line(attach_row::Kind::Draft, shown, more, false, &view), || "chat-file-row".to_string())))
                 .when(!rest.is_empty(), |this| this.child(div().flex().flex_wrap().items_center().gap(px(8.0)).children(rest)))
+                .children(self.cite_editor())
                 .into_any_element(),
         )
     }

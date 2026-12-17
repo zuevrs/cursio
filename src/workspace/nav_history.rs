@@ -188,6 +188,14 @@ impl Workspace {
         (focused == to && from != to && self.tabs.iter().any(|tab| self.float.holds(tab, from))).then_some(from)
     }
 
+    /// The Thread of the pane that has the keyboard, while a citation has taken its list to the passage that it cites and it has not come back (`ChatView::cite_back`).
+    fn cite_way_back(&self, cx: &gpui_kit::App) -> Option<Entity<ChatView>> {
+        let focused = self.tabs.get(self.active)?.focused;
+        let pane = self.panes.get(&focused)?;
+        let chat = pane.chat.as_ref().filter(|_| pane.shows_chat())?;
+        chat.read(cx).cite_returns().then(|| chat.clone())
+    }
+
     /// Whether Back (`forward` false) or Forward has a place to go to, for the palette.
     pub(super) fn nav_can(&self, forward: bool) -> bool {
         if !forward && self.quote_way_back().is_some() {
@@ -226,6 +234,11 @@ impl Workspace {
         if !forward && let Some(from) = self.quote_way_back() {
             self.nav.quote_return = None;
             self.reveal(from, window, cx);
+            return;
+        }
+        // A citation took the list of the Thread in front to its source: Back is where the list and the keyboard were, once.
+        if !forward && let Some(chat) = self.cite_way_back(cx) {
+            chat.update(cx, |chat, cx| chat.cite_back(window, cx));
             return;
         }
         self.nav_walk(forward, false, window, cx);

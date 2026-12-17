@@ -1030,7 +1030,10 @@ impl ChatView {
     fn run_bar_action(&mut self, action: selection::BarAction, text: String, window: &mut Window, cx: &mut Context<Self>) {
         match action {
             selection::BarAction::Quote => {
-                self.add_text(&chat_msgs::quote(&text), window, cx);
+                // The words become a chip of a citation where they are one passage of this Thread (`view_cite`); any other words are quoted in the field, as they always were.
+                if !self.cite_selection(&text, window, cx) {
+                    self.add_text(&chat_msgs::quote(&text), window, cx);
+                }
                 window.focus(&self.focus, cx);
             }
             selection::BarAction::Copy => cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text)),

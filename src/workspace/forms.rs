@@ -334,6 +334,11 @@ impl Workspace {
                         chat.update(cx, |chat, cx| chat.leaving_answered(cx));
                     }
                 }
+                // The card of what another agent would receive (Shift on a row of the list of agents, a pin or a leave-out on the card, `Switch to ...` on it): shown, made again, or switched by.
+                ChatEvent::HandoffPreview { switch, ask } => {
+                    this.note_focus(id, cx);
+                    this.handoff_preview_ask(id, switch.clone(), *ask, window, cx);
+                }
                 // The pencil on the thumbnail of a picture that goes along with what is being written: the sheet opens for drawing on it, and the copy that is
                 // made goes into the field of this Thread in its place.
                 ChatEvent::MarkUp(path) => {

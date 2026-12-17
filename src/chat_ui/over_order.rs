@@ -27,13 +27,15 @@ pub(super) enum Over {
     Ahead,
     /// A message of the person's that the agent may not have (`unsent.rs`): the person says what becomes of it before anything is said on.
     Unsent,
+    /// What another agent would receive, shown before the switch to it is made (`handoff_preview.rs`): the person asked for it, and the switch waits for the answer.
+    Preview,
 }
 
 impl Over {
     /// All of them, in the order in which they may stand: what stops the person from going on first (a switch that waits, a budget that holds every send), then the person's own message that
     /// may not have arrived (a press of `Continue` would go on from a turn that the agent never began), then what offers a way on (to go on after a restart, to compact), then what gives back or
     /// tells (a lost answer, the branch, the plan's limit).
-    pub(super) const ORDER: [Over; 8] = [Over::Leaving, Over::Budget, Over::Unsent, Over::Continuing, Over::Compact, Over::Lost, Over::Notice, Over::Ahead];
+    pub(super) const ORDER: [Over; 9] = [Over::Leaving, Over::Preview, Over::Budget, Over::Unsent, Over::Continuing, Over::Compact, Over::Lost, Over::Notice, Over::Ahead];
 }
 
 /// Whether the place over the field is taken, while the kinds are asked one after another in the order.

@@ -278,6 +278,10 @@ impl Workspace {
                 out.push_str(&line);
                 out.push('\n');
             }
+            // The citations under the field, and the card of what another agent would receive (`chat_ui::view_cite`, `chat_ui::handoff_preview`).
+            for line in chat.read(cx).cited_describe().into_iter().chain(chat.read(cx).handoff_describe()) {
+                out.push_str(&line);
+            }
             // What the folded card of a Thread that went on with another agent says (`chat_ui::carried`).
             for line in chat.read(cx).carried_describe(cx) {
                 out.push_str(&line);

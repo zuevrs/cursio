@@ -447,7 +447,7 @@ fn render(brief: &Brief, level: &Level, reads_threads: bool) -> String {
         brief.push_plan(&mut out, level, &mut left);
     }
     brief.push_last(&mut out, level, &mut left);
-    push_left(&mut out, &left, &brief.origin, reads_threads);
+    push_left(&mut out, &left, &[], &brief.origin, reads_threads);
     out
 }
 

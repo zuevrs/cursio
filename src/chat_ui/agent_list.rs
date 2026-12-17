@@ -316,6 +316,12 @@ pub(crate) fn foot_words(level: HandoffMode) -> String {
     tr_f!("{carries} Hold {} for a new tab.", option.glyphs(), carries = carries)
 }
 
+/// Whether a press on a row of the list is a look at what the agent would receive and no switch: Shift held on a row that is an agent. The press is a click or Enter, so the key is read from
+/// the window, as ⌥ is.
+pub(crate) fn looks_first(id: &str, alt: bool, window: &Window) -> bool {
+    window.modifiers().shift && !alt && id != TERMINAL && id != ADD_AGENT
+}
+
 /// The items of the list on `menu`: the head, the row `Terminal` for an empty Thread, the agents that are here (or the words that say that none is), the last line
 /// `Add an agent…`, and the foot of a Thread that has said something. `width` is how wide the list is: `WIDTH`, or less in a pane under 300 points.
 fn items(mut menu: PopupMenu, list: &AgentList, pick: &PickAgent, theme: Theme, width: f32) -> PopupMenu {
@@ -352,7 +358,8 @@ fn items(mut menu: PopupMenu, list: &AgentList, pick: &PickAgent, theme: Theme, 
     menu = menu.item(crate::controls::menu_item(move |_, _| add_row(theme, inner)).on_click(move |_, window, cx| add(ADD_AGENT, false, window, cx)));
     if list.carries {
         menu = menu.separator();
-        let words = foot_words(list.level);
+        let look = crate::keymap::chord::Mods { shift: true, ..crate::keymap::chord::Mods::NONE };
+        let words = format!("{} {}", foot_words(list.level), tr_f!("Hold {} to see what it gets first.", look.glyphs()));
         menu = menu.item(
             crate::controls::menu_item(move |_, _| {
                 named(

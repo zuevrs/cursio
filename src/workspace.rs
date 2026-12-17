@@ -45,6 +45,7 @@ mod goto;
 mod text_hits;
 mod handoff;
 mod handoff_door;
+mod handoff_preview;
 mod harness;
 mod look;
 mod menus;
@@ -1387,6 +1388,9 @@ mod strip_motion_tests;
 // A switch of agent that would end what the old agent left running asks first (b2080): the window's side.
 #[cfg(all(test, feature = "offscreen"))]
 mod leaving_switch_window_tests;
+// What another agent would receive, looked at before the switch: the card, and the switch that sends exactly what it showed.
+#[cfg(all(test, feature = "offscreen"))]
+mod handoff_preview_window_tests;
 // `Resume at 18:40` on the limit line goes on by itself at the reset (b2064): the window's side.
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_resume_hand_window_tests;

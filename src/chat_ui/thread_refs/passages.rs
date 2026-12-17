@@ -93,13 +93,18 @@ pub struct Passage {
 impl Passage {
     /// The first line of it, for a row: at most `most` letters.
     pub fn line(&self, most: usize) -> String {
-        let first = self.text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
-        let cut = crate::graphemes::head(first, most);
-        if cut.len() < first.len() || self.text.trim().lines().count() > 1 {
-            format!("{}\u{2026}", cut.trim_end())
-        } else {
-            cut.to_string()
-        }
+        line_of(&self.text, most)
+    }
+}
+
+/// The first line of some words, for a row or a chip: at most `most` letters, and a mark where there is more.
+pub fn line_of(text: &str, most: usize) -> String {
+    let first = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    let cut = crate::graphemes::head(first, most);
+    if cut.len() < first.len() || text.trim().lines().count() > 1 {
+        format!("{}\u{2026}", cut.trim_end())
+    } else {
+        cut.to_string()
     }
 }
 
@@ -331,6 +336,14 @@ pub fn sequence_of(items: &[Item]) -> (Vec<u64>, Vec<(usize, usize)>) {
         }
     }
     (seq, owners)
+}
+
+/// The anchor of the paragraph `part` of the item `item` of a Thread that is shown, by what is there and where it stands among the paragraphs that say the same: what a passage that is picked
+/// in the Thread that is open is found again by. None where the item has no such paragraph (it is not a message, or it is shorter).
+pub fn anchor_of(items: &[Item], item: usize, part: usize) -> Option<Anchor> {
+    let (seq, owners) = sequence_of(items);
+    let start = owners.iter().position(|owner| *owner == (item, part))?;
+    Some(anchor_in(&seq, &places_of(&seq), start, 1))
 }
 
 /// What a quoted passage turned out to be in a Thread that is shown: where it is, or why it is not shown.

@@ -7,13 +7,14 @@ use crate::chat_ui::over_order::{Held, Over};
 fn rank(kind: Over) -> usize {
     match kind {
         Over::Leaving => 0,
-        Over::Budget => 1,
-        Over::Unsent => 2,
-        Over::Continuing => 3,
-        Over::Compact => 4,
-        Over::Lost => 5,
-        Over::Notice => 6,
-        Over::Ahead => 7,
+        Over::Preview => 1,
+        Over::Budget => 2,
+        Over::Unsent => 3,
+        Over::Continuing => 4,
+        Over::Compact => 5,
+        Over::Lost => 6,
+        Over::Notice => 7,
+        Over::Ahead => 8,
     }
 }
 
@@ -23,6 +24,10 @@ fn the_order_names_every_kind_once_and_puts_what_stops_the_person_before_what_of
     assert_eq!(ranks, (0..Over::ORDER.len()).collect::<Vec<_>>(), "each kind once, in the order that the match says");
     ranks.dedup();
     assert_eq!(ranks.len(), Over::ORDER.len());
+    // A switch that waits and a budget that holds every send come before the offers; the offers before what only gives back or tells. MENDED to the new fact: the card of what another agent
+    // would receive (a look that the person asked for) stands after the card that asks about the programs and before the rest, so that a card that was asked for is never covered by an offer.
+    assert!(rank(Over::Leaving) < rank(Over::Preview) && rank(Over::Preview) < rank(Over::Budget));
+    assert!(rank(Over::Budget) < rank(Over::Continuing));
     // A switch that waits and a budget that holds every send come before the offers; the offers before what only gives back or tells.
     // (Mended to the new fact: the person's own message that the agent may not have stands after the budget and before every offer to go on, for a `Continue` would go on from a turn that
     // the agent never began.)

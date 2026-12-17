@@ -8,12 +8,14 @@
 //! it, for a frame. Where no agent is found the Thread opens with no agent (`ChatLog::agentless`) and its room says so.
 
 use super::handoff::{chat_is_working, unsent_brief_words};
+use super::handoff_preview::Then;
 use super::*;
 use crate::catalogue::{self, Kind as EntryKind};
 use crate::chat;
 use crate::chat_states::continue_with::{self, Candidate, Next, Ready};
 use crate::chat_ui::agent_list::{self, AgentList, AgentRow, PickAgent};
 use crate::chat_ui::carried::CONTINUED;
+use crate::chat_ui::handoff_preview::Switch;
 use crate::config::{AgentMenu, NewTabOpens};
 use crate::controls::{no_agent_found_line, AgentKind, Host};
 use crate::handoff::back::{self, Why};
@@ -199,7 +201,7 @@ pub(super) const STOP_FIRST: &str = tr_const!("Stop the agent first, then choose
 /// Whether the Thread is at work in the sense of a choice of another agent (`chat_is_working`): a turn that goes on, or a question of the agent's that waits for
 /// its answer. The card that says the agent is not signed in is a question with nobody behind it, and the way out of it is another agent (`Continue with` on the
 /// card): it does not hold the Thread at work.
-fn is_at_work(log: &chat::ChatLog) -> bool {
+pub(super) fn is_at_work(log: &chat::ChatLog) -> bool {
     chat_is_working(log) && !log.asked().is_some_and(|ask| ask.shape.sign_in)
 }
 
@@ -764,9 +766,14 @@ impl Workspace {
         let this = cx.entity().downgrade();
         let pick: PickAgent = Rc::new(move |agent: &str, alt: bool, window: &mut Window, cx: &mut gpui_kit::App| {
             let agent = agent.to_string();
+            let look = agent_list::looks_first(&agent, alt, window);
             this.update(cx, |this, cx| {
                 this.close_pane_menu(window, cx);
-                this.pick_agent(id, &agent, alt, window, cx);
+                if look {
+                    this.handoff_preview_ask(id, Switch::asked(&agent), crate::chat_ui::handoff_preview::PreviewAsk::Open, window, cx);
+                } else {
+                    this.pick_agent(id, &agent, alt, window, cx);
+                }
             })
             .ok();
         });
@@ -845,6 +852,13 @@ impl Workspace {
     /// switch is in place and the model goes along as it does for a press with no key.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn pick_agent_with(&mut self, pane: PaneId, agent: &str, model: Option<&str>, from_tabs: bool, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_agent_then(pane, agent, model, from_tabs, alt, Then::Switch, window, cx);
+    }
+
+    /// `pick_agent_with`, with what it does at the end told: it switches, or only shows on the card over the field what the switch would send (`Then::Show`, from `handoff_preview.rs`). Every
+    /// refusal before that is the same for both, so a card is never shown for a switch that would not be made.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn pick_agent_then(&mut self, pane: PaneId, agent: &str, model: Option<&str>, from_tabs: bool, alt: bool, then: Then, window: &mut Window, cx: &mut Context<Self>) {
         // The last line of the list is no agent: the Agents page of Settings, where the whole catalogue is (nothing is installed or run, and the Thread is as it was).
         if agent == agent_list::ADD_AGENT {
             cx.emit(WorkspaceEvent::AgentCatalogue);
@@ -910,13 +924,16 @@ impl Workspace {
             return;
         }
         // The old agent's programs end with its pane: where it left some running the Thread asks first, in a card over its field (`chat_ui/leaving.rs`, b2080), and the
-        // switch waits for a press on `Switch anyway`, which comes back through here and goes by. A new tab (`hand_off`, above) leaves the old Thread alive and is not asked.
-        if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone())
+        // switch waits for a press on `Switch anyway`, which comes back through here and goes by. A new tab (`hand_off`, above) leaves the old Thread alive and is not asked, and a card that
+        // only shows what would be sent asks nothing: it ends no program.
+        if then == Then::Switch
+            && let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone())
             && chat.update(cx, |chat, cx| chat.ask_before_leaving(&entry.name, agent, model, from_tabs, cx))
         {
             return;
         }
-        self.continue_in_place(pane, entry, line, cwd, wish, window, cx);
+        let switch = Switch { to: entry.name.clone(), id: entry.id.clone(), model: model.map(str::to_string), from_tabs };
+        self.continue_in_place(pane, entry, line, cwd, wish, (then, switch), window, cx);
     }
 
     /// The level of effort that the person picked last for the agent `agent` is where its new Thread in `pane` starts: asked once the agent is up, and only where the Thread's own
@@ -1055,7 +1072,7 @@ impl Workspace {
     /// (`Continued with Codex \u{b7} Summary`), and the new agent's first message is the pointer to the brief that a hand-off writes, exactly as it
     /// writes it (`handoff::first_prompt`), which the Thread shows as a small folded card. The brief is made from what the switch of what goes along says.
     #[allow(clippy::too_many_arguments)]
-    fn continue_in_place(&mut self, pane: PaneId, entry: catalogue::Entry, line: String, cwd: Option<PathBuf>, wish: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn continue_in_place(&mut self, pane: PaneId, entry: catalogue::Entry, line: String, cwd: Option<PathBuf>, wish: bool, (then, switch): (Then, Switch), window: &mut Window, cx: &mut Context<Self>) {
         if !self.folder_is_there(cwd.as_deref(), cx) {
             return;
         }
@@ -1081,7 +1098,19 @@ impl Workspace {
             });
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         let (mode, extras) = self.handoff_choice(pane, cx);
-        let extras = handoff::Extras { reads_threads: self.thread_reads_threads(&line, cwd.as_deref()), ..extras };
+        let mut extras = handoff::Extras { reads_threads: self.thread_reads_threads(&line, cwd.as_deref()), ..extras };
+        // What the person approved on the card of what this agent would receive is held against what is made now, and what they pinned or left out is what is made with. A switch that no card
+        // was shown for has nothing pinned and nothing left out, whatever a card that was put away had.
+        let chat = self.panes.get(&pane).and_then(|held| held.chat.clone());
+        let approval = match (then, &chat) {
+            (Then::Switch, Some(chat)) => chat.update(cx, |chat, _| chat.take_handoff_approval(&entry.id)),
+            _ => None,
+        };
+        match (then, &approval) {
+            (Then::Switch, Some(approved)) => extras.choices = approved.choices.clone(),
+            (Then::Switch, None) => extras.choices = Default::default(),
+            (Then::Show, _) => {}
+        }
         // The agent that leaves has a stay in the Thread now: where it began, what it had seen when it left, and which files it changed. A switch to the agent that leaves is no return to it.
         let (leaving, going) = (return_trip::agent_key(&from_name), return_trip::agent_key(&entry.name));
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| i64::try_from(since.as_secs()).unwrap_or(0)).unwrap_or(0);
@@ -1095,6 +1124,10 @@ impl Workspace {
         });
         // Nothing was asked that a brief could carry (only a thing the agent did): the old messages stay and the new agent starts with nothing to read.
         if brief.asks == 0 && brief.last.is_empty() {
+            if then == Then::Show {
+                self.handoff_preview_ready(pane, switch, None, window, cx);
+                return;
+            }
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
             self.keep_visits(pane, visits, cx);
             let new_pane = self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
@@ -1104,14 +1137,18 @@ impl Workspace {
         let (branch_dir, handoffs_dir, to_name, from_for_file) = (cwd.clone(), crate::config::data_dir().join("handoffs"), entry.name.clone(), from_name.clone());
         // What the agent that is gone back to is asked: the rows that the switch carries, and whether its card says that it comes back to a session (the disk is looked at off the window's thread).
         let (rows, can_go, reads_threads) = (kept.iter().map(|(item, _)| item.clone()).collect::<Vec<_>>(), going != leaving && return_trip::can_go_back(&line, &entry.name), extras.reads_threads);
+        // What must be the same at the look and at the go besides the words, and what the card is told again if it is not.
+        let context = self.switch_context(pane, &entry, &line, cwd.as_deref(), cx);
+        let (approved, chosen) = (approval.as_ref().map(|approved| approved.fingerprint), extras.choices.clone());
+        // A switch is begun once: a second press, or a second `Switch to ...`, while this one is being made is none (a card that only shows is not a switch).
+        if then == Then::Switch && !chat.as_ref().is_none_or(|chat| chat.update(cx, |chat, _| chat.begin_handoff_switch())) {
+            return;
+        }
         cx.spawn_in(window, async move |this, cx| {
-            let (markdown, saved, plan, delta_saved, visits) = cx
+            let (payload, saved, plan, delta_saved, visits, goes) = cx
                 .background_executor()
                 .spawn(async move {
                     brief.origin.branch = branch_dir.as_deref().and_then(handoff::branch_of);
-                    let markdown = brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
-                    let stamp = u64::try_from(now).unwrap_or(0);
-                    let saved = handoff::save(&handoffs_dir, &from_for_file, &to_name, &markdown, stamp).ok();
                     let origin = brief.origin.clone();
                     let plan = if going == leaving {
                         back::Plan { start: back::Start::First, delta: None }
@@ -1125,12 +1162,26 @@ impl Workspace {
                             |unseen, touched| back::delta_markdown(origin, unseen, touched, reads_threads, handoff::DEFAULT_LIMIT),
                         )
                     };
-                    let delta_saved = plan.delta.as_deref().and_then(|text| handoff::save(&handoffs_dir, &from_for_file, &to_name, text, stamp).ok());
-                    (markdown, saved, plan, delta_saved, visits)
+                    // The one place that the words are made: the card shows this payload, and the switch sends it.
+                    let basis = handoff::payload::Basis { brief: &brief, mode, extras: &extras, limit: handoff::DEFAULT_LIMIT, to: &to_name, trip: &plan, context: &context };
+                    let payload = handoff::payload::prepare(&basis);
+                    // Only a switch that goes on writes anything, and it goes on only with the payload that was approved, where one was.
+                    let goes = then == Then::Switch && payload.is_sendable() && approved.is_none_or(|approved| approved == payload.fingerprint);
+                    let stamp = u64::try_from(now).unwrap_or(0);
+                    let saved = if goes { handoff::save(&handoffs_dir, &from_for_file, &to_name, &payload.markdown, stamp).ok() } else { None };
+                    let delta_saved = if goes { plan.delta.as_deref().and_then(|text| handoff::save(&handoffs_dir, &from_for_file, &to_name, text, stamp).ok()) } else { None };
+                    (payload, saved, plan, delta_saved, visits, goes)
                 })
                 .await;
-            let trip = return_trip::Trip { visits, plan, delta_saved, now };
-            let _ = this.update_in(cx, |this, window, cx| this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), (markdown, saved), trip, wish, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| match (then, goes) {
+                (Then::Show, _) => this.handoff_preview_ready(pane, switch, Some(payload), window, cx),
+                (Then::Switch, false) => this.handoff_preview_changed(pane, switch, payload, chosen, window, cx),
+                (Then::Switch, true) => {
+                    let trip = return_trip::Trip { visits, plan, delta_saved, now };
+                    let markdown = payload.markdown;
+                    this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), (markdown, saved), trip, wish, window, cx)
+                }
+            });
         })
         .detach();
     }
@@ -1158,6 +1209,7 @@ impl Workspace {
             None => return,
             Some(log) if is_at_work(log) => {
                 self.say_why(pane, tr_f!("{from_name} is at work. {STOP_FIRST}", from_name = from_name, STOP_FIRST = tr!(STOP_FIRST)), true, cx);
+                self.handoff_switch_over(pane, cx);
                 return;
             }
             Some(_) => {}
