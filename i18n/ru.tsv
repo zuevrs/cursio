@@ -11380,3 +11380,4 @@ The original is not touched. Turn this one on when you have looked at it.	Ори
 The plugin did not get ready for an agent	Плагин не подготовлен для агента
 {name} is ready for an agent	{name} готов для агента
 {name} cannot show its scene, so the background is as it was before	{name} не может показать свою сцену, поэтому фон такой же, как раньше
+A plugin of another computer is not changed from here	Плагин другого компьютера нельзя изменить отсюда

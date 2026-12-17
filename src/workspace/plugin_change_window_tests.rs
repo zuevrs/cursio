@@ -127,6 +127,7 @@ fn a_plugin_that_is_not_there_and_a_computer_that_is_not_this_one_make_nothing(c
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.change_plugin_in(at.places.clone(), "demo", window, cx))).expect("the window is open");
     cx.run_until_parked();
     assert_eq!((at.folders_in_plugins(), tabs_of(cx, &workspace)), (vec!["demo".to_string()], tabs), "a window of another computer makes no copy of a plugin of this one");
+    assert_eq!(messages_of(cx, &workspace), 2, "and says so, as it did for the plugin that is not there");
 }
 
 #[gpui_kit::test]

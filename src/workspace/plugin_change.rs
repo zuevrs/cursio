@@ -30,7 +30,12 @@ impl Workspace {
             return;
         };
         let (name, folder) = (shown_name(plugin).to_string(), PathBuf::from(&plugin.dir));
-        if self.machine.is_some() || folder.as_os_str().is_empty() || !self.plugin_state.changes.making.insert(id.to_string()) {
+        // The agent of this window works in folders of this computer: a plugin of another one is told, not silently left.
+        if self.machine.is_some() {
+            self.plugin_say((id, &name), Level::Info, tr!("A plugin of another computer is not changed from here"), None, Some(window), cx);
+            return;
+        }
+        if folder.as_os_str().is_empty() || !self.plugin_state.changes.making.insert(id.to_string()) {
             return;
         }
         let background = self.config.thread_background.word().to_string();

@@ -57,6 +57,14 @@ cursio plugin check hello --call ground_for --with '{"name":"api","path":"/work/
 
 `cursio plugin new my-look --luau` writes a plugin of this kind that works as it stands: `plugin.toml` with one scene of three layers (`img/sky.png`, `img/far.png` and `img/near.png`, from the back to the front, laid as the scenes of `plugins/project-grounds` are: the sky stands and the other two drift), `init.luau` with a chip in the head of each pane, and a `README.md` that is the guide for a coding agent. It starts off. The chip is a control of the window's own and its `tone` is a name of the Theme, so it follows a light or a dark look; take its line out of `init.luau` to keep the scene only. Check the folder with `cursio plugin check` as above, turn the plugin on in Settings, Cursio plugins, and pick its scene in the card that the row `Thread background` opens.
 
+### Changing a plugin with an agent
+
+On the card of a plugin in Settings, Cursio plugins, `Change with an agent` makes a personal copy of the plugin and opens a new Thread with a draft on its line, which you finish and send yourself. The card that chooses the Thread background has the same link: `Change with an agent` for the plugin that gives the background that stands, or `Make one with an agent`, which starts from the template above.
+
+The copy has a folder of its own in your plugins and an id of its own (`my-look-copy`, then `my-look-copy-2`). It holds the files of the original and nothing that the original was given: no approval, no turn-on, no settings and nothing that it stored. Links, files that are named for a secret and what a build made stay behind, and the draft says how many. The draft points the agent at that folder alone, and the original is never touched.
+
+A copy starts off, as any plugin that is put in your folder does. Where the agent changed only scenes, the card that chooses the background lists them beside the original's, so that the one that was and the one that is stand in the same card; looking writes nothing and turns nothing on. Choosing the copy's scene opens the card that asks whether to turn the copy on, as it does for any plugin. A change to the code, or to what the plugin asks for, is not shown before that card. A copy that you chose and that stops giving its scene (its manifest does not read, a picture is gone) gives the background back as it was before the copy was made.
+
 ## What the code can use
 
 ### Entry points
