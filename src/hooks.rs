@@ -1481,6 +1481,11 @@ pub fn hooks_command(args: &[String]) -> i32 {
         return 0;
     }
     if which == Some("omp") {
+        // The one file omp can be given, for the parts of its context in a Thread: printed for a person to put where they choose, and put in only by `install omp --context`.
+        if args.iter().any(|arg| arg == "--context") {
+            println!("{}", plugins::omp_context::explain());
+            return 0;
+        }
         println!(
             "omp: nothing to put in. omp tells a terminal how it is by itself, when the terminal says\n\
              that it hears (Cursio's panes do, by WARP_CLI_AGENT_PROTOCOL_VERSION in their environment)."

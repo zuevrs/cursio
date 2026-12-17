@@ -126,7 +126,7 @@ fn a_reply_that_came_late_is_dropped_whatever_it_is_late_for() {
     // The session is changed: what was said for the old one is dropped, and the new one begins again at any generation.
     omp.session_id = "s2".to_string();
     assert_eq!(kept(&mut omp, &[reading(SESSION, "openai/gpt-5", 7), reading("s2", "openai/gpt-5", 0)]), [None, Some(0)]);
-    // Before the bridge knows its session or its model nothing is bound, so nothing is kept.
+    // Before the bridge knows its session or its model nothing is bound, so nothing is told at once: the line waits until it does (`omp_context_producer.rs`).
     let mut unknown = OmpRpcBridge::new();
     assert_eq!(kept(&mut unknown, &[reading(SESSION, MODEL, 1)]), [None]);
 }

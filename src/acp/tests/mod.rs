@@ -1530,3 +1530,4 @@ mod update_identity;
 // What a Thread may do, as its agent says it, when a session is made again for it (an agent woken or begun again, another account, a Thread opened again): a wider access, or one that is not known to be as narrow, holds what waits for the
 // person's word, by the ids and the rows of the card and never by a name (`engine/scope.rs`).
 mod access_scope;
+mod omp_context_producer;

@@ -1,0 +1,52 @@
+{
+  "at": 0,
+  "basis": {
+    "who": "omp",
+    "session": "s1",
+    "model": "anthropic/claude-sonnet-4-5"
+  },
+  "source": "agent",
+  "scope": "window",
+  "window": 200000,
+  "total": 31200,
+  "free": 148800,
+  "buffer": 20000,
+  "categories": [
+    {
+      "id": "system_prompt",
+      "name": "System prompt",
+      "tokens": 3000,
+      "measure": "estimated"
+    },
+    {
+      "id": "x-system-context",
+      "name": "System context",
+      "tokens": 200,
+      "measure": "estimated"
+    },
+    {
+      "id": "tools",
+      "name": "System tools",
+      "tokens": 9000,
+      "measure": "estimated"
+    },
+    {
+      "id": "rules",
+      "name": "Instruction files",
+      "tokens": 1500,
+      "measure": "estimated"
+    },
+    {
+      "id": "skills",
+      "name": "Skills",
+      "tokens": 800,
+      "measure": "estimated"
+    },
+    {
+      "id": "conversation",
+      "name": "Messages",
+      "tokens": 16700,
+      "measure": "estimated"
+    }
+  ]
+}

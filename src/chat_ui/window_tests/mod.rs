@@ -605,6 +605,8 @@ mod omp_context_door;
 mod context_report;
 // The tray of the ring of omp, whose context is totals until it is asked: its one action, its answer, and what is not drawn.
 mod omp_totals;
+// What the context extension of Cursio says, drawn in the tray of the ring and the report.
+mod omp_extension_views;
 mod slash_reply_ink;
 mod model_agent_tabs;
 mod agent_strip_fits_card;

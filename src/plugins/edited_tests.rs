@@ -48,8 +48,10 @@ fn the_text_of_each_extension_has_the_number_it_was_pinned_with() {
         ("opencode index.js", "// cursio-extension: 4", 0x3d45_6a15_653f_b4be),
         ("opencode tui.js", "// cursio-extension: 4", 0x1117_fc06_3c0d_aa49),
         ("dsh", "// cursio-extension: dsh 1", 0x46b8_83d4_747d_1c08),
+        ("omp context", "// cursio-extension: omp-context 1", 0xbddf_18c3_0059_af7e),
     ];
-    let mut found: Vec<(String, &str)> = vec![("pi".to_string(), Which::Pi.source()), ("dsh".to_string(), dsh::PLUGIN)];
+    let mut found: Vec<(String, &str)> =
+        vec![("pi".to_string(), Which::Pi.source()), ("dsh".to_string(), dsh::PLUGIN), ("omp context".to_string(), omp_context::SOURCE)];
     for &(name, text) in Which::OpenCode.form_listing().expect("OpenCode has a folder form").1 {
         found.push((format!("opencode {name}"), text));
     }

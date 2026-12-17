@@ -96,6 +96,9 @@ mod leave_tests;
 #[cfg(test)]
 mod held_words_tests;
 
+#[cfg(test)]
+mod changes_together_tests;
+
 /// The words of the refusal that asks a person to sign in: the adapter's own (`pi-acp`), so that the Thread says the same on both roads.
 const SIGN_IN_WORDS: &str = "Authentication required: Configure an API key or log in with an OAuth provider.";
 

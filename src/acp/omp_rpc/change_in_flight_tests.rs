@@ -198,19 +198,124 @@ fn a_model_changed_that_names_its_model_is_told_at_once_when_no_change_waits() {
     assert_eq!((current_in(&options, "model").as_str(), current_in(&options, "thinking").as_str()), (NEW, "low"));
 }
 
+/// omp's answer to `set_thinking_level`, which carries no data.
+fn set_level_answer(call: &Value, success: bool) -> String {
+    if success {
+        json!({"id": call, "type": "response", "command": "set_thinking_level", "success": true}).to_string()
+    } else {
+        json!({"id": call, "type": "response", "command": "set_thinking_level", "success": false, "error": "this model has no such level"}).to_string()
+    }
+}
+
+/// What the engine is told when it is the answer to the request `call`, and the options that it says (none for a refusal).
+fn answered(told: &[Message], call: u64) -> Result<Value, String> {
+    match told {
+        [Message::Response { id, result: Ok(result) }] if *id == json!(call) => Ok(result["configOptions"].clone()),
+        [Message::Response { id, result: Err(failure) }] if *id == json!(call) => Err(failure.message.clone()),
+        other => panic!("the one message that answers request {call}, and no other: {other:?}"),
+    }
+}
+
+fn new_model_answer(call: &Value) -> String {
+    set_model_answer(&call["id"], glm("glm-5.3-flash", "GLM-5.3-Flash (z.ai)"))
+}
+
 #[test]
-fn a_second_change_asked_while_the_first_waits_is_what_the_bridge_did_before_and_still_does() {
-    // PINNED AS IT IS, not as it should be (`fix197`, `Seen, not mended`): the bridge keeps ONE request that waits. A second change replaces the id
-    // that is answered (11), each change keeps its own field (`pending_model`, `pending_thinking`), and the first answer takes both, so it says the
-    // second change at once. The first request (10) is never answered, and the engine takes it back after its 30 s (`CHANGE_WITHIN`).
+fn a_second_change_asked_while_the_first_waits_is_answered_by_its_own_answer() {
+    // `fix197` saw this and left it (`Seen, not mended`): the bridge kept ONE request that waited, so a second change took the place of the first, the first answer was given to the second
+    // request (and said the second change before omp had answered it), and request 10 was never answered, so the engine took it back after its 30 s and told a model change that omp had made
+    // as one that did not happen. A start by a profile (`--model` with `--effort`) asks for both in one breath. Mended to the new fact: each change is answered by the answer to its own command.
     let mut bridge = on_the_old_model(ThinkingLevel::High);
     let first = asks(&mut bridge, 10, "model", NEW);
     let second = asks(&mut bridge, 11, "thinking", "low");
-    let (_, told) = bridge.from_rpc(&set_model_answer(&first["id"], glm("glm-5.3-flash", "GLM-5.3-Flash (z.ai)")));
-    assert!(matches!(&told[..], [Message::Response { id, result: Ok(_) }] if *id == json!(11)), "the first answer is given to the SECOND request: {told:?}");
-    let (_, options) = options_in(&told);
-    assert_eq!((current_in(&options, "model").as_str(), current_in(&options, "thinking").as_str()), (NEW, "low"), "and says the second change, which omp has not answered");
-    let answer = json!({"id": second["id"], "type": "response", "command": "set_thinking_level", "success": true}).to_string();
-    let (_, told) = bridge.from_rpc(&answer);
-    assert_eq!(options_in(&told).0, "update", "the second answer has no request left to answer: it is told as an update, and request 10 is never answered");
+    let (_, told) = bridge.from_rpc(&new_model_answer(&first));
+    let options = answered(&told, 10).expect("the model change is answered by its own answer");
+    assert_eq!((current_in(&options, "model").as_str(), current_in(&options, "thinking").as_str()), (NEW, "high"), "and says the effort as it is, for omp has not answered that change");
+    let (_, told) = bridge.from_rpc(&set_level_answer(&second["id"], true));
+    let options = answered(&told, 11).expect("and the effort change by its own");
+    assert_eq!((current_in(&options, "model").as_str(), current_in(&options, "thinking").as_str()), (NEW, "low"));
+    assert_eq!((bridge.model.as_str(), bridge.thinking), (NEW, ThinkingLevel::Low));
+}
+
+#[test]
+fn two_changes_that_omp_answers_in_the_other_order_are_each_given_their_own_answer() {
+    let mut bridge = on_the_old_model(ThinkingLevel::High);
+    let first = asks(&mut bridge, 10, "model", NEW);
+    let second = asks(&mut bridge, 11, "thinking", "low");
+    // The effort is answered at once and the model is answered when omp has checked it: the answers come the other way round.
+    let (_, told) = bridge.from_rpc(&set_level_answer(&second["id"], true));
+    let options = answered(&told, 11).expect("the effort change is answered by its own answer");
+    assert_eq!((current_in(&options, "model").as_str(), current_in(&options, "thinking").as_str()), (OLD, "low"), "the model is still what it was: omp has not answered that change");
+    let (_, told) = bridge.from_rpc(&new_model_answer(&first));
+    let options = answered(&told, 10).expect("and the model change by its own");
+    assert_eq!((current_in(&options, "model").as_str(), current_in(&options, "thinking").as_str()), (NEW, "low"));
+}
+
+#[test]
+fn an_effort_that_omp_refuses_while_the_model_change_waits_is_a_refusal_of_the_effort_and_leaves_the_model_taken() {
+    let mut bridge = on_the_old_model(ThinkingLevel::High);
+    let first = asks(&mut bridge, 10, "model", NEW);
+    let second = asks(&mut bridge, 11, "thinking", "low");
+    let (_, told) = bridge.from_rpc(&new_model_answer(&first));
+    answered(&told, 10).expect("the model change is taken");
+    let (_, told) = bridge.from_rpc(&set_level_answer(&second["id"], false));
+    assert_eq!(answered(&told, 11), Err("this model has no such level".to_string()), "the refusal is the effort change's");
+    assert_eq!((bridge.model.as_str(), bridge.thinking), (NEW, ThinkingLevel::High), "the effort is what it was, and the options say so");
+    let (_, options) = options_in(&told_options(&mut bridge));
+    assert_eq!((current_in(&options, "model").as_str(), current_in(&options, "thinking").as_str()), (NEW, "high"));
+}
+
+/// The options that the bridge tells when omp says the model it is in (a `model_changed` that names it, with nothing waiting), as the engine is told them.
+fn told_options(bridge: &mut OmpRpcBridge) -> Vec<Message> {
+    bridge.from_rpc(&json!({"type": "model_changed", "model": glm("glm-5.3-flash", "GLM-5.3-Flash (z.ai)")}).to_string()).1
+}
+
+#[test]
+fn a_model_that_omp_refuses_while_the_effort_change_waits_is_a_refusal_of_the_model_only() {
+    let mut bridge = on_the_old_model(ThinkingLevel::High);
+    let first = asks(&mut bridge, 10, "model", NEW);
+    let second = asks(&mut bridge, 11, "thinking", "low");
+    let refusal = json!({"id": first["id"], "type": "response", "command": "set_model", "success": false, "error": "model unavailable"}).to_string();
+    let (_, told) = bridge.from_rpc(&refusal);
+    assert_eq!(answered(&told, 10), Err("model unavailable".to_string()));
+    assert_eq!((bridge.model.as_str(), bridge.thinking), (OLD, ThinkingLevel::High), "nothing was taken, and the effort that waits is not taken early");
+    let (_, told) = bridge.from_rpc(&set_level_answer(&second["id"], true));
+    let options = answered(&told, 11).expect("the effort is answered by its own answer");
+    assert_eq!((current_in(&options, "model").as_str(), current_in(&options, "thinking").as_str()), (OLD, "low"));
+}
+
+#[test]
+fn two_changes_of_the_same_setting_are_answered_each_and_the_last_asked_is_what_stays() {
+    let mut bridge = on_the_old_model(ThinkingLevel::High);
+    let first = asks(&mut bridge, 10, "thinking", "low");
+    let second = asks(&mut bridge, 11, "thinking", "medium");
+    let (_, told) = bridge.from_rpc(&set_level_answer(&first["id"], true));
+    let options = answered(&told, 10).expect("the first");
+    assert_eq!(current_in(&options, "thinking"), "low", "what the first change asked, which is what omp has done so far");
+    let (_, told) = bridge.from_rpc(&set_level_answer(&second["id"], true));
+    let options = answered(&told, 11).expect("the second");
+    assert_eq!(current_in(&options, "thinking"), "medium");
+    assert_eq!(bridge.thinking, ThinkingLevel::Medium);
+}
+
+#[test]
+fn an_event_that_says_the_old_level_between_two_answers_is_learned_and_not_told_and_the_last_answer_is_the_truth() {
+    let mut bridge = on_the_old_model(ThinkingLevel::High);
+    let first = asks(&mut bridge, 10, "model", NEW);
+    let second = asks(&mut bridge, 11, "thinking", "low");
+    let (_, told) = bridge.from_rpc(&new_model_answer(&first));
+    answered(&told, 10).expect("the model change is answered");
+    // The change of the effort is still out, so an event that comes now (here one that was written before it, with the old level) tells the engine nothing.
+    let (to_rpc, told) = bridge.from_rpc(r#"{"type":"thinking_level_changed","thinkingLevel":"high"}"#);
+    assert!(told.is_empty() && to_rpc.is_empty(), "{told:?} {to_rpc:?}");
+    let (_, told) = bridge.from_rpc(&set_level_answer(&second["id"], true));
+    let options = answered(&told, 11).expect("the effort change is answered");
+    assert_eq!(current_in(&options, "thinking"), "low", "the answer of the change is what the effort is, whatever the event said");
+}
+
+#[test]
+fn an_answer_for_a_change_that_nobody_here_asked_for_tells_the_options_as_an_update_as_it_did() {
+    let mut bridge = on_the_old_model(ThinkingLevel::High);
+    let (_, told) = bridge.from_rpc(&set_level_answer(&json!("rpc_77"), true));
+    assert_eq!(options_in(&told).0, "update", "no request of the engine waits for it: {told:?}");
 }

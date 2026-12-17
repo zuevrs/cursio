@@ -804,6 +804,10 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
     if flag("--usage") {
         return usage_flag(verb, args, which);
     }
+    // So is the extension that hands a Thread the parts of omp's context: put in only when it is asked for by name, and shown first by `--dry-run`.
+    if flag("--context") {
+        return context_flag(verb, args, which);
+    }
     let (dry, trust) = (flag("--dry-run"), !flag("--no-trust"));
     let known = |arg: &str| arg == "--dry-run" || (arg == "--no-trust" && verb == "install");
     // omp is not in the usage: it has nothing to be given, which is said if it is named.
@@ -1414,6 +1418,18 @@ fn usage_flag(verb: &str, args: &[String], which: Option<&str>) -> i32 {
     }
     let (lines, problem) = usage_command(verb, args.iter().any(|arg| arg == "--dry-run"));
     i32::from(tell("Claude Code", lines, problem))
+}
+
+/// `cursio hooks install|uninstall|status omp --context [--dry-run]`.
+fn context_flag(verb: &str, args: &[String], which: Option<&str>) -> i32 {
+    let fine = args.iter().all(|arg| matches!(arg.as_str(), "omp" | "--context" | "--dry-run"));
+    if which != Some("omp") || !fine {
+        let flags = if verb == "status" { "" } else { " [--dry-run]" };
+        eprintln!("usage: cursio hooks {verb} omp --context{flags}");
+        return 2;
+    }
+    let (lines, problem) = crate::plugins::omp_context::command(verb, args.iter().any(|arg| arg == "--dry-run"));
+    i32::from(tell("omp", lines, problem))
 }
 
 /// Whether Claude Code's status line is Cursio's, which is what tells Cursio its limits. Changes nothing.

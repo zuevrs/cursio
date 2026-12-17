@@ -4281,6 +4281,35 @@ struct Paging {
     because: String,
 }
 
+/// A change of a setting that the engine asked for and omp has not answered yet: the command that went to omp for it, and what it asked. Each is answered by omp's answer to its own command, so that
+/// two changes that are out together (the model and then the effort, as a start by a profile or a choice of both makes them) are each given their own answer, whichever order omp answers in.
+#[derive(Debug, Default)]
+struct PendingConfig {
+    /// The id of the command that went to omp (`rpc_N`).
+    rpc_id: String,
+    /// The kind of the command (`RpcCommand::kind_name`), by which an answer that names no id of ours is matched.
+    command: &'static str,
+    /// The engine's request that omp's answer to this command answers; none for a second command that one request made.
+    acp_id: Option<Value>,
+    thinking: Option<ThinkingLevel>,
+    model: Option<String>,
+    fast: Option<bool>,
+}
+
+/// How many changes that wait for omp's answer are kept: a change that omp never answers is not kept for ever.
+const MOST_PENDING_CONFIGS: usize = 16;
+
+/// A `!command` that was said and has not ended: the turn that it holds ends with its answer, and no other answer of omp's `bash` is its end.
+#[derive(Debug)]
+struct PendingBash {
+    /// The engine's `session/prompt` that the command's end answers.
+    acp_id: Value,
+    /// The call that the Thread draws for the command.
+    call_id: String,
+    /// The id of the frame that began it, which its answer carries: an answer that comes late for an earlier command (one that the turn went on without) is no answer of this one.
+    rpc_id: String,
+}
+
 /// The answer to a prompt that omp's `agent_end` ended, held for the frames that come right after it (b4798). omp says in `agent_end` that the run yielded, and a moment later in
 /// `prompt_result` whether the session is SETTLED (`sessionSettled`: nothing live, queued or running in the background that could wake it again); the engine is told that first, so
 /// that the end of the turn is a done-for-now where something could wake the session (`omp_settle`). An omp that does not say the end yielded is answered at the end, as it was.
@@ -4328,15 +4357,14 @@ pub struct OmpRpcBridge {
     held_end: Option<HeldEnd>,
     /// The engine was told that something could still wake the session and has not been told since that it is quiet: the frame `session_settled` is told it (`settle_notice`).
     unsettled_told: bool,
-    pending_bash_call: Option<(Value, String, String)>,
+    /// The `!command` that holds the turn (`PendingBash`).
+    pending_bash_call: Option<PendingBash>,
     pending_compact_acp_id: Option<Value>,
     /// A switch into a session whose file names an id waits for omp's answer to who holds that session (`get_session_lease`): nothing is switched until it
     /// comes (`lease_to_ask`, `lease_answered`).
     lease_wait: Option<LeaseWait>,
-    pending_config_acp_id: Option<Value>,
-    pending_thinking: Option<ThinkingLevel>,
-    pending_model: Option<String>,
-    pending_fast: Option<bool>,
+    /// The changes of a setting that the engine asked for and omp has not answered, oldest first (`PendingConfig`).
+    pending_configs: Vec<PendingConfig>,
     /// The `get_state` that was put to omp because it said `model_changed` and did not say which model (fix197, b829): the id of the question, none where no
     /// question is out. Its answer tells the engine the options; until it comes, the bridge tells none out of what it holds, which is the old model.
     state_asked_for_chip: Option<String>,
@@ -4396,7 +4424,15 @@ pub struct OmpRpcBridge {
     context_channel: bool,
     /// The session, the model and the generation of the last reading of an extension that was kept: one that comes with a lower generation for the same session and model is a reply that came late.
     context_seen: Option<(String, String, u64)>,
+    /// The last lines of an extension that came when the bridge could not yet say which session or model it is in (at a start, or between two sessions), oldest first and at most `PARKED_READINGS`; they are read again when the
+    /// session or the model of the bridge changes (`context_unparked`).
+    context_parked: Vec<String>,
+    /// The session and the model that the bridge was in when the newest of `context_parked` came.
+    context_parked_in: (String, String),
 }
+
+/// How many lines of an extension that came before the session was known are kept until it is: omp says the first reading of a session as it opens it, and a line of the session it left may follow.
+const PARKED_READINGS: usize = 4;
 
 impl Default for OmpRpcBridge {
     fn default() -> Self {
@@ -4422,13 +4458,23 @@ impl OmpRpcBridge {
 
     /// The fact that the status line of an extension makes for the engine (`omp_status`), or none: where the start of the program shut extensions out, where the text is not the line, where it is of another
     /// session or another model than the one omp is in (a reply that came after a switch), and where a reading of the same session and model was kept with a higher generation (a reply that came after a
-    /// compaction). Where the session or the model is not known yet nothing is bound, so nothing is kept: the extension says again at the end of the next turn.
+    /// compaction). omp's extension says the first reading of a session as it is in it, before the answers that tell the bridge which session that is: a line that comes where the session or the model is not
+    /// known yet, or between two sessions (`between_sessions`), waits for them (`context_unparked`); one that comes at any other time for another session is of a session that is over.
     fn context_status(&mut self, text: Option<&str>) -> Option<Value> {
-        if !self.context_channel || self.session_id.is_empty() || self.model.is_empty() {
+        if !self.context_channel {
             return None;
         }
-        let reading = omp_status::read(text?)?;
-        if reading.session != self.session_id || reading.model != self.model {
+        let text = text?;
+        let reading = omp_status::read(text)?;
+        let known = !self.session_id.is_empty() && !self.model.is_empty();
+        if !known || reading.session != self.session_id || reading.model != self.model {
+            if !known || self.between_sessions() {
+                self.context_parked.push(text.to_string());
+                if self.context_parked.len() > PARKED_READINGS {
+                    self.context_parked.remove(0);
+                }
+                self.context_parked_in = (self.session_id.clone(), self.model.clone());
+            }
             return None;
         }
         let late = self.context_seen.as_ref().is_some_and(|(session, model, generation)| *session == reading.session && *model == reading.model && *generation > reading.generation);
@@ -4437,6 +4483,21 @@ impl OmpRpcBridge {
         }
         self.context_seen = Some((reading.session.clone(), reading.model.clone(), reading.generation));
         Some(omp_status::update_of(&reading))
+    }
+
+    /// Whether the bridge has asked omp to open another session and has not yet been told which one it is in (`begin_switch`, `session/new`, a fork).
+    fn between_sessions(&self) -> bool {
+        self.pending_session_open.is_some() || self.switching_from.is_some()
+    }
+
+    /// The updates of the lines that waited for the session and the model of the bridge (`context_status`), once either of them has changed. Each line is read as if it had come now, so a line of another
+    /// session or model, or of an older generation, is dropped as it would be, and the rest are told in the order they came; a line of a session that the bridge is not in yet, while it is between two, waits on.
+    fn context_unparked(&mut self) -> Vec<Value> {
+        if self.context_parked.is_empty() || (&self.context_parked_in.0, &self.context_parked_in.1) == (&self.session_id, &self.model) {
+            return Vec::new();
+        }
+        let parked = std::mem::take(&mut self.context_parked);
+        parked.iter().filter_map(|text| self.context_status(Some(text))).collect()
     }
 
     /// Why a request to go to `target`, from a Thread in the folder `cwd`, is not made at all, or `None` when it is made (or needs nothing). omp's
@@ -4571,10 +4632,7 @@ impl OmpRpcBridge {
             pending_bash_call: None,
             pending_compact_acp_id: None,
             lease_wait: None,
-            pending_config_acp_id: None,
-            pending_thinking: None,
-            pending_model: None,
-            pending_fast: None,
+            pending_configs: Vec::new(),
             state_asked_for_chip: None,
             pending_fork_acp_id: None,
             pending_fork_copy: None,
@@ -4608,6 +4666,8 @@ impl OmpRpcBridge {
             tool_waits: WAITS,
             context_channel: true,
             context_seen: None,
+            context_parked: Vec::new(),
+            context_parked_in: (String::new(), String::new()),
         }
     }
 
@@ -4837,7 +4897,7 @@ impl OmpRpcBridge {
     /// chose, the chip said the new one, then the old one twice, then the new one again. While this is so the events teach what they carry and tell the engine
     /// nothing, and the answer (to the change or to the question) tells the whole truth in one message.
     fn options_may_lag(&self) -> bool {
-        self.pending_config_acp_id.is_some() || self.state_asked_for_chip.is_some()
+        !self.pending_configs.is_empty() || self.state_asked_for_chip.is_some()
     }
 
     /// The options as an update for the engine, told only where they are not behind omp (`options_may_lag`).
@@ -4982,20 +5042,20 @@ impl OmpRpcBridge {
                         });
                         return (to_rpc, to_engine);
                     }
-                    self.pending_config_acp_id = Some(id.clone());
                     let cmds = translate_acp_to_rpc(&Message::Request { id: id.clone(), method, params }, self.streaming);
                     if cmds.is_empty() {
-                        self.pending_config_acp_id = None;
                         to_engine.push(Message::Response {
                             id,
                             result: Ok(json!({"configOptions": self.config_options()})),
                         });
                     } else {
+                        let mut acp_id = Some(id.clone());
                         for mut cmd in cmds {
+                            let mut waiting = PendingConfig { command: cmd.kind_name(), acp_id: acp_id.take(), ..PendingConfig::default() };
                             if let RpcCommand::SetThinkingLevel { level } = &cmd {
-                                self.pending_thinking = Some(*level);
+                                waiting.thinking = Some(*level);
                             } else if let RpcCommand::SetFastMode { enabled } = &cmd {
-                                self.pending_fast = Some(*enabled);
+                                waiting.fast = Some(*enabled);
                             } else if let RpcCommand::SetModel { provider, model_id } = &mut cmd {
                                 if provider.is_empty()
                                     && let Some(found_prov) = self.models.iter().find_map(|m| {
@@ -5006,13 +5066,17 @@ impl OmpRpcBridge {
                                 {
                                     *provider = found_prov;
                                 }
-                                self.pending_model = Some(if provider.is_empty() {
+                                waiting.model = Some(if provider.is_empty() {
                                     model_id.clone()
                                 } else {
                                     format!("{provider}/{model_id}")
                                 });
                             }
-                            self.send_cmd(cmd, &mut to_rpc);
+                            waiting.rpc_id = self.send_cmd(cmd, &mut to_rpc);
+                            self.pending_configs.push(waiting);
+                            if self.pending_configs.len() > MOST_PENDING_CONFIGS {
+                                self.pending_configs.remove(0);
+                            }
                         }
                     }
                 }
@@ -5023,7 +5087,6 @@ impl OmpRpcBridge {
                         match &cmd {
                             RpcCommand::Bash { command, .. } => {
                                 let call_id = format!("bash_{}", self.next_req_seq);
-                                self.pending_bash_call = Some((id.clone(), call_id.clone(), command.clone()));
                                 to_engine.push(session_update_notice(
                                     &self.session_id,
                                     json!({
@@ -5035,7 +5098,8 @@ impl OmpRpcBridge {
                                         "rawInput": {"command": command},
                                     }),
                                 ));
-                                self.send_cmd(cmd, &mut to_rpc);
+                                let rpc_id = self.send_cmd(cmd, &mut to_rpc);
+                                self.pending_bash_call = Some(PendingBash { acp_id: id.clone(), call_id, rpc_id });
                             }
                             RpcCommand::Compact { .. } => {
                                 self.pending_compact_acp_id = Some(id.clone());
@@ -5384,7 +5448,12 @@ impl OmpRpcBridge {
     /// Processes a JSON line emitted by `omp --mode rpc` on stdout, returning any registered `host_tool_call`
     /// as a [`PendingHostToolCall`] so the caller can execute it outside the bridge mutex.
     pub fn from_rpc_defer_host_tool(&mut self, line: &str) -> (Vec<String>, Vec<Message>, Option<PendingHostToolCall>) {
-        self.read_frame(line, false)
+        let (to_rpc, mut to_engine, pending) = self.read_frame(line, false);
+        // What an extension said before the frame that tells the session was read comes after it: the answer of an open is told before the first reading of the session it opened.
+        for update in self.context_unparked() {
+            to_engine.push(session_update_notice(&self.session_id, update));
+        }
+        (to_rpc, to_engine, pending)
     }
 
     /// Reads one frame of omp: a line as omp wrote it, or (`whole`) the frame that the pieces of a long one made when the last had come, which may be as long as the pieces
@@ -5707,7 +5776,7 @@ impl OmpRpcBridge {
                     RpcEvent::ModelChanged { model } => {
                         if let Some(m) = model {
                             self.apply_model_value(m);
-                        } else if self.pending_config_acp_id.is_none() {
+                        } else if self.pending_configs.is_empty() {
                             // omp 18.14.0 says THAT the model changed and not which (fix197, b829). With no change of the engine's waiting, nobody else will
                             // say it: omp is asked, and its answer is what tells the options. Where a change waits, its answer is the one that says the model.
                             let question = self.send_cmd(RpcCommand::GetState, &mut to_rpc);
@@ -6314,9 +6383,13 @@ impl OmpRpcBridge {
             | "set_auto_compact"
             | "set_auto_retry"
             | "set_fast_mode" => {
-                let req_thinking = self.pending_thinking.take();
-                let req_model = self.pending_model.take();
-                let req_fast = self.pending_fast.take();
+                // The change that this answer is for: by the id of its command, or, where the answer names none of ours, the oldest change of the same command that waits.
+                let waited = {
+                    let at = resp.id.as_deref().and_then(|id| self.pending_configs.iter().position(|waiting| waiting.rpc_id == id));
+                    let at = at.or_else(|| self.pending_configs.iter().position(|waiting| waiting.command == resp.command));
+                    at.map(|at| self.pending_configs.remove(at))
+                };
+                let (req_thinking, req_model, req_fast) = waited.as_ref().map_or((None, None, None), |waited| (waited.thinking, waited.model.clone(), waited.fast));
                 if resp.success {
                     if let Some(tl) = req_thinking {
                         self.thinking = tl;
@@ -6344,7 +6417,7 @@ impl OmpRpcBridge {
                     }
                 }
                 let opts = self.config_options();
-                if let Some(acp_id) = self.pending_config_acp_id.take() {
+                if let Some(acp_id) = waited.and_then(|waited| waited.acp_id) {
                     if resp.success {
                         to_engine.push(Message::Response { id: acp_id, result: Ok(json!({"configOptions": opts})) });
                     } else {
@@ -6358,10 +6431,18 @@ impl OmpRpcBridge {
                 }
             }
             "bash" => {
-                if let Some((acp_id, call_id, _cmd)) = self.pending_bash_call.take() {
+                // The answer of the command that holds the turn. One that comes late for an earlier command, which the turn went on without, is no answer of the command that holds it now:
+                // it ends nothing and tells nothing.
+                if !self.pending_bash_call.as_ref().is_some_and(|pending| resp.id.as_deref().is_none_or(|id| id == pending.rpc_id)) {
+                    return;
+                }
+                if let Some(PendingBash { acp_id, call_id, .. }) = self.pending_bash_call.take() {
                     let output = resp.data.as_ref().and_then(|d| d.get("output")).and_then(Value::as_str).unwrap_or_default();
                     let exit_code = resp.data.as_ref().and_then(|d| d.get("exitCode")).and_then(Value::as_i64).unwrap_or(0);
-                    let failed = !resp.success || exit_code != 0;
+                    // A command that omp ended because it was told to (`abort_bash`, the Stop of the Thread) is answered with `cancelled` and no exit code: it is no command that went well,
+                    // and the turn that it held is the one that was stopped, as the turn of a run that omp aborts is (`aborted`).
+                    let stopped = resp.success && resp.data.as_ref().and_then(|d| d.get("cancelled")).and_then(Value::as_bool) == Some(true);
+                    let failed = !resp.success || exit_code != 0 || stopped;
                     to_engine.push(session_update_notice(
                         &self.session_id,
                         json!({
@@ -6379,7 +6460,8 @@ impl OmpRpcBridge {
                         ));
                     }
                     if resp.success {
-                        to_engine.push(Message::Response { id: acp_id, result: Ok(json!({"stopReason": "end_turn"})) });
+                        let reason = if stopped { "cancelled" } else { "end_turn" };
+                        to_engine.push(Message::Response { id: acp_id, result: Ok(json!({"stopReason": reason})) });
                     } else {
                         to_engine.push(Message::Response {
                             id: acp_id,
@@ -7146,6 +7228,10 @@ mod settled_closes_jobs_tests;
 /// What the bridge does for the background commands of omp (`jobs.rs`): asking `/jobs` after a turn that left the session unsettled, the Stop that is a plain prompt, and what it never asks.
 #[cfg(test)]
 mod jobs_tests;
+
+/// What the bridge tells the engine of a `!command` that is stopped, and of an answer that comes late for one that the turn went on without.
+#[cfg(test)]
+mod bash_tests;
 
 #[cfg(test)]
 mod tests {
