@@ -8638,19 +8638,16 @@ pub fn ensure_config_file() -> std::io::Result<PathBuf> {
 }
 
 /// Makes the file at `path` from the template when it is not there, and says whether this call made it. The file is made only if it
-/// is not there (`create_new`): two Cursios that start in the same moment both find it missing, and a check that comes first and a
-/// write that comes after would let the second write over what the first made and the person had begun to edit. It takes the path
-/// so that a test can reach it without the person's own config.
+/// is not there (`atomic_file::write_new`): two Cursios that start in the same moment both find it missing, and a check that comes first and a
+/// write that comes after would let the second write over what the first made and the person had begun to edit. It is there whole or not
+/// at all: a file that was made by its name and then written is, when the process is killed or the disk fills in between, an empty file
+/// that the next start finds and leaves as it is, with no template in it for the person to edit. It takes the path so that a test can
+/// reach it without the person's own config.
 fn ensure_config_file_at(path: &std::path::Path) -> std::io::Result<bool> {
-    use std::io::Write as _;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
-        Ok(mut file) => file.write_all(template().as_bytes()).map(|()| true),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
-        Err(error) => Err(error),
-    }
+    crate::atomic_file::write_new(path, template().as_bytes(), crate::atomic_file::Mode::Usual)
 }
 
 /// Opens the config file in the user's text editor.
@@ -12385,6 +12382,9 @@ mod disk_failure_tests;
 
 #[cfg(test)]
 mod two_writers_tests;
+
+#[cfg(test)]
+mod killed_layout_tests;
 
 #[cfg(test)]
 mod bad_value_tests;

@@ -20,6 +20,36 @@ thread_local! {
 }
 
 thread_local! {
+    /// A write of a new file on this thread that is cut short, once (`cut_here`): a full disk does not come at the moment that a test chooses, and the size limit of
+    /// a process (`limit_files_to`) is for a Unix child alone, while this is the same on every system.
+    pub(crate) static WRITE_CUT: Cell<Option<WriteCut>> = const { Cell::new(None) };
+}
+
+/// Where a write is cut: `skip` writes of the thread go through first, then the new file of the next one keeps its first `kept` bytes and the write fails with the error `code`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WriteCut {
+    pub skip: usize,
+    pub kept: u64,
+    pub code: i32,
+}
+
+/// The error number of a full disk: `ERROR_DISK_FULL` on Windows, `ENOSPC` on a Mac and a Linux computer.
+pub(crate) const DISK_FULL: i32 = if cfg!(windows) { 112 } else { 28 };
+
+/// What a writer asks with its new file once it has put in all that the file is to hold and before the file is on the disk: where a cut is set (`WRITE_CUT`) the file is
+/// cut to what a disk that fills up would have kept of it, and the write fails as that disk fails it.
+pub(crate) fn cut_here(file: &mut std::fs::File) -> std::io::Result<()> {
+    let Some(mut cut) = WRITE_CUT.with(Cell::take) else { return Ok(()) };
+    if cut.skip > 0 {
+        cut.skip -= 1;
+        WRITE_CUT.with(|slot| slot.set(Some(cut)));
+        return Ok(());
+    }
+    file.set_len(cut.kept)?;
+    Err(std::io::Error::from_raw_os_error(cut.code))
+}
+
+thread_local! {
     /// How many times this thread has looked through a whole folder to keep it in order: for what a crash left, at the first write of a file in each process
     /// (`atomic_file::clean_after_crashes`), in the sweep of the filed outputs (`chat::filed_output`), and in holding a folder of pictures to its cap (`kept_pictures`).
     static LOOKS: Cell<usize> = const { Cell::new(0) };

@@ -41,6 +41,8 @@ mod parts_tests;
 #[cfg(test)]
 mod copy_tests;
 #[cfg(test)]
+mod write_new_tests;
+#[cfg(test)]
 mod disk_failure_tests;
 #[cfg(all(test, windows))]
 mod windows_hold_tests;
@@ -149,6 +151,52 @@ pub fn write_checked(path: &Path, bytes: &[u8], mode: Mode, still: impl FnOnce(&
 /// folder (`is_dead_piece`), and a piece is never a file that anyone reads.
 pub fn write_quick_in_swept_folder(path: &Path, bytes: &[u8], mode: Mode) -> Result<()> {
     put_looking(path, mode, false, false, |file| file.write_all(bytes))
+}
+
+/// Makes the file at `path` from `bytes` when nothing is there, and says whether this made it (`false`: something is there already, and it is not touched). The bytes are written
+/// as a piece beside the path first (`staging_beside`), and the piece is then linked to the path in one step, which the system refuses where anything is at the path (a file, a link,
+/// a link to nowhere, a folder). So the file is there whole or not at all: a process that is killed, or a disk that fills, in the middle of writing it leaves no file that is empty or
+/// begun (what `create_new` and then `write_all` leave, which the next start reads as a settings file with nothing in it), and two Cursios that start in the same moment make it once.
+/// Only the one that made it waits for the disk, and after the link: a piece that loses the race is taken away unflushed, so a start of many costs one flush and not one for each.
+/// A disk that cannot link a file (some network shares) is given what there was before: the file is made by its name and then written, and taken away again if the writing fails.
+/// A folder that is missing is made as `write` makes it.
+pub fn write_new(path: &Path, bytes: &[u8], mode: Mode) -> Result<bool> {
+    // What is at the path is not made over, and finding that out costs no piece on the disk.
+    if std::fs::symlink_metadata(path).is_ok() {
+        return Ok(false);
+    }
+    let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    make_folder(folder)?;
+    clean_after_crashes(path);
+    let staging = staging_beside(path);
+    let linked = stage(&staging, mode, false, |file| file.write_all(bytes)).map(|()| std::fs::hard_link(&staging, path));
+    take_away(&staging);
+    match linked? {
+        Ok(()) => {
+            // The file is whole in the cache of the system whatever happens to this process; the flush is for a power cut, and a disk that will not do it for a file that is
+            // there already is no reason to say that the file was not made.
+            let _ = OpenOptions::new().write(true).open(path).and_then(|file| wait_for_disk(&file));
+            Ok(true)
+        }
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(false),
+        Err(_) => create_by_name(path, bytes, mode),
+    }
+}
+
+/// The file made by its name, which a disk that cannot link has no other way to do: it is made with `create_new`, so what is there is never written into, and what
+/// could not be written whole is taken away again.
+fn create_by_name(path: &Path, bytes: &[u8], mode: Mode) -> Result<bool> {
+    let mut file = match new_file(path, mode) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let written = file.write_all(bytes).and_then(|()| wait_for_disk(&file));
+    drop(file);
+    if written.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    written.map(|()| true)
 }
 
 /// The copy of a file that is kept at `copy` before `file` is replaced or taken away. `bytes` is what `file` holds, as the caller read
@@ -428,6 +476,8 @@ fn stage(staging: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File)
     let _ = std::fs::remove_file(staging);
     let mut file = new_file(staging, mode)?;
     fill(&mut file)?;
+    #[cfg(test)]
+    kit::cut_here(&mut file)?;
     if to_disk {
         wait_for_disk(&file)?;
     }

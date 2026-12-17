@@ -690,6 +690,8 @@ fn rewrite_pausing(
     let written = staging_file(&staging, &target).and_then(|mut file| {
         use std::io::Write as _;
         file.write_all(after.as_bytes())?;
+        #[cfg(test)]
+        crate::atomic_file::kit::cut_here(&mut file)?;
         file.sync_all()
     });
     // Whether this write made the copy beside the file (there was none): the step that follows it can be refused, by a program that holds the file on Windows.
@@ -1506,6 +1508,15 @@ mod turn_files_tests;
 /// The last look at a file before its new one takes its place: the agent that saves its settings while the copy beside it is made.
 #[cfg(test)]
 mod last_look_tests;
+/// A write that a full disk cuts short at the new file or at the copy beside it, on every system: the settings that were there stay whole and nothing is left beside them.
+#[cfg(test)]
+mod cut_write_tests;
+/// A writer that is killed, and writers that run at once, in processes of their own: what is left of the first at the next start, and what none of the second may lose.
+#[cfg(test)]
+pub(crate) mod other_process_tests;
+/// What a person typed in `config.toml` stays through a save: letters that are not ASCII, a key and a table that this build does not know, line ends of either kind, and a file that is broken is left as it is.
+#[cfg(test)]
+mod config_keeps_theirs_tests;
 
 #[cfg(test)]
 mod tests {
