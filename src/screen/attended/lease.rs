@@ -3,6 +3,7 @@
 //! There is one screen, so there is one lease, and it is a Thread's: the person gives it (a window, looking or working, for so long), and it ends when
 //! they stop it, when the time is out, when the Thread ends or when the window goes. It is never written to disk and never given back after a restart.
 
+use super::approval::Slate;
 use super::route::Event;
 use super::{Authority, Code, LeaseFacts, Refusal, Scope};
 use std::collections::BTreeSet;
@@ -126,6 +127,8 @@ pub(super) struct Desk {
     pub threads: BTreeSet<String>,
     /// What happened, in order, and has not been told yet: every change of the lease writes its own event here, under the same lock.
     pub outbox: Vec<Event>,
+    /// What the person has been asked, has said yes to and has said no to, for the lease that is live.
+    pub slate: Slate,
 }
 
 impl Desk {
@@ -139,6 +142,8 @@ impl Desk {
     pub fn expire(&mut self, now_ms: u64) {
         if self.lease.as_ref().is_some_and(|lease| now_ms >= lease.expires_ms || now_ms < lease.granted_ms) {
             self.end(Ended::Expired);
+        } else if let Some(lease) = &self.lease {
+            self.slate.expire(now_ms, &lease.thread, &mut self.outbox);
         }
     }
 
@@ -147,6 +152,7 @@ impl Desk {
         let lease = self.lease.take()?;
         self.last_end = Some((lease.id.clone(), why));
         self.epoch += 1;
+        self.slate.clear(&lease.thread, &mut self.outbox);
         self.outbox.push(Event::Ended { thread: lease.thread.clone(), why });
         Some(lease)
     }
@@ -157,6 +163,7 @@ impl Desk {
             Some(lease) => {
                 if lease.pause.is_none() {
                     lease.pause = Some(why);
+                    self.slate.clear(&lease.thread, &mut self.outbox);
                     self.outbox.push(Event::Held { thread: lease.thread.clone(), why });
                 }
                 self.epoch += 1;

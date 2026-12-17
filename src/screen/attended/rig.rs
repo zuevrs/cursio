@@ -2,7 +2,7 @@
 //! what the tests of the controller, and of whatever is wired to it, are made on.
 
 use super::fake::Fake;
-use super::{Asker, Authority, Caller, Controller, Event, Grant, Response, Scope};
+use super::{Asker, Authority, Caller, Code, Controller, Event, Grant, Response, Scope};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -10,6 +10,9 @@ use std::sync::{Arc, Mutex};
 
 /// What the guard does as it is asked, before it answers: the person's hand, a Thread that closes, a window that changes.
 pub type Hook = Arc<dyn Fn() + Send + Sync>;
+
+/// What a guard does in place of a plain verdict: it is shown the request as the policy is shown it, `host` and all.
+pub type Policy = Arc<dyn Fn(&Value) -> Response + Send + Sync>;
 
 pub struct Rig {
     pub controller: Arc<Controller>,
@@ -23,6 +26,8 @@ pub struct Rig {
     pub verdict: Arc<Mutex<Response>>,
     /// What happens while the guard thinks.
     pub during: Arc<Mutex<Option<Hook>>>,
+    /// What the guard does with a request, when it is set; the verdict is what it says when it is not.
+    pub policy: Arc<Mutex<Option<Policy>>>,
     /// What the controller told, in order.
     pub events: Arc<Mutex<Vec<Event>>>,
 }
@@ -39,16 +44,21 @@ impl Rig {
         let asked = Arc::new(Mutex::new(Vec::new()));
         let verdict = Arc::new(Mutex::new(Response::yes("allowed")));
         let during: Arc<Mutex<Option<Hook>>> = Arc::new(Mutex::new(None));
+        let policy: Arc<Mutex<Option<Policy>>> = Arc::new(Mutex::new(None));
         let counter = Arc::new(AtomicU32::new(0));
         let guard = {
-            let (asked, verdict, during) = (asked.clone(), verdict.clone(), during.clone());
+            let (asked, verdict, during, policy) = (asked.clone(), verdict.clone(), during.clone(), policy.clone());
             move |request: &Value| -> Value {
                 asked.locked().push(request.clone());
                 let hook = during.locked().clone();
                 if let Some(hook) = hook {
                     hook();
                 }
-                verdict.locked().to_value()
+                let decide = policy.locked().clone();
+                match decide {
+                    Some(decide) => decide(request).to_value(),
+                    None => verdict.locked().to_value(),
+                }
             }
         };
         let controller = Controller::new(fake.clone())
@@ -67,7 +77,7 @@ impl Rig {
             let events = events.clone();
             move |event| events.locked().push(event.clone())
         });
-        Rig { controller: Arc::new(controller), fake, now, log, asked, verdict, during, events }
+        Rig { controller: Arc::new(controller), fake, now, log, asked, verdict, during, policy, events }
     }
 
     /// Moves the clock.
@@ -111,16 +121,41 @@ impl Rig {
         )
     }
 
-    /// An `act` that clicks the element called `name`, on `frame`.
-    pub fn click(&self, thread: &str, grant: &Grant, frame: &Value, name: &str) -> Value {
+    /// An `act` of `action` on the element `selector` finds, on `frame`.
+    pub fn act(&self, thread: &str, grant: &Grant, frame: &Value, selector: Value, action: Value) -> Value {
         self.ask(
             &Rig::agent(thread),
             json!({
                 "v": 1, "op": "act", "thread": thread, "lease": grant.lease, "window": grant.window,
-                "generation": grant.generation, "frame": frame,
-                "selector": { "role": "button", "name": name }, "action": { "kind": "click" },
+                "generation": grant.generation, "frame": frame, "selector": selector, "action": action,
             }),
         )
+    }
+
+    /// An `act` that clicks the button called `name`, on `frame`.
+    pub fn click(&self, thread: &str, grant: &Grant, frame: &Value, name: &str) -> Value {
+        self.act(thread, grant, frame, json!({ "role": "button", "name": name }), json!({ "kind": "click" }))
+    }
+
+    /// The policy asks for the person's own yes before anything is done to the elements called `names`, and says yes to the rest and to what carries it.
+    pub fn needs_approval_for(&self, names: &[&str]) {
+        let names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+        *self.policy.locked() = Some(Arc::new(move |request: &Value| {
+            let named = request["host"]["target"]["name"].as_str().is_some_and(|name| names.iter().any(|one| one == name));
+            if named && request["host"]["approval"].is_null() {
+                Response::no(Code::NeedsApproval, "this changes something that is hard to undo")
+            } else {
+                Response::yes("allowed")
+            }
+        }));
+    }
+
+    /// The id of the question the person was asked last.
+    pub fn question(&self) -> Option<String> {
+        self.told().into_iter().rev().find_map(|event| match event {
+            Event::Approval { id, .. } => Some(id),
+            _ => None,
+        })
     }
 
     /// What the controller has told so far.

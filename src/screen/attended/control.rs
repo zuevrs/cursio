@@ -6,9 +6,10 @@
 //! or a lease that is not as it was when the request began, is refused. `stop` and `pause` are the exception that proves it: they only take power
 //! away, so they never wait for a request that is in the middle of the window.
 
+use super::approval::{self, APPROVAL_MS, Declined, Pending, Ticket};
 use super::lease::{Desk, Ended, Lease, Pause};
 use super::route::{Event, Intent, Target};
-use super::{Adapter, Asker, Authority, Caller, Code, Host, Op, Refusal, Request, Response, Scope, forwarded};
+use super::{Action, Adapter, Asker, Authority, Caller, Code, HOST_KEY, Host, Op, Refusal, Request, Response, Scope, forwarded};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -415,6 +416,96 @@ impl Controller {
         }
     }
 
+    /// The person's yes to the question `approval` that was asked of `thread`: the agent may ask for exactly that thing once more, within a minute.
+    pub fn approve(&self, thread: &str, approval: &str) -> Result<(), Refusal> {
+        let answered = self.answer(thread, approval, true);
+        self.flush();
+        answered
+    }
+
+    /// The person's no to the question `approval`: it stands, and the agent that asks the same again is told so, until the screen is another one.
+    pub fn decline(&self, thread: &str, approval: &str) -> Result<(), Refusal> {
+        let answered = self.answer(thread, approval, false);
+        self.flush();
+        answered
+    }
+
+    fn answer(&self, thread: &str, approval: &str, yes: bool) -> Result<(), Refusal> {
+        let now = self.now();
+        let mut guard = self.desk.locked();
+        let desk = &mut *guard;
+        desk.expire(now);
+        let Some(lease) = desk.lease.as_ref().filter(|lease| lease.thread == thread) else {
+            return Err(Refusal::new(Code::NoLease, "nothing is lent to that Thread"));
+        };
+        let Some(pending) = desk.slate.pending.take_if(|pending| pending.id == approval && pending.lease == lease.id) else {
+            return Err(Refusal::new(Code::NotFound, "nobody is waiting for that answer"));
+        };
+        // The question was asked of one sight of the screen: another one is not what the person said yes or no to.
+        if lease.pause.is_some() || lease.frame.as_deref() != Some(pending.frame.as_str()) {
+            desk.outbox.push(Event::Withdrawn { thread: thread.to_string(), id: pending.id });
+            return Err(Refusal::new(Code::Stale, "the screen is not as it was when this was asked"));
+        }
+        let id = pending.id.clone();
+        if yes {
+            let Pending { lease, frame, fingerprint, .. } = pending;
+            desk.slate.ticket = Some(Ticket { id: id.clone(), lease, frame, fingerprint, expires_ms: now.saturating_add(APPROVAL_MS) });
+            desk.slate.declined = None;
+            desk.outbox.push(Event::Approved { thread: thread.to_string(), id });
+        } else {
+            let Pending { lease, frame, fingerprint, .. } = pending;
+            desk.slate.declined = Some(Declined { lease, frame, fingerprint });
+            desk.slate.ticket = None;
+            desk.outbox.push(Event::Declined { thread: thread.to_string(), id });
+        }
+        Ok(())
+    }
+
+    /// The person's yes for exactly this, if they have given it and it is still good: it is spent now.
+    fn take_ticket(&self, lease: &Lease, fingerprint: &str, now: u64) -> Option<String> {
+        let mut desk = self.desk.locked();
+        desk.expire(now);
+        let fits = desk.slate.ticket.as_ref().is_some_and(|ticket| {
+            ticket.lease == lease.id && ticket.fingerprint == fingerprint && lease.frame.as_deref() == Some(ticket.frame.as_str())
+        });
+        if fits { desk.slate.ticket.take().map(|ticket| ticket.id) } else { None }
+    }
+
+    /// Asks the person, once, whether the agent may do this one thing; what the agent is told is that it must wait, or that the person has said no.
+    fn ask_the_person(
+        &self,
+        asker: &Asker,
+        lease: &Lease,
+        intent: &Intent,
+        request: &Request,
+        target: Target,
+        why: &str,
+        (now, epoch): (u64, u64),
+    ) -> Response {
+        let Intent::Work(action) = intent else {
+            return Refusal::new(Code::Denied, "the policy does not allow this").into();
+        };
+        let (frame, fingerprint) = (lease.frame.clone().unwrap_or_default(), approval::fingerprint(request));
+        let mut guard = self.desk.locked();
+        let desk = &mut *guard;
+        desk.expire(now);
+        if desk.epoch != epoch {
+            return Refusal::new(Code::Stale, "the lease changed while this was being asked").into();
+        }
+        let same = |lease_id: &str, frame_seen: &str, seen: &str| lease_id == lease.id && frame_seen == frame && seen == fingerprint;
+        if desk.slate.declined.as_ref().is_some_and(|no| same(&no.lease, &no.frame, &no.fingerprint)) {
+            return Refusal::new(Code::Denied, "the person said no to this: do not ask again unless the screen is another one").into();
+        }
+        if desk.slate.pending.as_ref().is_some_and(|ask| same(&ask.lease, &ask.frame, &ask.fingerprint)) {
+            return Refusal::new(Code::NeedsApproval, "the person is asked already: wait for the yes").into();
+        }
+        let id = (self.ids)("approval");
+        desk.slate.withdraw(&asker.thread, &mut desk.outbox);
+        desk.slate.pending = Some(Pending { id: id.clone(), lease: lease.id.clone(), frame, fingerprint, expires_ms: now.saturating_add(APPROVAL_MS) });
+        desk.outbox.push(approval::question(&asker.thread, &id, target, action.kind(), why));
+        Refusal::new(Code::NeedsApproval, "the person is asked: wait for the yes, then ask again").into()
+    }
+
     /// The person lets the held lease of `thread` go on (the strip's button, the word): the same as a `resume` that only the person can make.
     pub fn resume(&self, thread: &str) -> Result<(), Refusal> {
         let lease = self.lease_of(thread).ok_or_else(|| Refusal::new(Code::NoLease, "nothing is lent to that Thread"))?;
@@ -549,9 +640,24 @@ impl Controller {
         };
         let target = Target::of(&facts);
         host.target = Some(facts);
+        // The floor under any policy: what is typed or keyed into a field that is not plainly an ordinary one is typed by the person.
+        if matches!(&intent, Intent::Work(Action::Type(_) | Action::Key(_))) && target.secure {
+            return Refusal::new(Code::Protected, "that field is typed by the person: say so in the Thread and they will").into();
+        }
         let Some(guard) = self.guard.clone() else { return not_connected("the policy").into() };
-        let sent = forwarded(&intent.forward(request), &host);
-        let decided = self.ask(&guard, &sent);
+        let mut sent = forwarded(&intent.forward(request), &host);
+        let mut decided = self.ask(&guard, &sent);
+        if !decided.ok && decided.code == Some(Code::NeedsApproval) {
+            // The policy wants the person's own yes for this. If they have given it, it is spent now and the policy is told; if not, they are asked.
+            let fingerprint = approval::fingerprint(request);
+            match self.take_ticket(&lease, &fingerprint, now) {
+                Some(ticket) => {
+                    sent[HOST_KEY]["approval"] = json!(ticket);
+                    decided = self.ask(&guard, &sent);
+                }
+                None => return self.ask_the_person(asker, &lease, &intent, request, target, &decided.reason, (now, epoch)),
+            }
+        }
         if !decided.ok {
             return Refusal::new(decided.code.unwrap_or(Code::Denied), decided.reason).into();
         }

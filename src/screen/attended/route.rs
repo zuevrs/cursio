@@ -107,6 +107,15 @@ pub enum Event {
     Ended { thread: String, why: Ended },
     /// A `show` or an `act` that was not done, and why.
     Refused { thread: String, op: Op, code: Code, reason: String },
+    /// The person is asked, on the screen, whether the agent may do this one thing: `kind` of action on `target`, and `why` the policy asks (its words, not
+    /// the agent's). The answer is `Controller::approve(thread, id)` or `Controller::decline(thread, id)`; no text that would be typed is told here.
+    Approval { thread: String, id: String, target: Target, kind: &'static str, why: String },
+    /// The person said yes to the question `id`: the agent may ask again, once.
+    Approved { thread: String, id: String },
+    /// The person said no to the question `id`.
+    Declined { thread: String, id: String },
+    /// The question `id` is not asked any more: it ran out, the lease was held back or ended, or another question took its place.
+    Withdrawn { thread: String, id: String },
 }
 
 impl Event {
@@ -120,7 +129,11 @@ impl Event {
             | Event::Held { thread, .. }
             | Event::Resumed { thread }
             | Event::Ended { thread, .. }
-            | Event::Refused { thread, .. } => thread,
+            | Event::Refused { thread, .. }
+            | Event::Approval { thread, .. }
+            | Event::Approved { thread, .. }
+            | Event::Declined { thread, .. }
+            | Event::Withdrawn { thread, .. } => thread,
         }
     }
 }

@@ -43,8 +43,20 @@
 //! `grant(thread, window, scope, authority, ttl_ms)`: the person's yes, for one window (or one display, to look at), for at most half an hour; another
 //! Thread that asks while it holds is told it is busy. `resume(thread)`: the person's alone: the window is looked at again first, and the agent has to
 //! look again before it does anything. `handle(&Asker, &request)`: the door, with the Thread the host authenticated beside the agent's words.
-//! `subscribe(listener)`: typed `Event`s (lent, looked, pointed, worked, held, resumed, ended, refused), told in order with no lock held. A backend or a
-//! policy reads what it is called with by `Request::unforwarded(&call)`, which gives the request and the host beside it, or refuses a call that has no host.
+//! `subscribe(listener)`: typed `Event`s (lent, looked, pointed, worked, held, resumed, ended, refused, and the questions below), told in order with no
+//! lock held. A backend or a policy reads what it is called with by `Request::unforwarded(&call)`, which gives the request and the host beside it, or refuses a
+//! call that has no host.
+//!
+//! ## What a risky action needs
+//!
+//! Before anything is dispatched the policy (the guard) is asked, with the host's facts of the element, and only its `ok: true` lets an `act` go on. A policy
+//! that wants the person's own yes answers `needs_approval`; the controller then asks the person (`Event::Approval`: the element, the kind of action and the
+//! policy's words, never typed text) and tells the agent to wait. `approve(thread, id)` or `decline(thread, id)` is the person's answer and nobody else's:
+//! no key of a request carries one. A yes is for exactly that element, action and text, on that sight of the screen (`frame`) of that lease; it is good for
+//! `APPROVAL_MS`, it is spent when the policy takes it (the policy is called again with `host.approval` set to the question's id, and says `ok`), and it is
+//! gone when the lease is held back, ends, or the screen changes. A no stands while the screen is as it was. A new question takes the place of the one
+//! before (`Event::Withdrawn`). Whatever the policy says, `type` and `key` into a field that is not plainly an ordinary one (a password, or a backend that
+//! does not say) are refused as `protected`: those are typed by the person.
 //!
 //! ## What is kept
 //!
@@ -55,6 +67,7 @@
 
 use serde_json::{Map, Value, json};
 
+mod approval;
 mod control;
 mod lease;
 mod route;
@@ -63,12 +76,15 @@ pub mod fake;
 #[cfg(test)]
 pub mod rig;
 #[cfg(test)]
+mod approval_tests;
+#[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]
 mod route_tests;
 #[cfg(test)]
 mod tests;
 
+pub use approval::APPROVAL_MS;
 pub use control::{Controller, Grant};
 pub use lease::{Ended, Pause};
 pub use route::{Event, Rect, Target};

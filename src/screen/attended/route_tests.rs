@@ -90,6 +90,10 @@ fn what_happens_is_told_in_the_order_it_happens_in() {
             Event::Resumed { .. } => "resumed",
             Event::Ended { .. } => "ended",
             Event::Refused { .. } => "refused",
+            Event::Approval { .. } => "asked",
+            Event::Approved { .. } => "approved",
+            Event::Declined { .. } => "declined",
+            Event::Withdrawn { .. } => "withdrawn",
         })
         .collect();
     assert_eq!(kinds, ["lent", "looked", "pointed", "worked", "held", "resumed", "looked", "ended"]);

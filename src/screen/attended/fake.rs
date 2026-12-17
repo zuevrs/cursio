@@ -43,6 +43,7 @@ struct Inner {
     frame: u32,
     gone: bool,
     elements: Vec<Element>,
+    silent: bool,
     seen: Vec<Value>,
     clicks: Vec<String>,
     shown: Vec<String>,
@@ -83,6 +84,7 @@ impl Fake {
                     Element::new("textfield", "Name"),
                     Element::new("textfield", "Password").secure(),
                 ],
+                silent: false,
                 seen: Vec::new(),
                 clicks: Vec::new(),
                 shown: Vec::new(),
@@ -101,6 +103,12 @@ impl Fake {
 
     pub fn with_bundle(self, bundle: &str) -> Fake {
         locked(&self.inner).bundle = Some(bundle.to_string());
+        self
+    }
+
+    /// A backend that does not say whether an element is a secure field.
+    pub fn with_silent_facts(self) -> Fake {
+        locked(&self.inner).silent = true;
         self
     }
 
@@ -243,6 +251,11 @@ impl Inner {
             match self.find(selector) {
                 Ok(element) => {
                     evidence["target"] = json!({ "role": element.role, "name": element.name, "secure": element.secure, "enabled": true });
+                    if self.silent
+                        && let Some(facts) = evidence["target"].as_object_mut()
+                    {
+                        facts.remove("secure");
+                    }
                 }
                 Err(refusal) => return refusal,
             }
