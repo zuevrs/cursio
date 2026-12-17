@@ -94,6 +94,9 @@ mod edit_box;
 mod element_chip;
 // What the browser picked on a page with its Annotate button, as numbered chips of the field (`ChatView::add_annotation`) and as one block of data for the agent.
 mod annotation_chip;
+// What a Thread says to files let go on its tab while another tab is in front: whether its message takes them, and what became of them.
+mod dropped_files;
+pub(crate) use dropped_files::Taken;
 // What the browser tells of an element that was picked on a page (`ChatView::add_element`): the window hands it to the Thread.
 pub(crate) use element_chip::{ElementShot, PickedElement};
 mod family_bar;

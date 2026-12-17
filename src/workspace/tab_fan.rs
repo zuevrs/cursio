@@ -62,6 +62,8 @@ pub(super) struct FanState {
     pub(super) open: f32,
     /// The pointer is on the cards (set by their box, kept for the frames after).
     pub(super) hot: Entity<bool>,
+    /// Files carried from a file manager are over the row (set by the row, `sidebar.rs`): the fan opens for them as it does for the pointer, so that any card can be picked.
+    pub(super) files: Entity<bool>,
     /// The pane that the keyboard stands on while the row has the keyboard: the cards are open and this one has the ring.
     pub(super) keys: Option<u32>,
     /// The marks of the row that have a card, as places in its `marks`, in the order of the tab.
@@ -133,6 +135,11 @@ impl Workspace {
         let marks = marks_of(row);
         let cards = fan::shown(&marks, fan::cards(marks.len()));
         let hot = window.use_keyed_state(("side-fan-hot", row.tab), cx, |_, _| false);
+        let files = window.use_keyed_state(("side-fan-files", row.tab), cx, |_, _| false);
+        // Files that were carried over the cards are not once the drag is over.
+        if !cx.has_active_drag() && *files.read(cx) {
+            files.update(cx, |files, _| *files = false);
+        }
         // The keys have the row while its ring is on (`rail_ring_on`): the cards are open and the pane the keys stand on has the ring.
         let keys = self.rail_ring_on(row.tab, window, cx).then(|| {
             let panes: Vec<u32> = cards.iter().map(|at| marks[*at].pane).collect();
@@ -140,7 +147,8 @@ impl Workspace {
         });
         let keys = keys.flatten();
         let is_fan = cards.len() >= 2;
-        let wanted = is_fan && !menu_open && !cx.has_active_drag() && (*hot.read(cx) || keys.is_some());
+        let carrying = cx.has_active_drag() && *files.read(cx);
+        let wanted = is_fan && !menu_open && ((!cx.has_active_drag() && (*hot.read(cx) || keys.is_some())) || carrying);
         let (now, moving) = (widgets::now(), widgets::moves());
         let fanning = window.use_keyed_state(("side-fanning", row.tab), cx, move |_, _| Fanning::rest(now));
         fanning.update(cx, |fanning, _| fanning.aim(wanted, now, moving));
@@ -148,7 +156,7 @@ impl Workspace {
         if moving && !state.settled(now) && !widgets::step_mode() {
             window.request_animation_frame();
         }
-        FanState { open: state.at(now, moving), hot, keys, cards, wanted }
+        FanState { open: state.at(now, moving), hot, files, keys, cards, wanted }
     }
 
     /// The mark of a row: the cards of its panes in one line. A tab of one pane is one card and nothing else of this; from two panes the cards lie over one another, 7 points of each
@@ -228,6 +236,12 @@ impl Workspace {
                 .child(card);
             probe::named(door, move || format!("side-mark-{ix}-{slot}")).into_any_element()
         });
+        // Where files carried over the cards would go, one zone for each card (`tab_draft::zone`): they never lie over one another, so the one that lights is the one that takes the drop.
+        let zones = state.cards.iter().enumerate().filter(|_| is_fan).map(|(slot, at)| {
+            let (left, width) = tab_draft::zone(slot, state.open);
+            let zone = div().id(("side-drop", id * DOORS + slot as u64)).absolute().left(px(left)).top(px(0.0)).w(px(width)).h(px(fan::MARK)).rounded_by(fan::card_place().corner);
+            probe::named(self.files_target(zone, tab_draft::Aim::card(id, marks[*at].pane), cx), move || format!("side-drop-{ix}-{slot}")).into_any_element()
+        });
         let cluster = div()
             .id(("side-fan", id))
             .absolute()
@@ -236,16 +250,21 @@ impl Workspace {
             .w(px(reach))
             .h(px(fan::MARK))
             .when(is_fan, |cluster| {
-                cluster.on_hover(move |now: &bool, _, cx| {
+                cluster.on_hover(cx.listener(move |this, now: &bool, _, cx| {
+                    // The paint after a drag of files told the pointer to be where it was last known, which is no pointer that arrived (`Tray::drag_ends`).
+                    if *now && this.stack_tray.borrow().is_quiet() {
+                        return;
+                    }
                     hot.update(cx, |hot, cx| {
                         if *hot != *now {
                             *hot = *now;
                             cx.notify();
                         }
                     });
-                })
+                }))
             })
-            .children(cards.collect::<Vec<_>>());
+            .children(cards.collect::<Vec<_>>())
+            .children(zones.collect::<Vec<_>>());
         // The column of the cards is what the title stands after, so the title goes over as the fan opens; it has a name of its own, which a script reads where it ends.
         probe::named(
             div().relative().flex_none().w(px(column)).h(px(fan::MARK)).when(lift > 0.0, |mark| mark.top(px(-lift))).child(probe::named(cluster, move || format!("side-fan-{ix}"))),

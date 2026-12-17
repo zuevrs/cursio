@@ -945,6 +945,15 @@ impl Workspace {
                         cx.stop_propagation();
                         this.drop_pane_on_tab(carried.id, ix, window, cx);
                     }))
+                    // Files carried from a file manager go onto the message of this tab's Thread when the tab holds one pane (`tab_draft.rs`); in a stack the cards are the targets, and files that
+                    // rest anywhere on its chip open its tray, so that the choice is shown before a drop on the chip has to refuse.
+                    .map(|this| self.files_target(this, tab_draft::Aim::tab(tab.id), cx))
+                    .when(self.float.panes(tab).len() > 1, |this| {
+                        let tab_id = tab.id;
+                        this.on_drag_move::<ExternalPaths>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<ExternalPaths>, _, cx| {
+                            this.tray_over_files(tab_id, tab_tray::Spot::Stack, event.bounds.contains(&event.event.position), cx);
+                        }))
+                    })
                     // A pane held on the chip opens its tab after a short rest, and the chip blinks twice first (`spring_load.rs`). Every chip hears every move of the drag.
                     .on_drag_move::<DraggedPane>({
                         let tab_id = tab.id;

@@ -1437,9 +1437,10 @@ impl ChatView {
 
     /// `attach`, where `by_bytes` says whether what is in a file is looked at to tell it is a picture (`picture_files::sniff`). It is not for a TIFF that holds several pictures and was made none of them
     /// (`attach_made`): that goes along as the file that it is, and looked at again it would be put aside to be made again, for ever.
-    fn attach_judged(&mut self, paths: &[PathBuf], by_bytes: bool, cx: &mut Context<Self>) {
+    pub(super) fn attach_judged(&mut self, paths: &[PathBuf], by_bytes: bool, cx: &mut Context<Self>) -> Taken {
+        let mut taken = Taken::default();
         if !self.local {
-            return;
+            return taken;
         }
         let (who, no_images) = self.terminal.read(cx).chat().map_or((String::new(), false), |log| (log.who.clone(), log.no_images));
         // What one drop or pick leaves out is said in a few lines and not in one for each file (b4924): the first refusals are said by name, the rest are counted, and so are the files that
@@ -1492,6 +1493,7 @@ impl ChatView {
                 continue;
             }
             if self.files.iter().any(|file| file.path == text) {
+                taken.already += 1;
                 continue;
             }
             // A file that is there and cannot be opened (no leave to read it) is told as one that is gone is: the agent would be sent a path that it cannot read either, and the message would
@@ -1510,6 +1512,7 @@ impl ChatView {
             // for, so that a folder of photos dropped at once is not read, one after the other, for the files that would have no room in any case.
             if let Some(kind) = kind.filter(|kind| picture_files::must_be_made(path, *kind)) {
                 if to_make.iter().any(|(held, _)| held == path) {
+                    taken.already += 1;
                     continue;
                 }
                 if self.plain_files() + to_make.len() >= MOST_FILES {
@@ -1522,6 +1525,7 @@ impl ChatView {
             if self.room_for(text) {
                 self.files.push(Attached { path: text.to_string(), size: meta.len(), lines: count_lines(path, meta.len()), pill: None });
                 self.draft_edited = true;
+                taken.now += 1;
             } else if crate::browser::annotate::is_file(text, &context_dir()) {
                 no_room_elements += 1;
             } else {
@@ -1547,11 +1551,13 @@ impl ChatView {
         for words in said_after {
             self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
         }
+        taken.later = to_make.len();
         if !to_make.is_empty() {
             self.make_pictures(to_make, cx);
         }
         self.draft_save_now(cx);
         cx.notify();
+        taken
     }
 
     /// Makes the pictures that were put aside by `attach` (`picture_files::make`), on a thread of the window's own: a HEIC is read by a program of the system, which takes time, and a large TIFF is
@@ -1576,7 +1582,9 @@ impl ChatView {
             match result {
                 Ok(file) => self.attach(std::slice::from_ref(&file), cx),
                 // A TIFF of several pictures is made none of them and is no refusal: it goes along as the file that it is, with no line.
-                Err(picture_files::Why::Several) => self.attach_judged(std::slice::from_ref(&path), false, cx),
+                Err(picture_files::Why::Several) => {
+                    self.attach_judged(std::slice::from_ref(&path), false, cx);
+                }
                 // As the refusals of `attach` are said: the first by name, the rest counted.
                 Err(why) if said < REFUSALS_SAID => {
                     said += 1;

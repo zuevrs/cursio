@@ -160,6 +160,7 @@ mod remark_report;
 /// The list of the notices that the pane head's `...`, the palette and the View menu open (build240, item 4).
 mod notices_list;
 mod tab_drop;
+mod tab_draft;
 mod tab_hook;
 mod proc_rows;
 mod proc_card;
@@ -291,6 +292,8 @@ mod copy_note_tests;
 mod progress_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_drop_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_draft_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod panel_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -4221,6 +4224,8 @@ impl Render for Workspace {
 
         // A tray of a stack in the strip that is open has to be drawn again in this frame to stay (`tab_tray.rs`).
         self.stack_tray.borrow_mut().frame_begins();
+        // Files that were carried are not once the drag is over, and a tray that they opened goes with them.
+        self.stack_tray.borrow_mut().drag_ends(cx.has_active_drag());
         let mut root = div()
             .size_full()
             .relative()

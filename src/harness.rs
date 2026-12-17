@@ -19,6 +19,10 @@
 //! hold 100 200 300 200   the same drag, not let go: it is held there (`key escape` lets go, `click` drops it); in a run with `CURSIO_MOTION=1` a frame is drawn after each move
 //! drop 400 300 /a/x.txt "/b c/y"   files let go at a point of the window as a file manager lets them go (they come in over the point, move on it and are let go): what is
 //!                     under the point takes them as it takes a hand's drop, a pane, a Thread's field, the strip of tabs. Paths split at blanks, a name in double quotes keeps its own
+//! ctlcarry tab-1 /a/x.txt   files carried over the middle of the control that has this name, as a file manager carries them: with paths they come in over it, without them the
+//!                     files that are carried move on over it. They rest there, and what would take them lights (a tab, a row, a card of a stack or a fan, a target of the tray)
+//! ctldrop tab-1 [/a/x.txt]   the same, and the files are let go there, as `drop` lets them go at a point
+//! carryleave          the files that are carried go out of the window with no drop, as a drag does that is cancelled
 //! dclick 100 200 [triple] [drag 300 220]   a double click, or a triple one; with `drag` the last press is taken to the second point before
 //!                     it is let go (a selection that goes on by words, or by paragraphs)
 //! scroll 400 300 -5   wheel at a point; positive is up; add `alt`, `shift`, `ctrl` or `cmd` to hold that key
@@ -1102,6 +1106,42 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                     Err(why) => eprintln!("cursio: {why}"),
                 },
+                // Files carried over the middle of a control by name, as `drop` carries them over a point: they come in over it and rest there (`ctlcarry`), or are let go there
+                // as well (`ctldrop`). Without paths the files that are being carried move on to this control.
+                #[cfg(feature = "offscreen")]
+                "ctlcarry" | "ctldrop" => {
+                    let words = split_words(rest);
+                    let name = words.first().map(String::as_str).unwrap_or("");
+                    let paths: Vec<std::path::PathBuf> = words.iter().skip(1).map(std::path::PathBuf::from).collect();
+                    match crate::probe::centre(name) {
+                        Some((x, y)) => {
+                            let at = point(px(x), px(y));
+                            let mut events = Vec::new();
+                            if !paths.is_empty() {
+                                events.push(FileDropEvent::Entered { position: at, paths: ExternalPaths(paths.into()) });
+                            }
+                            events.push(FileDropEvent::Pending { position: at });
+                            if command == "ctldrop" {
+                                events.push(FileDropEvent::Submit { position: at });
+                            }
+                            for event in events {
+                                let _ = window.update(cx, |_, window, cx| {
+                                    window.dispatch_event(PlatformInput::FileDrop(event), cx);
+                                });
+                                draw_now(&window, cx);
+                            }
+                        }
+                        None => eprintln!("{}", no_control(name)),
+                    }
+                }
+                // The files that are carried leave the window without being let go: a drag that was cancelled.
+                #[cfg(feature = "offscreen")]
+                "carryleave" => {
+                    let _ = window.update(cx, |_, window, cx| {
+                        window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Exited), cx);
+                    });
+                    draw_now(&window, cx);
+                }
                 // What the person would choose in the dialog the app is waiting on (Open Folder...): the paths, or none for Cancel.
                 "answer_paths" => {
                     let paths: Vec<std::path::PathBuf> = split_words(rest).into_iter().map(std::path::PathBuf::from).collect();

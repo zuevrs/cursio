@@ -11003,3 +11003,16 @@ After a step, check whether it helped.	После шага проверьте, �
 {agent} has been quiet for {waited}. That is not a lost connection: it may still be working. If it stays quiet past {stalls}, Cursio offers ways out, and until then nothing here would help.	{agent} молчит уже {waited}. Это не потерянное соединение: он может ещё работать. Если он промолчит дольше {stalls}, Cursio предложит выходы, а до тех пор здесь ничем не помочь.
 This is not a lost connection. The card in the Thread has the buttons that fit it.	Это не потерянное соединение. Подходящие кнопки есть на карточке в Треде.
 Nothing is wrong with this connection that Cursio can see.	Cursio не видит, чтобы с этим соединением что-то было не так.
+This tab has several panes: drop the files on a Thread's card	В этой вкладке несколько панелей: перетащите файлы на карточку Треда
+That tab or pane is gone, so nothing was added	Этой вкладки или панели больше нет, поэтому ничего не добавлено
+That pane is not a Thread, so it has no message to put files on	Эта панель не Тред, поэтому в ней нет сообщения, к которому можно приложить файлы
+No agent is chosen in that tab yet: choose one there, then drop the files	В этой вкладке ещё не выбран агент: выберите его там, затем перетащите файлы
+That Thread is behind the agent's own screen: show the Thread to add files	Тред скрыт за собственным экраном агента: покажите Тред, чтобы добавить файлы
+That Thread is being switched or moved just now: drop the files again in a moment	Этот Тред сейчас переключают или переносят: перетащите файлы снова через мгновение
+Nothing was added or opened: drop files on a Thread, or folders on the tabs, not both	Ничего не добавлено и не открыто: файлы переносите на Тред, а папки на вкладки, но не вместе
+Those files are gone, so nothing was added	Этих файлов больше нет, поэтому ничего не добавлено
+The disk did not answer in time, so nothing was added: drop the files again	Диск не ответил вовремя, поэтому ничего не добавлено: перетащите файлы снова
+Added {n} file to {title}	В {title} добавлен {n} файл	В {title} добавлено {n} файла	В {title} добавлено {n} файлов
+Added {added} of {n} file to {title}: the rest could not be attached	В {title} добавлено {added} из {n} файла: остальные приложить не удалось	В {title} добавлено {added} из {n} файлов: остальные приложить не удалось	В {title} добавлено {added} из {n} файлов: остальные приложить не удалось
+{n} file is in the message of {title} already	{n} файл уже приложен в {title}	{n} файла уже приложены в {title}	{n} файлов уже приложены в {title}
+Nothing was added to {title}: the files could not be attached	В {title} ничего не добавлено: файлы приложить не удалось

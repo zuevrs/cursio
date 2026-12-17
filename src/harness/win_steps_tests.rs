@@ -19,7 +19,7 @@ const QUICK_TERMINAL: &str = "the quick terminal is a panel of a Mac's alone so 
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 144] = [
+const STEPS: [(&str, &str); 147] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -31,6 +31,9 @@ const STEPS: [(&str, &str); 144] = [
     ("bench", WORKS),
     // The two steps of the pack of the bugs of 2026-12-03: `card_first_frame` writes what the cards of a head measured in their first frame and `flashes` records the frames of a window; both go by the offscreen arms that a Windows build has, and nothing of the system takes part.
     ("card_first_frame", WORKS),
+    // Mended to the new fact: the table is 147 rows, not 144, with `carryleave`, `ctlcarry` and `ctldrop`, which carry files over a control by name and let them go or take them away; each is made of
+    // the events that `drop` sends, which this table says work, and none of the three has been run on a PC yet.
+    ("carryleave", WORKS),
     ("chat", WORKS),
     ("chatfind", WORKS),
     ("chatstart", WORKS),
@@ -44,8 +47,10 @@ const STEPS: [(&str, &str); 144] = [
     ("commit", WORKS),
     ("controls", WORKS),
     ("ctl", WORKS),
+    ("ctlcarry", WORKS),
     ("ctld", WORKS),
     ("ctldrag", WORKS),
+    ("ctldrop", WORKS),
     // Mended to the new fact: the table is 138 rows, not 135, with `ctlfocus`, `ctlhold` and `ctlup`, which draw a control focused by a key and pressed with the button down; each is
     // made of the events that `ctl`, `key` and `click` send, which this table says work, and none of the three has been run on a PC yet.
     ("ctlfocus", WORKS),

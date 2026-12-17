@@ -66,6 +66,11 @@ pub(super) struct Tray {
     on_tray: Option<u64>,
     open: Option<Open>,
     epoch: u64,
+    /// Files carried from a file manager are over the window: a tray may open for them and stay while they are carried.
+    files: bool,
+    /// The frame that follows the end of such a drag: what the pointer is told to be on in it is the place it was last known at, which a drag that left the window leaves behind, and no
+    /// pointer that arrived (`drag_ends`).
+    quiet: bool,
 }
 
 impl Tray {
@@ -91,6 +96,7 @@ impl Tray {
 
     /// A frame is about to be built: whatever is open has to be drawn again in it to stay.
     pub(super) fn frame_begins(&mut self) {
+        self.quiet = false;
         if let Some(open) = self.open.as_mut() {
             open.drawn = false;
         }
@@ -106,6 +112,9 @@ impl Tray {
     /// The pointer came onto `spot` of the stack of `tab`, or left it. The cards and the tray are two boxes, and the pointer is on the tray while it is on either: which of the two events
     /// of a step from one to the other comes first makes no difference.
     pub(super) fn pointer(&mut self, tab: u64, spot: Spot, on: bool) -> Next {
+        if on && self.quiet {
+            return Next::Nothing;
+        }
         let before = self.pointed();
         if on {
             // The pointer is on one thing: what it was last told to be on for another tab is over, whether or not that box was there to tell it so (a tray that was put away, a tab that went).
@@ -166,6 +175,35 @@ impl Tray {
     /// does not bring it back: a tray comes from a pointer that arrives and stays, not from one that has not moved.
     pub(super) fn close(&mut self) -> bool {
         self.put_away()
+    }
+
+    /// Files carried from a file manager are over the stack or its tray: that is no drag that the tray gives way to, it is the thing a tray is for. It opens for them and stays while they are carried.
+    pub(super) fn carries_files(&mut self) {
+        self.files = true;
+    }
+
+    /// Whether files carried from a file manager are what has the pointer.
+    pub(super) fn is_carrying_files(&self) -> bool {
+        self.files
+    }
+
+    /// A frame is about to be built, and `dragging` says whether a drag is under way: files that were carried are not once it is over, and the tray goes with them. What the pointer was last told it
+    /// was on is told by the drag of the files and by nothing after it, so it is forgotten too (the next move of the pointer says where it is), and no rest that was counted opens a tray now.
+    /// The paint that follows tells the pointer to be on what stands where it was last known, which for a drag that left the window is a place that it is not at: that one word is let by
+    /// (`quiet`), and a pointer that is there arrives by moving. It says whether a tray went.
+    pub(super) fn drag_ends(&mut self, dragging: bool) -> bool {
+        if dragging || !self.files {
+            return false;
+        }
+        self.files = false;
+        self.quiet = true;
+        self.on_stack = None;
+        self.put_away()
+    }
+
+    /// Whether the frame that is being built is the one after a drag of files ended: a word of the pointer's from the paint of it is no arrival.
+    pub(super) fn is_quiet(&self) -> bool {
+        self.quiet
     }
 
     /// The tray is gone, whatever took it. A box that is not drawn tells nothing when the pointer leaves it, so what the pointer was last on there is forgotten with it.
@@ -240,9 +278,23 @@ impl Workspace {
     /// The pointer came onto, or left, the cards of a stack or its tray. The tray opens a moment after it arrived (`OPEN_AFTER`) and goes a moment after it left (`LEAVE_GRACE`); a drag that is
     /// being carried opens nothing.
     pub(super) fn tray_pointer(&mut self, tab: u64, spot: Spot, on: bool, cx: &mut Context<Self>) {
-        if on && cx.has_active_drag() {
+        // While files are carried the moves of the drag say where they are (`tray_over_files`); what a hover says then is the end of a rest that was before the drag began, and would take
+        // away the place that the drag has just given them.
+        if cx.has_active_drag() && (on || self.stack_tray.borrow().is_carrying_files()) {
             return;
         }
+        self.tray_step(tab, spot, on, cx);
+    }
+
+    /// Files carried from a file manager came onto, or left, the cards of a stack or its tray: the tray opens a moment after they came (`OPEN_AFTER`) and goes a moment after they left, as it does for a pointer at rest.
+    pub(super) fn tray_over_files(&mut self, tab: u64, spot: Spot, inside: bool, cx: &mut Context<Self>) {
+        if inside {
+            self.stack_tray.borrow_mut().carries_files();
+        }
+        self.tray_step(tab, spot, inside, cx);
+    }
+
+    fn tray_step(&mut self, tab: u64, spot: Spot, on: bool, cx: &mut Context<Self>) {
         let next = self.stack_tray.borrow_mut().pointer(tab, spot, on);
         match next {
             Next::Nothing => {}
@@ -339,8 +391,8 @@ impl Workspace {
         let order: Vec<PaneId> = badges.iter().map(|badge| badge.pane).collect();
         let pick = {
             let mut tray = self.stack_tray.borrow_mut();
-            // A drag that is being carried is no rest of the pointer: the tray gives way to it.
-            if cx.has_active_drag() {
+            // A drag that is being carried is no rest of the pointer: the tray gives way to it, unless what is carried is files, which a tray is the way to put somewhere.
+            if cx.has_active_drag() && !tray.is_carrying_files() {
                 tray.close();
                 return None;
             }
@@ -389,6 +441,8 @@ impl Workspace {
                         cx.stop_propagation();
                         this.tray_take(tab_id, pane, window, cx);
                     }))
+                    // Files let go on a target go onto the message of its pane's Thread (`tab_draft.rs`).
+                    .map(|target| self.files_target(target, tab_draft::Aim::card(tab_id, pane), cx))
                     .child(div().flex_none().child(tile))
                     .child(div().min_w_0().flex_1().overflow_hidden().whitespace_nowrap().text_ellipsis().child(SharedString::from(name_of(&badge.said).to_string()))),
                 move || format!("tab-tray-{ix}-{slot}"),
@@ -417,6 +471,10 @@ impl Workspace {
             // As for the stack: a key pressed while the pointer is on the tray does not take the pointer off it.
             .hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, on: &bool, _, cx| this.tray_pointer(tab_id, Spot::Tray, *on, cx)))
+            // Files carried over the tray keep it open, as a pointer on it does.
+            .on_drag_move::<ExternalPaths>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<ExternalPaths>, _, cx| {
+                this.tray_over_files(tab_id, Spot::Tray, event.bounds.contains(&event.event.position), cx);
+            }))
             .child(card);
         let corner = if at_foot { Anchor::BottomLeft } else { Anchor::TopLeft };
         let held = deferred(anchored().anchor(corner).snap_to_window_with_margin(px(design::SM)).child(probe::named(bridge, move || format!("tab-tray-{ix}"))))

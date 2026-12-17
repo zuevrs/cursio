@@ -2139,6 +2139,25 @@ impl Workspace {
                 cx.stop_propagation();
                 this.drop_pane_on_tab(carried.id, ix, window, cx);
             }))
+            // Files carried from a file manager go onto the message of this tab's Thread when the tab holds one pane (`tab_draft.rs`); in a fan the cards are the targets, and files that are over
+            // any part of the row open the fan, so that the choice is shown before a drop on the row has to refuse.
+            .map(|this| self.files_target(this, tab_draft::Aim::tab(id), cx))
+            .when(fan.is_fan(), |this| {
+                let files = fan.files.clone();
+                this.on_drag_move::<ExternalPaths>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<ExternalPaths>, _, cx| {
+                    let inside = event.bounds.contains(&event.event.position);
+                    if inside {
+                        // So that the frame after the drag is told apart from a pointer that arrives (`Tray::drag_ends`).
+                        this.stack_tray.borrow_mut().carries_files();
+                    }
+                    files.update(cx, |files, cx| {
+                        if *files != inside {
+                            *files = inside;
+                            cx.notify();
+                        }
+                    });
+                }))
+            })
             // A pane held on the row opens its tab after a short rest, and the row blinks twice first (`spring_load.rs`). Every row hears every move of the drag.
             .on_drag_move::<DraggedPane>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<DraggedPane>, window, cx| {
                 this.spring_over(id, event.bounds.contains(&event.event.position), window, cx);

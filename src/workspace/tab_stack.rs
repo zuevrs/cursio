@@ -143,6 +143,8 @@ impl Workspace {
                     // A click on the card in front is a click on the pane that it stands for.
                     .on_click(bring)
                     .on_mouse_down(MouseButton::Right, mark_at)
+                    // Files carried over a card of a stack of several panes go onto the message of that pane's Thread (`tab_draft.rs`).
+                    .when(panes > 1, |door| self.files_target(door, tab_draft::Aim::card(tab_id, badge.pane), cx))
                     // The tile that is quiet is dimmed from outside it: the swap that wraps it (`swap_in`) sets the opacity of its own.
                     .child(div().flex_none().when(quiet_tile, |wrap| wrap.opacity(mark::SLEEP_TILE)).child(tile))
                     .children(moon),
@@ -185,7 +187,8 @@ impl Workspace {
                     .cursor_pointer()
                     .when(!quiet, |this| this.tip_beside(widgets::tip_of(said, Some(tr!("Right click marks it")), theme)))
                     .on_click(bring)
-                    .on_mouse_down(MouseButton::Right, mark_at),
+                    .on_mouse_down(MouseButton::Right, mark_at)
+                    .when(panes > 1, |door| self.files_target(door, tab_draft::Aim::card(tab_id, badge.pane), cx)),
                 move || format!("tab-disc-{ix}-{depth}"),
             ))
         });
@@ -206,6 +209,8 @@ impl Workspace {
             // The pointer rests on the stack whether or not a key was pressed since it moved: the arrows that go among the targets of the tray are no leaving of it (the default of a hover listener).
             .hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, on: &bool, _, cx| this.tray_pointer(tab_id, tab_tray::Spot::Stack, *on, cx)))
+            // Files carried over the stack are a rest of the pointer too, and the chip that holds it hears them (`bar.rs`): a listener here would answer after the chip's, for the cards only,
+            // and take back what the chip said for the name.
             // A press on the stack is the quick way, and the tray that was on its way is not wanted any more.
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.tray_cancel()))
             .child(stacked)

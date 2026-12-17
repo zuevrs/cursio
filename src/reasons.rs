@@ -142,6 +142,24 @@ table! {
     QueueSplitGone: [Note] tr_const!("Nothing was split: that message is not a combination that waits any more");
     /// The same where the combination is on its way.
     QueueSplitSending: [Note] tr_const!("Nothing was split: that message is already being sent");
+    /// Files let go on a tab of the strip or the list that holds several panes, where the drop names none of them (its chip, its row, the gap between its cards): they go onto ONE Thread, and which one is the person's to say, so none is guessed.
+    DropSeveralPanes: [Notice] tr_const!("This tab has several panes: drop the files on a Thread's card");
+    /// Files let go on a tab or a pane that is not in the window any more by the time they are let go: it was closed, or the pane was moved out of that tab.
+    DropTabGone: [Notice] tr_const!("That tab or pane is gone, so nothing was added");
+    /// Files let go on a pane that is a Terminal, the Browser, or has no Thread: there is no message to put them on.
+    DropNoThread: [Notice] tr_const!("That pane is not a Thread, so it has no message to put files on");
+    /// Files let go on the page of a new tab, where no agent is chosen yet.
+    DropNoAgent: [Notice] tr_const!("No agent is chosen in that tab yet: choose one there, then drop the files");
+    /// Files let go on a Thread that shows the agent's own screen: its message is not drawn, so the files would be put where nobody sees them.
+    DropThreadHidden: [Notice] tr_const!("That Thread is behind the agent's own screen: show the Thread to add files");
+    /// Files let go on a Thread while it is being switched to the other form or continued in a project.
+    DropThreadBusy: [Notice] tr_const!("That Thread is being switched or moved just now: drop the files again in a moment");
+    /// Files and folders let go together on a tab: files go onto a Thread and folders open as tabs, and a drop is one of them or none.
+    DropMixed: [Notice] tr_const!("Nothing was added or opened: drop files on a Thread, or folders on the tabs, not both");
+    /// Files let go on a tab that are not there any more (moved or deleted since they were picked up).
+    DropGone: [Notice] tr_const!("Those files are gone, so nothing was added");
+    /// Files let go on a tab while the disk they are on does not answer within a blink: nothing is known of them.
+    DropDiskSilent: [Notice] tr_const!("The disk did not answer in time, so nothing was added: drop the files again");
 }
 
 impl Reason {

@@ -121,6 +121,37 @@ fn a_picture_pasted_or_a_file_dropped_on_a_thread_of_another_computer_says_why_i
 }
 
 #[gpui_kit::test]
+fn a_thread_says_whether_it_takes_files_let_go_on_its_tab_and_what_it_took_and_one_of_another_computer_takes_none(cx: &mut TestAppContext) {
+    let (_guard, _handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    let dir = std::env::temp_dir().join(format!("cursio-take-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let files: Vec<PathBuf> = ["one.txt", "two.txt"]
+        .iter()
+        .map(|name| {
+            let path = dir.join(name);
+            std::fs::write(&path, name).unwrap();
+            path
+        })
+        .collect();
+    assert_eq!(cx.update(|cx| view.read(cx).takes_dropped_files()), Ok(()), "a Thread of this computer is asked");
+    let taken = |cx: &mut TestAppContext, files: &[PathBuf]| cx.update(|cx| view.update(cx, |view, cx| view.attach_counted(files, cx)));
+    assert_eq!(taken(cx, &files[..1]), crate::chat_ui::Taken { now: 1, later: 0, already: 0 }, "a file that goes along is counted");
+    assert_eq!(
+        taken(cx, &files),
+        crate::chat_ui::Taken { now: 1, later: 0, already: 1 },
+        "one that was along already is counted as that and is not put twice"
+    );
+    assert_eq!(view.read_with(cx, |view, _| view.attached()).len(), 2);
+
+    cx.update(|cx| view.update(cx, |view, _| view.local = false));
+    assert_eq!(cx.update(|cx| view.read(cx).takes_dropped_files()), Err(Reason::NoFilesToAnotherComputer), "a Thread of another computer says why it takes none");
+    let more = vec![dir.join("one.txt"), dir.join("two.txt")];
+    assert_eq!(taken(cx, &more), crate::chat_ui::Taken::default(), "and it is given nothing, even when it is asked");
+    assert_eq!(view.read_with(cx, |view, _| view.attached()).len(), 2, "what was along stays");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
 fn the_key_of_the_plan_says_why_where_the_thread_has_no_plan_or_goal_and_leaves_no_card_open(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
     let before = said(cx, &terminal);
