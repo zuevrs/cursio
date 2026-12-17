@@ -303,6 +303,7 @@ const WINDOW: usize = 3;
 /// Every line of the product that names a file of a login, how many for each file, and why. Each only says that a file is there (the sign-in check of a card, which
 /// `firstrun::sign_in_file_there` answers with `fs::metadata` and never opens), or is a deny list that keeps such a file from being given to a model.
 const CREDENTIAL_NAME_LINES: &[(&str, usize, &str)] = &[
+    ("assistant_grants/refs.rs", 1, "a deny list in one line: a file with such a name is never named in what is handed to another agent, whatever it holds"),
     ("vendors/claude.rs", 1, "the sign-in check of the card: `~/.claude/.credentials.json`, asked as a file that is there"),
     ("vendors/codex.rs", 1, "the sign-in check of the card: `~/.codex/auth.json`, asked as a file that is there"),
     ("vendors/devin.rs", 1, "the sign-in check of the card: `~/.local/share/devin/credentials.toml`, asked as a file that is there"),

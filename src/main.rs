@@ -31,6 +31,10 @@ mod agents;
 mod agents_health;
 mod ask;
 mod asked;
+// What an assistant may hand to another agent: the preview a person says yes to, the rights they give and the rules they keep (`assistant_grants.rs`). Nothing in the window asks for it yet, so the
+// window's own build leaves it out; the session server and the tests build it, and whatever asks for it first in the window removes the condition.
+#[cfg(any(test, not(feature = "gui")))]
+mod assistant_grants;
 // The work that an assistant hands to another agent, and the file it is kept in (`assistant_tasks.rs`). Nothing in the window asks for it yet, so the window's own build leaves it out; the session
 // server and the tests build it, and what asks for it first in the window takes the gate off.
 #[cfg(any(test, not(feature = "gui")))]
