@@ -60,6 +60,13 @@
 //! The host builds the one controller and hands it to `install`; the code that carries an agent's words into the app calls `door(&Asker, &request)`, which
 //! fails closed until then.
 //!
+//! ## What the strip shows
+//!
+//! `Controller::state(thread)` is the strip of a Thread as one `State`: the window lent (`Lent`: app, scope, authority, when it ends, why it is held back), how its
+//! last lease ended until another is lent (so a stop is said clearly), and what the person is asked (`Asking`). `State::apply(&Event)` takes the events that follow
+//! and gives the same state, so a view built late and one that was there from the start draw the same strip; `State::last` (what the agent did last) comes from
+//! events only. Nothing typed and no place on the screen is in it.
+//!
 //! ## A replay
 //!
 //! After a code fix and a fresh build the window is another one, the old lease went with it, and the person lends the new window. `replay` (with the new
@@ -104,6 +111,7 @@ mod budget;
 mod control;
 mod lease;
 mod route;
+mod state;
 #[cfg(test)]
 pub mod fake;
 #[cfg(test)]
@@ -123,6 +131,8 @@ mod route_tests;
 #[cfg(test)]
 mod signal_tests;
 #[cfg(test)]
+mod state_tests;
+#[cfg(test)]
 mod tests;
 
 pub use approval::APPROVAL_MS;
@@ -130,6 +140,7 @@ pub use budget::{MOST_IMAGE_BYTES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Stats};
 pub use control::{Controller, DOUBLE_ESC_MS, Grant, Signal};
 pub use lease::{Ended, Pause};
 pub use route::{Event, Rect, Target};
+pub use state::{Asking, Doing, Lent, State};
 
 /// The version of the boundary, the `v` of every request and reply.
 pub const VERSION: u64 = 1;

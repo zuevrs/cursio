@@ -149,7 +149,7 @@ impl Recipe {
 #[derive(Debug, Default)]
 pub(super) struct Desk {
     pub lease: Option<Lease>,
-    pub last_end: Option<(String, Ended)>,
+    pub last_end: Option<(String, Ended, String)>,
     /// Counts every change of who holds the screen or whether it is held back, so that a request that began before the change is not carried out after it.
     pub epoch: u64,
     /// The Threads the host says are open: a Thread that is not in it is lent nothing and heard in nothing.
@@ -187,7 +187,7 @@ impl Desk {
     /// Ends the live lease for `why`; what it was is remembered, and nothing else of it.
     pub fn end(&mut self, why: Ended) -> Option<Lease> {
         let lease = self.lease.take()?;
-        self.last_end = Some((lease.id.clone(), why));
+        self.last_end = Some((lease.id.clone(), why, lease.thread.clone()));
         self.epoch += 1;
         self.slate.clear(&lease.thread, &mut self.outbox);
         self.outbox.push(Event::Ended { thread: lease.thread.clone(), why });
@@ -213,7 +213,7 @@ impl Desk {
     /// Why a lease that is not live was, if `claimed` is the one that ended last.
     pub fn ended_for(&self, claimed: Option<&str>) -> Option<Ended> {
         match (&self.last_end, claimed) {
-            (Some((id, why)), Some(claimed)) if id == claimed => Some(*why),
+            (Some((id, why, _)), Some(claimed)) if id == claimed => Some(*why),
             _ => None,
         }
     }

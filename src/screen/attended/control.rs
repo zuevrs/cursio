@@ -15,6 +15,7 @@ use super::approval::{self, APPROVAL_MS, Declined, Fingerprint, Pending, Ticket}
 use super::budget::{self, Stats, Used};
 use super::lease::{Desk, Ended, Lease, Pause};
 use super::route::{Event, Intent, Target};
+use super::state::{Asking, Lent, State};
 use super::{
     Action, Adapter, Asker, Authority, Caller, Code, HOST_KEY, Host, Op, Refusal, Request, Response, Scope, Selector, Step, forwarded,
 };
@@ -183,6 +184,34 @@ impl Controller {
     /// Whether the host said the Thread is open and has not said it is over.
     pub fn is_open(&self, thread: &str) -> bool {
         self.desk.locked().threads.contains(thread)
+    }
+
+    /// What the Thread's strip shows now: the window it holds and whether that is held back, how its last lease ended, and what the person is asked. What the agent
+    /// did last is for the events to say (`State::apply`); a view that was built late starts here and goes on with the events.
+    pub fn state(&self, thread: &str) -> State {
+        let mut state = State::new(thread);
+        {
+            let mut desk = self.desk.locked();
+            desk.expire(self.now());
+            match desk.lease.as_ref().filter(|lease| lease.thread == thread) {
+                Some(lease) => {
+                    state.lent = Some(Lent {
+                        app: lease.app.clone(),
+                        scope: lease.scope,
+                        authority: lease.authority,
+                        expires_ms: lease.expires_ms,
+                        held: lease.pause,
+                    });
+                    state.asking = desk.slate.pending.as_ref().map(|pending| pending.asking.clone());
+                }
+                None if desk.lease.is_none() => {
+                    state.ended = desk.last_end.as_ref().filter(|(_, _, owner)| owner == thread).map(|(_, why, _)| *why);
+                }
+                None => {}
+            }
+        }
+        self.flush();
+        state
     }
 
     /// What the Thread has asked of the window and been given since it opened: counts only.
@@ -507,8 +536,10 @@ impl Controller {
         }
         let id = (self.ids)("approval");
         desk.slate.withdraw(&lease.thread, &mut desk.outbox);
-        desk.slate.pending = Some(Pending { id: id.clone(), lease: lease.id.clone(), frame, fingerprint, expires_ms: now.saturating_add(APPROVAL_MS) });
-        desk.outbox.push(approval::question(&lease.thread, &id, target, kind, why));
+        let asking = Asking { id, target, kind, why: why.to_string() };
+        desk.outbox.push(approval::question(&lease.thread, &asking));
+        desk.slate.pending =
+            Some(Pending { id: asking.id.clone(), lease: lease.id.clone(), frame, fingerprint, expires_ms: now.saturating_add(APPROVAL_MS), asking });
         Refusal::new(Code::NeedsApproval, "the person is asked: wait for the yes, then ask again").into()
     }
 

@@ -5,7 +5,8 @@
 //! it, runs out after a minute, and is gone when the lease is held back, ends, or is given to another Thread. A "no" stands for as long as the screen is as it was.
 //! Nothing here is written to disk, and no typed text is told to anybody.
 
-use super::route::{Event, Target};
+use super::route::Event;
+use super::state::Asking;
 use super::{Action, Request};
 
 /// How long a question stays open, and how long a yes stays good.
@@ -22,13 +23,15 @@ impl std::fmt::Debug for Fingerprint {
 }
 
 /// What is asked of the person, until they answer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Pending {
     pub id: String,
     pub lease: String,
     pub frame: String,
     pub fingerprint: Fingerprint,
     pub expires_ms: u64,
+    /// What the person is shown.
+    pub asking: Asking,
 }
 
 /// A yes, waiting for the agent to ask again.
@@ -92,6 +95,12 @@ impl Slate {
 }
 
 /// What the person is asked, in the words of the event: the element, the kind of action, and why the policy asks. Nothing typed.
-pub(super) fn question(thread: &str, id: &str, target: Target, kind: &'static str, why: &str) -> Event {
-    Event::Approval { thread: thread.to_string(), id: id.to_string(), target, kind, why: why.to_string() }
+pub(super) fn question(thread: &str, asking: &Asking) -> Event {
+    Event::Approval {
+        thread: thread.to_string(),
+        id: asking.id.clone(),
+        target: asking.target.clone(),
+        kind: asking.kind,
+        why: asking.why.clone(),
+    }
 }
