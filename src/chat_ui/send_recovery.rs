@@ -7,17 +7,8 @@
 //! a message that is being changed) keeps its arrow, so that what was written after is never written over, and the book keeps the message for a field that is empty.
 
 use super::*;
-use crate::scrollsave::SavedChip;
-use crate::session::Attempt;
-use crate::terminal::Sent;
 
 impl ChatView {
-    /// A message that `tell_followed` gave to the line is kept in the book of the pane, as the field held it: `words` are its value and not the text that was cut for the agent, so that
-    /// what comes back is what was written, and `chips` stood in them.
-    pub(super) fn follow_send(&mut self, attempt: Attempt, words: String, chips: Vec<SavedChip>, files: Vec<String>, cx: &mut Context<Self>) {
-        self.terminal.update(cx, |terminal, _| terminal.follow_send(Sent::new(attempt, words, chips, files)));
-    }
-
     /// Whether nothing stands in the field that a message could be put over.
     fn field_is_free(&self, cx: &App) -> bool {
         self.composer.read(cx).value().is_empty() && self.files.is_empty() && self.edit_session.is_none()
@@ -46,6 +37,8 @@ impl ChatView {
             self.attach(&files, cx);
         }
         self.draft_save_now(cx);
+        // The message is no longer the book's: its file must not offer it again in the next window.
+        self.sends_save_now(cx);
         cx.notify();
         true
     }

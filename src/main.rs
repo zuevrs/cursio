@@ -191,6 +191,8 @@ mod scheduler;
 mod screen;
 mod scrollback_kept;
 mod scrollsave;
+mod send_policy;
+mod sends_kept;
 mod server;
 mod server_cmd;
 mod sessions;

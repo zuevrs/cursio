@@ -1,0 +1,452 @@
+//! A message of the person's that the agent may not have, as the Thread keeps it, says so over the field and gives it back.
+//!
+//! The pane's book (`terminal::sends`) follows every message that the Thread said (typed, spoken, or put there by the assistant: ONE policy, `send_policy`) from the moment that it is handed to the
+//! line until the Thread's rows show it, and this file is the view's half: it writes the book into a file of its own under each key that the Thread's draft is kept by (`sends_kept`), BEFORE the
+//! line is asked (a window that ends between the hand-over and the server's answer leaves the record, and the field, emptied by the send, is not the only trace), reads it back in the next window,
+//! asks the Thread's rows (counted, never read) what became of the messages that the file held, and puts ONE card over the field for the first that the agent may not have.
+//!
+//! The card is the family's (`foot_card.rs`, `Over::Unsent`): a warning, the sentence that says what is known, the first words of the message, and what can be done, each a press of the
+//! person's: `Dismiss` lets it go; `Put in field` puts the words, the chips and the files at the END of the field (a blank line stands between them and what is written there, and the caret, the
+//! selection and the draft stay where they were); `Send again` says the same words again, once: the record is replaced by the new attempt's (it carries how many times the words went), so a
+//! second press finds nothing. A message that the line never took says so and is sent again plainly; one that may have arrived is warned of, and `Put in field` is its main way, so that the person reads it first.
+//! The window sends nothing by itself, ever.
+//!
+//! What is checked at the card and again at the press (`send_policy::may_say_again`): it was said in THIS Thread (the same Computer, Folder, agent, account and conversation: a record that another Thread
+//! left under the number of a pane is not counted against these rows, not shown and not touched), the agent is up, nothing waits to be answered, no budget stops the words, and every file that went with
+//! it is still there and as it was (`Put in field` attaches the files that are, and the Thread says what attaching a file that is gone says). Where a check fails the card says why and does not offer the
+//! press.
+//!
+//! THE HOOK for any road that says words to the agent for the person (the typed send, a spoken conversation, a request that the assistant makes for them, a future menu): it calls `keep_request`
+//! with its `Origin` and the attempt that it is about to ask the line for BEFORE the line is asked (`Session::input_marked` with `Attempt::next()`), and `let_go_of_request` when the line refuses.
+//! Nothing else: the file, the check of the rows after a restart, the card, the three presses and every check of identity are shared, and a road never offers its own retry.
+//!
+//! What this does not do, by design: it does not read the words of the Thread to guess (the rows are counted); it does not ask the agent's own history; it does not carry the brief that a restart
+//! puts before the first message (`restart_prelude`: it went with the first try, and the words go again without it); and a message that begins with `/`, `!` or `#` is kept until the server read it and no
+//! longer (the agent may show no row for it, and a row that never comes would be taken for a message that never arrived).
+
+use super::foot_card::{FootCard, Sign, Way};
+use super::thread_card::Row;
+use super::view_draft::with_indent;
+use super::*;
+use crate::scrollsave::SavedChip;
+use crate::send_policy::{self, Facts, FileProblem, KeptFile, Origin, Refusal, Shown, Standing, Who};
+use crate::sends_kept::{self, Kept};
+use crate::session::Attempt;
+use crate::terminal::{Sent, Trace};
+
+/// How many letters of the message the card shows: the first line of it.
+const PREVIEW: usize = 100;
+
+/// The card's sentence for a message that never left the window.
+const NOT_SENT: &str = tr_const!("Message not sent");
+/// The card's sentence for a message that may not have reached the agent.
+const MAY_NOT_HAVE_ARRIVED: &str = tr_const!("Message may not have arrived");
+/// Under it, for a message that never left.
+const NEVER_LEFT: &str = tr_const!("The connection broke before it left.");
+/// Under it, for one that left and was not heard to have arrived.
+const NOT_HEARD: &str = tr_const!("The connection broke before the agent was heard to have it. Sending it again could do the work twice.");
+/// Under it, for one that a window before this one sent.
+const WINDOW_CLOSED: &str = tr_const!("The window closed before it was known to have arrived. Sending it again could do the work twice.");
+/// Added when the Thread was gone back to and the agent could not tell what was said in it before: the rows cannot say whether this one is among them.
+const NOT_LOADED: &str = tr_const!("The earlier messages of this Thread could not be loaded, so this cannot be checked.");
+/// Added when the agent is not up.
+const AGENT_NOT_UP: &str = tr_const!("The agent is not running.");
+/// Added when the budget of the Task stops what is said.
+const BUDGET_STOPS: &str = tr_const!("The budget of the Task stops what is said.");
+/// The three presses.
+const DISMISS: &str = tr_const!("Dismiss");
+const PUT_IN_FIELD: &str = tr_const!("Put in field");
+const SEND_AGAIN: &str = tr_const!("Send again");
+
+/// What the view keeps of the book's file.
+#[derive(Default)]
+pub(super) struct Unsent {
+    /// How often the book had changed when the file was last written.
+    saved: u64,
+    /// The keys whose files were read for this Thread.
+    read: Vec<String>,
+    /// The pane and the session that the keys were last made for: they are asked for again only when one changed.
+    keyed: Option<(u32, String)>,
+    /// What the Thread's rows and the book were at the last look: the rows are asked again only when one of them moved.
+    looked: Option<(u64, u64)>,
+}
+
+/// What the file of a message says about a file that went with it, from the disk as it is now: its size and its time, or none where it is not there.
+fn file_now(path: &str) -> Option<(u64, u64)> {
+    let meta = std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file)?;
+    let modified = meta.modified().ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |since| since.as_secs());
+    Some((meta.len(), modified))
+}
+
+/// What a file is, to tell it from another file at the same path later.
+fn file_mark(path: &str) -> KeptFile {
+    let (size, modified) = file_now(path).unwrap_or((0, 0));
+    KeptFile { path: path.to_string(), size, modified }
+}
+
+/// How many messages of the person's the Thread shows that the agent has been told. The row that the window put for what was said before the agent was up is the window's own until the
+/// agent tells it (and the agent's telling of it makes no second row): it says nothing of what the agent has, so it is no row of this count, for a message that waited is not taken up
+/// because the window drew it.
+fn told_users(log: &chat::ChatLog) -> usize {
+    (log.items.sent_users() + log.items.queued_users()).saturating_sub(usize::from(log.early_row().is_some()))
+}
+
+/// The name of a file without the folders before it, for a card that says which file is meant.
+fn file_name(path: &str) -> &str {
+    std::path::Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or(path)
+}
+
+/// The first line of the words, cut at `PREVIEW` letters (a cut shows).
+fn preview(words: &str) -> String {
+    let line = words.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    let head = crate::graphemes::head(line, PREVIEW);
+    if head.len() < line.len() { format!("{head}\u{2026}") } else { head.to_string() }
+}
+
+/// The words of `more` after those of `text`, in the field's own way (`added`: a blank line between them where there are words), with the chips of both where they stand.
+fn put_after(text: &str, chips: &[SavedChip], more: &str, more_chips: &[SavedChip]) -> (String, Vec<SavedChip>) {
+    let tail = added(text, more);
+    let offset = text.len() + (tail.len() - more.len());
+    let mut chips = chips.to_vec();
+    chips.extend(more_chips.iter().map(|chip| SavedChip { start: chip.start + offset, end: chip.end + offset, id: chip.id.clone(), label: chip.label.clone() }));
+    (format!("{text}{tail}"), chips)
+}
+
+/// What the card says for one message: its sentence, the line under it and whether the plain press (`Send again`) stands.
+struct Words {
+    title: &'static str,
+    under: String,
+    again: bool,
+    /// What the person is to read first: `Put in field` is the main way where the message may have arrived.
+    warned: bool,
+}
+
+impl ChatView {
+    /// The Thread that a message is said in, as the book and the file name it.
+    pub(super) fn who_now(&self, cx: &App) -> Who {
+        let host = self.draft_machine(cx);
+        let terminal = self.terminal.read(cx);
+        match terminal.chat() {
+            Some(log) => {
+                let target = log.target(&host, terminal.restarts());
+                Who { host: target.host, project: target.project, agent: target.agent, account: target.account, session: target.session }
+            }
+            None => Who { host, ..Who::default() },
+        }
+    }
+
+    /// What the Thread's rows show now, or none while they are not to be read: the agent is not up (nor has it ended), the session is being replayed, or a sign-in goes on.
+    fn shown_now(&self, cx: &App) -> Option<Shown> {
+        let log = self.terminal.read(cx).chat()?;
+        if !(log.ready || log.over) || log.asleep || log.waking || log.login || self.states.read(cx).hides_the_list(cx) {
+            return None;
+        }
+        Some(Shown { users: told_users(log), ended: log.items.ended_users() })
+    }
+
+    /// A message is handed to the line (`attempt`): the book follows it and the file has it BEFORE the line is asked, so that a window that ends in between still has the words. The caller
+    /// asks the line next, and takes the record back (`let_go_of_request`) when the line refuses.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn keep_request(&mut self, origin: Origin, attempt: Attempt, words: String, chips: Vec<SavedChip>, files: Vec<String>, again: u8, cx: &mut Context<Self>) {
+        // What the file holds is read first: a file that was not read is never written over.
+        self.sends_adopt(cx);
+        let rows_before = self.terminal.read(cx).chat().map_or(0, told_users);
+        let trace = Trace {
+            id: send_policy::new_id(),
+            origin,
+            standing: Standing::Sending,
+            rows_before,
+            at: crate::scrollsave::now(),
+            who: self.who_now(cx),
+            again,
+            marks: files.iter().map(|path| file_mark(path)).collect(),
+            earlier: false,
+            unchecked: false,
+        };
+        self.terminal.update(cx, |terminal, _| terminal.follow_send(Sent::said(attempt, words, chips, files, trace)));
+        self.sends_save_now(cx);
+    }
+
+    /// The line refused the message of `attempt`: it never left, and its words are where they were (in the field, or in the card).
+    pub(super) fn let_go_of_request(&mut self, attempt: Attempt, cx: &mut Context<Self>) {
+        if self.terminal.update(cx, |terminal, _| terminal.unfollow_send(attempt)) {
+            self.sends_save_now(cx);
+        }
+    }
+
+    /// The book is written under every key that the Thread's draft is, and the file of a key that holds nothing of the book's is let go of.
+    pub(super) fn sends_save_now(&mut self, cx: &mut Context<Self>) {
+        self.sends_adopt(cx);
+        let Some(state) = crate::scrollsave::draft_state_dir() else { return };
+        let keys = self.draft_keys_all(cx);
+        let (rev, records) = {
+            let sends = self.terminal.read(cx).sends();
+            (sends.rev(), sends.records())
+        };
+        if sends_kept::write_in(&state, &keys, &records).is_ok() {
+            self.unsent.saved = rev;
+        }
+    }
+
+    /// Writes the book when it has changed since it was last written.
+    fn sends_keep(&mut self, cx: &mut Context<Self>) {
+        if self.terminal.read(cx).sends().rev() != self.unsent.saved {
+            self.sends_save_now(cx);
+        }
+    }
+
+    /// What the file of a window before this one left under this Thread's keys is taken into the book, once for each key. Done when the keys are first known and when the pane or the
+    /// session changes (the session's key is known a little after the pane's), and not otherwise.
+    pub(super) fn sends_adopt(&mut self, cx: &mut Context<Self>) {
+        let stale = {
+            let terminal = self.terminal.read(cx);
+            let session = terminal.session().unwrap_or_default();
+            self.unsent.keyed.as_ref().is_none_or(|(pane, was)| *pane != terminal.pane_id() || was != session)
+        };
+        if !stale {
+            return;
+        }
+        let (pane, session) = {
+            let terminal = self.terminal.read(cx);
+            (terminal.pane_id(), terminal.session().unwrap_or_default().to_string())
+        };
+        self.unsent.keyed = Some((pane, session.clone()));
+        let Some(state) = crate::scrollsave::draft_state_dir() else { return };
+        let fresh: Vec<String> = self.draft_keys_all(cx).into_iter().filter(|key| !self.unsent.read.contains(key)).collect();
+        let mut records: Vec<Kept> = Vec::new();
+        for key in &fresh {
+            records.extend(sends_kept::read_in(&state, std::slice::from_ref(key)));
+        }
+        self.unsent.read.extend(fresh);
+        // What was said in another conversation of this pane is that conversation's: it stays in its own file and is not taken here.
+        records.retain(|record| session.is_empty() || record.who.session.as_deref().is_none_or(|said| said == session));
+        records.sort_by_key(|record| record.at);
+        if !records.is_empty() {
+            self.terminal.update(cx, |terminal, _| terminal.sends_mut().adopt(records));
+        }
+    }
+
+    /// What was written before is asked of the Thread's rows once they are to be read, and the file is written when the book changed. Asked from `sync`, where what the log is told lands.
+    pub(super) fn sends_follow(&mut self, cx: &mut Context<Self>) {
+        self.sends_adopt(cx);
+        if self.terminal.read(cx).sends().needs_a_look() {
+            self.sends_look(cx);
+        }
+        self.sends_keep(cx);
+    }
+
+    /// The rows are counted against the open messages of this Thread, when they are to be read and something moved since the last look.
+    fn sends_look(&mut self, cx: &mut Context<Self>) {
+        let Some(shown) = self.shown_now(cx) else { return };
+        let (told, rev) = (self.terminal.read(cx).chat().map_or(0, |log| log.told), self.terminal.read(cx).sends().rev());
+        if self.unsent.looked == Some((told, rev)) {
+            return;
+        }
+        let now = self.who_now(cx);
+        let changed = self.terminal.update(cx, |terminal, _| terminal.sends_mut().reconcile(shown, &now));
+        self.unsent.looked = Some((told, self.terminal.read(cx).sends().rev()));
+        if changed {
+            cx.notify();
+        }
+    }
+
+    /// What the card says of a message at this moment, and whether the plain press stands: every check of `may_say_again` is made, and what fails is said.
+    fn unsent_said(&self, sent: &Sent, now: &Who, cx: &App) -> Words {
+        let (title, mut under, warned) = match sent.trace.standing {
+            Standing::NotSent => (tr!(NOT_SENT), tr!(NEVER_LEFT).to_string(), false),
+            _ if sent.trace.earlier => (tr!(MAY_NOT_HAVE_ARRIVED), tr!(WINDOW_CLOSED).to_string(), true),
+            _ => (tr!(MAY_NOT_HAVE_ARRIVED), tr!(NOT_HEARD).to_string(), true),
+        };
+        // A Thread that was gone back to without its earlier rows has none to count: what the card says is all that the window can say.
+        if sent.trace.earlier && self.terminal.read(cx).chat().is_some_and(|log| log.resumed.is_some_and(|(loaded, _)| !loaded)) {
+            under = format!("{under} {}", tr!(NOT_LOADED));
+        }
+        let facts = self.send_facts_of(cx);
+        let mut again = true;
+        match send_policy::may_say_again(&sent.trace.who, now, facts, &sent.trace.marks, file_now) {
+            Ok(()) => {}
+            Err(Refusal::File(FileProblem::Missing(path))) => {
+                again = false;
+                under = format!("{under} {}", tr_f!("A file that went with it is gone: {name}", name = file_name(&path)));
+            }
+            Err(Refusal::File(FileProblem::Changed(path))) => {
+                again = false;
+                under = format!("{under} {}", tr_f!("A file that went with it has changed: {name}", name = file_name(&path)));
+            }
+            Err(Refusal::NotUp) => {
+                again = false;
+                under = format!("{under} {}", tr!(AGENT_NOT_UP));
+            }
+            Err(Refusal::Budget) => {
+                again = false;
+                under = format!("{under} {}", tr!(BUDGET_STOPS));
+            }
+            // A question has the place over the field and the card is not drawn; and a record of another Thread is not offered at all.
+            Err(Refusal::Asking | Refusal::Moved(_)) => again = false,
+        }
+        Words { title, under, again, warned }
+    }
+
+    /// What the Thread says now of whether it can be spoken to.
+    fn send_facts_of(&self, cx: &App) -> Facts {
+        let log = self.terminal.read(cx).chat();
+        Facts {
+            up: log.is_some_and(|log| log.ready && !log.over),
+            asking: log.is_some_and(|log| log.asked().is_some()),
+            budget_stops: self.words_wait(),
+        }
+    }
+
+    /// The card over the field: the first message that the agent may not have, with the ways to deal with it. Nothing where a question stands, or nothing is offered.
+    pub(super) fn unsent_strip(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        forget_named("chat-unsent");
+        if asking || !self.terminal.read(cx).sends().is_offering() {
+            return None;
+        }
+        let now = self.who_now(cx);
+        let (id, words, count, said) = {
+            let sends = self.terminal.read(cx).sends();
+            let offered = sends.offered(&now);
+            let first = offered.first()?;
+            (first.trace.id.clone(), first.words.clone(), offered.len(), self.unsent_said(first, &now, cx))
+        };
+        let theme = self.theme;
+        let dismiss = id.clone();
+        let back = id.clone();
+        let again = id;
+        // The main way, the last, is the one that cannot do harm: a message that never left is said again at once, and one that may have arrived is read again before it is.
+        let dismiss_way = Way::new("chat-unsent-dismiss", tr!(DISMISS), cx.listener(move |this, _: &ClickEvent, _, cx| this.unsent_dismiss(&dismiss, cx)));
+        let back_way = Way::new("chat-unsent-back", tr!(PUT_IN_FIELD), cx.listener(move |this, _: &ClickEvent, window, cx| this.unsent_put_back(&back, window, cx)));
+        let again_way = said
+            .again
+            .then(|| Way::new("chat-unsent-again", tr!(SEND_AGAIN), cx.listener(move |this, _: &ClickEvent, window, cx| this.unsent_say_again(&again, window, cx))));
+        let ways = match again_way {
+            Some(again_way) if !said.warned => vec![dismiss_way, back_way, again_way.main()],
+            Some(again_way) => vec![dismiss_way, again_way, back_way.main()],
+            None => vec![dismiss_way, back_way.main()],
+        };
+        // The person's own words are what the message is known by: they stand on a row of their own, in the text's ink, and the sentence about it is under them in the quiet one.
+        let words_row = Row::new(("chat-unsent-words", 0)).sign(div()).name(preview(&words)).wraps().mark("chat-unsent-words");
+        let said_row = Row::new(("chat-unsent-said", 0)).sign(div()).quiet().name(said.under).wraps().mark("chat-unsent-body");
+        let mut card = FootCard::new(theme, "chat-unsent", Sign::Warn, said.title).rows([words_row, said_row]).frame_named("chat-unsent-card").ways(ways).width(self.foot_width());
+        if count > 1 {
+            card = card.note(tr_f!("More after this one: {n}", n = count - 1));
+        }
+        Some(card.element())
+    }
+
+    /// `Dismiss`: the message is let go of.
+    pub(super) fn unsent_dismiss(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.terminal.update(cx, |terminal, _| terminal.sends_mut().take_by_id(id)).is_some() {
+            self.sends_save_now(cx);
+            cx.notify();
+        }
+    }
+
+    /// `Put in field`: the message goes at the END of the field, after what is written there (a blank line between), with its chips; the caret, the selection and the files of the draft stay as they
+    /// were; the files that went with the message are attached again as a person attaches them, and what is gone is told in the words that attaching a file that is gone has. Nothing is sent.
+    pub(super) fn unsent_put_back(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.who_now(cx);
+        let Some(sent) = self.terminal.read(cx).sends().offered(&now).into_iter().find(|sent| sent.trace.id == id).cloned() else { return };
+        // Only a message of this Thread comes into its field: the same check as the card's.
+        if send_policy::may_put_back(&sent.trace.who, &now).is_err() {
+            return;
+        }
+        let (text, chips, selected) = {
+            let field = self.composer.read(cx);
+            (field.value().to_string(), prompt_chips::kept(field.tokens(), 0), field.selected_range())
+        };
+        let free = text.trim().is_empty();
+        let (text, chips) = if free { (sent.words.clone(), sent.chips.clone()) } else { put_after(&text, &chips, &sent.words, &sent.chips) };
+        self.composer.update(cx, |input, cx| {
+            input.set_value(prompt_chips::restored(&text, &chips), window, cx);
+            if free {
+                input.set_cursor_position(end_of(&text), window, cx);
+            } else {
+                input.set_selected_range(selected, cx);
+            }
+        });
+        if self.edit_session.is_none() && free {
+            // What is in the field is no message of the history, and the offers that the field had are not for these words.
+            self.recall.let_go();
+        }
+        self.empty = text.trim().is_empty();
+        self.offering = None;
+        self.draft_edited = true;
+        let paths: Vec<PathBuf> = sent.files.iter().filter(|path| !self.files.iter().any(|file| &file.path == *path)).map(PathBuf::from).collect();
+        if !paths.is_empty() {
+            self.attach(&paths, cx);
+        }
+        self.terminal.update(cx, |terminal, _| terminal.sends_mut().take_by_id(id));
+        self.draft_save_now(cx);
+        self.sends_save_now(cx);
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    /// `Send again`: the same words, chips and files go to the agent as a message of the person's, once. Every check is made again here, at the press: the Thread may have become another since the card
+    /// was drawn. The new attempt is written down before the line is asked and takes the place of the old record only when the line took it; a line that refuses leaves the record where it was.
+    pub(super) fn unsent_say_again(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.who_now(cx);
+        let Some(sent) = self.terminal.read(cx).sends().offered(&now).into_iter().find(|sent| sent.trace.id == id).cloned() else { return };
+        let facts = self.send_facts_of(cx);
+        if send_policy::may_say_again(&sent.trace.who, &now, facts, &sent.trace.marks, file_now).is_err() {
+            // The card is drawn again and says why it does not offer the press.
+            cx.notify();
+            return;
+        }
+        let attempt = Attempt::next();
+        let again = sent.trace.again.saturating_add(1);
+        let (words, chips, files) = (sent.words.clone(), sent.chips.clone(), sent.files.clone());
+        let items_before = self.terminal.read(cx).chat().map_or(0, |log| log.items.len());
+        self.keep_request(sent.trace.origin, attempt, words.clone(), chips, files.clone(), again, cx);
+        let taken = self.tell_followed(&chat::Input::Say { text: with_indent(&words), files }, attempt, cx);
+        if !taken {
+            // The line did not take it (the Thread says why, in its own note): the old record is still the only one, and the card stays.
+            self.let_go_of_request(attempt, cx);
+            cx.notify();
+            return;
+        }
+        self.terminal.update(cx, |terminal, _| terminal.sends_mut().take_by_id(id));
+        self.sends_save_now(cx);
+        self.recall.push(&words, &sent.files);
+        let waits = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || waiting_at_end(log) > 0);
+        let from_end = !self.list.read(cx).is_scrolled_up();
+        self.rest.latest.sent(from_end, waits, items_before);
+        self.rest.top.sent(waits, items_before);
+        self.sync(cx);
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chip(start: usize, end: usize) -> SavedChip {
+        SavedChip { start, end, id: "id".into(), label: "label".into() }
+    }
+
+    #[test]
+    fn a_message_goes_after_the_words_of_the_field_with_a_blank_line_and_its_chips_move_with_it() {
+        let (text, chips) = put_after("draft", &[chip(0, 5)], "words", &[chip(0, 5)]);
+        assert_eq!(text, "draft\n\nwords");
+        assert_eq!((chips[0].start, chips[0].end), (0, 5), "the chip of the draft stays where it was");
+        assert_eq!((chips[1].start, chips[1].end), (7, 12), "and the chip of the message is where its words are now");
+        let (text, chips) = put_after("", &[], "words", &[chip(1, 3)]);
+        assert_eq!(text, "words", "a field with nothing in it takes the words as they are");
+        assert_eq!((chips[0].start, chips[0].end), (1, 3));
+        let (text, _) = put_after("draft\n", &[], "words", &[]);
+        assert_eq!(text, "draft\n\nwords", "as much of the blank line as the draft ends with is not made again");
+    }
+
+    #[test]
+    fn the_preview_is_the_first_line_and_a_cut_shows() {
+        assert_eq!(preview("\n  first line\nsecond"), "first line");
+        let long = "x".repeat(PREVIEW + 10);
+        let shown = preview(&long);
+        assert!(shown.ends_with('\u{2026}') && shown.chars().count() == PREVIEW + 1, "{shown}");
+        assert_eq!(preview(""), "");
+    }
+}

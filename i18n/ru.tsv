@@ -10861,3 +10861,17 @@ Combine {n} message	Объединить {n} сообщение	Объедини
 Pick the message next to it to combine them	Выберите соседнее сообщение, чтобы объединить их
 Its words were changed. Splitting brings back the messages it was made of and drops the change.	Текст был изменён. Разделение вернёт исходные сообщения и отбросит изменения.
 Combined: {n}	Объединено: {n}
+
+# A message of the person's that the agent may not have (src/chat_ui/unsent.rs)
+Message not sent	Сообщение не отправлено
+Message may not have arrived	Сообщение могло не дойти
+The connection broke before it left.	Соединение оборвалось до отправки.
+The connection broke before the agent was heard to have it. Sending it again could do the work twice.	Соединение оборвалось раньше, чем стало слышно, что сообщение у агента. Повторная отправка может выполнить работу дважды.
+The window closed before it was known to have arrived. Sending it again could do the work twice.	Окно закрылось, и неизвестно, дошло ли сообщение. Повторная отправка может выполнить работу дважды.
+The earlier messages of this Thread could not be loaded, so this cannot be checked.	Прошлые сообщения этого Треда не удалось загрузить, поэтому проверить нельзя.
+A file that went with it is gone: {name}	Файла, который шёл с ним, больше нет: {name}
+A file that went with it has changed: {name}	Файл, который шёл с ним, изменился: {name}
+The agent is not running.	Агент не запущен.
+The budget of the Task stops what is said.	Бюджет задачи не даёт ничего отправить.
+Put in field	Вернуть в поле
+More after this one: {n}	Ещё после этого: {n}

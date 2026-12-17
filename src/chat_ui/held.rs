@@ -200,7 +200,11 @@ impl ChatView {
             }
             #[cfg(all(test, feature = "offscreen"))]
             window_tests::told(&say);
-            if !self.terminal.read(cx).send_chat(&say) {
+            // What waited is a message of the person's as any other: the pane's book follows it from the hand-over, and its file has it before the line is asked (`unsent.rs`).
+            let attempt = crate::session::Attempt::next();
+            self.keep_request(crate::send_policy::Origin::Typed, attempt, held.words.clone(), Vec::new(), held.files.clone(), 0, cx);
+            if !self.terminal.read(cx).send_chat_marked(&say, attempt) {
+                self.let_go_of_request(attempt, cx);
                 self.restart_prelude = saved;
                 break;
             }

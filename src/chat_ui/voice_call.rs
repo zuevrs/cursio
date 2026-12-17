@@ -101,7 +101,11 @@ impl ChatView {
             window_tests::told(&input);
             window_tests::told_by(self.terminal.read(cx).chat().and_then(|log| log.session.clone()), &input);
         }
+        // The same book and the same file as a typed message have (`unsent.rs`), written before the line is asked: a spoken message that the agent may not have is offered over the field with
+        // the same ways, and a refused one leaves nothing behind.
+        self.keep_request(crate::send_policy::Origin::Spoken, attempt, words.to_string(), Vec::new(), Vec::new(), 0, cx);
         if !self.terminal.read(cx).send_chat_marked(&input, attempt) {
+            self.let_go_of_request(attempt, cx);
             self.restart_prelude = saved_prelude;
             return Err(Refusal::LinkDown);
         }

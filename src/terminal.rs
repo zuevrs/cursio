@@ -39,7 +39,7 @@ mod link_word;
 mod reset;
 mod sends;
 mod voice_tap;
-pub(crate) use sends::Sent;
+pub(crate) use sends::{Sent, Trace};
 pub use early::PREVIEW_HOLD;
 pub use link_word::LinkWord;
 

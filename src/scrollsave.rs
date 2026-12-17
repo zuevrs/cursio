@@ -82,8 +82,8 @@ pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0)
 }
 
-/// A checksum (FNV-1a): it says that what was read is what was written, not that nobody changed it.
-fn checksum(bytes: &[u8]) -> u64 {
+/// A checksum (FNV-1a): it says that what was read is what was written, not that nobody changed it. It also names the files that are kept by a key (`draft_path`, `queue_path`, `sends_kept::path`).
+pub(crate) fn checksum(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for byte in bytes {
         hash ^= u64::from(*byte);

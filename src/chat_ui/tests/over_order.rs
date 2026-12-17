@@ -8,11 +8,12 @@ fn rank(kind: Over) -> usize {
     match kind {
         Over::Leaving => 0,
         Over::Budget => 1,
-        Over::Continuing => 2,
-        Over::Compact => 3,
-        Over::Lost => 4,
-        Over::Notice => 5,
-        Over::Ahead => 6,
+        Over::Unsent => 2,
+        Over::Continuing => 3,
+        Over::Compact => 4,
+        Over::Lost => 5,
+        Over::Notice => 6,
+        Over::Ahead => 7,
     }
 }
 
@@ -23,7 +24,9 @@ fn the_order_names_every_kind_once_and_puts_what_stops_the_person_before_what_of
     ranks.dedup();
     assert_eq!(ranks.len(), Over::ORDER.len());
     // A switch that waits and a budget that holds every send come before the offers; the offers before what only gives back or tells.
-    assert!(rank(Over::Leaving) < rank(Over::Budget) && rank(Over::Budget) < rank(Over::Continuing));
+    // (Mended to the new fact: the person's own message that the agent may not have stands after the budget and before every offer to go on, for a `Continue` would go on from a turn that
+    // the agent never began.)
+    assert!(rank(Over::Leaving) < rank(Over::Budget) && rank(Over::Budget) < rank(Over::Unsent) && rank(Over::Unsent) < rank(Over::Continuing));
     assert!(rank(Over::Continuing) < rank(Over::Compact) && rank(Over::Compact) < rank(Over::Lost));
     assert!(rank(Over::Lost) < rank(Over::Notice) && rank(Over::Notice) < rank(Over::Ahead));
 }
@@ -40,15 +43,15 @@ fn of_every_set_of_kinds_that_want_to_stand_the_first_of_the_order_does_and_no_o
         let wants = |kind: Over| set & (1 << rank(kind)) != 0;
         let drawn = stands(wants, false);
         let first = Over::ORDER.iter().copied().find(|kind| wants(*kind));
-        assert_eq!(drawn.first().copied(), first, "set {set:07b}: the first that wants stands");
-        assert!(drawn.len() <= 1, "set {set:07b}: never two at once: {drawn:?}");
+        assert_eq!(drawn.first().copied(), first, "set {set:08b}: the first that wants stands");
+        assert!(drawn.len() <= 1, "set {set:08b}: never two at once: {drawn:?}");
     }
 }
 
 #[test]
 fn a_question_of_the_thread_takes_the_place_before_any_kind_is_asked_and_a_kind_that_draws_nothing_leaves_it_free() {
     for set in 0u32..(1 << Over::ORDER.len()) {
-        assert!(stands(|kind| set & (1 << rank(kind)) != 0, true).is_empty(), "set {set:07b}: nothing stands over the question's card");
+        assert!(stands(|kind| set & (1 << rank(kind)) != 0, true).is_empty(), "set {set:08b}: nothing stands over the question's card");
     }
     let mut held = Held::begin(false);
     assert_eq!(held.take(None::<u8>), None);

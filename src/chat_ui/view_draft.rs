@@ -499,7 +499,7 @@ impl ChatView {
     /// The Computer that the words of this Thread are kept for (`""` is this one): the one the window said (`set_machine`), and until it says, the one whose server holds the pane.
     /// A Thread is made, and reads its words, before the window can tell it where it is (`Workspace::chat_changed_with` says so after `ChatView::new`), and every server numbers its
     /// panes from 1: read under this Mac's keys, the first words of pane 7 of a Computer were those of pane 7 here, and the Thread then kept writing and letting go under them.
-    fn draft_machine(&self, cx: &App) -> String {
+    pub(super) fn draft_machine(&self, cx: &App) -> String {
         self.machine.clone().or_else(|| self.terminal.read(cx).computer()).unwrap_or_default()
     }
 
@@ -556,6 +556,27 @@ impl ChatView {
         for (old, _) in &moved {
             if !now_held.contains(old) && !stays.contains(old) {
                 crate::scrollsave::clear_draft_in(&state_dir, &[pane_draft_key(machine, *old)]);
+            }
+        }
+        Self::carry_sends_of_a_restart(&state_dir, machine, &moved);
+    }
+
+    /// The messages that the agent may not have go the way of the words (`carry_drafts_of_a_restart`): to the number that the pane has now, never over a file that holds some, and the file of a number
+    /// that no pane has now is let go of. A file that could not be written stays where it was. Every number is read before any is written.
+    fn carry_sends_of_a_restart(state_dir: &std::path::Path, machine: &str, moved: &[(u32, u32)]) {
+        let records: Vec<Vec<crate::sends_kept::Kept>> =
+            moved.iter().map(|(old, _)| crate::sends_kept::read_in(state_dir, &[pane_draft_key(machine, *old)])).collect();
+        let mut stays: Vec<u32> = Vec::new();
+        for ((old, new), kept) in moved.iter().zip(records) {
+            // A number that holds the records of a pane that is gone is written over, and let go of where the pane that came from `old` had none, as the words are.
+            if crate::sends_kept::write_in(state_dir, &[pane_draft_key(machine, *new)], &kept).is_err() {
+                stays.push(*old);
+            }
+        }
+        let now_held: Vec<u32> = moved.iter().map(|(_, new)| *new).collect();
+        for (old, _) in moved {
+            if !now_held.contains(old) && !stays.contains(old) {
+                crate::sends_kept::clear_in(state_dir, &[pane_draft_key(machine, *old)]);
             }
         }
     }
@@ -842,6 +863,8 @@ impl ChatView {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else { return };
         let numbers: Vec<String> = self.draft_keys_all(cx).into_iter().filter(|key| key.starts_with("chat-pane:")).collect();
         crate::scrollsave::clear_draft_in(&state_dir, &numbers);
+        // The messages that the agent may not have are the same: the session's file keeps them for the Thread that is resumed, the number's file would be read by a pane that is given the number.
+        crate::sends_kept::clear_in(&state_dir, &numbers);
     }
 
     pub(super) fn restore_pending_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -983,6 +1006,8 @@ impl ChatView {
         self.flush_held(cx);
         // The offer of `Continue where it stopped` is for the Thread as it came back, and is put down once a turn runs or a message is said in it.
         self.settle_continue_offer(cx);
+        // What was said and is not yet in the rows is asked of them once they are to be read, and the file of it is written when it changed (`unsent.rs`).
+        self.sends_follow(cx);
         // A change of the model or of the effort that the agent makes by itself is said in the Thread at once (`model_change.rs`).
         self.watch_the_model(cx);
         // The card that asks before a switch of agent ends what it left running goes when there is nothing left to ask about (`leaving.rs`).
@@ -1503,8 +1528,6 @@ impl ChatView {
             self.take_up_the_pointer(cx);
             let saved_prelude = self.restart_prelude.clone();
             let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, &text);
-            // The attempt of the message that the line follows to the server, once it was given to the line (`send_recovery`).
-            let mut followed = None;
             let sent = if !ready {
                 if chat::too_long_to_say(&chat::Input::Say { text: outbound.clone(), files: files.clone() }) {
                     self.terminal.update(cx, |terminal, cx| terminal.note(Reason::NotSentTooLong.at(Spot::Note), cx));
@@ -1521,7 +1544,17 @@ impl ChatView {
             } else {
                 let steered = steer_at.map(|at| (at, outbound.clone()));
                 let attempt = Attempt::next();
+                // The pane's book follows the message from here, and its file has it BEFORE the line is asked: the words as the field holds them, the chips that stand in them and the paths of the
+                // files (`unsent.rs`). A line that refuses takes the record back, and the words stay in the field.
+                let (words, chips) = {
+                    let field = self.composer.read(cx);
+                    (field.value().to_string(), prompt_chips::kept(field.tokens(), 0))
+                };
+                self.keep_request(crate::send_policy::Origin::Typed, attempt, words, chips, said_files.clone(), 0, cx);
                 let said = self.tell_followed(&self.say_input(outbound, files), attempt, cx);
+                if !said {
+                    self.let_go_of_request(attempt, cx);
+                }
                 followed = said.then_some(attempt);
                 if said && let Some((at, text)) = steered {
                     self.tell(&chat::Input::SendNow { at, text }, cx);
@@ -1538,12 +1571,6 @@ impl ChatView {
                 // The chips of the words are kept with them, for the arrow to bring them back as chips.
                 let field = self.composer.read(cx);
                 self.recall.keep(field.value().as_ref(), prompt_chips::kept(field.tokens(), 0));
-                // The line tells afterwards what became of the message, and the pane keeps what is needed to write it again until then: the words as the field holds them, the chips that
-                // stand in them and the paths of the files (`send_recovery`).
-                if let Some(attempt) = followed {
-                    let (words, chips) = (field.value().to_string(), prompt_chips::kept(field.tokens(), 0));
-                    self.follow_send(attempt, words, chips, said_files.clone(), cx);
-                }
             } else {
                 self.restart_prelude = saved_prelude;
             }

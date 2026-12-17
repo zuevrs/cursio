@@ -64,7 +64,7 @@ const CORE: &[&str] = &[
     // `schedule_check` runs the free check of an Automation (a program, read by what it printed) and `schedule_make` reads `cursio automation add|edit|remove` and writes the config: the scheduler, the session
     // server and the command line ask for them, and neither draws or reads a window.
     "schedule_agent_word", "schedule_check", "schedule_cmd", "schedule_make", "schedule_words", "scheduler",
-    "screen", "scrollback_kept", "scrollsave", "server",
+    "screen", "scrollback_kept", "scrollsave", "send_policy", "sends_kept", "server",
     "server_cmd", "session_index", "sessions", "setting_cli", "sha256", "shellint", "sign_in_refused", "small_jobs", "snapshot",
     "ssh_agent", "ssh_ask", "start_folder", "start_log", "start_prompt", "stdio", "stop_watch", "stuck_disk", "suggest",
     "switch_timeline", "tab_names", "term_images", "text_find", "thread_scratch", "thread_states", "thread_titles",

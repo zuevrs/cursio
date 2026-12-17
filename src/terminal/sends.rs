@@ -1,15 +1,23 @@
-//! The messages that a Thread said to its agent and that the window follows until the server is known to have read them (`Session::input_marked`).
+//! The messages that a Thread said to its agent and that the window follows until the Thread is known to have them (`Session::input_marked`).
 //!
-//! A message leaves the field as soon as the line to the session server has taken it. What happens to it from there is told by the line, once for each message (`Incoming::Attempt`):
-//! the server read it (and nothing is said), it never left the window, or the line ended before it was known. The last two are the ones a person may want to write again, so the
-//! words, the chips that stood in them and the files that went with them are kept here, in the pane's own terminal (a message that was lost on one pane is never offered on another,
-//! and it goes with the pane), until the person brings them back by hand (`ChatView::bring_back_unsent`) or the Thread is let go of. Nothing is sent again by the window, and nothing
-//! of this is written to disk: the book is what a window remembers of its own messages, no more.
+//! A message leaves the field as soon as the line to the session server has taken it. What happens to it from there is told by two witnesses, and the book keeps it until both are done with it:
 //!
-//! Which message is which is the attempt that was made for it, never its words: two messages of the same words, with the same files or none, are two attempts.
+//! - the line says, once for each message (`Incoming::Attempt`), that the server read it (and nothing is said of that), that it never left the window, or that the line ended before it was known.
+//!   The last two are the ones a person may want to write again, so the words, the chips that stood in them and the files that went with them are kept here, in the pane's own terminal (a message
+//!   that was lost on one pane is never offered on another, and it goes with the pane), until the person brings them back (`ChatView::bring_back_unsent`, `unsent.rs`) or the Thread is let go of;
+//! - the Thread's rows say whether the agent took the message up. A message that the server read is `Accepted` and no more: it stays here, out of the line's follow, until the rows show it
+//!   (`reconcile`, with the one rule of `send_policy::settled`: the rows are counted, never read), so that a window that ends between the server and the agent still has its words.
+//!
+//! What is open is written to a file by the view (`sends_kept`), which asks `records` whenever `rev` moves, and read back by the next window (`adopt`): such a record is `unchecked` until the Thread
+//! has been looked at, and offers nothing before. Nothing is sent again by the window: every road out of here is a press of the person's.
+//!
+//! Which message is which is the attempt that was made for it and the id that it carries (`send_policy::new_id`), never its words: two messages of the same words, with the same files or none,
+//! are two attempts.
 
 use super::*;
 use crate::scrollsave::SavedChip;
+use crate::send_policy::{self, KeptFile, Origin, Pending, Shown, Standing, Who};
+use crate::sends_kept::Kept;
 use crate::session::{Attempt, Outcome};
 
 /// How many messages of a Thread are kept at once, followed or lost. The line follows no more than this many at a time (`session::sends::MOST_AFLOAT`) and refuses the rest, so that
@@ -25,6 +33,29 @@ pub(crate) enum Doubt {
     Unsure,
 }
 
+/// What a message of the person's carries besides its words: who it was said to, where the Thread stood, and where it stands now.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Trace {
+    /// The attempt's name, kept in the file and never made of the words.
+    pub(crate) id: String,
+    pub(crate) origin: Origin,
+    pub(crate) standing: Standing,
+    /// How many messages of the person's the Thread showed when this one was handed to the line.
+    pub(crate) rows_before: usize,
+    /// When it was handed over, in seconds since 1970.
+    pub(crate) at: u64,
+    /// The Thread it was said in.
+    pub(crate) who: Who,
+    /// How many times in a row the same words went again by a press: 0 for the first attempt.
+    pub(crate) again: u8,
+    /// What the files that went with it were, to tell them from another file at the same path.
+    pub(crate) marks: Vec<KeptFile>,
+    /// It was read from the file of a window before this one.
+    pub(crate) earlier: bool,
+    /// It was read from the file and the Thread has not been looked at for it yet: it is not offered, and not counted as lost, before.
+    pub(crate) unchecked: bool,
+}
+
 /// A message of the person's as the field held it when it was sent: what is needed to write it again.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Sent {
@@ -37,38 +68,154 @@ pub(crate) struct Sent {
     pub(crate) files: Vec<String>,
     /// What was told of it, once it was told.
     doubt: Option<Doubt>,
+    /// Its place in the order that the messages were handed over in, given by the book.
+    seq: u64,
+    pub(crate) trace: Trace,
 }
 
 impl Sent {
+    /// A typed message that the Thread has shown no row for yet, with nothing of the Thread it was said in (the tests' way to make one; the view makes them with `said`).
+    #[cfg(test)]
     pub(crate) fn new(attempt: Attempt, words: String, chips: Vec<SavedChip>, files: Vec<String>) -> Sent {
-        Sent { attempt, words, chips, files, doubt: None }
+        let marks = files.iter().map(|path| KeptFile { path: path.clone(), size: 0, modified: 0 }).collect();
+        let trace = Trace {
+            id: send_policy::new_id(),
+            origin: Origin::Typed,
+            standing: Standing::Sending,
+            rows_before: 0,
+            at: crate::scrollsave::now(),
+            who: Who::default(),
+            again: 0,
+            marks,
+            earlier: false,
+            unchecked: false,
+        };
+        Sent { attempt, words, chips, files, doubt: None, seq: 0, trace }
+    }
+
+    /// A message with the trace that the view made for it.
+    pub(crate) fn said(attempt: Attempt, words: String, chips: Vec<SavedChip>, files: Vec<String>, trace: Trace) -> Sent {
+        Sent { attempt, words, chips, files, doubt: None, seq: 0, trace }
+    }
+
+    /// The message that a file holds, as a window finds it: it is `earlier`, and nobody follows it on the line.
+    fn from_kept(kept: Kept) -> Sent {
+        let doubt = match kept.standing {
+            Standing::NotSent => Some(Doubt::NotSent),
+            Standing::Unknown => Some(Doubt::Unsure),
+            _ => None,
+        };
+        let files = kept.files.iter().map(|file| file.path.clone()).collect();
+        let trace = Trace {
+            id: kept.id,
+            origin: kept.origin,
+            standing: kept.standing,
+            rows_before: kept.rows_before,
+            at: kept.at,
+            who: kept.who,
+            again: kept.again,
+            marks: kept.files,
+            earlier: true,
+            unchecked: true,
+        };
+        Sent { attempt: Attempt::next(), words: kept.words, chips: kept.chips, files, doubt, seq: 0, trace }
+    }
+
+    /// The record of it, as the file keeps it.
+    pub(crate) fn kept(&self) -> Kept {
+        Kept {
+            id: self.trace.id.clone(),
+            origin: self.trace.origin,
+            standing: self.trace.standing,
+            words: self.words.clone(),
+            chips: self.chips.clone(),
+            files: self.trace.marks.clone(),
+            rows_before: self.trace.rows_before,
+            at: self.trace.at,
+            who: self.trace.who.clone(),
+            again: self.trace.again,
+        }
+    }
+
+    /// Where it stands in the order that the messages were handed over in: what a file brought comes before what this window handed over.
+    fn order(&self) -> (bool, u64) {
+        (!self.trace.earlier, self.seq)
+    }
+
+    /// Whether the person is to be offered something for it now: it is not on its way, was not taken up, and the Thread has been looked at for it.
+    fn is_offered(&self) -> bool {
+        !self.trace.unchecked && send_policy::offer(self.trace.origin, self.trace.standing).is_some()
+    }
+
+    /// Whether it was said in the Thread that is `now`. What a file holds of another Thread (the number of a pane that another Thread has now, a conversation that the pane has left) is not
+    /// counted against this Thread's rows and is not offered in it, and it stays in the file as it was.
+    fn is_of(&self, now: &Who) -> bool {
+        self.trace.who.moved_to(now).is_none()
+    }
+
+    /// Whether the Up arrow of the field brings it back: the person wrote it there, and it is told as lost.
+    fn is_in_the_arrow(&self) -> bool {
+        self.doubt.is_some() && !self.trace.unchecked && self.trace.origin.is_in_the_arrow()
     }
 }
 
 /// The messages that one Thread follows, in the order that they were sent.
 #[derive(Default)]
 pub(crate) struct Sends {
+    /// What the line follows and what it told as lost, and what a file brought: nothing here has been seen in the rows.
     kept: VecDeque<Sent>,
+    /// What the server read and the rows have not shown yet.
+    accepted: VecDeque<Sent>,
+    next_seq: u64,
+    /// Counts every change of what is open, so that the view writes the file when it moved and not otherwise.
+    rev: u64,
 }
 
 impl Sends {
+    /// How often what is open has changed.
+    pub(crate) fn rev(&self) -> u64 {
+        self.rev
+    }
+
     /// A message was given to the line: it is followed from now on. When the book is full the oldest message that is already told as lost is let go of first (the arrow up of the
     /// field still has its words, as it has for everything that was sent), then the oldest one that is not.
-    pub(crate) fn follow(&mut self, sent: Sent) {
+    pub(crate) fn follow(&mut self, mut sent: Sent) {
         if self.kept.len() >= MOST_KEPT {
             let at = self.kept.iter().position(|kept| kept.doubt.is_some()).unwrap_or(0);
             self.kept.remove(at);
         }
+        self.next_seq += 1;
+        sent.seq = self.next_seq;
         self.kept.push_back(sent);
+        self.rev += 1;
     }
 
-    /// What the line says became of the message of `attempt`: nothing is said of one that the server read, and it is let go of; one that went wrong is kept and told the
-    /// first time only. It says what the person is to be told, or nothing for a message that is not in the book (it was let go of, or it is another Thread's).
+    /// The line refused the message of `attempt`: it never left the window, its words are in the field still, and the book has nothing to follow.
+    pub(crate) fn withdraw(&mut self, attempt: Attempt) -> bool {
+        let Some(at) = self.kept.iter().position(|sent| sent.attempt == attempt) else { return false };
+        self.kept.remove(at);
+        self.rev += 1;
+        true
+    }
+
+    /// What the line says became of the message of `attempt`: nothing is said of one that the server read, and the line lets go of it (it is `Accepted`, and stays in the book
+    /// until the rows show it); one that went wrong is kept and told the first time only. It says what the person is to be told, or nothing for a message that is not in the
+    /// book (it was let go of, the rows showed it first, or it is another Thread's).
     pub(crate) fn settle(&mut self, attempt: Attempt, outcome: Outcome) -> Option<Doubt> {
         let at = self.kept.iter().position(|sent| sent.attempt == attempt)?;
         let doubt = match outcome {
             Outcome::Heard => {
-                self.kept.remove(at);
+                let mut sent = self.kept.remove(at)?;
+                self.rev += 1;
+                // The agent may show no row for a command: what the server read of one is not kept to be looked for in the rows.
+                if send_policy::may_show_no_row(&sent.words) {
+                    return None;
+                }
+                sent.trace.standing = sent.trace.standing.heard();
+                if self.accepted.len() >= MOST_KEPT {
+                    self.accepted.pop_front();
+                }
+                self.accepted.push_back(sent);
                 return None;
             }
             Outcome::NotSent => Doubt::NotSent,
@@ -79,24 +226,143 @@ impl Sends {
             return None;
         }
         sent.doubt = Some(doubt);
+        sent.trace.standing = match doubt {
+            Doubt::NotSent => sent.trace.standing.never_left(),
+            Doubt::Unsure => sent.trace.standing.unsure(),
+        };
+        self.rev += 1;
         Some(doubt)
     }
 
-    /// Whether some message was told as lost and is still here to be brought back.
+    /// Whether some message that the person wrote in the field was told as lost and is still here to be brought back.
     pub(crate) fn has_lost(&self) -> bool {
-        self.kept.iter().any(|sent| sent.doubt.is_some())
+        self.kept.iter().any(Sent::is_in_the_arrow)
     }
 
     /// The message that was lost first and has not been brought back: the messages come back in the order that they were written, so that said again they are said in that order.
     pub(crate) fn take_lost(&mut self) -> Option<Sent> {
-        let at = self.kept.iter().position(|sent| sent.doubt.is_some())?;
+        let at = self.kept.iter().position(Sent::is_in_the_arrow)?;
+        self.rev += 1;
         self.kept.remove(at)
     }
 
-    /// How many messages are in the book, whatever became of them (for the tests).
+    /// The messages that the person is offered something for in the Thread that is `now`, oldest first.
+    pub(crate) fn offered(&self, now: &Who) -> Vec<&Sent> {
+        let mut offered: Vec<&Sent> = self.kept.iter().filter(|sent| sent.is_offered() && sent.is_of(now)).collect();
+        offered.sort_by_key(|sent| sent.order());
+        offered
+    }
+
+    /// Whether the card has something to offer for any message of any Thread (a cheap question, asked at every frame): who it was said in is asked of the ones that are.
+    pub(crate) fn is_offering(&self) -> bool {
+        self.kept.iter().any(Sent::is_offered)
+    }
+
+    /// The message with this id, taken out of the book: the person put it back, said it again or let it go.
+    pub(crate) fn take_by_id(&mut self, id: &str) -> Option<Sent> {
+        let at = self.kept.iter().position(|sent| sent.trace.id == id)?;
+        self.rev += 1;
+        self.kept.remove(at)
+    }
+
+    /// The messages that the file of a window before this one held, under the keys of this Thread: they are put in the order that they were handed over in, before any that this window handed
+    /// over, and are not offered until the Thread has been looked at (`reconcile`). One that is in the book already (the same id, which the file under a second key of the Thread holds too) is
+    /// not taken twice. Whether it took any.
+    pub(crate) fn adopt(&mut self, records: Vec<Kept>) -> bool {
+        let mut any = false;
+        for record in records {
+            if self.kept.iter().chain(self.accepted.iter()).any(|sent| sent.trace.id == record.id) {
+                continue;
+            }
+            let mut sent = Sent::from_kept(record);
+            self.next_seq += 1;
+            sent.seq = self.next_seq;
+            if self.kept.len() >= MOST_KEPT {
+                self.kept.pop_front();
+            }
+            self.kept.push_back(sent);
+            any = true;
+        }
+        if any {
+            // What was handed over in this window before the file was read stands after what the file held.
+            self.kept.make_contiguous().sort_by_key(Sent::order);
+            self.rev += 1;
+        }
+        any
+    }
+
+    /// Whether the rows of the Thread are worth asking: some message may yet be shown in them, or has not been looked for since a file brought it.
+    pub(crate) fn needs_a_look(&self) -> bool {
+        self.kept.iter().chain(self.accepted.iter()).any(|sent| sent.trace.unchecked || sent.trace.standing.is_open())
+    }
+
+    /// Settles every message of the Thread that is `now` that may yet be shown by what the Thread shows (`send_policy::settled`): the ones that the rows show leave the book; one that came from a
+    /// file and that the rows do not show becomes what it was not before, a message that may not have arrived (or one that never left, as it was), and is offered from now on. A message of
+    /// another Thread is not asked of these rows at all. Whether anything changed.
+    pub(crate) fn reconcile(&mut self, shown: Shown, now: &Who) -> bool {
+        // Every message, in the order that it was handed over in: (its place in that order, in `accepted`, place).
+        let mut order: Vec<((bool, u64), bool, usize)> =
+            self.kept.iter().enumerate().filter(|(_, sent)| sent.is_of(now)).map(|(at, sent)| (sent.order(), false, at)).collect();
+        order.extend(self.accepted.iter().enumerate().filter(|(_, sent)| sent.is_of(now)).map(|(at, sent)| (sent.order(), true, at)));
+        order.sort();
+        let pending: Vec<Pending> = order
+            .iter()
+            .map(|(_, accepted, place)| {
+                let sent = if *accepted { &self.accepted[*place] } else { &self.kept[*place] };
+                Pending { standing: sent.trace.standing, rows_before: sent.trace.rows_before }
+            })
+            .collect();
+        let now = send_policy::settled(&pending, shown);
+        let mut changed = false;
+        let (mut drop_kept, mut drop_accepted) = (Vec::new(), Vec::new());
+        for (each, standing) in order.iter().zip(now) {
+            let (_, accepted, place) = *each;
+            let sent = if accepted { &mut self.accepted[place] } else { &mut self.kept[place] };
+            if standing.is_taken() {
+                if accepted { drop_accepted.push(place) } else { drop_kept.push(place) }
+                changed = true;
+            } else if sent.trace.unchecked {
+                sent.trace.unchecked = false;
+                sent.trace.standing = standing.after_a_restart();
+                sent.doubt = match sent.trace.standing {
+                    Standing::NotSent => Some(Doubt::NotSent),
+                    Standing::Unknown => Some(Doubt::Unsure),
+                    _ => sent.doubt,
+                };
+                changed = true;
+            }
+        }
+        drop_kept.sort_unstable_by(|a, b| b.cmp(a));
+        drop_accepted.sort_unstable_by(|a, b| b.cmp(a));
+        for place in drop_kept {
+            self.kept.remove(place);
+        }
+        for place in drop_accepted {
+            self.accepted.remove(place);
+        }
+        if changed {
+            self.rev += 1;
+        }
+        changed
+    }
+
+    /// What is open, as the file keeps it, in the order that it was handed over in.
+    pub(crate) fn records(&self) -> Vec<Kept> {
+        let mut all: Vec<&Sent> = self.kept.iter().chain(self.accepted.iter()).collect();
+        all.sort_by_key(|sent| sent.order());
+        all.into_iter().map(Sent::kept).collect()
+    }
+
+    /// How many messages are in the book, whatever became of them (for the tests): the ones that the line follows and the ones that it told as lost.
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.kept.len()
+    }
+
+    /// How many messages the server read that the rows have not shown yet (for the tests).
+    #[cfg(test)]
+    pub(crate) fn accepted_len(&self) -> usize {
+        self.accepted.len()
     }
 
     /// The attempts that are in the book, oldest first (for the tests).
@@ -112,16 +378,27 @@ const NOT_SENT: &str = tr_const!("Not sent: the connection broke first, so the U
 const MAY_NOT_HAVE_ARRIVED: &str = tr_const!("May not have arrived: the connection broke after, so the Up arrow in an empty field brings it back");
 
 impl Terminal {
-    /// A message of the person's was given to the line, which follows it (`Session::input_marked`): the window keeps what is needed to write it again until it is known to have arrived.
+    /// A message of the person's was given to the line, which follows it (`Session::input_marked`): the window keeps what is needed to write it again until the Thread is known to have it.
     pub(crate) fn follow_send(&mut self, sent: Sent) {
         self.sends.follow(sent);
+    }
+
+    /// The line refused a message that was put in the book before it was asked (`ChatView::keep_request` writes the record first): nothing is followed.
+    pub(crate) fn unfollow_send(&mut self, attempt: Attempt) -> bool {
+        self.sends.withdraw(attempt)
     }
 
     /// What the line says became of a message that was followed: the first time that it went wrong it is said in the Thread, as a plain note that stays where it was said (a red note
     /// is wiped by the Thread that is told again after the line is mended, and this is just the time that a person needs it).
     pub(super) fn hear_attempt(&mut self, attempt: Attempt, outcome: Outcome, cx: &mut Context<Self>) {
         self.tap.settled(attempt, outcome);
-        let Some(doubt) = self.sends.settle(attempt, outcome) else { return };
+        let before = self.sends.rev();
+        let doubt = self.sends.settle(attempt, outcome);
+        // What the line said changed what is open, and the view keeps what is open in a file: it looks when the pane says it changed.
+        if self.sends.rev() != before {
+            cx.notify();
+        }
+        let Some(doubt) = doubt else { return };
         let words = match doubt {
             Doubt::NotSent => tr!(NOT_SENT),
             Doubt::Unsure => tr!(MAY_NOT_HAVE_ARRIVED),
@@ -129,7 +406,7 @@ impl Terminal {
         self.note_plainly(&words, cx);
     }
 
-    /// Whether a message of this Thread was told as lost and can be brought back.
+    /// Whether a message that the person wrote in the field was told as lost and can be brought back.
     pub(crate) fn has_lost_send(&self) -> bool {
         self.sends.has_lost()
     }
@@ -137,6 +414,15 @@ impl Terminal {
     /// The message that was told as lost first, taken out of the book to be put on the field again.
     pub(crate) fn take_lost_send(&mut self) -> Option<Sent> {
         self.sends.take_lost()
+    }
+
+    /// The book of this Thread's messages, for the view that keeps it in a file and offers what is open.
+    pub(crate) fn sends(&self) -> &Sends {
+        &self.sends
+    }
+
+    pub(crate) fn sends_mut(&mut self) -> &mut Sends {
+        &mut self.sends
     }
 
     /// What the line would say of a message, handed to the pane by a test: the pane of a test window has no server that says anything.
@@ -160,14 +446,19 @@ mod tests {
         Sent::new(attempt, words.to_string(), Vec::new(), files.iter().map(|file| file.to_string()).collect())
     }
 
+    // Mended to the new fact: the line lets go of a message that the server read and says nothing, as it always did, but the book keeps it as `Accepted` until the rows show it (it was let go
+    // of altogether), so that a window that ends between the server and the agent still has the words.
     #[test]
-    fn a_message_that_the_server_read_is_let_go_of_and_nothing_is_said() {
+    fn a_message_that_the_server_read_is_let_go_of_by_the_line_and_nothing_is_said() {
         let mut book = Sends::default();
         let attempt = Attempt::next();
         book.follow(sent(attempt, "hello", &[]));
         assert_eq!(book.settle(attempt, Outcome::Heard), None);
-        assert_eq!(book.len(), 0);
+        assert_eq!(book.len(), 0, "the line follows it no more");
         assert!(!book.has_lost());
+        // The server's word is not the agent's: the message stays in the book as one that was read, until the rows show it.
+        assert_eq!(book.accepted_len(), 1);
+        assert!(book.offered(&Who::default()).is_empty(), "and nothing is offered for a message that is on its way");
     }
 
     #[test]
@@ -223,5 +514,177 @@ mod tests {
         assert_eq!(book.len(), MOST_KEPT);
         assert!(!book.has_lost(), "the one that was told went first");
         assert_eq!(book.attempts(), afloat[3..].to_vec(), "then the oldest that is still on its way");
+    }
+
+    fn at_rows(attempt: Attempt, words: &str, rows_before: usize) -> Sent {
+        let mut message = sent(attempt, words, &[]);
+        message.trace.rows_before = rows_before;
+        message
+    }
+
+    #[test]
+    fn a_message_that_the_server_read_leaves_the_book_when_the_rows_show_it_and_not_before() {
+        let mut book = Sends::default();
+        let attempt = Attempt::next();
+        book.follow(at_rows(attempt, "hello", 3));
+        assert_eq!(book.settle(attempt, Outcome::Heard), None);
+        assert!(!book.reconcile(Shown { users: 3, ended: 3 }, &Who::default()), "no new row: nothing changed");
+        assert_eq!(book.accepted_len(), 1);
+        assert!(book.reconcile(Shown { users: 4, ended: 3 }, &Who::default()));
+        assert_eq!(book.accepted_len(), 0, "the agent took it up");
+        assert!(book.records().is_empty());
+    }
+
+    #[test]
+    fn the_rows_showing_a_message_before_the_line_says_so_leave_the_line_with_nothing_to_report() {
+        let mut book = Sends::default();
+        let attempt = Attempt::next();
+        book.follow(at_rows(attempt, "quick", 0));
+        assert!(book.reconcile(Shown { users: 1, ended: 0 }, &Who::default()));
+        assert_eq!(book.settle(attempt, Outcome::Unsure), None, "the message is in the Thread: no note says that it may not have arrived");
+        assert!(book.records().is_empty());
+    }
+
+    #[test]
+    fn two_identical_messages_are_settled_one_row_each_and_never_both_by_the_first() {
+        let mut book = Sends::default();
+        let (first, second) = (Attempt::next(), Attempt::next());
+        book.follow(at_rows(first, "same words", 2));
+        book.follow(at_rows(second, "same words", 2));
+        book.settle(first, Outcome::Heard);
+        book.settle(second, Outcome::Heard);
+        assert!(book.reconcile(Shown { users: 3, ended: 0 }, &Who::default()));
+        assert_eq!(book.accepted_len(), 1, "one row is one message's");
+        assert!(book.reconcile(Shown { users: 4, ended: 0 }, &Who::default()));
+        assert_eq!(book.accepted_len(), 0);
+    }
+
+    fn earlier(id: &str, standing: Standing, rows_before: usize) -> Kept {
+        Kept {
+            id: id.into(),
+            origin: Origin::Typed,
+            standing,
+            words: format!("words of {id}"),
+            chips: Vec::new(),
+            files: Vec::new(),
+            rows_before,
+            at: 1,
+            who: Who::default(),
+            again: 0,
+        }
+    }
+
+    #[test]
+    fn what_a_file_brings_is_not_offered_before_the_thread_was_looked_at_and_never_twice() {
+        let mut book = Sends::default();
+        assert!(book.adopt(vec![earlier("a", Standing::Accepted, 5)]));
+        assert!(!book.adopt(vec![earlier("a", Standing::Accepted, 5)]), "the same record under the Thread's other key is not taken twice");
+        assert!(book.offered(&Who::default()).is_empty() && !book.has_lost(), "nothing is told before the rows are looked at");
+        assert!(book.needs_a_look());
+        // The Thread does not show it: it may not have arrived, and now it is offered, and the Up arrow has it too.
+        assert!(book.reconcile(Shown { users: 5, ended: 5 }, &Who::default()));
+        let offered = book.offered(&Who::default());
+        assert_eq!(offered.len(), 1);
+        assert_eq!((offered[0].trace.id.as_str(), offered[0].trace.standing, offered[0].trace.earlier), ("a", Standing::Unknown, true));
+        assert!(book.has_lost());
+        assert!(!book.reconcile(Shown { users: 5, ended: 5 }, &Who::default()), "and looking again changes nothing");
+    }
+
+    #[test]
+    fn what_a_file_brought_and_the_thread_shows_is_let_go_without_a_word() {
+        let mut book = Sends::default();
+        book.adopt(vec![earlier("seen", Standing::Accepted, 5), earlier("not-seen", Standing::Accepted, 6)]);
+        assert!(book.reconcile(Shown { users: 6, ended: 6 }, &Who::default()));
+        let ids: Vec<String> = book.records().into_iter().map(|record| record.id).collect();
+        assert_eq!(ids, ["not-seen"], "the first was shown, the second was not");
+        assert_eq!(book.offered(&Who::default()).len(), 1);
+    }
+
+    #[test]
+    fn a_message_that_never_left_is_offered_as_what_it_was_when_the_file_comes_back() {
+        let mut book = Sends::default();
+        book.adopt(vec![earlier("never", Standing::NotSent, 0)]);
+        book.reconcile(Shown { users: 40, ended: 40 }, &Who::default());
+        let offered = book.offered(&Who::default());
+        assert_eq!(offered.len(), 1, "the rows of a Thread are no witness for a message that never left");
+        assert_eq!(offered[0].trace.standing, Standing::NotSent);
+    }
+
+    #[test]
+    fn a_command_that_the_server_read_is_not_kept_to_be_looked_for_in_the_rows_and_words_are() {
+        let mut book = Sends::default();
+        let (command, words) = (Attempt::next(), Attempt::next());
+        book.follow(sent(command, "/compact", &[]));
+        book.follow(sent(words, "fix the build", &[]));
+        assert_eq!(book.records().len(), 2, "both are open until the server has read them");
+        book.settle(command, Outcome::Heard);
+        book.settle(words, Outcome::Heard);
+        let kept: Vec<String> = book.records().into_iter().map(|record| record.words).collect();
+        assert_eq!(kept, ["fix the build"], "the agent may show no row for a command, and a row that never comes would be taken for a message that never arrived");
+    }
+
+    #[test]
+    fn what_a_file_holds_of_another_thread_is_not_asked_of_these_rows_not_offered_here_and_stays_in_the_file() {
+        let mut book = Sends::default();
+        let elsewhere = Who { project: "/other".into(), ..Who::default() };
+        let mut theirs = earlier("theirs", Standing::Accepted, 0);
+        theirs.who = elsewhere.clone();
+        book.adopt(vec![theirs, earlier("mine", Standing::Accepted, 0)]);
+        // These rows show one message: it is this Thread's, and it must not be taken for the other Thread's.
+        assert!(book.reconcile(Shown { users: 1, ended: 0 }, &Who::default()));
+        let ids: Vec<String> = book.records().into_iter().map(|record| record.id).collect();
+        assert_eq!(ids, ["theirs"], "mine was shown; theirs was not asked, and is kept as it was");
+        assert!(book.offered(&Who::default()).is_empty(), "and it is not offered in this Thread");
+        assert!(!book.has_lost());
+        // In its own Thread it is asked and offered.
+        assert!(book.reconcile(Shown { users: 0, ended: 0 }, &elsewhere));
+        assert_eq!(book.offered(&elsewhere).len(), 1);
+    }
+
+    #[test]
+    fn a_message_that_this_window_handed_over_stands_after_what_the_file_held() {
+        let mut book = Sends::default();
+        let live = Attempt::next();
+        book.follow(at_rows(live, "live", 9));
+        book.adopt(vec![earlier("old", Standing::Unknown, 1)]);
+        let ids: Vec<String> = book.records().into_iter().map(|record| record.words).collect();
+        assert_eq!(ids[0], "words of old", "{ids:?}");
+        assert_eq!(ids[1], "live");
+    }
+
+    #[test]
+    fn a_message_is_taken_out_of_the_book_by_its_id_and_only_once() {
+        let mut book = Sends::default();
+        let attempt = Attempt::next();
+        let message = sent(attempt, "mine", &[]);
+        let id = message.trace.id.clone();
+        book.follow(message);
+        book.settle(attempt, Outcome::Unsure);
+        let rev = book.rev();
+        assert_eq!(book.take_by_id(&id).map(|sent| sent.words), Some("mine".to_string()));
+        assert!(book.rev() > rev);
+        assert!(book.take_by_id(&id).is_none(), "a press that comes twice finds nothing the second time");
+    }
+
+    #[test]
+    fn a_message_that_the_line_refused_is_no_message_of_the_book() {
+        let mut book = Sends::default();
+        let attempt = Attempt::next();
+        book.follow(sent(attempt, "refused", &[]));
+        assert!(book.withdraw(attempt));
+        assert!(!book.withdraw(attempt));
+        assert!(book.records().is_empty() && book.attempts().is_empty());
+    }
+
+    #[test]
+    fn what_a_spoken_message_loses_is_offered_but_is_not_in_the_arrow_of_the_field() {
+        let mut book = Sends::default();
+        let attempt = Attempt::next();
+        let mut message = sent(attempt, "said aloud", &[]);
+        message.trace.origin = Origin::Spoken;
+        book.follow(message);
+        book.settle(attempt, Outcome::NotSent);
+        assert_eq!(book.offered(&Who::default()).len(), 1, "the strip offers it, as it offers a typed one");
+        assert!(!book.has_lost() && book.take_lost().is_none(), "and the Up arrow, which is for what was written in the field, does not");
     }
 }

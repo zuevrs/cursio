@@ -391,6 +391,7 @@ mod send_ways;
 mod session_actions;
 // The way back to a message that the line lost after the field had let go of it: the Up arrow in an empty field (`send_recovery`).
 mod send_recovery;
+mod unsent;
 // The name of a model in a row of its list, cut to the row's width at a whole cluster of letters (`fix204` t6, b920).
 mod model_name;
 // How narrow the Thread's pane is, said once (`class`): the parts of the Thread that change for a narrow pane ask it (`build158_thread_narrow_rules`).
@@ -1895,6 +1896,8 @@ pub struct ChatView {
     links_heard: u64,
     pub(crate) draft_task: Option<gpui_kit::Task<()>>,
     draft_keys: Vec<String>,
+    /// What the pane's book of sent messages keeps in its file, and what was looked at of it (`unsent.rs`).
+    unsent: unsent::Unsent,
     draft_edited: bool,
     /// Waiting brief prelude to prepend once to the next user message sent after an arrow revert (`ChatEvent::RestartFrom { say: None }`).
     restart_prelude: Option<String>,
@@ -2520,6 +2523,7 @@ impl ChatView {
             }),
             cx.on_app_quit(|this, cx| {
                 this.draft_save_now(cx);
+                this.sends_save_now(cx);
                 this.keep_place_now(cx);
                 async {}
             }),
@@ -2729,6 +2733,7 @@ impl ChatView {
             links_heard: 0,
             draft_task: None,
             draft_keys: Vec::new(),
+            unsent: unsent::Unsent::default(),
             draft_edited: false,
             restart_prelude: None,
             restarting: false,

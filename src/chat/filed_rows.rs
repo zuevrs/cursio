@@ -113,6 +113,8 @@ struct Scan {
     sent: usize,
     /// How many messages of the person wait for it.
     queued: usize,
+    /// How many messages of the person come before the last end of a turn: the turn that began from each of those is over.
+    ended: usize,
 }
 
 fn scan_of(rows: &[Item]) -> Scan {
@@ -122,6 +124,7 @@ fn scan_of(rows: &[Item]) -> Scan {
             Item::Ask(ask) if ask.answer.is_none() => scan.asked_at = Some(at),
             Item::User { queued: true, .. } => scan.queued += 1,
             Item::User { queued: false, .. } => scan.sent += 1,
+            Item::Footer { .. } => scan.ended = scan.sent + scan.queued,
             _ => {}
         }
     }
@@ -419,6 +422,12 @@ impl Rows {
     /// How many messages of the person have had their turn. A Thread that lies in its file is read back for it, as a walk over the rows is.
     pub fn sent_users(&self) -> usize {
         self.scan(self.deref().as_slice()).sent
+    }
+
+    /// How many messages of the person come before the last end of a turn (the first that many have a turn that is over). It says nothing of what the messages say. A Thread that lies in its
+    /// file is read back for it, as a walk over the rows is.
+    pub fn ended_users(&self) -> usize {
+        self.scan(self.deref().as_slice()).ended
     }
 
     /// What `ask` says of the rows about `about` (the turn that a footer ends, for one), kept under `key` and handed on again, with nothing read and nothing copied, for as long as nothing changes

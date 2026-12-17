@@ -1366,6 +1366,7 @@ impl ChatView {
             let strip = match kind {
                 over_order::Over::Leaving => self.leaving_strip(taken, cx),
                 over_order::Over::Budget => self.budget_strip(taken, cx),
+                over_order::Over::Unsent => self.unsent_strip(taken, cx),
                 over_order::Over::Continuing => self.continue_strip(taken, cx),
                 over_order::Over::Compact => self.compact_offer_strip(taken, cx),
                 over_order::Over::Lost => self.lost_strip(taken, cx),

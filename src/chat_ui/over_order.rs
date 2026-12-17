@@ -25,12 +25,15 @@ pub(super) enum Over {
     Notice,
     /// A new Thread's plan is full before the first message (`limit_ahead.rs`).
     Ahead,
+    /// A message of the person's that the agent may not have (`unsent.rs`): the person says what becomes of it before anything is said on.
+    Unsent,
 }
 
 impl Over {
-    /// All of them, in the order in which they may stand: what stops the person from going on first (a switch that waits, a budget that holds every send), then what offers a way on (to go on
-    /// after a restart, to compact), then what gives back or tells (a lost answer, the branch, the plan's limit).
-    pub(super) const ORDER: [Over; 7] = [Over::Leaving, Over::Budget, Over::Continuing, Over::Compact, Over::Lost, Over::Notice, Over::Ahead];
+    /// All of them, in the order in which they may stand: what stops the person from going on first (a switch that waits, a budget that holds every send), then the person's own message that
+    /// may not have arrived (a press of `Continue` would go on from a turn that the agent never began), then what offers a way on (to go on after a restart, to compact), then what gives back or
+    /// tells (a lost answer, the branch, the plan's limit).
+    pub(super) const ORDER: [Over; 8] = [Over::Leaving, Over::Budget, Over::Unsent, Over::Continuing, Over::Compact, Over::Lost, Over::Notice, Over::Ahead];
 }
 
 /// Whether the place over the field is taken, while the kinds are asked one after another in the order.

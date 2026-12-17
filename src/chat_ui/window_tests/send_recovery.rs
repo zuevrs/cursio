@@ -16,7 +16,7 @@ fn paths(files: &[&PathBuf]) -> Vec<String> {
 }
 
 /// Puts `files` on the field of `view`, writes `words` in it and sends them, as a person does.
-fn send_with(view: &mut ChatView, words: &str, files: &[&PathBuf], window: &mut Window, cx: &mut Context<ChatView>) {
+pub(super) fn send_with(view: &mut ChatView, words: &str, files: &[&PathBuf], window: &mut Window, cx: &mut Context<ChatView>) {
     view.attach(&files.iter().map(|file| (*file).clone()).collect::<Vec<_>>(), cx);
     view.composer.update(cx, |input, cx| input.set_value(words, window, cx));
     view.send(window, cx);
@@ -24,22 +24,22 @@ fn send_with(view: &mut ChatView, words: &str, files: &[&PathBuf], window: &mut 
 }
 
 /// How many messages the window said to the agent since `forget_told`.
-fn said_count() -> usize {
+pub(super) fn said_count() -> usize {
     said_so().iter().filter(|input| matches!(input, chat::Input::Say { .. })).count()
 }
 
 /// The messages that the pane follows, oldest first.
-fn followed(terminal: &Entity<Terminal>, cx: &App) -> Vec<Attempt> {
+pub(super) fn followed(terminal: &Entity<Terminal>, cx: &App) -> Vec<Attempt> {
     terminal.read(cx).sends_for_test().attempts()
 }
 
 /// What the line says became of the message of `attempt`.
-fn line_says(terminal: &Entity<Terminal>, attempt: Attempt, outcome: Outcome, cx: &mut App) {
+pub(super) fn line_says(terminal: &Entity<Terminal>, attempt: Attempt, outcome: Outcome, cx: &mut App) {
     terminal.update(cx, |terminal, cx| terminal.hears_the_line_say(attempt, outcome, cx));
 }
 
 /// The quiet notes that the Thread holds, in order: what the window said of the line.
-fn quiet_notes(terminal: &Entity<Terminal>, cx: &App) -> Vec<String> {
+pub(super) fn quiet_notes(terminal: &Entity<Terminal>, cx: &App) -> Vec<String> {
     let log = terminal.read(cx).chat().expect("a conversation");
     log.items
         .iter()
@@ -51,7 +51,7 @@ fn quiet_notes(terminal: &Entity<Terminal>, cx: &App) -> Vec<String> {
 }
 
 /// Every note that the Thread holds, quiet or red.
-fn all_notes(terminal: &Entity<Terminal>, cx: &App) -> Vec<String> {
+pub(super) fn all_notes(terminal: &Entity<Terminal>, cx: &App) -> Vec<String> {
     let log = terminal.read(cx).chat().expect("a conversation");
     log.items
         .iter()

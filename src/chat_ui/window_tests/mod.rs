@@ -227,6 +227,7 @@ mod history_rail;
 mod history_window;
 mod send_top;
 mod send_recovery;
+mod unsent;
 mod prompt_cache;
 mod prompt_card;
 mod prompt_end;
