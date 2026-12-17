@@ -28,6 +28,18 @@ const LATER: usize = 12;
 /// How far the place of the row at the top may be from where it was and still be where it was: the list works in fractions of a point.
 const SAME: f32 = 0.5;
 
+/// Where a play is run: how many turns of `finished` stand before it, the box of the window, and what is put before the name of its line in the table. A Thread of more than
+/// `chat_msgs::FIRST` items is built from its last items, with the line that offers the earlier ones over its first row (`long`).
+#[derive(Clone, Copy)]
+struct Hall {
+    turns: usize,
+    pane: (f32, f32),
+    tag: &'static str,
+}
+
+/// The Thread of the table: far more rows than the box holds, built whole.
+const SHORT: Hall = Hall { turns: TURNS, pane: BIG, tag: "" };
+
 /// The row that a play changes, for the reader who stands on it.
 #[derive(Clone, Copy, Debug)]
 enum Which {
@@ -50,6 +62,8 @@ enum Stand {
     Top,
     /// With the row that the play changes at the top of the list, a little way into it.
     On(Which),
+    /// With the message in the middle of the rows that are built at the top of the list, a little way into it.
+    Mid,
 }
 
 impl Stand {
@@ -59,6 +73,7 @@ impl Stand {
             Stand::Up(by) => format!("up{by:.0}"),
             Stand::Top => "top".to_string(),
             Stand::On(which) => format!("on_{}", format!("{which:?}").to_lowercase()),
+            Stand::Mid => "mid".to_string(),
         }
     }
 }
@@ -527,15 +542,42 @@ fn go_to_row(cx: &mut TestAppContext, opened: &Opened, row: usize, inset: f32) {
 
 /// None where the reader cannot stand as the stand says: the row that the play changes is the last row of the Thread, and a reader on it is at its end.
 fn run(cx: &mut TestAppContext, play: &Play, stand: Stand, grouped: bool) -> Option<Run> {
-    let scene = Scene { name: "stays_put", history: finished(TURNS), later: Vec::new(), front: true, find: false };
-    let opened = if grouped { scene.open_grouped(cx, BIG) } else { scene.open(cx, BIG) };
+    run_in(cx, SHORT, play, stand, grouped)
+}
+
+/// The list row of the first message that is built: the line that offers the earlier ones, where a Thread is built from a window of its items, is no message to read.
+fn first_row(opened: &Opened, cx: &mut TestAppContext) -> usize {
+    cx.update(|cx| usize::from(opened.view.read(cx).from > 0))
+}
+
+/// The list row of the message in the middle of those that are built.
+fn middle_row(opened: &Opened, cx: &mut TestAppContext) -> usize {
+    cx.update(|cx| {
+        let view = opened.view.read(cx);
+        usize::from(view.from > 0) + view.rows.len() / 2
+    })
+}
+
+/// `run`, in the Thread that `hall` says.
+fn run_in(cx: &mut TestAppContext, hall: Hall, play: &Play, stand: Stand, grouped: bool) -> Option<Run> {
+    let scene = Scene { name: "stays_put", history: finished(hall.turns), later: Vec::new(), front: true, find: false };
+    let opened = if grouped { scene.open_grouped(cx, hall.pane) } else { scene.open(cx, hall.pane) };
+    if hall.turns * 3 > crate::chat_msgs::FIRST {
+        assert_eq!(first_row(&opened, cx), 1, "a Thread of {} turns is built from a window of its last items, with the line that offers the earlier ones over its first row", hall.turns);
+    }
     hears(cx, &opened, play.setup.clone());
     opened.settle(cx, 600);
     let above = match stand {
         Stand::Follows => opened.put(cx, Start::End),
         Stand::Up(by) => opened.put(cx, Start::Above(by)),
         Stand::Top => {
-            go_to_row(cx, &opened, 0, 0.0);
+            let row = first_row(&opened, cx);
+            go_to_row(cx, &opened, row, 0.0);
+            0.0
+        }
+        Stand::Mid => {
+            let row = middle_row(&opened, cx);
+            go_to_row(cx, &opened, row, 10.0);
             0.0
         }
         Stand::On(which) => {
@@ -745,12 +787,17 @@ const LEFT: &[(&str, &str, &str)] = &[];
 fn check(cx: &mut TestAppContext, play: Play) {
     let mut stands = vec![Stand::Follows, Stand::Up(10.0), Stand::Up(30.0), Stand::Up(120.0), Stand::Up(400.0), Stand::Top];
     stands.extend(play.on.map(Stand::On));
+    check_in(cx, SHORT, play, &stands);
+}
+
+/// `check`, for the stands that are given, in the Thread that `hall` says.
+fn check_in(cx: &mut TestAppContext, hall: Hall, play: Play, stands: &[Stand]) {
     let threads: &[bool] = if play.has_calls() { &[true, false] } else { &[true] };
     let mut faults = Vec::new();
     for &grouped in threads {
-        let name = if grouped { play.name.to_string() } else { format!("{}+every", play.name) };
-        for &stand in &stands {
-            let Some(run) = run(cx, &play, stand, grouped) else {
+        let name = if grouped { format!("{}{}", hall.tag, play.name) } else { format!("{}{}+every", hall.tag, play.name) };
+        for &stand in stands {
+            let Some(run) = run_in(cx, hall, &play, stand, grouped) else {
                 record(&format!("stays\t{name}\t{}\t0\tn/a\t\t\tthe row that changes is the end of the Thread, and a reader on it is at the end", stand.label()));
                 continue;
             };
@@ -960,6 +1007,8 @@ each_play! {
     a_note_that_comes_in_the_middle_of_a_turn_keeps_the_readers_place: note_arrives;
     the_readout_of_the_context_that_moves_keeps_the_readers_place: usage_ticks;
 }
+
+mod long;
 
 // ---- a list that takes a reader for one who is at the end ----------------------------------------------------------------------------------
 

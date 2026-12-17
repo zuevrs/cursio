@@ -1115,6 +1115,8 @@ mod agent_deed;
 mod key_says_why;
 // The Thread keeps the reader's place while an agent works, for every change of height that can come while he reads and every place he can be in.
 mod stays_put;
+// The page keys, Home, End, the keys between messages and the way back to the latest in a Thread that is longer than the rows its list is built from: the rows before them come over the reader as he goes.
+mod long_keys;
 // Stand-in Threads of a hundred to six thousand four hundred turns, told as a session that is loaded tells them: what each holds, and the same history each time.
 mod long_thread_tests;
 // What each step of the window costs in work, counted at each size of stand-in Thread: the allocator, the rows the list is asked for, its changes and the notices given.

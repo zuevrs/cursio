@@ -20,7 +20,8 @@
 //!
 //! The walks that need more than the Thread of `thread_of_turns` are in the files under this one: the record's kind of row (`kind`), a block of code that gains rows over the
 //! view (`code_more`), the rows that stream or have streamed and the turn that ends in the reader's sight (`streams`), when the list measures a row again (`measures`),
-//! the controls that show what the walks are for (`swipe_control`), and the thumb of the scrollbar that stands beside them (`thumb`).
+//! the controls that show what the walks are for (`swipe_control`), and the thumb of the scrollbar that stands beside them (`thumb`). The same walks in a Thread that is longer than the
+//! rows the list is built from, and what happens under a reader of such a Thread when a question is asked over the field, are in `windowed`.
 
 mod code_more;
 mod kind;
@@ -28,6 +29,7 @@ mod measures;
 mod streams;
 mod swipe_control;
 mod thumb;
+mod windowed;
 
 use super::follow_and_line::{began, hear};
 use super::scroll_scan::*;
@@ -45,8 +47,38 @@ const JUMP: f32 = 1.5;
 /// How many turns the Thread has: with the rows of each, a little over four hundred rows in a pane of `BIG`.
 const TURNS: usize = 34;
 
-/// The turn whose run of work has a picture in it that is written late (`a_picture_that_comes_late`).
-const LATE: usize = TURNS - 3;
+thread_local! {
+    /// How many turns `thread_of_turns` tells while a `Longer` is held.
+    static TURNS_NOW: std::cell::Cell<usize> = const { std::cell::Cell::new(TURNS) };
+}
+
+/// How many turns the Thread of the walk has now.
+fn turns() -> usize {
+    TURNS_NOW.with(std::cell::Cell::get)
+}
+
+/// The Thread of the walks has this many turns for as long as this is held: more than `chat_msgs::FIRST` items is a Thread that the list is built from the last of, with the line that
+/// offers the earlier ones over its first row (`windowed`).
+struct Longer;
+
+impl Longer {
+    fn of(turns: usize) -> Longer {
+        TURNS_NOW.with(|now| now.set(turns));
+        Longer
+    }
+}
+
+impl Drop for Longer {
+    fn drop(&mut self) {
+        TURNS_NOW.with(|now| now.set(TURNS));
+    }
+}
+
+/// The turn whose run of work has a picture in it that is written late (`a_picture_that_comes_late`): the third from the last, and in a longer Thread three quarters of the way through it,
+/// so that a reader can stand well under it with a good deal of the Thread still below him.
+fn late() -> usize {
+    if turns() > TURNS { turns() * 3 / 4 } else { turns() - 3 }
+}
 
 // ---- the Thread ------------------------------------------------------------------------------------------------------------------------------
 
@@ -103,7 +135,7 @@ fn editing(id: &str, path: &str) -> Vec<Event> {
     vec![began(id, &title, "edit"), Event::ToolEnded { id: id.into(), title, ok: true, details, stopped: false }]
 }
 
-/// Where the picture of the turn `LATE` is written, once the walk that wants it written late writes it.
+/// Where the picture of the turn `late()` is written, once the walk that wants it written late writes it.
 fn late_picture() -> PathBuf {
     crate::testkit::scratch::dir("scroll-walks").join("late.png")
 }
@@ -144,7 +176,7 @@ fn one_turn(n: usize, picture: &Path) -> Vec<Event> {
         }
         _ => {}
     }
-    if n == LATE {
+    if n == late() {
         told.extend(shot(&id(9)));
     }
     told.push(said(answer_of(n), true));
@@ -157,7 +189,7 @@ fn one_turn(n: usize, picture: &Path) -> Vec<Event> {
 
 fn thread_of_turns() -> Vec<Event> {
     let picture = picture_file("shot.png", 300, 180);
-    (0..TURNS).flat_map(|n| one_turn(n, &picture)).collect()
+    (0..turns()).flat_map(|n| one_turn(n, &picture)).collect()
 }
 
 /// A turn at work, which an answer streams into.
@@ -185,6 +217,10 @@ fn open_history(cx: &mut TestAppContext, pane: (f32, f32), history: Vec<Event>, 
     let _ = std::fs::remove_file(late_picture());
     let scene = Scene { name: "walks", history, later, front: true, find: false };
     let opened = with_test_calls(Calls::Grouped, || scene.open(cx, pane));
+    if turns() != TURNS {
+        let from = cx.update(|cx| opened.view.read(cx).from);
+        assert!(from > 0, "a Thread of {} turns is built from a window of its last items, and not whole: it is built from item {from}", turns());
+    }
     cx.update(|cx| {
         opened.view.update(cx, |view, cx| {
             let runs: Vec<(usize, usize)> = view
@@ -742,7 +778,8 @@ fn target_of(opened: &Opened, cx: &mut TestAppContext, change: Change) -> (usize
         let Some(log) = view.terminal.read(cx).chat() else { panic!("the Thread is a chat") };
         // The picture of the late call is near the end of the Thread: the rest of the changes are looked for where the reader can stand under them and still have a Thread below.
         let upto = if matches!(change, Change::Picture) { log.items.len() } else { log.items.len().saturating_sub(40) };
-        let found: Vec<usize> = (0..upto)
+        // A Thread that is built from a window of its last items has no row for the items before it: they are not looked for.
+        let found: Vec<usize> = (view.from..upto)
             .filter(|at| match (change, log.items.get(*at), view.slots.get(*at)) {
                 (Change::Run, _, Some(slot)) => matches!(slot.shown, Shown::Run(_)),
                 (Change::Thought, Some(Item::Thought(_)), Some(slot)) => slot.shown == Shown::Plain,
