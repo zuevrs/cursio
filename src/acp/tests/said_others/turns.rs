@@ -230,3 +230,17 @@ fn a_steer_that_the_agent_has_no_method_for_is_not_asked_again_in_that_run_and_a
     }
     assert!(!by_request.is_empty(), "at least one of the ten takes a message into a turn by a request of its own");
 }
+
+#[test]
+fn what_a_stop_leaves_at_work_is_what_the_card_says_and_not_over_the_bridge_of_dsh_where_it_ends_every_helper() {
+    let mut leaving = Vec::new();
+    for (label, card, line, answer) in every_answer() {
+        let view = begin(&line, &answer).at_rest();
+        let on_the_sdk = card == VendorId::Dsh && road_of(&line) == Road::Bridge;
+        assert_eq!(view.stop.leaves_helpers, card.spec().acp_quirks.stop_leaves_helpers() && !on_the_sdk, "{label}");
+        if view.stop.leaves_helpers {
+            leaving.push(label.clone());
+        }
+    }
+    assert_eq!(leaving, ["deepseek-harness-acp 0.0.1", "hermes-agent 0.23.2", "hermes-agent 1.0.0"], "dsh over its protocol and Hermes: a helper of theirs goes on through a Stop");
+}

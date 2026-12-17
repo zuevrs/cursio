@@ -3321,10 +3321,10 @@ impl ChatLog {
                 // What went on through the turn before is settled with this one, whatever it was: the turn after the one that began a helper is the bound of the wait for its word.
                 let before = std::mem::take(&mut self.going_on);
                 // A turn that ended well leaves the call that began a helper at work where the helper's word is still to come (`goes_on`); a turn that failed leaves nothing. One that was stopped leaves nothing
-                // either, but for an agent whose Stop does not end its helpers (`vendors::stop_leaves_helpers_of`): the call whose helper the roster still says runs apart goes on with it.
+                // either, but for an agent whose Stop does not end its helpers (`stop_leaves_helpers`): the call whose helper the roster still says runs apart goes on with it.
                 let going = match how {
                     How::Fine => self.goes_on(from),
-                    How::Stopped if crate::vendors::stop_leaves_helpers_of(&self.who) => self.goes_on_by_roster(from),
+                    How::Stopped if self.stop_leaves_helpers() => self.goes_on_by_roster(from),
                     How::Stopped | How::Failed => Vec::new(),
                 };
                 if how != How::Fine {

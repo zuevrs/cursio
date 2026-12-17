@@ -105,3 +105,31 @@ fn a_turn_that_failed_leaves_nothing_at_work_whatever_the_roster_says() {
     assert_eq!(state(&log, "t1"), ToolState::Stopped);
     assert!(log.going_on.is_empty());
 }
+
+/// The same turn as `ended_with`, for a Thread whose program told what it is (`Event::Declared`): the agent is the one that its command named, over the road that it is reached on.
+fn ended_over(route: crate::vendors::session_actions::Route, how: How) -> ChatLog {
+    use crate::vendors::session_actions::Said;
+    let said = Said { spoke: true, ..Said::starting(1, "dsh", route) };
+    told(vec![
+        hello("dsh"),
+        Event::Declared { said },
+        user("start a helper and wait for it"),
+        Event::Started,
+        helper_call("t1"),
+        step("s1", "t1"),
+        Event::Subagents { items: vec![job("h1", "t1", AgentStatus::Running, true)] },
+        done(how),
+    ])
+}
+
+#[test]
+fn the_stop_of_dsh_leaves_its_helper_at_work_over_its_protocol_and_not_over_its_sdk_where_it_ends_the_process() {
+    use crate::vendors::session_actions::Route;
+    let over_acp = ended_over(Route::Acp, How::Stopped);
+    assert_eq!(state(&over_acp, "t1"), ToolState::Running, "over ACP the helper goes on, and so does the call that began it");
+    assert!(over_acp.stop_leaves_helpers());
+    let over_sdk = ended_over(Route::Bridge, How::Stopped);
+    assert_eq!(state(&over_sdk, "t1"), ToolState::Stopped, "over the SDK the Stop ended every helper with the process: the roster's row is not believed");
+    assert_eq!(state(&over_sdk, "s1"), ToolState::Stopped);
+    assert!(over_sdk.going_on.is_empty() && !over_sdk.stop_leaves_helpers());
+}

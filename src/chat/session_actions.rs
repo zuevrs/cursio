@@ -23,6 +23,12 @@ impl ChatLog {
         }
     }
 
+    /// Whether a Stop of this Thread's agent ends its turn and leaves its helpers at work (`session_actions::stop_effect`): the call that began a helper goes on with it, where the roster says
+    /// that it runs apart. The agent is the one that the program of this start is, and not one that its name looks like.
+    pub fn stop_leaves_helpers(&self) -> bool {
+        actions::stop_effect(&self.said_now()).leaves_helpers
+    }
+
     /// How the agent takes a message into the turn that is at work: as words, and as the whole message with its files (`session_actions::steering_of`). Neither is confirmed for an agent
     /// that refused the request in this run, and for one that said nothing and whose card does not record it.
     pub fn steering(&self) -> (Ability, Ability) {

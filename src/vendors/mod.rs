@@ -2878,12 +2878,6 @@ pub fn helper_answers_in_own_turn(who: &str) -> bool {
     by_name(who).is_some_and(|vendor| vendor.spec().acp_quirks.starts_own_turns(&serde_json::Value::Null))
 }
 
-/// Whether the Stop of the agent named `who` in a Thread's `ChatLog` ends its turn and leaves its helpers at work (`VendorAcpQuirks::stop_leaves_helpers`): the call that began a helper goes on with the helper, where the
-/// roster says that it runs apart. The Stop of every other agent settles the calls at work, whatever the roster says of the helper's own row.
-pub fn stop_leaves_helpers_of(who: &str) -> bool {
-    by_name(who).is_some_and(|vendor| vendor.spec().acp_quirks.stop_leaves_helpers())
-}
-
 /// How a Stop is typed into the Terminal pane whose foreground program is `process` and whose agent said it is `agent` (its hooks' word):
 /// the card of that agent (`VendorSpec::terminal_stop`), and ONE Escape for a program that has no card. The program is looked up first,
 /// as it is what is in front of the terminal now; the agent's own word is for a program that is not its name (`node`, `bun`, a script).

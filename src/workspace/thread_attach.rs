@@ -14,7 +14,6 @@
 
 use super::*;
 use crate::chat;
-use crate::sessions::Product;
 use crate::thread_scratch as scratch;
 use crate::vendors::session_facts::InAnotherFolder;
 use crate::vendors::session_picks::Kind;
@@ -168,6 +167,12 @@ pub(super) struct Stamp {
     pub folder: PathBuf,
     pub rows: usize,
     pub users: usize,
+}
+
+/// What the card of the Thread's agent says of a session in another folder. The agent is the one that the command named, as the view of the session has it (`Said::agent`); the name that the
+/// Thread shows is read only where nothing was said yet. A Thread whose entry the person called by a name of their own is the same agent, and is judged as its card says.
+pub(super) fn folder_way_of(log: &chat::ChatLog) -> Option<InAnotherFolder> {
+    crate::vendors::by_key(&log.said_now().agent).map(|card| card.spec().session.in_another_folder)
 }
 
 impl Standing {
@@ -385,7 +390,7 @@ impl Workspace {
         }
         let terminal = held.terminal.read(cx);
         let log = terminal.chat()?;
-        let way = Product::named(&log.who).map(|product| product.spec().session.in_another_folder);
+        let way = folder_way_of(log);
         let strip = held.chat.as_ref().is_some_and(|chat| !chat.read(cx).held_words().is_empty());
         Some(Standing {
             pane,
@@ -716,6 +721,7 @@ mod path_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sessions::Product;
 
     fn standing() -> Standing {
         Standing {
@@ -794,6 +800,21 @@ mod tests {
         }
         assert_eq!(let_go, ["codex"], "the one family whose bridge was read to hand the folder to the session it resumes");
         assert!(by_folder >= 5, "claude, dsh, gemini, omp and pi file a session by the folder it began in: {by_folder}");
+    }
+
+    #[test]
+    fn the_agent_of_a_thread_is_the_one_its_command_named_and_a_name_that_the_person_gave_it_changes_nothing() {
+        use crate::vendors::session_actions::{Route, Said};
+        for &product in Product::all() {
+            let card = product.spec();
+            let mut log = chat::ChatLog { who: "My agent of the week".into(), ..chat::ChatLog::default() };
+            assert_eq!(folder_way_of(&log), None, "{}: nothing names the agent yet", card.key);
+            log.apply(chat::Event::Declared { said: Said::starting(1, card.key, Route::Acp) });
+            assert_eq!(folder_way_of(&log), Some(card.session.in_another_folder), "{}: the command named it", card.key);
+            // Before anything is said the name that the Thread shows is all there is, and it is read as it always was.
+            let shown = chat::ChatLog { who: card.display_name.into(), ..chat::ChatLog::default() };
+            assert_eq!(folder_way_of(&shown), Some(card.session.in_another_folder), "{}", card.key);
+        }
     }
 
     #[test]

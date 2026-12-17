@@ -349,6 +349,17 @@ pub struct StopEffect {
     pub leaves_commands: bool,
 }
 
+/// What a Stop of the agent that `said` came from leaves behind: what its card knows, and over a bridge of Cursio's own what the road has. Over dsh's SDK a Stop ends the process and every helper with
+/// it, as the engine has it (`Engine::stop_leaves_helpers`), so what the card says of dsh over ACP is not said of it there.
+pub fn stop_effect(said: &Said) -> StopEffect {
+    let Some(card) = crate::vendors::by_key(&said.agent) else { return StopEffect::default() };
+    let quirks = &card.spec().acp_quirks;
+    StopEffect {
+        leaves_helpers: quirks.stop_leaves_helpers() && said.route != Route::Bridge,
+        leaves_commands: quirks.stop_leaves_commands_note(&StoppedTurn { command_ran: true, command_results: Vec::new() }).is_some(),
+    }
+}
+
 /// The view: what the session of one target can do, for the Thread as it is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionActions {
@@ -519,10 +530,7 @@ impl SessionActions {
             conversation,
             native_call,
             file_ways: FileWays { embeds_text: said.embedded, link_loses_address: said.link_loses_address },
-            stop: spec.map_or(StopEffect::default(), |spec| StopEffect {
-                leaves_helpers: spec.acp_quirks.stop_leaves_helpers(),
-                leaves_commands: spec.acp_quirks.stop_leaves_commands_note(&StoppedTurn { command_ran: true, command_results: Vec::new() }).is_some(),
-            }),
+            stop: stop_effect(said),
         }
     }
 
