@@ -1,0 +1,920 @@
+//! The engine as a program: started for one piece of speech, answering once, and ended as a program, so that stopping it is certain and nothing of it stays in memory between two pieces.
+//!
+//! Why out of the app and one program for each piece. The engine's own call to stop (`Session.cancel`) did not stop its work in 12 of 12 tries on the computer that measured it, so the one stop
+//! that is certain is the end of the program. A program that is ended leaves nothing behind that a later call could meet half done: no state to reset, no late result to discard that is
+//! still being computed, no model held in memory while nobody speaks (it is "unloaded after idle" by being gone), and a crash or a graphics driver that fails takes the program with it and
+//! not the window. The price is the load of the model for every piece, which the engine reports (`load_ms`) and the caller can see.
+//!
+//! The rules, each of which a test below holds:
+//! - One program at a time (`Host::recognize` waits its turn, and gives up the wait if it is superseded or cancelled while it waits).
+//! - A new capture (`Host::begin`) supersedes the one before: its program is ended within a few milliseconds and its answer, if one was on the way, is thrown away.
+//! - The sound that is sent, what is read of the program's output and error lines, and the time it is given are all bounded.
+//! - The processor is the fallback: a program that fails on the graphics side (or is killed by a driver) is run once more on the processor, and the next ones begin there.
+//! - The model cannot be taken away while a program reads it (`Store::use_model`), the program is the one that was pinned (checked once), and the model is of the size and head that was pinned.
+//! - The sound is a file in a folder for the person alone, which is removed on every way out, and old ones that a crash left are swept at the start.
+
+use super::audio::{wav, RATE};
+use super::cancel::Cancel;
+use super::catalogue::Platform;
+use super::pins::{self, Model, Program};
+use super::store::Store;
+use super::verify::{self, Wrong};
+use crate::{atomic_file, graphemes, io_words, os_exec};
+use std::ffi::OsString;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::time::{Duration, Instant, SystemTime};
+
+/// Which side of the computer does the work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backend {
+    /// What the engine picks: the graphics card where it can use one.
+    Auto,
+    /// The processor, which every computer has.
+    Cpu,
+}
+
+impl Backend {
+    fn word(self) -> &'static str {
+        match self {
+            Backend::Auto => "auto",
+            Backend::Cpu => "cpu",
+        }
+    }
+}
+
+/// The bounds. A program that goes past any of them is ended, and what it said past them is not kept.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// The most sound that is sent at once, in samples (a piece is far shorter: `Cut::longest`).
+    pub most_samples: usize,
+    /// The time the program is given, besides the length of the sound.
+    pub base: Duration,
+    /// The most that is read of what the program writes, and of what it says on its error line.
+    pub most_output: usize,
+    pub most_errors: usize,
+    /// How often the wait looks at the stop and at the program.
+    pub look: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits { most_samples: 60 * RATE as usize, base: Duration::from_secs(30), most_output: 1 << 20, most_errors: 16 << 10, look: Duration::from_millis(20) }
+    }
+}
+
+/// What the engine is run with.
+#[derive(Clone, Debug)]
+pub struct Setup {
+    program: PathBuf,
+    /// Words that come before the engine's own on the command line: none in the app (a test runs a script by `sh` with this).
+    leading: Vec<OsString>,
+    /// What the program has to be, checked once before it is first run: always set in the app, so that a file that was swapped is not run.
+    pin: Option<Program>,
+    pub model: Model,
+    pub store: Store,
+    /// Where the sound of a piece is put for as long as the engine reads it.
+    work: PathBuf,
+    pub backend: Backend,
+    pub threads: Option<u32>,
+    pub limits: Limits,
+}
+
+impl Setup {
+    /// The setup of the app: the program as it is staged beside Cursio for this kind of computer, held to its pin, and the pinned model. Nothing where no program is staged, which is how the
+    /// recognizer stays out of a build that has none.
+    pub fn staged(platform: Platform, exe_dir: &Path, store: Store, work: PathBuf) -> Option<Setup> {
+        let pin = pins::program(platform)?;
+        let program = pins::program_path(exe_dir, platform)?;
+        Some(Setup { program, leading: Vec::new(), pin: Some(pin), model: pins::MODEL, store, work, backend: Backend::Auto, threads: None, limits: Limits::default() })
+    }
+
+    /// A script that stands in for the engine, run by `sh`, over the model `model`.
+    #[cfg(test)]
+    pub fn standing_in(script: &Path, model: Model, store: Store, work: PathBuf) -> Setup {
+        Setup {
+            program: PathBuf::from("sh"),
+            leading: vec![script.into()],
+            pin: None,
+            model,
+            store,
+            work,
+            backend: Backend::Auto,
+            threads: None,
+            limits: Limits { base: Duration::from_secs(10), ..Limits::default() },
+        }
+    }
+
+    /// A program that is run as it stands, on the processor and held to no pin: for the test of the real engine, on the files that a person names.
+    #[cfg(test)]
+    pub fn running(program: &Path, model: Model, store: Store, work: PathBuf) -> Setup {
+        Setup { program: program.into(), leading: Vec::new(), pin: None, model, store, work, backend: Backend::Cpu, threads: None, limits: Limits::default() }
+    }
+}
+
+/// What came of a recognition: the words, and what the engine said of itself.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Transcript {
+    /// The words, on one line, with no space at either end.
+    pub text: String,
+    /// How long the engine took to load the model, in thousandths of a second, when it said.
+    pub load_ms: Option<u32>,
+    /// The engine stopped the words short (too long, or a loop of the same words) and gave what it had.
+    pub cut: bool,
+}
+
+/// Why there are no words. It says what, and no more: the words for a person are `says`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// The person ended it.
+    Cancelled,
+    /// A newer capture took its place.
+    Superseded,
+    /// The program did not answer in the time it was given, and was ended.
+    TimedOut,
+    /// The sound is longer than what is sent at once.
+    TooLong,
+    /// The model does not take the language.
+    Language,
+    /// The program is not there.
+    ProgramMissing,
+    /// The program is not the one that was pinned.
+    ProgramWrong,
+    /// The program could not be started: the system's words.
+    NotStarted(String),
+    /// The model is not there.
+    ModelMissing,
+    /// The model is there and is not the size or the head that was pinned.
+    ModelDamaged,
+    /// The model cannot be read: the system's words.
+    ModelUnreadable(String),
+    /// The engine says that it cannot read the model.
+    ModelRefused(String),
+    /// The graphics side failed (the engine's words).
+    Backend(String),
+    /// There was not the memory.
+    OutOfMemory,
+    /// The sound could not be put where the engine reads it: the system's words (the disk is full, or the folder is closed).
+    Disk(String),
+    /// The program ended with no answer, or was ended from outside: how, and its last words.
+    Crashed(String),
+    /// The program ended well and said nothing that can be read as an answer.
+    NoAnswer,
+    /// The engine said that it failed, in its words.
+    Engine(String),
+}
+
+impl Trouble {
+    /// Whether it is the end of a capture that was meant, and not a fault: nothing is to be said of it.
+    pub fn is_a_stop(&self) -> bool {
+        matches!(self, Trouble::Cancelled | Trouble::Superseded)
+    }
+}
+
+/// A capture's claim on the engine: it holds while no newer capture has begun and nobody has cancelled it.
+#[derive(Clone, Debug)]
+pub struct Ticket {
+    latest: Arc<AtomicU64>,
+    mine: u64,
+    stop: Cancel,
+}
+
+impl Ticket {
+    /// Ends this capture's work: a program that is running for it is ended within a few milliseconds.
+    pub fn cancel(&self) {
+        self.stop.cancel();
+    }
+
+    /// Why this capture's work is to end, if it is.
+    pub fn over(&self) -> Option<Trouble> {
+        if self.latest.load(Ordering::SeqCst) != self.mine {
+            Some(Trouble::Superseded)
+        } else if self.stop.is_cancelled() {
+            Some(Trouble::Cancelled)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Host {
+    setup: Setup,
+    latest: Arc<AtomicU64>,
+    /// The stop of the newest capture, which the next one to begin takes the place of and ends.
+    newest: Mutex<Option<Cancel>>,
+    /// Held for as long as a program runs: there is one at a time.
+    turn: Mutex<()>,
+    backend: Mutex<Backend>,
+    /// Whether the program was found to be the pinned one.
+    program_checked: Mutex<bool>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The folders of sound that a crash left are swept when they are this old: no recognition is given as long as this.
+const LEFT_OVER: Duration = Duration::from_secs(15 * 60);
+/// What the folders for the sound are called.
+const STEM: &str = "utterance";
+
+impl Host {
+    pub fn new(setup: Setup) -> Host {
+        sweep(&setup.work, SystemTime::now());
+        let backend = setup.backend;
+        Host { setup, latest: Arc::new(AtomicU64::new(0)), newest: Mutex::new(None), turn: Mutex::new(()), backend: Mutex::new(backend), program_checked: Mutex::new(false) }
+    }
+
+    pub fn setup(&self) -> &Setup {
+        &self.setup
+    }
+
+    /// Which side the next piece is run on: the processor once the graphics side has failed.
+    pub fn backend(&self) -> Backend {
+        *lock(&self.backend)
+    }
+
+    /// A capture begins: whatever an earlier one still has running is ended, and its answer, if one is on the way, is not given.
+    pub fn begin(&self) -> Ticket {
+        let stop = Cancel::new();
+        let mine = self.latest.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Some(older) = lock(&self.newest).replace(stop.clone()) {
+            older.cancel();
+        }
+        Ticket { latest: Arc::clone(&self.latest), mine, stop }
+    }
+
+    /// Whether a program is running now.
+    pub fn busy(&self) -> bool {
+        matches!(self.turn.try_lock(), Err(TryLockError::WouldBlock))
+    }
+
+    /// The words of `samples`, in `language`.
+    pub fn recognize(&self, ticket: &Ticket, samples: &[i16], language: &str) -> Result<Transcript, Trouble> {
+        if let Some(over) = ticket.over() {
+            return Err(over);
+        }
+        if samples.len() > self.setup.limits.most_samples {
+            return Err(Trouble::TooLong);
+        }
+        if !self.setup.model.takes(language) {
+            return Err(Trouble::Language);
+        }
+        // The model is held in use from here, also while this waits for its turn, so that it is not taken away from under it.
+        let _in_use = self.setup.store.use_model();
+        let _turn = self.wait_turn(ticket)?;
+        self.check_program()?;
+        self.check_model()?;
+        let first = self.backend();
+        let mut answer = self.once(ticket, samples, language, first);
+        if first == Backend::Auto && matches!(answer, Err(Trouble::Backend(_) | Trouble::Crashed(_))) && ticket.over().is_none() {
+            // A piece of speech has no effect on anything, so it can be run again: on the processor, which is where the next ones begin too.
+            *lock(&self.backend) = Backend::Cpu;
+            answer = self.once(ticket, samples, language, Backend::Cpu);
+        }
+        // An answer that came after the capture was ended is not given.
+        match (ticket.over(), answer) {
+            (Some(over), _) => Err(over),
+            (None, answer) => answer,
+        }
+    }
+
+    fn wait_turn(&self, ticket: &Ticket) -> Result<MutexGuard<'_, ()>, Trouble> {
+        loop {
+            if let Some(over) = ticket.over() {
+                return Err(over);
+            }
+            match self.turn.try_lock() {
+                Ok(guard) => return Ok(guard),
+                Err(TryLockError::Poisoned(poisoned)) => return Ok(poisoned.into_inner()),
+                Err(TryLockError::WouldBlock) => std::thread::sleep(self.setup.limits.look),
+            }
+        }
+    }
+
+    /// The program is the one that was pinned: its size and its digest, read once for as long as the app runs.
+    pub fn check_program(&self) -> Result<(), Trouble> {
+        let Some(pin) = self.setup.pin else { return Ok(()) };
+        let mut checked = lock(&self.program_checked);
+        if *checked {
+            return Ok(());
+        }
+        let path = &self.setup.program;
+        if !path.exists() {
+            return Err(Trouble::ProgramMissing);
+        }
+        match verify::size_of(path) {
+            Ok(got) if got == pin.bytes => {}
+            _ => return Err(Trouble::ProgramWrong),
+        }
+        match verify::sha256_of(path, &mut |_| {}, &Cancel::new()) {
+            Ok(digest) if digest == pin.sha256 => {
+                *checked = true;
+                Ok(())
+            }
+            _ => Err(Trouble::ProgramWrong),
+        }
+    }
+
+    /// The model is there, of the size and the head that was pinned. The digest was checked when it was installed, and the engine reads every tensor when it loads, so a damage that
+    /// these two do not see is the engine's to say (`ModelRefused`); reading all of it here at every piece would cost seconds that a person waits.
+    pub fn check_model(&self) -> Result<(), Trouble> {
+        let path = self.setup.store.path(&self.setup.model);
+        match verify::quick(&path, self.setup.model.bytes) {
+            Ok(_) => Ok(()),
+            Err(Wrong::Unreadable(_)) if !path.exists() => Err(Trouble::ModelMissing),
+            Err(Wrong::Unreadable(why)) => Err(Trouble::ModelUnreadable(why)),
+            Err(_) => Err(Trouble::ModelDamaged),
+        }
+    }
+
+    /// One run of the program, on `backend`.
+    fn once(&self, ticket: &Ticket, samples: &[i16], language: &str, backend: Backend) -> Result<Transcript, Trouble> {
+        let limits = self.setup.limits;
+        let work = Work::new(&self.setup.work).map_err(|error| Trouble::Disk(io_words::why(&error)))?;
+        let sound = work.path().join("speech.wav");
+        let list = work.path().join("list.txt");
+        let disk = |error: std::io::Error| Trouble::Disk(io_words::why(&error));
+        atomic_file::write_quick(&sound, &wav::encode(samples), atomic_file::PRIVATE).map_err(disk)?;
+        atomic_file::write_quick(&list, format!("{}\n", sound.display()).as_bytes(), atomic_file::PRIVATE).map_err(disk)?;
+        let model = self.setup.store.path(&self.setup.model);
+        let mut command = os_exec::command(&self.setup.program);
+        command
+            .args(&self.setup.leading)
+            .args(arguments(&list, &model, language, backend, self.setup.threads))
+            .current_dir(work.path())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => Trouble::ProgramMissing,
+            _ => Trouble::NotStarted(io_words::why_not_started(&error)),
+        })?;
+        let output = drain(child.stdout.take(), limits.most_output);
+        let errors = drain(child.stderr.take(), limits.most_errors);
+        let deadline = Instant::now() + limits.base + Duration::from_secs((samples.len() / RATE as usize) as u64);
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {}
+                Err(error) => {
+                    end(&mut child);
+                    return Err(Trouble::Crashed(io_words::why(&error)));
+                }
+            }
+            if let Some(over) = ticket.over() {
+                end(&mut child);
+                return Err(over);
+            }
+            if Instant::now() >= deadline {
+                end(&mut child);
+                return Err(Trouble::TimedOut);
+            }
+            std::thread::sleep(limits.look);
+        };
+        // The pipes are closed with the program; a grandchild that holds one open is not waited for past a second.
+        let said = output.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
+        let complained = errors.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
+        answer(status, &said, &complained, &sound)
+    }
+}
+
+/// The command line of one run: the list that holds the file, the model, the language and the side that works.
+pub fn arguments(list: &Path, model: &Path, language: &str, backend: Backend, threads: Option<u32>) -> Vec<OsString> {
+    let mut words: Vec<OsString> = vec!["-q".into(), "--batch".into(), list.into(), "--batch-jsonl".into(), "-m".into(), model.into()];
+    words.push("-l".into());
+    words.push(super::catalogue::base_language(language).unwrap_or_default().into());
+    words.push("--backend".into());
+    words.push(backend.word().into());
+    if let Some(threads) = threads {
+        words.push("--threads".into());
+        words.push(threads.to_string().into());
+    }
+    words
+}
+
+/// Ends the program and waits for it, so that it is not left running or as a defunct one.
+fn end(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Reads what a pipe gives, to its end, and keeps the first `cap` bytes of it: the reader is never blocked on, and a program that is loud cannot fill the memory.
+fn drain(from: Option<impl Read + Send + 'static>, cap: usize) -> mpsc::Receiver<Vec<u8>> {
+    let (send, receive) = mpsc::channel();
+    let reading = move || {
+        let mut kept = Vec::new();
+        if let Some(mut from) = from {
+            let mut piece = [0u8; 8192];
+            loop {
+                match from.read(&mut piece) {
+                    Ok(0) | Err(_) => break,
+                    Ok(count) => {
+                        let room = cap.saturating_sub(kept.len());
+                        kept.extend_from_slice(&piece[..count.min(room)]);
+                    }
+                }
+            }
+        }
+        let _ = send.send(kept);
+    };
+    // A thread that could not be made leaves the receiver with nothing, which is told as no answer.
+    let _ = std::thread::Builder::new().name("speech-engine-pipe".into()).spawn(reading);
+    receive
+}
+
+/// What the program said, as an answer or as the trouble that it was.
+fn answer(status: ExitStatus, said: &[u8], complained: &[u8], sound: &Path) -> Result<Transcript, Trouble> {
+    let said = String::from_utf8_lossy(said);
+    let complained = String::from_utf8_lossy(complained);
+    match parse(&said, sound) {
+        Parsed::Words(transcript) => Ok(transcript),
+        Parsed::Failed(trouble) => Err(trouble),
+        Parsed::Nothing => {
+            if status.success() {
+                return Err(Trouble::NoAnswer);
+            }
+            Err(classify(&complained).unwrap_or_else(|| Trouble::Crashed(how_it_ended(status, &complained))))
+        }
+    }
+}
+
+/// How a program ended, with the last thing it said on its error line.
+fn how_it_ended(status: ExitStatus, complained: &str) -> String {
+    let how = match status.code() {
+        Some(code) => tr_f!("exit {code}", code = code),
+        None => tr!("ended by the system").to_string(),
+    };
+    match complained.lines().rev().map(str::trim).find(|line| !line.is_empty()) {
+        Some(line) => format!("{how}: {}", graphemes::head(line, 160)),
+        None => how,
+    }
+}
+
+/// What the lines of a run hold.
+#[derive(Debug, PartialEq)]
+enum Parsed {
+    Words(Transcript),
+    Failed(Trouble),
+    Nothing,
+}
+
+/// The answer in the engine's JSON lines: a header with the time the load took, and a line with the words (and the engine's word for why there are none, when there are none).
+fn parse(lines: &str, sound: &Path) -> Parsed {
+    let mut load_ms = None;
+    for line in lines.lines() {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        if value.get("type").and_then(|kind| kind.as_str()) == Some("batch_header") {
+            load_ms = value.get("load_ms").and_then(|ms| ms.as_f64()).map(|ms| ms.clamp(0.0, f64::from(u32::MAX)) as u32);
+            continue;
+        }
+        let Some(text) = value.get("text").and_then(|text| text.as_str()) else { continue };
+        // The line is about the one file that was given; a line about another is not an answer.
+        if value.get("file").and_then(|file| file.as_str()).is_some_and(|file| Path::new(file) != sound) {
+            continue;
+        }
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        return match value.get("error").and_then(|error| error.as_str()) {
+            None => Parsed::Words(Transcript { text, load_ms, cut: false }),
+            Some(error) if is_cut_short(error) && !text.is_empty() => Parsed::Words(Transcript { text, load_ms, cut: true }),
+            Some(error) => Parsed::Failed(classify(error).unwrap_or_else(|| Trouble::Engine(graphemes::head(error, 160).to_string()))),
+        };
+    }
+    Parsed::Nothing
+}
+
+/// The two ways the engine ends words early and still gives them: it ran out of room, or it began to say the same again.
+fn is_cut_short(error: &str) -> bool {
+    let error = error.to_ascii_lowercase();
+    error.contains("truncat") || error.contains("repetition") || error.contains("repeat")
+}
+
+/// What kind of trouble the engine's words are, where they say.
+fn classify(words: &str) -> Option<Trouble> {
+    let lower = words.to_ascii_lowercase();
+    let line = || graphemes::head(words.lines().rev().map(str::trim).find(|line| !line.is_empty()).unwrap_or(""), 160).to_string();
+    if lower.contains("out of memory") || lower.contains("bad_alloc") {
+        Some(Trouble::OutOfMemory)
+    } else if lower.contains("backend") || lower.contains("vulkan") || lower.contains("cuda") {
+        Some(Trouble::Backend(line()))
+    } else if lower.contains("gguf") || lower.contains("file not found") || lower.contains("unsupported architecture") || lower.contains("unsupported variant") {
+        Some(Trouble::ModelRefused(line()))
+    } else if lower.contains("unsupported language") {
+        Some(Trouble::Language)
+    } else {
+        None
+    }
+}
+
+/// A folder for the sound of one piece, for the person alone, which is gone when this is.
+struct Work(PathBuf);
+
+impl Work {
+    fn new(base: &Path) -> std::io::Result<Work> {
+        atomic_file::fresh_private_folder(base, STEM).map(Work)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Removes the folders of sound that an earlier run left (it was ended while it was on), when they are old enough that no run of this one can be using them.
+fn sweep(base: &Path, now: SystemTime) {
+    let Ok(entries) = std::fs::read_dir(base) else { return };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with(STEM) {
+            continue;
+        }
+        let old = entry.metadata().and_then(|meta| meta.modified()).ok().and_then(|made| now.duration_since(made).ok()).is_some_and(|age| age >= LEFT_OVER);
+        if old && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![cfg(unix)]
+    use super::*;
+    use crate::speech::local::fake_tests::{model_bytes, model_of};
+    use crate::testkit::{scratch::Scratch, slack_for};
+
+    /// A host over a script that stands in for the engine, a model of a few thousand bytes that the store holds, and folders of its own.
+    struct Rig {
+        scratch: Scratch,
+        host: Host,
+        model: Model,
+    }
+
+    fn rig(script: &str) -> Rig {
+        rig_with(script, |_| {})
+    }
+
+    fn rig_with(script: &str, change: impl FnOnce(&mut Setup)) -> Rig {
+        let scratch = Scratch::new("speech_engine");
+        let root = scratch.create().to_path_buf();
+        let bytes = model_bytes(4096);
+        let model = model_of(&bytes);
+        let store = Store::new(root.join("store"));
+        store.make_dir(&model).expect("a folder for the model");
+        std::fs::write(store.path(&model), &bytes).expect("the model");
+        let script_path = root.join("engine.sh");
+        std::fs::write(&script_path, script).expect("the script");
+        let mut setup = Setup::standing_in(&script_path, model, store, root.join("work"));
+        change(&mut setup);
+        Rig { scratch, host: Host::new(setup), model }
+    }
+
+    impl Rig {
+        fn path(&self, name: &str) -> PathBuf {
+            self.scratch.path().join(name)
+        }
+
+        fn silence(&self, samples: usize) -> Vec<i16> {
+            vec![100; samples]
+        }
+
+        fn work_entries(&self) -> usize {
+            std::fs::read_dir(self.path("work")).map(|entries| entries.count()).unwrap_or(0)
+        }
+    }
+
+    /// The part of every script that finds the file that it was asked about, in `$wav`, and the side it was asked to work on, in `$backend`.
+    const READS_ARGUMENTS: &str = r#"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --batch) list="$2"; shift ;;
+    --backend) backend="$2"; shift ;;
+    -l) language="$2"; shift ;;
+  esac
+  shift
+done
+wav=$(head -n 1 "$list")
+"#;
+
+    fn script(body: &str) -> String {
+        format!("{READS_ARGUMENTS}\n{body}")
+    }
+
+    /// A script that answers as the engine does, with these words.
+    fn answers(words: &str) -> String {
+        script(&format!(
+            "printf '%s\\n' '{{\"type\":\"batch_header\",\"load_ms\":412.5}}'\nprintf '%s\\n' \"{{\\\"file\\\":\\\"$wav\\\",\\\"text\\\":\\\"{words}\\\",\\\"mel_ms\\\":1.0}}\"\n"
+        ))
+    }
+
+    fn ticket(rig: &Rig) -> Ticket {
+        rig.host.begin()
+    }
+
+    #[test]
+    fn the_words_and_the_load_time_come_back() {
+        let rig = rig(&answers("привет  мир"));
+        let heard = rig.host.recognize(&ticket(&rig), &rig.silence(16_000), "ru-RU").expect("words");
+        assert_eq!(heard, Transcript { text: "привет мир".into(), load_ms: Some(412), cut: false });
+        assert_eq!(rig.work_entries(), 0, "the sound is not kept");
+        assert!(!rig.host.busy());
+    }
+
+    #[test]
+    fn the_engine_is_given_the_file_the_language_and_the_side() {
+        let rig = rig(&script(
+            "echo \"$backend $language $(wc -c < \"$wav\" | tr -d ' ') $(head -c 4 \"$wav\")\" > \"$(dirname \"$list\")/../../seen.txt\"\nprintf '%s\\n' \"{\\\"file\\\":\\\"$wav\\\",\\\"text\\\":\\\"ok\\\"}\"\n",
+        ));
+        let heard = rig.host.recognize(&ticket(&rig), &rig.silence(8_000), "en").expect("words");
+        assert_eq!(heard.text, "ok");
+        assert_eq!(std::fs::read_to_string(rig.path("seen.txt")).expect("the log").trim(), format!("auto en {} RIFF", 44 + 16_000));
+    }
+
+    #[test]
+    fn a_language_the_model_does_not_take_is_refused_before_anything_runs() {
+        let rig = rig(&answers("x"));
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "ja"), Err(Trouble::Language));
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), ""), Err(Trouble::Language));
+    }
+
+    #[test]
+    fn sound_past_the_bound_is_refused() {
+        let rig = rig_with(&answers("x"), |setup| setup.limits.most_samples = 1000);
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1001), "en"), Err(Trouble::TooLong));
+        assert!(rig.host.recognize(&ticket(&rig), &rig.silence(1000), "en").is_ok());
+    }
+
+    #[test]
+    fn a_cancel_ends_the_program_within_a_moment_and_leaves_none_behind() {
+        let pid_file_name = "pid.txt";
+        let rig = rig(&script("echo $$ > \"$(dirname \"$list\")/../../pid.txt\"\nexec sleep 30\n"));
+        let pid_file = rig.path(pid_file_name);
+        let claim = ticket(&rig);
+        let host = &rig.host;
+        let started = Instant::now();
+        let outcome = std::thread::scope(|scope| {
+            let running = scope.spawn(|| host.recognize(&claim, &rig.silence(1600), "en"));
+            // Wait until the program is really running.
+            let began = Instant::now();
+            while !pid_file.exists() && began.elapsed() < slack_for(Duration::from_secs(5)) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(pid_file.exists(), "the program began");
+            claim.cancel();
+            running.join().expect("the run")
+        });
+        assert_eq!(outcome, Err(Trouble::Cancelled));
+        assert!(started.elapsed() < slack_for(Duration::from_secs(5)), "it did not wait for the program's own end: {:?}", started.elapsed());
+        let pid: i32 = std::fs::read_to_string(&pid_file).expect("the pid").trim().parse().expect("a number");
+        assert!(!crate::os_process::exists(pid), "the program is ended and gone");
+        assert!(!rig.host.busy());
+        assert_eq!(rig.work_entries(), 0);
+    }
+
+    #[test]
+    fn a_new_capture_ends_the_one_before_and_its_late_answer_is_not_given() {
+        // The first run answers, but only after a wait; the second begins in the meantime.
+        let rig = rig(&script("sleep 0.6\nprintf '%s\\n' \"{\\\"file\\\":\\\"$wav\\\",\\\"text\\\":\\\"late\\\"}\"\n"));
+        let older = ticket(&rig);
+        let host = &rig.host;
+        let outcome = std::thread::scope(|scope| {
+            let running = scope.spawn(|| host.recognize(&older, &rig.silence(1600), "en"));
+            std::thread::sleep(Duration::from_millis(100));
+            let newer = host.begin();
+            assert_eq!(older.over(), Some(Trouble::Superseded));
+            assert!(newer.over().is_none());
+            running.join().expect("the run")
+        });
+        assert_eq!(outcome, Err(Trouble::Superseded));
+    }
+
+    #[test]
+    fn an_answer_that_comes_as_the_capture_is_cancelled_is_thrown_away() {
+        let rig = rig(&answers("never shown"));
+        let claim = ticket(&rig);
+        claim.cancel();
+        assert_eq!(rig.host.recognize(&claim, &rig.silence(1600), "en"), Err(Trouble::Cancelled));
+    }
+
+    #[test]
+    fn two_calls_of_one_capture_never_have_two_programs_running_together() {
+        let rig = rig(&script(
+            "marks=\"$(dirname \"$list\")/../../marks.txt\"\necho start >> \"$marks\"\nsleep 0.3\necho end >> \"$marks\"\nprintf '%s\\n' \"{\\\"file\\\":\\\"$wav\\\",\\\"text\\\":\\\"done\\\"}\"\n",
+        ));
+        let host = &rig.host;
+        let claim = ticket(&rig);
+        let both = std::thread::scope(|scope| {
+            let one = scope.spawn(|| host.recognize(&claim, &rig.silence(1600), "en"));
+            let two = scope.spawn(|| host.recognize(&claim, &rig.silence(1600), "en"));
+            (one.join().expect("one"), two.join().expect("two"))
+        });
+        assert!(both.0.is_ok() && both.1.is_ok());
+        assert_eq!(std::fs::read_to_string(rig.path("marks.txt")).expect("the marks").lines().collect::<Vec<_>>(), ["start", "end", "start", "end"]);
+    }
+
+    #[test]
+    fn a_capture_that_waits_for_the_program_gives_up_when_it_is_superseded() {
+        let rig = rig(&answers("never"));
+        let host = &rig.host;
+        let waiting_claim = host.begin();
+        // Somebody holds the turn, as a program that is running does.
+        let held = lock(&host.turn);
+        let outcome = std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| host.recognize(&waiting_claim, &rig.silence(1600), "en"));
+            std::thread::sleep(Duration::from_millis(100));
+            assert!(!waiting.is_finished(), "it waits");
+            host.begin();
+            waiting.join().expect("the waiting call")
+        });
+        drop(held);
+        assert_eq!(outcome, Err(Trouble::Superseded));
+        assert_eq!(rig.work_entries(), 0, "it never started a program");
+    }
+
+    #[test]
+    fn a_graphics_failure_is_run_again_on_the_processor_and_the_next_ones_begin_there() {
+        let log = "backends.txt";
+        let rig = rig(&script(&format!(
+            "echo \"$backend\" >> \"$(dirname \"$list\")/../../{log}\"\nif [ \"$backend\" = auto ]; then echo 'backend error: no device' >&2; exit 1; fi\nprintf '%s\\n' \"{{\\\"file\\\":\\\"$wav\\\",\\\"text\\\":\\\"cpu words\\\"}}\"\n"
+        )));
+        assert_eq!(rig.host.backend(), Backend::Auto);
+        let heard = rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en").expect("words on the processor");
+        assert_eq!(heard.text, "cpu words");
+        assert_eq!(rig.host.backend(), Backend::Cpu);
+        rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en").expect("words again");
+        assert_eq!(std::fs::read_to_string(rig.path(log)).expect("the log").lines().collect::<Vec<_>>(), ["auto", "cpu", "cpu"]);
+    }
+
+    #[test]
+    fn a_program_that_is_killed_by_the_system_is_run_again_on_the_processor_once() {
+        let rig = rig(&script("if [ \"$backend\" = auto ]; then kill -9 $$; fi\nprintf '%s\\n' \"{\\\"file\\\":\\\"$wav\\\",\\\"text\\\":\\\"survived\\\"}\"\n"));
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en").expect("words").text, "survived");
+        assert_eq!(rig.host.backend(), Backend::Cpu);
+    }
+
+    #[test]
+    fn a_failure_on_the_processor_too_is_told_and_is_not_run_a_third_time() {
+        let rig = rig(&script("echo \"$backend\" >> \"$(dirname \"$list\")/../../tries.txt\"\necho 'backend error' >&2\nexit 3\n"));
+        let outcome = rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en");
+        assert!(matches!(outcome, Err(Trouble::Backend(_))), "{outcome:?}");
+        assert_eq!(std::fs::read_to_string(rig.path("tries.txt")).expect("the log").lines().count(), 2);
+    }
+
+    #[test]
+    fn a_program_that_does_not_answer_in_time_is_ended() {
+        let rig = rig_with(&script("exec sleep 30\n"), |setup| setup.limits.base = Duration::from_millis(300));
+        let began = Instant::now();
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en"), Err(Trouble::TimedOut));
+        assert!(began.elapsed() < slack_for(Duration::from_secs(5)));
+        assert!(!rig.host.busy());
+        assert_eq!(rig.work_entries(), 0);
+    }
+
+    #[test]
+    fn a_loud_program_cannot_fill_the_memory_and_says_no_answer() {
+        let rig = rig_with(&script("head -c 6000000 /dev/zero | tr '\\0' 'x'\necho\n"), |setup| setup.limits.most_output = 10_000);
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en"), Err(Trouble::NoAnswer));
+    }
+
+    #[test]
+    fn the_engines_words_for_its_failures_are_told_apart() {
+        for (said, want) in [
+            ("out of memory", Trouble::OutOfMemory),
+            ("gguf load error", Trouble::ModelRefused("gguf load error".into())),
+            ("unsupported language", Trouble::Language),
+        ] {
+            let rig = rig(&script(&format!("printf '%s\\n' \"{{\\\"file\\\":\\\"$wav\\\",\\\"text\\\":\\\"\\\",\\\"error\\\":\\\"{said}\\\"}}\"\n")));
+            assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en"), Err(want), "{said}");
+        }
+        let rig = rig(&script("printf '%s\\n' \"{\\\"file\\\":\\\"$wav\\\",\\\"text\\\":\\\"\\\",\\\"error\\\":\\\"something new\\\"}\"\n"));
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en"), Err(Trouble::Engine("something new".into())));
+    }
+
+    #[test]
+    fn words_that_the_engine_cut_short_are_given_and_marked() {
+        let rig = rig(&script("printf '%s\\n' \"{\\\"file\\\":\\\"$wav\\\",\\\"text\\\":\\\"a b\\\",\\\"error\\\":\\\"output truncated\\\"}\"\n"));
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en"), Ok(Transcript { text: "a b".into(), load_ms: None, cut: true }));
+    }
+
+    #[test]
+    fn a_program_that_says_nothing_readable_is_no_answer_or_a_crash_by_how_it_ended() {
+        let plain = rig(&script("echo 'not json at all'\n"));
+        assert_eq!(plain.host.recognize(&ticket(&plain), &plain.silence(1600), "en"), Err(Trouble::NoAnswer));
+        let rig = rig(&script("echo 'something broke' >&2\nexit 7\n"));
+        match rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en") {
+            Err(Trouble::Crashed(how)) => assert!(how.contains("exit 7") && how.contains("something broke"), "{how}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_answer_about_another_file_is_not_the_answer() {
+        let rig = rig(&script("printf '%s\\n' '{\"file\":\"/somewhere/else.wav\",\"text\":\"wrong\"}'\n"));
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en"), Err(Trouble::NoAnswer));
+    }
+
+    #[test]
+    fn a_missing_program_is_told_as_missing() {
+        let rig = rig_with(&answers("x"), |setup| {
+            setup.program = PathBuf::from("/nonexistent/transcribe-cli");
+            setup.leading.clear();
+        });
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en"), Err(Trouble::ProgramMissing));
+        assert_eq!(rig.work_entries(), 0);
+    }
+
+    /// The shell of this computer is the program that is pinned: a file that is there already, so that none is written and run in a test.
+    fn pin_the_shell(setup: &mut Setup, sha256: &'static str, bytes: Option<u64>) {
+        let shell = Path::new("/bin/sh");
+        setup.program = shell.to_path_buf();
+        setup.pin = Some(Program { file: "sh", bytes: bytes.unwrap_or_else(|| std::fs::metadata(shell).expect("a shell").len()), sha256 });
+    }
+
+    #[test]
+    fn a_program_that_is_not_the_pinned_one_is_not_run() {
+        let marks = "ran.txt";
+        let rig = rig_with(&script(&format!("echo ran > \"$(dirname \"$list\")/../../{marks}\"\n")), |setup| {
+            pin_the_shell(setup, "0000000000000000000000000000000000000000000000000000000000000000", None);
+        });
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en"), Err(Trouble::ProgramWrong));
+        assert!(!rig.path(marks).exists(), "a program that is not the pinned one is not started");
+        let rig = rig_with(&answers("x"), |setup| pin_the_shell(setup, "0000000000000000000000000000000000000000000000000000000000000000", Some(5)));
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en"), Err(Trouble::ProgramWrong), "a size that is not the pinned one");
+    }
+
+    #[test]
+    fn a_program_that_is_the_pinned_one_is_run_and_its_digest_is_read_once() {
+        let digest = crate::speech::local::fake_tests::digest(&std::fs::read("/bin/sh").expect("a shell"));
+        let rig = rig_with(&answers("pinned"), |setup| pin_the_shell(setup, Box::leak(digest.into_boxed_str()), None));
+        assert!(!*lock(&rig.host.program_checked));
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en").map(|heard| heard.text), Ok("pinned".to_string()));
+        assert!(*lock(&rig.host.program_checked), "it is remembered, and the next piece does not read the file again");
+    }
+
+    #[test]
+    fn a_missing_or_damaged_model_is_told_before_the_program_is_run() {
+        let rig = rig(&answers("x"));
+        let path = rig.host.setup().store.path(&rig.model);
+        std::fs::write(&path, b"GGUF but short").expect("a short model");
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en"), Err(Trouble::ModelDamaged));
+        std::fs::remove_file(&path).expect("remove");
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "en"), Err(Trouble::ModelMissing));
+        assert_eq!(rig.work_entries(), 0);
+    }
+
+    #[test]
+    fn a_model_in_use_is_not_removed_and_is_free_when_the_run_ends() {
+        let rig = rig(&script("sleep 0.4\nprintf '%s\\n' \"{\\\"file\\\":\\\"$wav\\\",\\\"text\\\":\\\"held\\\"}\"\n"));
+        let host = &rig.host;
+        let claim = host.begin();
+        let model = rig.model;
+        std::thread::scope(|scope| {
+            let running = scope.spawn(|| host.recognize(&claim, &rig.silence(1600), "en"));
+            std::thread::sleep(Duration::from_millis(150));
+            assert!(host.setup().store.remove(&model).is_err(), "the model is read by a program now");
+            assert!(running.join().expect("the run").is_ok());
+        });
+        assert!(host.setup().store.remove(&model).is_ok(), "and is free when it has ended");
+    }
+
+    #[test]
+    fn folders_of_sound_that_a_crash_left_are_swept_and_new_ones_are_not() {
+        let scratch = Scratch::new("speech_sweep");
+        let base = scratch.create().to_path_buf();
+        for name in ["utterance-1-0", "utterance-1-1", "other-folder"] {
+            std::fs::create_dir_all(base.join(name)).expect("folder");
+            std::fs::write(base.join(name).join("speech.wav"), b"RIFF").expect("file");
+        }
+        sweep(&base, SystemTime::now());
+        assert!(base.join("utterance-1-0").exists(), "a young one may be in use");
+        sweep(&base, SystemTime::now() + LEFT_OVER + Duration::from_secs(60));
+        assert!(!base.join("utterance-1-0").exists());
+        assert!(!base.join("utterance-1-1").exists());
+        assert!(base.join("other-folder").join("speech.wav").exists(), "what is not ours is left alone");
+    }
+
+    #[test]
+    fn the_command_line_is_what_the_engine_takes() {
+        let words = arguments(Path::new("/w/list.txt"), Path::new("/m/model.gguf"), "ru-RU", Backend::Cpu, Some(4));
+        let words: Vec<String> = words.iter().map(|word| word.to_string_lossy().into_owned()).collect();
+        assert_eq!(words, ["-q", "--batch", "/w/list.txt", "--batch-jsonl", "-m", "/m/model.gguf", "-l", "ru", "--backend", "cpu", "--threads", "4"]);
+        let words = arguments(Path::new("l"), Path::new("m"), "en", Backend::Auto, None);
+        assert!(!words.iter().any(|word| word == "--threads"));
+    }
+
+    #[test]
+    fn nothing_is_staged_so_the_app_has_no_setup() {
+        let store = Store::new("/nonexistent/store");
+        for platform in [Platform::WindowsX64, Platform::MacArm, Platform::Other] {
+            assert!(Setup::staged(platform, Path::new("/app"), store.clone(), PathBuf::from("/work")).is_none(), "{platform:?}");
+        }
+    }
+}

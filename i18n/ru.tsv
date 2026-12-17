@@ -11191,3 +11191,71 @@ Handed over: look at it, then send	Передано: посмотрите и о�
 {name} is not allowed to work in this folder	{name} не может работать в этой папке
 {name} talks with another agent now: look at it again	{name} теперь говорит с другим агентом: посмотрите на него снова
 {name} cannot go back to that Thread here	{name} не может вернуться к этому Треду здесь
+{n} GB	{n} ГБ
+{n} MB	{n} МБ
+It does not take {language}: choose another language or the system's recognizer	Язык {language} не поддерживается: выберите другой язык или системное распознавание
+The speech program is missing: install Cursio again	Программа распознавания речи не найдена: установите Cursio заново
+The speech program is not the one that came with Cursio	Программа распознавания речи не та, что шла с Cursio
+Stopped at {have} of {size}: it goes on from there	Загрузка остановилась на {have} из {size}: она продолжится с этого места
+Not enough room: {need} more are needed and {free} are free	Не хватает места: нужно ещё {need}, а свободно {free}
+A model file is there that Cursio did not download: check it first	Там лежит файл модели, который Cursio не загружал: сначала проверьте его
+The model file is damaged: remove it and download it again	Файл модели повреждён: удалите его и загрузите заново
+The model file cannot be read: {why}	Файл модели не удаётся прочитать: {why}
+The microphone is off for desktop apps: allow it in the privacy settings	Микрофон выключен для классических приложений: разрешите его в настройках конфиденциальности
+No microphone was found: connect one	Микрофон не найден: подключите его
+The microphone cannot be used right now: try again	Микрофон сейчас недоступен: попробуйте ещё раз
+Not available on this kind of computer	Недоступно на таком компьютере
+Not shown to work for {language} here	Не показано, что здесь это работает для языка {language}
+Not part of this build of Cursio	Не входит в эту сборку Cursio
+The system's recognizer is used here	Здесь используется системное распознавание
+The speech model took too long: try again	Модель речи ответила слишком долго: попробуйте ещё раз
+Too long to recognize at once: say less before you stop	Слишком длинно для одного раза: говорите короче
+The speech program could not be started: {why}	Не удалось запустить программу распознавания речи: {why}
+The speech model is gone from the disk: download it again	Модели речи нет на диске: загрузите её снова
+The speech program cannot read the model: remove it and download it again	Программа распознавания не может прочитать модель: удалите её и загрузите заново
+The speech model could not run: try again	Модель речи не удалось запустить: попробуйте ещё раз
+Not enough memory for the speech model: close other programs	Не хватает памяти для модели речи: закройте другие программы
+The sound could not be put on the disk: {why}	Не удалось записать звук на диск: {why}
+The speech program stopped ({how}): try again	Программа распознавания остановилась ({how}): попробуйте ещё раз
+The speech program gave no answer: try again	Программа распознавания не ответила: попробуйте ещё раз
+The speech program failed: {words}	Программа распознавания дала сбой: {words}
+The microphone stopped: {why}	Микрофон перестал работать: {why}
+This computer is too slow for the recognizer on it	Этот компьютер слишком медленный для распознавания на нём
+The recognizer could not be started: {why}	Не удалось запустить распознавание: {why}
+What came is not the speech model, so it was not installed: try again	Пришло не то, что должно быть моделью речи, поэтому оно не установлено: повторите
+Another window is downloading the speech model	Модель речи загружается в другом окне
+The folder for the model cannot be used: {why}	Папку для модели нельзя использовать: {why}
+The download was stopped	Загрузка остановлена
+The download stopped: {why}	Загрузка прервалась: {why}
+The model is no longer at its address: update Cursio	Модели больше нет по её адресу: обновите Cursio
+The model's address leads to a host that Cursio does not follow	Адрес модели ведёт на сервер, на который Cursio не переходит
+The disk refused the download: {why}	Диск не принял загрузку: {why}
+More came than the model is: try the download again	Пришло больше, чем размер модели: повторите загрузку
+The download program could not be started: {why}	Не удалось запустить программу загрузки: {why}
+The download ended early: it goes on from there	Загрузка закончилась раньше времени: она продолжится с этого места
+The model is in use: remove it when the recognition is over	Модель используется: удалите её, когда распознавание закончится
+The model is being downloaded: stop that first	Модель загружается: сначала остановите загрузку
+The model could not be removed: {why}	Модель не удалось удалить: {why}
+A file of the model is there that cannot be used	Файл модели на месте, но использовать его нельзя
+Checking the file	Проверяется файл
+Download	Загрузить
+Downloading {have} of {size}	Загружается {have} из {size}
+Installed · {size}	Установлена · {size}
+NVIDIA Parakeet TDT 0.6B v3, CC BY 4.0. It runs on this computer and sends nothing	NVIDIA Parakeet TDT 0.6B v3, CC BY 4.0. Работает на этом компьютере и ничего не отправляет
+Offline speech	Речь без сети
+On this computer your voice is never sent; the system's may be	На этом компьютере ваш голос никуда не уходит; системное распознавание может его отправлять
+Recognizer	Распознавание
+Removing the model	Модель удаляется
+Speech model	Модель речи
+Stopped at {have} of {size}	Загрузка остановилась на {have} из {size}
+The speech model is not downloaded yet	Модель речи ещё не загружена
+{language}: {size} to download, {free} free on the disk	{language}: загрузить {size}, на диске свободно {free}
+{language}: {size} to download	{language}: загрузить {size}
+the address was sent on without saying where	адрес перенаправили, не сказав куда
+the server answered {code}	сервер ответил {code}
+there was no answer	ответа не было
+ended by the system	завершена системой
+Parakeet TDT 0.6B v3	Parakeet TDT 0.6B v3
+CC BY 4.0	CC BY 4.0
+NVIDIA	NVIDIA
+MIT	MIT

@@ -2360,6 +2360,26 @@ impl SpeechRate {
     }
 }
 
+/// Which recognizer turns what is said into words: the system's own (what everyone has until they choose otherwise), or the one that runs on this computer, which Settings offers only
+/// where a result shows it is worth having (`speech::local`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceRecognizer {
+    #[default]
+    System,
+    Local,
+}
+
+impl VoiceRecognizer {
+    /// The word the file has for it: what the choice of Settings writes and `recognizer` reads back.
+    pub fn word(self) -> &'static str {
+        match self {
+            VoiceRecognizer::System => "system",
+            VoiceRecognizer::Local => "local",
+        }
+    }
+}
+
 /// Dictation: the words you say are typed into the pane you are in.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
@@ -2383,6 +2403,9 @@ pub struct VoiceConfig {
     pub speech_voice: String,
     /// How fast replies are read aloud.
     pub speech_rate: SpeechRate,
+    /// The recognizer that hears the person: `system` (the default) or `local`, the one that runs on this computer. A person who chose `local` gets it, or the reason it is not there: never the
+    /// system's recognizer, and never a network, in its place.
+    pub recognizer: VoiceRecognizer,
 }
 
 /// The code of Russian, which `language = "auto"` hears a keyboard of Cyrillic letters in (`Layout::typing_language`): the code that the row `Language` of Dictation writes for its word `Russian`.
@@ -2402,6 +2425,7 @@ impl Default for VoiceConfig {
             send_words: Vec::new(),
             speech_voice: String::new(),
             speech_rate: SpeechRate::Normal,
+            recognizer: VoiceRecognizer::System,
         }
     }
 }
@@ -7783,6 +7807,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # speech_voice = ""
 # How fast replies are read aloud: "slow", "normal" (the system's own pace) or "fast".
 # speech_rate = "normal"
+# Which recognizer hears you: "system" (the one of this computer, and the default) or "local" (a speech model that runs on this computer and sends nothing). Settings, Dictation shows
+# "local" only where it was shown to work better than what the system has, and downloads the model only when you press Download there. A "local" that cannot be kept (no model yet, a
+# language it does not take) says why: it never goes on with the system's recognizer or a network instead.
+# recognizer = "system"
 # Corrected words: what dictation heard and what to type in its place, for one project or for all of them. `heard` is the words as the recognizer wrote
 # them (case, spacing and punctuation do not count, letters do), `text` is typed instead, as written. `project` is the folder of the project the entry is
 # for, and `machine` the computer that folder is on (left out: this one); with no project the entry is for every project. An entry of the project is
@@ -12589,6 +12617,10 @@ mod voice_send_words_tests;
 /// The voice that reads a reply: its two keys, read and written.
 #[cfg(test)]
 mod voice_speech_tests;
+
+/// The recognizer that hears the person (`voice.recognizer`): the key read, kept when it is wrong, and written in place.
+#[cfg(test)]
+mod voice_recognizer_tests;
 
 // A home with Cyrillic letters, an apostrophe, an ampersand and a space in its name: the settings, the layout, the log and the socket of the server in it (Windows).
 #[cfg(all(test, windows))]

@@ -37,6 +37,8 @@ impl SettingsView {
         let mut items = main;
         items.extend(calm::dependents(on, || self.dictation_rows(cx)));
         if on {
+            // The recognizer that runs on this computer, where one is offered, chosen or has a model on the disk: nothing else is drawn for it.
+            items.extend(self.local_speech_items(cx));
             // A card that tries the microphone, the language and the recognizer before they are trusted in a Thread; a Mac has the recognizer, no other system here has one.
             if dictation_test::offered() {
                 items.extend(self.dictation_test_items(cx));

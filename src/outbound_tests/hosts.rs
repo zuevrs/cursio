@@ -133,6 +133,10 @@ const HOSTS: &[(&str, &str)] = &[
     ("cdn.agentclientprotocol.com", "the list of agents of the official registry (`acp_registry.rs`: ONE request for `registry/v1/latest/registry.json`, made by `curl` only when a person \
         presses Open under `Find an agent` in Settings, Agents, never when the page opens; 1 MiB and 20 s at the most; a copy of a day is kept in `acp-registry.json` and read in its place; \
         nothing is downloaded, installed or run, and Add only fills a form; there is no setting, and deleting the copy forgets it)"),
+    // The optional offline speech model (a Windows PC only; a Mac is never offered it): one file, fetched only by a press on `Download`.
+    ("huggingface.co", "the optional offline speech model (`speech/local/pins.rs`, `speech/local/fetch.rs`): ONE file of 740 MB, made by `curl` only when a person presses Download in Settings, Dictation, never when the page \
+        opens and never again by itself (a failed or stopped download waits for a press on Retry or Resume); https only, a redirect is followed by Cursio to this host and its file hosts (`hf.co`) and no other, the file \
+        is checked against its pinned SHA-256 before it takes its name, and nothing in it is run; Remove deletes it. `pins.rs` also names the source repository of the pinned recognizer program on `github.com`, in words only"),
     ("duckduckgo.com", "the address field of the browser card, when what is typed is no address and `browser_search` is `duckduckgo`, as it is until the file says another (the engines' addresses are `SearchEngine::address` in \
         `config.rs`, and `browser/stream.rs` makes the search from the one that is chosen; the command and the agent's tool never search)"),
     // The other engines that `browser_search` can name (pack_wv_set_links, item 2): the same address field, the same one query, only when the file or the row in Settings, Tools, More says so.

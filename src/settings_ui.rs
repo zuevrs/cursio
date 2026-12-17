@@ -99,6 +99,7 @@ mod general_page;
 mod dictation_page;
 mod dictation_test;
 mod speech_rows;
+mod speech_local;
 mod notifications_page;
 // The card `Ask first` that follows the rows of General: three switches that make a press that takes something away ask first.
 mod ask_first;
@@ -1390,6 +1391,8 @@ pub struct SettingsView {
     voice_test: dictation_test::Live,
     /// The voice that reads a reply, as the page of Dictation holds it while it is open: the installed voices, the sample that is being said and what a `Try` could not do (`speech_rows.rs`).
     speech: speech_rows::Live,
+    /// The recognizer on this computer and its model, as the page of Dictation holds them while it is open: what the disk and the computer said, the download that goes on and how the last one ended (`speech_local.rs`).
+    local_speech: speech_local::State,
     /// What the page of the permissions asked macOS for while this window lives: each is asked once (macOS shows its question the first time), and a press after that only opens the pane.
     permissions_asked: Vec<permissions_page::Permission>,
     _screen_back: Subscription,
@@ -1612,6 +1615,8 @@ impl SettingsView {
                 this.refresh_access(cx);
                 // What macOS says of the microphone, and which one it listens to, may have moved while the window was away: a test that goes on is held to it.
                 this.test_look(cx);
+                // The model on the disk and the room that is left may have changed while the window was away.
+                this.local_look(cx);
                 this.catalogue_back(cx);
                 // Back in front, possibly after a sleep with no network: a page of the updates that has no answer asks the window to look again.
                 this.look_again_if_here(cx);
@@ -1681,6 +1686,7 @@ impl SettingsView {
             events: notify_events::Live::default(),
             voice_test: dictation_test::Live::default(),
             speech: speech_rows::Live::default(),
+            local_speech: speech_local::State::default(),
             permissions_asked: Vec::new(),
             _screen_back: screen_back,
             tools: if initial_page == Page::Tools { read_tools() } else { Vec::new() },
@@ -5082,6 +5088,10 @@ impl SettingsView {
                         (tr!(speech_rows::VOICE_TITLE), tr!(speech_rows::VOICE_ABOUT).to_string(), speech_rows::VOICE_WORDS, None),
                         (tr!(speech_rows::SPEED_TITLE), tr!(speech_rows::SPEED_ABOUT).to_string(), speech_rows::SPEED_WORDS, None),
                     ]);
+                    // The recognizer on this computer has rows only where it is offered, chosen or has a model on the disk.
+                    if self.local_speech_shown() {
+                        entries.extend(speech_local::searchable());
+                    }
                     // The card that tries the voice stands under the microphone, before the fold.
                     if dictation_test::offered() {
                         entries.push(dictation_test::searchable());

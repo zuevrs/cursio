@@ -119,6 +119,9 @@ pub enum Access {
 #[cfg_attr(not(test), expect(dead_code, unused_imports, reason = "the conversation takes this port in when both of its devices are in the build: until then only its tests read the rest"))]
 pub mod windows;
 
+/// The recognizer that runs on this computer, an option that is offered only where a result shows it is worth having (`local.rs`).
+pub mod local;
+
 /// What dictation would do on this Mac, for `cursio --voice`: asks the system
 /// nothing it would show a dialog for.
 pub fn report(language: &str) -> String {
