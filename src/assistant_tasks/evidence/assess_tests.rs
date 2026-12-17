@@ -1,0 +1,320 @@
+//! What a result says of one task: what it changed, which checks were seen and how they came out, what the assistant claims of them, and what is missing. The doors are stand-ins here (a witness that
+//! gives what it is told, allowances that say yes or no); the last test of the file reads a real Worktree of a scratch repository.
+
+use super::scene::{Canned, Open, git, started, tree, write};
+use super::*;
+use crate::assistant_tasks::record::{Kind, Link as ThreadLink, Report};
+use crate::chat::{Detail, Item, Tool, ToolState};
+use crate::gitops;
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn clock() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
+}
+
+fn tool(id: &str, kind: &str, title: &str, state: ToolState, details: Vec<Detail>) -> Item {
+    Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None, purpose: None })
+}
+
+fn ran(id: &str, command: &str, state: ToolState, details: Vec<Detail>) -> Item {
+    tool(id, "execute", &format!("Run {command}"), state, details)
+}
+
+fn edit(id: &str) -> Item {
+    tool(id, "edit", "src/lib.rs", ToolState::Done, vec![])
+}
+
+fn change(path: &str) -> Change {
+    Change { path: path.into(), was: None, kind: gitops::Kind::Modified, form: Form::Text, added: Some(1), removed: Some(1), held: Held::Uncommitted }
+}
+
+fn found(files: Vec<Change>, patch: &str) -> Found {
+    let totals = Totals { files: files.len(), ..Totals::default() };
+    Found {
+        anchor: Anchor { revision: "abc".into(), dirty: Dirty { edited: files.len(), fresh: 0, partly: false }, state: "s1".into(), touched: 10 },
+        changes: Changes { files, totals, partly: false },
+        patch: Patch { text: patch.into(), whole: true },
+    }
+}
+
+/// A task that has started in a Worktree and reported in `words` (from the Thread `thread`, at `at`).
+fn reporting(press: &str, words: &str, at: u64) -> Operation {
+    let mut task = started(press, Path::new("/tmp/wt-assess"), "base");
+    let thread = format!("thread-{press}");
+    task.report = Some(Report { kind: Kind::Result, text: words.into(), at, link: ThreadLink { host: String::new(), agent: "codex".into(), thread } });
+    task
+}
+
+fn with_thread<'a>(thread: &'a str, rows: &'a [Item]) -> Facts<'a> {
+    Facts { thread: Some((thread, rows)), ..Facts::default() }
+}
+
+fn pull(head: &str, state: gitops::CheckState) -> gitops::Pr {
+    gitops::Pr {
+        number: 3,
+        state: gitops::PrState::Open,
+        url: "https://github.com/a/b/pull/3".into(),
+        title: "A change".into(),
+        draft: false,
+        mergeable: gitops::Mergeable::Yes,
+        review: None,
+        head: "task/x".into(),
+        base: "main".into(),
+        head_sha: head.into(),
+        checks: gitops::Checks { summary: gitops::Summary::Unknown, items: vec![gitops::Check { name: "unit".into(), state, workflow: Some("ci".into()), url: Some("https://github.com/a/b/actions/runs/9".into()) }] },
+    }
+}
+
+#[test]
+fn with_nothing_to_look_at_and_nothing_given_the_result_says_what_is_missing() {
+    let task = reporting("a1", "All tests pass.", clock() + 100);
+    let result = assess(&task, clock(), &Open::default(), &NoWitness, &Facts::default());
+    assert_eq!(result.summary.standing, Standing::Unavailable { why: Why::NoWitness });
+    assert_eq!(result.summary.gaps, [Gap::NoThread, Gap::NoChecks]);
+    assert_eq!(result.summary.checks, Tally::default());
+    assert_eq!(result.summary.files, Totals::default());
+    assert_eq!(result.summary.revision, None);
+    assert_eq!(result.stamp, None, "nothing was looked at, so nothing is kept to compare a later look with");
+    assert_eq!(result.summary.claims.unsupported, 1, "a claim of a pass with no check seen is not supported");
+}
+
+#[test]
+fn a_green_claim_with_a_failed_process_is_contradicted_and_the_failure_is_counted() {
+    let task = reporting("a2", "Changed the parser. All tests pass.", clock() + 100);
+    let rows = [ran("a", "cargo test", ToolState::Done, vec![Detail::Output("test result: FAILED. 1 failed".into()), Detail::Exit(101)])];
+    let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
+    let result = assess(&task, clock(), &Open::default(), &witness, &with_thread("thread-a2", &rows));
+    assert_eq!((result.summary.checks.failed, result.summary.checks.passed), (1, 0));
+    assert_eq!(result.summary.claims.contradicted, 1);
+    assert_eq!(result.details.claims[0].verdict, Verdict::Contradicted { by: vec!["cargo test".into()] });
+    assert_eq!(result.details.checks.rows[0].output, Some(Link::Output { thread: "thread-a2".into(), call: "a".into() }));
+    assert_eq!(result.details.checks.rows[0].check.seen.visible.tail, ["test result: FAILED. 1 failed"], "the output that is relevant is the last lines of the command");
+    assert!(result.summary.standing.is_current(), "{:?}", result.summary.standing);
+}
+
+#[test]
+fn a_green_claim_with_no_check_at_all_is_unsupported_and_the_gap_is_said() {
+    let task = reporting("a3", "All tests pass.", clock() + 100);
+    let rows = [ran("a", "ls -la", ToolState::Done, vec![]), edit("b")];
+    let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
+    let result = assess(&task, clock(), &Open::default(), &witness, &with_thread("thread-a3", &rows));
+    assert_eq!(result.summary.checks, Tally::default());
+    assert_eq!(result.details.claims[0].verdict, Verdict::Unsupported);
+    assert!(result.summary.gaps.contains(&Gap::NoChecks));
+}
+
+#[test]
+fn a_skipped_test_is_counted_apart_and_does_not_make_a_pass() {
+    let task = reporting("a4", "All checks pass.", clock() + 100);
+    let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
+    let pr = pull("abc", gitops::CheckState::Skipped);
+    let facts = Facts { pull: Some(&pr), ..Facts::default() };
+    let result = assess(&task, clock(), &Open::default(), &witness, &facts);
+    assert_eq!((result.summary.checks.skipped, result.summary.checks.passed, result.summary.checks.failed), (1, 0, 0));
+    assert_eq!(result.details.claims[0].verdict, Verdict::Unsupported);
+    assert_eq!(result.details.checks.rows[0].page, Some(Link::Page { url: "https://github.com/a/b/actions/runs/9".into() }));
+}
+
+#[test]
+fn a_pass_of_the_pull_request_for_another_commit_is_not_one_for_these_files() {
+    let task = reporting("a5", "All checks pass.", clock() + 100);
+    let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
+    let old = pull("def", gitops::CheckState::Passed);
+    let result = assess(&task, clock(), &Open::default(), &witness, &Facts { pull: Some(&old), ..Facts::default() });
+    assert_eq!((result.summary.checks.passed, result.summary.checks.stale), (0, 1));
+    assert_eq!(result.details.claims[0].verdict, Verdict::Outdated);
+    let same = pull("abc", gitops::CheckState::Passed);
+    let result = assess(&task, clock(), &Open::default(), &witness, &Facts { pull: Some(&same), ..Facts::default() });
+    assert_eq!(result.details.claims[0].verdict, Verdict::Supported { by: vec!["ci / unit".into()] });
+}
+
+#[test]
+fn a_file_changed_after_the_pass_makes_the_pass_older_than_the_files() {
+    let task = reporting("a6", "All tests pass.", clock() + 100);
+    let rows = [ran("a", "cargo test", ToolState::Done, vec![Detail::Exit(0)]), edit("b")];
+    let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
+    let result = assess(&task, clock(), &Open::default(), &witness, &with_thread("thread-a6", &rows));
+    assert_eq!((result.summary.checks.passed, result.summary.checks.stale), (0, 1));
+    assert_eq!(result.details.claims[0].verdict, Verdict::Outdated);
+    assert_eq!(result.details.checks.rows[0].check.currency, Currency::AfterEdit);
+}
+
+#[test]
+fn parallel_tasks_keep_their_own_files_and_checks() {
+    let (a, b) = (reporting("pa", "All tests pass.", clock() + 100), reporting("pb", "Lint is clean.", clock() + 100));
+    let rows_a = [ran("c1", "cargo test", ToolState::Done, vec![Detail::Exit(101)])];
+    let rows_b = [ran("c1", "cargo clippy", ToolState::Done, vec![Detail::Exit(0)])];
+    let (witness_a, witness_b) = (Canned::new(Ok(found(vec![change("a.rs")], ""))), Canned::new(Ok(found(vec![change("b.rs"), change("c.rs")], ""))));
+    let one = assess(&a, clock(), &Open::default(), &witness_a, &with_thread("thread-pa", &rows_a));
+    let other = assess(&b, clock(), &Open::default(), &witness_b, &with_thread("thread-pb", &rows_b));
+    assert_eq!((one.summary.checks.failed, one.summary.checks.passed, one.summary.files.files), (1, 0, 1));
+    assert_eq!((other.summary.checks.failed, other.summary.checks.passed, other.summary.files.files), (0, 1, 2));
+    assert_ne!(one.binding.task, other.binding.task);
+    assert_eq!(one.details.claims[0].verdict, Verdict::Contradicted { by: vec!["cargo test".into()] });
+    assert_eq!(other.details.claims[0].verdict, Verdict::Supported { by: vec!["cargo clippy".into()] });
+
+    let crossed = assess(&b, clock(), &Open::default(), &witness_b, &with_thread("thread-pa", &rows_a));
+    assert_eq!(crossed.summary.gaps.iter().filter(|gap| matches!(gap, Gap::ThreadMismatch { which: Mismatch::Thread })).count(), 1);
+    assert_eq!(crossed.summary.checks, Tally::default(), "the rows of the other task's Thread are not taken in at all");
+    assert!(crossed.details.checks.rows.is_empty());
+}
+
+#[test]
+fn a_folder_of_a_project_that_was_not_allowed_is_not_read_and_shows_nothing_of_it() {
+    let world = crate::assistant_tasks::fixtures::world("evidence-assess");
+    let outside = crate::testkit::scratch::fresh("evidence-assess-other");
+    let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
+    let rows = [ran("a", "cargo test", ToolState::Done, vec![Detail::Exit(1)])];
+
+    let mut allowed = reporting("x1", "All tests pass.", clock() + 100);
+    allowed.owner = world.owner.clone();
+    allowed.folder = world.root.display().to_string();
+    let result = assess(&allowed, clock(), &world.people, &witness, &with_thread("thread-x1", &rows));
+    assert!(matches!(result.summary.standing, Standing::Current), "{:?}", result.summary.standing);
+    assert_eq!(result.summary.checks.failed, 1);
+    assert_eq!(witness.asked.load(Ordering::SeqCst), 1);
+
+    let mut other = reporting("x2", "All tests pass.", clock() + 100);
+    other.owner = world.owner.clone();
+    other.folder = outside.display().to_string();
+    let result = assess(&other, clock(), &world.people, &witness, &with_thread("thread-x2", &rows));
+    assert!(matches!(result.summary.standing, Standing::Unavailable { why: Why::Revoked { .. } }));
+    assert_eq!(result.summary.gaps, [Gap::Withheld]);
+    assert_eq!(result.summary.checks, Tally::default());
+    assert!(result.details.checks.rows.is_empty() && result.details.claims.is_empty() && result.details.files.rows.is_empty());
+    assert_eq!(witness.asked.load(Ordering::SeqCst), 1, "the disk was not asked for the folder that was not allowed");
+}
+
+#[test]
+fn a_task_of_another_computer_is_not_read_from_here_and_its_checks_cannot_be_tied_to_files() {
+    let mut task = reporting("e1", "All tests pass.", clock() + 100);
+    task.host = "box".into();
+    let rows = [ran("a", "cargo test", ToolState::Done, vec![Detail::Exit(0)])];
+    let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
+    let result = assess(&task, clock(), &Open::default(), &witness, &with_thread("thread-e1", &rows));
+    assert_eq!(witness.asked.load(Ordering::SeqCst), 0);
+    assert_eq!(result.summary.standing, Standing::Unavailable { why: Why::Elsewhere { host: "box".into() } });
+    assert_eq!(result.summary.checks.passed, 0, "a pass that cannot be tied to the files is not counted as one for them");
+    assert_eq!(result.details.checks.rows[0].check.currency, Currency::Unplaced);
+    assert_eq!(result.details.claims[0].verdict, Verdict::Outdated);
+}
+
+#[test]
+fn one_look_asks_each_door_once_and_starts_nothing() {
+    let task = reporting("o1", "All tests pass.", clock() + 100);
+    let (reach, witness) = (Open::default(), Canned::new(Ok(found(vec![change("src/lib.rs")], ""))));
+    let _ = assess(&task, clock(), &reach, &witness, &Facts::default());
+    assert_eq!((reach.asked.load(Ordering::SeqCst), witness.asked.load(Ordering::SeqCst)), (1, 1));
+}
+
+#[test]
+fn the_details_are_cut_to_a_bound_and_the_summary_counts_what_is_beyond() {
+    let task = reporting("b1", "Done.", clock() + 100);
+    let mut files: Vec<Change> = (0..250).map(|at| change(&format!("other/f{at:03}.rs"))).collect();
+    files.sort_by(|one, other| one.path.cmp(&other.path));
+    let witness = Canned::new(Ok(found(files, "")));
+    let agreed = Agreed::named(&["app"]);
+    let result = assess(&task, clock(), &Open::default(), &witness, &Facts { agreed: agreed.as_ref(), ..Facts::default() });
+    assert_eq!(result.summary.files.files, 250);
+    assert_eq!((result.details.files.rows.len(), result.details.files.more), (link::MOST_ROWS, 250 - link::MOST_ROWS));
+    assert_eq!(result.summary.flags, 250);
+    assert_eq!((result.details.flags.rows.len(), result.details.flags.more), (flag::MOST_FLAGS, 250 - flag::MOST_FLAGS));
+    assert!(!result.summary.gaps.contains(&Gap::NoScope), "folders were agreed, so paths were compared with them");
+}
+
+#[test]
+fn where_no_folder_was_agreed_the_result_says_that_no_path_was_compared() {
+    let task = reporting("n1", "Done.", clock() + 100);
+    let witness = Canned::new(Ok(found(vec![change("anywhere/else.rs")], "")));
+    let result = assess(&task, clock(), &Open::default(), &witness, &Facts::default());
+    assert!(result.summary.gaps.contains(&Gap::NoScope));
+    assert_eq!(result.summary.flags, 0);
+}
+
+#[test]
+fn the_folder_a_task_was_set_to_work_in_is_the_scope_when_it_is_below_the_root() {
+    let mut task = reporting("n2", "Done.", clock() + 100);
+    let place = task.place.as_mut().unwrap();
+    place.path = "/work/wt".into();
+    place.cwd = "/work/wt/app".into();
+    let witness = Canned::new(Ok(found(vec![change("app/a.rs"), change("lib/b.rs")], "")));
+    let result = assess(&task, clock(), &Open::default(), &witness, &Facts::default());
+    assert_eq!(result.summary.flags, 1);
+    assert_eq!(result.details.flags.rows[0].path, "lib/b.rs");
+    assert!(!result.summary.gaps.contains(&Gap::NoScope));
+}
+
+#[test]
+fn a_result_serialises_for_what_is_kept_and_reads_back_as_it_was() {
+    let task = reporting("s1", "All tests pass.", clock() + 100);
+    let rows = [ran("a", "cargo test", ToolState::Done, vec![Detail::Exit(2)])];
+    let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -2,0 +3,1 @@\n+#[ignore]\n")));
+    let result = assess(&task, clock(), &Open::default(), &witness, &with_thread("thread-s1", &rows));
+    let text = serde_json::to_string(&result).unwrap();
+    assert_eq!(serde_json::from_str::<Assessment>(&text).unwrap(), result);
+    assert!(result.details.flags.rows.iter().any(|flag| matches!(flag.signal, Signal::TestTurnedOff { .. })));
+}
+
+#[test]
+fn a_real_worktree_gives_files_flags_and_checks_and_stays_stale_after_a_change() {
+    let Some(tree) = tree("e2e") else { return };
+    let mut task = reporting("r1", "Changed the files. All tests pass.", clock() + 3600);
+    task.folder = tree.root.display().to_string();
+    task.place = started("r1", &tree.root, &tree.base).place;
+    write(&tree.root, "src/lib.rs", "pub fn one() -> u32 {\n    2\n}\n");
+    std::fs::remove_file(tree.root.join("tests/one.rs")).unwrap();
+    write(&tree.root, "tests/new.rs", "#[test]\n#[ignore]\nfn later() {}\n");
+    write(&tree.root, ".env", "TOKEN=supersecretvalue123\n");
+    write(&tree.root, "config/secrets.json", "{\"token\": \"supersecretvalue456\"}\n");
+    git(&tree.root, &["add", "config/secrets.json"]);
+    git(&tree.root, &["commit", "-q", "-m", "secrets"]);
+    let rows = [ran("a", "cargo test", ToolState::Done, vec![Detail::Exit(101)])];
+    let facts = with_thread("thread-r1", &rows);
+
+    let witness = GitWitness::default();
+    let kept = witness.look(task.place.as_ref().unwrap()).unwrap();
+    assert!(!kept.patch.text.contains("supersecretvalue"), "no line of a private name is read, committed or not");
+    assert!(kept.patch.text.contains("tests/new.rs"), "a file that git does not know yet is in the patch as lines that were put in");
+    let first = assess(&task, clock(), &Open::default(), &witness, &facts);
+    let summary = &first.summary;
+    assert_eq!(summary.revision.as_deref(), Some(git(&tree.root, &["rev-parse", "HEAD"]).as_str()));
+    assert_eq!((summary.files.files, summary.files.deleted, summary.files.untracked), (5, 1, 2), "{:?}", first.details.files.rows.iter().map(|row| &row.change.path).collect::<Vec<_>>());
+    assert_eq!(summary.dirty.map(|dirty| (dirty.edited, dirty.fresh)), Some((2, 2)));
+    assert_eq!(first.details.claims[0].verdict, Verdict::Contradicted { by: vec!["cargo test".into()] });
+    assert!(summary.gaps.contains(&Gap::NoScope));
+    assert!(summary.standing.is_current(), "{:?}", summary.standing);
+
+    let flags: Vec<(&str, &Signal)> = first.details.flags.rows.iter().map(|flag| (flag.path.as_str(), &flag.signal)).collect();
+    assert!(flags.contains(&("tests/one.rs", &Signal::TestFileDeleted)), "{flags:?}");
+    assert!(flags.contains(&("tests/new.rs", &Signal::TestTurnedOff { marker: "#[ignore".into() })), "{flags:?}");
+    let new = first.details.flags.rows.iter().find(|flag| flag.path == "tests/new.rs").unwrap();
+    assert_eq!(new.link, Link::Diff { path: "tests/new.rs".into(), line: Some(2) }, "the line of the new file where the mark stands");
+    let lib = first.details.files.rows.iter().find(|row| row.change.path == "src/lib.rs").unwrap();
+    assert_eq!(lib.link, Link::Diff { path: "src/lib.rs".into(), line: Some(2) });
+
+    let everything = serde_json::to_string(&first).unwrap();
+    assert!(!everything.contains("supersecretvalue"), "no line of a private file is kept");
+    assert!(first.details.files.rows.iter().any(|row| row.change.path == ".env"), "its name is shown");
+
+    // The same look again is the same result: a replay takes in nothing new.
+    let mut ledger = Ledger::default();
+    assert_eq!(ledger.take(first.clone()), Taken::New);
+    let again = assess(&task, clock() + 1, &Open::default(), &witness, &Facts { kept: first.stamp.as_ref(), ..facts });
+    assert!(again.summary.standing.is_current(), "{:?}", again.summary.standing);
+    assert_eq!(ledger.take(again), Taken::Same);
+
+    // A file edited after that is another state, and a commit another commit.
+    write(&tree.root, "src/lib.rs", "pub fn one() -> u32 {\n    33\n}\n");
+    let edited = assess(&task, clock() + 2, &Open::default(), &witness, &Facts { kept: first.stamp.as_ref(), ..facts });
+    let Standing::Stale { causes } = &edited.summary.standing else { panic!("{:?}", edited.summary.standing) };
+    assert!(causes.contains(&Cause::Files), "{causes:?}");
+    assert_eq!(ledger.take(edited.clone()), Taken::Replaced);
+    git(&tree.root, &["add", "-A"]);
+    git(&tree.root, &["commit", "-q", "-m", "more"]);
+    let moved = assess(&task, clock() + 3, &Open::default(), &witness, &Facts { kept: first.stamp.as_ref(), ..facts });
+    let Standing::Stale { causes } = &moved.summary.standing else { panic!("{:?}", moved.summary.standing) };
+    assert!(causes.iter().any(|cause| matches!(cause, Cause::Revision { .. })), "{causes:?}");
+    assert_eq!(moved.summary.dirty.map(|dirty| dirty.is_clean()), Some(true));
+}

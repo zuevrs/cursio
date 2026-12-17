@@ -31,6 +31,7 @@
 //!   refused (late, expired, taken back, for another Thread). A request for access is never answered here: a person approves it in the Thread that asked.
 //! - `hand`: one door for work that is handed out, whoever asks (a press, or an Automation's run): the same rules for both, and it goes on by itself only where a grant covers the task already.
 //! - `refusal`: why a task was not written down or not started, in words that say what to do.
+//! - `evidence`: what a task changed and which checks were seen to end, tied to the task and kept apart from what the assistant says of it.
 //!
 //! ## Who asks what
 //!
@@ -49,6 +50,7 @@ pub mod book;
 mod brief;
 pub mod deliver;
 pub mod dispatch;
+pub mod evidence;
 pub mod file;
 pub mod follow;
 pub mod hand;

@@ -236,6 +236,12 @@ pub use history::{FileCommit, file_log};
 pub mod turn;
 #[cfg(test)]
 mod turn_tests;
+/// What git says of a Worktree that another program works in, read once, bounded in time and in bytes, and without a lock: the files of an assistant's task and the lines of each. Only the engine's own
+/// reading of a task's result asks it, and the window's build does not carry that yet.
+#[cfg_attr(not(test), expect(dead_code, reason = "only the reading of an assistant's task asks for it, and the window does not carry that yet"))]
+pub(crate) mod look;
+#[cfg(test)]
+mod look_tests;
 /// What a person's own git configuration and environment put into what is read through the shared wrapper: a signature's check, another encoding, the lines of `GIT_TRACE`.
 #[cfg(test)]
 mod config_leak_tests;
