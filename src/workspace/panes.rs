@@ -375,6 +375,7 @@ impl Workspace {
             foot_menus: Default::default(),
             start_kept: Default::default(),
             sign_ins: Default::default(),
+            help_threads: Vec::new(),
             empty_page: None,
             pending_pages: HashSet::new(),
             head_revealed: HashSet::new(),

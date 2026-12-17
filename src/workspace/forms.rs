@@ -151,6 +151,10 @@ impl Workspace {
                 ChatEvent::Focused => this.note_focus(id, cx),
                 // What a conversation that could not go back to its session offers (see `chat_states`).
                 ChatEvent::OpenTerminal => this.open_in_terminal(id, window, cx),
+                ChatEvent::GetHelp => {
+                    this.note_focus(id, cx);
+                    cx.emit(WorkspaceEvent::ConnectionHelp { pane: Some(id) });
+                }
                 ChatEvent::NewChat => this.new_chat_here(id, window, cx),
                 // A conversation whose program ended is started again in this pane's place, going back to its session (see `chat_states::ended`).
                 ChatEvent::ResumeThread(session) => this.resume_ended_thread(id, session.clone(), window, cx),
@@ -879,7 +883,7 @@ impl Workspace {
     /// The agent of a conversation in its own screen, at the session the conversation is of: the way out of one that could not show it.
     /// The cards and the lines of a Thread offer it for every agent that has two forms; where the agent has no screen here (a dsh with no
     /// `tui` profile) the press says so, quietly, and types nothing: a command that fails at once is not a way out.
-    fn open_in_terminal(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_in_terminal(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let local = self.machine.is_none();
         // While a switch is on its way the press is the way back (`press_of_switch`), and that is for the switch to say.
         if self.flight_of(id, cx).is_none()

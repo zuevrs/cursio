@@ -56,6 +56,8 @@ mod complete;
 mod completions;
 mod config;
 mod config_edit;
+#[cfg(feature = "gui")]
+mod connection_help;
 mod control;
 mod deed_voice;
 mod diff;

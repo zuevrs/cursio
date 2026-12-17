@@ -192,6 +192,8 @@ pub enum Way {
     /// `Stop waiting` on the page of a session that opens, from `wait_ladder::DOOR_AT`: the wait for the agent's first answers ends at the press (`chat::Input::StopWaiting`, as it does on the line
     /// of a new Thread's start) and the card of a Thread that did not open stands in the page's place, with `Try again` and the agent's own screen.
     StopWaiting,
+    /// `Get help` on the card of a start that failed: the sheet that explains a connection that does not work is wanted (`connection_help`). It carries nothing: the window reads the Thread's own state.
+    GetHelp,
 }
 
 impl EventEmitter<Way> for States {}
@@ -331,6 +333,24 @@ impl States {
             this.update(cx, |_, cx| cx.notify()).ok();
         })
         .detach();
+    }
+
+    /// The quiet word `Get help`, beside `Details`: it opens the sheet that explains the connection (`connection_help`). It is shown only where the failure is one that sheet is about
+    /// (`connection_help::trouble::on_screen`), and a press asks the window to read what the Thread shows; nothing is sent from here.
+    pub(super) fn help_link(&self, id: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        let Look { theme, dim, .. } = self.look;
+        named(
+            div()
+                .id(id)
+                .cursor_pointer()
+                .text_size(px(META))
+                .text_color(dim)
+                .lit_shaped(&theme, Lit::Link)
+                .child(SharedString::from(tr!("Get help")))
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(Way::GetHelp))),
+            move || id.to_string(),
+        )
+        .into_any_element()
     }
 
     /// What the quiet word that copies the details says now: `Copied` for a moment after the press, and `Copy details` the rest of the time.
@@ -807,6 +827,26 @@ impl States {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_details(copy_text.clone(), cx))),
             || "chat-state-copy-details".to_string(),
         );
+        // The quiet words under the buttons: `Details` and `Copy details` where the program said something, and `Get help` where the failure is a connection that does not work. Where there is
+        // nothing to open the row is only the one word, and where there is nothing at all it is not drawn.
+        let mut links: Vec<AnyElement> = Vec::new();
+        if !lines.is_empty() {
+            links.push(toggle.into_any_element());
+            links.push(copy.into_any_element());
+        }
+        // The cause is read from the same words that the window reads when the sheet is opened (`Workspace::help_seen_in`), so that what is offered here is what the sheet then has something to say about.
+        let about_a_connection = match kind {
+            DeadEnd::NotInstalled => true,
+            DeadEnd::DidNotOpen => {
+                let seen = crate::connection_help::Seen::SessionFailed(Some(errors_form::cause_of(&errors_form::parts_of(words))));
+                crate::connection_help::on_screen(&seen).is_some()
+            }
+            DeadEnd::Stopped => false,
+        };
+        if about_a_connection && !too_old {
+            links.push(self.help_link("chat-state-help", cx));
+        }
+        let links_row = (!links.is_empty()).then(|| div().flex().items_center().gap(px(S3)).children(links));
         let shown = (self.open && !lines.is_empty()).then(|| {
             named(
                 // The program's own words, selectable: they are what a person copies to look the failure up or to send it on.
@@ -974,7 +1014,9 @@ impl States {
             }))
             .children(install_note.map(|note| named(div().text_size(px(META)).text_color(dim).child(SharedString::from(tr!(note))), || "chat-ended-install-note".to_string())))
             .children(refusal.map(|said| named(div().text_size(px(META)).text_color(dim).child(SharedString::from(said)), || "chat-state-refusal".to_string())))
-            .when(!lines.is_empty(), |card| card.child(div().flex().items_center().gap(px(S3)).child(toggle).child(copy)).children(doing).children(shown));
+            .children(links_row)
+            .children(doing)
+            .children(shown);
         named(Self::centred().child(named(card, || "chat-state-card".to_string())), || "chat-state-failed".to_string()).into_any_element()
     }
 
@@ -1970,6 +2012,8 @@ mod tests {
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod failed_load_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod connection_help_link_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod said_plain_window_tests;
 #[cfg(all(test, feature = "offscreen"))]

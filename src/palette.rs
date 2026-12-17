@@ -1067,6 +1067,9 @@ pub enum Command {
     /// `Restart agent`, by name: the agent of the Thread with the keyboard is begun again in the same conversation, so that it sees the tool servers, skills, plugins and sign-in as they are now (`ChatView::restart_agent`,
     /// the same press as `/restart` and the door of the pill of a Thread that lost its server). It is listed over a Thread, and an agent that cannot go back to its conversation says so in the Thread. It has no key of its own.
     RestartAgent,
+    /// Help with a connection that does not work, by name: the sheet that says what is wrong in plain words and what to do on this computer, and where another agent works offers to prepare a
+    /// message for it in a Thread of its own (`connection_help`). Over a Thread it is about that Thread: a wait that is only slow is said to be work, a wait that is old enough is a trouble. It has no key of its own.
+    ConnectionHelp,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1429,6 +1432,7 @@ impl Command {
         Command::BoardMerge,
         Command::BoardBringBack,
         Command::RestartAgent,
+        Command::ConnectionHelp,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1792,6 +1796,7 @@ impl Command {
             Command::BoardMerge => tr_const!("Merge"),
             Command::BoardBringBack => tr_const!("Bring back"),
             Command::RestartAgent => tr_const!("Restart agent"),
+            Command::ConnectionHelp => tr_const!("Connection help"),
         }
     }
 
@@ -2222,7 +2227,8 @@ impl Command {
             | Command::BoardFixCi
             | Command::BoardMerge
             | Command::BoardBringBack
-            | Command::RestartAgent => return None,
+            | Command::RestartAgent
+            | Command::ConnectionHelp => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
@@ -2823,6 +2829,7 @@ impl Command {
             Command::BoardMerge => tr_const!("merge squash pull request pr land github ready passed board card task"),
             Command::BoardBringBack => tr_const!("bring back helper helpers worker workers closed over ended finished failed restart start again resume manager board card"),
             Command::RestartAgent => tr_const!("restart reload refresh reconnect begin start again agent thread session server servers mcp tools skills plugins sign in login lost disconnected"),
+            Command::ConnectionHelp => tr_const!("connection help connect disconnected offline stuck stalled hang not working slow no answer timeout agent sign in login network proxy install missing ask diagnose"),
         }
     }
 }
@@ -6220,6 +6227,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Command(Command::BoardBringBack) => return "palette-bring-back".to_string(),
         // `ctl palette-restart-agent`: the row that begins the agent of the Thread in front again; not counted among the commands either, so that the names of the rows after it do not move.
         Choice::Command(Command::RestartAgent) => return "palette-restart-agent".to_string(),
+        // `ctl palette-connection-help`: the row that opens the sheet for the Thread in front; not counted among the commands either.
+        Choice::Command(Command::ConnectionHelp) => return "palette-connection-help".to_string(),
         Choice::Scheme(_) => "scheme",
         Choice::Style(_) => "style",
         Choice::Pick { .. } => "value",
@@ -8730,3 +8739,6 @@ mod board_acts_rows_tests;
 // `Restart agent`: in the list once, with no key of its own, found by its words, and a name in scripts that leaves the places of the other rows.
 #[cfg(test)]
 mod restart_agent_row_tests;
+// `Connection help`: in the list once, with no key of its own, found by the words of a stuck agent, and a name in scripts that leaves the places of the other rows.
+#[cfg(test)]
+mod connection_help_row_tests;

@@ -173,7 +173,9 @@ impl States {
                     .child(crate::controls::said_words(&details.join("\n"), self.mono.clone(), META - 0.5, 16.0, dim)),
                 || "chat-ended-detail-lines".to_string(),
             );
-            div().w_full().flex().flex_col().items_start().gap(px(S2)).child(words).child(copy)
+            // Beside it, where the failure is a connection that does not work, the word that opens the help for it (`connection_help`).
+            let help = crate::connection_help::trouble::from_ended(ended.why).map(|_| self.help_link("chat-ended-help", cx));
+            div().w_full().flex().flex_col().items_start().gap(px(S2)).child(words).child(div().flex().items_center().gap(px(S3)).child(copy).children(help))
         });
         // Only S2 above and below, and less where the row that the field is at rest is lower than the buttons and S2 on both sides make (the one row is 40 and the buttons 28, so 6). Where
         // the line and the buttons stand in one row (a pane of about 540 points and more) the band is as high as the row that the field is at rest, and the list above does not move; where

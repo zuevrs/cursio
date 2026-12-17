@@ -10884,3 +10884,120 @@ A voice call has the voice now	Голос сейчас занят звонком
 No installed voice speaks {language}	Нет установленного голоса для языка {language}
 This Mac has no voice to speak with	На этом Mac нет голоса для речи
 That voice is not installed; the Mac's voice reads	Этого голоса нет на Mac, читает голос системы
+
+# Help with a connection that does not work (src/connection_help/*, src/workspace/connection_help.rs, `Get help` of a failure's card, the palette's Connection help)
+Get help	Получить помощь
+Connection help	Помощь с подключением
+connection help connect disconnected offline stuck stalled hang not working slow no answer timeout agent sign in login network proxy install missing ask diagnose	помощь подключение соединение связь отключено офлайн завис не работает медленно нет ответа тайм-аут агент вход войти сеть прокси установка не найден спросить диагностика
+The account the agent is signed in with	Аккаунт, под которым агент вошёл
+The key in {name}	Ключ в {name}
+{secs} s	{secs} с
+{agent} does not work in Cursio. Please help me find out what is wrong and what to do next.	{agent} не работает в Cursio. Помоги разобраться, что не так и что делать дальше.
+An agent does not work in Cursio. Please help me find out what is wrong and what to do next.	Агент не работает в Cursio. Помоги разобраться, что не так и что делать дальше.
+Tell me what to try on my own computer, and what each step does. I have not run anything yet.	Скажи, что попробовать на моём компьютере и что делает каждый шаг. Я пока ничего не запускал.
+not known	неизвестно
+the agent's own sign-in	собственный вход агента
+a key that is set for it	заданный для него ключ
+another computer, over ssh	другой компьютер, по ssh
+The session could not be opened: {why}	Сессию не удалось открыть: {why}
+The session could not be opened	Сессию не удалось открыть
+A request failed: {why}	Запрос не удался: {why}
+Nothing answered while the agent was starting	Ничего не ответило, пока агент запускался
+Nothing answered while the session was opening	Ничего не ответило, пока открывалась сессия
+Nothing answered while the link was made again	Ничего не ответило, пока связь восстанавливалась
+Nothing answered while a request was at work	Ничего не ответило, пока шёл запрос
+No agent is ready on this computer	На этом компьютере нет готового агента
+Nothing wrong was seen	Ничего неправильного не замечено
+The agent's program ended	Программа агента завершилась
+The agent's program was not found	Программа агента не найдена
+The agent's adapter could not be fetched: {why}	Адаптер агента не удалось получить: {why}
+The agent refused to begin a session	Агент отказался начинать сессию
+The agent's program could not be run	Программу агента не удалось запустить
+the certificate of the network was not accepted	сертификат сети не принят
+there is no way to the package registry	нет пути к реестру пакетов
+a proxy wants a sign-in	прокси требует входа
+the registry refused or did not have the package	реестр отказал или не нашёл пакет
+Cursio may not write to its own folder	Cursio не может записывать в собственную папку
+the install took too long	установка заняла слишком много времени
+another start was installing it	другой запуск уже устанавливал его
+the install was stopped	установку остановили
+the agent's own program did not come with it	собственная программа агента не пришла вместе с ним
+the agent's own program is too old	собственная программа агента слишком старая
+not signed in	вход не выполнен
+the account may not use it	аккаунту это не разрешено
+the service is not offered here	сервис здесь не предлагается
+the name of the service has no address	у имени сервиса нет адреса
+a proxy blocked the connection	прокси заблокировал подключение
+another program has the session open	другая программа держит сессию открытой
+the agent no longer has the session	у агента больше нет этой сессии
+the agent could not load the session	агент не смог загрузить сессию
+the cause is not known	причина неизвестна
+Problem	Проблема
+What happened	Что произошло
+Program found	Программа найдена
+Signed in	Вход выполнен
+Computer	Компьютер
+Exit code	Код выхода
+Waited	Ожидание
+So the answer fits this version	Чтобы ответ подходил к этой версии
+Steps differ between systems	Шаги различаются в разных системах
+Which agent this is about	О каком агенте речь
+What Cursio thinks is wrong	Что, по мнению Cursio, не так
+What Cursio saw, in a few words	Что увидел Cursio, в двух словах
+Whether the agent is installed	Установлен ли агент
+Whether the agent says it is signed in	Говорит ли агент, что вошёл
+Only whether one is named, never its name	Только указан ли он, но не его имя
+This computer or another, never its name	Этот компьютер или другой, но не его имя
+A number, nothing the program printed	Число, ничего из того, что вывела программа
+How long nothing answered	Как долго ничего не отвечало
+A private, empty folder could not be made for the help Thread.	Не удалось создать пустую отдельную папку для Треда с запросом о помощи.
+That agent only has its own screen, so there is no Thread to ask in.	У этого агента есть только собственный экран, поэтому спросить в Треде нельзя.
+That agent could not be started so that it only answers: it would be allowed to change files.	Этого агента не удалось запустить так, чтобы он только отвечал: ему было бы разрешено менять файлы.
+Cursio cannot tell what that agent would be allowed to do, so it is not asked.	Cursio не может определить, что будет разрешено этому агенту, поэтому его не спрашивают.
+A help Thread can only be made on this computer.	Тред с запросом о помощи можно создать только на этом компьютере.
+No other agent is ready on this computer to ask. These steps do not need one.	На этом компьютере нет другого готового агента, которого можно спросить. Для этих шагов он не нужен.
+The only agent that is ready is the one that has the trouble. These steps do not need another.	Единственный готовый агент — тот, у которого проблема. Для этих шагов другой не нужен.
+This Thread was made to ask for help, so it does not offer to ask again. The steps are the same.	Этот Тред создан для запроса о помощи, поэтому он не предлагает спросить снова. Шаги те же.
+Another agent would be asked now. Check it, then press again.	Теперь спросили бы другого агента. Проверьте и нажмите ещё раз.
+The account it would use changed. Check it, then press again.	Аккаунт, который он бы использовал, изменился. Проверьте и нажмите ещё раз.
+How that agent would start changed. Check it, then press again.	Способ запуска этого агента изменился. Проверьте и нажмите ещё раз.
+What Cursio saw changed, so the list is new. Check it, then press again.	То, что увидел Cursio, изменилось, поэтому список новый. Проверьте и нажмите ещё раз.
+The Thread is on another computer now. Check it, then press again.	Тред теперь на другом компьютере. Проверьте и нажмите ещё раз.
+Nothing was made. {why}	Ничего не создано. {why}
+Install it. The line for it is typed into a terminal and nothing runs until you press Return.	Установите его. Строка для этого вводится в терминал, и ничего не запускается, пока вы не нажмёте Return.
+See how each agent stands in Settings: what is installed and what is not.	Посмотрите в Настройках, в каком состоянии каждый агент: что установлено, а что нет.
+Sign in at the agent's own screen, then check again.	Войдите на собственном экране агента и проверьте снова.
+Read what the agent says at its own screen.	Прочитайте, что говорит агент на собственном экране.
+Check on the provider's page that your account may use this agent and this model.	Проверьте на странице провайдера, что вашему аккаунту разрешено пользоваться этим агентом и этой моделью.
+Check the network. A VPN, a proxy or a company network can close the way to its servers.	Проверьте сеть. VPN, прокси или корпоративная сеть могут закрыть путь к его серверам.
+Check that the other computer is on and can be reached, then look at it in Settings.	Проверьте, что другой компьютер включён и доступен, затем посмотрите его в Настройках.
+Close the other program that has this session open, then press Try again in the Thread.	Закройте другую программу, в которой открыта эта сессия, и нажмите «Повторить» в Треде.
+Or continue in a copy, or begin a new Thread: the buttons are on the card of the Thread.	Или продолжите в копии, или начните новый Тред: кнопки есть на карточке Треда.
+Give it a little longer. A slow answer is not a lost connection.	Подождите ещё немного. Медленный ответ — не потерянное соединение.
+Type the install line	Ввести строку установки
+Open its screen	Открыть его экран
+The program is not on this computer	Программы нет на этом компьютере
+Access is refused	Доступ отказан
+The other computer does not answer	Другой компьютер не отвечает
+The session cannot be opened	Сессию не удаётся открыть
+The way to its servers is closed	Путь к его серверам закрыт
+Nothing answered in time	Никто не ответил вовремя
+No agent is ready	Нет готового агента
+It looks right now. Press Try again in the Thread.	Сейчас всё выглядит правильно. Нажмите «Повторить» в Треде.
+It is still the same.	Всё по-прежнему.
+Cursio could not tell. Press Try again in the Thread to find out.	Cursio не смог определить. Нажмите «Повторить» в Треде, чтобы узнать.
+Left out	Исключено
+Ask another agent	Спросить другого агента
+Cursio can prepare a message for an agent that works, in a Thread of its own. It opens with the message in its field and nothing is sent until you press Send there.	Cursio может подготовить сообщение для работающего агента в отдельном Треде. Тред откроется с сообщением в поле, и ничего не отправится, пока вы не нажмёте «Отправить» там.
+To	Кому
+Empty folder, no tools of Cursio's, and it asks before it does anything.	Пустая папка, без инструментов Cursio, и перед любым действием он спрашивает.
+The Thread	Тред
+What the message would hold	Что будет в сообщении
+What Cursio saw	Что увидел Cursio
+Nothing here installs, signs in, changes a setting or sends a request.	Здесь ничего не устанавливается, не входит в аккаунт, не меняет настройки и не отправляет запросов.
+Prepare a draft	Подготовить черновик
+After a step, check whether it helped.	После шага проверьте, помогло ли это.
+{agent} is at work. That is not a lost connection. If it stays quiet past {stalls}, Cursio offers ways out, and until then nothing here would help.	{agent} работает. Это не потерянное соединение. Если он промолчит дольше {stalls}, Cursio предложит выходы, а до тех пор здесь ничем не помочь.
+{agent} has been quiet for {waited}. That is not a lost connection: it may still be working. If it stays quiet past {stalls}, Cursio offers ways out, and until then nothing here would help.	{agent} молчит уже {waited}. Это не потерянное соединение: он может ещё работать. Если он промолчит дольше {stalls}, Cursio предложит выходы, а до тех пор здесь ничем не помочь.
+This is not a lost connection. The card in the Thread has the buttons that fit it.	Это не потерянное соединение. Подходящие кнопки есть на карточке в Треде.
+Nothing is wrong with this connection that Cursio can see.	Cursio не видит, чтобы с этим соединением что-то было не так.

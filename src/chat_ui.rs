@@ -1549,6 +1549,8 @@ pub enum ChatEvent {
     QuoteSource { agent: String, session: String, name: String, anchor: Box<thread_refs::passages::Anchor> },
     /// A way of the strip of the conversation that is tied to this Thread was pressed (`call_strip.rs`): the window asks the conversation.
     Call(crate::call_panel::CallPanelEvent),
+    /// `Get help` on the card of a start that failed or the band of a Thread that ended: the window opens the sheet that explains the connection (`connection_help`), which reads what this Thread shows.
+    GetHelp,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -2483,6 +2485,7 @@ impl ChatView {
                         this.tell(&crate::chat::Input::StopWaiting, cx);
                         return;
                     }
+                    Way::GetHelp => ChatEvent::GetHelp,
                 };
                 cx.emit(event);
             }),

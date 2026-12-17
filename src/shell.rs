@@ -41,6 +41,8 @@ use std::time::{Duration, Instant, SystemTime};
 mod schedules;
 mod asking;
 mod own_words;
+// The sheet that says what is wrong with a connection and prepares a draft for an agent that works (`connection_help`).
+mod connection_help;
 // A spoken conversation with the agent of a Thread, as the window holds it (`call.rs`, the panel is `call_panel`).
 mod call;
 // What ssh asks while a Computer is reached, answered in a card over the window (`ssh_ask`, b4036).
@@ -594,6 +596,9 @@ pub struct Shell {
     /// or the settings that asked for it).
     import: Option<Entity<ImportView>>,
     _import_events: Option<Subscription>,
+    /// The sheet that helps with a connection that does not work, while it is open over the window (`shell/connection_help.rs`).
+    help: Option<connection_help::HelpOpen>,
+    _help_events: Option<Subscription>,
     /// The one ask of Cursio for Secure Keyboard Entry that the system may hold (`secure_input.rs`); the window is a process's only shell.
     secure: crate::secure_input::Keeper,
     /// The folder of the looks that a person writes by hand, listened to (`schemes_heard.rs`).
@@ -853,6 +858,8 @@ impl Shell {
             _subscriptions: subscriptions,
             import: None,
             _import_events: None,
+            help: None,
+            _help_events: None,
             secure: crate::secure_input::Keeper::new(crate::secure_input::system()),
             schemes_listening: schemes_heard::Listening::default(),
             theme_editor: None,
@@ -1479,6 +1486,7 @@ impl Shell {
                 self.in_settings_window(cx, |settings, window, cx| settings.show_plugins(window, cx));
             }
             WorkspaceEvent::OpenDiagnostics => self.open_diagnostics(window, cx),
+            WorkspaceEvent::ConnectionHelp { pane } => self.open_connection_help(source, *pane, window, cx),
             WorkspaceEvent::OpenPermissions => self.open_permissions(window, cx),
             WorkspaceEvent::BoardAnswer { pane, option, label } => self.answer_from_board(source, *pane, *option, label, window, cx),
             WorkspaceEvent::LimitReset { note, thread, all } => {
@@ -2110,6 +2118,8 @@ impl Shell {
                 workspace.update(cx, |workspace, cx| workspace.apply_config(&new, cx));
             }
         }
+        // The sheet that helps with a connection reads again what it showed of the agents and the accounts, which the file may have changed.
+        self.refresh_help(cx);
         // The windows that hold an agent taken out of one of these are windows of the app too, and are no part of the list: they take up what the settings say as the list does.
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
@@ -2273,6 +2283,10 @@ impl Shell {
         if let Some(import) = &self.import {
             let theme = self.local().read(cx).theme;
             import.update(cx, |import, cx| import.set_theme(theme, cx));
+        }
+        if let Some(help) = &self.help {
+            let theme = self.local().read(cx).theme;
+            help.view.update(cx, |view, cx| view.set_theme(theme, cx));
         }
         self.sync_theme_editor(cx);
         self.sync_scene_card(cx);
@@ -5188,6 +5202,9 @@ impl Shell {
         if let Some(import) = &self.import {
             out.push_str(&import.read(cx).describe());
         }
+        if let Some(help) = &self.help {
+            out.push_str(&help.view.read(cx).describe());
+        }
         out.push_str(&self.describe_theme_editor(cx));
         out.push_str(&self.describe_scene_card(cx));
         out.push_str(&self.describe_remark(cx));
@@ -5407,7 +5424,7 @@ impl Render for Shell {
         // The notice that a newer Cursio is out waits while a sheet is over the window (build33_update_notices): beside the sheet it
         // would show dimmed and cut in half. The window under is told when this changes, and every sheet notifies the shell as it opens
         // and closes.
-        let covered = self.customize.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some() || self.scene_card.is_some() || self.ask.is_some() || self.remark_is_writing();
+        let covered = self.customize.is_some() || self.welcome.is_some() || self.import.is_some() || self.help.is_some() || self.theme_editor.is_some() || self.scene_card.is_some() || self.ask.is_some() || self.remark_is_writing();
         // The cards that a Thread docks over its field are laid after the tree, over everything plain, a sheet of the shell too: while one is over the window they stand in their place, under it.
         crate::chat_ui::sheet_over_cards(crate::chat_ui::SheetOf::Shell, covered);
         if let Slot::Ready { workspace, .. } = &self.list[self.active].slot
@@ -5438,6 +5455,8 @@ impl Render for Shell {
                     this.close_scene_card(window, cx);
                 } else if this.theme_editor.is_some() {
                     this.close_theme_editor(window, cx);
+                } else if this.help.is_some() {
+                    this.close_help(window, cx);
                 } else if this.import.is_some() {
                     this.close_import(window, cx);
                 } else if this.welcome.is_some() {
@@ -5479,6 +5498,7 @@ impl Render for Shell {
             .children(self.customize.clone().filter(|_| self.scene_card.is_none()).map(|sheet| over_the_window(layer_deferred, sheet)))
             .children(self.welcome.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
             .children(self.import.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
+            .children(self.help.as_ref().map(|open| over_the_window(layer_deferred, open.view.clone())))
             .children(self.theme_editor.as_ref().map(|open| over_the_window(layer_deferred, open.view.clone())))
             .children(self.scene_card.as_ref().map(|open| over_the_window(layer_deferred, open.view.clone())))
             // The sheet of the remark key is the last of the sheets but what ssh asks.

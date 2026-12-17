@@ -17,6 +17,9 @@ mod start_tab;
 mod opens_in;
 // The start of an agent in the window of a Computer, by the form its person chose and the programs that Computer has (`agents::opens_in`).
 mod computer_start;
+mod connection_help;
+#[cfg(all(test, feature = "offscreen"))]
+mod connection_help_tests;
 // The lists under the two chips of a new tab (the folder, and where it runs): recent folders, This Mac and the Computers (`build321_new_tab_pickers_work`).
 mod page_pickers;
 mod profile_tab;
@@ -2899,6 +2902,9 @@ pub enum WorkspaceEvent {
     Converse { pane: PaneId, hands_free: bool },
     /// A way of the strip of the conversation that is tied to the Thread of `pane` was pressed (`shell/call.rs`).
     Call { pane: PaneId, event: crate::call_panel::CallPanelEvent },
+    /// Help with a connection was asked for, from `Get help` on a card or the palette: the pane whose Thread has the trouble (none for the window as a whole), and the window opens the sheet
+    /// (`Shell::open_connection_help`, `connection_help`).
+    ConnectionHelp { pane: Option<PaneId> },
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -3633,6 +3639,8 @@ pub struct Workspace {
     start_kept: std::cell::RefCell<agent_switch::StartKept>,
     /// The agents that were asked to sign in in a Thread of this window and have said nothing since, kept when the Thread is gone (`sign_in_memory.rs`).
     sign_ins: std::cell::RefCell<sign_in_memory::Memory>,
+    /// The Threads that connection help made to ask an agent about a trouble, so that a second press opens the one that is there and an agent whose help Thread failed is not asked again (`connection_help.rs`).
+    help_threads: Vec<connection_help::HelpThread>,
     /// The page that the window with no tab shows in place of its card, made at its first frame and kept (`start_tab.rs`).
     empty_page: Option<start_tab::EmptyPage>,
     /// The panes that a layout was saved with as a page that nobody answered, and whose Thread is not up yet: each is the page again as soon as it is (`start_tab.rs`).
