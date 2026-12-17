@@ -5454,6 +5454,10 @@ pub struct Config {
     /// Ways to start an agent that have a name, one `[[profile]]` each (build150 t2): the `+` menu lists them and a Manager starts a helper by one.
     #[serde(rename = "profile")]
     pub profiles: Vec<ProfileConfig>,
+    /// The words that dictation heard and the words to type in their place, for one project or for all of them, one `[[voice_term]]` each (`voice_terms`). What is
+    /// kept is what `settle` leaves of the file: no entry that `voice_terms::admit` would refuse.
+    #[serde(rename = "voice_term")]
+    pub voice_terms: Vec<VoiceTerm>,
     /// The agent that New Chat starts: its name, or its id in the catalogue. Left out, it is the first that is ready. A new Thread takes the agent used last in its
     /// project (or folder) first, then the one used last anywhere, and only then this one (`workspace::agent_switch::agent_for_new_thread`).
     pub default_chat_agent: Option<String>,
@@ -6056,6 +6060,7 @@ impl Default for Config {
             browser_zoom: BROWSER_ZOOM_DEFAULT,
             own_acp: Vec::new(),
             profiles: Vec::new(),
+            voice_terms: Vec::new(),
             default_chat_agent: None,
             default_profile: None,
             limits_left: false,
@@ -6765,6 +6770,7 @@ impl Config {
         crate::machine_order::tidy(&mut config.computers_shown);
         crate::machine_order::tidy(&mut config.computers_disconnected);
         crate::machine_order::tidy(&mut config.voice.send_words);
+        voice_terms::settle(&mut config.voice_terms, &config.voice.send_words);
         config.machines = crate::machine_order::sorted(std::mem::take(&mut config.machines), &config.machine_order, |machine| machine.name.trim());
         // A forward needs a computer, two ports that are ports, and a port here that no other forward has.
         let mut ports = std::collections::HashSet::new();
@@ -7777,6 +7783,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # speech_voice = ""
 # How fast replies are read aloud: "slow", "normal" (the system's own pace) or "fast".
 # speech_rate = "normal"
+# Corrected words: what dictation heard and what to type in its place, for one project or for all of them. `heard` is the words as the recognizer wrote
+# them (case, spacing and punctuation do not count, letters do), `text` is typed instead, as written. `project` is the folder of the project the entry is
+# for, and `machine` the computer that folder is on (left out: this one); with no project the entry is for every project. An entry of the project is
+# used before the others, and only whole words of what is said are changed, never a path, an address, code or a Terminal. A Thread's send words and
+# a `text` that begins with `/`, `!` or `#` are left alone.
+# [[voice_term]]
+# heard = "курсио"
+# text = "Cursio"
+# project = "~/code/cursio"
 
 # The rail: a slim pill of glass at the edge of the screen with a quiet rounded
 # mark and a dot for every coding agent that runs in Cursio, wherever it is. A
@@ -12291,6 +12306,13 @@ pub use profile::ProfileConfig;
 pub use profile::{MOST_PROFILES, MOST_PROFILE_NAME, MOST_PROFILE_WHEN, MOST_PROFILE_WORD};
 #[cfg(test)]
 mod profile_tests;
+// The words that dictation heard and the words to type in their place, `[[voice_term]]`: for one project or for all of them.
+pub mod voice_terms;
+pub use voice_terms::VoiceTerm;
+#[cfg(test)]
+mod voice_terms_tests;
+#[cfg(test)]
+mod voice_terms_file_tests;
 // What a new Thread of each agent starts with, `[agent_start.NAME]` (the page of one agent).
 mod agent_start;
 pub use agent_start::{AgentStart, OpenIn, StartWord, route_for_line, route_word};

@@ -403,7 +403,7 @@ fn identity(path: &Path) -> Option<(u64, u64)> {
 
 /// A path as words only: `.` and the trailing slash are gone, and a `..` takes the component before it (a `..` at the root has nothing
 /// to take). No disk is looked at.
-fn cleaned(path: &Path) -> PathBuf {
+pub(super) fn cleaned(path: &Path) -> PathBuf {
     let mut kept = PathBuf::new();
     for part in path.components() {
         match part {

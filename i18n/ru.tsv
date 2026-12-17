@@ -4081,6 +4081,8 @@ an [[acp_agent]] called {name} is in the settings file already	[[acp_agent]] с 
 `acp_agent` is not a list of tables, so an agent cannot be added to it	`acp_agent` — не список таблиц, поэтому агента в него добавить нельзя
 `{table}` is not a table, so `{key}` cannot be set in it	`{table}` — не таблица, поэтому задать в ней `{key}` нельзя
 `{array}` is not a list of tables, so an entry cannot be added to it	`{array}` — не список таблиц, поэтому добавить в него запись нельзя
+`{array}` is not a list of tables, so an entry cannot be changed in it	`{array}` — не список таблиц, поэтому изменить в нём запись нельзя
+that entry is not in the settings file any more	Этой записи больше нет в файле настроек
 `forward` is not a list of tables, so a forward cannot be added to it	`forward` — не список таблиц, поэтому добавить в него проброс нельзя
 no [[{array}]] in the settings file is called {name}	в файле настроек нет [[{array}]] с именем {name}
 a [[machine]] called {name} is in the settings file already	[[machine]] с именем {name} уже есть в файле настроек

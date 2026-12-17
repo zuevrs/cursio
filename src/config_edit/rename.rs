@@ -9,7 +9,7 @@ pub(super) fn word(text: &str) -> String {
     crate::fold::held(text)
 }
 
-/// Renames the computer `from` to `to` in `doc`: its `[[machine]]` entry, the `machine` and the name (`box:3000`) of its `[[forward]]`s, the `machine` of the `[[schedule]]`s that run on it and its
+/// Renames the computer `from` to `to` in `doc`: its `[[machine]]` entry, the `machine` and the name (`box:3000`) of its `[[forward]]`s, the `machine` of the `[[schedule]]`s that run on it and of the `[[voice_term]]`s that are kept for its projects, and its
 /// place in `machine_order` and in `computers_disconnected`. What is written after a value on its line stays. The name of another computer, in whatever letters, is not taken, and a computer that is not in the file is an error.
 pub(super) fn machine(doc: &mut DocumentMut, from: &str, to: &str) -> Result<(), String> {
     let (wanted, to) = (word(from), to.trim());
@@ -49,10 +49,13 @@ pub(super) fn machine(doc: &mut DocumentMut, from: &str, to: &str) -> Result<(),
             }
         }
     }
-    if let Some(Item::ArrayOfTables(schedules)) = root.get_mut("schedule") {
-        for table in schedules.iter_mut() {
-            if table.get("machine").and_then(Item::as_str).is_some_and(|named| word(named) == wanted) {
-                put_value(table, "machine", Value::from(to));
+    // The corrected words of dictation are kept for a project's folder on a computer, so they follow it.
+    for array in ["schedule", "voice_term"] {
+        if let Some(Item::ArrayOfTables(entries)) = root.get_mut(array) {
+            for table in entries.iter_mut() {
+                if table.get("machine").and_then(Item::as_str).is_some_and(|named| word(named) == wanted) {
+                    put_value(table, "machine", Value::from(to));
+                }
             }
         }
     }

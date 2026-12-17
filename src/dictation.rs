@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 // The words that send: a word said last that presses Return in place of being typed (`voice.send_words`, b3379).
 mod send_words;
 pub use send_words::{parse_words, typing, words_line, Typing};
+// What a person's corrected words do to the words that were heard (`[[voice_term]]`): built for tests until the words typed in a Thread go through it, which waits for the place of the words to be known.
+#[cfg(test)]
+mod terms;
 
 /// A key held for this long was held to talk; for less, it was tapped.
 pub const HOLD: Duration = Duration::from_millis(400);

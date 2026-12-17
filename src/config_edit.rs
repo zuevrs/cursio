@@ -44,6 +44,11 @@ mod plugin_choice_tests;
 mod pick_table;
 #[cfg(test)]
 mod pick_table_tests;
+// The corrected words of dictation (`[[voice_term]]`): built for tests until the page of Settings and the offer after a correction take them.
+#[cfg(test)]
+mod voice_terms;
+#[cfg(test)]
+mod voice_term_tests;
 
 /// What a key is set to.
 #[derive(Clone, Debug, PartialEq)]
@@ -190,6 +195,9 @@ pub enum Change {
     /// no two apart. A list with none left is taken out of the file, as if none had been, and a file that has no such list, or one that is not a list, is left as it is. The removal of a
     /// computer sends it, so that a computer added later under the same name is not born disconnected.
     RemoveDisconnected(String),
+    /// Adds, changes or takes away one entry of the corrected words of dictation, `[[voice_term]]`, held to the rule that the reader of the file holds (`voice_terms::TermEdit`).
+    #[cfg(test)]
+    VoiceTerm(voice_terms::TermEdit),
 }
 
 /// What the id of an entry of `[keys]` that types a key begins with (`keymap::send`): it names a key and no command, so putting every command's keys
@@ -1109,6 +1117,8 @@ impl Pick {
             // What leads to a computer that is not on the list any more goes with it.
             Pick::ForgetMachine(name) => vec![
                 Change::RemoveEntry { array: "forward", key: "machine", value: name.clone() },
+                // The corrected words of its projects are for folders that are not listed any more.
+                Change::RemoveEntry { array: "voice_term", key: "machine", value: name.clone() },
                 Change::RemoveEntry { array: "machine", key: "name", value: name.clone() },
                 Change::RemoveDisconnected(name.clone()),
             ],
@@ -2442,6 +2452,8 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
                     }
                 }
             }
+            #[cfg(test)]
+            Change::VoiceTerm(change) => voice_terms::edit(&mut doc, change)?,
         }
     }
     let mut after = doc.to_string();
