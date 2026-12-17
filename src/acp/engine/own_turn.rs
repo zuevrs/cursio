@@ -38,6 +38,9 @@ pub(super) const AFTER_STOP: Duration = Duration::from_secs(6);
 /// A turn that has a call that never ends, or a question that nobody answers, is not waited for for ever.
 pub(super) const LONGEST_SILENCE: Duration = Duration::from_secs(600);
 
+/// The most letters of the program's own word for how a turn ended that are kept to be shown (`graphemes::head`).
+const MOST_REASON: usize = 60;
+
 /// What is known of a turn that the agent began by itself.
 #[derive(Clone, Debug)]
 pub(super) struct Own {
@@ -267,13 +270,15 @@ impl Engine {
         if self.own.is_none() || !matches!(self.phase, Phase::Turn(_)) || self.session.as_deref() != Some(session) {
             return;
         }
-        // A word that is no stop reason of the protocol is no word to show the person: the turn ended well.
+        // The turn ends as the answer to a prompt does: a reason that the Thread has no name for is a stop that says it, and not an end that went well. The program has reasons of its own besides the protocol's
+        // (`hook_blocked`, `hook_stopped`: a hook ended the turn, read in the strings of the installed program), and calling them an end would mark a turn that a hook cut short as done. A blank word is the plain end.
+        let reason = reason.trim();
         let reason = if self.cancelling.is_some() || reason == "cancelled" {
             "cancelled"
-        } else if ["max_tokens", "max_turn_requests", "refusal"].contains(&reason) {
-            reason
-        } else {
+        } else if reason.is_empty() {
             "end_turn"
+        } else {
+            crate::graphemes::head(reason, MOST_REASON)
         };
         self.end_own_turn(reason, out);
     }

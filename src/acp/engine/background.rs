@@ -48,16 +48,17 @@ impl Engine {
     }
 
     /// A command in the background, or its end, said in a notice of the agent's own (`VendorRpcAction::BackgroundTask`). The end of a command that was never seen to begin comes to nothing, and what is over stays over.
-    pub(super) fn background_told(&mut self, id: &str, command: Option<&str>, over: bool, out: &mut Vec<Out>) {
+    /// The row ends as the notice says the command ended: completed, failed where it left with an error or a signal, stopped where it was killed on purpose.
+    pub(super) fn background_told(&mut self, id: &str, command: Option<&str>, ended: Option<plan::AgentStatus>, out: &mut Vec<Out>) {
         if self.is_replaying() {
             return;
         }
-        if !over {
+        let Some(how) = ended else {
             self.background_begins(id, command.unwrap_or_default(), out);
             return;
-        }
+        };
         let at_work = self.chat.roster.agents().iter().any(|row| row.id == id && !row.status.is_over());
-        if at_work && self.background_over(id, plan::AgentStatus::Completed) {
+        if at_work && self.background_over(id, how) {
             self.tell_roster(out);
         }
     }

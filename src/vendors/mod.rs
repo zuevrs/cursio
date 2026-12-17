@@ -1134,8 +1134,9 @@ pub enum VendorRpcAction {
     /// fire spawns begins (`VendorAcpQuirks::is_scheduled_turn`), so that the helper is told from one that the person's own work started.
     TaskFired { session: String },
     /// A command that the agent put in the background, or its end, said in a notice of the agent's own and not in the call that began it (Grok's `_x.ai/task_backgrounded` and `_x.ai/task_completed`): the
-    /// id that the agent names the task by, the command where the notice says it, and whether it is the end. The roster holds it as a task of the agent's, with no card of its own in the Thread.
-    BackgroundTask { id: String, command: Option<String>, over: bool },
+    /// id that the agent names the task by, the command where the notice says it, and how it ended where the notice is the end (`None` for the start). The roster holds it as a task of the agent's, with no
+    /// card of its own in the Thread.
+    BackgroundTask { id: String, command: Option<String>, ended: Option<crate::acp::plan::AgentStatus> },
     /// The program says that a turn of a session is over, in a notice of its own (Grok's and Cursor Agent's `_x.ai/session_notification` with `turn_completed`): the session it is told on and how the turn
     /// ended. It ends a turn that the agent began by itself (`starts_own_turns`) at that moment and not when the agent has been quiet for a while; it does nothing for a turn that a prompt of ours opened,
     /// which the answer to the prompt ends, and nothing for a session that is not this Thread's (a helper's own turn is told the same way).

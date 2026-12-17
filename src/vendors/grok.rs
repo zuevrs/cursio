@@ -235,7 +235,7 @@ fn question_called(call: &CallWords<'_>) -> Option<Reworded> {
 /// ran on past its end) and is read as the programs that already read it do.
 const TASK_METHODS: [(&str, bool); 4] = [("_x.ai/task_backgrounded", false), ("x.ai/task_backgrounded", false), ("_x.ai/task_completed", true), ("x.ai/task_completed", true)];
 
-/// A command in the background as a notice of Grok's says it: the id of the task, the command where the notice has it (`command`, or in the snapshot of the task), and whether it is the end. `None` where the notice carries no
+/// A command in the background as a notice of Grok's says it: the id of the task, the command where the notice has it (`command`, or in the snapshot of the task), and how it ended where the notice is the end. `None` where the notice carries no
 /// update or names no task by any of the three places that a task is named in (`background::grok_task_of`): a notice of any other shape is not guessed at.
 fn background_task(params: &Value, over: bool) -> Option<VendorRpcAction> {
     let update = params.get("update")?;
@@ -247,7 +247,30 @@ fn background_task(params: &Value, over: bool) -> Option<VendorRpcAction> {
         .map(str::trim)
         .filter(|command| !command.is_empty())
         .map(str::to_string);
-    Some(VendorRpcAction::BackgroundTask { id, command, over })
+    Some(VendorRpcAction::BackgroundTask { id, command, ended: over.then(|| ending_of(update)) })
+}
+
+/// How a command in the background ended, by what the notice of its end says of the task. The names `exit_code`, `signal` and `explicitly_killed` are the fields of the program's `TaskSnapshot` (read in the strings of the
+/// installed program, 1.0.106; the values of a real end were not seen, and the recorded shape of another client has `exit_code: 0` only). A command that was killed on purpose is stopped, one that a signal ended or that
+/// left with a code that is not 0 failed, and an end that says none of it is a command that completed, as every end was read before: what a notice does not say is not guessed at.
+fn ending_of(update: &Value) -> crate::acp::plan::AgentStatus {
+    use crate::acp::plan::AgentStatus;
+    let task = update.get("task_snapshot").filter(|task| task.is_object()).unwrap_or(update);
+    let said = |key: &str| task.get(key).or_else(|| update.get(key));
+    let killed = said("explicitly_killed").and_then(Value::as_bool) == Some(true);
+    let signalled = said("signal").is_some_and(|signal| match signal {
+        Value::Number(number) => number.as_f64().is_some_and(|signal| signal != 0.0),
+        Value::String(name) => !name.trim().is_empty(),
+        _ => false,
+    });
+    let left_badly = said("exit_code").and_then(Value::as_i64).is_some_and(|code| code != 0);
+    if killed {
+        AgentStatus::Aborted
+    } else if signalled || left_badly {
+        AgentStatus::Failed
+    } else {
+        AgentStatus::Completed
+    }
 }
 
 /// What Grok's question tool has for words of the person's own: the label `Other` in the place of an option, with the words themselves in the notes of the question.
