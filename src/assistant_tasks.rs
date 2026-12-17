@@ -31,6 +31,17 @@
 //!   refused (late, expired, taken back, for another Thread). A request for access is never answered here: a person approves it in the Thread that asked.
 //! - `hand`: one door for work that is handed out, whoever asks (a press, or an Automation's run): the same rules for both, and it goes on by itself only where a grant covers the task already.
 //! - `refusal`: why a task was not written down or not started, in words that say what to do.
+//!
+//! ## Who asks what
+//!
+//! - The owner of the grants (`assistant_grants`) puts its `Authority` in the place of `NoGrants`: `check` is asked at the yes and again at every start, with the task as it stands (`Operation::digest`
+//!   is what a grant is bound to, and `Preview::is_the_task` asks the same part by part), and `spent` once a start was made.
+//! - The window, or the session server, makes ONE `Dispatcher` for a run of Cursio (`id::run_token`) with its own `Starter`, `Finder`, `Spend` and `Parent`. It calls `restore` and `deliver_owed` when
+//!   it starts and `deliver_owed` again whenever a conversation opens, says each end of a Thread once (`finished`) and each question once (`asked`), and reads with `Tasks::read` (`Book::of_thread`,
+//!   `questions_for`, `all`, `unread`, `found`), which writes nothing. It never answers a request for access.
+//! - An Automation hands work out through `hand_out` with `Origin::Scheduled`: the caps and rules are a person's press's, and a run that is delivered twice is one task.
+//! - What a person says of something that could not be proven goes to `reconcile`, `settle_follow`, `settle_answer`, `settle_delivery`, `drop_delivery` or `give_up`: nothing here is tried again on a
+//!   guess.
 
 pub mod answer;
 pub mod ask;
@@ -57,6 +68,8 @@ pub mod store;
 
 #[cfg(test)]
 mod ask_tests;
+#[cfg(test)]
+mod compat_tests;
 #[cfg(test)]
 mod dispatch_tests;
 #[cfg(test)]
@@ -87,6 +100,10 @@ mod record_tests;
 mod report_tests;
 #[cfg(test)]
 mod restore_tests;
+#[cfg(test)]
+mod scenario_tests;
+#[cfg(test)]
+mod state_tests;
 #[cfg(test)]
 mod stop_tests;
 
