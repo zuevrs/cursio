@@ -1,7 +1,8 @@
 //! The files that a Thread's answer names, as chips, when the pane of the Thread closes. A Thread writes down the folder that it looks in for them under its own number in the app
 //! (`file_chip::keep_root`), draws each as a box that holds a press on the file and the menu of the right button, and opens that menu over itself where one is pressed. None of it may
 //! outlive the Thread, and a press that the window still holds for a chip of the frame it drew before the close must find no Thread and leave none held. The Thread that stands beside it
-//! and names the same file keeps its own. The panes are stand-ins on GPUI's test platform, as in `closed_pane_lets_go_tests` (nothing is spawned and no window of the system opens); the folders
+//! and names the same file keeps its own. A window that closes with its Threads and the menu of a chip open lets go of all of it the same way, and leaves the other window of the app as it was.
+//! The panes are stand-ins on GPUI's test platform, as in `closed_pane_lets_go_tests` (nothing is spawned and no window of the system opens); the folders
 //! and the files are of this run's own, and they are not held open afterwards: a system that refuses to take away what is open (Windows) would refuse the folder of a Thread that was closed.
 
 use super::closed_pane_lets_go_tests::{Made, made_by, the_keyboard_goes_to_the_palette_and_back, watch};
@@ -10,7 +11,8 @@ use super::popover_kit::{arrived, drawn, spots, window};
 use super::*;
 use crate::chat::{Event, How};
 use crate::testkit::steps::{clipboard, settle, settle_clock, with};
-use gpui_kit::{AnyWindowHandle, AppContext as _, MouseButton, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, MouseButton, TestAppContext, WeakEntity};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
@@ -19,6 +21,10 @@ type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 const FIRST: PaneId = 7461;
 const SECOND: PaneId = 7462;
 const SHELL: PaneId = 7469;
+
+/// The Thread, and the stand-in shell beside it, of a second window that stays open while the first one closes.
+const BESIDE: PaneId = 7463;
+const BESIDE_SHELL: PaneId = 7479;
 
 /// What an agent says that names two files of the folder in code, and one that is not there.
 const NAMES_FILES: &str = "It is in `src/lib.rs:1-2`, next to `README.md`, and `missing.rs` is not there.";
@@ -154,6 +160,40 @@ fn after_the_close(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: 
     the_keyboard_goes_to_the_palette_and_back(cx, handle, workspace);
 }
 
+/// The menus of the component library that are made from now on, each as a weak handle: the menu of a chip is one that the Thread opens over itself (`ChatView::open_small_menu`) and keeps to itself, so
+/// the window is asked to say it when it is made.
+fn menus_made(cx: &mut TestAppContext) -> Rc<RefCell<Vec<WeakEntity<PopupMenu>>>> {
+    let made = Rc::new(RefCell::new(Vec::new()));
+    let seen = made.clone();
+    cx.update(|cx| {
+        cx.observe_new(move |_: &mut PopupMenu, _: Option<&mut Window>, cx: &mut Context<PopupMenu>| seen.borrow_mut().push(cx.weak_entity())).detach();
+    });
+    made
+}
+
+/// The menus that `menus_made` has seen, added to what `made` lists.
+fn watch_menus(made: &mut Made, menus: &RefCell<Vec<WeakEntity<PopupMenu>>>) {
+    assert!(!menus.borrow().is_empty(), "the window made the menu of the chip");
+    for menu in menus.borrow().iter().cloned() {
+        made.push(("the menu that was open", Box::new(move || menu.upgrade().is_some())));
+    }
+}
+
+/// The window is closed as the red button of its title bar closes it, the handle that the test kept on the window's model is let go of, and the clock goes on for a while.
+///
+/// GPUI keeps what an entity owns until the app next flushes its effects after the last handle to the entity went. The window's own handle goes with the window; the one that the test keeps is the last,
+/// and it goes outside every update of the app. A window that is closed has nothing left that would update the app (no timer, no frame), so no flush comes by itself: the model of the window reads as
+/// gone and each pane in it as still held. So each tick of the clock is followed by an update, which is that flush, as it is where `closed_pane_lets_go_tests` closes a window. An open menu has no part
+/// in it (`a_window_that_closes_with_two_threads_and_no_menu_open_lets_go_of_them_and_their_folders`).
+fn the_window_closes(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: Entity<Workspace>) {
+    cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
+    drop(workspace);
+    for _ in 0..8 {
+        settle_clock(cx);
+        cx.update(|_| ());
+    }
+}
+
 /// A Thread whose answer names files has its chips, and its menu opens over the one that is pressed with the right button. The pane closes with that menu open: the Thread, its field, the menu
 /// that it opened and the folder it wrote down are all let go of, and the frame that follows draws no chip and no menu.
 #[gpui_kit::test]
@@ -240,20 +280,90 @@ fn two_panes_that_name_the_same_file_each_have_their_chip_and_the_one_that_stays
 fn a_window_that_closes_with_two_threads_and_a_chip_menu_open_lets_go_of_them_and_their_folders(cx: &mut TestAppContext) {
     let folder = project("chips-window");
     let (_guard, handle, workspace) = open(cx, &[FIRST, SECOND], &folder);
+    let menus = menus_made(cx);
     open_the_menu_of(cx, handle, "chat-file-chip-lib.rs");
     assert!(!menu_lines(cx, handle).is_empty(), "a menu is open");
     assert_eq!(crate::chat_ui::file_folders_kept(), 2);
     let mut made = made_by(cx, &workspace, FIRST);
     made.extend(made_by(cx, &workspace, SECOND));
+    watch_menus(&mut made, &menus);
     watch(&mut made, "the model of the window", &workspace);
-    cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
-    drop(workspace);
-    for _ in 0..8 {
-        settle_clock(cx);
-    }
+    the_window_closes(cx, handle, workspace);
     let alive = left_alive(made);
     assert!(alive.is_empty(), "a window that was closed with two Threads and a menu open still holds: {alive:?}");
     assert_eq!(crate::chat_ui::file_folders_kept(), 0, "and no folder of its Threads is kept");
+}
+
+/// The same window with no menu open: it lets go of its Threads and their folders in the same way, so the menu is not what the one above is about.
+#[gpui_kit::test]
+fn a_window_that_closes_with_two_threads_and_no_menu_open_lets_go_of_them_and_their_folders(cx: &mut TestAppContext) {
+    let folder = project("chips-window-plain");
+    let (_guard, handle, workspace) = open(cx, &[FIRST, SECOND], &folder);
+    assert_eq!(chips(cx, handle), CHIPS, "both Threads draw their chips");
+    assert!(menu_lines(cx, handle).is_empty(), "no menu is open");
+    assert_eq!(crate::chat_ui::file_folders_kept(), 2);
+    let mut made = made_by(cx, &workspace, FIRST);
+    made.extend(made_by(cx, &workspace, SECOND));
+    watch(&mut made, "the model of the window", &workspace);
+    the_window_closes(cx, handle, workspace);
+    let alive = left_alive(made);
+    assert!(alive.is_empty(), "a window that was closed with two Threads and no menu open still holds: {alive:?}");
+    assert_eq!(crate::chat_ui::file_folders_kept(), 0, "and no folder of its Threads is kept");
+}
+
+/// A window that closes with the menu of a chip open leaves the other window of the app as it was: its Thread, its stand-in shell and its folder are held, its chips are drawn, and the menu of one of
+/// them opens as before. The window that stays lets go of all of it when it is closed in its turn.
+#[gpui_kit::test]
+fn a_window_that_closes_with_a_chip_menu_open_leaves_the_window_that_stays_as_it_was(cx: &mut TestAppContext) {
+    let folder = project("chips-survivor");
+    let (_guard, closing, workspace) = open(cx, &[FIRST], &folder);
+    // The second window is opened under the lock that the first holds: a `window` of its own would wait for the first.
+    let (staying, stays) = cx.update(|cx| {
+        gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                let mut ws = quiet_workspace(window, cx);
+                tab_of(&mut ws, &[BESIDE], "threads", window, cx);
+                tab_of(&mut ws, &[BESIDE_SHELL], "shell", window, cx);
+                ws.active = 0;
+                tell_thread(&mut ws, BESIDE, &folder, NAMES_FILES, window, cx);
+                ws
+            })
+        })
+        .expect("a window")
+    });
+    look(cx, staying);
+    let view = cx.update(|cx| stays.read(cx).panes[&BESIDE].chat.as_ref().expect("the pane is a Thread").entity_id());
+    assert_eq!(crate::chat_ui::file_folders_kept(), 2, "each window's Thread wrote down its folder");
+    let menus = menus_made(cx);
+    open_the_menu_of(cx, closing, "chat-file-chip-lib.rs");
+    assert!(!menu_lines(cx, closing).is_empty(), "the menu of the window that closes is open");
+    let mut closed = made_by(cx, &workspace, FIRST);
+    watch_menus(&mut closed, &menus);
+    watch(&mut closed, "the model of the window", &workspace);
+    let mut kept = made_by(cx, &stays, BESIDE);
+    kept.extend(made_by(cx, &stays, BESIDE_SHELL));
+    let all: Vec<&'static str> = kept.iter().map(|(name, _)| *name).collect();
+    the_window_closes(cx, closing, workspace);
+    let alive = left_alive(closed);
+    assert!(alive.is_empty(), "the window that was closed with a menu open still holds: {alive:?}");
+    assert_eq!(left_alive(kept), all, "the window that stays still holds its Thread, its shell and their views, all of them");
+    assert_eq!(crate::chat_ui::file_folders_kept(), 1, "only the folder of the Thread that stays is kept");
+    assert_eq!(crate::chat_ui::file_folder_kept(view), Some(folder.clone()), "and it is its own");
+    assert_eq!(chips(cx, staying), CHIPS, "the window that stays draws its chips");
+    open_the_menu_of(cx, staying, "chat-file-chip-lib.rs");
+    assert_eq!(menu_lines(cx, staying), ["chat-file-menu-add", "chat-file-menu-copy", "chat-file-menu-open"], "and the menu of a chip opens in it");
+    let mut stayed = made_by(cx, &stays, BESIDE);
+    stayed.extend(made_by(cx, &stays, BESIDE_SHELL));
+    watch(&mut stayed, "the model of the window", &stays);
+    cx.update_window(staying, |_, window, _| window.remove_window()).expect("the window is open");
+    drop(stays);
+    for _ in 0..8 {
+        settle_clock(cx);
+        cx.update(|_| ());
+    }
+    let alive = left_alive(stayed);
+    assert!(alive.is_empty(), "the window that stayed still holds, once closed: {alive:?}");
+    assert_eq!(crate::chat_ui::file_folders_kept(), 0, "no folder is kept at the end");
 }
 
 /// A window that opens a Thread, shows it, closes it and opens another keeps a folder for the Threads that are open and for no other: the one that stays all along keeps its own, whichever
