@@ -492,11 +492,11 @@ impl<'a> Driver<'a> {
 
     fn settle_at(&self, now: i64, gap: i64, trouble: &mut Vec<String>) -> usize {
         let book = self.triggers.read();
-        let tasks = self.tasks.read();
         let following: Vec<_> = book.receipts().iter().filter(|line| line.stage.is_open() || (line.stage == Stage::Unproven && line.task.is_some())).collect();
         if following.is_empty() {
             return 0;
         }
+        let tasks = self.tasks.read();
         let facts: Vec<(i64, bool)> = {
             let mut memory = self.lock();
             following
