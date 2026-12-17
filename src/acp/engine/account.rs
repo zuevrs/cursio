@@ -136,10 +136,13 @@ impl Engine {
     /// (as for the omp that falls back: `fallback_to_omp_acp`), and what the Thread shows is kept: the rows, the queue of what waits and the
     /// draft are not touched, and the window is told nothing of it until the new session is up (a `Hello` that is not ready would take back
     /// the quiet notes of the rows above). The chips keep what they show, and what is chosen on them while the agent comes up: the new session is
-    /// asked for it when it is up (`session.rs`).
+    /// asked for it when it is up (`session.rs`). The helpers that ran apart in the process that is left are the one thing that is told at once: they ended with it, and no frame will say so.
     fn restart_for_account(&mut self, to: &Path, out: &mut Vec<Out>) {
         self.switching = Some(to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
         self.session = None;
+        // A helper that runs apart from its turn and that nothing says the end of (`held_helpers.rs`) is closed as stopped, as a replay and a Stop close it: left at work it would turn on the roster through the
+        // first turn of the new session, and the Manager would wait for a report that the new process cannot send.
+        self.close_held_helpers(false, out);
         // The new session is a new one, not the one that was gone back to or forked at the start.
         self.opts.resume = None;
         self.opts.fork = None;

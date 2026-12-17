@@ -6,5 +6,6 @@
 
 use super::*;
 
+mod account;
 mod build;
 mod picks;
