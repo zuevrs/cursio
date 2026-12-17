@@ -235,7 +235,8 @@ fn a_cleared_screen_is_gone_and_the_lines_that_took_its_place_are_not_taken_for_
     // `clear` as a shell does it: the screen, then the history.
     shell.feed("\x1b[H\x1b[2J\x1b[3J");
     assert_eq!(shell.standing(&capture), Standing::Gone);
-    // The same command, on the same rows, with the same words: another run, and the quote is not shown there.
+    // The same command, on the same rows, with the same words: another run, and the quote is not shown there. A shell draws its prompt again after a clear.
+    shell.prompted = false;
     let again = shell.run("seq 1 5", &["1", "2", "3", "4", "5"], 0);
     assert_ne!(again, started);
     assert_eq!(shell.output(again).0, first, "the new run stands where the old one stood");
