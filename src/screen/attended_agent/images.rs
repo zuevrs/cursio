@@ -1,0 +1,87 @@
+//! Pictures of a window: the least that an agent needs, and no more than its Thread can carry.
+//!
+//! The tree is looked at first, and a picture is for what a tree does not say (a drawing, a chart, a canvas). So a picture is asked for with the frame of a tree that
+//! was handed over, whatever the agent asked for is cut to a side and a size here, a frame is pictured only a few times, and an agent that takes no pictures is told
+//! so with the word for what it lacks. What the core hands back is held to the same bounds as what the agent asks for, and a picture of a frame that has a protected
+//! element goes on only when the core says that it hid it.
+
+use super::request::{ImageAsk, Refused};
+use serde_json::{Map, Value};
+
+/// The side of a picture, in pixels, when the agent says none.
+pub(super) const DEFAULT_SIDE: u32 = 768;
+
+/// The longest side there is. The services behind the agents shrink what is larger than this, so more would only be carried and not seen.
+pub(super) const MOST_SIDE: u32 = 1_568;
+
+/// The weight of a picture as a file, when the agent says none.
+pub(super) const DEFAULT_BYTES: u64 = 256 << 10;
+
+/// The most that a picture weighs as a file: a third of what goes inside a message as it is (`acp::dialect::MOST_PICTURE_SENT`).
+pub(super) const MOST_BYTES: u64 = 1 << 20;
+
+/// How many times one frame is pictured.
+pub(super) const MOST_PER_FRAME: u32 = 2;
+
+/// The kinds of picture that go on.
+const KINDS: [&str; 3] = ["image/png", "image/jpeg", "image/webp"];
+
+/// A side and a weight that a picture keeps to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Bound {
+    pub side: u32,
+    pub bytes: u64,
+}
+
+impl Bound {
+    /// What the agent asked for, cut to what is allowed.
+    pub(super) fn of(ask: &ImageAsk) -> Bound {
+        Bound {
+            side: ask.max_side.unwrap_or(DEFAULT_SIDE).clamp(1, MOST_SIDE),
+            bytes: ask.max_bytes.unwrap_or(DEFAULT_BYTES).clamp(1, MOST_BYTES),
+        }
+    }
+
+    /// Whether the agent asked for more than it is given.
+    pub(super) fn cuts(ask: &ImageAsk) -> bool {
+        ask.max_side.is_some_and(|side| side > MOST_SIDE) || ask.max_bytes.is_some_and(|bytes| bytes > MOST_BYTES)
+    }
+}
+
+/// The weight in bytes of what a text of base64 says, or none where it is no base64: the letters and the digits, `+` and `/`, and up to two `=` at the end,
+/// in a whole number of groups of four.
+fn weight_of(data: &str) -> Option<u64> {
+    let body = data.trim_end_matches('=');
+    let padding = data.len() - body.len();
+    let sound = padding <= 2 && data.len().is_multiple_of(4) && body.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'));
+    sound.then(|| (data.len() / 4 * 3 - padding) as u64)
+}
+
+/// The picture that the core handed back, when it is one that may go on: a kind of picture, a width and a height within the side that was allowed, data that
+/// is base64 and no heavier than was allowed, and, where the frame has an element that is protected (`hides`), the core's own word that it hid them (`evidence.masked`).
+/// Only the keys of a picture go on.
+pub(super) fn vet(said: &Value, bound: Bound, hides: bool) -> Result<Value, Refused> {
+    let bad = |what: &str| Refused::new("bad_image", format!("the window gave a picture that {what}"));
+    let evidence = said.get("evidence").and_then(Value::as_object).ok_or_else(|| bad("is not in the evidence"))?;
+    let image = evidence.get("image").and_then(Value::as_object).ok_or_else(|| bad("is not there"))?;
+    let kind = image.get("mime").and_then(Value::as_str).filter(|kind| KINDS.contains(kind)).ok_or_else(|| bad("is not a png, a jpeg or a webp"))?;
+    let side = |key: &str| image.get(key).and_then(Value::as_u64).filter(|side| (1..=u64::from(bound.side)).contains(side));
+    let (Some(width), Some(height)) = (side("width"), side("height")) else {
+        return Err(bad("has no size, or one larger than the side that was allowed"));
+    };
+    let data = image.get("data").and_then(Value::as_str).ok_or_else(|| bad("has no data"))?;
+    let bytes = weight_of(data).ok_or_else(|| bad("is not base64"))?;
+    if bytes == 0 || bytes > bound.bytes {
+        return Err(bad("is heavier than was allowed"));
+    }
+    if hides && evidence.get("masked").and_then(Value::as_bool) != Some(true) {
+        return Err(Refused::new("protected_in_view", "the frame has a protected element and the window did not say that it hid it: no picture is given"));
+    }
+    let mut out = Map::new();
+    out.insert("mime".into(), kind.into());
+    out.insert("width".into(), width.into());
+    out.insert("height".into(), height.into());
+    out.insert("bytes".into(), bytes.into());
+    out.insert("data".into(), data.into());
+    Ok(Value::Object(out))
+}

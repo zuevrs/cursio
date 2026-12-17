@@ -1,0 +1,410 @@
+//! The agent's side of attended actions: what the agent of the selected Thread may ask of a window that a person has given it, and what it is told back.
+//!
+//! Boundary v1 is one JSON object in and one out (`handle`). The keys of a request are `v` (1), `op` (`preview`, `show`, `act`, `pause`, `stop`, `resume`,
+//! `replay`), `thread`, `lease`, `window`, `generation` and `frame` (all opaque words), `selector`, `action` and `scope` (`window` or `display`), and `image`
+//! for a picture of a frame whose tree the agent has; an answer is `ok`, `reason` and, where there is one, a `tree` or an `evidence`. Who may ask is not said
+//! by the agent. The host that holds the Thread binds it first (`bind`: its agent, what that agent said at its start, and whether a person is at it), and the
+//! host puts the keys that name the Thread, the lease, the window and the generation into the request itself (`mcp::compose`): an agent that tries to say them,
+//! or to say that it was allowed, is refused.
+//!
+//! The rules, each of them held by a test:
+//! - Until a core is connected every ask is refused. The core is what lends the window: it knows the leases, the person's approval and the platform, and it
+//!   answers the same boundary. This adapter keeps none of that to itself, so there is one place that decides whether a window may be touched.
+//! - A Thread that was not bound is refused, except that `pause` and `stop`, which only take power away, always go through.
+//! - Only a Thread that a person is at may point at an element, act, or go on; a bot looks and prepares.
+//! - Looking comes first. The tree that is given is of the window that was leased and of the generation that holds now, and what the agent may act on is what it was
+//!   given, in the frame it was given it in. A fresh build is another generation, so a frame of the build before it is refused. Protected values never reach the agent,
+//!   and it never types into a protected field.
+//! - A request says what an element is and never where it is, and so does a recipe.
+//! - The display is for looking at and is never acted on.
+//! - A pause or a stop makes the agent look again before it acts.
+//! - A picture is asked for after the tree, is cut to a size, is given only a few times for a frame, and is not given of what is protected.
+
+pub(crate) mod capabilities;
+mod counts;
+mod images;
+pub(crate) mod mcp;
+mod recipe;
+mod reply;
+mod request;
+mod scoped;
+#[cfg(test)]
+mod tests;
+
+use crate::vendors;
+use capabilities::Capabilities;
+use counts::Counts;
+use recipe::Journal;
+use request::{ImageAsk, Kind, Op, Refused, Request, Scope, Selector};
+use scoped::{Frames, Node};
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
+use std::time::Instant;
+
+/// What lends the window: the leases, the person's approval and the platform. It answers boundary v1 as `handle` does; what it is asked has been read and bound by the adapter.
+pub(crate) trait Core: Send + Sync {
+    fn ask(&self, request: &Value) -> Value;
+}
+
+impl<F> Core for F
+where
+    F: Fn(&Value) -> Value + Send + Sync,
+{
+    fn ask(&self, request: &Value) -> Value {
+        self(request)
+    }
+}
+
+/// Who is at a Thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Origin {
+    /// A Thread that a person began and is at.
+    Person,
+    /// A run that nobody is at: an Automation, or an agent that another agent started. It may look and prepare, and never point, act or go on.
+    Bot,
+}
+
+/// What the host told of a Thread when it bound it, and what has been done in it since.
+struct Thread {
+    caps: Capabilities,
+    origin: Origin,
+    frames: Frames,
+    journal: Journal,
+}
+
+/// The adapter: the core it asks, the Threads that were bound to it, and its counts.
+pub(crate) struct Attended {
+    core: RwLock<Option<Arc<dyn Core>>>,
+    threads: Mutex<HashMap<String, Thread>>,
+    counts: Mutex<Counts>,
+}
+
+impl Attended {
+    /// An adapter with no core: it refuses every ask until one is connected.
+    pub(crate) fn new() -> Attended {
+        Attended { core: RwLock::new(None), threads: Mutex::new(HashMap::new()), counts: Mutex::new(Counts::default()) }
+    }
+
+    pub(crate) fn connect(&self, core: impl Core + 'static) {
+        *self.core.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(core));
+    }
+
+    fn threads(&self) -> MutexGuard<'_, HashMap<String, Thread>> {
+        self.threads.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn tally(&self) -> MutexGuard<'_, Counts> {
+        self.counts.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What has been asked of this adapter and what it did about it so far.
+    pub(crate) fn counts(&self) -> Counts {
+        self.tally().clone()
+    }
+
+    /// Binds a Thread: the agent it runs (the key of its card), the result of that agent's `initialize`, and who is at it. Only the host calls this, and nothing an
+    /// agent says reaches it. What the agent can take is returned, and what it lacks is counted. A Thread that is bound again (the agent of a Thread was switched)
+    /// starts as new, with nothing looked at and nothing done.
+    pub(crate) fn bind(&self, thread: &str, agent: &str, initialize: &Value, origin: Origin) -> Result<Capabilities, String> {
+        request::opaque("thread", &Value::String(thread.to_string())).map_err(|refused| refused.reason)?;
+        let id = vendors::by_key(agent).ok_or_else(|| format!("`{}` is not an agent that Cursio has a card for", request::clean(agent, 40)))?;
+        let caps = capabilities::discover(id, initialize)?;
+        self.threads().insert(thread.to_string(), Thread { caps: caps.clone(), origin, frames: Frames::default(), journal: Journal::default() });
+        for gap in caps.gaps() {
+            self.tally().lacked(gap);
+        }
+        Ok(caps)
+    }
+
+    /// Lets go of a Thread that ended.
+    pub(crate) fn unbind(&self, thread: &str) {
+        self.threads().remove(thread);
+    }
+
+    /// What the agent of a bound Thread can take.
+    pub(crate) fn capabilities(&self, thread: &str) -> Option<Capabilities> {
+        self.threads().get(thread).map(|held| held.caps.clone())
+    }
+
+    /// How many frames of a Thread the agent could act on now.
+    pub(crate) fn frames_of(&self, thread: &str) -> usize {
+        self.threads().get(thread).map_or(0, |held| held.frames.len())
+    }
+
+    /// One request of boundary v1, and its answer.
+    pub(crate) fn handle(&self, request: &Value) -> Value {
+        let began = Instant::now();
+        let (op, answer) = match request::read(request) {
+            Ok(read) => (read.op.word(), self.run(&read)),
+            Err(refused) => ("unread", reply::refusal(&refused)),
+        };
+        self.tally().seen(op, &answer, began.elapsed());
+        answer
+    }
+
+    fn run(&self, request: &Request) -> Value {
+        if request.op.takes_power_away() {
+            // The window is given back or paused for any Thread, bound or not; what was looked at is not trusted when the agent goes on.
+            self.forget(&request.thread);
+            return self.forward(request, None);
+        }
+        let Some(origin) = self.threads().get(&request.thread).map(|held| held.origin) else {
+            return reply::refusal(&unbound());
+        };
+        if request.op.needs_a_person() && origin != Origin::Person {
+            return reply::refusal(&Refused::new("bot", "a bot looks and prepares: pointing, acting and going on are for a Thread that a person is at"));
+        }
+        match request.op {
+            Op::Preview => match &request.image {
+                Some(ask) => self.picture(request, ask),
+                None => self.look(request),
+            },
+            Op::Show | Op::Act => self.point(request),
+            Op::Resume => self.forward(request, None),
+            Op::Replay => self.replay(request),
+            Op::Pause | Op::Stop => reply::refusal(&Refused::new("malformed", "pause and stop are not asked of a Thread that is bound")),
+        }
+    }
+
+    fn forget(&self, thread: &str) {
+        if let Some(held) = self.threads().get_mut(thread) {
+            held.frames.forget();
+        }
+    }
+
+    /// What the core says to a request, or that there is no core to ask.
+    fn ask_core(&self, request: Map<String, Value>) -> Value {
+        let core = self.core.read().unwrap_or_else(PoisonError::into_inner).clone();
+        match core {
+            Some(core) => core.ask(&Value::Object(request)),
+            None => reply::refusal(&Refused::new("unwired", "attended actions are not connected yet")),
+        }
+    }
+
+    fn forward(&self, request: &Request, target: Option<&Node>) -> Value {
+        reply::from_core(&self.ask_core(to_core(request, target)))
+    }
+
+    /// Looks: the core's tree of the window, kept to that window and that generation and with its protected values left out, and remembered by its frame.
+    fn look(&self, request: &Request) -> Value {
+        let said = self.ask_core(to_core(request, None));
+        let mut out = reply::from_core(&said);
+        if out.get("ok").and_then(Value::as_bool) != Some(true) {
+            return out;
+        }
+        let Some(raw) = said.get("tree") else {
+            return reply::refusal(&Refused::new("bad_tree", "the window gave no tree"));
+        };
+        let generation = request.generation.as_deref().unwrap_or_default();
+        match scoped::scope(raw, request.window.as_deref(), generation, request.scope) {
+            Ok((frame, tree)) => {
+                if let Some(held) = self.threads().get_mut(&request.thread) {
+                    held.frames.remember(frame);
+                }
+                self.tally().frames += 1;
+                if let Some(map) = out.as_object_mut() {
+                    map.insert("tree".into(), tree);
+                }
+                out
+            }
+            Err(refused) => reply::refusal(&refused),
+        }
+    }
+
+    /// A picture of a frame whose tree was handed over, when the agent takes pictures: cut to a size, counted for the frame, and given only when what is protected in
+    /// the frame was hidden.
+    fn picture(&self, request: &Request, ask: &ImageAsk) -> Value {
+        let Some(frame) = request.frame.as_deref() else {
+            return reply::refusal(&Refused::new("look_first", "a picture is of a frame whose tree you have: give the frame"));
+        };
+        let lacks = self.threads().get(&request.thread).map(|held| held.caps.lacks(true)).unwrap_or_default();
+        if !lacks.is_empty() {
+            for what in lacks.iter().copied() {
+                self.tally().lacked(what);
+            }
+            return reply::missing(&Refused::new("no_images", "the agent of this Thread takes no pictures: the tree says what the window shows"), &lacks);
+        }
+        let hidden = {
+            let mut threads = self.threads();
+            let Some(held) = threads.get_mut(&request.thread) else {
+                return reply::refusal(&unbound());
+            };
+            match held.frames.picture(frame, request.window.as_deref(), request.generation.as_deref(), images::MOST_PER_FRAME) {
+                Ok(hidden) => hidden,
+                Err(refused) => return reply::refusal(&refused),
+            }
+        };
+        let bound = images::Bound::of(ask);
+        let mut asked = to_core(request, None);
+        asked.insert("image".into(), json!({ "max_side": bound.side, "max_bytes": bound.bytes }));
+        if !hidden.is_empty() {
+            asked.insert("mask".into(), hidden.iter().map(|id| Value::from(id.as_str())).collect::<Vec<_>>().into());
+        }
+        let said = self.ask_core(asked);
+        let mut out = reply::from_core(&said);
+        if out.get("ok").and_then(Value::as_bool) != Some(true) {
+            return out;
+        }
+        match images::vet(&said, bound, !hidden.is_empty()) {
+            Ok(image) => {
+                self.tally().pictures += 1;
+                let cut = images::Bound::cuts(ask);
+                if let Some(map) = out.as_object_mut() {
+                    let evidence = map.entry("evidence").or_insert_with(|| Value::Object(Map::new()));
+                    if let Some(evidence) = evidence.as_object_mut() {
+                        evidence.insert("image".into(), image);
+                        evidence.insert("bound".into(), json!({ "side": bound.side, "bytes": bound.bytes, "cut": cut }));
+                    }
+                }
+                out
+            }
+            Err(refused) => reply::refusal(&refused),
+        }
+    }
+
+    /// Points at an element, or acts on it: the element must be one that was handed over in the frame that the request names, in this window and this generation,
+    /// and an act has more to hold to. An act that was carried out is kept for a recipe.
+    fn point(&self, request: &Request) -> Value {
+        if request.op == Op::Act && request.scope == Scope::Display {
+            return reply::refusal(&Refused::new("view_only", "the display is for looking at: act on a window"));
+        }
+        let (Some(frame), Some(selector)) = (request.frame.as_deref(), request.selector.as_ref()) else {
+            return reply::refusal(&Refused::new("malformed", "a frame and a selector are needed"));
+        };
+        let (node, alike) = match self.resolve(request, frame, selector) {
+            Ok(found) => found,
+            Err(refused) => return reply::refusal(&refused),
+        };
+        let action = request.action.as_ref().filter(|_| request.op == Op::Act);
+        if let Some(action) = action {
+            if !node.enabled {
+                return reply::refusal(&Refused::new("disabled", "that element is switched off"));
+            }
+            if action.kind == Kind::SetValue && node.protected {
+                return reply::refusal(&Refused::new("protected", "a password or a secret is typed by the person, never by an agent"));
+            }
+        }
+        let said = self.forward(request, Some(&node));
+        if let Some(action) = action
+            && said.get("ok").and_then(Value::as_bool) == Some(true)
+            && let Some(held) = self.threads().get_mut(&request.thread)
+        {
+            held.journal.note(&node, alike, action);
+        }
+        said
+    }
+
+    /// The element of a frame that this Thread was given, which a selector names, and which of its likes it is.
+    fn resolve(&self, request: &Request, frame: &str, selector: &Selector) -> Result<(Node, Option<usize>), Refused> {
+        let threads = self.threads();
+        let held = threads.get(&request.thread).ok_or_else(unbound)?;
+        let seen = held.frames.of(frame, request.window.as_deref(), request.generation.as_deref())?;
+        if request.op == Op::Act && seen.scope == Scope::Display {
+            return Err(Refused::new("view_only", "that frame is of the display, which is for looking at: look at the window and act on that"));
+        }
+        let node = seen.find(selector)?;
+        Ok((node.clone(), seen.alike_index(node)))
+    }
+
+    /// Makes the recipe of what was done in this Thread. It asks nothing of the window. What was looked at is let go of, for a recipe is run in the window of another
+    /// build and after a look at it.
+    fn replay(&self, request: &Request) -> Value {
+        let mut threads = self.threads();
+        let Some(held) = threads.get_mut(&request.thread) else {
+            return reply::refusal(&unbound());
+        };
+        if held.journal.is_empty() {
+            return reply::refusal(&Refused::new("nothing_done", "nothing was carried out in this Thread yet: there is nothing to make a recipe of"));
+        }
+        held.frames.forget();
+        let mut evidence = Map::new();
+        evidence.insert("recipe".into(), held.journal.recipe());
+        reply::answer(true, "the recipe is made and nothing is run: take a new lease, preview the window of the new build, and act step by step", evidence)
+    }
+}
+
+/// The refusal of a request for a Thread that no agent was bound to.
+fn unbound() -> Refused {
+    Refused::new("unbound", "no agent is bound to this Thread for attended actions")
+}
+
+/// The request as the core is asked it: only what was read and found right, with the element the selector named in place of the selector.
+fn to_core(request: &Request, target: Option<&Node>) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert("v".into(), request::VERSION.into());
+    map.insert("op".into(), request.op.word().into());
+    map.insert("thread".into(), request.thread.clone().into());
+    for (key, value) in [("lease", &request.lease), ("window", &request.window), ("generation", &request.generation), ("frame", &request.frame)] {
+        if let Some(value) = value {
+            map.insert(key.into(), value.clone().into());
+        }
+    }
+    map.insert("scope".into(), request.scope.word().into());
+    match (target, &request.selector) {
+        (Some(node), _) => {
+            map.insert("selector".into(), json!({ "id": node.id, "role": node.role, "name": node.name }));
+        }
+        (None, Some(selector)) => {
+            let mut said = Map::new();
+            for (key, value) in [("id", &selector.id), ("role", &selector.role), ("name", &selector.name)] {
+                if let Some(value) = value {
+                    said.insert(key.into(), value.clone().into());
+                }
+            }
+            if let Some(index) = selector.index {
+                said.insert("index".into(), index.into());
+            }
+            map.insert("selector".into(), Value::Object(said));
+        }
+        (None, None) => {}
+    }
+    if let Some(action) = &request.action {
+        let mut said = Map::new();
+        said.insert("kind".into(), action.kind.word().into());
+        // A show points and does nothing, so it carries what would be done and why, and never the text that would be put in.
+        if request.op != Op::Show
+            && let Some(value) = &action.value
+        {
+            said.insert("value".into(), value.clone().into());
+        }
+        if let Some(explain) = &action.explain {
+            said.insert("explain".into(), explain.clone().into());
+        }
+        map.insert("action".into(), Value::Object(said));
+    }
+    map
+}
+
+// ---- the one adapter of the program ------------------------------------------------------------------------------------------------
+
+static ADAPTER: OnceLock<Attended> = OnceLock::new();
+
+fn adapter() -> &'static Attended {
+    ADAPTER.get_or_init(Attended::new)
+}
+
+/// Boundary v1: one request, one answer. Until a core is connected every request is refused.
+pub(crate) fn handle(request: &Value) -> Value {
+    adapter().handle(request)
+}
+
+/// Connects the core. The program connects one, once.
+pub(crate) fn connect(core: impl Core + 'static) {
+    adapter().connect(core);
+}
+
+/// Binds a Thread (see `Attended::bind`).
+pub(crate) fn bind(thread: &str, agent: &str, initialize: &Value, origin: Origin) -> Result<Capabilities, String> {
+    adapter().bind(thread, agent, initialize, origin)
+}
+
+/// Lets go of a Thread that ended.
+pub(crate) fn unbind(thread: &str) {
+    adapter().unbind(thread);
+}
+
+/// What the program's adapter has been asked and what it did about it.
+pub(crate) fn counts() -> Counts {
+    adapter().counts()
+}

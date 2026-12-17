@@ -28,6 +28,11 @@ pub(crate) mod attended_guard;
 // Attended window control: the one lease of the desktop, its controller, and the version-1 boundary that every adapter speaks (`screen/attended.rs`).
 // Nothing is lent until the host installs the one controller, so until then every door of it is closed.
 pub mod attended;
+/// What the agent of a Thread may ask of a window that a person has given it, and what it
+/// is told back. Built for the tests until the core that lends the window is connected:
+/// with no core every ask is refused.
+#[cfg(test)]
+pub(crate) mod attended_agent;
 
 // The proof of it against an app that is not Cursio: a fixture in two builds, a stand-in for the agent, and that controller as it is (`screen/attended_proof.rs`).
 #[cfg(test)]

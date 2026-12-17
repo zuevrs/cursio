@@ -1,0 +1,93 @@
+//! The tool that an agent calls: what it lists for the agent to say, and how a call is put together with what only the host knows.
+
+use super::super::mcp::{Host, TOOL, compose, tool};
+use super::super::request::read;
+use super::kit::Rig;
+use serde_json::{Value, json};
+
+fn host() -> Host {
+    Host { thread: "t".into(), lease: "l".into(), window: Some("w".into()), generation: "g".into() }
+}
+
+fn words(value: &Value) -> Vec<String> {
+    value.as_array().map(|list| list.iter().filter_map(|word| word.as_str().map(str::to_string)).collect()).unwrap_or_default()
+}
+
+#[test]
+fn the_tool_lists_only_what_an_agent_may_say() {
+    let tool = tool();
+    assert_eq!(tool["name"], TOOL);
+    assert!(TOOL.starts_with("screen_"), "it is named as the tools of the screen are");
+    let schema = &tool["inputSchema"];
+    assert_eq!(schema["additionalProperties"], false);
+    assert_eq!(schema["required"], json!(["op"]));
+    let said: Vec<&String> = schema["properties"].as_object().map(|map| map.keys().collect()).unwrap_or_default();
+    assert_eq!(said, ["op", "scope", "frame", "selector", "action", "image"]);
+    for host_key in ["v", "thread", "lease", "window", "generation"] {
+        assert!(schema["properties"].get(host_key).is_none(), "{host_key} is the host's to say");
+    }
+    assert_eq!(schema["properties"]["selector"]["additionalProperties"], false);
+    assert_eq!(schema["properties"]["action"]["additionalProperties"], false);
+    assert!(tool["description"].as_str().is_some_and(|text| text.contains("not the person's") && text.contains("never by where it is")));
+}
+
+#[test]
+fn every_word_the_tool_lists_is_a_word_the_adapter_reads() {
+    let schema = tool()["inputSchema"].clone();
+    let base = json!({ "v": 1, "thread": "t", "lease": "l", "window": "w", "generation": "g" });
+    let with = |extra: Value| {
+        let mut request = base.clone();
+        if let (Some(into), Some(from)) = (request.as_object_mut(), extra.as_object()) {
+            into.extend(from.clone());
+        }
+        request
+    };
+    for op in words(&schema["properties"]["op"]["enum"]) {
+        let request = match op.as_str() {
+            "show" => with(json!({ "op": op, "frame": "f", "selector": { "id": "e1" } })),
+            "act" => with(json!({ "op": op, "frame": "f", "selector": { "id": "e1" }, "action": { "kind": "press" } })),
+            _ => with(json!({ "op": op })),
+        };
+        assert!(read(&request).is_ok(), "{op}: {:?}", read(&request));
+    }
+    let kinds = words(&schema["properties"]["action"]["properties"]["kind"]["enum"]);
+    assert_eq!(kinds.len(), 5);
+    for kind in kinds {
+        let action = if matches!(kind.as_str(), "press" | "focus") { json!({ "kind": kind }) } else { json!({ "kind": kind, "value": "x" }) };
+        let request = with(json!({ "op": "act", "frame": "f", "selector": { "id": "e1" }, "action": action }));
+        assert!(read(&request).is_ok(), "{kind}: {:?}", read(&request));
+    }
+    for scope in words(&schema["properties"]["scope"]["enum"]) {
+        assert!(read(&with(json!({ "op": "preview", "scope": scope }))).is_ok(), "{scope}");
+    }
+    let selector_keys: Vec<String> = schema["properties"]["selector"]["properties"].as_object().map(|map| map.keys().cloned().collect()).unwrap_or_default();
+    assert_eq!(selector_keys, ["id", "role", "name", "index"]);
+}
+
+#[test]
+fn a_lease_of_a_window_does_not_reach_the_display() {
+    let said = json!({ "op": "preview", "scope": "display" });
+    assert_eq!(compose(&host(), &said).map_err(|refused| refused.code), Err("scope"));
+    let rig = Rig::new();
+    let (answer, was_error) = rig.call_error(said);
+    assert_eq!((answer["ok"].clone(), answer["evidence"]["code"].as_str(), was_error), (json!(false), Some("scope"), true));
+    assert!(rig.desk.asked("preview").is_empty(), "the core was not asked");
+    let window = rig.call(json!({ "op": "preview", "scope": "window" }));
+    assert_eq!(window["ok"], true, "{window}");
+}
+
+#[test]
+fn a_call_is_the_agents_words_with_the_hosts_keys_put_in_last() {
+    let request = compose(&host(), &json!({ "op": "preview", "scope": "window" })).expect("composed");
+    assert_eq!(request, json!({ "op": "preview", "scope": "window", "v": 1, "thread": "t", "lease": "l", "generation": "g", "window": "w" }));
+    let display = Host { window: None, ..host() };
+    let request = compose(&display, &json!({ "op": "preview", "scope": "display" })).expect("composed");
+    assert!(request.get("window").is_none(), "the lease of the display is of no window");
+    for not_an_object in [json!([]), json!("op"), json!(null), json!(3)] {
+        assert_eq!(compose(&host(), &not_an_object).map_err(|refused| refused.code), Err("malformed"));
+    }
+    for key in ["v", "thread", "lease", "window", "generation"] {
+        let said = json!({ "op": "preview", (key): "mine" });
+        assert_eq!(compose(&host(), &said).map_err(|refused| refused.code), Err("host_key"), "{key}");
+    }
+}
