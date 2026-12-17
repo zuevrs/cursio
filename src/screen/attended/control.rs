@@ -82,7 +82,7 @@ impl Controller {
             guard: None,
             clock: Arc::new(wall_ms),
             ids: Arc::new(random_id),
-            log: Arc::new(|what| crate::screen::note(what)),
+            log: Arc::new(crate::screen::note),
             turn: Mutex::new(()),
             desk: Mutex::new(Desk::default()),
             listeners: Mutex::new(Vec::new()),
@@ -474,17 +474,13 @@ impl Controller {
     /// Asks the person, once, whether the agent may do this one thing; what the agent is told is that it must wait, or that the person has said no.
     fn ask_the_person(
         &self,
-        asker: &Asker,
         lease: &Lease,
-        intent: &Intent,
+        kind: &'static str,
         request: &Request,
         target: Target,
         why: &str,
         (now, epoch): (u64, u64),
     ) -> Response {
-        let Intent::Work(action) = intent else {
-            return Refusal::new(Code::Denied, "the policy does not allow this").into();
-        };
         let (frame, fingerprint) = (lease.frame.clone().unwrap_or_default(), approval::fingerprint(request));
         let mut guard = self.desk.locked();
         let desk = &mut *guard;
@@ -500,9 +496,9 @@ impl Controller {
             return Refusal::new(Code::NeedsApproval, "the person is asked already: wait for the yes").into();
         }
         let id = (self.ids)("approval");
-        desk.slate.withdraw(&asker.thread, &mut desk.outbox);
+        desk.slate.withdraw(&lease.thread, &mut desk.outbox);
         desk.slate.pending = Some(Pending { id: id.clone(), lease: lease.id.clone(), frame, fingerprint, expires_ms: now.saturating_add(APPROVAL_MS) });
-        desk.outbox.push(approval::question(&asker.thread, &id, target, action.kind(), why));
+        desk.outbox.push(approval::question(&lease.thread, &id, target, kind, why));
         Refusal::new(Code::NeedsApproval, "the person is asked: wait for the yes, then ask again").into()
     }
 
@@ -655,7 +651,12 @@ impl Controller {
                     sent[HOST_KEY]["approval"] = json!(ticket);
                     decided = self.ask(&guard, &sent);
                 }
-                None => return self.ask_the_person(asker, &lease, &intent, request, target, &decided.reason, (now, epoch)),
+                None => {
+                    let Intent::Work(action) = &intent else {
+                        return Refusal::new(Code::Denied, "the policy does not allow this").into();
+                    };
+                    return self.ask_the_person(&lease, action.kind(), request, target, &decided.reason, (now, epoch));
+                }
             }
         }
         if !decided.ok {

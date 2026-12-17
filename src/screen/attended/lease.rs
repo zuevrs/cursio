@@ -41,8 +41,9 @@ impl Pause {
     }
 }
 
-/// Why a lease is over.
+/// Why a lease is over. `ThreadEnded` keeps the name of the word the person reads (`thread_ended`) and of what the Thread's strip matches on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::enum_variant_names)]
 pub enum Ended {
     /// The person (double Esc, the stop button, the word) or the agent stopped it.
     Stopped,
