@@ -2,7 +2,7 @@
 //! installed and for an `Output`, which says one text at a time and tells when each ended. The system's own is `sapi`; the tests have a stand-in that makes no sound and ends what it says only when the
 //! test says so.
 
-use super::super::Voice;
+use super::super::{Pace, Voice};
 use crate::voice::turns::NoVoice;
 
 /// The number that the engine gives each text it is asked to say, which its words about the text come back under.
@@ -33,6 +33,20 @@ pub(super) enum Ended {
     Failed(Fault),
 }
 
+/// How many steps of the engine's rate (SAPI's go from -10 to 10) a pace is from the PC's own: a step either way, as the Mac's is, so that a person who chose a pace hears it and a person who
+/// chose nothing hears what Windows gives.
+const STEP: i32 = 2;
+
+/// The rate that a pace is, where `own` is the one that the PC itself uses.
+pub(super) fn rate_of(own: i32, pace: Pace) -> i32 {
+    let wanted = match pace {
+        Pace::Slow => own - STEP,
+        Pace::Normal => own,
+        Pace::Fast => own + STEP,
+    };
+    wanted.clamp(-10, 10)
+}
+
 /// The speech engine of this system.
 pub(super) trait Engine: Send + Sync {
     /// The voices that are installed. Called from the thread of the adapter only.
@@ -44,6 +58,10 @@ pub(super) trait Engine: Send + Sync {
 
 /// The one voice of an engine, saying to the PC's own output.
 pub(super) trait Output {
+    /// How fast the texts that are said from now on are read: the engine's own pace for `Pace::Normal`, a step either way for the others. It is asked before each text and changes nothing
+    /// that is being said. An engine that cannot say a pace keeps its own.
+    fn pace(&mut self, _pace: Pace) {}
+
     /// Begins to say `text` as it is, with the voice of that id (none: the engine's own), and returns at once. What is being said is ended by it. A text that looks like markup is words.
     fn say(&mut self, voice: Option<&str>, text: &str) -> Result<Stream, Fault>;
 

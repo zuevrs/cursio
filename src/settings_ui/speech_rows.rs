@@ -1,8 +1,8 @@
 //! The voice that reads a reply, on the Dictation page: which installed voice, how fast, and a `Try` that says a short sample with both (`voice::sample`), so that what is chosen can be heard
 //! where it is chosen. The same two choices read a spoken conversation and a passage that is read aloud, and nothing else listens to them.
 //!
-//! Nothing here is a dummy: the voices are the ones that this Mac has installed (asked once, off the window's thread), the pace is the one that the synthesizer is given, and a voice that the
-//! file names and the Mac no longer has says so in its row, with the Mac's own voice reading until it is chosen again. The sample is a thing apart: it asks no agent, sends and types nothing,
+//! Nothing here is a dummy: the voices are the ones that this Mac has installed (asked once, off the window's thread; on a PC, the ones that Windows lists), the pace is the one that the synthesizer is given, and a voice that the
+//! file names and the Mac no longer has says so in its row, with the Mac's own voice reading until it is chosen again (a PC's own voice, on a PC). The sample is a thing apart: it asks no agent, sends and types nothing,
 //! opens no microphone, and a spoken conversation that is on keeps the voice (the sample says so and is not said).
 
 use super::*;
@@ -14,6 +14,7 @@ use std::time::Duration;
 /// The row of the installed voice and the sample of it.
 pub(super) const VOICE_TITLE: &str = tr_const!("Reply voice");
 pub(super) const VOICE_ABOUT: &str = tr_const!("A chosen voice reads its own language, the Mac the rest");
+const VOICE_ABOUT_PC: &str = tr_const!("A chosen voice reads its own language, Windows the rest");
 pub(super) const VOICE_WORDS: &str = "voice speak speech read aloud reply say tts speaker installed accent siri try sample listen hear conversation";
 /// The row of the pace.
 pub(super) const SPEED_TITLE: &str = tr_const!("Speaking speed");
@@ -43,8 +44,12 @@ fn label_of(voice: &Voice) -> String {
     format!("{} ({})", voice.name, voice.language)
 }
 
-/// The short name inside a voice's id (`com.apple.voice.compact.en-US.Samantha` is `Samantha`), for a voice that is named in the file and not installed any more.
+/// The short name inside a voice's id (`com.apple.voice.compact.en-US.Samantha` is `Samantha`; the id of a voice of Windows is the place of its token, `...\\Voices\\Tokens\\TTS_MS_EN-US_ZIRA_11.0`,
+/// and its name is what follows the last backslash), for a voice that is named in the file and not installed any more.
 fn short_name(id: &str) -> &str {
+    if let Some((_, name)) = id.rsplit_once('\\') {
+        return if name.is_empty() { id } else { name };
+    }
     id.rsplit('.').next().filter(|name| !name.is_empty()).unwrap_or(id)
 }
 
@@ -67,11 +72,17 @@ pub(super) fn is_gone(voices: Option<&[Voice]>, chosen: &str) -> bool {
     !chosen.is_empty() && voices.is_some_and(|voices| !voices.iter().any(|voice| voice.id == chosen))
 }
 
+/// The line under Reply voice when nothing is to be told: how a voice is used, in the words of the system that the window is on.
+pub(super) fn voice_about() -> &'static str {
+    if mac_only::windows_here() { VOICE_ABOUT_PC } else { VOICE_ABOUT }
+}
+
 /// What a sample that could not be said says, in the words of the row.
 fn refused_words(why: &Wrong) -> String {
     match why {
         Wrong::Busy => tr!("A voice call has the voice now").to_string(),
         Wrong::Voice(NoVoice::Language(language)) => tr_f!("No installed voice speaks {language}", language = language),
+        Wrong::Voice(_) if mac_only::windows_here() => tr!("This PC has no voice to speak with").to_string(),
         Wrong::Voice(_) => tr!("This Mac has no voice to speak with").to_string(),
     }
 }
@@ -110,8 +121,9 @@ impl SettingsView {
         let known = self.speech.voices.borrow();
         match &self.speech.refused {
             Some(why) => (refused_words(why), self.theme.warn),
+            None if is_gone(known.as_deref(), &self.config.voice.speech_voice) && mac_only::windows_here() => (tr!("That voice is not installed; the voice of Windows reads").to_string(), self.theme.warn),
             None if is_gone(known.as_deref(), &self.config.voice.speech_voice) => (tr!("That voice is not installed; the Mac's voice reads").to_string(), self.theme.warn),
-            None => (tr!(VOICE_ABOUT).to_string(), self.theme.text_dim),
+            None => (tr!(voice_about()).to_string(), self.theme.text_dim),
         }
     }
 

@@ -223,7 +223,8 @@ impl ChatView {
 
     /// What the agent is called in the menu, when a conversation can be held with it in this build.
     pub(super) fn voice_menu_agent(&self, cx: &App) -> Option<String> {
-        if !cfg!(any(target_os = "macos", test)) {
+        // Where this system has the two devices of a conversation behind their ports (a Mac, a Windows PC): never as a button that cannot work.
+        if !crate::voice::call::is_supported() {
             return None;
         }
         self.voice_agent(cx)?;

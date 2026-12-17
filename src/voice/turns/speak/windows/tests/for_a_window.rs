@@ -30,6 +30,17 @@ impl WindowsStandIn {
         self.fake.cannot_open(Fault::Unavailable);
     }
 
+    /// The room's thread is held where it lists the voices, before the conversation begins: nothing that the window asks of it after that is done, a silence least of all, until `lets_go`. Nothing
+    /// that waits for the room (`settle` and what asks it) is to be asked while it is held.
+    pub(crate) fn holds_the_room(&self) {
+        self.fake.hold_the_list();
+    }
+
+    /// The room goes on.
+    pub(crate) fn lets_go(&self) {
+        self.fake.release();
+    }
+
     /// The text that is being said ends because the engine failed, with `why`.
     pub(crate) fn fails(&self, why: &str) {
         self.settle();

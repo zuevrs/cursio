@@ -1,5 +1,7 @@
 //! The tests of the conversation, with stand-ins for every device: the order of a talk (`machine`), what each agent says back that is read aloud
-//! (`reply`), and the two together (`driver`). The stand-ins (`fixtures`) are for whatever tests the conversation where it is taken up.
+//! (`reply`), and the two together (`driver`). The stand-ins (`fixtures`) are for whatever tests the conversation where it is taken up. The microphone is not opened while the voice can be
+//! heard (`playback`), and the Windows input and voice are tried with the conversation, end to end and over stand-ins for the PC (`windows_talk`, and `windows_limits` for what is said before
+//! anyone speaks).
 
 mod acoustic;
 mod adapters;
@@ -13,4 +15,8 @@ pub(crate) mod fixtures;
 mod interplay;
 mod follow_up;
 mod machine;
+mod playback;
 mod reply;
+mod windows_limits;
+#[cfg(feature = "offscreen")]
+mod windows_talk;

@@ -16,7 +16,7 @@ mod tests;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use tests::WindowsStandIn;
 
-use super::{Choice, Relay, Voice, choose, locked};
+use super::{Choice, Prefs, Relay, Voice, choose_for, locked, preferences};
 use crate::voice::turns::{NoVoice, Speaker, SpeechId, Spoke};
 use engine::Engine;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -38,8 +38,9 @@ enum Catalog {
 enum Command {
     /// A reading is about to begin: the voices are listed again and the output is opened.
     Prepare,
-    /// Say `text` as the text numbered `seq`. `choice` is the voice that the window chose, or none where the window did not yet know the voices and the room chooses.
-    Say { seq: usize, text: String, language: String, choice: Option<Choice> },
+    /// Say `text` as the text numbered `seq`. `choice` is the voice that the window chose, or none where the window did not yet know the voices and the room chooses (by what the person chose,
+    /// `prefs`, which also says the pace).
+    Say { seq: usize, text: String, language: String, choice: Option<Choice>, prefs: Prefs },
     /// Silence what is being said.
     Silence,
     /// Tell the sender when everything before this has been handled and the engine was asked how its texts ended (tests only).
@@ -56,9 +57,38 @@ struct Shared {
     wanted: AtomicUsize,
     /// The window let go of the voice.
     closed: AtomicBool,
+    /// How many silences the window asked for that the room has not yet done: until the room has, what was being said may still be heard, whatever the window wants.
+    silencing: AtomicUsize,
 }
 
 impl Shared {
+    /// A silence is asked of the room.
+    fn silence_asked(&self) {
+        self.silencing.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// The room did a silence that was asked of it, or it is known that none will be done.
+    fn silenced(&self) {
+        // One less, and never below none (a silence that was never counted is no debt): a loop of the plain exchange, which every toolchain has under the same name.
+        let mut held = self.silencing.load(Ordering::SeqCst);
+        while held > 0 {
+            match self.silencing.compare_exchange(held, held - 1, Ordering::SeqCst, Ordering::SeqCst) {
+                Ok(_) => break,
+                Err(now) => held = now,
+            }
+        }
+    }
+
+    /// No silence that was asked is still to be done.
+    fn nothing_to_silence(&self) {
+        self.silencing.store(0, Ordering::SeqCst);
+    }
+
+    /// Whether a silence that was asked for is still on its way.
+    fn is_silencing(&self) -> bool {
+        self.silencing.load(Ordering::SeqCst) > 0
+    }
+
     fn want(&self, seq: usize) {
         self.wanted.store(seq, Ordering::SeqCst);
     }
@@ -102,6 +132,13 @@ impl WindowsVoice {
         WindowsVoice::new(Arc::new(sapi::Sapi))
     }
 
+    /// The voices that this PC has installed, as SAPI lists them, with none made for fun (none is: SAPI has no such voices). It makes a call of the system that takes a moment, so it is for a
+    /// thread that is not the window's (`Settings` asks from one).
+    #[cfg(windows)]
+    pub fn installed() -> Vec<Voice> {
+        sapi::Sapi.voices().unwrap_or_default()
+    }
+
     /// Starts the room's thread. The thread owns the engine's output and ends when the voice is dropped.
     fn start(&self) -> Result<Sender<Command>, NoVoice> {
         let (commands, inbox) = mpsc::channel();
@@ -129,12 +166,12 @@ impl WindowsVoice {
         Err(NoVoice::Failed(String::new()))
     }
 
-    /// The voice for a text, where the voices are known: none where there is none that speaks it.
-    fn choice(&self, text: &str, language: &str) -> Result<Option<Choice>, NoVoice> {
+    /// The voice for a text, where the voices are known and with what the person chose: none where there is none that speaks it.
+    fn choice(&self, prefs: &Prefs, text: &str, language: &str) -> Result<Option<Choice>, NoVoice> {
         match &*locked(&self.shared.catalog) {
             Catalog::Unknown => Ok(None),
             Catalog::Unavailable => Err(NoVoice::Unavailable),
-            Catalog::Listed(voices) => choose(text, language, voices).map(Some),
+            Catalog::Listed(voices) => choose_for(prefs, text, language, voices).map(Some),
         }
     }
 
@@ -172,12 +209,14 @@ impl Speaker for WindowsVoice {
     }
 
     fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
-        let choice = self.choice(text, language)?;
+        // What the person chose is read here, on the window's own thread, where it was set.
+        let prefs = preferences();
+        let choice = self.choice(&prefs, text, language)?;
         self.asked += 1;
         let seq = self.asked;
         self.shared.relay.begin(seq, id);
         self.shared.want(seq);
-        if let Err(no) = self.send(Command::Say { seq, text: text.to_string(), language: language.to_string(), choice }) {
+        if let Err(no) = self.send(Command::Say { seq, text: text.to_string(), language: language.to_string(), choice, prefs }) {
             self.let_go();
             return Err(no);
         }
@@ -189,7 +228,11 @@ impl Speaker for WindowsVoice {
             return;
         }
         self.let_go();
-        let _ = self.send(Command::Silence);
+        // The room silences on its own thread and takes a moment to: until it has, what was said may still be heard (`audible`).
+        self.shared.silence_asked();
+        if self.send(Command::Silence).is_err() {
+            self.shared.silenced();
+        }
     }
 
     fn poll(&mut self) -> Vec<(SpeechId, Spoke)> {
@@ -198,6 +241,11 @@ impl Speaker for WindowsVoice {
 
     fn busy(&self) -> bool {
         self.shared.relay.busy()
+    }
+
+    /// A text is being said or is waiting to be, or it was told to stop and the room has not yet stopped it. A text that ended is not heard any more, whether or not its end was read.
+    fn audible(&self) -> bool {
+        !self.shared.relay.is_quiet() || self.shared.is_silencing()
     }
 }
 

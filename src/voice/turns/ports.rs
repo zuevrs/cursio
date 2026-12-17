@@ -35,6 +35,9 @@ pub trait Microphone {
     fn poll(&mut self) -> Vec<MicEvent>;
     /// Something is open or asked, and `poll` has to be called while it is.
     fn busy(&self) -> bool;
+    /// The person's informed yes to hearing through a service that is not on this computer, or the taking back of it. Only a system that has such a way takes it in (Windows' online
+    /// dictation); every other ignores it. Nothing is ever recognized online without it.
+    fn allow_online(&mut self, _yes: bool) {}
     /// Whether the microphone can be opened for its level alone, with no recognizer behind it, and handed to the recognizer with what it heard just before when a person is found
     /// in it. A port that was not built for both says no and is never asked for either. The answer is a fact about the port, not about the person's choice (`barge`).
     fn can_watch(&self) -> bool {
@@ -81,6 +84,11 @@ pub trait Speaker {
     /// What ended since it was last asked, oldest first.
     fn poll(&mut self) -> Vec<(SpeechId, Spoke)>;
     fn busy(&self) -> bool;
+    /// Whether what this voice says can still be heard: it is saying a text, or has been told to stop and the system has not yet stopped. A system with no echo cancellation has its microphone
+    /// held back while this is true (`Turns`), so that the voice is never what the recognizer hears. A voice that stops at once, or says nothing aloud, is never audible.
+    fn audible(&self) -> bool {
+        false
+    }
 }
 
 /// The voice of a window that is drawn for a test or a scripted run: nothing is said aloud, and the time that a voice would take is kept, so that the stage of

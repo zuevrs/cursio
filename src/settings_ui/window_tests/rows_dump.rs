@@ -112,8 +112,11 @@ fn the_rows_of_every_page_are_listed_before_and_after_for_windows_and_for_the_sy
     // A computer that cannot show the desktop through a window draws no glass row: `Pane glass` hangs on the glass look (`hung.rs`) and is in neither list there, so one row fewer goes.
     let glass_row_is_drawn = before.iter().any(|(page, title, _)| *page == Page::Appearance && title == "Pane glass");
     // Mended to the NEW fact (the pack of fewer rows): `Protect password prompts` is one choice with `Secure Keyboard Entry` now, so one of the rows that only a Mac has is gone from the count.
-    let expected = if glass_row_is_drawn { 11 } else { 10 };
-    assert_eq!(gone.len(), expected, "the rows that only a Mac has are the ones that go (eleven, and ten where no glass row is drawn): {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
+    // Mended to the NEW fact (a spoken conversation on a PC): the page `Dictation` is a PC's too (`pc_dictation.rs`), so its rows are drawn there, and the three that only typed dictation reads (`Key mode`,
+    // `Send with Return`, `Words that send`) are three more that a Windows page does not have, and so is its key (`Dictation key`: a PC holds no key for talking, `hotkey::holds_the_talk_key`; the way
+    // to it from the page of the keys is a pointer, which the list does not hold): fifteen, and fourteen where no glass row is drawn.
+    let expected = if glass_row_is_drawn { 15 } else { 14 };
+    assert_eq!(gone.len(), expected, "the rows that only a Mac has are the ones that go (fifteen, and fourteen where no glass row is drawn): {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
     assert!(after.iter().all(|row| before.contains(row)), "a row of Windows that was not there before");
     assert_ne!(text_of(&after), text_of(&mac), "a Windows window says some rows in its own words");
     if let Some(folder) = std::env::var_os("CURSIO_ROWS_DUMP") {

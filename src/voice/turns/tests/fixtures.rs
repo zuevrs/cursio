@@ -188,6 +188,8 @@ pub struct VoiceState {
     pub ended: Vec<(SpeechId, Spoke)>,
     /// How many times the voice was told that a conversation begins.
     pub prepared: u32,
+    /// Whether the voice can be heard right now, as the speaker of a PC without echo cancellation can: a test says so, and the conversation then keeps the microphone shut.
+    pub audible: bool,
     live: Option<SpeechId>,
 }
 
@@ -228,6 +230,10 @@ impl Speaker for FakeVoice {
 
     fn busy(&self) -> bool {
         self.0.borrow().live.is_some()
+    }
+
+    fn audible(&self) -> bool {
+        self.0.borrow().audible
     }
 }
 

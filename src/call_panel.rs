@@ -4,8 +4,9 @@
 //! This decides nothing about the conversation and sends nothing: the window gives the Thread a `Model` at every change and takes its `CallPanelEvent`s back, which is the whole of the way between
 //! them. What it shows of the conversation is plain functions with tests (`voice::call`: the main button, the words of a notice, of a pause and of a hint); every word of it is the window's.
 
+use crate::os_words::by_system;
 use crate::voice::call::{Main, Unavailable};
-use crate::voice::turns::{CutIn, End, How, Limit, Mode, NoVoice, Notice, Pause, Phase, Place as Where, Platform, Refusal, Snapshot};
+use crate::voice::turns::{CutIn, End, How, Lack, Limit, Mode, NoVoice, Notice, Pause, Phase, Place as Where, Platform, Refusal, Snapshot};
 
 /// What a person asks of the strip. The window does what each means; a press never does it there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,7 +37,8 @@ pub enum CallPanelEvent {
     NotNow,
     /// The conversation stands still, with nothing heard or sent, until it is resumed: the agent's work goes on, and a reply that comes is read when the conversation goes on.
     Pause,
-    /// Show where macOS lets the microphone and the speech recognition be allowed, for a conversation that was not allowed to listen.
+    /// Show where the system lets the microphone and the speech recognition be allowed (macOS' System Settings, the Settings of Windows), for a conversation that was not allowed to listen
+    /// or that lacks what it needs to.
     OpenAccess,
     /// The words that were kept because the agent is at work: hand them over to wait behind its turn, or into it. Offered only where the session of the Thread says it takes them there.
     Queue,
@@ -46,6 +48,10 @@ pub enum CallPanelEvent {
     Send,
     /// The message as its field holds it now: its words, where the caret stands in them (UTF-8 bytes), and whether an input method has letters marked in them.
     Edited { text: String, caret: usize, composing: bool },
+    /// Show Cursio's own settings of the voice (the language, and staying on this computer), for a conversation that lacks a language or has to be let leave this computer.
+    OpenOwnSettings,
+    /// The person's informed yes to hearing through the online dictation of Windows, asked for in words (`Fix::Consent`). It is given for this run of the window and written nowhere.
+    AllowOnline,
 }
 
 /// What the strip draws a conversation from.
@@ -53,17 +59,20 @@ pub enum CallPanelEvent {
 pub struct Model {
     pub agent: String,
     pub thread: String,
-    /// The computer the agent runs on, empty for this Mac.
+    /// The computer the agent runs on, empty for this computer.
     pub computer: String,
-    /// How the key that talks is written, for the hint.
+    /// How the key that talks is written, for the hint: empty where no key of the system reaches a conversation (a PC holds none, `hotkey::holds_the_talk_key`) or the setting is not a key.
     pub key: String,
+    /// The key is pressed to begin and pressed to end, and not held: the person set it to toggle, or the system cannot tell when it comes up (Windows' keys). The button of the strip is held either way.
+    pub toggles: bool,
     pub what: What,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
-    /// Before the first conversation ever: what is said before the microphone is asked for, and how the conversation will be held (`hands_free`).
-    Intro { place: Where, input: Option<String>, language: String, hands_free: bool },
+    /// Before a conversation: what is said before the microphone is asked for (the first one ever), and how the conversation will be held (`hands_free`). Where the system is read before the
+    /// conversation begins (`Place::Checking` while it is, and the exact `lack` where something is missing), this is also what says so.
+    Intro { place: Where, input: Option<String>, language: String, hands_free: bool, lack: Option<Lack> },
     /// A conversation that is going.
     Call { snapshot: Box<Snapshot> },
 }
@@ -137,7 +146,7 @@ pub fn unavailable_words(why: &Unavailable, agent: &str) -> String {
         Unavailable::NoAgent => tr!("This Thread has no agent yet").to_string(),
         Unavailable::OtherAgent(name) if name.trim().is_empty() => tr!("A voice call is not available for this agent yet").to_string(),
         Unavailable::OtherAgent(name) => tr_f!("A voice call is not available for {agent} yet", agent = name),
-        Unavailable::NotThisSystem => tr!("A voice call is only on the Mac").to_string(),
+        Unavailable::NotThisSystem => tr!("A voice call is only on a Mac or a Windows PC").to_string(),
         Unavailable::Off => tr!("Voice is off in Settings").to_string(),
         Unavailable::Taken if agent.trim().is_empty() => tr!("Dictation has the microphone").to_string(),
         Unavailable::Taken => tr_f!("A voice call with {agent} is going on. End it first", agent = agent),
@@ -161,7 +170,7 @@ pub fn notice_words(notice: &Notice, agent: &str) -> String {
         Notice::NothingToSay => tr!("The reply is code or a log, so it is only on the screen").to_string(),
         Notice::CutShort => tr!("Only the start of the reply is read; the rest is on the screen").to_string(),
         Notice::NoVoice(NoVoice::Language(language)) => tr_f!("No voice for {language} is installed, so the reply is only on the screen", language = language),
-        Notice::NoVoice(NoVoice::Unavailable) => tr!("This Mac has no voice to read with, so the reply is only on the screen").to_string(),
+        Notice::NoVoice(NoVoice::Unavailable) => by_system(|| tr!("This Mac has no voice to read with, so the reply is only on the screen").to_string(), || tr!("This PC has no voice to read with, so the reply is only on the screen").to_string()),
         Notice::NoVoice(NoVoice::Failed(why)) => tr_f!("The voice failed: {why}", why = why),
         Notice::NoReply(How::Stopped) => tr_f!("{agent} was stopped, so there is no reply to read", agent = agent),
         Notice::NoReply(How::Failed) => tr_f!("{agent} failed, so there is no reply to read", agent = agent),
@@ -173,16 +182,18 @@ pub fn notice_words(notice: &Notice, agent: &str) -> String {
     }
 }
 
-/// The line under the buttons: what holds now, and what is left to do.
-pub fn hint_words(snapshot: &Snapshot, agent: &str, key: &str) -> String {
+/// The line under the buttons: what holds now, and what is left to do. `toggles`: the key is pressed to begin and pressed to end (`Model::toggles`), the button is held either way.
+pub fn hint_words(snapshot: &Snapshot, agent: &str, key: &str, toggles: bool) -> String {
     if snapshot.ask_waits && !matches!(snapshot.phase, Phase::Ended(_)) {
         return tr_f!("{agent} needs your approval on the screen. What you say does not answer it", agent = agent);
     }
     match snapshot.phase {
         Phase::Idle if snapshot.mode == Mode::HandsFree => tr!("Hands-free listens after each reply and sends after a short pause").to_string(),
         Phase::Idle if key.is_empty() => tr!("Hold the button and speak. Let go to send").to_string(),
+        Phase::Idle if toggles => tr_f!("Press {key} to talk and press it again to send, or hold the button and speak. Let go to send", key = key),
         Phase::Idle => tr_f!("Hold {key} or the button and speak. Let go to send", key = key),
         Phase::Listening if snapshot.mode == Mode::HandsFree => tr!("Say it, and pause to send").to_string(),
+        Phase::Listening if toggles && !key.is_empty() => tr_f!("Press {key} again or let go of the button to send", key = key),
         Phase::Listening => tr!("Let go to send").to_string(),
         Phase::Finalizing => tr!("Getting the last words").to_string(),
         Phase::Pending => match snapshot.grace_left {
@@ -229,10 +240,10 @@ pub fn pause_words(why: Pause, agent: &str) -> String {
     match why {
         Pause::Person => tr!("Paused. Nothing is heard or sent").to_string(),
         Pause::Inactive => tr!("Paused while this Thread is not in front").to_string(),
-        Pause::Sleep => tr!("Paused while the Mac was asleep").to_string(),
+        Pause::Sleep => by_system(|| tr!("Paused while the Mac was asleep").to_string(), || tr!("Paused while the PC was asleep").to_string()),
         Pause::Target => tr_f!("The Thread or {agent} is not what this began with. End it and begin another", agent = agent),
         Pause::Link => tr_f!("{agent} cannot be reached just now", agent = agent),
-        Pause::Permission => tr!("Cursio may not listen. Allow it in System Settings, Privacy and Security").to_string(),
+        Pause::Permission => by_system(|| tr!("Cursio may not listen. Allow it in System Settings, Privacy and Security").to_string(), || tr!("Cursio may not listen. Allow it in Settings, Privacy & security, Microphone").to_string()),
         Pause::Uncertain => tr!("The words may or may not have gone. Send them again or discard them").to_string(),
         Pause::ReplyLost => tr!("The reply can no longer be told from the rest of the Thread. It is on the screen").to_string(),
         Pause::Device => tr!("The microphone is gone or cannot be opened").to_string(),
@@ -307,5 +318,26 @@ mod tests {
         }
         assert_eq!(said.len(), 11, "each reason has its own words");
         assert!(cut_in_words(&CutIn::On(Way::Isolated)).is_some());
+    }
+
+    #[test]
+    fn the_words_of_a_pause_and_of_a_voice_name_the_system_that_runs_the_window() {
+        use crate::testkit::pc_keys::as_a_pc;
+        let permission = pause_words(Pause::Permission, "Codex");
+        assert!(permission.contains("System Settings") && !permission.contains("Privacy & security"), "{permission}");
+        let on_a_pc = as_a_pc(|| pause_words(Pause::Permission, "Codex"));
+        assert!(on_a_pc.contains("Settings, Privacy & security, Microphone") && !on_a_pc.contains("System Settings"), "{on_a_pc}");
+        assert!(pause_words(Pause::Sleep, "Codex").contains("Mac"));
+        assert!(as_a_pc(|| pause_words(Pause::Sleep, "Codex")).contains("PC"));
+        let voice = Notice::NoVoice(NoVoice::Unavailable);
+        assert!(notice_words(&voice, "Codex").contains("This Mac"));
+        let on_a_pc = as_a_pc(|| notice_words(&voice, "Codex"));
+        assert!(on_a_pc.contains("This PC") && !on_a_pc.contains("Mac"), "{on_a_pc}");
+    }
+
+    #[test]
+    fn a_system_that_has_neither_device_of_a_conversation_is_told_so_in_words_that_name_both_that_have_them() {
+        let said = unavailable_words(&Unavailable::NotThisSystem, "");
+        assert!(said.contains("Mac") && said.contains("Windows"), "{said}");
     }
 }

@@ -104,7 +104,7 @@ dictation	dictation-more	Send with Return
 dictation	dictation-more	On this Mac	on device, offline, local, privacy, private
 dictation	-	Language	speech language, locale, accent, voice language
 dictation	-	Microphone input
-dictation	-	Reply voice	speak, read aloud, tts, installed voice, accent, try voice, sample, hear
+dictation	-	Reply voice	speak, read aloud, tts, installed voice, try voice, sample
 dictation	-	Speaking speed	speech rate, pace, faster, slower, read aloud speed
 dictation	-	Test dictation
 dictation	dictation-more	Words that send

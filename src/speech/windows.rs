@@ -31,15 +31,23 @@ mod settings;
 #[cfg(windows)]
 mod system;
 mod tag;
+mod trial;
 mod trouble;
 mod worker;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use capture::Limits;
 pub use facts::{Consent, Facts, Mic, Missing, Next, Offline, Online, Policy, Takes, Way, decide, notice};
 pub use port::WindowsMic;
 pub use provider::{Event, Provider, Recognizer, Stamped};
 pub use tag::Tag;
+pub use trial::Trial;
 pub use trouble::{Slow, Trouble};
+
+/// This PC's own Windows as the provider that a window asks: the Settings page reads the PC through it and opens the microphone of its test the way that a conversation's captures are opened.
+#[cfg(windows)]
+pub fn system_provider() -> std::sync::Arc<dyn Provider> {
+    std::sync::Arc::new(system::System)
+}

@@ -10690,7 +10690,6 @@ A voice call is held in a Thread	Голосовой звонок проходи�
 This Thread has no agent yet	В этом Треде ещё нет агента
 A voice call is not available for this agent yet	Голосовой звонок с этим агентом пока недоступен
 A voice call is not available for {agent} yet	Голосовой звонок с {agent} пока недоступен
-A voice call is only on the Mac	Голосовой звонок пока только на Mac
 Voice is off in Settings	Голос выключен в настройках
 Dictation has the microphone	Микрофон занят диктовкой
 A voice call with {agent} is going on. End it first	Идёт голосовой звонок с {agent}. Сначала завершите его
@@ -10772,6 +10771,7 @@ Talk with {agent}, hands-free	Поговорить с {agent} без рук
 End the call	Завершить звонок
 Hands-free: it listens after each reply, and sends after a short pause.	Без рук: слушаю после каждого ответа и отправляю после короткой паузы.
 You talk by holding the key or the button, and let go to send.	Вы говорите, удерживая клавишу или кнопку, а чтобы отправить, отпускаете.
+You talk by holding the button, and let go to send.	Вы говорите, удерживая кнопку, а чтобы отправить, отпускаете.
 You talk by holding {key} or the button, and let go to send.	Вы говорите, удерживая {key} или кнопку, а чтобы отправить, отпускаете.
 What you have typed in the field stays as it is.	Набранное в поле остаётся как есть.
 Sends in {time}. Press {key} or Cancel to drop it, or keep talking	Отправится через {time}. Нажмите {key} или «Отмена», чтобы сбросить, или продолжайте говорить
@@ -11313,3 +11313,38 @@ Type your message…	Введите сообщение…
 Say it, and it goes into the message	Говорите, и это попадёт в сообщение
 Nothing goes until you send it	Ничего не уйдёт, пока вы не отправите
 That would run a command, so it cannot be sent	Это запустило бы команду, поэтому отправить нельзя
+# A conversation on Windows: the panel and the strip, what is missing and the one thing that mends it, and the Windows side of Settings, Dictation (src/call_panel.rs, src/chat_ui/call_strip.rs, src/voice/turns/limits.rs, src/settings_ui/pc_voice.rs)
+A voice call is only on a Mac or a Windows PC	Голосовой звонок есть только на Mac и на ПК с Windows
+This PC has no voice to read with, so the reply is only on the screen	На этом ПК нет голоса для чтения, поэтому ответ только на экране
+Press {key} to talk and press it again to send, or hold the button and speak. Let go to send	Нажмите {key}, чтобы говорить, и нажмите снова, чтобы отправить, либо удерживайте кнопку и говорите. Отпустите, чтобы отправить
+Press {key} again or let go of the button to send	Нажмите {key} ещё раз или отпустите кнопку, чтобы отправить
+Paused while the PC was asleep	Пауза: ПК спал
+Cursio may not listen. Allow it in Settings, Privacy & security, Microphone	Cursio нельзя слушать. Разрешите это в Параметрах, Конфиденциальность и защита, Микрофон
+Allow in Settings	Разрешить в параметрах
+Reading what this PC can hear: the microphone, and the languages that Windows can recognize.	Смотрим, что слышит этот ПК: микрофон и языки, которые распознаёт Windows.
+Your voice is recognized on this PC and does not leave it.	Ваш голос распознаётся на этом ПК и не покидает его.
+Your voice is sent to Microsoft's online speech service to be turned into text, as Windows dictation does. Cursio keeps no recording.	Ваш голос отправляется в онлайн-сервис распознавания речи Microsoft и превращается в текст, как это делает диктовка Windows. Cursio не хранит запись.
+You talk by pressing {key} to begin and again to send, or by holding the button and letting go to send.	Вы говорите так: нажмите {key}, чтобы начать, и нажмите снова, чтобы отправить, либо удерживайте кнопку и отпустите её, чтобы отправить.
+Windows asks for nothing: the microphone is allowed in Settings, Privacy & security. Nothing is heard until you hold the button.	Windows ничего не спрашивает: микрофон разрешается в Параметрах, Конфиденциальность и защита. Пока вы не удержите кнопку, ничего не слушается.
+Open Windows Settings	Открыть параметры Windows
+Open Cursio Settings	Открыть настройки Cursio
+Allow online	Разрешить онлайн
+Open Windows settings	Открыть параметры Windows
+Open microphone settings	Открыть настройки микрофона
+Open speech settings	Открыть настройки речи
+Open language settings	Открыть настройки языка
+Microsoft's online recognition	Онлайн-распознавание Microsoft
+Windows has not finished listing what this PC can recognize: look again in a moment	Windows ещё не закончил перечислять, что распознаёт этот ПК: загляните снова через минуту
+{why}. A call with an agent asks for your yes first	{why}. Для звонка агенту сначала нужно ваше согласие
+Turned on, your voice never leaves this PC. Turned off, a language it cannot hear may go online, after your yes	Когда включено, ваш голос не покидает этот ПК. Когда выключено, язык, который ПК не слышит, может уйти в сеть, но только после вашего согласия
+Talk to an agent in a Thread: hold the button of its call. Typing the words into a pane is not available on Windows	Говорите с агентом в Треде: удерживайте кнопку его разговора. Набирать слова голосом в панели в Windows нельзя
+A chosen voice reads its own language, Windows the rest	Выбранный голос читает свой язык, остальное читает Windows
+This PC has no voice to speak with	На этом ПК нет голоса для речи
+That voice is not installed; the voice of Windows reads	Этого голоса нет на ПК, читает голос Windows
+The voice is still speaking, so the microphone was not opened	Голос ещё говорит, поэтому микрофон не открыт
+Connect or turn on a microphone, then try again.	Подключите или включите микрофон и повторите попытку.
+To use it, turn off On this PC in Settings, Dictation, and allow it here.	Чтобы им воспользоваться, выключите «На этом ПК» в Настройках, Диктовка, и разрешите это здесь.
+Add {language} to Windows in Settings, Time & language, Language & region, then try again.	Добавьте язык {language} в Windows: Параметры, Время и язык, Язык и регион, затем повторите попытку.
+Choose the language in Settings, Dictation.	Выберите язык в Настройках, Диктовка.
+Try again in a moment.	Повторите через минуту.
+The microphone is in use for dictation or a test of the voice: end it first	Микрофон занят диктовкой или проверкой голоса: сначала завершите её

@@ -148,8 +148,8 @@ impl Layout {
 
     /// The language that the letters of this layout are of, for the one language of another script that dictation has a word for: a layout whose key of `a` types a Cyrillic letter is Russian
     /// (`ru-RU`). Every other layout says nothing, and that includes the ones of Latin letters, which are a US, a German and a French keyboard alike, and the ones of other scripts that the row
-    /// of the language has no word for. Read by `Automatic` dictation (`voice::language_for`), which only a Mac has.
-    #[cfg(any(target_os = "macos", test))]
+    /// of the language has no word for. Read by `Automatic` dictation and by a spoken conversation (`voice::language_for`), which a Mac and a Windows PC have.
+    #[cfg(any(target_os = "macos", windows, test))]
     pub fn typing_language(&self) -> Option<&'static str> {
         let letter = self.cell(0, PLAIN).chars().next()?;
         ('\u{400}'..='\u{52f}').contains(&letter).then_some(crate::config::VOICE_RUSSIAN)

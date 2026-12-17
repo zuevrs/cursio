@@ -1,6 +1,6 @@
 //! The settings that only a Mac can keep, on Windows (`build177_win_keys_fonts_and_look`, t6): where the pages are drawn as Windows draws them, the
-//! keys that work from any app (Quick Entry's until item 5 of `build300_win_long_tail_window_place`, and p4-2 of `build199_win_one_row_native`: Point at screen) and dictation have one quiet line,
-//! `Not available on Windows`, where their control stood, and no control; where the pages are drawn as a Mac draws them, they have their controls and not the line. The click on
+//! keys that work from any app (Quick Entry's until item 5 of `build300_win_long_tail_window_place`, and p4-2 of `build199_win_one_row_native`: Point at screen) have one quiet line,
+//! `Not available on Windows`, where their control stood, and no control (dictation had one too, until a PC was given the page: `pc_dictation.rs`); where the pages are drawn as a Mac draws them, they have their controls and not the line. The click on
 //! the menu bar icon, and Secure Keyboard Entry with the form of it at a password prompt (the call is the Mac's, `secure_input.rs`; t7 of `build218_win_thread_comes_up` had these
 //! two show the line) have no row at all on Windows: all three are hidden there (w1 of `build208_win_words_and_dead_rows`, `hidden_rows.rs`), and `each_page_draws` holds them
 //! to that. The Dock icon's bounce has no setting to show either way.
@@ -45,28 +45,20 @@ impl Drop for PretendWindows {
 // items 1 to 3): `Show Cursio`, `Answer agents`, `Next waiting agent` and the row of the icon are not a Mac's alone now (`the_four_keys_...` below holds them), so they are six.
 // And (item 5) `Quick Entry`'s key is not either: a PC brings the small bar with it, so they are five.
 // Mended to the NEW fact (fewer rows): the two rows of the lock on what is typed are one row with a choice of three words (`secure-keyboard-entry-off`, `-passwords`, `-always`), so they are four.
-const THEM: [(Page, MacOnly, &[&str]); 4] = [
+// Mended to the NEW fact (his A1492): dictation is not a Mac's alone either. A PC hears a spoken conversation with the recognizers that Windows lists, so its page is drawn there (`pc_dictation.rs`), and the three rows that
+// only typed dictation reads are hidden (`ABSENT`): they are three.
+const THEM: [(Page, MacOnly, &[&str]); 3] = [
     (Page::Shortcuts, MacOnly::MenuBarClick, &["menubar-click-quick-entry", "menubar-click-menu"]),
     (Page::Shortcuts, MacOnly::RegionKey, &["shortcut-3", "region-talk"]),
-    // MENDED to the new fact: the row `Language` has a fourth word, `Automatic`, so it is a list under the chip `select-voice-language` and not a segment (`voice-language-system`), and the
-    // row `Input device` is a button, `voice-input-open`, that only a Mac draws.
-    (
-        Page::Dictation,
-        MacOnly::Dictation,
-        &["dictation", "voice-mode-hold", "voice-mode-toggle", "voice-send", "voice-device", "select-voice-language", "voice-input-open", "shortcut-1"],
-    ),
     (Page::Terminal, MacOnly::SecureKeyboardEntry, &["secure-keyboard-entry-off", "secure-keyboard-entry-passwords", "secure-keyboard-entry-always"]),
 ];
 
-/// What each page draws of the four, once as the system of the test has the pages and once as Windows does: the controls only where they work, the
+/// What each page draws of the three, once as the system of the test has the pages and once as Windows does: the controls only where they work, the
 /// line only where they do not.
 fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
     for (page, setting, controls) in THEM {
         let (_guard, handle, view) = settings_window(cx, page, &Config::default());
-        // The rows that Dictation and the Keyboard page keep behind `More` are drawn once it is open.
-        if page == Page::Dictation {
-            open_more(cx, handle, &view, dictation_page::MORE_ID);
-        }
+        // The rows that the Keyboard page keeps behind `More` are drawn once it is open.
         if page == Page::Shortcuts {
             open_more(cx, handle, &view, crate::settings_ui::keyboard_page::MORE_ID);
         }
@@ -92,12 +84,12 @@ fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
 }
 
 #[gpui_kit::test]
-fn on_windows_the_key_of_the_screen_and_dictation_have_the_one_line_and_no_control_and_the_click_on_the_menu_bar_icon_and_secure_keyboard_entry_have_no_row(cx: &mut TestAppContext) {
+fn on_windows_the_key_of_the_screen_has_the_one_line_and_no_control_and_the_click_on_the_menu_bar_icon_and_secure_keyboard_entry_have_no_row(cx: &mut TestAppContext) {
     each_page_draws(cx, true);
 }
 
 #[gpui_kit::test]
-fn on_a_mac_the_same_four_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
+fn on_a_mac_the_same_three_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
     each_page_draws(cx, false);
 }
 
@@ -133,19 +125,19 @@ fn the_four_keys_and_the_login_item_have_their_controls_and_not_the_line_on_wind
     }
 }
 
-/// What goes with a key that only a Mac has goes with it: the way to the key of dictation, which sends the person to a page that has no key to set, is not on the
-/// page of the keys on Windows (and is, where dictation is). `Talk after picture` is a control of the entry above, which is in `THEM`.
+/// The way to the key of dictation sends the person to the page where the key is set. That page is a PC's too (`pc_dictation.rs`), but a PC holds no key for talking, so there is no key to be sent to
+/// and the way is not drawn on Windows (`ABSENT`); a Mac has it. `Talk after picture` is a control of the entry above, which is in `THEM`.
 fn the_way_to_the_key_of_dictation(cx: &mut TestAppContext, windows: bool) {
     let (_guard, handle, view) = settings_window(cx, Page::Shortcuts, &Config::default());
     open_more(cx, handle, &view, crate::settings_ui::keyboard_page::MORE_ID);
     let _windows = windows.then(PretendWindows::on);
     let boxes = narrow(cx, handle, 900.0, 1400.0);
     let shown = boxes.0.keys().collect::<Vec<_>>();
-    assert_eq!(boxes.has("link-dictation-key"), !windows, "the way to the dictation key is drawn only where there is a key to set (windows: {windows}); drawn: {shown:?}");
+    assert_eq!(boxes.has("link-dictation-key"), !windows, "the way to the dictation key is drawn where there is a key to set, and a PC holds none for talking (windows: {windows}); drawn: {shown:?}");
 }
 
 #[gpui_kit::test]
-fn on_windows_the_page_of_the_keys_has_no_way_to_the_key_of_dictation(cx: &mut TestAppContext) {
+fn on_windows_the_page_of_the_keys_has_no_way_to_a_key_of_dictation_for_a_pc_holds_none_for_talking(cx: &mut TestAppContext) {
     the_way_to_the_key_of_dictation(cx, true);
 }
 

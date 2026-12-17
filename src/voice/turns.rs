@@ -29,8 +29,8 @@
 //!   Where that is not so, a key or the button cuts the voice short, as always, and the strip says what is missing.
 //!
 //! How a window uses it is written at `Turns` (`driver`). The order of it, which can be run with no devices and no clock, is `Machine`. The voice
-//! that reads is the Mac's own (`speak`), the microphone is the one that dictation has (`mic`), and what the system says it can and cannot do with
-//! the person's voice is `limits`.
+//! that reads is the Mac's own or the one that Windows has (`speak`), the microphone is the one that dictation has on a Mac and the port of Windows
+//! on a PC (`mic`), and what the system says it can and cannot do with the person's voice is `limits`.
 
 mod barge;
 mod clean;
@@ -53,9 +53,13 @@ pub use barge::{CutIn, Limit, PROVEN, Platform, Processing, Proven, Route, Sound
 pub use clean::{LeftOut, Speakable, speakable};
 pub use driver::{Refused, Submission, Turns};
 pub use ids::{Agent, Binding, Call, CaptureId, SpeechId, TurnId};
-pub use limits::{Limits, Place, recognition};
+pub use limits::{Fix, Lack, Limits, Place, Ready, Reading, reading, recognition};
+#[cfg(any(windows, test))]
+pub use limits::{lack_of, ready_from};
 pub use machine::{Effect, Input, Machine};
 pub use mic::SenseMic;
+#[cfg(any(windows, test))]
+pub use mic::WindowsInput;
 pub use onset::Tuning;
 pub use ports::{MicEvent, Microphone, Mute, Routes, Speaker};
 pub use reply::{Lost, ReplyTap, Seen};

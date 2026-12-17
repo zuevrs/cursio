@@ -16,15 +16,19 @@
 //! `snapshot` is what to draw. Nothing in here draws, waits or blocks.
 
 use super::barge::Sound;
-use super::ids::{Binding, Call, TurnId};
+use super::ids::{Binding, CaptureId, Call, TurnId};
 use super::machine::{Effect, Input, Machine};
 use super::ports::{MicEvent, Microphone, Mute, Routes, Speaker};
 use super::route::{NoRoutes, SystemRoutes};
 use super::reply::ReplyTap;
 use super::state::{Config, Delivery, Look, Snapshot, Spoke, Submitted};
 use crate::chat::Event;
-use crate::speech::Access;
-use std::time::Instant;
+use crate::speech::{Access, Heard};
+use std::time::{Duration, Instant};
+
+/// How long a microphone that is to be opened waits for a voice that can still be heard before it is not opened at all (`Speaker::audible`): the voice that was told to stop has stopped well within
+/// this, and a voice that has not is not a thing to listen over.
+const AUDIBLE_PATIENCE: Duration = Duration::from_millis(1500);
 
 /// Words that a conversation hands to the Thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,16 +57,18 @@ pub struct Turns {
     machine: Option<Machine>,
     language: String,
     on_device: bool,
+    /// Captures that the conversation asked to open while the voice could still be heard, with when they were asked: each is opened the moment the voice is quiet, and none while it is not.
+    parked: Vec<(CaptureId, Instant)>,
 }
 
 impl Turns {
     pub fn new(mic: Box<dyn Microphone>, speaker: Box<dyn Speaker>) -> Turns {
-        Turns { mic, speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true }
+        Turns { mic, speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new() }
     }
 
     /// A conversation by the system's own microphone and recognizer, and, where the build has one, its voice.
     pub fn system() -> Turns {
-        Turns::new(Box::new(super::mic::SenseMic::system()), super::speak::system()).with_routes(Box::new(SystemRoutes))
+        Turns::new(super::mic::system(), super::speak::system()).with_routes(Box::new(SystemRoutes))
     }
 
     /// The conversation is told where the voice goes by `routes`. Without it the route is not known, which is no claim either way (`Route::Unknown`).
@@ -75,6 +81,12 @@ impl Turns {
     /// opens nothing. What it comes to is `barge::decide`'s, and the conversation is not told it unless the person asked to cut in by speaking.
     pub fn sound(&mut self) -> Sound {
         Sound { route: self.routes.route(), processing: self.mic.processing(), watch: self.mic.can_watch() }
+    }
+
+    /// The person's informed yes to the system's online recognition (Windows' online dictation), or the taking back of it. It is held by the microphone for as long as this conversation's
+    /// devices are, and nothing is heard through a service that is not on this computer before it is given.
+    pub fn allow_online(&mut self, yes: bool) {
+        self.mic.allow_online(yes);
     }
 
     /// A conversation with no voice: replies are shown and not read.
@@ -92,6 +104,7 @@ impl Turns {
             return Err(Refused::Target);
         }
         self.end(now);
+        self.parked.clear();
         let call = Call::next();
         self.language = config.language.clone();
         self.on_device = config.on_device;
@@ -107,6 +120,7 @@ impl Turns {
         self.run([Input::End], now);
         self.tap.disarm();
         self.machine = None;
+        self.parked.clear();
     }
 
     /// The window is closing or quitting.
@@ -114,6 +128,7 @@ impl Turns {
         self.run([Input::Quit], now);
         self.tap.disarm();
         self.machine = None;
+        self.parked.clear();
     }
 
     pub fn active(&self) -> bool {
@@ -139,7 +154,7 @@ impl Turns {
 
     /// Whether `tick` has anything to do: time passes for the conversation, or a device may have something to say.
     pub fn wants_ticks(&self) -> bool {
-        self.machine.as_ref().is_some_and(|machine| machine.wants_ticks() || self.mic.busy() || self.speaker.busy())
+        self.machine.as_ref().is_some_and(|machine| machine.wants_ticks() || self.mic.busy() || self.speaker.busy() || !self.parked.is_empty())
     }
 
     // The person.
@@ -282,6 +297,16 @@ impl Turns {
             let sound = self.sound();
             inputs.push(Input::Sound(sound));
         }
+        // A microphone that waits for the voice to go quiet is opened the moment it has, and given up on if the voice does not.
+        for (id, since) in std::mem::take(&mut self.parked) {
+            if !self.speaker.audible() {
+                inputs.extend(self.begin_capture(id));
+            } else if now.saturating_duration_since(since) >= AUDIBLE_PATIENCE {
+                inputs.push(Input::OpenFailed { capture: id, why: tr!("The voice is still speaking, so the microphone was not opened").to_string() });
+            } else {
+                self.parked.push((id, since));
+            }
+        }
         for event in self.mic.poll() {
             inputs.push(match event {
                 MicEvent::Heard(capture, heard) => Input::Heard { capture, heard },
@@ -295,6 +320,25 @@ impl Turns {
         self.run(inputs, now)
     }
 
+    /// Opens the microphone for capture `id`, as the system lets it, and says what follows from it where it does not open: the system's question, or why it cannot be.
+    fn begin_capture(&mut self, id: CaptureId) -> Option<Input> {
+        match self.mic.access() {
+            Access::Ready => self.mic.open(id, &self.language, self.on_device).err().map(|why| Input::OpenFailed { capture: id, why }),
+            Access::Undecided => {
+                self.mic.ask();
+                Some(Input::AccessAsked { capture: id })
+            }
+            Access::Refused(why) => Some(Input::OpenFailed { capture: id, why }),
+        }
+    }
+
+    /// Takes capture `id` off the list of those that wait for the voice to go quiet, and says whether it was on it.
+    fn unpark(&mut self, id: CaptureId) -> bool {
+        let before = self.parked.len();
+        self.parked.retain(|(parked, _)| *parked != id);
+        self.parked.len() != before
+    }
+
     /// Feeds inputs to the conversation and does what it asks for, which may ask for more inputs (a microphone that cannot be opened). The one
     /// message that may come out of it is returned: a conversation never has two at once.
     fn run(&mut self, inputs: impl IntoIterator<Item = Input>, now: Instant) -> Option<Submission> {
@@ -306,20 +350,27 @@ impl Turns {
             let Some(machine) = self.machine.as_mut() else { break };
             for effect in machine.step(input, now) {
                 match effect {
-                    Effect::Open { id } => match self.mic.access() {
-                        Access::Ready => {
-                            if let Err(why) = self.mic.open(id, &self.language, self.on_device) {
-                                queue.push_back(Input::OpenFailed { capture: id, why });
-                            }
+                    Effect::Open { id } => {
+                        // The microphone is never opened while the voice can be heard: on a system that cannot take its own voice out of what the microphone hears, that would be the voice being
+                        // recognized as the person. It is opened as soon as the voice is quiet (`tick`).
+                        if self.speaker.audible() {
+                            self.parked.push((id, now));
+                        } else {
+                            queue.extend(self.begin_capture(id));
                         }
-                        Access::Undecided => {
-                            self.mic.ask();
-                            queue.push_back(Input::AccessAsked { capture: id });
+                    }
+                    Effect::Stop(id) => {
+                        // A capture that was never opened has no last words to give: it ends as one that heard nothing.
+                        if self.unpark(id) {
+                            queue.push_back(Input::Heard { capture: id, heard: Heard::Said(String::new()) });
+                        } else {
+                            self.mic.stop(id);
                         }
-                        Access::Refused(why) => queue.push_back(Input::OpenFailed { capture: id, why }),
-                    },
-                    Effect::Stop(id) => self.mic.stop(id),
-                    Effect::Cancel(id) => self.mic.cancel(id),
+                    }
+                    Effect::Cancel(id) => {
+                        self.unpark(id);
+                        self.mic.cancel(id);
+                    }
                     Effect::Submit { turn, text } => {
                         // Armed before the words leave, so that nothing the Thread says of them can come first.
                         self.tap.arm(turn, &text);

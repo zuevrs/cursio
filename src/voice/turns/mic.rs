@@ -1,12 +1,33 @@
-//! The system's own microphone and recognizer behind `Microphone`: the very ones that ordinary dictation uses, through the same `Senses`, with the
+//! The system's own microphone and recognizer behind `Microphone`: on a Mac the very ones that ordinary dictation uses, through the same `Senses`, with the
 //! system's own permission flow. Nothing is sent anywhere that dictation would not send it: recognition is on this Mac where `on_device` is asked
 //! for and the language is installed for it, and otherwise it is Apple's, as it is for dictation.
+//!
+//! On Windows the microphone of a conversation is the port of `speech::windows` (`WindowsMic`), with the few things that a conversation asks of it that the port leaves to its caller
+//! (`WindowsInput`): the microphone counts as open for the whole program while a capture is, so that nothing else of it opens a second; a permission that is taken away while a capture
+//! goes on is told as what it is, a loss of leave, and not as a failure of the recognizer; and the person's yes to hearing online is passed on. What Windows asks of nobody (a question
+//! about the microphone) is not asked here.
 
 use super::ids::CaptureId;
 use super::ports::{MicEvent, Microphone};
 use crate::speech::{Access, Ear, Heard, Settings};
 use crate::voice::Senses;
 use futures::channel::mpsc::{TryRecvError, UnboundedReceiver, unbounded};
+
+/// The microphone and recognizers of Windows, with the few things that a conversation asks of them (all of it but the calls of the system is built for the tests of every platform).
+#[cfg(any(windows, test))]
+mod windows;
+#[cfg(any(windows, test))]
+pub use windows::WindowsInput;
+
+/// The microphone of conversations on this system: the Windows port where this is Windows, and the system's own dictation (`SenseMic`) everywhere else. A window that is drawn for a test or a
+/// scripted run touches no device of the system and has the stand-in of dictation, as it always had.
+pub fn system() -> Box<dyn Microphone> {
+    #[cfg(windows)]
+    if !cfg!(feature = "offscreen") {
+        return Box::new(WindowsInput::system());
+    }
+    Box::new(SenseMic::system())
+}
 
 pub struct SenseMic {
     senses: Senses,
@@ -47,12 +68,12 @@ impl Microphone for SenseMic {
 
     fn open(&mut self, id: CaptureId, language: &str, on_device: bool) -> Result<(), String> {
         let settings = Settings {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows, test))]
             language: language.to_string(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows, test))]
             on_device,
         };
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows, test)))]
         let _ = (language, on_device);
         let (sink, heard) = unbounded();
         let ear = (self.senses.listen)(&settings, sink)?;

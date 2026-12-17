@@ -1,7 +1,8 @@
 //! The settings that only a Mac can keep (`build177_win_keys_fonts_and_look`, t6): the keys
 //! that work from any app (Quick Entry's, and since `build199_win_one_row_native`, p4-2, the key that points at the screen), the click on the menu bar icon,
 //! dictation (the Mac's own recogniser hears the words,
-//! `speech.rs`; its page, with its key, its mode and its language, was drawn on a PC until this line took its place), and Secure Keyboard Entry with the form of it
+//! `speech.rs`; its page, with its key, its mode and its language, was drawn on a PC until this line took its place, and is drawn on a PC again since a spoken conversation hears with the
+//! recognizers of Windows: `pc_voice`, with the three rows that only typed dictation reads left out, `ABSENT`), and Secure Keyboard Entry with the form of it
 //! that comes on at a password prompt (the call that keeps other programs from reading the keys is the Mac's, `secure_input.rs`). (The glass look was on this list until Windows could show the desktop
 //! through its window too, `build213`: its row is the same on both, and says why when a computer cannot.) On Windows a control for one of them does
 //! nothing, and a control that does nothing is worse than none. The row keeps its title and the words under it, so that the search still finds it and
@@ -44,8 +45,6 @@ pub(super) enum MacOnly {
     MenuBarClick,
     /// `Point at screen`: the key that draws a frame over the screen, from any app (the picture is taken by the Mac's own tool).
     RegionKey,
-    /// The page `Dictation`: the words are heard by the Mac's own recogniser (`speech.rs`), and no other system has one here.
-    Dictation,
     /// `Secure Keyboard Entry`: the Mac's own call that keeps other programs from reading what is typed (`secure_input.rs`), always or while a password is asked for; nothing on Windows is
     /// asked for it. Its row is not drawn on Windows at all (`ABSENT`).
     SecureKeyboardEntry,
@@ -54,14 +53,13 @@ pub(super) enum MacOnly {
 impl MacOnly {
     /// Every one of them, in the order of the pages that hold them: the list that the tests walk.
     #[cfg(test)]
-    pub(super) const ALL: [MacOnly; 4] = [MacOnly::MenuBarClick, MacOnly::RegionKey, MacOnly::Dictation, MacOnly::SecureKeyboardEntry];
+    pub(super) const ALL: [MacOnly; 3] = [MacOnly::MenuBarClick, MacOnly::RegionKey, MacOnly::SecureKeyboardEntry];
 
     /// The title of its row, as the page says it and as the search is matched against it.
     pub(super) fn title(self) -> &'static str {
         match self {
             MacOnly::MenuBarClick => tr!("Menu bar click"),
             MacOnly::RegionKey => tr!("Point at screen"),
-            MacOnly::Dictation => tr!("Dictation"),
             MacOnly::SecureKeyboardEntry => tr!("Secure Keyboard Entry"),
         }
     }
@@ -71,7 +69,6 @@ impl MacOnly {
         match self {
             MacOnly::MenuBarClick => "menu-bar-click",
             MacOnly::RegionKey => "region-key",
-            MacOnly::Dictation => "dictation",
             MacOnly::SecureKeyboardEntry => "secure-keyboard-entry",
         }
     }
@@ -89,7 +86,7 @@ impl MacOnly {
 /// to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar click`, `secure input`) is not found in a row that is not
 /// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
 /// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
-const ABSENT: [(Page, &str); 18] = [
+const ABSENT: [(Page, &str); 23] = [
     (Page::Terminal, tr_const!("Secure Keyboard Entry")),
     // The colour space of a window's layer is the Mac's own (`macos::set_display_p3`); a Windows window has no such choice to make (b3498).
     (Page::Terminal, tr_const!("Use Display P3")),
@@ -118,6 +115,14 @@ const ABSENT: [(Page, &str); 18] = [
     (Page::Shortcuts, tr_const!("Height")),
     (Page::Shortcuts, tr_const!("Hide when unfocused")),
     (Page::Shortcuts, tr_const!("Hide from sharing")),
+    // Typed dictation is the Mac's alone: no recognizer of Windows is given to it (`pc_voice`), so the Return that is pressed after typed words and the words that press it have nothing to set there.
+    // Nor has the key: a PC holds four keys of the program from any app and none that talks (`hotkey::holds_the_talk_key`, `shell/place.rs`), so a key set for dictation, on its page and by the way to it
+    // from the page of the keys, would be a control that does nothing, and how it is held is not a choice either. A conversation of a Thread is talked in by the button of its strip there.
+    (Page::Dictation, tr_const!("Key mode")),
+    (Page::Dictation, tr_const!("Send with Return")),
+    (Page::Dictation, tr_const!("Words that send")),
+    (Page::Dictation, tr_const!("Dictation key")),
+    (Page::Shortcuts, tr_const!("Dictation key")),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through. A title that the page asks for through `tr!` is
@@ -215,7 +220,8 @@ mod tests {
         // (item 5) `Quick Entry` is not on it either: a PC holds the key of the small bar too, so it is five.
         // Mended to the NEW fact: the two rows of the Terminal page that keep other programs from reading the keys are one row (`Secure Keyboard Entry`, a choice of Off, Passwords or Always), so the
         // list is four and not five; the title `Protect password prompts` is no row any more.
-        assert_eq!(titles, ["Menu bar click", "Point at screen", "Dictation", "Secure Keyboard Entry"]);
+        // Mended to the NEW fact (his A1492): `Dictation` is not on it either. A Windows PC hears a spoken conversation (`pc_voice`), so its page has its rows there, and the three that only typed dictation reads are in `ABSENT`; the list is three.
+        assert_eq!(titles, ["Menu bar click", "Point at screen", "Secure Keyboard Entry"]);
         for (at, title) in titles.iter().enumerate() {
             assert!(!titles[..at].contains(title), "{title} is listed twice");
         }

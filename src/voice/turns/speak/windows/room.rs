@@ -5,7 +5,7 @@
 //! The room says nothing that the window no longer wants: a text that the window let go of (stopped, replaced, or the voice was dropped) before the room began it never reaches the engine, and what the
 //! engine tells later of a text that is not the one being said is nothing.
 
-use super::super::{Choice, Voice, choose, locked};
+use super::super::{Choice, Prefs, Voice, choose_for, locked};
 use super::engine::{Ended, Engine, Output, Stream};
 use super::{Catalog, Command, Shared};
 use crate::voice::turns::{NoVoice, Spoke};
@@ -39,6 +39,8 @@ pub(super) fn run(shared: Arc<Shared>, engine: Arc<dyn Engine>, commands: Receiv
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || keep(kept, engine, commands)));
     if outcome.is_err() {
         shared.relay.end(shared.wanted(), Spoke::Failed(NoVoice::Failed(String::new())));
+        // A room that is gone silences nothing more: what it was asked to silence is not still on its way.
+        shared.nothing_to_silence();
     }
 }
 
@@ -81,8 +83,12 @@ impl Room {
     fn handle(&mut self, command: Command) {
         match command {
             Command::Prepare => self.prepare(),
-            Command::Say { seq, text, language, choice } => self.say(seq, &text, &language, choice),
-            Command::Silence => self.silence(),
+            Command::Say { seq, text, language, choice, prefs } => self.say(seq, &text, &language, choice, &prefs),
+            Command::Silence => {
+                self.silence();
+                // Only now is what was said not to be heard any more: the window waits for this before it opens a microphone.
+                self.shared.silenced();
+            }
             #[cfg(test)]
             Command::Settle(done) => self.settled.push(done),
         }
@@ -111,14 +117,14 @@ impl Room {
         }
     }
 
-    fn say(&mut self, seq: usize, text: &str, language: &str, choice: Option<Choice>) {
+    fn say(&mut self, seq: usize, text: &str, language: &str, choice: Option<Choice>, prefs: &Prefs) {
         if self.shared.closed() || !self.shared.wants(seq) {
             return;
         }
         let voice = match choice {
             Some(Choice::System) => None,
             Some(Choice::Voice { id }) => Some(id),
-            None => match self.voice_for(text, language) {
+            None => match self.voice_for(text, language, prefs) {
                 Ok(voice) => voice,
                 Err(no) => return self.refuse(seq, no),
             },
@@ -130,6 +136,7 @@ impl Room {
             }
         }
         let Some(output) = self.output.as_mut() else { return };
+        output.pace(prefs.pace);
         match output.say(voice.as_deref(), text) {
             Ok(stream) => self.live = Some(Live { seq, stream }),
             Err(fault) => {
@@ -142,11 +149,11 @@ impl Room {
     }
 
     /// The voice for a text that the window could not choose for, because it did not yet know the voices.
-    fn voice_for(&mut self, text: &str, language: &str) -> Result<Option<String>, NoVoice> {
+    fn voice_for(&mut self, text: &str, language: &str, prefs: &Prefs) -> Result<Option<String>, NoVoice> {
         if self.voices.is_empty() {
             self.list();
         }
-        Ok(match choose(text, language, &self.voices)? {
+        Ok(match choose_for(prefs, text, language, &self.voices)? {
             Choice::System => None,
             Choice::Voice { id } => Some(id),
         })

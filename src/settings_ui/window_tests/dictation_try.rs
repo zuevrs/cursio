@@ -271,7 +271,7 @@ fn a_change_of_the_language_or_the_place_of_the_voice_ends_the_test_that_hears_i
 }
 
 #[gpui_kit::test]
-fn the_card_is_found_by_what_a_person_would_type_and_is_not_on_a_page_that_is_drawn_as_windows_draws_it(cx: &mut TestAppContext) {
+fn the_card_is_found_by_what_a_person_would_type_and_is_on_a_page_that_is_drawn_as_windows_draws_it_too(cx: &mut TestAppContext) {
     let fake = mac(Access::Ready);
     let (_guard, handle, view) = page(cx, &Config::default(), &fake);
     let title = tr!(crate::settings_ui::dictation_test::TITLE);
@@ -279,13 +279,14 @@ fn the_card_is_found_by_what_a_person_would_type_and_is_not_on_a_page_that_is_dr
         let found = cx.update(|cx| view.read(cx).found_rows(typed));
         assert!(found.iter().any(|hit| hit.page == Page::Dictation && hit.title == title), "{typed:?} finds the card: {:?}", found.iter().map(|hit| format!("{}/{}", hit.page.name(), hit.title)).collect::<Vec<_>>());
     }
+    // Mended to the NEW fact (a spoken conversation on a PC): a PC has recognizers of its own to try (`pc_voice`, `pc_dictation.rs` holds what its card says), so the card is on a page that is drawn
+    // as Windows draws it, and the search offers it there.
     let _windows = PretendWindows::on();
     cx.update_window(handle, |_, _, cx| view.update(cx, |_, cx| cx.notify())).expect("the window is open");
-    let boxes = drawn(cx, handle);
-    assert!(!boxes.has("dictation-test") && !boxes.has("dictation-test-start"), "a system with no recognizer of its own has no test of it");
-    assert!(line(cx, &view).is_empty());
+    let boxes = narrow(cx, handle, 900.0, 1400.0);
+    assert!(boxes.has("dictation-test") && boxes.has("dictation-test-start"), "a PC has the card that tries its recognizers: {:?}", boxes.0.keys().collect::<Vec<_>>());
     let found = cx.update(|cx| view.read(cx).found_rows("test dictation"));
-    assert!(!found.iter().any(|hit| hit.title == title), "and the search does not offer it there");
+    assert!(found.iter().any(|hit| hit.page == Page::Dictation && hit.title == title), "and the search offers it there");
 }
 
 #[gpui_kit::test]

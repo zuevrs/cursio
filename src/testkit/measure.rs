@@ -80,7 +80,7 @@ fn run_copy(test: &str, envs: &[(&str, &str)], within: Duration) -> Result<Strin
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::testkit::slack_below;

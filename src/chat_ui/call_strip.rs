@@ -13,8 +13,9 @@ use super::foot_card::{FootCard, Sign, Way, letters_in};
 use super::thread_card;
 use super::*;
 use crate::call_panel::{self, CallPanelEvent, Model, What};
+use crate::os_words::by_system;
 use crate::voice::call::{self, Main};
-use crate::voice::turns::{Mode, Notice, Pause, Phase, Place as Where, Snapshot};
+use crate::voice::turns::{Fix, Lack, Mode, Notice, Pause, Phase, Place as Where, Snapshot};
 
 /// How many bars the chart of the microphone has before the stage: as wide at the first word as at the last, so that nothing beside it moves.
 const BARS: usize = 10;
@@ -154,7 +155,7 @@ fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
     }
     // A conversation that may not listen offers the way to where it is allowed, beside the one that tries again.
     if snapshot.phase == Phase::Paused(Pause::Permission) {
-        ways.push(way("call-open-access", tr!("Allow in System Settings"), CallPanelEvent::OpenAccess));
+        ways.push(way("call-open-access", by_system(|| tr!("Allow in System Settings"), || tr!("Allow in Settings")), CallPanelEvent::OpenAccess));
     }
     let main = call::main_of(snapshot);
     let words = call_panel::main_words(main, snapshot.mode);
@@ -198,7 +199,7 @@ fn said_of(model: &Model, snapshot: &Snapshot, width: f32) -> (String, bool) {
     if let Phase::Paused(why) = snapshot.phase {
         return (call_panel::pause_words(why, agent), true);
     }
-    let hint = call_panel::hint_words(snapshot, agent, &model.key);
+    let hint = call_panel::hint_words(snapshot, agent, &model.key, model.toggles);
     if call::needs_the_screen(snapshot) && !matches!(snapshot.phase, Phase::Ended(_)) {
         return (hint, true);
     }
@@ -235,18 +236,29 @@ fn said_of(model: &Model, snapshot: &Snapshot, width: f32) -> (String, bool) {
     }
 }
 
-/// The words that say, before the first conversation, what it does with the voice and where the voice is recognized.
-fn intro_words(model: &Model, place: Where, input: Option<&str>, language: &str, hands_free: bool) -> String {
+/// The words that say, before a conversation, what it does with the voice and where the voice is recognized; or, where the system is still being read or lacks something, that and nothing else.
+fn intro_words(model: &Model, place: Where, input: Option<&str>, language: &str, hands_free: bool, lack: Option<&Lack>) -> String {
     let agent = model.agent.as_str();
     let key = model.key.as_str();
-    // Where the voice cannot be recognized there is one thing to say, and it is not buried in the rest.
+    if place == Where::Checking {
+        return tr!("Reading what this PC can hear: the microphone, and the languages that Windows can recognize.").to_string();
+    }
+    // Where the voice cannot be recognized there is one thing to say, and it is not buried in the rest: exactly what is missing where the system says it, and what to do.
     if place == Where::Nowhere {
-        return tr!("Speech recognition is not available for this language right now, so a call cannot begin.").to_string();
+        return match lack {
+            Some(lack) => lack.words.clone(),
+            None => tr!("Speech recognition is not available for this language right now, so a call cannot begin.").to_string(),
+        };
     }
     let mut lines = vec![tr_f!("What you say becomes an ordinary message to {agent}, and its last reply is read aloud.", agent = agent)];
     lines.push(match place {
         Where::AppleServers => tr!("Your voice is recognized by Apple, as macOS dictation does for this language.").to_string(),
-        Where::OnThisMac | Where::Nowhere => tr!("Your voice is recognized on this Mac and does not leave it.").to_string(),
+        Where::OnThisMac | Where::Nowhere | Where::Checking => tr!("Your voice is recognized on this Mac and does not leave it.").to_string(),
+        // The two places that only Windows makes (`Place::OnThisPc`, `Place::Microsoft`) stand where the build has them.
+        #[cfg(any(windows, test))]
+        Where::OnThisPc => tr!("Your voice is recognized on this PC and does not leave it.").to_string(),
+        #[cfg(any(windows, test))]
+        Where::Microsoft => tr!("Your voice is sent to Microsoft's online speech service to be turned into text, as Windows dictation does. Cursio keeps no recording.").to_string(),
     });
     let mut how = Vec::new();
     if !language.is_empty() {
@@ -261,11 +273,17 @@ fn intro_words(model: &Model, place: Where, input: Option<&str>, language: &str,
     lines.push(if hands_free {
         tr!("Hands-free: it listens after each reply, and sends after a short pause.").to_string()
     } else if key.is_empty() {
-        tr!("You talk by holding the key or the button, and let go to send.").to_string()
+        // A PC holds no key for talking (`hotkey::holds_the_talk_key`): the button is the whole of it.
+        by_system(|| tr!("You talk by holding the key or the button, and let go to send.").to_string(), || tr!("You talk by holding the button, and let go to send.").to_string())
+    } else if model.toggles {
+        tr_f!("You talk by pressing {key} to begin and again to send, or by holding the button and letting go to send.", key = key)
     } else {
         tr_f!("You talk by holding {key} or the button, and let go to send.", key = key)
     });
-    lines.push(tr!("macOS asks to allow the microphone and speech recognition the first time you talk. Nothing is heard until you hold the key or the button.").to_string());
+    lines.push(by_system(
+        || tr!("macOS asks to allow the microphone and speech recognition the first time you talk. Nothing is heard until you hold the key or the button.").to_string(),
+        || tr!("Windows asks for nothing: the microphone is allowed in Settings, Privacy & security. Nothing is heard until you hold the button.").to_string(),
+    ));
     lines.push(tr!("Approvals stay on the screen: what you say never answers them.").to_string());
     lines.push(draft_words().to_string());
     lines.join("\n")
@@ -279,26 +297,43 @@ fn draft_words() -> &'static str {
 /// What the strip is made of for this conversation at this width.
 pub(super) fn plan(model: &Model, width: f32) -> Plan {
     match &model.what {
-        What::Intro { place, input, language, hands_free } => {
-            // A conversation that cannot begin offers no button that does nothing: the line says why, and the one way is to put the strip away.
-            if *place == Where::Nowhere {
+        What::Intro { place, input, language, hands_free, lack } => {
+            let said = intro_words(model, *place, input.as_deref(), language, *hands_free, lack.as_ref());
+            let not_now = |main: bool, label: &'static str| Pressing { probe: "call-not-now", label, event: Some(CallPanelEvent::NotNow), main, danger: false };
+            // The system is being read: nothing is offered but to put the strip away, and nothing is said of where the voice goes until it is known.
+            if *place == Where::Checking {
                 return Plan {
-                    sign: Sign::Warn,
+                    sign: Sign::Wave,
                     title: tr_f!("Talk with {agent}", agent = model.agent),
                     note: place_of(model),
-                    said: intro_words(model, *place, input.as_deref(), language, *hands_free),
-                    warn: true,
-                    ways: vec![Pressing { probe: "call-not-now", label: tr!("Close"), event: Some(CallPanelEvent::NotNow), main: true, danger: false }],
+                    said,
+                    warn: false,
+                    ways: vec![not_now(false, tr!("Not now"))],
                     levels: Vec::new(),
                     live: false,
                     field: false,
                 };
             }
+            // A conversation that cannot begin offers no button that does nothing: the line says why, the one thing that mends it where a button can (`Fix`), and the way to put the strip away.
+            if *place == Where::Nowhere {
+                let mut ways = Vec::new();
+                let fix = |probe: &'static str, label: &'static str, event: CallPanelEvent| Pressing { probe, label, event: Some(event), main: false, danger: false };
+                match lack.as_ref().map(|lack| lack.fix) {
+                    None | Some(Fix::Words) => {}
+                    Some(Fix::Microphone | Fix::Sound | Fix::OnlineSwitch | Fix::Languages) => {
+                        ways.push(fix("call-open-access", tr!("Open Windows Settings"), CallPanelEvent::OpenAccess));
+                    }
+                    Some(Fix::OwnSettings) => ways.push(fix("call-open-settings", tr!("Open Cursio Settings"), CallPanelEvent::OpenOwnSettings)),
+                    Some(Fix::Consent) => ways.push(fix("call-allow-online", tr!("Allow online"), CallPanelEvent::AllowOnline)),
+                }
+                ways.push(not_now(true, tr!("Close")));
+                return Plan { sign: Sign::Warn, title: tr_f!("Talk with {agent}", agent = model.agent), note: place_of(model), said, warn: true, ways, levels: Vec::new(), live: false, field: false };
+            }
             Plan {
                 sign: Sign::Wave,
                 title: tr_f!("Talk with {agent}", agent = model.agent),
                 note: place_of(model),
-                said: intro_words(model, *place, input.as_deref(), language, *hands_free),
+                said,
                 warn: false,
                 ways: vec![
                     Pressing { probe: "call-not-now", label: tr!("Not now"), event: Some(CallPanelEvent::NotNow), main: false, danger: false },

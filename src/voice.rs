@@ -282,9 +282,9 @@ impl Voice {
                     self.levels.clear();
                     self.unavailable = None;
                     let settings = Settings {
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows, test))]
                         language: language_for(&self.config.language, crate::keymap::live::layout().and_then(|layout| layout.typing_language())),
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows, test))]
                         on_device: self.config.on_device,
                     };
                     match (self.senses.listen)(&settings, self.sink.clone()) {
@@ -371,8 +371,8 @@ pub const AUTO: &str = "auto";
 
 /// The language that the recognizer is asked to listen in for a setting of `[voice] language` and the language of the keyboard that is in use (`Layout::typing_language`): the setting as it
 /// is, except `auto`, which is the keyboard's. A keyboard that says nothing of its language gives the empty one, which is the system's (the recognizer has no way to tell a language from
-/// the voice, so `auto` is as near to it as a person's own keyboard gets). Only a Mac has a recognizer to ask.
-#[cfg(any(target_os = "macos", test))]
+/// the voice, so `auto` is as near to it as a person's own keyboard gets). Only a Mac and a Windows PC have a recognizer to ask.
+#[cfg(any(target_os = "macos", windows, test))]
 pub fn language_for(setting: &str, keyboard: Option<&str>) -> String {
     if setting.trim().eq_ignore_ascii_case(AUTO) {
         return keyboard.unwrap_or_default().to_string();

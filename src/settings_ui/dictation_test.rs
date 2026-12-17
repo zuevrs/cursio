@@ -42,10 +42,26 @@ pub(super) const TITLE: &str = tr_const!("Test dictation");
 const ABOUT: &str = tr_const!("Try your voice here. What you say stays in this field: nothing is typed, sent or saved");
 const WORDS: &str = "dictation test try voice microphone mic speech recognition record listen level hear sample safe";
 
-/// Whether the page offers the test: the Mac's own recognizer hears the words, and no other system here has one. A test draws the pages as a Mac does on every system
-/// (`mac_only::windows_here`), so the card is there for a test on Windows too, as the table of rows and the doors to them say it is.
+/// Whether the page offers the test: the Mac's own recognizer hears the words, and so do the recognizers that a Windows PC lists (`pc_voice`); no other system here has one. A test draws the pages
+/// as a Mac does on every system (`mac_only::windows_here`), and the card is there for it as the table of rows and the doors to them say it is.
 pub(super) fn offered() -> bool {
-    (cfg!(target_os = "macos") || cfg!(test)) && !mac_only::windows_here()
+    cfg!(any(target_os = "macos", windows, test))
+}
+
+/// The pane of the system's settings where the leave to listen is given: the Privacy settings of Windows for the microphone, and on a Mac the Microphone pane, or the Speech Recognition pane where that is what is off.
+fn voice_pane(voice: &speech::Standing) -> &'static str {
+    #[cfg(any(windows, test))]
+    {
+        if mac_only::windows_here() {
+            return crate::voice::call::WINDOWS_MICROPHONE_PANE;
+        }
+    }
+    permissions_page::Standings::pane_for_voice(voice)
+}
+
+/// What the button that opens that pane says: the Mac's System Settings, and the Settings of Windows.
+fn open_settings_words() -> &'static str {
+    if mac_only::windows_here() { tr!("Open Windows settings") } else { permissions_page::open_system_settings() }
 }
 
 /// The row of the table of the search that goes with the card: its name and its words, as the page's card has them (the line under the heading is drawn by the page and is no part of the card).
@@ -362,6 +378,8 @@ pub(super) struct Facts {
     pub(super) input: Option<String>,
     /// The language the recognizer is asked for, in the words of the Language row.
     pub(super) language: String,
+    /// Where what the voice lacks is mended, where the system has such a place for it (a PC's: the language that Windows has no recognizer for is added in its own settings).
+    pub(super) door: Option<permissions_page::Door>,
 }
 
 /// What the page holds of a test: the order of things, the microphone that is open and the task that reads what it says. The two are let go of together, so that what the
@@ -393,17 +411,18 @@ impl SettingsView {
             language: self.test_language_name(&code),
             voice: self.permissions_system.voice(),
             input,
+            door: self.permissions_system.door(&code, voice.on_device),
             access,
         }
     }
 
     /// The language that the recognizer is asked for: the setting, and for `Auto` the one of the keyboard in use (empty is the system's own).
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(target_os = "macos", windows, test))]
     pub(super) fn test_language_code(&self) -> String {
         crate::voice::language_for(&self.config.voice.language, crate::keymap::live::layout().and_then(|layout| layout.typing_language()))
     }
 
-    #[cfg(not(any(target_os = "macos", test)))]
+    #[cfg(not(any(target_os = "macos", windows, test)))]
     pub(super) fn test_language_code(&self) -> String {
         self.config.voice.language.clone()
     }
@@ -548,9 +567,9 @@ impl SettingsView {
     /// What the recognizer is told: the language and whether the voice stays on the Mac (the same that the Dictation of the window is told).
     fn test_settings(&self) -> Settings {
         Settings {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows, test))]
             language: self.test_language_code(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows, test))]
             on_device: self.config.voice.on_device,
         }
     }
@@ -612,6 +631,10 @@ impl SettingsView {
             Path::OnThisMac => (tr!(dictation_page::DEVICE_TITLE).to_string(), theme.text),
             Path::Servers { local_wanted: false } => (tr!("Apple's servers").to_string(), theme.warn),
             Path::Servers { local_wanted: true } => (tr!("Apple's servers: no on-device model for this language").to_string(), theme.warn),
+            #[cfg(any(windows, test))]
+            Path::OnThisPc => (tr!(crate::os_words::system_words_as(true, dictation_page::DEVICE_TITLE)).to_string(), theme.text),
+            #[cfg(any(windows, test))]
+            Path::Microsoft => (tr!("Microsoft's online recognition").to_string(), theme.warn),
             Path::Unavailable(why) => (why.clone(), theme.danger),
         };
         let line = |word: &'static str, title: &'static str, value: String, ink: Hsla| {
@@ -727,9 +750,13 @@ impl SettingsView {
                 || "dictation-test-start".to_string(),
             ),
             (Access::Refused(_), Phase::Idle) => {
-                let pane = permissions_page::Standings::pane_for_voice(&facts.voice);
+                // A PC says which pane mends what is missing (the microphone is refused, or there is none: Pc::door); the Mac's is by which of its two leaves is off.
+                let (label, pane) = match facts.door {
+                    Some(door) => (tr!(door.label), door.pane),
+                    None => (open_settings_words(), voice_pane(&facts.voice)),
+                };
                 named(
-                    widgets::button("dictation-test-open", permissions_page::open_system_settings(), kind, theme)
+                    widgets::button("dictation-test-open", label, kind, theme)
                         .track_focus(&main_stop)
                         .key_context(controls::stop_context(MAIN_STOP))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_pane(pane, cx))),
@@ -755,6 +782,19 @@ impl SettingsView {
                 || "dictation-test-keyboard".to_string(),
             )
         });
+        // Where this PC lacks a recognizer for the language (or Windows has the online recognition switched off), the way to where Windows mends it stands beside Start: nothing is changed by itself.
+        // Where the microphone is refused the main button is that way already.
+        let door = (phase == Phase::Idle && !matches!(facts.access, Access::Refused(_))).then_some(facts.door).flatten().map(|door| {
+            let stop = self.stop("dictation-test-door", cx).tab_stop(true);
+            let pane = door.pane;
+            named(
+                widgets::button("dictation-test-door", tr!(door.label), kind, theme)
+                    .track_focus(&stop)
+                    .key_context(controls::stop_context("dictation-test-door"))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_pane(pane, cx))),
+                || "dictation-test-door".to_string(),
+            )
+        });
         div()
             .w_full()
             .flex_none()
@@ -767,7 +807,7 @@ impl SettingsView {
                 div().flex_1().min_w(px(120.0)).text_size(px(12.0)).line_height(px(16.0)).text_color(ink).child(said),
                 || "dictation-test-note".to_string(),
             ))
-            .child(div().flex_none().flex().items_center().gap(px(controls::SM)).child(clear).children(keyboard).child(main))
+            .child(div().flex_none().flex().items_center().gap(px(controls::SM)).child(clear).children(keyboard).children(door).child(main))
     }
 
     /// The words of the line under the field and their ink: what goes on, or how the last test ended, or how macOS stands towards the microphone when nothing else is to be said.
@@ -807,6 +847,10 @@ impl SettingsView {
             Path::OnThisMac => "on-this-mac",
             Path::Servers { local_wanted: false } => "servers",
             Path::Servers { local_wanted: true } => "servers-not-installed",
+            #[cfg(any(windows, test))]
+            Path::OnThisPc => "on-this-pc",
+            #[cfg(any(windows, test))]
+            Path::Microsoft => "microsoft",
             Path::Unavailable(_) => "unavailable",
         };
         let note = match test.note() {
@@ -820,14 +864,20 @@ impl SettingsView {
             Some(Note::Stopped(Leave::Device)) => "device",
             Some(Note::Stopped(_)) => "setting",
         };
-        format!(
+        let mut lines = format!(
             "  dictation test: {}; note {note}; words \"{}\"; levels {}; path {path}; language {}; input {}\n",
             test.word(),
             test.words(),
             test.levels().count(),
             facts.language,
             facts.input.as_deref().unwrap_or("-"),
-        )
+        );
+        // The pane that mends what is missing, where the system has one, ends the same line (a PC says it; a Mac's lines are as they were).
+        if let Some(door) = facts.door {
+            lines.truncate(lines.trim_end().len());
+            lines.push_str(&format!("; door {}\n", door.pane));
+        }
+        lines
     }
 }
 

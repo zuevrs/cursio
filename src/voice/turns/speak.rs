@@ -475,8 +475,8 @@ mod windows;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use windows::WindowsStandIn;
 
-/// The voices that this computer has installed and may read a reply with (the ones made for fun and a person's own are left out), grouped by language and best first within one. None where this
-/// build has no synthesizer. A window that is drawn for a test or a scripted run is given a few stand-ins, so that what Settings does with a list does not depend on what the computer has.
+/// The voices that this computer has installed and may read a reply with (the ones made for fun and a person's own are left out), grouped by language and best first within one (SAPI's on Windows,
+/// which takes a moment to list: ask from a thread that is not the window's). None where this build has no synthesizer. A window that is drawn for a test or a scripted run is given a few stand-ins, so that what Settings does with a list does not depend on what the computer has.
 pub fn listed() -> Vec<Voice> {
     let mut voices = if cfg!(feature = "offscreen") {
         stand_ins()
@@ -485,7 +485,11 @@ pub fn listed() -> Vec<Voice> {
         {
             mac::installed()
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        {
+            windows::WindowsVoice::installed()
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         {
             Vec::new()
         }

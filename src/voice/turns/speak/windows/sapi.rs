@@ -3,9 +3,9 @@
 //! Nothing here is a service: the voices are the ones installed on this PC and speak with no network, no microphone is opened, and no file is written. A text is given as plain text (`SPF_IS_NOT_XML`), so
 //! that words that look like markup are said as words and no tag of SAPI's own is ever read. It is all called from the room's thread, which enters COM for itself and lets go of what it made before it leaves.
 
-use super::super::Voice;
+use super::super::{Pace, Voice};
 use super::catalog::{Token, voice_of};
-use super::engine::{Ended, Engine, Fault, Output, Stream};
+use super::engine::{Ended, Engine, Fault, Output, Stream, rate_of};
 use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
 use windows::Win32::Media::Speech::{
     ISpObjectToken, ISpObjectTokenCategory, ISpVoice, SPCAT_VOICES, SPEI_END_INPUT_STREAM, SPEI_RESERVED1, SPEI_RESERVED2, SPEVENT, SPEVENTENUM, SPF_ASYNC, SPF_IS_NOT_XML, SPF_PURGEBEFORESPEAK,
@@ -169,6 +169,9 @@ struct Speech {
     own: Option<ISpObjectToken>,
     /// The id of the voice that was set last, none while it is the PC's own.
     set: Option<String>,
+    /// The rate that the PC itself uses (what Windows' own speech settings say), which a pace is a step from, and the rate that is set now.
+    own_rate: i32,
+    rate: i32,
 }
 
 impl Speech {
@@ -178,7 +181,12 @@ impl Speech {
             let voice: ISpVoice = CoCreateInstance(&SpVoice, None::<&IUnknown>, CLSCTX_ALL).map_err(|_| Fault::Unavailable)?;
             voice.SetInterest(INTEREST, INTEREST).map_err(|error| failed(&error))?;
             let own = voice.GetVoice().ok();
-            Ok(Speech { voice, own, set: None })
+            // Where the rate cannot be read the PC's own is taken to be the middle of the scale, and a pace is a step from there.
+            let mut own_rate = 0i32;
+            if voice.GetRate(&mut own_rate).is_err() {
+                own_rate = 0;
+            }
+            Ok(Speech { voice, own, set: None, own_rate, rate: own_rate })
         }
     }
 
@@ -207,6 +215,16 @@ impl Speech {
 }
 
 impl Output for Speech {
+    fn pace(&mut self, pace: Pace) {
+        let wanted = rate_of(self.own_rate, pace);
+        if wanted != self.rate {
+            // SAFETY: a plain call on the interface that this value holds, from the thread that made it. A rate that is refused leaves the one that was.
+            if unsafe { self.voice.SetRate(wanted) }.is_ok() {
+                self.rate = wanted;
+            }
+        }
+    }
+
     fn say(&mut self, voice: Option<&str>, text: &str) -> Result<Stream, Fault> {
         // SAFETY: plain calls on the interfaces that this value holds, from the thread that made them; the text is a zero-ended string that lives for the call, and `stream` is where SAPI puts one number.
         unsafe {

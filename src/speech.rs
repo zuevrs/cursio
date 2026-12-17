@@ -88,10 +88,10 @@ impl Trouble {
 }
 
 pub struct Settings {
-    /// A language such as `ru-RU`; empty is the system's. Only the recognizer of macOS reads it.
-    #[cfg(target_os = "macos")]
+    /// A language such as `ru-RU`; empty is the system's. The recognizer of macOS reads it, and so does the test of Settings on Windows (`windows::Trial`).
+    #[cfg(any(target_os = "macos", windows, test))]
     pub language: String,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows, test))]
     pub on_device: bool,
 }
 
@@ -113,10 +113,10 @@ pub enum Access {
     Refused(String),
 }
 
-/// The microphone and the speech recognition of Windows for a spoken conversation: a port of its own (`WindowsMic`) beside the Mac's, which nothing else in this file calls. Its
-/// surface is wider than what the window takes of it until the conversation takes the port in, so the build says so for the rest.
+/// The microphone and the speech recognition of Windows for a spoken conversation: a port of its own (`WindowsMic`) beside the Mac's, which the conversation takes in where this is Windows
+/// (`voice::turns::WindowsInput`). Its surface is wider than what the window takes of it (the parts that only its tests and the settings read), so the build says so for the rest.
 #[cfg(any(windows, test))]
-#[cfg_attr(not(test), expect(dead_code, unused_imports, reason = "the conversation takes this port in when both of its devices are in the build: until then only its tests read the rest"))]
+#[cfg_attr(not(test), expect(dead_code, unused_imports, reason = "the conversation takes in what the window asks of this port: the rest is read by its tests and by Settings"))]
 pub mod windows;
 
 /// The recognizer that runs on this computer, an option that is offered only where a result shows it is worth having (`local.rs`).
@@ -187,6 +187,12 @@ pub enum Path {
     /// Apple's servers hear them. `local_wanted` says that the voice was asked to stay on this Mac and this Mac has no model of the language, so that it goes to the servers all the same
     /// (which is what `listen` does).
     Servers { local_wanted: bool },
+    /// A recognizer that Windows lists for the language hears them on this PC, and nothing leaves it. Only a build for Windows (and its tests) has the way: nothing else makes it.
+    #[cfg(any(windows, test))]
+    OnThisPc,
+    /// The online dictation of Windows hears them, which is Microsoft's service: the voice goes there. Only where the person said yes to it and did not ask to stay on this PC.
+    #[cfg(any(windows, test))]
+    Microsoft,
     /// Nothing can hear them, and why.
     Unavailable(String),
 }
@@ -272,9 +278,55 @@ pub fn listen(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
 /// (`listening`), so that no two listen at once.
 static OPEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// How many microphones a conversation on Windows holds open, which the port of `windows` opens by itself (`hold_microphone`) and which are none of `listen`'s.
+#[cfg(any(windows, test))]
+static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// How many microphones are open in this program now, whoever opened them.
 pub fn listening() -> usize {
+    let open = OPEN.load(std::sync::atomic::Ordering::SeqCst);
+    #[cfg(any(windows, test))]
+    let open = open + CALLS.load(std::sync::atomic::Ordering::SeqCst);
+    open
+}
+
+/// How many microphones are open for dictation or for the trial of Settings, which a conversation does not open for itself: where it looks before it opens one, a conversation is not a second thing
+/// hearing the person at once.
+#[cfg(windows)]
+pub fn listening_for_dictation() -> usize {
     OPEN.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// An open microphone of the test of Settings on Windows, which is not opened by `listen` (typed dictation has no recognizer of Windows), counted as one that is: a conversation looks before it
+/// opens its own and finds this one taken.
+#[cfg(any(windows, test))]
+pub fn counted_open(ear: Box<dyn Ear>) -> Box<dyn Ear> {
+    Counted::on(&OPEN, ear)
+}
+
+/// A microphone of this program that is open and is not one that `listen` opened: the one of a conversation on Windows, which the port of `windows` opens by itself. It counts in `listening` for as
+/// long as it is held, so that the parts of the program that look before they open one (dictation, the trial of Settings) find it taken.
+#[cfg(any(windows, test))]
+pub struct MicHold(());
+
+#[cfg(any(windows, test))]
+impl Drop for MicHold {
+    fn drop(&mut self) {
+        CALLS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Counts a microphone that was opened beside `listen` until the hold that this returns is dropped.
+#[cfg(any(windows, test))]
+pub fn hold_microphone() -> MicHold {
+    CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    MicHold(())
+}
+
+/// Whether a conversation's microphone of this program is open: a test of the hold reads it.
+#[cfg(test)]
+pub fn held_by_calls() -> usize {
+    CALLS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// An open microphone that counts itself while it is held. It is let go of when its holder drops it, and a microphone that was told to stop is held until then: its recognizer still has the last

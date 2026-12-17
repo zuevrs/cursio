@@ -67,7 +67,7 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
 /// Every place that hands an address or a file to the system, outside the tests, with how many times and where the address comes from.
 /// `links::open` shows a file of this Mac in Finder and never runs it, but it opens ANY other address, so what is given to it is checked at
 /// the door that gives it (the third column) or is a fixed address.
-const OPEN_DOORS: [(&str, usize, &str); 20] = [
+const OPEN_DOORS: [(&str, usize, &str); 21] = [
     // The button of the note of a folder that macOS keeps from the app (`Open System Settings`) opens the pane of Files & Folders, whose address is the program's own and fixed.
     ("src/chat_ui/notes/closed_folder.rs", 1, "a pane of System Settings: `screen::FILES_AND_FOLDERS_PANE`, a fixed address of the system's own pane"),
     // A deliberate change of `t4` (`build98_g2_threads_small_hands`): a press on the picture of an ask or of a tool's card looks at the picture in
@@ -111,12 +111,15 @@ const OPEN_DOORS: [(&str, usize, &str); 20] = [
     (
         "src/settings_ui/permissions_page.rs",
         1,
-        "a pane of System Settings: one of the fixed addresses of the system's own panes (`screen::Need::pane_address`, `MICROPHONE_PANE`, `SPEECH_PANE`, `NOTIFICATIONS_PANE`)",
+        "a pane of System Settings: one of the fixed addresses of the system's own panes (`screen::Need::pane_address`, `MICROPHONE_PANE`, `SPEECH_PANE`, `NOTIFICATIONS_PANE`; on a PC the pages of the Settings of Windows that `voice::call` names, `WINDOWS_SOUND_PANE` and the like)",
     ),
     ("src/settings_ui/tools_page.rs", 1, "a pane of System Settings: a fixed address"),
     // Mended to the new fact (the Updates page): the `Update` button of Cursio's own row went from About (`about_page.rs`, whose row is gone) to the page of Updates. It opens the page that the
     // update feed named for the newer version, which `about_newer` gives only while the switch that checks for updates is on: the same address About gave, in the one place that gives it now.
     ("src/settings_ui/updates_page.rs", 1, "the page of a newer version, from the update feed (s7 reads what the feed can say)"),
+    // A spoken conversation that may not listen, or that lacks what it needs, offers the pane where that is mended: `voice::call::access_pane` (a pane of macOS) or `voice::call::windows_pane` (a page of the Settings
+    // of Windows), each one of a few addresses that the program writes out itself.
+    ("src/shell/call.rs", 1, "a pane of the system's settings: one of the fixed addresses of the system's own panes (`voice::call::access_pane`, `voice::call::windows_pane`), never a word that a person typed"),
     // Mended to the new fact (build186, l1): the press on a link of a terminal moved from `src/view.rs` to `src/view/app_link.rs`, which gives the address to `links::open` in
     // two places, and `links::link_at` also finds a link to another program: `links::apps::door` says whether it opens, asks (the card) or is left alone.
     (

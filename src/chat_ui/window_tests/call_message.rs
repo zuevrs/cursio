@@ -48,7 +48,7 @@ fn snapshot(phase: Phase, message: Option<&str>) -> Snapshot {
 }
 
 fn model(snapshot: Snapshot) -> Model {
-    Model { agent: "Codex".into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), what: What::Call { snapshot: Box::new(snapshot) } }
+    Model { agent: "Codex".into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), toggles: false, what: What::Call { snapshot: Box::new(snapshot) } }
 }
 
 /// The Thread is given what the conversation says of itself, and a frame is drawn, which is where the field follows it.

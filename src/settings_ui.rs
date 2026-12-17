@@ -228,6 +228,9 @@ mod diagnostics_report;
 mod diagnostics_live;
 // The page `macOS permissions`: what Cursio asks macOS for, whether it has it, and the button that opens the pane where it is switched on (b2608).
 mod permissions_page;
+// What a Windows PC says to the page `Dictation` and to its test: the microphone, the recognizers that it lists and the way a spoken conversation would be heard, read as the conversation reads them.
+#[cfg(any(windows, test))]
+mod pc_voice;
 // The sentence that the row `Update channel` says under its title for a channel, which the palette's page of the channels says under each of its rows too.
 pub(crate) use about_page::channel_detail as update_channel_sentence;
 // What a level of Cursio's tools lets an agent do, in the card's words, which the list of a Thread's Tools chip says too.
@@ -1682,7 +1685,7 @@ impl SettingsView {
                 crate::screen::Access::ALL
             },
             permissions: if initial_page == Page::Permissions { permissions_page::Standings::read(&mut permissions_page::Mac) } else { permissions_page::Standings::unread() },
-            permissions_system: Box::new(permissions_page::Mac),
+            permissions_system: permissions_page::this_system(),
             events: notify_events::Live::default(),
             voice_test: dictation_test::Live::default(),
             speech: speech_rows::Live::default(),
@@ -2699,7 +2702,8 @@ impl SettingsView {
         let config = &self.config;
         [
             (Shortcut::Window, config.hotkey.enabled, &config.hotkey.key),
-            (Shortcut::Dictation, config.voice.enabled, &config.voice.key),
+            // A PC holds no key for talking and shows none (`mac_only::ABSENT`), so a key of dictation there is nobody's.
+            (Shortcut::Dictation, config.voice.enabled && !mac_only::windows_here(), &config.voice.key),
             (Shortcut::Agents, !config.rail.key.trim().is_empty(), &config.rail.key),
             (Shortcut::Region, config.region.enabled, &config.region.key),
             (Shortcut::NextWaiting, !config.next_waiting.trim().is_empty(), &config.next_waiting),
@@ -4756,9 +4760,9 @@ impl SettingsView {
             ));
         }
         more.extend(self.region_talk_row(cx));
-        // The key of dictation is set where dictation is (it is one setting, on one page): here is the way to it. Dictation is a Mac's alone (`mac_only`), and a PC has no key of it to be
-        // sent to.
-        if !mac_only::windows_here() {
+        // The key of dictation is set where dictation is (it is one setting, on one page): here is the way to it. A PC has the page (a spoken conversation is heard through it, `pc_voice`) and no key of
+        // it to be sent to: nothing of the system reaches a conversation by a key there (`hotkey::holds_the_talk_key`).
+        if !mac_only::hides_rows() {
             more.push(self.pointer(
                 shortcut_name(Shortcut::Dictation),
                 tr!("Set on the Dictation page"),
@@ -5056,14 +5060,9 @@ impl SettingsView {
                 entries
             }
             Page::Dictation => {
-                let mut entries = vec![(
-                    tr!("Dictation"),
-                    tr!("Hold the key, speak, let go: the words are typed in the pane").to_string(),
-                    "voice talk microphone speech",
-                    None,
-                )];
-                // Where the page is the one line of `mac_only` it has no other row to be found; and under a switch that is off nothing stands (`calm::dependents`).
-                if self.config.voice.enabled && !mac_only::windows_here() {
+                let mut entries = vec![(tr!("Dictation"), tr!(dictation_page::main_about()).to_string(), "voice talk microphone speech", None)];
+                // Under a switch that is off nothing stands (`calm::dependents`); the rows that only typed dictation reads are not found on Windows (`mac_only::ABSENT`, taken out below).
+                if self.config.voice.enabled {
                     entries.push((
                         shortcut_name(Shortcut::Dictation),
                         shortcut_detail(Shortcut::Dictation, ""),
@@ -5085,7 +5084,7 @@ impl SettingsView {
                     entries.extend([
                         (tr!(dictation_page::LANGUAGE_TITLE), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None),
                         (tr!(dictation_page::MICROPHONE_TITLE), tr!(INPUT_DETAIL).to_string(), INPUT_WORDS, None),
-                        (tr!(speech_rows::VOICE_TITLE), tr!(speech_rows::VOICE_ABOUT).to_string(), speech_rows::VOICE_WORDS, None),
+                        (tr!(speech_rows::VOICE_TITLE), tr!(speech_rows::voice_about()).to_string(), speech_rows::VOICE_WORDS, None),
                         (tr!(speech_rows::SPEED_TITLE), tr!(speech_rows::SPEED_ABOUT).to_string(), speech_rows::SPEED_WORDS, None),
                     ]);
                     // The recognizer on this computer has rows only where it is offered, chosen or has a model on the disk.
@@ -5100,8 +5099,8 @@ impl SettingsView {
                         (tr!(dictation_page::KEY_MODE_TITLE), String::new(), dictation_page::KEY_MODE_WORDS, Some(dictation_page::MORE_ID)),
                         (tr!(dictation_page::SEND_TITLE), tr!(page_words::SENDS_DICTATED).to_string(), dictation_page::SEND_WORDS, Some(dictation_page::MORE_ID)),
                         (
-                            tr!(dictation_page::DEVICE_TITLE),
-                            tr!(dictation_page::DEVICE_ABOUT).to_string(),
+                            tr!(dictation_page::device_title()),
+                            tr!(dictation_page::device_about()).to_string(),
                             dictation_page::DEVICE_WORDS,
                             Some(dictation_page::MORE_ID),
                         ),

@@ -4,8 +4,9 @@
 mod captures;
 mod conversation;
 mod decisions;
-mod fake;
+pub(crate) mod fake;
 mod port;
 #[cfg(windows)]
 mod real;
 mod tags;
+mod trial;

@@ -30,7 +30,7 @@ fn snapshot(phase: Phase) -> Snapshot {
 }
 
 fn model(snapshot: Snapshot) -> Model {
-    Model { agent: "Codex".into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), what: What::Call { snapshot: Box::new(snapshot) } }
+    Model { agent: "Codex".into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), toggles: false, what: What::Call { snapshot: Box::new(snapshot) } }
 }
 
 fn ways(snapshot: Snapshot) -> Vec<&'static str> {
@@ -115,7 +115,7 @@ fn the_message_is_in_the_field_and_not_again_under_it_which_holds_what_is_heard_
     asked.ask_waits = true;
     let asked = plan(&model(asked), 780.0);
     assert!(asked.warn, "what waits on the screen comes before everything");
-    assert_eq!(asked.said, call_panel::hint_words(&snapshot_asked(), "Codex", "\u{2303}\u{2325}V"));
+    assert_eq!(asked.said, call_panel::hint_words(&snapshot_asked(), "Codex", "\u{2303}\u{2325}V", false));
 }
 
 fn snapshot_asked() -> Snapshot {

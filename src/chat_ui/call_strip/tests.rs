@@ -31,7 +31,7 @@ fn snapshot(phase: Phase) -> Snapshot {
 }
 
 fn model(snapshot: Snapshot) -> Model {
-    Model { agent: "Codex".into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), what: What::Call { snapshot: Box::new(snapshot) } }
+    Model { agent: "Codex".into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), toggles: false, what: What::Call { snapshot: Box::new(snapshot) } }
 }
 
 fn probes(plan: &Plan) -> Vec<&'static str> {
@@ -192,7 +192,7 @@ fn what_waits_on_the_screen_is_shown_as_a_warning_with_no_way_that_answers_it() 
     asked.ask_waits = true;
     let shown = plan(&model(asked.clone()), 780.0);
     assert!(shown.warn, "what waits on the screen is a warning");
-    assert_eq!(shown.said, call_panel::hint_words(&asked, "Codex", "\u{2303}\u{2325}V"));
+    assert_eq!(shown.said, call_panel::hint_words(&asked, "Codex", "\u{2303}\u{2325}V", false));
     // Everything the strip can ask of the window is about the conversation itself: none of it says yes or no to what the agent asks.
     for way in &shown.ways {
         assert!(matches!(
@@ -288,7 +288,8 @@ fn intro(place: crate::voice::turns::Place, hands_free: bool) -> Model {
         thread: "fix-parser".into(),
         computer: String::new(),
         key: String::new(),
-        what: What::Intro { place, input: Some("MacBook Pro Microphone".into()), language: "English (US)".into(), hands_free },
+        toggles: false,
+        what: What::Intro { place, input: Some("MacBook Pro Microphone".into()), language: "English (US)".into(), hands_free, lack: None },
     }
 }
 
@@ -364,4 +365,104 @@ fn a_conversation_that_may_not_listen_offers_the_way_to_where_it_is_allowed_besi
         let other = plan(&model(snapshot(Phase::Paused(why))), 780.0);
         assert!(!probes(&other).contains(&"call-open-access"), "{why:?}");
     }
+}
+
+// ---- a PC: its system is read first, what it lacks is said with the one thing that mends it, and a PC is never told of a Mac ------------------------------------------------
+
+fn on_a_pc(place: Where, lack: Option<Lack>) -> Model {
+    Model {
+        agent: "Claude Code".into(),
+        thread: "fix-parser".into(),
+        computer: String::new(),
+        // What the shell gives the strip of a PC: no key (a PC holds none for talking, `hotkey::holds_the_talk_key`), and the words of one that is toggled.
+        key: String::new(),
+        toggles: true,
+        what: What::Intro { place, input: None, language: "en-US".into(), hands_free: false, lack },
+    }
+}
+
+fn lacking(fix: Fix) -> Lack {
+    Lack { words: format!("What is missing, and what to do about it ({fix:?})"), fix }
+}
+
+#[test]
+fn while_the_pc_is_read_the_strip_says_so_and_offers_nothing_but_to_put_it_away() {
+    let reading = plan(&on_a_pc(Where::Checking, None), 780.0);
+    assert!(reading.said.contains("Reading what this PC can hear"), "{:?}", reading.said);
+    assert_eq!(probes(&reading), ["call-not-now"], "no Begin while nothing is known");
+    assert!(!reading.warn && !reading.said.contains("recognized"), "nothing is said of where the voice goes before it is known: {:?}", reading.said);
+}
+
+#[test]
+fn what_a_pc_lacks_is_said_in_its_own_words_with_the_one_button_that_mends_it() {
+    for (fix, probe, event) in [
+        (Fix::Microphone, "call-open-access", CallPanelEvent::OpenAccess),
+        (Fix::Sound, "call-open-access", CallPanelEvent::OpenAccess),
+        (Fix::OnlineSwitch, "call-open-access", CallPanelEvent::OpenAccess),
+        (Fix::Languages, "call-open-access", CallPanelEvent::OpenAccess),
+        (Fix::OwnSettings, "call-open-settings", CallPanelEvent::OpenOwnSettings),
+        (Fix::Consent, "call-allow-online", CallPanelEvent::AllowOnline),
+    ] {
+        let lack = lacking(fix);
+        let shown = plan(&on_a_pc(Where::Nowhere, Some(lack.clone())), 780.0);
+        assert!(shown.warn && shown.said == lack.words, "{fix:?}: {:?}", shown.said);
+        assert_eq!(probes(&shown), [probe, "call-not-now"], "{fix:?}: the one thing that mends it, and the way to put the strip away");
+        assert_eq!(way(&shown, probe).event, Some(event), "{fix:?}");
+        assert!(shown.ways.iter().all(|way| way.event != Some(CallPanelEvent::Begin)), "{fix:?}: nothing begins on what is missing");
+    }
+    // Words that only say what to do have no button of their own, and a lack that is not said has none either.
+    assert_eq!(probes(&plan(&on_a_pc(Where::Nowhere, Some(lacking(Fix::Words))), 780.0)), ["call-not-now"]);
+    assert_eq!(probes(&plan(&on_a_pc(Where::Nowhere, None), 780.0)), ["call-not-now"]);
+}
+
+#[test]
+fn where_the_voice_is_recognized_on_a_pc_is_said_for_this_pc_and_for_microsoft_and_in_no_words_of_a_mac() {
+    let here = crate::testkit::pc_keys::as_a_pc(|| plan(&on_a_pc(Where::OnThisPc, None), 780.0));
+    assert!(here.said.contains("recognized on this PC and does not leave it"), "{:?}", here.said);
+    assert!(here.said.contains("Windows asks for nothing") && here.said.contains("holding the button"), "a PC is talked in by the button of the strip: {:?}", here.said);
+    assert!(!here.said.to_lowercase().contains("key"), "and a PC holds no key for it, so none is named: {:?}", here.said);
+    assert!(!here.said.contains("macOS") && !here.said.contains("Mac "), "{:?}", here.said);
+    assert_eq!(probes(&here), ["call-not-now", "call-begin"]);
+    let online = crate::testkit::pc_keys::as_a_pc(|| plan(&on_a_pc(Where::Microsoft, None), 780.0));
+    assert!(online.said.contains("Microsoft") && online.said.contains("keeps no recording"), "the person is told where the voice goes: {:?}", online.said);
+    assert_ne!(here.said, online.said);
+}
+
+#[test]
+fn a_pc_holds_no_key_for_talking_so_no_line_of_a_conversation_there_names_one() {
+    // The shell gives a PC's strip no key (`Shell::call_key_words`) and the words of one that is toggled (`call_key_toggles`): the button of the strip is the whole of it.
+    for phase in [
+        Phase::Idle,
+        Phase::Listening,
+        Phase::Finalizing,
+        Phase::Pending,
+        Phase::Sending,
+        Phase::Waiting,
+        Phase::Speaking,
+        Phase::Paused(Pause::Person),
+        Phase::Ended(End::Person),
+    ] {
+        for mode in [Mode::PushToTalk, Mode::HandsFree] {
+            for grace_left in [None, Some(std::time::Duration::from_secs(2))] {
+                let mut shot = snapshot(phase);
+                shot.mode = mode;
+                shot.grace_left = grace_left;
+                let mut shown = model(shot);
+                shown.key = String::new();
+                shown.toggles = true;
+                let said = crate::testkit::pc_keys::as_a_pc(|| plan(&shown, 780.0)).said;
+                assert!(!said.to_lowercase().contains("key") && !said.contains("Press "), "{phase:?} {mode:?}: {said:?}");
+            }
+        }
+    }
+    // Where there is no key to name, the words are the ones that hold the button.
+    assert_eq!(call_panel::hint_words(&snapshot(Phase::Idle), "Codex", "", true), "Hold the button and speak. Let go to send");
+}
+
+#[test]
+fn a_call_that_may_not_listen_offers_the_settings_of_windows_on_a_pc_and_the_system_settings_on_a_mac() {
+    let on_a_mac = plan(&model(snapshot(Phase::Paused(Pause::Permission))), 780.0);
+    assert_eq!(way(&on_a_mac, "call-open-access").label, "Allow in System Settings");
+    let on_a_pc = crate::testkit::pc_keys::as_a_pc(|| plan(&model(snapshot(Phase::Paused(Pause::Permission))), 780.0));
+    assert_eq!(way(&on_a_pc, "call-open-access").label, "Allow in Settings");
 }

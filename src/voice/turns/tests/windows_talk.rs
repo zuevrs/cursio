@@ -1,0 +1,572 @@
+//! A spoken conversation on Windows from the key to the voice and back, with every device a stand-in and everything between them the real thing: the conversation (`Turns`), the input of Windows
+//! (`WindowsInput` over `WindowsMic`, over a PC that has what a test says it has) and the voice of Windows (`WindowsVoice`, over a stand-in for SAPI that says nothing aloud). The window's clock
+//! is a stepped one, the threads of a capture and of the voice run in real time, and a test waits for what they were told.
+//!
+//! What is tried here is that the pieces fit: the three agents, English and Russian, a reply that holds code and a log, a question that waits on the screen, a connection that fails, an account
+//! that changes, a microphone that comes and goes, a permission that is taken away, and that nothing is heard while the voice can be. What this cannot say is how a real microphone, a real
+//! recognizer and a real voice behave: that is the report's list of what needs the hardware.
+
+use super::super::*;
+use super::fixtures::*;
+use crate::chat::{Event as Told, How as Ended};
+use crate::speech::windows::tests::fake::{Fake, pc, recognizer, wait_until};
+use crate::speech::windows::{Event, Mic, Takes, Trouble, Way, WindowsMic};
+use std::sync::Arc;
+use std::time::Instant;
+
+const REPLY: &str = "The fix is in the parser. Nothing else changed.";
+const RUSSIAN: &str = "Исправил разбор. Больше ничего не менялось.";
+
+/// A PC that has a desktop recognizer for Russian as well as for English.
+fn pc_with_russian() -> Arc<Fake> {
+    let mut facts = pc();
+    facts.offline.push(recognizer("MS-1049-80-DESK", &["ru-RU", "ru"], Takes::Dictation));
+    Fake::new(facts)
+}
+
+/// A conversation, and the person at its window.
+struct Talk {
+    turns: Turns,
+    clock: Clock,
+    pc: Arc<Fake>,
+    voice: WindowsStandIn,
+    agent: Agent,
+    /// Milliseconds of the window's own clock, which only moves when the test moves it.
+    ms: u64,
+}
+
+impl Talk {
+    /// A conversation with `agent`, begun the way the window begins one, once the voice has listed what the PC has.
+    fn new(agent: Agent, pc: Arc<Fake>, config: Config) -> Talk {
+        let (speaker, voice) = WindowsStandIn::new();
+        let talk = Talk::over(agent, pc, speaker, voice, config);
+        talk.voice.settle();
+        talk
+    }
+
+    /// The same, over a voice that the test has set up.
+    fn over(agent: Agent, pc: Arc<Fake>, speaker: Box<dyn Speaker>, voice: WindowsStandIn, config: Config) -> Talk {
+        let mut turns = Turns::new(Box::new(WindowsInput::over(WindowsMic::with(pc.clone()))), speaker);
+        let clock = Clock::new();
+        turns.start(binding(agent), config, open_look(agent), clock.at(0)).expect("the conversation begins");
+        Talk { turns, clock, pc, voice, agent, ms: 0 }
+    }
+
+    fn at(&self) -> Instant {
+        self.clock.at(self.ms)
+    }
+
+    fn jump(&mut self, ms: u64) {
+        self.ms += ms;
+    }
+
+    fn snap(&self) -> Snapshot {
+        self.turns.snapshot(self.at()).expect("a conversation is going")
+    }
+
+    /// The window looks at its devices once, a millisecond of its own time after it last did.
+    fn look(&mut self) -> Option<Submission> {
+        self.ms += 1;
+        self.turns.tick(self.clock.at(self.ms))
+    }
+
+    /// The window looks at its devices, a millisecond of its own time at a time, until `done` says so or a message is handed over.
+    fn until(&mut self, what: &str, mut done: impl FnMut(&Snapshot) -> bool) -> Option<Submission> {
+        let mut sent = None;
+        let (turns, clock, ms) = (&mut self.turns, &self.clock, &mut self.ms);
+        wait_until(what, || {
+            *ms += 1;
+            sent = sent.take().or_else(|| turns.tick(clock.at(*ms)));
+            sent.is_some() || turns.snapshot(clock.at(*ms)).is_some_and(|snapshot| done(&snapshot))
+        });
+        sent
+    }
+
+    /// The window looks until the PC has opened `recognizers` recognizers in all.
+    fn until_opened(&mut self, recognizers: usize) {
+        let pc = Arc::clone(&self.pc);
+        let (turns, clock, ms) = (&mut self.turns, &self.clock, &mut self.ms);
+        wait_until("the recognizer is open", || {
+            *ms += 1;
+            turns.tick(clock.at(*ms));
+            pc.opened().len() >= recognizers
+        });
+    }
+
+    /// The window looks until the conversation shows a notice that the microphone or the recognizer failed, and returns what it says.
+    fn until_failed(&mut self) -> String {
+        let mut told = None;
+        self.until("the conversation says why", |snapshot| {
+            told = match &snapshot.notice {
+                Some(Notice::Failed(why)) => Some(why.clone()),
+                _ => None,
+            };
+            told.is_some()
+        });
+        told.expect("a notice")
+    }
+
+    /// The person holds the key and says `text`, which the recognizer of the PC hears and gives as its last when it is asked; they let go. Returns what is handed to the Thread.
+    fn says(&mut self, text: &str) -> Submission {
+        let before = self.pc.opened().len();
+        let at = self.at();
+        assert_eq!(self.turns.key_down(false, false, at), None);
+        self.until_opened(before + 1);
+        self.pc.tell(Event::Listening);
+        self.pc.phrase(text, 1);
+        self.until("the words are on the screen", |snapshot| snapshot.words == text);
+        self.jump(900);
+        self.pc.when_finished(vec![Event::Ended]);
+        let at = self.at();
+        assert_eq!(self.turns.key_up(at), None);
+        self.until("the words go", |_| false).expect("the words were handed over")
+    }
+
+    /// The Thread takes the words and the agent goes on to tell what its adapter tells, ending with `reply`.
+    fn answers(&mut self, sent: &Submission, reply: &str) {
+        self.jump(100);
+        let at = self.at();
+        self.turns.submitted(sent.turn, Submitted::Accepted, at);
+        for event in turn_of(self.agent, &sent.text, reply) {
+            self.turns.thread_event(7, &event, at);
+        }
+    }
+
+    /// The voice comes to the end of what it said, and the window sees it.
+    fn voice_ends(&mut self) {
+        self.voice.finish();
+        self.until("the conversation knows that the voice is done", |snapshot| snapshot.phase != Phase::Speaking);
+    }
+}
+
+#[test]
+fn each_agent_is_spoken_to_in_english_and_its_last_reply_is_read_once_by_an_english_voice() {
+    for agent in AGENTS {
+        let mut talk = Talk::new(agent, Fake::english(), Config::default());
+        let sent = talk.says("Fix the parser.");
+        assert_eq!(sent.text, "Fix the parser.", "{agent:?}");
+        assert_eq!(talk.pc.opened().len(), 1, "{agent:?}");
+        assert_eq!(talk.snap().phase, Phase::Sending, "{agent:?}");
+        talk.answers(&sent, REPLY);
+        assert_eq!(talk.voice.said(), vec![REPLY.to_string()], "{agent:?}: only the last reply, once");
+        assert_eq!(talk.voice.voices_said_with(), vec![Some("en-us-david".to_string())], "{agent:?}");
+        assert_eq!(talk.snap().phase, Phase::Speaking, "{agent:?}");
+        talk.voice_ends();
+        assert_eq!(talk.snap().phase, Phase::Idle, "{agent:?}");
+        assert_eq!(talk.pc.opened().len(), 1, "{agent:?}: nothing listens by itself in push to talk");
+        wait_until("the recognizer is dropped", || talk.pc.released() == 1);
+    }
+}
+
+#[test]
+fn each_agent_is_spoken_to_in_russian_and_a_reply_in_cyrillic_is_read_by_the_russian_voice() {
+    for agent in AGENTS {
+        let pc = pc_with_russian();
+        let mut talk = Talk::new(agent, pc.clone(), Config { language: "ru-RU".into(), ..Config::default() });
+        let sent = talk.says("Исправь разбор.");
+        assert_eq!(sent.text, "Исправь разбор.", "{agent:?}");
+        assert!(matches!(&pc.opened()[0].1, Way::OnThisPc { recognizer, .. } if recognizer == "MS-1049-80-DESK"), "{agent:?}: a Russian recognizer on this PC, with no network");
+        talk.answers(&sent, RUSSIAN);
+        assert_eq!(talk.voice.said(), vec![RUSSIAN.to_string()], "{agent:?}");
+        assert_eq!(talk.voice.voices_said_with(), vec![Some("ru-ru-irina".to_string())], "{agent:?}");
+        talk.voice_ends();
+        assert_eq!(talk.snap().phase, Phase::Idle, "{agent:?}");
+    }
+}
+
+#[test]
+fn the_voice_follows_the_language_of_the_reply_and_not_the_language_that_was_spoken() {
+    // English is spoken to the agent, and it answers in Russian.
+    let mut talk = Talk::new(Agent::Codex, pc_with_russian(), Config::default());
+    let sent = talk.says("Explain the parser.");
+    talk.answers(&sent, RUSSIAN);
+    assert_eq!(talk.voice.voices_said_with(), vec![Some("ru-ru-irina".to_string())]);
+
+    // Russian is spoken, and it answers in English.
+    let mut talk = Talk::new(Agent::Omp, pc_with_russian(), Config { language: "ru-RU".into(), ..Config::default() });
+    let sent = talk.says("Объясни разбор.");
+    talk.answers(&sent, REPLY);
+    assert_eq!(talk.voice.voices_said_with(), vec![Some("en-us-david".to_string())], "a reply in Latin letters is not read by a Russian voice");
+}
+
+#[test]
+fn a_reply_in_a_language_that_no_installed_voice_speaks_is_shown_and_never_read_by_another() {
+    let (speaker, voice) = WindowsStandIn::new();
+    voice.has_only_english();
+    let mut talk = Talk::over(Agent::Claude, pc_with_russian(), speaker, voice, Config { language: "ru-RU".into(), ..Config::default() });
+    talk.voice.settle();
+    let sent = talk.says("Исправь разбор.");
+    talk.answers(&sent, RUSSIAN);
+    let shown = talk.snap();
+    assert_eq!(shown.notice, Some(Notice::NoVoice(NoVoice::Language("ru-RU".into()))), "the person is told that there is no voice for it");
+    assert_eq!(shown.phase, Phase::Idle);
+    assert!(talk.voice.said().is_empty(), "it is not read by a voice of another language");
+}
+
+#[test]
+fn code_and_logs_stay_on_the_screen_and_only_the_words_around_them_are_read() {
+    let reply = "The build failed in one place.\n```rust\nfn main() { let x: u8 = 256; }\n```\n[ERROR] src/main.rs:3:5 literal out of range\nI changed the literal, and it builds now.";
+    for agent in AGENTS {
+        let mut talk = Talk::new(agent, Fake::english(), Config::default());
+        let sent = talk.says("Why did the build fail?");
+        talk.answers(&sent, reply);
+        let said = talk.voice.said();
+        assert_eq!(said.len(), 1, "{agent:?}: {said:?}");
+        assert!(said[0].contains("The build failed in one place.") && said[0].contains("I changed the literal, and it builds now."), "{agent:?}: {said:?}");
+        assert!(!said[0].contains("fn main") && !said[0].contains("ERROR") && !said[0].contains("256"), "{agent:?}: nothing of the code or the log is read: {said:?}");
+    }
+    // A reply that is nothing but code is not read at all, and the person is told that it is on the screen.
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config::default());
+    let sent = talk.says("Show me the command.");
+    talk.answers(&sent, "```sh\ncargo test --release\n```");
+    assert!(talk.voice.said().is_empty());
+    let shown = talk.snap();
+    assert_eq!(shown.notice, Some(Notice::NothingToSay));
+    assert_eq!(shown.phase, Phase::Idle);
+}
+
+#[test]
+fn a_question_of_the_agent_is_never_answered_by_voice_and_no_recognizer_is_opened_for_it() {
+    for agent in AGENTS {
+        let mut talk = Talk::new(agent, Fake::english(), Config::default());
+        let sent = talk.says("Run the tests.");
+        talk.jump(100);
+        let at = talk.at();
+        talk.turns.submitted(sent.turn, Submitted::Accepted, at);
+        for event in [Told::User { text: "Run the tests.".into(), queued: false, files: Vec::new() }, Told::Started, ask(5)] {
+            talk.turns.thread_event(7, &event, at);
+        }
+        talk.turns.observe(look_with(agent, Facts { ask_waits: true, working: true, ..Facts::open() }), at);
+        assert!(talk.snap().ask_waits, "{agent:?}");
+        // The person says yes. Nothing is opened to hear it, and nothing is sent: a question is answered on the screen.
+        talk.jump(1000);
+        let at = talk.at();
+        assert_eq!(talk.turns.key_down(false, false, at), None);
+        assert_eq!(talk.turns.key_up(at), None);
+        assert_eq!(talk.turns.listen(at), None);
+        for _ in 0..20 {
+            assert_eq!(talk.look(), None);
+        }
+        assert_eq!(talk.pc.opened().len(), 1, "{agent:?}: no second recognizer was opened");
+        // The turn that asked is still the one that is waited for, so the key is refused as it is while the agent works: the question stays on the screen, and it is shown as one that waits.
+        assert_eq!(talk.snap().notice, Some(Notice::Cannot(Refusal::Busy)), "{agent:?}");
+        assert!(talk.snap().ask_waits, "{agent:?}: the question still waits");
+        // The question is answered where it is, and the agent's own reply after it is read.
+        talk.jump(1000);
+        let at = talk.at();
+        talk.turns.thread_event(7, &answered(5), at);
+        talk.turns.observe(look_with(agent, Facts { working: true, ..Facts::open() }), at);
+        for event in [Told::Said { text: "Allowed, and done.".into(), fresh: true }, done(Ended::Fine)] {
+            talk.turns.thread_event(7, &event, at);
+        }
+        assert_eq!(talk.voice.said(), vec!["Allowed, and done.".to_string()], "{agent:?}: the question was not read, the reply was");
+    }
+}
+
+#[test]
+fn a_connection_that_fails_after_the_words_went_keeps_them_and_hears_nothing_until_the_person_decides() {
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config::default());
+    let sent = talk.says("Deploy the site.");
+    let at = talk.at();
+    talk.turns.submitted(sent.turn, Submitted::Uncertain, at);
+    let shown = talk.snap();
+    assert_eq!(shown.phase, Phase::Paused(Pause::Uncertain));
+    assert_eq!(shown.kept, Some(Kept { text: "Deploy the site.".into(), why: KeptWhy::Uncertain }));
+    // Time and a connection that comes back do nothing by themselves, and a press of the key opens nothing.
+    for _ in 0..24 {
+        talk.jump(5000);
+        assert_eq!(talk.look(), None);
+    }
+    let at = talk.at();
+    assert_eq!(talk.turns.observe(open_look(Agent::Claude), at), None);
+    assert_eq!(talk.turns.resume(at), None);
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    assert_eq!(talk.pc.opened().len(), 1);
+    // The person decides, and it goes as a message of its own, once.
+    let again = talk.turns.resend(at).expect("sent again, on the person's word");
+    assert_eq!(again.text, "Deploy the site.");
+    assert_ne!(again.turn, sent.turn);
+    assert_eq!(talk.turns.resend(at), None, "and only once");
+}
+
+#[test]
+fn a_link_that_goes_down_while_listening_closes_the_recognizer_and_what_it_says_late_is_nobodys() {
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config::default());
+    let at = talk.at();
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    talk.until_opened(1);
+    talk.pc.tell(Event::Listening);
+    talk.pc.phrase("run the", 1);
+    talk.until("the words are on the screen", |snapshot| snapshot.words == "run the");
+    let stamp = talk.pc.stamp();
+    let at = talk.at();
+    assert_eq!(talk.turns.observe(look_with(Agent::Claude, Facts { link_up: false, ..Facts::open() }), at), None);
+    assert_eq!(talk.snap().phase, Phase::Paused(Pause::Link));
+    wait_until("the recognizer is dropped", || talk.pc.released() == 1);
+    // The recognizer says its last after it was let go of: that is nobody's.
+    talk.pc.tell_for(stamp, Event::Phrase { text: "run the tests".into(), at: Some(2) });
+    talk.pc.tell_for(stamp, Event::Ended);
+    for _ in 0..30 {
+        assert_eq!(talk.look(), None);
+    }
+    assert_eq!(talk.snap().phase, Phase::Paused(Pause::Link));
+    // The link is back, which resumes nothing by itself: the person does, and the next press opens a recognizer of its own.
+    let at = talk.at();
+    assert_eq!(talk.turns.observe(open_look(Agent::Claude), at), None);
+    assert_eq!(talk.snap().phase, Phase::Paused(Pause::Link));
+    assert_eq!(talk.turns.resume(at), None);
+    assert_eq!(talk.snap().phase, Phase::Idle);
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    talk.until_opened(2);
+    // What the first recognizer said late is still queued where the second one looks, and is not taken for what the second one hears.
+    for _ in 0..20 {
+        assert_eq!(talk.look(), None);
+    }
+    assert_eq!(talk.snap().words, "");
+}
+
+#[test]
+fn an_account_that_changes_pauses_the_conversation_and_nothing_is_heard_for_the_other_one() {
+    let mut talk = Talk::new(Agent::Codex, Fake::english(), Config { hands_free: true, ..Config::default() });
+    let at = talk.at();
+    assert_eq!(talk.turns.listen(at), None);
+    talk.until_opened(1);
+    talk.pc.tell(Event::Listening);
+    talk.pc.phrase("fix the parser", 1);
+    talk.until("the words are on the screen", |snapshot| snapshot.words == "fix the parser");
+    let other = Look { binding: Some(Binding { account: "personal".into(), generation: 2, ..binding(Agent::Codex) }), facts: Facts::open() };
+    let at = talk.at();
+    assert_eq!(talk.turns.observe(other, at), None);
+    assert_eq!(talk.snap().phase, Phase::Paused(Pause::Target));
+    wait_until("the recognizer is dropped", || talk.pc.released() == 1);
+    for _ in 0..40 {
+        talk.jump(200);
+        assert_eq!(talk.look(), None);
+    }
+    let at = talk.at();
+    assert_eq!(talk.turns.listen(at), None);
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    assert_eq!(talk.pc.opened().len(), 1, "it never listens to what was begun with another account");
+    // The account that it was begun with is back: it is still the person's to resume.
+    assert_eq!(talk.turns.observe(open_look(Agent::Codex), at), None);
+    assert_eq!(talk.snap().phase, Phase::Paused(Pause::Target));
+    assert_eq!(talk.turns.resume(at), None);
+    assert_ne!(talk.snap().phase, Phase::Paused(Pause::Target));
+}
+
+#[test]
+fn a_microphone_that_comes_and_goes_between_presses_is_seen_by_the_next_press() {
+    let pc = Fake::english();
+    let mut talk = Talk::new(Agent::Claude, pc.clone(), Config::default());
+    pc.facts.lock().expect("the facts").microphone = Mic::NoDevice;
+    let at = talk.at();
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    assert_eq!(talk.until_failed(), Trouble::NoDevice.say(), "it says what is missing before anyone speaks");
+    assert!(pc.opened().is_empty());
+    assert_eq!(talk.snap().phase, Phase::Idle);
+    // Someone plugs one in: the next press hears it, with nothing restarted.
+    pc.facts.lock().expect("the facts").microphone = Mic::Ready;
+    talk.jump(60_000);
+    let sent = talk.says("Run the tests.");
+    assert_eq!(sent.text, "Run the tests.");
+    assert_eq!(pc.opened().len(), 1);
+    // And it is gone again in the middle of the next sentence: that sentence is not sent.
+    talk.answers(&sent, REPLY);
+    talk.voice_ends();
+    talk.jump(60_000);
+    let at = talk.at();
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    talk.until_opened(2);
+    talk.pc.tell(Event::Listening);
+    talk.pc.phrase("delete every", 1);
+    talk.until("the words are on the screen", |snapshot| snapshot.words == "delete every");
+    talk.pc.tell(Event::Trouble(Trouble::DeviceLost));
+    assert_eq!(talk.until_failed(), Trouble::DeviceLost.say());
+    assert_eq!(talk.snap().phase, Phase::Idle);
+    assert_eq!(talk.look(), None, "half a sentence is never sent");
+}
+
+#[test]
+fn a_permission_taken_away_in_the_middle_of_a_talk_pauses_it_and_says_what_to_do() {
+    let pc = Fake::english();
+    let mut talk = Talk::new(Agent::Claude, pc.clone(), Config::default());
+    let at = talk.at();
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    talk.until_opened(1);
+    talk.pc.tell(Event::Listening);
+    talk.pc.phrase("delete every", 1);
+    talk.until("the words are on the screen", |snapshot| snapshot.words == "delete every");
+    // The Privacy settings of Windows are turned off for desktop apps while the person talks.
+    *pc.refusal.lock().expect("the refusal") = Some(Trouble::Denied);
+    pc.tell(Event::Trouble(Trouble::Denied));
+    let sent = talk.until("the conversation stands still", |snapshot| snapshot.phase == Phase::Paused(Pause::Permission));
+    assert_eq!(sent, None, "half a sentence is never sent");
+    assert_eq!(talk.snap().notice, Some(Notice::Failed(Trouble::Denied.say())));
+    wait_until("the recognizer is dropped", || pc.released() == 1);
+    // A press of the key opens nothing while it stands still, and the permission has to be there when it goes on.
+    let at = talk.at();
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    assert_eq!(pc.opened().len(), 1);
+    *pc.refusal.lock().expect("the refusal") = None;
+    assert_eq!(talk.turns.resume(at), None);
+    assert_eq!(talk.snap().phase, Phase::Idle);
+    let sent = talk.says("Never mind.");
+    assert_eq!(sent.text, "Never mind.");
+}
+
+#[test]
+fn a_press_over_a_voice_that_the_room_has_not_yet_silenced_opens_nothing_until_it_has() {
+    let pc = Fake::english();
+    let (speaker, voice) = WindowsStandIn::new();
+    // The thread that talks to SAPI is held, as it is when the system is slow: a silence that was asked of it is still on its way.
+    voice.holds_the_room();
+    let mut talk = Talk::over(Agent::Claude, pc.clone(), speaker, voice, Config::default());
+    let sent = talk.says("Fix the parser.");
+    talk.answers(&sent, REPLY);
+    assert_eq!(talk.snap().phase, Phase::Speaking);
+    talk.jump(500);
+    let at = talk.at();
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    for _ in 0..10 {
+        talk.jump(50);
+        assert_eq!(talk.look(), None);
+    }
+    assert_eq!(pc.opened().len(), 1, "no microphone is opened over a voice that may still be heard");
+    // The room goes on, silences, and the microphone opens the moment that it has.
+    talk.voice.lets_go();
+    talk.until_opened(2);
+    assert!(talk.voice.said().is_empty(), "the reply was cut before the room came to it, and was never said");
+    assert!(!talk.voice.is_saying());
+}
+
+#[test]
+fn hands_free_listens_again_only_after_the_reply_was_read() {
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config { hands_free: true, ..Config::default() });
+    let at = talk.at();
+    assert_eq!(talk.turns.listen(at), None);
+    talk.until_opened(1);
+    talk.pc.tell(Event::Listening);
+    talk.pc.phrase("how did the build go", 1);
+    talk.until("the words are on the screen", |snapshot| snapshot.words == "how did the build go");
+    // The person has said it: what was said waits out its pause and its grace, and goes when the recognizer has given its last.
+    talk.pc.when_finished(vec![Event::Ended]);
+    talk.jump(1500);
+    assert_eq!(talk.look(), None);
+    talk.jump(3000);
+    let sent = talk.until("the words go", |_| false).expect("the words were handed over");
+    assert_eq!(sent.text, "how did the build go");
+    talk.answers(&sent, REPLY);
+    assert_eq!(talk.snap().phase, Phase::Speaking);
+    for _ in 0..8 {
+        talk.jump(500);
+        assert_eq!(talk.look(), None);
+    }
+    assert_eq!(talk.pc.opened().len(), 1, "the microphone is shut for as long as the voice is on");
+    talk.voice_ends();
+    talk.jump(2000);
+    talk.until_opened(2);
+}
+
+#[test]
+fn nothing_is_sent_after_the_conversation_ended_whatever_the_recognizer_says_late() {
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config::default());
+    let at = talk.at();
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    talk.until_opened(1);
+    talk.pc.tell(Event::Listening);
+    talk.pc.phrase("delete everything", 1);
+    talk.until("the words are on the screen", |snapshot| snapshot.words == "delete everything");
+    talk.jump(900);
+    let at = talk.at();
+    assert_eq!(talk.turns.key_up(at), None);
+    // The person ends the conversation before the recognizer has given its last words.
+    talk.turns.end(at);
+    assert!(!talk.turns.active());
+    let stamp = talk.pc.stamp();
+    talk.pc.tell_for(stamp, Event::Phrase { text: "delete everything now".into(), at: Some(2) });
+    talk.pc.tell_for(stamp, Event::Ended);
+    for _ in 0..40 {
+        talk.jump(100);
+        assert_eq!(talk.look(), None, "a conversation that is over sends nothing");
+    }
+    wait_until("the recognizer is dropped", || talk.pc.released() == 1);
+    // A conversation begun again takes nothing of the one before.
+    let at = talk.at();
+    talk.turns.start(binding(Agent::Claude), Config::default(), open_look(Agent::Claude), at).expect("begins again");
+    for _ in 0..10 {
+        assert_eq!(talk.look(), None);
+    }
+    assert_eq!(talk.snap().phase, Phase::Idle);
+    assert_eq!(talk.pc.opened().len(), 1);
+}
+
+#[test]
+fn russian_that_only_windows_online_dictation_has_is_heard_only_while_the_person_says_yes() {
+    // A PC with no desktop recognizer for Russian: online dictation lists it.
+    let pc = Fake::english();
+    let mut talk = Talk::new(Agent::Claude, pc.clone(), Config { language: "ru-RU".into(), on_device: false, ..Config::default() });
+    let at = talk.at();
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    let why = talk.until_failed();
+    assert!(why.contains("Microsoft"), "the person is told that the voice would go to Microsoft: {why}");
+    assert!(pc.opened().is_empty(), "nothing was opened before the yes");
+    // The yes is given in the window, and the next press is heard online.
+    talk.turns.allow_online(true);
+    talk.jump(10_000);
+    let sent = talk.says("Запусти тесты.");
+    assert_eq!(sent.text, "Запусти тесты.");
+    assert!(matches!(pc.opened()[0].1, Way::Online { .. }));
+    talk.answers(&sent, REPLY);
+    talk.voice_ends();
+    // Taken back, it is no yes: nothing more is heard that way.
+    talk.turns.allow_online(false);
+    talk.jump(10_000);
+    let at = talk.at();
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    let why = talk.until_failed();
+    assert!(why.contains("Microsoft"), "{why}");
+    assert_eq!(pc.opened().len(), 1);
+}
+
+#[test]
+fn stopping_the_voice_muting_and_pausing_leave_the_agent_and_the_next_press_alone() {
+    let mut talk = Talk::new(Agent::Codex, Fake::english(), Config::default());
+    let sent = talk.says("Review the diff.");
+    talk.answers(&sent, REPLY);
+    assert_eq!(talk.snap().phase, Phase::Speaking);
+    assert_eq!(talk.voice.said().len(), 1, "the voice is saying it");
+    let at = talk.at();
+    assert_eq!(talk.turns.interrupt(at), None);
+    assert_eq!(talk.voice.silences(), 1);
+    assert!(!talk.voice.is_saying());
+    assert_eq!(talk.snap().phase, Phase::Idle);
+    assert_eq!(talk.pc.opened().len(), 1, "stopping the voice listens to nothing");
+
+    // Muted, a press opens nothing; and a talk that is open when the microphone is muted is dropped.
+    talk.jump(1000);
+    let at = talk.at();
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    talk.until_opened(2);
+    assert_eq!(talk.turns.mute(true, at), None);
+    wait_until("the recognizers are dropped", || talk.pc.released() == 2);
+    assert_eq!(talk.snap().phase, Phase::Idle);
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    for _ in 0..10 {
+        assert_eq!(talk.look(), None);
+    }
+    assert_eq!(talk.pc.opened().len(), 2, "a muted microphone is not opened");
+    assert_eq!(talk.turns.mute(false, at), None);
+
+    // Paused, nothing is heard until the person goes on.
+    assert_eq!(talk.turns.pause(at), None);
+    assert_eq!(talk.snap().phase, Phase::Paused(Pause::Person));
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    for _ in 0..10 {
+        assert_eq!(talk.look(), None);
+    }
+    assert_eq!(talk.pc.opened().len(), 2);
+    assert_eq!(talk.turns.resume(at), None);
+    assert_eq!(talk.snap().phase, Phase::Idle);
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    talk.until_opened(3);
+}

@@ -2410,7 +2410,7 @@ pub struct VoiceConfig {
 
 /// The code of Russian, which `language = "auto"` hears a keyboard of Cyrillic letters in (`Layout::typing_language`): the code that the row `Language` of Dictation writes for its word `Russian`.
 /// It stands here and not in the keyboard's file because that is a file of the window, whose English the tests count.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 pub const VOICE_RUSSIAN: &str = "ru-RU";
 
 impl Default for VoiceConfig {

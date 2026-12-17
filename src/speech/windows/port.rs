@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::TryRecvError;
 
 /// The number that stamps a capture. It is the process's own and is never used twice, so that what a recognizer says late can never be taken for what the next one says.
-fn next_stamp() -> u64 {
+pub(super) fn next_stamp() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
 }

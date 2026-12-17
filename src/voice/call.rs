@@ -4,7 +4,7 @@
 //! whether a pane can have one (and why not, in no worse words than the truth), the one place that the target's identity is read from, and what the main button of the strip does at
 //! each stage.
 
-use super::turns::{Binding, Facts, Look, Mode, Pause, Phase, Snapshot};
+use super::turns::{Binding, Facts, Fix, Look, Mode, Pause, Phase, Snapshot};
 
 /// Why a conversation cannot be begun with a pane. None of them is worked round: what cannot be held is not offered as if it could.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,7 +15,7 @@ pub enum Unavailable {
     NoAgent,
     /// The agent is one that a conversation is not held with (carries the name it gave): only those whose replies are told apart from their work are supported.
     OtherAgent(String),
-    /// Only a Mac listens and speaks for a conversation.
+    /// Only a Mac and a Windows PC listen and speak for a conversation: this system has neither device of one.
     NotThisSystem,
     /// Voice is switched off in the settings.
     Off,
@@ -57,9 +57,16 @@ pub fn generation_of(restarts: u32, session: Option<&str>) -> u64 {
     crate::vendors::session_actions::Target::generation_of(restarts, session)
 }
 
+/// Whether this system has the two devices of a conversation behind its ports: the dictation and the voice of a Mac, or the microphone and the voice of Windows. A system that has neither is
+/// not offered a conversation, and no part of the window pretends that it is. (Whether the devices can be used just now, a microphone that is not there or a language that no recognizer
+/// has, is another matter, and is told where it is found: before the first word, and not by hiding the conversation.)
+pub fn is_supported() -> bool {
+    cfg!(any(target_os = "macos", windows, test))
+}
+
 /// Whether the system and the settings let a conversation be begun at all, before any pane is looked at.
 pub fn may_begin(enabled: bool, taken_elsewhere: bool) -> Result<(), Unavailable> {
-    if !cfg!(any(target_os = "macos", test)) {
+    if !is_supported() {
         return Err(Unavailable::NotThisSystem);
     }
     if !enabled {
@@ -168,6 +175,26 @@ pub fn access_pane(standing: &crate::speech::Standing) -> &'static str {
     match standing.speech {
         Grant::Refused | Grant::Restricted => crate::screen::SPEECH_PANE,
         Grant::Given | Grant::NotAsked => crate::screen::MICROPHONE_PANE,
+    }
+}
+
+/// The pages of the Settings of Windows that a conversation that lacks something sends a person to. They are the addresses that Windows gives its own pages (`ms-settings:`), names and no words
+/// of the window: Privacy & security, Microphone.
+pub const WINDOWS_MICROPHONE_PANE: &str = "ms-settings:privacy-microphone";
+/// Sound, where the input that is listened to is chosen.
+pub const WINDOWS_SOUND_PANE: &str = "ms-settings:sound";
+/// Privacy & security, Speech: the switch of Online speech recognition.
+pub const WINDOWS_SPEECH_PANE: &str = "ms-settings:privacy-speech";
+/// Time & language, Language & region: where a language, and with it the recognizer of its speech, is added.
+pub const WINDOWS_LANGUAGE_PANE: &str = "ms-settings:regionlanguage";
+
+/// The page of the Settings of Windows that mends what the conversation lacks (`Fix`): the microphone's where nothing says more, as the Mac's first place to look is.
+pub fn windows_pane(fix: Option<Fix>) -> &'static str {
+    match fix {
+        Some(Fix::Sound) => WINDOWS_SOUND_PANE,
+        Some(Fix::OnlineSwitch) => WINDOWS_SPEECH_PANE,
+        Some(Fix::Languages) => WINDOWS_LANGUAGE_PANE,
+        Some(Fix::Microphone | Fix::Words | Fix::OwnSettings | Fix::Consent) | None => WINDOWS_MICROPHONE_PANE,
     }
 }
 
@@ -288,6 +315,26 @@ mod tests {
         assert_eq!(access_pane(&Standing { speech: Grant::Refused, ..Standing::GIVEN }), crate::screen::SPEECH_PANE);
         assert_eq!(access_pane(&Standing { speech: Grant::Restricted, ..Standing::GIVEN }), crate::screen::SPEECH_PANE);
         assert_eq!(access_pane(&Standing::GIVEN), crate::screen::MICROPHONE_PANE, "where nothing is off the microphone's is the first place to look");
+    }
+
+    #[test]
+    fn the_way_to_where_windows_lets_a_missing_thing_be_mended_goes_to_the_page_of_that_thing() {
+        assert_eq!(windows_pane(Some(Fix::Microphone)), WINDOWS_MICROPHONE_PANE);
+        assert_eq!(windows_pane(Some(Fix::Sound)), WINDOWS_SOUND_PANE);
+        assert_eq!(windows_pane(Some(Fix::OnlineSwitch)), WINDOWS_SPEECH_PANE);
+        assert_eq!(windows_pane(Some(Fix::Languages)), WINDOWS_LANGUAGE_PANE);
+        assert_eq!(windows_pane(None), WINDOWS_MICROPHONE_PANE, "where nothing says more the microphone's is the first place to look");
+        for fix in [Fix::Words, Fix::OwnSettings, Fix::Consent] {
+            assert_eq!(windows_pane(Some(fix)), WINDOWS_MICROPHONE_PANE, "{fix:?} is no page of the Settings of Windows, and the microphone's is the first place to look");
+        }
+        let all = [WINDOWS_MICROPHONE_PANE, WINDOWS_SOUND_PANE, WINDOWS_SPEECH_PANE, WINDOWS_LANGUAGE_PANE];
+        for pane in all {
+            assert!(pane.starts_with("ms-settings:") && crate::links::is_address(pane), "{pane} is an address that Windows opens by its own name");
+        }
+        let mut each = all.to_vec();
+        each.sort_unstable();
+        each.dedup();
+        assert_eq!(each.len(), all.len(), "each page has its own address");
     }
 
     #[test]

@@ -384,6 +384,20 @@ pub use carbon::{Registration, register};
 #[cfg(windows)]
 pub use win32::register;
 
+/// Whether the system tells when a key that works from any program comes up (a registered key calls its callback with `false` then). A Mac does; Windows says nothing of it (`win32::register`:
+/// the callback is only ever called with `true`), so a key that is to be held while a person talks can only be pressed once to begin and once to end there. A test draws the system as a Mac does,
+/// as it does the keys, and says a PC's with `testkit::pc_keys::as_a_pc`.
+pub fn reports_release() -> bool {
+    !crate::os_words::windows_keys()
+}
+
+/// Whether the key that talks in a spoken conversation (`[voice] key`) is one that the system holds for the program from any app. A Mac holds it (`Shell::register_shortcuts`). A PC holds four
+/// keys of the program (`shell/place.rs`: the window, the inbox, the next waiting agent and the quick entry) and none that talks, so what a PC says of how to talk names the button of the strip
+/// and no key that would do nothing. A test draws the system as a Mac does.
+pub fn holds_the_talk_key() -> bool {
+    !crate::os_words::windows_keys()
+}
+
 /// Which of the shortcuts Cursio has registered is meant. The system is told
 /// apart by these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -646,6 +660,22 @@ mod carbon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_that_works_from_any_program_is_said_to_come_up_where_the_system_tells_it_and_not_where_it_does_not() {
+        // A test draws the system as a Mac does, which tells when a registered key comes up.
+        assert!(reports_release());
+        // Windows tells of a registered key only when it goes down: a key that is held to talk is pressed to begin and pressed to end there.
+        assert!(!crate::testkit::pc_keys::as_a_pc(reports_release));
+        assert!(reports_release(), "and what a test says of a PC goes back with it");
+    }
+
+    #[test]
+    fn a_pc_holds_no_key_for_talking_and_a_mac_does() {
+        assert!(holds_the_talk_key(), "a test draws the system as a Mac does, which holds the key of dictation");
+        assert!(!crate::testkit::pc_keys::as_a_pc(holds_the_talk_key), "a PC holds four keys of the program, none of which talks (`shell/place.rs`)");
+        assert!(holds_the_talk_key(), "and what a test says of a PC goes back with it");
+    }
 
     #[test]
     fn a_shortcut_is_modifiers_and_a_key() {

@@ -220,6 +220,38 @@ pub(super) trait System {
     fn drag_out(&mut self, _bundle: &Path, _window: &Window) -> bool {
         false
     }
+    /// The pane where what a test of the voice lacks for `language` is mended, where there is one (a PC says it: the language that Windows has no recognizer for is added in its own settings).
+    fn door(&self, _language: &str, _on_device: bool) -> Option<Door> {
+        None
+    }
+}
+
+/// Where a thing that the voice lacks is mended, as the card of the test offers it: what the button says (the English of it, which the card asks the table for) and the pane that it opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Door {
+    pub(super) label: &'static str,
+    pub(super) pane: &'static str,
+}
+
+/// The system that a window asks: this PC's own Windows on Windows, which hears with the recognizers that Windows lists (`pc_voice`), and the Mac's everywhere else. A test of the window is the
+/// Mac's on every system, and puts `Fake` in the place of it where it wants to know what would be asked.
+pub(super) fn this_system() -> Box<dyn System> {
+    #[cfg(windows)]
+    {
+        if !cfg!(test) {
+            return Box::new(super::pc_voice::Pc::system());
+        }
+    }
+    Box::new(Mac)
+}
+
+/// Hands the address of a pane of the system's settings to the system, or only notes it for a run that a script drives; a test never opens one (the test that wants to know what would be opened
+/// puts `Fake` in the place of the system). Whether the system took it.
+pub(super) fn open_address(address: &str, cx: &gpui_kit::App) -> bool {
+    if cfg!(test) {
+        return true;
+    }
+    crate::links::open_told(address, cx)
 }
 
 /// The Mac itself.
@@ -267,10 +299,7 @@ impl System for Mac {
     fn open(&mut self, address: &str, cx: &gpui_kit::App) -> bool {
         // A test never opens System Settings: the test that wants to know what would be opened puts `Fake` in the place of the Mac. A run that a script drives opens nothing either:
         // `links` only notes the address for the script.
-        if cfg!(test) {
-            return true;
-        }
-        crate::links::open_told(address, cx)
+        open_address(address, cx)
     }
     fn focus(&self) -> Option<bool> {
         #[cfg(target_os = "macos")]
