@@ -117,6 +117,15 @@ pub(super) fn note(name: &str, outcome: Outcome) {
     }
 }
 
+/// Lets go of what the last question put to the agent of this name came to, and of when it was last asked, for the login that was left (`limits::forget_asked`): a sign-in that was asked for, or a plan that
+/// had no limits, is that login's and not the one now in use, and the login now in use has not been asked, so the window asks it at its next tick.
+pub(super) fn forget(name: &str) {
+    if let Some(at) = place(name) {
+        with_outcomes(|outcomes| outcomes[at] = None);
+    }
+    forget_asked_at(name);
+}
+
 /// What the last question put to the agent of this name came to, where one ended.
 pub fn outcome_of(name: &str) -> Option<Outcome> {
     place(name).and_then(|at| with_outcomes(|outcomes| outcomes[at].clone()))
@@ -355,6 +364,11 @@ impl Timers {
     pub fn started(&mut self, name: &'static str, now: Instant) {
         self.last.insert(name, now);
     }
+
+    /// The agent was not asked, as far as the login now in use goes (`forget`): the floor and the cadence count from nothing.
+    fn unasked(&mut self, name: &'static str) {
+        self.last.remove(name);
+    }
 }
 
 /// Whether the window may ask by itself at all: never in a test and never in the scripted app (a picture, a script, a golden), where an agent is a stand-in that a script presses.
@@ -399,6 +413,16 @@ pub fn by_itself(on: &[&str]) -> Option<&'static str> {
     super::ask_by_itself_now(name).then_some(name)
 }
 
+/// The time that `name` was last asked is of the login that was left (`forget`).
+#[cfg(not(test))]
+fn forget_asked_at(name: &str) {
+    if let Some(teller) = teller(name) {
+        if let Some(timers) = TIMERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_mut() {
+            timers.unasked(teller.product.name());
+        }
+    }
+}
+
 /// A press asked `name`: the window's own asking waits for it too.
 #[cfg(not(test))]
 pub(super) fn pressed(name: &str) {
@@ -421,6 +445,9 @@ pub fn could_ask_by_itself() -> bool {
 
 #[cfg(test)]
 pub(super) fn pressed(_: &str) {}
+
+#[cfg(test)]
+fn forget_asked_at(_: &str) {}
 
 #[cfg(test)]
 mod tests {

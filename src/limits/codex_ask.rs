@@ -155,6 +155,17 @@ pub(super) fn asked(now: i64) -> Option<Limits> {
     kept().and_then(|told| told.live(now))
 }
 
+/// Lets go of what Codex said when it was asked, and of a failure that was said of the asking, for the login that was left (`limits::forget_asked`). A question that is out is let alone: its answer
+/// is of the login it was asked on, and `settle` says whether that is still the one in use.
+pub(super) fn forget() {
+    keep(None);
+    with_standing(|standing| {
+        if matches!(standing, Standing::Failed(..)) {
+            *standing = Standing::Idle;
+        }
+    });
+}
+
 /// What Codex said when it was asked, beside what is shown from the files: in a build for a test the feed is never written, so what a test asked for is put on top of it here, for
 /// that test's own thread.
 #[cfg(test)]

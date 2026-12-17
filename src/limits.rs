@@ -15,6 +15,7 @@
 //! the disk take the place they work in. Times are Unix seconds throughout.
 
 use crate::sessions::Product;
+use login::Logins;
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{IsTerminal as _, Read as _, Seek as _, SeekFrom, Write as _};
@@ -539,7 +540,8 @@ pub(crate) fn write_private(target: &Path, text: &str) -> std::io::Result<()> {
     crate::atomic_file::write_quick(target, text.as_bytes(), crate::atomic_file::PRIVATE)
 }
 
-/// What was told last in the `usage` folder `usage`, without a window that has reset: what `read` says of Claude Code.
+/// What was told last in the `usage` folder `usage`, without a window that has reset: what Claude Code's file says, whoever's it is (`read_claude_for` keeps it for the login in use).
+#[cfg(test)]
 pub(crate) fn read_claude(usage: &Path, now: i64) -> Option<Limits> {
     read_claude_of(usage, now).map(|(limits, _)| limits)
 }
@@ -936,18 +938,31 @@ impl Shown {
         }
     }
 
+    /// The slot of the agent of this name (what `of` finds it in): none for an agent that has no slot.
+    fn slot(&mut self, name: &str) -> Option<&mut Option<Limits>> {
+        Some(match Product::named(name)? {
+            Product::Claude => &mut self.claude,
+            Product::Codex => &mut self.codex,
+            Product::Antigravity => &mut self.antigravity,
+            Product::Cursor => &mut self.cursor,
+            Product::Grok => &mut self.grok,
+            Product::Omp => &mut self.omp,
+            _ => return None,
+        })
+    }
+
     /// Puts what the agent of this name said in its slot (what `of` finds it in). An agent that has no slot is not put anywhere.
     fn put(&mut self, name: &str, told: Limits) {
-        let slot = match Product::named(name) {
-            Some(Product::Claude) => &mut self.claude,
-            Some(Product::Codex) => &mut self.codex,
-            Some(Product::Antigravity) => &mut self.antigravity,
-            Some(Product::Cursor) => &mut self.cursor,
-            Some(Product::Grok) => &mut self.grok,
-            Some(Product::Omp) => &mut self.omp,
-            _ => return,
-        };
-        *slot = Some(told);
+        if let Some(slot) = self.slot(name) {
+            *slot = Some(told);
+        }
+    }
+
+    /// Empties the slot of the agent of this name: what it told is not known any more (it is not a reading of zero).
+    fn clear(&mut self, name: &str) {
+        if let Some(slot) = self.slot(name) {
+            *slot = None;
+        }
     }
 }
 
@@ -969,11 +984,11 @@ pub fn reads_plan_usage(name: &str) -> bool {
     crate::vendors::by_name(name).is_some_and(|card| every_slot.of(card.spec().display_name).is_some())
 }
 
-/// Reads what both of them have told, now. Slow (it reads files): not for a thread that draws. What Codex itself said when it was asked (`codex_ask`, the sign on the card)
+/// Reads what both of them have told, now, of the logins that are in use (`logins`). Slow (it reads files): not for a thread that draws. What Codex itself said when it was asked (`codex_ask`, the sign on the card)
 /// stands beside what its files say, and the newer of the two is Codex's.
-pub fn read(now: i64) -> Shown {
-    let claude = read_claude(&usage_dir(), now);
-    let from_files = crate::sessions::Homes::here().and_then(|homes| newest_codex(&homes.codex.join("sessions"), now));
+fn read(now: i64, logins: &Logins) -> Shown {
+    let claude = read_claude_for(&usage_dir(), now, logins);
+    let from_files = codex_files(now, logins);
     let codex = newer(from_files, codex_ask::asked(now));
     Shown {
         claude,
@@ -983,6 +998,23 @@ pub fn read(now: i64) -> Shown {
         grok: usage_ask::asked(usage_ask::Which::Grok, now),
         omp: usage_ask::asked(usage_ask::Which::Omp, now),
     }
+}
+
+/// What Claude Code's file says, when it says it of the login in use. The file holds the reading of the account that told last, whole, and another account's windows are not this one's (`login::belongs`),
+/// however alike the two plans are.
+fn read_claude_for(usage: &Path, now: i64, logins: &Logins) -> Option<Limits> {
+    let (told, whose) = read_claude_of(usage, now)?;
+    login::belongs(whose.as_deref(), logins.of(Product::Claude.name())).then_some(told)
+}
+
+/// What the rollout files of Codex say, when the sessions that are read are those of the login in use: the folder of a profile is its login's alone (`login::home_is_in_use`).
+fn codex_files(now: i64, logins: &Logins) -> Option<Limits> {
+    let homes = crate::sessions::Homes::here()?;
+    let in_use = logins.of(Product::Codex.name());
+    if !login::home_is_in_use(&crate::accounts::accounts_dir(), Product::Codex, &homes.codex, in_use) {
+        return None;
+    }
+    newest_codex(&homes.codex.join("sessions"), now)
 }
 
 /// Of two readings of one agent's limits, the one that was told later (the second, where they were told at the same time: it is the one that was asked for).
@@ -1007,11 +1039,13 @@ fn newest(first: Shown, second: Shown) -> Shown {
 }
 
 /// Puts what the last run kept (`last`) and what Claude Code's file says in the feed, before the first look: the lines of the agents that told then stand at once, with the age of their numbers. What was
-/// read or answered before this ran is later than what was kept, and stays; the first read and the first answers take the place of the rest.
-fn seed(feed: &Mutex<Feed>, usage: &Path, now: i64) {
-    let mut first = last::kept(usage, now);
-    first.claude = read_claude(usage, now);
+/// read or answered before this ran is later than what was kept, and stays; the first read and the first answers take the place of the rest. Only what the logins in use told is taken: a run on another
+/// login than the last one's starts with nothing of the last one's.
+fn seed(feed: &Mutex<Feed>, usage: &Path, now: i64, logins: &Logins) {
+    let mut first = last::kept(usage, now, logins);
+    first.claude = read_claude_for(usage, now, logins);
     let mut feed = lock(feed);
+    feed.settle(logins);
     let second = std::mem::take(&mut feed.shown);
     feed.shown = newest(first, second);
 }
@@ -1027,13 +1061,50 @@ pub fn due(front: bool, reading: bool, last: Option<Instant>, now: Instant) -> b
 
 struct Feed {
     shown: Shown,
+    /// Whose readings `shown` holds, agent by agent (`login`): the login that each was on when the feed was last settled.
+    logins: Logins,
     last: Option<Instant>,
     reading: bool,
 }
 
+impl Feed {
+    const fn empty() -> Feed {
+        Feed {
+            shown: Shown { claude: None, codex: None, antigravity: None, cursor: None, grok: None, omp: None },
+            logins: Logins::none(),
+            last: None,
+            reading: false,
+        }
+    }
+
+    /// Takes `logins` for the logins in use. What the feed holds of an agent whose login moved is what the login that was left told, and it is let go of (an agent that tells nothing of the new login
+    /// shows nothing, not the old numbers under a new name). Says which agents moved, for what is kept beside the feed (`forget_asked`).
+    fn settle(&mut self, logins: &Logins) -> Vec<&'static str> {
+        let moved = self.logins.settle_to(logins);
+        for name in &moved {
+            self.shown.clear(name);
+        }
+        moved
+    }
+}
+
+/// Lets go of what was asked of an agent, and of what came of it, for the login that was left (`Feed::settle`): its answer, a failure that was said of it, what its place says it came to and when it was last
+/// asked. Until the login now in use is asked (the window does it at its next tick) the agent shows nothing, which is "not known", and not the numbers of the other account.
+fn forget_asked(name: &str) {
+    match Product::named(name) {
+        Some(Product::Codex) => codex_ask::forget(),
+        Some(Product::Antigravity) => antigravity_ask::forget(),
+        Some(Product::Cursor) => cursor_ask::forget(),
+        Some(Product::Grok) => usage_ask::forget(usage_ask::Which::Grok),
+        Some(Product::Omp) => usage_ask::forget(usage_ask::Which::Omp),
+        _ => {}
+    }
+    at_hand::forget(name);
+}
+
 /// What was read last, for whoever shows it, and when: the sessions' panel and the rail read it from here, and whichever of them
 /// asks first in a minute has it read.
-static FEED: Mutex<Feed> = Mutex::new(Feed { shown: Shown { claude: None, codex: None, antigravity: None, cursor: None, grok: None, omp: None }, last: None, reading: false });
+static FEED: Mutex<Feed> = Mutex::new(Feed::empty());
 /// Whether Cursio is the app in front: the rail, which has to know, says it (see `rail_ui`).
 static FRONT: AtomicBool = AtomicBool::new(false);
 
@@ -1058,7 +1129,7 @@ pub fn in_front() -> bool {
 /// (`seed`), so that the first look has the lines of the agents that told then.
 pub fn shown() -> Shown {
     #[cfg(not(test))]
-    SEEDED.call_once(|| seed(&FEED, &usage_dir(), clock().0));
+    SEEDED.call_once(|| seed(&FEED, &usage_dir(), clock().0, &Logins::now()));
     let shown = feed().shown.clone();
     #[cfg(test)]
     let shown = usage_ask::beside(cursor_ask::beside(antigravity_ask::beside(codex_ask::beside(shown))));
@@ -1068,23 +1139,44 @@ pub fn shown() -> Shown {
 /// Reads the limits now, if they are due (see `due`): what a thread that is not the window's does. `None` when they
 /// were not due; else what was found, which is also what `shown` says from now on.
 pub fn poll() -> Option<Shown> {
-    let found = poll_in(&FEED, in_front(), || read(now()))?;
-    // What the agents that are asked said is kept for the first look of the next run (`last`); a file that cannot be written is no harm.
+    let logins = Logins::now();
+    let found = poll_for(&FEED, in_front(), &logins, || read(now(), &logins))?;
+    // What the agents that are asked said is kept for the first look of the next run (`last`), with the login each was told on; a file that cannot be written is no harm.
     #[cfg(not(test))]
-    let _ = last::keep(&usage_dir(), &found);
+    let _ = last::keep(&usage_dir(), &found, &logins);
     Some(found)
 }
 
-/// `poll` on a feed that is handed in, with the answer to whether the window is in front and the read itself: a test has a feed and a read of its own.
+/// The store of accounts was written, so an agent may be on another login than the feed last read: the next look reads at once (`wanted`) and lets go of what the login that was left told, instead of
+/// showing it for up to a minute under the name of the new one. A test never moves the shared feed.
+pub fn accounts_moved() {
+    #[cfg(not(test))]
+    nudge(&FEED);
+}
+
+/// Makes the next look at `feed` read at once.
+fn nudge(feed: &Mutex<Feed>) {
+    lock(feed).last = None;
+}
+
+/// `poll` with no logins known, as the tests of the feed before logins were named take it.
+#[cfg(test)]
 fn poll_in(feed: &Mutex<Feed>, front: bool, read: impl FnOnce() -> Shown) -> Option<Shown> {
-    {
+    poll_for(feed, front, &Logins::none(), read)
+}
+
+/// `poll` on a feed that is handed in, with the answer to whether the window is in front, the logins that are in use and the read itself: a test has a feed and a read of its own. Before the read, the feed
+/// is settled to the logins (`Feed::settle`), and what an agent whose login moved was asked, and said, is let go of in the same way (`forget_asked`), so that the read finds nothing of the login that was left.
+fn poll_for(feed: &Mutex<Feed>, front: bool, logins: &Logins, read: impl FnOnce() -> Shown) -> Option<Shown> {
+    let moved = {
         let mut feed = lock(feed);
         if !due(front, feed.reading, feed.last, Instant::now()) {
             return None;
         }
         feed.reading = true;
         feed.last = Some(Instant::now());
-    }
+        feed.settle(logins)
+    };
     // The mark that a read is under way is taken back when the read is left, by its end or by a panic in it (b4927): `due` never says yes while it is set, so a mark that stayed ended the reading
     // of the limits until the program was started afresh.
     struct Free<'a>(&'a Mutex<Feed>);
@@ -1095,6 +1187,9 @@ fn poll_in(feed: &Mutex<Feed>, front: bool, read: impl FnOnce() -> Shown) -> Opt
     }
     let found = {
         let _free = Free(feed);
+        for name in moved {
+            forget_asked(name);
+        }
         read()
     };
     // What the window asked of an agent lives in the feed and in nothing else (`last` keeps it for the next run): a read that finds nothing of an agent, or what is older, leaves what the feed had of it, which
@@ -2392,6 +2487,8 @@ mod tests {
 pub mod near;
 // What the agents that are asked told in the last run, kept so that the first look of the next has their lines (`last.rs`).
 mod last;
+// Whose a reading of the limits is: the login that an agent is on, which the feed, the kept readings and the questions put to the agents all go by (`login.rs`).
+mod login;
 // Antigravity's quotas, which a person asks its CLI for (`antigravity_ask.rs`).
 mod antigravity_ask;
 mod codex_ask;
@@ -2535,3 +2632,7 @@ mod clock_tests;
 /// A read that comes back late or with an older answer does not move the window that presses.
 #[cfg(test)]
 mod race_tests;
+
+/// A reading of the limits is of the login that told it: a switch of the account lets go of the old one's, whatever its plan, and the first look of a run takes what its own login kept.
+#[cfg(test)]
+mod login_tests;

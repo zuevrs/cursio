@@ -520,6 +520,12 @@ std::thread_local! {
     static STORE_IN_TEST: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
+/// Whether this test thread has named a store (`accounts_dir_for_test`): where it has not, the store of whoever runs the test is not read for it.
+#[cfg(test)]
+pub(crate) fn store_is_named_in_test() -> bool {
+    STORE_IN_TEST.with(|slot| slot.borrow().is_some())
+}
+
 /// Puts the store of accounts of this test thread in `dir` until the guard is dropped, so that a test that switches an account, or starts an
 /// agent that takes the active profile, never reads or writes the store of whoever runs it. (The environment is no place to say it: a
 /// variable is the whole process's, and the tests of a process run side by side.)
@@ -674,7 +680,10 @@ fn save_store_in_a_click(base: &Path, store: &Store) -> Result<(), String> {
 
 fn put_store(base: &Path, store: &Store, to_disk: bool) -> Result<(), String> {
     ensure_private_dir(base)?;
-    write_store(base, store, to_disk).map_err(|e| crate::io_words::cannot("write", state_file(base).display(), &e))
+    write_store(base, store, to_disk).map_err(|e| crate::io_words::cannot("write", state_file(base).display(), &e))?;
+    // An agent may be on another account now: the limits are read again at once, and what the account that was left told is let go of.
+    limits::accounts_moved();
+    Ok(())
 }
 
 /// The store put in its file, with the failure as the system gave it: the caller words it (`put_store` names the file, a rotation says

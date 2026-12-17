@@ -151,6 +151,17 @@ pub(super) fn asked(now: i64) -> Option<Limits> {
     with_book(|book| book.asked.clone()).and_then(|told| told.live(now))
 }
 
+/// Lets go of what Cursor Agent said when it was asked, and of a failure that was said of the asking, for the login that was left (`limits::forget_asked`). A question that is out is let alone: its
+/// answer is of the login it was asked on, and `settle` says whether that is still the one in use.
+pub(super) fn forget() {
+    with_book(|book| {
+        book.asked = None;
+        if matches!(book.standing, Standing::Failed(..)) {
+            book.standing = Standing::Idle;
+        }
+    });
+}
+
 /// What Cursor Agent said when it was asked, beside what is shown from the feed: in a build for a test the feed is never written, so what a test asked for is put on top of it here, for that test's own thread.
 #[cfg(test)]
 pub(super) fn beside(shown: super::Shown) -> super::Shown {

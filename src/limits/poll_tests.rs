@@ -5,7 +5,7 @@
 use super::*;
 
 fn empty_feed() -> Mutex<Feed> {
-    Mutex::new(Feed { shown: Shown { claude: None, codex: None, antigravity: None, cursor: None, grok: None, omp: None }, last: None, reading: false })
+    Mutex::new(Feed::empty())
 }
 
 #[test]

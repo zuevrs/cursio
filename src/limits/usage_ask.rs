@@ -238,6 +238,18 @@ pub(super) fn asked(which: Which, now: i64) -> Option<Limits> {
     with_book(which, |book| book.asked.clone()).and_then(|told| told.live(now))
 }
 
+/// Lets go of what the agent said when it was asked, of a failure that was said of the asking and of when the last question ended, for the login that was left (`limits::forget_asked`): the login now in use
+/// has not been asked, and the Thread's own asking does not wait `KEPT` for it. A question that is out is let alone: its answer is of the login it was asked on, and `settle` says whether that is still the one in use.
+pub(super) fn forget(which: Which) {
+    with_book(which, |book| {
+        book.asked = None;
+        book.finished = None;
+        if matches!(book.standing, Standing::Failed(..)) {
+            book.standing = Standing::Idle;
+        }
+    });
+}
+
 /// What the two said when they were asked, beside what is shown from the feed: in a build for a test the feed is never written, so what a test asked for is put on top of it here, for that test's own thread.
 #[cfg(test)]
 pub(super) fn beside(shown: super::Shown) -> super::Shown {

@@ -23,7 +23,7 @@ fn told(five: f32, week: f32, ago: i64) -> Limits {
 }
 
 fn empty_feed() -> Mutex<Feed> {
-    Mutex::new(Feed { shown: Shown::default(), last: None, reading: false })
+    Mutex::new(Feed::empty())
 }
 
 /// The period and the whole figure that press in what the feed says of Codex at `NOW`.
