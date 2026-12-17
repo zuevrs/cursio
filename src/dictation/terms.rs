@@ -165,6 +165,8 @@ pub fn typed(words: &str, send: bool, send_words: &[String], terms: &[VoiceTerm]
 #[cfg(test)]
 mod book_tests;
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod learn_tests;
 #[cfg(test)]
 mod tests;
