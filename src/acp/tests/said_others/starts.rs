@@ -5,37 +5,6 @@ use super::*;
 use crate::acp::negotiated::of_initialize;
 use crate::vendors::session_actions::{Fork, Route};
 
-/// What an answer to `initialize` says of its sessions, read from its words alone, so that the engine's reading is held to another one.
-struct Words {
-    load: bool,
-    resume: bool,
-    fork: bool,
-    image: bool,
-    audio: bool,
-    embedded: bool,
-    steering: bool,
-}
-
-fn words_of(answer: &Value) -> Words {
-    let can = &answer["agentCapabilities"];
-    let sessions = &can["sessionCapabilities"];
-    let yes = |value: &Value| value.as_bool() == Some(true);
-    Words {
-        load: yes(&can["loadSession"]),
-        resume: !sessions["resume"].is_null(),
-        fork: sessions["fork"].is_object(),
-        image: yes(&can["promptCapabilities"]["image"]),
-        audio: yes(&can["promptCapabilities"]["audio"]),
-        embedded: yes(&can["promptCapabilities"]["embeddedContext"]),
-        steering: yes(&answer["_meta"]["steering"]["supported"]),
-    }
-}
-
-/// The last single fact of a kind that the window was told.
-fn last_fact(told: &[chat::Event], pick: impl Fn(&chat::Event) -> Option<bool>) -> Option<bool> {
-    told.iter().rev().find_map(pick)
-}
-
 /// The view that an answer makes, for a session that is up and idle, of the agent of `card`.
 fn view_of(card: VendorId, answer: Value) -> (Said, SessionActions) {
     let said = of_initialize(1, &answer, Some(card.spec()), Route::Acp, false);
@@ -139,8 +108,7 @@ fn the_window_is_told_each_start_when_the_program_begins_and_nothing_of_the_agen
 #[test]
 fn the_two_bridges_answer_in_the_place_of_the_agent_and_the_view_calls_what_they_say_recorded_and_never_said() {
     for (card, label, at_rest) in BRIDGED {
-        let line = if card == VendorId::Pi { pi_rpc_line() } else { dsh_sdk_line() };
-        let started = begin(&line, &bridge_answer(card));
+        let started = begin(&bridge_line(card), &bridge_answer(card));
         let said = &started.said;
         assert!(said.spoke && said.route == Route::Bridge && said.agent == card.spec().key, "{label}: {said:?}");
         assert!(!said.declared_by_agent(), "{label}: a bridge's answer is Cursio's audit of the agent's surface and not the agent's word");

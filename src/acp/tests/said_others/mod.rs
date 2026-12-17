@@ -1,10 +1,12 @@
 //! What the other ten agents of the registry tell of their sessions, read through the real engine from the starts that were recorded of them (`vendors::session_actions`).
 //!
 //! Claude Code, Codex and omp have tests of their own (`said.rs`, `vendors/session_actions/tests`). The rest of the registry is Pi, Cursor, OpenCode, Gemini, Grok, dsh, Droid, Hermes,
-//! Antigravity and Devin. Each file here asks one thing of all ten: what a start says (`starts`), and what the view of a session comes to and what it leaves unknown (`record`).
+//! Antigravity and Devin. Each file here asks one thing of all ten: what a start says (`starts`), what the view of a session comes to and what it leaves unknown (`record`), going back to a
+//! session and branching from it (`sessions`).
 //! Recordings and the stand-ins of Cursio's two bridges only: no agent is started and nothing that costs is sent.
 
 mod record;
+mod sessions;
 mod starts;
 
 use super::*;
@@ -156,9 +158,10 @@ pub(super) fn declared(told: &[chat::Event]) -> Vec<Said> {
         .collect()
 }
 
-/// A Thread begun with `command`, whose agent answers `initialize` with `answer` and then opens a session. What the engine asked is asked of the real engine: only the agent's words are given.
-pub(super) fn begin(command: &[String], answer: &Value) -> Started {
-    let mut talk = Talk::new(Options { command: command.to_vec(), ..chatty() });
+/// A Thread begun with `command`, whose agent answers `initialize` with `answer` and then opens a session; `first` is the message that the Thread begins with, which puts a turn at
+/// work. What the engine asked is asked of the real engine: only the agent's words are given. What it told is still there to be heard.
+pub(super) fn open(command: &[String], answer: &Value, first: Option<&str>) -> Talk {
+    let mut talk = Talk::new(Options { command: command.to_vec(), prompt: first.map(str::to_string), ..chatty() });
     talk.ev(Ev::Start);
     assert_eq!(talk.sent[0]["method"], "initialize", "the engine begins with `initialize`: {command:?}");
     let id = talk.sent[0]["id"].clone();
@@ -168,13 +171,72 @@ pub(super) fn begin(command: &[String], answer: &Value) -> Started {
     if let Some(id) = session {
         talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "s1"}}));
     }
-    let told = talk.heard();
+    talk
+}
+
+/// A Thread begun with `command` and nothing at work, as a window is told of it.
+pub(super) fn begin(command: &[String], answer: &Value) -> Started {
+    let told = open(command, answer, None).heard();
     let mut log = ChatLog::default();
     for event in &told {
         log.apply(event.clone());
     }
     let said = declared(&told).pop().unwrap_or_else(|| panic!("the window was told what the agent said: {command:?}"));
     Started { told, log, said }
+}
+
+/// The line that reaches the agent of `card` over Cursio's own bridge.
+pub(super) fn bridge_line(card: VendorId) -> Vec<String> {
+    match card {
+        VendorId::Pi => pi_rpc_line(),
+        VendorId::Dsh => dsh_sdk_line(),
+        other => panic!("{other:?} has no bridge of Cursio's"),
+    }
+}
+
+/// Every start that the view is read of: what it is called, the card, the line that began it and the answer to `initialize` that the agent (or the bridge in its place) gave. The recordings
+/// are each begun on the line of their card, and the two bridges on the lines that reach them.
+pub(super) fn every_answer() -> Vec<(String, VendorId, Vec<String>, Value)> {
+    let mut all: Vec<(String, VendorId, Vec<String>, Value)> =
+        RECORDED.iter().map(|start| (start.label.to_string(), start.card, line_of(start.card), recorded_answer(start.file))).collect();
+    all.extend(BRIDGED.iter().map(|(card, label, _)| (label.to_string(), *card, bridge_line(*card), bridge_answer(*card))));
+    all
+}
+
+/// Every start, begun and with nothing at work.
+pub(super) fn every_start() -> Vec<(String, VendorId, Started)> {
+    every_answer().into_iter().map(|(label, card, line, answer)| (label, card, begin(&line, &answer))).collect()
+}
+
+/// What an answer to `initialize` says of its sessions, read from its words alone, so that the engine's reading is held to another one.
+pub(super) struct Words {
+    pub(super) load: bool,
+    pub(super) resume: bool,
+    pub(super) fork: bool,
+    pub(super) image: bool,
+    pub(super) audio: bool,
+    pub(super) embedded: bool,
+    pub(super) steering: bool,
+}
+
+pub(super) fn words_of(answer: &Value) -> Words {
+    let can = &answer["agentCapabilities"];
+    let sessions = &can["sessionCapabilities"];
+    let yes = |value: &Value| value.as_bool() == Some(true);
+    Words {
+        load: yes(&can["loadSession"]),
+        resume: !sessions["resume"].is_null(),
+        fork: sessions["fork"].is_object(),
+        image: yes(&can["promptCapabilities"]["image"]),
+        audio: yes(&can["promptCapabilities"]["audio"]),
+        embedded: yes(&can["promptCapabilities"]["embeddedContext"]),
+        steering: yes(&answer["_meta"]["steering"]["supported"]),
+    }
+}
+
+/// The last single fact of a kind that the window was told.
+pub(super) fn last_fact(told: &[chat::Event], pick: impl Fn(&chat::Event) -> Option<bool>) -> Option<bool> {
+    told.iter().rev().find_map(pick)
 }
 
 /// The cells that a row of the tables above says, in order: the view of a session as a person meets it.
