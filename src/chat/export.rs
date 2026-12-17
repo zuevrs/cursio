@@ -26,11 +26,7 @@ enum Voice {
 
 /// Whether there is anything to put in a document: the person has sent something, or the agent has said something in words. A Thread of its hello and its thoughts has none.
 pub fn has_words(items: &[Item]) -> bool {
-    items.iter().any(|item| match item {
-        Item::User { .. } => true,
-        Item::Said(text) => !text.trim().is_empty(),
-        _ => false,
-    })
+    items.iter().any(is_message)
 }
 
 /// The Thread as Markdown, under the name of the agent that it is with. Empty when the person and the agent have said nothing yet: there is no document of a Thread that is blank.
@@ -38,6 +34,33 @@ pub fn thread_markdown(who: &str, items: &[Item]) -> String {
     if !has_words(items) {
         return String::new();
     }
+    document(who, "", items)
+}
+
+/// Whether the row is a message of the Thread: what the person sent, or what the agent said in words. Only a message can be an end of a range (`range_markdown`): the rows between
+/// two messages are what they did and are told with them, and a row that is none of these is no place to begin or end an excerpt at.
+pub fn is_message(item: &Item) -> bool {
+    match item {
+        Item::User { .. } => true,
+        Item::Said(text) => !text.trim().is_empty(),
+        _ => false,
+    }
+}
+
+/// The rows from the message at `first` to the message at `last`, both of them in, as a document of their own: what `thread_markdown` would say of those rows alone, under a title that
+/// says it is an excerpt, so that nothing before the first message and nothing after the last is in it. The two ends may be given in either order. Empty where an end is not a message of
+/// `items` (a place that is gone, a row that is none), so that a range whose end moved away is never copied as another range. What it holds and what it leaves out is exactly what the
+/// whole Thread's document does: the same function writes both, and it reads nothing but the rows it is given (the files of a message are named, never opened).
+pub fn range_markdown(who: &str, items: &[Item], first: usize, last: usize) -> String {
+    let (from, to) = (first.min(last), first.max(last));
+    match (items.get(from), items.get(to)) {
+        (Some(one), Some(other)) if is_message(one) && is_message(other) => document(who, " (excerpt)", &items[from..=to]),
+        _ => String::new(),
+    }
+}
+
+/// The document of these rows under the name of the agent, the title said with `ending` after it.
+fn document(who: &str, ending: &str, items: &[Item]) -> String {
     let who = if who.trim().is_empty() { "The agent" } else { who.trim() };
     let mut blocks: Vec<Block> = Vec::new();
     let mut voice: Option<Voice> = None;
@@ -121,7 +144,7 @@ pub fn thread_markdown(who: &str, items: &[Item]) -> String {
             Item::Thought(_) | Item::Footer { .. } | Item::Note { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::Report { .. } | Item::Failure(_) | Item::Git(_) | Item::Help(_) => {}
         }
     }
-    let mut out = format!("# Thread with {who}\n");
+    let mut out = format!("# Thread with {who}{ending}\n");
     for block in &blocks {
         out.push('\n');
         match block {
@@ -175,5 +198,7 @@ fn closed(text: &str) -> String {
     }
 }
 
+#[cfg(test)]
+mod range_tests;
 #[cfg(test)]
 mod shapes_tests;

@@ -148,6 +148,32 @@ fn last_said_of(rows: &[Item]) -> Option<String> {
     })
 }
 
+/// A name for one row that stays with it while rows come in and go out around it and the numbers of the rows after them move (`Rows::id_of`, `Rows::place_of`). A message that is
+/// picked while the agent is writing keeps its name when a queued message of the person is put in front of the answer, when one is taken out or when two change places; it is never the
+/// name of another row, not even of a row of another Thread, for the names come from one count for the whole program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RowId(u64);
+
+impl RowId {
+    fn fresh() -> RowId {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        RowId(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+/// Makes `ids`, the names of the rows in their order, as many as the `len` rows there are now. Rows that came by a call that did not say where (`extend`) are named at the end, where
+/// such rows are put. Fewer rows than names means that rows went by a call that did not say which (`split_off`, `drain`), so no name can be told to belong to its row any more: every
+/// row is named again and what was held of the old names finds nothing, which is the safe answer.
+fn settled(ids: &mut Vec<RowId>, len: usize) {
+    if ids.len() < len {
+        let more = len - ids.len();
+        ids.extend((0..more).map(|_| RowId::fresh()));
+    } else if ids.len() > len {
+        ids.clear();
+        ids.extend((0..len).map(|_| RowId::fresh()));
+    }
+}
+
 /// The questions that were asked of the rows with `memo` and what each said, by the name of the question.
 type Memos = Vec<(&'static str, Box<dyn Any + Send + Sync>)>;
 
@@ -220,6 +246,9 @@ pub struct Rows {
     spare: Vec<Item>,
     /// How the rows were changed, for the readers that keep what they made of them (`mark`, `first_changed_since`).
     edits: Edits,
+    /// The names of the rows (`id_of`), one for each, in their order. None until a reader first asks for a name, so that a Thread that nobody picks a message of keeps none; from then on the calls that
+    /// put a row in, take one out or move one keep it true (`names`), and it stays in memory while the rows lie in their file, for the numbers of the rows do not change there.
+    ids: Mutex<Option<Vec<RowId>>>,
 }
 
 /// What is known of the file that holds, or held, the rows.
@@ -294,36 +323,114 @@ impl Rows {
         }
     }
 
+    /// The names of the rows, locked.
+    fn names(&self) -> MutexGuard<'_, Option<Vec<RowId>>> {
+        self.ids.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Makes the names agree with the rows as they stand, before a call that says where it changes them: a name for each row, so that the place that the call names is a place in the names too.
+    /// Rows that nobody asked a name of have none, and then there is nothing to keep true.
+    fn settle_names(&mut self) {
+        let len = self.len();
+        if let Some(ids) = self.ids.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).as_mut() {
+            settled(ids, len);
+        }
+    }
+
+    /// Does `change` to the names where there are any: the same change that was just made to the rows, so that each name is still with its row.
+    fn rename(&mut self, change: impl FnOnce(&mut Vec<RowId>)) {
+        if let Some(ids) = self.ids.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).as_mut() {
+            change(ids);
+        }
+    }
+
+    /// The name of the row at `at`, which it keeps for as long as the Thread has it: the same name where rows are put in before it or taken out before it, where the row grows (the answer
+    /// that is being written) and where it is put in a queue's place and back. A row that is taken out has no name any more and none is made for another row, so that what holds a name
+    /// finds the row it meant or none. Rows are named at the first ask. It reads no row, so a Thread that lies in its file stays there. None where there is no row `at`.
+    pub fn id_of(&self, at: usize) -> Option<RowId> {
+        let len = self.len();
+        if at >= len {
+            return None;
+        }
+        let mut names = self.names();
+        let ids = names.get_or_insert_with(Vec::new);
+        settled(ids, len);
+        ids.get(at).copied()
+    }
+
+    /// Where the row named `id` stands now, or None where it is not among the rows any more (it was taken out, the Thread was cut back to before it, the rows were replaced by another
+    /// list, or the name is another Thread's). It reads no row.
+    pub fn place_of(&self, id: RowId) -> Option<usize> {
+        let len = self.len();
+        let mut names = self.names();
+        let ids = names.as_mut()?;
+        settled(ids, len);
+        ids.iter().position(|named| *named == id)
+    }
+
     /// `Vec::push`: the row that comes is the first that is changed.
     pub fn push(&mut self, item: Item) {
         let at = self.len();
+        self.settle_names();
         self.edit(at).push(item);
+        self.rename(|ids| ids.push(RowId::fresh()));
     }
 
     /// `Vec::insert`: the rows before `at` are as they were.
     pub fn insert(&mut self, at: usize, item: Item) {
+        self.settle_names();
         self.edit(at).insert(at, item);
+        self.rename(|ids| ids.insert(at, RowId::fresh()));
     }
 
     /// `Vec::remove`: the rows before `at` are as they were.
     pub fn remove(&mut self, at: usize) -> Item {
-        self.edit(at).remove(at)
+        self.settle_names();
+        let item = self.edit(at).remove(at);
+        self.rename(|ids| {
+            ids.remove(at);
+        });
+        item
     }
 
     /// `Vec::truncate`: the rows before `len` are as they were.
     pub fn truncate(&mut self, len: usize) {
+        self.settle_names();
         self.edit(len).truncate(len);
+        self.rename(|ids| ids.truncate(len));
     }
 
-    /// `slice::swap`: the rows before the first of the two are as they were.
+    /// `slice::swap`: the rows before the first of the two are as they were. The names go with the rows.
     pub fn swap(&mut self, one: usize, other: usize) {
+        self.settle_names();
         self.edit(one.min(other)).swap(one, other);
+        self.rename(|ids| ids.swap(one, other));
     }
 
     /// `Vec::pop`: the rows before the last are as they were.
     pub fn pop(&mut self) -> Option<Item> {
         let last = self.len().saturating_sub(1);
-        self.edit(last).pop()
+        self.settle_names();
+        let item = self.edit(last).pop();
+        self.rename(|ids| {
+            ids.pop();
+        });
+        item
+    }
+
+    /// `Vec::retain`: any row may be what it was not, as for every call that does not say where it changes the rows (`first_changed_since`), but the rows that stay keep their names.
+    pub fn retain(&mut self, mut keep: impl FnMut(&Item) -> bool) {
+        self.settle_names();
+        let mut stays = Vec::new();
+        self.edit(0).retain(|item| {
+            let stay = keep(item);
+            stays.push(stay);
+            stay
+        });
+        self.rename(|ids| {
+            let mut stays = stays.into_iter();
+            ids.retain(|_| stays.next().unwrap_or(true));
+        });
     }
 
     /// `slice::last_mut`: only the last row is handed out.

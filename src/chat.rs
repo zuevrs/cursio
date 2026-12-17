@@ -4977,9 +4977,16 @@ mod token_words_tests;
 pub(crate) mod filed_rows;
 pub use filed_rows::Rows;
 #[cfg(feature = "gui")]
-pub use filed_rows::{remove_home_folder, Mark as RowsMark};
+pub use filed_rows::{remove_home_folder, Mark as RowsMark, RowId};
 #[cfg(test)]
 mod filed_rows_tests;
+// The name of a row stays with it while rows come and go around it.
+#[cfg(test)]
+mod filed_rows_ids_tests;
+/// A run of messages that is picked to be copied as Markdown, by the names of its two ends.
+pub(crate) mod range_copy;
+#[cfg(test)]
+mod range_copy_tests;
 // Where the rows were changed, for the readers that keep what they made of them.
 #[cfg(test)]
 mod filed_rows_marks_tests;
