@@ -1,0 +1,162 @@
+//! The one lease of the desktop: whose it is, for which window, how far it reaches, how long it holds and why it is held back.
+//!
+//! There is one screen, so there is one lease, and it is a Thread's: the person gives it (a window, looking or working, for so long), and it ends when
+//! they stop it, when the time is out, when the Thread ends or when the window goes. It is never written to disk and never given back after a restart.
+
+use super::{Authority, Code, LeaseFacts, Refusal, Scope};
+
+/// Why a lease is held: after any of these only the person lets it go on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pause {
+    /// The person used the mouse or the keyboard.
+    Manual,
+    /// The person said something that is a question, not an order.
+    Question,
+    /// The window lost the keyboard, or another app came in front.
+    Focus,
+    /// The agent held itself back to ask.
+    Agent,
+}
+
+impl Pause {
+    pub fn word(self) -> &'static str {
+        match self {
+            Pause::Manual => "manual",
+            Pause::Question => "question",
+            Pause::Focus => "focus",
+            Pause::Agent => "agent",
+        }
+    }
+
+    fn why(self) -> &'static str {
+        match self {
+            Pause::Manual => "held back because the person used the mouse or the keyboard",
+            Pause::Question => "held back because the person asked something",
+            Pause::Focus => "held back because the window is not in front",
+            Pause::Agent => "held back at the agent's own request",
+        }
+    }
+}
+
+/// Why a lease is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// The person (double Esc, the stop button, the word) or the agent stopped it.
+    Stopped,
+    Expired,
+    /// The Thread it was for ended.
+    ThreadEnded,
+    /// The person gave the Thread another window.
+    Replaced,
+    /// The window closed, or is another one now.
+    WindowGone,
+}
+
+impl Ended {
+    pub fn word(self) -> &'static str {
+        match self {
+            Ended::Stopped => "stopped",
+            Ended::Expired => "expired",
+            Ended::ThreadEnded => "thread_ended",
+            Ended::Replaced => "replaced",
+            Ended::WindowGone => "window_gone",
+        }
+    }
+
+    /// What an agent that asks again with this lease is told.
+    pub fn refusal(self) -> Refusal {
+        match self {
+            Ended::Stopped => Refusal::new(Code::Revoked, "the person stopped this: do not ask again, say in the Thread what is needed"),
+            Ended::Expired => Refusal::new(Code::Expired, "the time of this lease is over: the person gives it again"),
+            Ended::ThreadEnded => Refusal::new(Code::Revoked, "the Thread this was for has ended"),
+            Ended::Replaced => Refusal::new(Code::Revoked, "the person chose another window: look again"),
+            Ended::WindowGone => Refusal::new(Code::WindowGone, "the window is not there any more"),
+        }
+    }
+}
+
+/// One lease, as the controller holds it. The agent holds only its `id`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Lease {
+    pub id: String,
+    pub thread: String,
+    pub window: String,
+    pub scope: Scope,
+    pub authority: Authority,
+    pub generation: String,
+    /// The last observation that was handed to the agent: an action carries this one or is stale.
+    pub frame: Option<String>,
+    /// The app of the window, for the log (never its title).
+    pub app: String,
+    pub granted_ms: u64,
+    pub expires_ms: u64,
+    pub pause: Option<Pause>,
+}
+
+impl Lease {
+    pub fn facts(&self, now_ms: u64) -> LeaseFacts {
+        LeaseFacts {
+            id: self.id.clone(),
+            thread: self.thread.clone(),
+            window: self.window.clone(),
+            generation: self.generation.clone(),
+            frame: self.frame.clone(),
+            scope: self.scope,
+            authority: self.authority,
+            left_ms: self.expires_ms.saturating_sub(now_ms),
+            paused: self.pause.is_some(),
+        }
+    }
+
+    pub fn paused_refusal(pause: Pause) -> Refusal {
+        Refusal::new(Code::Paused, pause.why())
+    }
+}
+
+/// What the controller holds of leases: the live one, and how the last one ended, so that an agent that comes back with it is told why.
+#[derive(Debug, Default)]
+pub(super) struct Desk {
+    pub lease: Option<Lease>,
+    pub last_end: Option<(String, Ended)>,
+    /// Counts every change of who holds the screen or whether it is held back, so that a request that began before the change is not carried out after it.
+    pub epoch: u64,
+}
+
+impl Desk {
+    /// Ends the lease if its time is out, or if the clock was turned back to before it was given: a lease does not hold longer for that.
+    pub fn expire(&mut self, now_ms: u64) {
+        if self.lease.as_ref().is_some_and(|lease| now_ms >= lease.expires_ms || now_ms < lease.granted_ms) {
+            self.end(Ended::Expired);
+        }
+    }
+
+    /// Ends the live lease for `why`; what it was is remembered, and nothing else of it.
+    pub fn end(&mut self, why: Ended) -> Option<Lease> {
+        let lease = self.lease.take()?;
+        self.last_end = Some((lease.id.clone(), why));
+        self.epoch += 1;
+        Some(lease)
+    }
+
+    /// Holds the lease back, the first reason standing: a second does not hide the first.
+    pub fn hold(&mut self, why: Pause) -> bool {
+        match self.lease.as_mut() {
+            Some(lease) => {
+                if lease.pause.is_none() {
+                    lease.pause = Some(why);
+                }
+                self.epoch += 1;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Why a lease that is not live was, if `claimed` is the one that ended last.
+    pub fn ended_for(&self, claimed: Option<&str>) -> Option<Ended> {
+        match (&self.last_end, claimed) {
+            (Some((id, why)), Some(claimed)) if id == claimed => Some(*why),
+            _ => None,
+        }
+    }
+}

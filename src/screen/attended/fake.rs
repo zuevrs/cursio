@@ -1,0 +1,312 @@
+//! A window that is not one: what a backend does, in memory, for the tests of the controller and of whatever is wired to it.
+//!
+//! It speaks the version-1 boundary as a real backend must: it refuses a request that the controller did not forward (no `host`), says the window's
+//! facts, tells a tree with a frame, resolves a selector to one element or says why not, refuses a stale frame or generation at the moment of the action,
+//! and writes down what it was made to do. Nothing here is a screen, a process or a permission.
+
+use super::{Adapter, Code, Host};
+use serde_json::{Value, json};
+use std::sync::Mutex;
+
+/// One element of the window.
+#[derive(Clone, Debug)]
+pub struct Element {
+    pub role: String,
+    pub name: String,
+    pub secure: bool,
+    /// The elements around it as `(role, name)`, outermost first.
+    pub within: Vec<(String, String)>,
+}
+
+impl Element {
+    pub fn new(role: &str, name: &str) -> Element {
+        Element { role: role.to_string(), name: name.to_string(), secure: false, within: Vec::new() }
+    }
+
+    pub fn secure(mut self) -> Element {
+        self.secure = true;
+        self
+    }
+
+    pub fn within(mut self, role: &str, name: &str) -> Element {
+        self.within.push((role.to_string(), name.to_string()));
+        self
+    }
+}
+
+struct Inner {
+    app: String,
+    bundle: Option<String>,
+    pid: i32,
+    window: String,
+    generation: u32,
+    frame: u32,
+    gone: bool,
+    elements: Vec<Element>,
+    seen: Vec<Value>,
+    clicks: Vec<String>,
+    shown: Vec<String>,
+    typed: Vec<(String, String)>,
+    stops: u32,
+    pauses: u32,
+}
+
+/// The fake backend: one window, a few elements, and a record of what reached it.
+pub struct Fake {
+    inner: Mutex<Inner>,
+}
+
+fn locked(inner: &Mutex<Inner>) -> std::sync::MutexGuard<'_, Inner> {
+    inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn no(code: Code, reason: &str) -> Value {
+    json!({ "v": 1, "ok": false, "code": code.word(), "reason": reason })
+}
+
+impl Fake {
+    /// A window `w1` of `app` with a Save and a Delete button, a Name field and a Password field.
+    pub fn new(app: &str) -> Fake {
+        Fake {
+            inner: Mutex::new(Inner {
+                app: app.to_string(),
+                bundle: None,
+                pid: 4242,
+                window: "w1".to_string(),
+                generation: 1,
+                frame: 1,
+                gone: false,
+                elements: vec![
+                    Element::new("button", "Save").within("toolbar", "Main"),
+                    Element::new("button", "Delete").within("toolbar", "Main"),
+                    Element::new("textfield", "Name"),
+                    Element::new("textfield", "Password").secure(),
+                ],
+                seen: Vec::new(),
+                clicks: Vec::new(),
+                shown: Vec::new(),
+                typed: Vec::new(),
+                stops: 0,
+                pauses: 0,
+            }),
+        }
+    }
+
+    pub fn with_pid(self, pid: i32) -> Fake {
+        locked(&self.inner).pid = pid;
+        self
+    }
+
+    pub fn with_bundle(self, bundle: &str) -> Fake {
+        locked(&self.inner).bundle = Some(bundle.to_string());
+        self
+    }
+
+    pub fn with_element(self, element: Element) -> Fake {
+        locked(&self.inner).elements.push(element);
+        self
+    }
+
+    /// The window's content changed: what was seen is old.
+    pub fn change(&self) {
+        locked(&self.inner).frame += 1;
+    }
+
+    /// The window was closed and another with the same number opened: a new generation.
+    pub fn recreate(&self) {
+        let mut me = locked(&self.inner);
+        me.generation += 1;
+        me.frame += 1;
+    }
+
+    pub fn close(&self) {
+        locked(&self.inner).gone = true;
+    }
+
+    pub fn clicks(&self) -> Vec<String> {
+        locked(&self.inner).clicks.clone()
+    }
+
+    pub fn shown(&self) -> Vec<String> {
+        locked(&self.inner).shown.clone()
+    }
+
+    pub fn typed(&self) -> Vec<(String, String)> {
+        locked(&self.inner).typed.clone()
+    }
+
+    pub fn stops(&self) -> u32 {
+        locked(&self.inner).stops
+    }
+
+    pub fn pauses(&self) -> u32 {
+        locked(&self.inner).pauses
+    }
+
+    /// Every request that came in, in order.
+    pub fn seen(&self) -> Vec<Value> {
+        locked(&self.inner).seen.clone()
+    }
+
+    /// The ops of what came in, in order.
+    pub fn ops(&self) -> Vec<String> {
+        self.seen().iter().filter_map(|request| request["op"].as_str().map(str::to_string)).collect()
+    }
+}
+
+fn same_role(have: &str, asked: &str) -> bool {
+    let trim = |role: &str| role.trim_start_matches("AX").to_ascii_lowercase();
+    trim(have) == trim(asked)
+}
+
+impl Inner {
+    fn facts(&self) -> Value {
+        json!({ "app": self.app, "bundle": self.bundle, "pid": self.pid, "title": "Fixture" })
+    }
+
+    fn tree(&self) -> Value {
+        let children: Vec<Value> = self
+            .elements
+            .iter()
+            .enumerate()
+            .map(|(at, element)| json!({ "ref": format!("e{at}"), "role": element.role, "name": element.name }))
+            .collect();
+        json!({ "role": "window", "name": "Fixture", "children": children })
+    }
+
+    fn find(&self, selector: &Value) -> Result<&Element, Value> {
+        if let Some(reference) = selector.get("ref").and_then(Value::as_str) {
+            let at = reference.strip_prefix('e').and_then(|at| at.parse::<usize>().ok());
+            return at.and_then(|at| self.elements.get(at)).ok_or_else(|| no(Code::NotFound, "no such element in this frame"));
+        }
+        let role = selector.get("role").and_then(Value::as_str);
+        let name = selector.get("name").and_then(Value::as_str);
+        let around: Vec<(Option<&str>, Option<&str>)> = selector
+            .get("within")
+            .and_then(Value::as_array)
+            .map(|list| list.iter().map(|one| (one["role"].as_str(), one["name"].as_str())).collect())
+            .unwrap_or_default();
+        let hits: Vec<&Element> = self
+            .elements
+            .iter()
+            .filter(|element| role.is_none_or(|role| same_role(&element.role, role)) && name.is_none_or(|name| element.name == name))
+            .filter(|element| {
+                around.iter().all(|(role, name)| {
+                    element.within.iter().any(|(have_role, have_name)| {
+                        role.is_none_or(|role| same_role(have_role, role)) && name.is_none_or(|name| have_name == name)
+                    })
+                })
+            })
+            .collect();
+        if let Some(nth) = selector.get("nth").and_then(Value::as_u64) {
+            return hits.get(nth as usize).copied().ok_or_else(|| no(Code::NotFound, "no such element"));
+        }
+        match hits.len() {
+            0 => Err(no(Code::NotFound, "no element is like that")),
+            1 => Ok(hits[0]),
+            _ => Err(no(Code::Ambiguous, "more than one element is like that")),
+        }
+    }
+
+    fn window_is(&self, request: &Value) -> Result<(), Value> {
+        if self.gone {
+            return Err(no(Code::WindowGone, "the window is closed"));
+        }
+        match request["window"].as_str() {
+            Some(window) if window != self.window => Err(no(Code::WrongWindow, "that is another window")),
+            _ => Ok(()),
+        }
+    }
+
+    /// The reply, with the window's identity and the frame it shows now.
+    fn with_seen(&self, mut reply: Value) -> Value {
+        if let Some(map) = reply.as_object_mut() {
+            map.insert("window".to_string(), json!(self.window));
+            map.insert("generation".to_string(), json!(format!("g{}", self.generation)));
+            map.insert("frame".to_string(), json!(format!("f{}", self.frame)));
+        }
+        reply
+    }
+
+    fn preview(&self, request: &Value) -> Value {
+        if let Err(refusal) = self.window_is(request) {
+            return refusal;
+        }
+        let mut evidence = json!({ "window": self.facts() });
+        if let Some(selector) = request.get("selector") {
+            match self.find(selector) {
+                Ok(element) => {
+                    evidence["target"] = json!({ "role": element.role, "name": element.name, "secure": element.secure, "enabled": true });
+                }
+                Err(refusal) => return refusal,
+            }
+        }
+        self.with_seen(json!({ "v": 1, "ok": true, "reason": "seen", "tree": self.tree(), "evidence": evidence }))
+    }
+
+    /// The backend's own check at the moment of the action, whatever the controller has already said.
+    fn current(&self, request: &Value) -> Result<(), Value> {
+        self.window_is(request)?;
+        let generation = format!("g{}", self.generation);
+        let frame = format!("f{}", self.frame);
+        if request["generation"].as_str() != Some(generation.as_str()) || request["frame"].as_str() != Some(frame.as_str()) {
+            return Err(no(Code::Stale, "the window is not as it was seen"));
+        }
+        Ok(())
+    }
+
+    fn act(&mut self, request: &Value) -> Value {
+        if let Err(refusal) = self.current(request) {
+            return refusal;
+        }
+        let selector = request.get("selector").cloned().unwrap_or(Value::Null);
+        let (name, secure) = match self.find(&selector) {
+            Ok(element) => (element.name.clone(), element.secure),
+            Err(refusal) => return refusal,
+        };
+        let action = request.get("action").cloned().unwrap_or(Value::Null);
+        match action["kind"].as_str() {
+            Some("click") => self.clicks.push(name),
+            Some("type") if secure => return no(Code::Protected, "a password is typed by hand"),
+            Some("type") => self.typed.push((name, action["text"].as_str().unwrap_or_default().to_string())),
+            _ => return no(Code::Failed, "the fake does only click and type"),
+        }
+        self.frame += 1;
+        self.with_seen(json!({ "v": 1, "ok": true, "reason": "done", "evidence": { "after": "the window changed" } }))
+    }
+}
+
+impl Adapter for Fake {
+    fn handle(&self, request: &Value) -> Value {
+        let mut me = locked(&self.inner);
+        me.seen.push(request.clone());
+        // A backend takes no word from anybody but the controller: with no host beside the request it does nothing.
+        let Some(host) = Host::of(request) else { return no(Code::Failed, "the controller did not vouch for this request") };
+        match request["op"].as_str() {
+            Some("preview") => me.preview(request),
+            Some("show") => {
+                if let Err(refusal) = me.current(request) {
+                    return refusal;
+                }
+                match me.find(&request["selector"]) {
+                    Ok(element) => {
+                        let name = element.name.clone();
+                        me.shown.push(name);
+                        json!({ "v": 1, "ok": true, "reason": "pointed at it" })
+                    }
+                    Err(refusal) => refusal,
+                }
+            }
+            Some("act") if host.caller == super::Caller::Agent || host.caller == super::Caller::Person => me.act(request),
+            Some("pause") => {
+                me.pauses += 1;
+                json!({ "v": 1, "ok": true, "reason": "queued input dropped" })
+            }
+            Some("stop") => {
+                me.stops += 1;
+                json!({ "v": 1, "ok": true, "reason": "queued input dropped" })
+            }
+            _ => no(Code::BadRequest, "the fake does not know that op"),
+        }
+    }
+}

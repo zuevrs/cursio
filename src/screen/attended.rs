@@ -1,0 +1,896 @@
+//! Attended window control, version 1: the one boundary between an agent that asks to look at or work a window and the code that does it.
+//!
+//! The person decides, the agent asks, and nothing the agent says is believed: every word of a request is a claim that the controller
+//! (`Controller`, the only one) checks against what the host holds. The pieces that stand behind it (the Mac and Windows backends, the
+//! guard's policy, the agent's door, the voice, the Thread's strip) are adapters: each exports
+//! `pub(crate) fn handle(request: &serde_json::Value) -> serde_json::Value`, the controller calls them in order, and no adapter calls another.
+//!
+//! ## A request (JSON object; every key is the agent's own words)
+//!
+//! - `v`: `1`. Any other number is refused.
+//! - `op`: `preview` (what would be seen or done, and the tree; nothing is touched), `show` (highlight one element, never input),
+//!   `act` (one action on one element, after the person said yes), `pause`, `stop` (revoke), `resume` (only the person's), `replay`.
+//! - `thread`, `lease`, `window`, `generation`, `frame`: opaque strings (1 to 128 characters, no control characters) that the host gave out and
+//!   the agent only gives back. They are compared whole and never read for a meaning. `window` is one window's identity (a fresh build is
+//!   a new one), `generation` the window's creation, `frame` the one observation the agent is deciding on: an old frame is a stale one.
+//! - `selector`: which element, by what it is and never by where it is: `{"role": "button", "name": "Save"}`, optionally
+//!   `"within": [{"role": ..., "name": ...}]` (the elements around it, outermost first) and `"nth": N` (which of several equal ones, from 0; with none
+//!   the match must be one), or `{"ref": "..."}` for an element of the tree that this very `frame` showed. A place on the screen
+//!   (`x`, `y`, `at`, `point`, `rect`, ...) is refused as `coordinates`.
+//! - `action`: `{"kind": "click"}`, `{"kind": "type", "text": "..."}`, `{"kind": "key", "keys": ["cmd-s"]}`, `{"kind": "scroll", "lines": 3}`,
+//!   `{"kind": "focus"}`; `"click"` and `"focus"` may be the bare word.
+//! - `scope`: `window` (the default) or `display`; a display is looked at (`preview`) and nothing else is done to it.
+//! - `recipe`: (`replay` only) up to 32 steps of `{"selector": ..., "action": ...}`; with none the Thread's own kept steps are replayed.
+//!
+//! An unknown key, an unknown `op`, a value of the wrong kind or size, or a key an `op` does not take, is refused: this is a boundary of power.
+//!
+//! ## A reply (JSON object)
+//!
+//! `v`: 1, `ok`: bool, `reason`: words for a person (never what was typed), `code` (when not `ok`: one of `Code`, as its `word()`), `tree`, `evidence`
+//! (what was seen or done), and the next `lease`, `window`, `generation`, `frame` to give back. Only `ok: true` is a yes: a reply that is not an
+//! object, has no `ok`, or has another kind of `ok` is a no.
+//!
+//! ## What the host adds, and the agent cannot
+//!
+//! The controller adds `"host"` to what it forwards (`Host`; `Host::of(&request)` reads it): the Thread it authenticated (never the one the agent
+//! said), who is asking (`agent`, `bot` or `person`), the time, the lease it holds with its authority, and once an element is found the facts of it
+//! (`target`). A request that arrives with a `host` key is refused as an unknown key, so the key is the host's alone. A bot prepares and never
+//! acts; a display is view only; an agent never resumes.
+//!
+//! ## What is kept
+//!
+//! Nothing is kept on disk: a lease, an approval and a recipe live and die with the process and with the Thread they were given for. What was done
+//! is told to `screen.log` (the kind of thing and the app, never typed words).
+//!
+//! The module is built for tests until the window and the agent's door call it; the gate comes off with the first caller.
+
+use serde_json::{Map, Value, json};
+
+mod control;
+mod lease;
+#[cfg(test)]
+pub mod fake;
+#[cfg(test)]
+pub mod rig;
+#[cfg(test)]
+mod tests;
+
+pub use control::{Controller, Grant};
+
+/// The version of the boundary, the `v` of every request and reply.
+pub const VERSION: u64 = 1;
+
+/// The key under which the controller hands its own context to an adapter (`Host`).
+pub const HOST_KEY: &str = "host";
+
+/// The most characters of an opaque string.
+pub const MOST_OPAQUE: usize = 128;
+
+/// The most characters of a role, a name, a key or a word of text in a selector or an action.
+pub const MOST_WORD: usize = 200;
+
+/// The most characters an action types in one go; a longer text is several actions.
+pub const MOST_TEXT: usize = 2_000;
+
+/// The most keys of one `key` action.
+pub const MOST_KEYS: usize = 8;
+
+/// The most elements around a selector's element.
+pub const MOST_WITHIN: usize = 8;
+
+/// The most steps of a recipe.
+pub const MOST_STEPS: usize = 32;
+
+/// The most lines of one `scroll`.
+pub const MOST_LINES: i64 = 50;
+
+/// What is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    Preview,
+    Show,
+    Act,
+    Pause,
+    Stop,
+    Resume,
+    Replay,
+}
+
+impl Op {
+    pub const ALL: [Op; 7] = [Op::Preview, Op::Show, Op::Act, Op::Pause, Op::Stop, Op::Resume, Op::Replay];
+
+    /// The word of the op in a request.
+    pub fn word(self) -> &'static str {
+        match self {
+            Op::Preview => "preview",
+            Op::Show => "show",
+            Op::Act => "act",
+            Op::Pause => "pause",
+            Op::Stop => "stop",
+            Op::Resume => "resume",
+            Op::Replay => "replay",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Op> {
+        Op::ALL.into_iter().find(|op| op.word() == word)
+    }
+}
+
+/// How much of the screen is the person's yes for: one window, or the display to look at.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scope {
+    #[default]
+    Window,
+    Display,
+}
+
+impl Scope {
+    pub fn word(self) -> &'static str {
+        match self {
+            Scope::Window => "window",
+            Scope::Display => "display",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Scope> {
+        [Scope::Window, Scope::Display].into_iter().find(|scope| scope.word() == word)
+    }
+}
+
+/// Who is asking, as the host knows it and never as the agent says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Caller {
+    /// The agent of the Thread the host authenticated.
+    Agent,
+    /// A background automation: it prepares and never looks at a window or works one.
+    Bot,
+    /// The person, through the window's own controls or the voice: never an agent's words.
+    Person,
+}
+
+impl Caller {
+    pub fn word(self) -> &'static str {
+        match self {
+            Caller::Agent => "agent",
+            Caller::Bot => "bot",
+            Caller::Person => "person",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Caller> {
+        [Caller::Agent, Caller::Bot, Caller::Person].into_iter().find(|caller| caller.word() == word)
+    }
+}
+
+/// What the person's yes allows in the window it is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Authority {
+    /// To look (`preview`) and to point (`show`).
+    View,
+    /// And to work the window, one action at a time (`act`, `replay`).
+    Do,
+}
+
+impl Authority {
+    pub fn word(self) -> &'static str {
+        match self {
+            Authority::View => "view",
+            Authority::Do => "do",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Authority> {
+        [Authority::View, Authority::Do].into_iter().find(|authority| authority.word() == word)
+    }
+}
+
+/// Why a request was not done: the word the agent can act on, and the words for a person.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Code {
+    /// Not a request of this version: an unknown key or op, a value of the wrong kind or size, a key the op does not take.
+    BadRequest,
+    /// Nothing stands behind this door yet, or what does is not there: it fails closed.
+    NotConnected,
+    /// No lease of this Thread: the person has not chosen a window for it.
+    NoLease,
+    /// The lease is of another Thread.
+    WrongThread,
+    /// Not the lease the host holds.
+    WrongLease,
+    /// The lease ran out.
+    Expired,
+    /// Another Thread holds the one lease of the desktop.
+    Busy,
+    /// The person stopped it: do not ask again, say so in the Thread.
+    Revoked,
+    /// Held for the person: after a manual input, a question or a lost focus.
+    Paused,
+    /// Not the window the lease is for.
+    WrongWindow,
+    /// The window is not there any more, or is another one with the same number.
+    WindowGone,
+    /// The generation or the frame is not the current one: look again.
+    Stale,
+    /// What the lease allows is looking and pointing, not this.
+    ViewOnly,
+    /// A bot prepares and does not act.
+    BotPrepares,
+    /// Only the person may do this.
+    NeedsPerson,
+    /// A separate yes of the person, on the screen, for this one action, is not there yet.
+    NeedsApproval,
+    /// The policy says no.
+    Denied,
+    /// A password or another protected field: the person does it by hand.
+    Protected,
+    /// The selector names more than one element.
+    Ambiguous,
+    /// The selector names none.
+    NotFound,
+    /// A place on the screen is not a selector.
+    Coordinates,
+    /// Too many requests or pictures for one yes.
+    Budget,
+    /// Cursio's own window is never worked from here.
+    OwnWindow,
+    /// The adapter tried and could not, or said something that was not understood.
+    Failed,
+}
+
+impl Code {
+    pub const ALL: [Code; 24] = [
+        Code::BadRequest,
+        Code::NotConnected,
+        Code::NoLease,
+        Code::WrongThread,
+        Code::WrongLease,
+        Code::Expired,
+        Code::Busy,
+        Code::Revoked,
+        Code::Paused,
+        Code::WrongWindow,
+        Code::WindowGone,
+        Code::Stale,
+        Code::ViewOnly,
+        Code::BotPrepares,
+        Code::NeedsPerson,
+        Code::NeedsApproval,
+        Code::Denied,
+        Code::Protected,
+        Code::Ambiguous,
+        Code::NotFound,
+        Code::Coordinates,
+        Code::Budget,
+        Code::OwnWindow,
+        Code::Failed,
+    ];
+
+    /// The word of the code in a reply.
+    pub fn word(self) -> &'static str {
+        match self {
+            Code::BadRequest => "bad_request",
+            Code::NotConnected => "not_connected",
+            Code::NoLease => "no_lease",
+            Code::WrongThread => "wrong_thread",
+            Code::WrongLease => "wrong_lease",
+            Code::Expired => "expired",
+            Code::Busy => "busy",
+            Code::Revoked => "revoked",
+            Code::Paused => "paused",
+            Code::WrongWindow => "wrong_window",
+            Code::WindowGone => "window_gone",
+            Code::Stale => "stale",
+            Code::ViewOnly => "view_only",
+            Code::BotPrepares => "bot_prepares",
+            Code::NeedsPerson => "needs_person",
+            Code::NeedsApproval => "needs_approval",
+            Code::Denied => "denied",
+            Code::Protected => "protected",
+            Code::Ambiguous => "ambiguous",
+            Code::NotFound => "not_found",
+            Code::Coordinates => "coordinates",
+            Code::Budget => "budget",
+            Code::OwnWindow => "own_window",
+            Code::Failed => "failed",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Code> {
+        Code::ALL.into_iter().find(|code| code.word() == word)
+    }
+}
+
+/// A request that is not done, with the words for a person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub code: Code,
+    pub reason: String,
+}
+
+impl Refusal {
+    pub fn new(code: Code, reason: impl Into<String>) -> Refusal {
+        Refusal { code, reason: reason.into() }
+    }
+
+    fn bad(reason: impl Into<String>) -> Refusal {
+        Refusal::new(Code::BadRequest, reason)
+    }
+}
+
+/// Which element: by what it is, never by where it is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Selector {
+    /// An element of the tree that the request's `frame` showed; with nothing else.
+    pub reference: Option<String>,
+    pub role: Option<String>,
+    pub name: Option<String>,
+    /// The elements around it, outermost first.
+    pub within: Vec<Ancestor>,
+    /// Which of several equal matches, from 0.
+    pub nth: Option<usize>,
+}
+
+/// One element around the selector's: what it is and what it is called, either of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ancestor {
+    pub role: Option<String>,
+    pub name: Option<String>,
+}
+
+/// What is done to the element.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    Click,
+    Type(String),
+    Key(Vec<String>),
+    Scroll(i64),
+    Focus,
+}
+
+impl Action {
+    /// The `kind` word of the action in a request.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Action::Click => "click",
+            Action::Type(_) => "type",
+            Action::Key(_) => "key",
+            Action::Scroll(_) => "scroll",
+            Action::Focus => "focus",
+        }
+    }
+}
+
+/// One step of a recipe.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub selector: Selector,
+    pub action: Action,
+}
+
+/// A request, read: the shape is right, and nothing in it is believed yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub op: Op,
+    pub thread: Option<String>,
+    pub lease: Option<String>,
+    pub window: Option<String>,
+    pub generation: Option<String>,
+    pub frame: Option<String>,
+    pub selector: Option<Selector>,
+    pub action: Option<Action>,
+    pub scope: Scope,
+    pub recipe: Option<Vec<Step>>,
+}
+
+/// The keys of a request; any other is refused.
+const REQUEST_KEYS: [&str; 11] =
+    ["v", "op", "thread", "lease", "window", "generation", "frame", "selector", "action", "scope", "recipe"];
+
+/// Keys that say where on the screen, and so are never a selector.
+const PLACES: [&str; 10] = ["x", "y", "at", "point", "rect", "bounds", "frame", "position", "coords", "coordinates"];
+
+fn opaque(map: &Map<String, Value>, key: &str) -> Result<Option<String>, Refusal> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => {
+            let long = text.chars().count() > MOST_OPAQUE;
+            if text.is_empty() || long || text.chars().any(char::is_control) {
+                return Err(Refusal::bad(format!("{key} is a word of 1 to {MOST_OPAQUE} characters that the host gave out")));
+            }
+            Ok(Some(text.clone()))
+        }
+        Some(_) => Err(Refusal::bad(format!("{key} is a string"))),
+    }
+}
+
+/// A word of a selector or a key: plain text of one line, not empty, not long.
+fn word(value: &Value, what: &str) -> Result<String, Refusal> {
+    let Value::String(text) = value else { return Err(Refusal::bad(format!("{what} is a string"))) };
+    if text.trim().is_empty() || text.chars().count() > MOST_WORD || text.chars().any(char::is_control) {
+        return Err(Refusal::bad(format!("{what} is one line of 1 to {MOST_WORD} characters")));
+    }
+    Ok(text.clone())
+}
+
+fn only_keys(map: &Map<String, Value>, allowed: &[&str], what: &str) -> Result<(), Refusal> {
+    match map.keys().find(|key| !allowed.contains(&key.as_str())) {
+        Some(key) => Err(Refusal::bad(format!("{what} has no key `{key}`"))),
+        None => Ok(()),
+    }
+}
+
+impl Selector {
+    fn parse(value: &Value) -> Result<Selector, Refusal> {
+        let Value::Object(map) = value else { return Err(Refusal::bad("selector is an object")) };
+        if map.keys().any(|key| PLACES.contains(&key.as_str())) {
+            return Err(Refusal::new(
+                Code::Coordinates,
+                "a place on the screen is not a selector: name the element by its role and its name",
+            ));
+        }
+        only_keys(map, &["ref", "role", "name", "within", "nth"], "selector")?;
+        let reference = map.get("ref").map(|value| word(value, "ref")).transpose()?;
+        let role = map.get("role").map(|value| word(value, "role")).transpose()?;
+        let name = map.get("name").map(|value| word(value, "name")).transpose()?;
+        let within = match map.get("within") {
+            None => Vec::new(),
+            Some(Value::Array(list)) if list.len() <= MOST_WITHIN => list.iter().map(Ancestor::parse).collect::<Result<_, _>>()?,
+            Some(_) => return Err(Refusal::bad(format!("within is a list of at most {MOST_WITHIN} elements"))),
+        };
+        let nth = match map.get("nth") {
+            None => None,
+            Some(value) => Some(value.as_u64().filter(|nth| *nth <= 1_000).ok_or_else(|| Refusal::bad("nth is a number from 0 to 1000"))? as usize),
+        };
+        let by_reference = reference.is_some();
+        if by_reference && (role.is_some() || name.is_some() || !within.is_empty() || nth.is_some()) {
+            return Err(Refusal::bad("a ref stands alone: it is one element of one frame"));
+        }
+        if !by_reference && role.is_none() && name.is_none() {
+            return Err(Refusal::bad("a selector has a ref, a role or a name"));
+        }
+        Ok(Selector { reference, role, name, within, nth })
+    }
+
+    fn to_value(&self) -> Value {
+        let mut map = Map::new();
+        for (key, text) in [("ref", &self.reference), ("role", &self.role), ("name", &self.name)] {
+            if let Some(text) = text {
+                map.insert(key.to_string(), json!(text));
+            }
+        }
+        if !self.within.is_empty() {
+            map.insert("within".to_string(), Value::Array(self.within.iter().map(Ancestor::to_value).collect()));
+        }
+        if let Some(nth) = self.nth {
+            map.insert("nth".to_string(), json!(nth));
+        }
+        Value::Object(map)
+    }
+}
+
+impl Ancestor {
+    fn parse(value: &Value) -> Result<Ancestor, Refusal> {
+        let Value::Object(map) = value else { return Err(Refusal::bad("an element of within is an object")) };
+        only_keys(map, &["role", "name"], "an element of within")?;
+        let role = map.get("role").map(|value| word(value, "role")).transpose()?;
+        let name = map.get("name").map(|value| word(value, "name")).transpose()?;
+        if role.is_none() && name.is_none() {
+            return Err(Refusal::bad("an element of within has a role or a name"));
+        }
+        Ok(Ancestor { role, name })
+    }
+
+    fn to_value(&self) -> Value {
+        let mut map = Map::new();
+        for (key, text) in [("role", &self.role), ("name", &self.name)] {
+            if let Some(text) = text {
+                map.insert(key.to_string(), json!(text));
+            }
+        }
+        Value::Object(map)
+    }
+}
+
+impl Action {
+    fn parse(value: &Value) -> Result<Action, Refusal> {
+        let empty = Map::new();
+        let (kind, map) = match value {
+            Value::String(kind) => (kind.as_str(), &empty),
+            Value::Object(map) => match map.get("kind") {
+                Some(Value::String(kind)) => (kind.as_str(), map),
+                _ => return Err(Refusal::bad("action has a kind")),
+            },
+            _ => return Err(Refusal::bad("action is an object or the word of a kind")),
+        };
+        let takes: &[&str] = match kind {
+            "click" | "focus" => &["kind"],
+            "type" => &["kind", "text"],
+            "key" => &["kind", "keys"],
+            "scroll" => &["kind", "lines"],
+            other => return Err(Refusal::bad(format!("`{other}` is not a kind of action (click, type, key, scroll, focus)"))),
+        };
+        only_keys(map, takes, "action")?;
+        Ok(match kind {
+            "click" => Action::Click,
+            "focus" => Action::Focus,
+            "type" => match map.get("text") {
+                Some(Value::String(text)) if !text.is_empty() && text.chars().count() <= MOST_TEXT && !text.contains('\0') => {
+                    Action::Type(text.clone())
+                }
+                _ => return Err(Refusal::bad(format!("type has a text of 1 to {MOST_TEXT} characters"))),
+            },
+            "key" => match map.get("keys") {
+                Some(Value::Array(keys)) if !keys.is_empty() && keys.len() <= MOST_KEYS => {
+                    Action::Key(keys.iter().map(|key| word(key, "a key")).collect::<Result<_, _>>()?)
+                }
+                _ => return Err(Refusal::bad(format!("key has 1 to {MOST_KEYS} keys"))),
+            },
+            _ => match map.get("lines").and_then(Value::as_i64) {
+                Some(lines) if lines != 0 && lines.abs() <= MOST_LINES => Action::Scroll(lines),
+                _ => return Err(Refusal::bad(format!("scroll has lines, not 0, at most {MOST_LINES} either way"))),
+            },
+        })
+    }
+
+    fn to_value(&self) -> Value {
+        match self {
+            Action::Click | Action::Focus => json!({ "kind": self.kind() }),
+            Action::Type(text) => json!({ "kind": "type", "text": text }),
+            Action::Key(keys) => json!({ "kind": "key", "keys": keys }),
+            Action::Scroll(lines) => json!({ "kind": "scroll", "lines": lines }),
+        }
+    }
+}
+
+impl Step {
+    fn parse(value: &Value) -> Result<Step, Refusal> {
+        let Value::Object(map) = value else { return Err(Refusal::bad("a step is an object")) };
+        only_keys(map, &["selector", "action"], "a step")?;
+        let selector = Selector::parse(map.get("selector").ok_or_else(|| Refusal::bad("a step has a selector"))?)?;
+        if selector.reference.is_some() {
+            return Err(Refusal::bad("a step names its element by role and name: a ref belongs to one frame"));
+        }
+        let action = Action::parse(map.get("action").ok_or_else(|| Refusal::bad("a step has an action"))?)?;
+        Ok(Step { selector, action })
+    }
+
+    fn to_value(&self) -> Value {
+        json!({ "selector": self.selector.to_value(), "action": self.action.to_value() })
+    }
+}
+
+impl Request {
+    /// A request that has no keys but the ones of `op`; the state it is asked in is not looked at here.
+    pub fn parse(value: &Value) -> Result<Request, Refusal> {
+        let Value::Object(map) = value else { return Err(Refusal::bad("a request is a JSON object")) };
+        only_keys(map, &REQUEST_KEYS, "a request")?;
+        match map.get("v") {
+            Some(version) if version.as_u64() == Some(VERSION) => {}
+            Some(_) => return Err(Refusal::bad(format!("v is {VERSION}"))),
+            None => return Err(Refusal::bad("a request has a v")),
+        }
+        let op = match map.get("op") {
+            Some(Value::String(op)) => Op::parse(op).ok_or_else(|| {
+                Refusal::bad(format!("`{op}` is not an op ({})", Op::ALL.map(Op::word).join(", ")))
+            })?,
+            _ => return Err(Refusal::bad("a request has an op")),
+        };
+        let scope = match map.get("scope") {
+            None | Some(Value::Null) => Scope::Window,
+            Some(Value::String(scope)) => Scope::parse(scope).ok_or_else(|| Refusal::bad("scope is window or display"))?,
+            Some(_) => return Err(Refusal::bad("scope is window or display")),
+        };
+        let selector = map.get("selector").filter(|value| !value.is_null()).map(Selector::parse).transpose()?;
+        let action = map.get("action").filter(|value| !value.is_null()).map(Action::parse).transpose()?;
+        let recipe = match map.get("recipe") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(steps)) if steps.len() <= MOST_STEPS => Some(steps.iter().map(Step::parse).collect::<Result<_, _>>()?),
+            Some(_) => return Err(Refusal::bad(format!("recipe is a list of at most {MOST_STEPS} steps"))),
+        };
+        let request = Request {
+            op,
+            thread: opaque(map, "thread")?,
+            lease: opaque(map, "lease")?,
+            window: opaque(map, "window")?,
+            generation: opaque(map, "generation")?,
+            frame: opaque(map, "frame")?,
+            selector,
+            action,
+            scope,
+            recipe,
+        };
+        request.shaped()?;
+        Ok(request)
+    }
+
+    /// What each op takes: the shape of the request, apart from the state it is asked in.
+    fn shaped(&self) -> Result<(), Refusal> {
+        let has = |present: bool, key: &str| {
+            if present { Ok(()) } else { Err(Refusal::bad(format!("{} needs {key}", self.op.word()))) }
+        };
+        let has_not = |present: bool, key: &str| {
+            if present { Err(Refusal::bad(format!("{} takes no {key}", self.op.word()))) } else { Ok(()) }
+        };
+        let held = |request: &Request| -> Result<(), Refusal> {
+            has(request.lease.is_some(), "lease")?;
+            has(request.window.is_some(), "window")?;
+            has(request.generation.is_some(), "generation")?;
+            has(request.frame.is_some(), "frame")
+        };
+        match self.op {
+            Op::Preview => {
+                has_not(self.recipe.is_some(), "recipe")?;
+                if self.action.is_some() {
+                    has(self.selector.is_some(), "selector")?;
+                }
+            }
+            Op::Show => {
+                held(self)?;
+                has(self.selector.is_some(), "selector")?;
+                has_not(self.action.is_some(), "action")?;
+                has_not(self.recipe.is_some(), "recipe")?;
+            }
+            Op::Act => {
+                held(self)?;
+                has(self.selector.is_some(), "selector")?;
+                has(self.action.is_some(), "action")?;
+                has_not(self.recipe.is_some(), "recipe")?;
+            }
+            Op::Pause | Op::Stop | Op::Resume => {
+                has_not(self.selector.is_some(), "selector")?;
+                has_not(self.action.is_some(), "action")?;
+                has_not(self.recipe.is_some(), "recipe")?;
+                if self.op == Op::Resume {
+                    has(self.lease.is_some(), "lease")?;
+                }
+            }
+            Op::Replay => {
+                has(self.lease.is_some(), "lease")?;
+                has(self.window.is_some(), "window")?;
+                has(self.generation.is_some(), "generation")?;
+                has_not(self.selector.is_some(), "selector")?;
+                has_not(self.action.is_some(), "action")?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The request as the JSON it came from: only the keys it has, in a fixed order.
+    pub fn to_value(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("v".to_string(), json!(VERSION));
+        map.insert("op".to_string(), json!(self.op.word()));
+        for (key, text) in [
+            ("thread", &self.thread),
+            ("lease", &self.lease),
+            ("window", &self.window),
+            ("generation", &self.generation),
+            ("frame", &self.frame),
+        ] {
+            if let Some(text) = text {
+                map.insert(key.to_string(), json!(text));
+            }
+        }
+        if let Some(selector) = &self.selector {
+            map.insert("selector".to_string(), selector.to_value());
+        }
+        if let Some(action) = &self.action {
+            map.insert("action".to_string(), action.to_value());
+        }
+        if self.scope != Scope::Window {
+            map.insert("scope".to_string(), json!(self.scope.word()));
+        }
+        if let Some(recipe) = &self.recipe {
+            map.insert("recipe".to_string(), Value::Array(recipe.iter().map(Step::to_value).collect()));
+        }
+        Value::Object(map)
+    }
+}
+
+/// A reply, as the agent reads it and as an adapter writes it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Response {
+    pub ok: bool,
+    pub reason: String,
+    /// Why not, when not `ok`.
+    pub code: Option<Code>,
+    /// The elements of the window, first: a tree is the cheap way to look.
+    pub tree: Option<Value>,
+    /// What was seen or done: the window's facts, the element's, a picture's name, what the screen showed after.
+    pub evidence: Option<Value>,
+    pub lease: Option<String>,
+    pub window: Option<String>,
+    pub generation: Option<String>,
+    pub frame: Option<String>,
+}
+
+impl Response {
+    pub fn yes(reason: impl Into<String>) -> Response {
+        Response { ok: true, reason: reason.into(), ..Response::default() }
+    }
+
+    pub fn no(code: Code, reason: impl Into<String>) -> Response {
+        Response { ok: false, reason: reason.into(), code: Some(code), ..Response::default() }
+    }
+
+    /// What an adapter said, read the careful way: only an object with `ok: true` is a yes, and a no with a code that is not known is a `failed`.
+    pub fn of(value: &Value) -> Response {
+        let Value::Object(map) = value else { return Response::no(Code::Failed, "the adapter's reply is not an object") };
+        let text = |key: &str| map.get(key).and_then(Value::as_str).map(str::to_string);
+        let ok = map.get("ok").and_then(Value::as_bool);
+        let reason = text("reason").unwrap_or_default();
+        let (ok, code) = match ok {
+            Some(true) => (true, None),
+            Some(false) => (false, Some(text("code").and_then(|word| Code::parse(&word)).unwrap_or(Code::Failed))),
+            None => return Response::no(Code::Failed, "the adapter's reply has no ok"),
+        };
+        Response {
+            ok,
+            reason,
+            code,
+            tree: map.get("tree").filter(|value| !value.is_null()).cloned(),
+            evidence: map.get("evidence").filter(|value| !value.is_null()).cloned(),
+            lease: text("lease"),
+            window: text("window"),
+            generation: text("generation"),
+            frame: text("frame"),
+        }
+    }
+
+    pub fn to_value(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("v".to_string(), json!(VERSION));
+        map.insert("ok".to_string(), json!(self.ok));
+        map.insert("reason".to_string(), json!(self.reason));
+        if let (false, Some(code)) = (self.ok, self.code) {
+            map.insert("code".to_string(), json!(code.word()));
+        }
+        for (key, value) in [("tree", &self.tree), ("evidence", &self.evidence)] {
+            if let Some(value) = value {
+                map.insert(key.to_string(), value.clone());
+            }
+        }
+        for (key, text) in [("lease", &self.lease), ("window", &self.window), ("generation", &self.generation), ("frame", &self.frame)] {
+            if let Some(text) = text {
+                map.insert(key.to_string(), json!(text));
+            }
+        }
+        Value::Object(map)
+    }
+}
+
+impl From<Refusal> for Response {
+    fn from(refusal: Refusal) -> Response {
+        Response::no(refusal.code, refusal.reason)
+    }
+}
+
+/// What the lease says of itself, for an adapter that has to know what it is working under.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeaseFacts {
+    pub id: String,
+    pub thread: String,
+    pub window: String,
+    pub generation: String,
+    pub frame: Option<String>,
+    pub scope: Scope,
+    pub authority: Authority,
+    /// How long it still holds, in milliseconds.
+    pub left_ms: u64,
+    pub paused: bool,
+}
+
+/// What the host knows and the agent cannot say: handed to an adapter beside the request, under `HOST_KEY`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Host {
+    /// The Thread the host authenticated.
+    pub thread: String,
+    pub caller: Caller,
+    /// The host's own clock, in milliseconds since it began.
+    pub now_ms: u64,
+    pub lease: Option<LeaseFacts>,
+    /// The facts of the element once it is found (role, name, whether it is protected), as the backend told them.
+    pub target: Option<Value>,
+}
+
+impl Host {
+    pub fn to_value(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("thread".to_string(), json!(self.thread));
+        map.insert("caller".to_string(), json!(self.caller.word()));
+        map.insert("now_ms".to_string(), json!(self.now_ms));
+        if let Some(lease) = &self.lease {
+            map.insert(
+                "lease".to_string(),
+                json!({
+                    "id": lease.id,
+                    "thread": lease.thread,
+                    "window": lease.window,
+                    "generation": lease.generation,
+                    "frame": lease.frame,
+                    "scope": lease.scope.word(),
+                    "authority": lease.authority.word(),
+                    "left_ms": lease.left_ms,
+                    "paused": lease.paused,
+                }),
+            );
+        }
+        if let Some(target) = &self.target {
+            map.insert("target".to_string(), target.clone());
+        }
+        Value::Object(map)
+    }
+
+    /// The host's context in a request that the controller forwarded, none when there is not one or it is not whole: an adapter that gets none refuses.
+    pub fn of(request: &Value) -> Option<Host> {
+        let map = request.get(HOST_KEY)?.as_object()?;
+        let text = |map: &Map<String, Value>, key: &str| map.get(key).and_then(Value::as_str).map(str::to_string);
+        let lease = match map.get("lease") {
+            None | Some(Value::Null) => None,
+            Some(Value::Object(lease)) => Some(LeaseFacts {
+                id: text(lease, "id")?,
+                thread: text(lease, "thread")?,
+                window: text(lease, "window")?,
+                generation: text(lease, "generation")?,
+                frame: text(lease, "frame"),
+                scope: Scope::parse(&text(lease, "scope")?)?,
+                authority: Authority::parse(&text(lease, "authority")?)?,
+                left_ms: lease.get("left_ms")?.as_u64()?,
+                paused: lease.get("paused")?.as_bool()?,
+            }),
+            Some(_) => return None,
+        };
+        Some(Host {
+            thread: text(map, "thread")?,
+            caller: Caller::parse(&text(map, "caller")?)?,
+            now_ms: map.get("now_ms")?.as_u64()?,
+            lease,
+            target: map.get("target").filter(|value| !value.is_null()).cloned(),
+        })
+    }
+}
+
+/// The request with the host's context beside it: what an adapter is called with.
+pub fn forwarded(request: &Request, host: &Host) -> Value {
+    let mut value = request.to_value();
+    if let Value::Object(map) = &mut value {
+        map.insert(HOST_KEY.to_string(), host.to_value());
+    }
+    value
+}
+
+/// An adapter, as the controller calls it: the one boundary of the version.
+pub trait Adapter: Send + Sync {
+    fn handle(&self, request: &Value) -> Value;
+}
+
+impl<F: Fn(&Value) -> Value + Send + Sync> Adapter for F {
+    fn handle(&self, request: &Value) -> Value {
+        self(request)
+    }
+}
+
+/// The front door, with the host's context never given: an agent's words and nobody behind them. It fails closed (`not_connected`) for everything
+/// but `stop` and `pause`, which only take power away.
+pub(crate) fn handle(request: &Value) -> Value {
+    Controller::unwired().handle(&Asker::unknown(), request)
+}
+
+/// Who is asking, as the host knows it: the Thread it authenticated and the kind of caller.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asker {
+    pub thread: String,
+    pub caller: Caller,
+}
+
+impl Asker {
+    pub fn new(thread: impl Into<String>, caller: Caller) -> Asker {
+        Asker { thread: thread.into(), caller }
+    }
+
+    /// Nobody the host knows: no Thread.
+    pub fn unknown() -> Asker {
+        Asker { thread: String::new(), caller: Caller::Agent }
+    }
+}
