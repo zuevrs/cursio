@@ -18,7 +18,7 @@
 //!
 //! WHERE THE BROWSER PROCESS ENDS (row 17 of the plan). Every page of the environment ends with it, and the environment too. The system says so (`System::ended`, from what a page tells), and nothing is done until the window next places the
 //! pages (`Tabs::mend`, at the top of `place`: the window is there then, and it is the one place that every frame passes): each tab's page is let go of, the environment is made again (`System::restart`) and each tab is asked for a
-//! page again, which loads the address that the old one was at (`Made::address`) and stands on the surface that the tab had. A tab keeps its own surface through this, because a surface tells the placing when the window's
+//! page again, which loads the address that the old one was at (`Made::address`; a page that has said nothing yet leaves the tab where the one before it was) and stands on the surface that the tab had. A tab keeps its own surface through this, because a surface tells the placing when the window's
 //! composition has rebuilt it by the number of its tab. What the environment that ended answers after that is not heard (`epoch`: each answer is the answer of the environment that it was asked of). A browser that ends
 //! again and again is not made again for ever (`Mends`), and one that cannot be made again is the end of the web view; the window is told once (`Event::Down`, by `place`). A clearing that was running is not answered by the system,
 //! so the mend tells it as lost (`Tabs::news`).
@@ -31,7 +31,7 @@ use super::super::{Event, Go, Holder};
 use super::keys::Keys;
 use super::layer;
 use super::mouse::{Card, Drag, Message, Pointed};
-use super::nav::Mends;
+use super::nav::{Mends, Whereabouts};
 use super::place::{Leaf, Placing};
 use super::state::{Clearing, Done};
 use gpui_kit::{Bounds, Pixels, PlatformSurfaceAttachment};
@@ -125,8 +125,9 @@ pub(super) trait Made: Pointed {
     fn inspect(&self) -> Result<(), String>;
     /// What the pages kept (the store is the profile that all of them share) is cleared; `done` is called when that has ended, and never when this call is refused.
     fn clear_data(&self, done: Done) -> Result<(), String>;
-    /// Where the page is, as far as the system has said (the address of its document): what a page that is made again in its place is taken to. None where the page has been nowhere that a page may be taken to.
-    fn address(&self) -> Option<String>;
+    /// Where the page is, as far as the system has said (the address of its document): what a page that is made again in its place is taken to. A page that has said nothing yet (it was made a moment ago and what it loads has
+    /// not committed, or it has been nowhere that a page may be taken to) leaves the tab where it was (`Tab::lose`); one that went back to its blank page is at none.
+    fn address(&self) -> Whereabouts;
     /// The page is let go of: its web view ends and the system's objects of it are let go of.
     fn close(&self);
 }
@@ -229,12 +230,15 @@ pub(super) struct Tab {
     state: RefCell<State>,
     /// The zoom that the tab was asked for last. The window says what a tab is zoomed to, so a page that is made again in place of one that ended is zoomed as the tab is (`lose`): a new page is at 1.0.
     zoom: Cell<Option<f64>>,
+    /// The address that the tab was at when the last of its pages that had said where it was, was let go of (`lose`): a page that is made again has said nothing until what it loads has committed, and if its environment
+    /// ends before that, the tab is still where that page was. Nothing where that page was at its blank page, or there was none.
+    at: RefCell<Option<String>>,
 }
 
 impl Tab {
     /// A tab that is `Creating`, and loads `load` when its page comes.
     pub(super) fn new(id: TabId, load: Load) -> Rc<Tab> {
-        Rc::new(Tab { id, state: RefCell::new(State::Creating(Queue { load, asks: Vec::new() })), zoom: Cell::new(None) })
+        Rc::new(Tab { id, state: RefCell::new(State::Creating(Queue { load, asks: Vec::new() })), zoom: Cell::new(None), at: RefCell::new(None) })
     }
 
     /// Whether the page is made, and the tab is not let go of.
@@ -336,13 +340,24 @@ impl Tab {
     }
 
     /// The page of this tab is gone with the browser process: it is let go of, and the tab waits for a page that is made again in its place, which loads the address that the page was at (the blank page where it had been
-    /// nowhere that a page may be taken to), is zoomed as the tab was asked to (the window says what a tab is zoomed to, and the new page is at 1.0), and is asked what the tab is asked meanwhile. What else was asked of the
-    /// old page is not asked of the new. A tab that is waiting for its page keeps what it waits with, and one that has no page, or is let go of, is left as it is.
+    /// nowhere that a page may be taken to, or had gone back to its blank page), is zoomed as the tab was asked to (the window says what a tab is zoomed to, and the new page is at 1.0), and is asked what the tab is asked
+    /// meanwhile. What else was asked of the old page is not asked of the new. A page that says nothing of where it is (it was made again a moment ago, and what it loads has not committed) leaves the tab where the page
+    /// before it was, so that a browser that ends again and again does not take the tab's address away at the second end. Only what a page said is kept, never what it was asked to load: an address that was never reached is
+    /// not one that the tab was at. A tab that is waiting for its page keeps what it waits with, and one that has no page, or is let go of, is left as it is.
     pub(super) fn lose(&self) {
         let before = std::mem::replace(&mut *self.state.borrow_mut(), State::Closed);
         match before {
             State::Ready(page) => {
-                let load = page.address().map_or(Load::Blank, |at| Load::of(&at));
+                let at = match page.address() {
+                    Whereabouts::Address(at) => match Load::of(&at) {
+                        Load::Url(at) => Some(at),
+                        Load::Blank => None,
+                    },
+                    Whereabouts::Blank => None,
+                    Whereabouts::Unsaid => self.at.borrow().clone(),
+                };
+                let load = at.clone().map_or(Load::Blank, Load::Url);
+                *self.at.borrow_mut() = at;
                 page.close();
                 let asks = self.zoom.get().map(Ask::Zoom).into_iter().collect();
                 *self.state.borrow_mut() = State::Creating(Queue { load, asks });
@@ -767,8 +782,16 @@ mod tests {
             Ok(())
         }
 
-        fn address(&self) -> Option<String> {
-            self.at.borrow().clone()
+        /// What the page says of where it is: nothing where `at` is none (the page was made a moment ago, or has been nowhere), its blank page where `at` is a document that no page is taken to (`about:blank`), and the
+        /// address where it is one.
+        fn address(&self) -> Whereabouts {
+            match self.at.borrow().clone() {
+                None => Whereabouts::Unsaid,
+                Some(at) => match Load::of(&at) {
+                    Load::Url(at) => Whereabouts::Address(at),
+                    Load::Blank => Whereabouts::Blank,
+                },
+            }
         }
 
         fn close(&self) {
@@ -1854,7 +1877,7 @@ mod tests {
         assert_eq!(ground.answer(3, came(&new_second)), Some(Event::Made { tab: 2 }));
         assert_eq!(lines(&log), ["n1 show false", "n1 load Url(\"https://one.example/a\")", "n2 show false", "n2 load Blank"], "the page of a tab loads where the old page was, and a page that was nowhere loads the blank page");
         assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()));
-        assert_eq!(lines(&log), ["n1 fit 560x400 at 1", "n1 show true", "n2 show false"], "the tab in front is still the tab in front: its new page is fitted and shown, and the other is hidden");
+        assert_eq!(lines(&log), ["n1 fit 40,40 560x400 at 1", "n1 show true", "n2 show false"], "the tab in front is still the tab in front: its new page is fitted and shown, and the other is hidden");
         assert_eq!(maker.made.get(), 0, "no surface is made for a page that is made again");
         assert!(tabs.spare.borrow().is_empty());
         let after = surfaces(&tabs);
@@ -2057,6 +2080,89 @@ mod tests {
             assert_eq!(tab.made(came(&new)), Some(Event::Made { tab: 1 }));
             assert_eq!(lines(&log), ["new show false", &format!("new load {load}"), "new ask Zoom(1.25)"], "{at:?}: the page loads where the old one was; what was asked of the old one is not asked of the new");
         }
+    }
+
+    #[test]
+    fn a_tab_whose_new_page_has_said_nothing_when_the_browser_process_ends_again_is_made_again_where_it_was() {
+        let log = new_log();
+        let tab = Tab::new(1, Load::Blank);
+        let first = page("p1", &log);
+        *first.at.borrow_mut() = Some("https://one.example/a#b".to_string());
+        tab.made(came(&first));
+        tab.lose();
+        lines(&log);
+        // The page that is made in its place loads the address, and has not said where it is when its environment ends again: what it loads has not committed. The tab is where its first page was, however often that happens.
+        for name in ["p2", "p3", "p4"] {
+            let fresh = page(name, &log);
+            assert_eq!(tab.made(came(&fresh)), Some(Event::Made { tab: 1 }), "{name}");
+            assert_eq!(lines(&log), [format!("{name} show false"), format!("{name} load Url(\"https://one.example/a#b\")")], "{name}: the tab is at the address that its first page was at");
+            tab.lose();
+            assert_eq!(lines(&log), [format!("{name} close")], "{name}");
+        }
+    }
+
+    #[test]
+    fn what_a_page_says_of_where_it_is_when_the_browser_process_ends_again_decides_and_the_blank_page_is_not_given_back_the_address_that_was_left() {
+        let log = new_log();
+        let tab = Tab::new(1, Load::Blank);
+        let first = page("p1", &log);
+        *first.at.borrow_mut() = Some("https://one.example/a".to_string());
+        tab.made(came(&first));
+        tab.lose();
+        // The second page went on to another address before its environment ended again: that one is where the tab is.
+        let second = page("p2", &log);
+        tab.made(came(&second));
+        *second.at.borrow_mut() = Some("https://one.example/b".to_string());
+        tab.lose();
+        let third = page("p3", &log);
+        lines(&log);
+        tab.made(came(&third));
+        assert_eq!(lines(&log), ["p3 show false", "p3 load Url(\"https://one.example/b\")"], "what the page said last is where the tab is, and not where it was before");
+        // The third went back to its blank page: the tab is made blank, and a page after that which says nothing does not take it back to a page that the person left.
+        *third.at.borrow_mut() = Some("about:blank".to_string());
+        tab.lose();
+        for name in ["p4", "p5"] {
+            lines(&log);
+            let fresh = page(name, &log);
+            tab.made(came(&fresh));
+            assert_eq!(lines(&log), [format!("{name} show false"), format!("{name} load Blank")], "{name}");
+            tab.lose();
+        }
+    }
+
+    #[test]
+    fn an_address_that_a_tab_was_opened_at_and_that_no_page_of_it_reached_is_not_where_the_tab_is() {
+        let log = new_log();
+        let tab = Tab::new(1, Load::Url("https://asked.example/".to_string()));
+        tab.made(came(&page("p1", &log)));
+        tab.lose();
+        lines(&log);
+        // Only what the system said is kept: a page that was asked for and did not commit is not one that the tab was at, and a request that may have been made once is not made again for it.
+        tab.made(came(&page("p2", &log)));
+        assert_eq!(lines(&log), ["p2 show false", "p2 load Blank"]);
+    }
+
+    #[test]
+    fn two_tabs_whose_browser_process_ends_twice_before_their_new_pages_say_anything_are_each_made_again_at_their_own_address_and_the_one_in_front_stays_in_front() {
+        let log = new_log();
+        let (tabs, ground, _first, _second) = two_standing(&log);
+        let maker = Maker::new();
+        for (round, (one, two)) in [("n1", "n2"), ("m1", "m2")].into_iter().enumerate() {
+            ground.ended.set(true);
+            assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()), "round {round}");
+            lines(&log);
+            let (new_one, new_two) = (page(one, &log), page(two, &log));
+            assert_eq!(ground.answer(2 + 2 * round, came(&new_one)), Some(Event::Made { tab: 1 }), "round {round}");
+            assert_eq!(ground.answer(3 + 2 * round, came(&new_two)), Some(Event::Made { tab: 2 }), "round {round}");
+            assert_eq!(
+                lines(&log),
+                [format!("{one} show false"), format!("{one} load Url(\"https://one.example/a\")"), format!("{two} show false"), format!("{two} load Blank")],
+                "round {round}: each tab is made again at its own address, hidden until the placing shows the one in front, and an address is never given to the other tab"
+            );
+            assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()), "round {round}");
+            assert_eq!(lines(&log), [format!("{one} fit 40,40 560x400 at 1"), format!("{one} show true"), format!("{two} show false")], "round {round}: the tab in front is still in front, and the tab behind stays hidden");
+        }
+        assert_eq!((ground.restarts.get(), maker.made.get()), (2, 0), "each end made the environment again once, and no surface was made for a page that is made again");
     }
 
     #[test]

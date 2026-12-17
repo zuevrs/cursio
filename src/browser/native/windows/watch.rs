@@ -394,9 +394,10 @@ impl Died for ICoreWebView2ProcessFailedEventArgs {
 }
 
 /// What a handler does with the end of a process of the runtime that the page of `tab` has (`nav::process` says what each kind asks for), `page` being the page itself and `now` the time. The process that draws
-/// the page ended: the page is loaded again, and the window is told so (`Event::Crashed`, which the Mac's page says as well); a page that has been loaded again too often lately is left as it is, on the system's own page that
-/// says that it stopped (`Going::may_reload`), and the window is not told that a page was loaded again when it was not. The browser process ended: every page of the environment ended with it, which `lost` is set for (the tabs
-/// make the environment again, and a page for each tab, the next time that they place their pages), and the window is told. Any other process is written down and no more.
+/// the page ended: the page is brought back to the address that it was at, and the window is told so (`Event::Crashed`, which the Mac's page says as well; `nav::come_back` says how, and why it is not a reload); a page
+/// that has been brought back too often lately is left as it is, on the system's own page that says that it stopped (`Going::may_reload`), and the window is not told that a page was brought back when it was not. Only the
+/// page of this tab is asked anything, and only this page's own count is used: another tab's page is a page of its own. The browser process ended: every page of the environment ended with it, which `lost` is set for (the
+/// tabs make the environment again, and a page for each tab, the next time that they place their pages), and the window is told. Any other process is written down and no more.
 fn on_died(args: &dyn Died, tab: TabId, going: &RefCell<Going>, lost: &Cell<bool>, now: Instant, page: &dyn Browse) -> Option<Event> {
     let kind = match args.kind() {
         Ok(kind) => kind,
@@ -411,7 +412,8 @@ fn on_died(args: &dyn Died, tab: TabId, going: &RefCell<Going>, lost: &Cell<bool
                 log::warn!("the process that draws the page of tab {tab} ended again and again (kind {kind}, {}), so the page is left as it is", args.how());
                 return None;
             }
-            match page.reload() {
+            let at = going.borrow().address();
+            match nav::come_back(page, at.as_deref()) {
                 Ok(()) => {
                     log::warn!("the process that draws the page of tab {tab} ended (kind {kind}, {}), and the page is loaded again", args.how());
                     Some(Event::Crashed { tab })
@@ -434,7 +436,7 @@ fn on_died(args: &dyn Died, tab: TabId, going: &RefCell<Going>, lost: &Cell<bool
     }
 }
 
-/// The handler of the processes of the runtime that end, which reloads the page that the system calls it with.
+/// The handler of the processes of the runtime that end, which brings back the page that the system calls it with.
 fn died_handler(tab: TabId, events: &Arc<Events>, going: &Rc<RefCell<Going>>, lost: &Rc<Cell<bool>>) -> ICoreWebView2ProcessFailedEventHandler {
     let (handler_events, going, lost) = (events.clone(), going.clone(), lost.clone());
     ProcessFailedEventHandler::create(Box::new(move |page, args| wire::tell(&handler_events, || on_died(&args?, tab, &going, &lost, Instant::now(), &page?))))
@@ -993,18 +995,21 @@ mod tests {
         }
     }
 
-    /// The page as a handler reloads it: it counts the reloads and refuses them where it is told to, and writes down any other call that it is asked.
+    /// The page as a handler brings it back: it counts the reloads, writes down the addresses that it is told to go to, refuses both where it is told to, and writes down any other call that it is asked.
     #[derive(Default)]
     struct Pane {
         reloads: Cell<u32>,
         refuses: bool,
+        /// The addresses that the page was told to go to, in order.
+        went: RefCell<Vec<String>>,
         other: RefCell<Vec<&'static str>>,
     }
 
     impl Browse for Pane {
-        fn navigate(&self, _url: &str) -> Result<(), String> {
+        fn navigate(&self, url: &str) -> Result<(), String> {
+            self.went.borrow_mut().push(url.to_string());
             self.other.borrow_mut().push("navigate");
-            Ok(())
+            if self.refuses { Err("the page is past going anywhere".to_string()) } else { Ok(()) }
         }
 
         fn back(&self) -> Result<(), String> {
@@ -1126,10 +1131,128 @@ mod tests {
         on_source(&Here(Ok("https://example.com/a#b".to_string())), 4, &going);
         assert_eq!(going.borrow().address().as_deref(), Some("https://example.com/a#b"));
         on_source(&Here(Ok("data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+".to_string())), 4, &going);
-        on_source(&Here(Ok("about:blank".to_string())), 4, &going);
         on_source(&Here(Err("the system gave no text".to_string())), 4, &going);
-        assert_eq!(going.borrow().address().as_deref(), Some("https://example.com/a#b"), "the blank page, an address that cannot be read and a document that is not of the web leave the place where it was");
+        assert_eq!(going.borrow().address().as_deref(), Some("https://example.com/a#b"), "an address that cannot be read and a document that is not of the web leave the place where it was");
+        // Mended to the new fact: the blank page is no longer one of those that leave the place where it was. A page that went back to it is at no address, and a page that is brought back is not taken to the one that it left.
+        on_source(&Here(Ok("about:blank".to_string())), 4, &going);
+        assert_eq!(going.borrow().address(), None, "the page went back to its blank page");
         on_source(&Here(Ok("https://example.com/c".to_string())), 4, &going);
         assert_eq!(going.borrow().address().as_deref(), Some("https://example.com/c"));
+    }
+
+    /// A page whose last say of where it is was `at`, as the handlers of its notifications leave it (`on_source`).
+    fn standing_at(at: &str) -> RefCell<Going> {
+        let going = RefCell::new(Going::default());
+        on_source(&Here(Ok(at.to_string())), 4, &going);
+        going
+    }
+
+    #[test]
+    fn a_page_that_was_at_an_address_is_brought_back_to_it_by_a_request_for_it_and_never_by_a_reload() {
+        for kind in [1, 3] {
+            let (going, lost, pane) = (standing_at("https://example.com/a?b=c#d"), Cell::new(false), Pane::default());
+            assert_eq!(died(kind, &going, &lost, Instant::now(), &pane), Some(Event::Crashed { tab: 4 }), "kind {kind}");
+            assert_eq!(*pane.went.borrow(), ["https://example.com/a?b=c#d"], "kind {kind}: the page is taken to the address that it was at");
+            assert_eq!(pane.reloads.get(), 0, "kind {kind}: a reload asks again for what the page's last document was made by, and a form that was sent is not sent again by no one's asking");
+            assert!(!lost.get(), "kind {kind}: the browser is still there");
+            assert_eq!(going.borrow().address().as_deref(), Some("https://example.com/a?b=c#d"), "kind {kind}: the page is still where it was");
+        }
+    }
+
+    #[test]
+    fn a_page_that_had_gone_back_to_its_blank_page_is_loaded_again_and_not_taken_to_the_address_that_it_left() {
+        let going = standing_at("https://example.com/left");
+        on_source(&Here(Ok("about:blank".to_string())), 4, &going);
+        let (lost, pane) = (Cell::new(false), Pane::default());
+        assert_eq!(died(1, &going, &lost, Instant::now(), &pane), Some(Event::Crashed { tab: 4 }));
+        assert_eq!((pane.reloads.get(), pane.went.borrow().len()), (1, 0), "the blank page is loaded again, which asks nothing of the web");
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_taken_back_to_its_address_is_written_down_and_not_reloaded_instead_nor_told_as_brought_back() {
+        let going = standing_at("https://example.com/a");
+        let (lost, pane) = (Cell::new(false), Pane { refuses: true, ..Pane::default() });
+        assert_eq!(died(1, &going, &lost, Instant::now(), &pane), None);
+        assert_eq!((pane.went.borrow().len(), pane.reloads.get()), (1, 0), "the request for the address was asked once, and no reload was tried in its place");
+        assert!(!lost.get());
+    }
+
+    #[test]
+    fn a_page_at_an_address_whose_process_ends_again_and_again_is_taken_there_three_times_in_a_minute_and_then_left() {
+        let (start, going, lost, pane) = (Instant::now(), standing_at("https://example.com/loop"), Cell::new(false), Pane::default());
+        for second in [0, 1, 2] {
+            assert_eq!(died(1, &going, &lost, seconds_after(start, second), &pane), Some(Event::Crashed { tab: 4 }), "second {second}");
+        }
+        assert_eq!(died(3, &going, &lost, seconds_after(start, 3), &pane), None, "a fourth in a minute, of either kind, is left as it is: the count is the page's, not the kind's");
+        assert_eq!((pane.went.borrow().len(), pane.reloads.get()), (3, 0), "no fourth request, and no retry in another form");
+        assert_eq!(died(1, &going, &lost, seconds_after(start, 61), &pane), Some(Event::Crashed { tab: 4 }), "the person's page is brought back again after a while");
+        assert_eq!(pane.went.borrow().len(), 4);
+    }
+
+    /// What the handlers of two tabs keep, and the one flag that their environment has: tab 1 is in front and tab 2 is behind, and each page is at an address of its own.
+    struct Two {
+        front: RefCell<Going>,
+        behind: RefCell<Going>,
+        front_pane: Pane,
+        behind_pane: Pane,
+        lost: Cell<bool>,
+    }
+
+    impl Two {
+        fn new() -> Two {
+            Two { front: standing_at("https://front.example/1"), behind: standing_at("https://behind.example/1"), front_pane: Pane::default(), behind_pane: Pane::default(), lost: Cell::new(false) }
+        }
+
+        /// A process of `kind` ends in the page in front (tab 1) at `now`: what the window hears.
+        fn ends_in_front(&self, kind: i32, now: Instant) -> Option<Event> {
+            on_died(&Death(Ok(kind)), 1, &self.front, &self.lost, now, &self.front_pane)
+        }
+
+        /// A process of `kind` ends in the page behind (tab 2) at `now`: what the window hears.
+        fn ends_behind(&self, kind: i32, now: Instant) -> Option<Event> {
+            on_died(&Death(Ok(kind)), 2, &self.behind, &self.lost, now, &self.behind_pane)
+        }
+    }
+
+    /// How often a page was asked anything: the addresses it was told to go to, the reloads, and any other call.
+    fn asked_of(pane: &Pane) -> (usize, u32, usize) {
+        (pane.went.borrow().len(), pane.reloads.get(), pane.other.borrow().len())
+    }
+
+    #[test]
+    fn the_process_of_one_of_two_pages_that_ends_brings_back_that_page_to_its_own_address_and_asks_the_other_nothing() {
+        let (two, start) = (Two::new(), Instant::now());
+        // The page in front goes on to another address; the page behind stays where it was.
+        on_source(&Here(Ok("https://front.example/2".to_string())), 1, &two.front);
+        assert_eq!(two.ends_behind(1, start), Some(Event::Crashed { tab: 2 }));
+        assert_eq!(*two.behind_pane.went.borrow(), ["https://behind.example/1"]);
+        assert_eq!(asked_of(&two.front_pane), (0, 0, 0), "the page in front was asked nothing");
+        assert_eq!(two.ends_in_front(3, start), Some(Event::Crashed { tab: 1 }));
+        assert_eq!(*two.front_pane.went.borrow(), ["https://front.example/2"], "the page in front is brought back to the address that it is at now, and not to the one of the page behind");
+        assert_eq!(asked_of(&two.behind_pane), (1, 0, 1), "and the page behind is not asked again");
+        assert!(!two.lost.get(), "no end of the process of a page is the end of the browser: the environment is not made again for it");
+    }
+
+    #[test]
+    fn a_page_whose_process_ends_again_and_again_is_left_alone_and_the_page_of_the_other_tab_is_still_brought_back() {
+        let (two, start) = (Two::new(), Instant::now());
+        for second in [0, 1, 2] {
+            assert_eq!(two.ends_behind(1, seconds_after(start, second)), Some(Event::Crashed { tab: 2 }), "second {second}");
+        }
+        assert_eq!(two.ends_behind(1, seconds_after(start, 3)), None, "a fourth time in a minute is left as it is");
+        assert_eq!(two.ends_in_front(1, seconds_after(start, 3)), Some(Event::Crashed { tab: 1 }), "the other page has a count of its own: it is brought back");
+        assert_eq!((asked_of(&two.behind_pane), asked_of(&two.front_pane)), ((3, 0, 3), (1, 0, 1)), "three requests for the address behind and one in front, and nobody was reloaded");
+        assert!(!two.lost.get());
+    }
+
+    #[test]
+    fn the_end_of_the_browser_process_is_said_by_every_page_asks_none_of_them_anything_and_marks_the_one_environment_as_lost() {
+        let (two, start) = (Two::new(), Instant::now());
+        assert_eq!(two.ends_behind(0, start), Some(Event::Crashed { tab: 2 }));
+        assert!(two.lost.get(), "the tabs are to make the environment again");
+        assert_eq!(two.ends_in_front(0, start), Some(Event::Crashed { tab: 1 }));
+        assert_eq!((asked_of(&two.front_pane), asked_of(&two.behind_pane)), ((0, 0, 0), (0, 0, 0)), "a page that is gone with its browser is not asked anything: the tabs make it again where it was (`Tabs::mend`)");
+        assert_eq!(two.front.borrow().address().as_deref(), Some("https://front.example/1"), "what each page was at is kept in its own state, for the tabs to read");
+        assert_eq!(two.behind.borrow().address().as_deref(), Some("https://behind.example/1"));
     }
 }

@@ -17,7 +17,7 @@ use super::door;
 use super::drops;
 use super::find::{self, Looking, Search, Seeking};
 use super::mouse::{Drag, Message, Pointed};
-use super::nav::{self, Going};
+use super::nav::{self, Going, Whereabouts};
 use super::pick::{Pick, Wv2};
 use super::runtime::{self, Runtime};
 use super::state::Done;
@@ -461,8 +461,8 @@ impl Made for Web {
         unsafe { self.controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) }.map_err(its("MoveFocus"))
     }
 
-    fn address(&self) -> Option<String> {
-        self.going.borrow().address()
+    fn address(&self) -> Whereabouts {
+        self.going.borrow().whereabouts()
     }
 
     fn load(&self, load: &Load) -> Result<(), String> {
