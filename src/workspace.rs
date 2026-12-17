@@ -2070,6 +2070,9 @@ mod menu_keys_window_tests;
 mod memory_notice;
 #[cfg(all(test, feature = "offscreen"))]
 mod memory_notice_tests;
+// The pictures that Threads draw, given back at the system's word that it is short of memory (`picture_cache::let_go_of_far`).
+#[cfg(all(test, feature = "offscreen"))]
+mod memory_notice_pictures_tests;
 // The shorter wait for a Thread's agent that a system short of memory asks for (`asleep_watch.rs`).
 #[cfg(all(test, feature = "offscreen"))]
 mod asleep_pressure_tests;

@@ -147,6 +147,10 @@ pub struct Answer {
     /// The agent of a Thread that has been quiet this long goes to sleep, where the person lets Threads sleep at all and the Thread comes back from its session with certainty;
     /// none leaves it to the wait that the person set.
     pub agents_quiet_for: Option<Duration>,
+    /// The decoded pictures that a Thread's last frame did not draw go now, where with room they go once its list has been still for a while (`chat_ui::picture_watch`).
+    pub far_pictures: bool,
+    /// Every decoded picture that no frame has drawn for a moment goes, whoever holds it, but what the Thread that drew last has in view.
+    pub idle_pictures: bool,
 }
 
 #[cfg(any(feature = "gui", test))]
@@ -154,11 +158,13 @@ impl Pressure {
     /// What is let go of at this level: nothing with room, what comes back cheaply at the first word of trouble, and the rest at the last.
     pub fn answer(self) -> Answer {
         match self {
-            Pressure::Normal => Answer { lighten_hidden: false, pages_hidden_for: None, agents_quiet_for: None },
+            Pressure::Normal => Answer { lighten_hidden: false, pages_hidden_for: None, agents_quiet_for: None, far_pictures: false, idle_pictures: false },
             #[cfg(any(target_os = "macos", windows, test))]
-            Pressure::Warn => Answer { lighten_hidden: true, pages_hidden_for: Some(PAGES_HIDDEN_AT_WARN), agents_quiet_for: None },
+            Pressure::Warn => Answer { lighten_hidden: true, pages_hidden_for: Some(PAGES_HIDDEN_AT_WARN), agents_quiet_for: None, far_pictures: true, idle_pictures: false },
             #[cfg(any(target_os = "macos", windows, test))]
-            Pressure::Critical => Answer { lighten_hidden: true, pages_hidden_for: Some(Duration::ZERO), agents_quiet_for: Some(AGENTS_QUIET_AT_CRITICAL) },
+            Pressure::Critical => {
+                Answer { lighten_hidden: true, pages_hidden_for: Some(Duration::ZERO), agents_quiet_for: Some(AGENTS_QUIET_AT_CRITICAL), far_pictures: true, idle_pictures: true }
+            }
         }
     }
 

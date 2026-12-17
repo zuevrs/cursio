@@ -213,6 +213,7 @@ mod media_row;
 mod attach_row;
 // The picture that an answer names, looked at where the pointer rests on its chip or the keyboard comes to it, without opening it.
 mod peek;
+mod picture_watch;
 // The words in angle brackets that are not tags (`Vec<String>`, `<your-key>`), set so that the library shows them as they were written.
 mod angles;
 // A reader a few points from the end of the Thread who opens or shuts a row stays at its end.
@@ -2100,6 +2101,8 @@ pub struct ChatView {
     open_files: Vec<PathBuf>,
     /// What the Thread knows of the file that keeps where it is read for the next window (`reading_place::Filing`).
     filing: reading_place::Filing,
+    /// The wait for the list to be still, before the pictures that the last frame did not draw are given back (`picture_watch`).
+    picture_watch: picture_watch::PictureWatch,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -2822,6 +2825,7 @@ impl ChatView {
             taken_paste: None,
             open_files: Vec::new(),
             filing: Default::default(),
+            picture_watch: Default::default(),
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {
@@ -2845,6 +2849,7 @@ impl ChatView {
         view.read_earlier_prompts(cx);
         view.forget_fields_when_let_go(window, cx);
         file_chip::forget_when_let_go(cx);
+        picture_watch::forget_when_let_go(cx);
         view
     }
 }

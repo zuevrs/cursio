@@ -30,12 +30,19 @@ fn a_notice_that_names_one_level_is_that_level_and_one_that_names_many_is_where_
 
 #[test]
 fn nothing_is_let_go_of_with_room_and_more_at_each_step_of_trouble() {
-    assert_eq!(Pressure::Normal.answer(), Answer { lighten_hidden: false, pages_hidden_for: None, agents_quiet_for: None }, "with room a program holds what it holds");
+    // Mended to the new fact: the answer also says whether the decoded pictures that no Thread draws go (`far_pictures`, `idle_pictures`), and with room none does.
+    assert_eq!(
+        Pressure::Normal.answer(),
+        Answer { lighten_hidden: false, pages_hidden_for: None, agents_quiet_for: None, far_pictures: false, idle_pictures: false },
+        "with room a program holds what it holds"
+    );
     let warn = Pressure::Warn.answer();
+    assert!(warn.far_pictures && !warn.idle_pictures, "the pictures that no Thread's last frame draws go at the first word of trouble, and none that was drawn lately");
     assert!(warn.lighten_hidden, "the history of what is out of view goes at the first word of trouble");
     assert!(warn.pages_hidden_for.is_some_and(|hidden| hidden > Duration::ZERO), "a Browser that was hidden a moment ago keeps its pages at the first word of trouble");
     assert_eq!(warn.agents_quiet_for, None, "no agent goes to sleep before the last word");
     let critical = Pressure::Critical.answer();
+    assert!(critical.far_pictures && critical.idle_pictures, "at the last word every picture that no frame has drawn for a moment goes, whoever holds it");
     assert!(critical.lighten_hidden);
     assert_eq!(critical.pages_hidden_for, Some(Duration::ZERO), "at the last word every Browser that is not in front goes");
     assert!(critical.agents_quiet_for.is_some_and(|quiet| quiet > Duration::ZERO), "and a Thread that has been quiet for a while is put to sleep, never one that has just been");

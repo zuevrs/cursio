@@ -166,6 +166,17 @@ pub const RECENT: Duration = Duration::from_secs(2);
 
 const _: () = assert!(SAFE < MOST);
 
+/// Which Thread's frames draw a picture: what a Thread has left behind is known by it (`let_go_of_far`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    /// No Thread has drawn it: a hover picture, the preview of a file, a chip of the quick entry bar. It is held under the bound alone.
+    Nobody,
+    /// The frames of this Thread, and of no other, have drawn it.
+    Thread(EntityId),
+    /// The frames of more than one Thread have drawn it: what one of them has left behind another may still show, so it is held under the bound alone.
+    Shared,
+}
+
 /// One picture that is held: where it is read from, what GPUI made of it, and when a frame last asked for it.
 struct Held {
     path: PathBuf,
@@ -176,6 +187,8 @@ struct Held {
     /// How far the picture is on its way to being held at the size it is drawn at.
     fitting: Fitting,
     drawn: Instant,
+    /// Whose frames draw it.
+    owner: Owner,
     /// The picture as the layers of a scene are drawn from it (`bled`), made when the first of them asks and kept beside the original, which stays what every other picture is drawn from. None
     /// until a layer asks; then the mended picture, or none when the picture had nothing to mend and the original is the one drawn.
     mended: Option<Option<Arc<RenderImage>>>,
@@ -245,6 +258,8 @@ const MOST_MADE: usize = 16;
 #[derive(Default)]
 pub struct Pictures {
     held: Vec<Held>,
+    /// The Threads that draw pictures, each with the moment its last frame began (`thread_framed`).
+    threads: Vec<(EntityId, Instant)>,
     /// The mended copies that were made lately, each by a number made of the pixels of the picture it was made from (`fingerprint`), the oldest first: none where the picture had nothing to mend.
     /// A copy is remembered weakly, so it is only found while some entry of `held` still has it, and this keeps no pixels alive.
     made: Vec<(u64, Option<std::sync::Weak<RenderImage>>)>,
@@ -312,11 +327,13 @@ impl Pictures {
                     item: (!refused).then(|| ImageCacheItem::new(resource, cx)),
                     fitting: if refused { Fitting::Refused } else { Fitting::Untouched },
                     drawn: now,
+                    owner: Owner::Nobody,
                     mended: None,
                 }
             }
         };
         held.drawn = now;
+        held.owner = self.owner_after(held.owner, window.current_view());
         let picture = if let Fitting::Small(small) = &held.fitting {
             Some(Ok(small.clone()))
         } else if matches!(held.fitting, Fitting::Refused) {
@@ -374,14 +391,115 @@ impl Pictures {
         let facts: Vec<(usize, Duration)> = self.held.iter().map(|held| (held.weight(), now.saturating_duration_since(held.drawn))).collect();
         let gone = how_many_go(&facts, room);
         for held in self.held.drain(..gone) {
-            if let Some(Ok(image)) = held.decoded() {
-                cx.drop_image(image, Some(&mut *window));
-            }
-            if let Some(Some(mended)) = held.mended {
-                cx.drop_image(mended, Some(&mut *window));
-            }
+            drop_textures(held, Some(&mut *window), cx);
         }
     }
+
+    /// Who draws a picture once the view `view` has drawn it: the Thread, where `view` is one that has begun a frame (`thread_framed`) and no other Thread draws the picture, and
+    /// nobody else. Any other view changes nothing: a hover picture or a preview does not take a picture away from the Thread that shows it.
+    fn owner_after(&self, owner: Owner, view: EntityId) -> Owner {
+        if !self.threads.iter().any(|(thread, _)| *thread == view) {
+            return owner;
+        }
+        match owner {
+            Owner::Nobody => Owner::Thread(view),
+            Owner::Thread(thread) if thread == view => owner,
+            Owner::Thread(_) | Owner::Shared => Owner::Shared,
+        }
+    }
+
+    /// Gives back the pictures that the Thread `view` (every Thread, for none) has left behind, and returns how many: the ones that only that Thread's frames draw and that its last frame
+    /// did not. A frame lays out every row in the list's reach, so what a frame did not draw is not in view and not near it. A picture that another view drew after the frame began is drawn
+    /// now, and stays.
+    fn let_go_of_far(&mut self, view: Option<EntityId>, mut window: Option<&mut Window>, cx: &mut App) -> usize {
+        let threads = self.threads.clone();
+        let far = |held: &Held| match held.owner {
+            Owner::Thread(thread) if view.is_none_or(|only| only == thread) => threads.iter().any(|(id, began)| *id == thread && held.drawn < *began),
+            _ => false,
+        };
+        let (gone, kept): (Vec<Held>, Vec<Held>) = std::mem::take(&mut self.held).into_iter().partition(far);
+        self.held = kept;
+        let count = gone.len();
+        for held in gone {
+            drop_textures(held, window.as_deref_mut(), cx);
+        }
+        count
+    }
+
+    /// Gives back the pictures that no frame has drawn for `RECENT`, except those of the last frame of the Thread that framed most lately (`let_go_of_idle`).
+    fn let_go_of_idle(&mut self, window: &mut Window, cx: &mut App) -> usize {
+        let now = crate::widgets::now();
+        let front = self.threads.iter().max_by_key(|(_, began)| *began).copied();
+        let go = |held: &Held| {
+            let in_front = front.is_some_and(|(thread, began)| held.owner == Owner::Thread(thread) && held.drawn >= began);
+            !in_front && now.saturating_duration_since(held.drawn) >= RECENT
+        };
+        let (gone, kept): (Vec<Held>, Vec<Held>) = std::mem::take(&mut self.held).into_iter().partition(go);
+        self.held = kept;
+        let count = gone.len();
+        for held in gone {
+            drop_textures(held, Some(&mut *window), cx);
+        }
+        count
+    }
+}
+
+/// Gives back what a picture that leaves the cache holds on the graphics card, in every window: GPUI keeps a texture until it is told to drop it. `window` is the one that is being updated, which
+/// the app cannot reach (none where no window is).
+fn drop_textures(held: Held, mut window: Option<&mut Window>, cx: &mut App) {
+    if let Some(Ok(image)) = held.decoded() {
+        cx.drop_image(image, window.as_deref_mut());
+    }
+    if let Some(Some(mended)) = held.mended {
+        cx.drop_image(mended, window);
+    }
+}
+
+/// The Thread `view` begins a frame: the pictures that it draws from now on are its own, and the ones of its own that this frame does not draw are known by that (`let_go_of_far`). It is
+/// asked at the top of the Thread's draw, before its rows are laid out, and a frame of any other view does not ask it.
+pub fn thread_framed(view: EntityId, cx: &mut App) {
+    if !cx.has_global::<Pictures>() {
+        cx.set_global(Pictures::default());
+    }
+    let now = crate::widgets::now();
+    let threads = &mut cx.global_mut::<Pictures>().threads;
+    match threads.iter_mut().find(|(id, _)| *id == view) {
+        Some((_, began)) => *began = now,
+        None => threads.push((view, now)),
+    }
+}
+
+/// The Thread `view` is gone: its frames are no more, and the pictures it drew are held under the bound alone.
+pub fn thread_closed(view: EntityId, cx: &mut App) {
+    if !cx.has_global::<Pictures>() {
+        return;
+    }
+    let pictures = cx.global_mut::<Pictures>();
+    pictures.threads.retain(|(id, _)| *id != view);
+    for held in &mut pictures.held {
+        if held.owner == Owner::Thread(view) {
+            held.owner = Owner::Nobody;
+        }
+    }
+}
+
+/// Gives back every decoded picture that no frame has drawn for `RECENT`, whoever holds it, except what the Thread that drew last has in view, and returns how many went: what the system's last
+/// word of trouble asks for. The Thread that drew last is the one in front of a window that rests, and what its last frame drew is on the screen. What a Thread has left behind goes at the
+/// first word (`let_go_of_far`); this takes the rest of what is not in front: the pictures of the Threads that are behind it and the ones that no Thread draws.
+pub fn let_go_of_idle(window: &mut Window, cx: &mut App) -> usize {
+    if !cx.has_global::<Pictures>() {
+        return 0;
+    }
+    cx.update_global::<Pictures, _>(|pictures, cx| pictures.let_go_of_idle(window, cx))
+}
+
+/// Gives back the decoded pictures, and their textures, that the Thread `view` has left behind, or that every Thread has (none), and returns how many went. What its last frame drew stays: the
+/// rows in view and the ones the list lays out round them. `window` is the window that is being updated, where one is.
+pub fn let_go_of_far(view: Option<EntityId>, window: Option<&mut Window>, cx: &mut App) -> usize {
+    if !cx.has_global::<Pictures>() {
+        return 0;
+    }
+    cx.update_global::<Pictures, _>(|pictures, cx| pictures.let_go_of_far(view, window, cx))
 }
 
 /// The picture in the file at `path`, for `img(picture_cache::source(path))`, held by the bounded cache above and not by GPUI's own.
@@ -546,6 +664,33 @@ pub(crate) fn holds(cx: &App, path: &Path) -> bool {
     cx.try_global::<Pictures>().is_some_and(|pictures| pictures.held.iter().any(|held| held.path == path))
 }
 
+/// What the cache holds now, for the tests that measure it.
+#[cfg(test)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct HeldFigures {
+    /// The files that are held, the one drawn longest ago first.
+    pub files: Vec<PathBuf>,
+    /// The bytes that the bound counts for them: pixels and texture (`weight_of`).
+    pub counted: usize,
+    /// The decoded pixels alone, which is what the process holds in its own memory.
+    pub pixels: usize,
+}
+
+/// What the cache holds of the pictures of files now: which, and how many bytes (`HeldFigures`).
+#[cfg(test)]
+pub(crate) fn held_figures(cx: &App) -> HeldFigures {
+    let Some(pictures) = cx.try_global::<Pictures>() else { return HeldFigures::default() };
+    let counted: usize = pictures.held.iter().map(Held::weight).sum();
+    HeldFigures { files: pictures.held.iter().map(|held| held.path.clone()).collect(), counted, pixels: counted / COPIES }
+}
+
+/// The decoded picture of the file at `path` as the cache holds it now: none when it is not held, or not read yet (for the tests that say what is let go of).
+#[cfg(test)]
+pub(crate) fn decoded_of(cx: &App, path: &Path) -> Option<Arc<RenderImage>> {
+    let pictures = cx.try_global::<Pictures>()?;
+    pictures.held.iter().find(|held| held.path == path)?.decoded()?.ok()
+}
+
 /// What a picture of a file is in the frame being painted, for a painter that puts the pixels on the screen itself and not through `img`.
 #[derive(Clone)]
 pub enum Picture {
@@ -708,6 +853,10 @@ mod bytes_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod bytes_window_tests;
+
+// The pictures that a Thread has left behind are given back once its list has been still, and at the system's word (`let_go_of_far`, `let_go_of_idle`).
+#[cfg(all(test, feature = "offscreen"))]
+mod far_window_tests;
 
 // The textures that a pane's pictures give back as the store lets go of them (they were asked in the tests of `term_images`).
 #[cfg(all(test, feature = "offscreen"))]
