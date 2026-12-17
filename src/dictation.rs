@@ -19,6 +19,9 @@ pub use place::Place;
 // Where the words that a talk wrote stand in the draft, kept true the same way, so that a word that was put right by hand there is found (`chat_ui/dictation_terms.rs`).
 mod span;
 pub use span::Span;
+// The sound of one failed talk, held in memory for a short while when the person asked for that (`[voice] keep_failed`), and what hears it again on this computer.
+pub mod again;
+pub mod keep;
 
 /// A key held for this long was held to talk; for less, it was tapped.
 pub const HOLD: Duration = Duration::from_millis(400);
@@ -83,6 +86,12 @@ pub enum Stage {
     Processing,
     /// There was no way to listen, and why.
     Unavailable,
+    /// The talk failed and its sound is kept for a second try on this computer: `Retry` and `Discard`, and why it failed.
+    Retry,
+    /// The kept sound is being heard again.
+    Retrying,
+    /// The talk failed and there is no way to hear it again here, and why: `Discard` puts the strip away.
+    NoRetry,
 }
 
 /// What is to be done about it.

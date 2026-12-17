@@ -11435,3 +11435,13 @@ Those lines are no longer in the Terminal	Этих строк больше не�
 exit code {code}	код выхода {code}
 quote selected selection text terminal output excerpt command lines add attach chip thread agent prompt ask	цитата цитировать процитировать выделенное выделение текст терминал вывод фрагмент команда строки добавить прикрепить чип тред агент промпт спросить
 {letters} letters are selected and a quote keeps {most}: select less	Выделено {letters} букв, а цитата вмещает не больше {most}: выделите меньше
+# src/dictation/keep.rs, src/chat_ui/dictation_bar.rs, src/settings_ui/dictation_page.rs
+Could not hear it again: {}	Не удалось услышать ещё раз: {}
+It cannot be heard again here: {}	Здесь это нельзя услышать ещё раз: {}
+Voice input failed	Голосовой ввод не удался
+Hearing it again on this computer…	Слушаю ещё раз на этом компьютере…
+Retry failed dictation	Повтор неудавшейся диктовки
+Keeps the sound for two minutes, in memory only, to hear it again here	Звук хранится две минуты, только в памяти, чтобы услышать его ещё раз здесь
+# src/dictation/again.rs
+the system's language	язык системы
+It was stopped	Остановлено

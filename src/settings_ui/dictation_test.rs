@@ -571,6 +571,8 @@ impl SettingsView {
             language: self.test_language_code(),
             #[cfg(any(target_os = "macos", windows, test))]
             on_device: self.config.voice.on_device,
+            // The test of the voice keeps no sound.
+            keep: None,
         }
     }
 

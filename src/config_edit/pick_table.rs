@@ -35,6 +35,7 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("DictationSend", vec![Pick::DictationSend(true), Pick::DictationSend(false)]),
         ("DictationSendWords", vec![Pick::DictationSendWords(vec!["alpha".to_string()]), Pick::DictationSendWords(vec!["beta".to_string(), "gamma".to_string()]), Pick::DictationSendWords(Vec::new())]),
         ("DictationOnDevice", vec![Pick::DictationOnDevice(true), Pick::DictationOnDevice(false)]),
+        ("DictationKeepFailed", vec![Pick::DictationKeepFailed(true), Pick::DictationKeepFailed(false)]),
         ("RegionTalk", vec![Pick::RegionTalk(true), Pick::RegionTalk(false)]),
         ("DictationLanguage", vec![Pick::DictationLanguage("alpha".to_string()), Pick::DictationLanguage("beta".to_string())]),
         ("NotifyBell", vec![Pick::NotifyBell(true), Pick::NotifyBell(false)]),

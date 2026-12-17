@@ -1806,6 +1806,9 @@ mod dictation_target_tests;
 // The corrected words of a person at the window's level: which entries a Thread is given by its project and computer, what a press on the offer writes, and a word kept and used again after a restart.
 #[cfg(all(test, feature = "offscreen"))]
 mod dictation_terms_tests;
+// Whether the place of a talk is there still, which is what the sound of a talk that failed is held for (`dictation_place_holds`).
+#[cfg(all(test, feature = "offscreen"))]
+mod dictation_place_tests;
 // The order that the list stands its projects in (`project_order`: by hand, the one worked in last first, or the newest folder first).
 #[cfg(all(test, feature = "offscreen"))]
 mod project_order_tests;

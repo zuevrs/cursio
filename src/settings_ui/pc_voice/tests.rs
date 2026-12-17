@@ -129,7 +129,7 @@ fn a_test_listens_through_the_port_of_a_conversation_and_says_what_it_hears_to_t
     let fake = Fake::english();
     let mut pc = pc_over(&fake);
     let (sink, mut heard) = unbounded();
-    let ear = pc.listen(&Settings { language: "en-US".into(), on_device: true }, sink).expect("the microphone is opened by a thread of its own");
+    let ear = pc.listen(&Settings { language: "en-US".into(), on_device: true, keep: None }, sink).expect("the microphone is opened by a thread of its own");
     assert!(speech::listening() >= 1, "while it is open the program counts it, so that no conversation opens a second");
     assert!(pc.mic_busy());
     wait_until("the recognizer is open", || fake.opened().len() == 1);
@@ -160,7 +160,7 @@ fn a_test_that_is_started_for_a_language_that_cannot_be_heard_is_refused_in_the_
     let fake = Fake::english();
     let mut pc = pc_over(&fake);
     let (sink, mut heard) = unbounded();
-    let _ear = pc.listen(&Settings { language: "ru-RU".into(), on_device: true }, sink).expect("the thread begins");
+    let _ear = pc.listen(&Settings { language: "ru-RU".into(), on_device: true, keep: None }, sink).expect("the thread begins");
     let mut all = Vec::new();
     wait_until("the refusal comes", || {
         hand_on(&pc.relay);

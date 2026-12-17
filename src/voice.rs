@@ -3,10 +3,13 @@
 //! [`Dictation`]'s; this does what it asks for.
 
 use crate::config::VoiceConfig;
+use crate::dictation::again::{Local, System};
+use crate::dictation::keep::{Failed, Finish, Moment, Run, Sound, Tap, retryable};
 use crate::dictation::{Bar, Caption, Dictation, Effect, Input, Stage};
 use crate::speech::{self, Access, Ear, Heard, Settings, Sink};
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How long what was typed stays on the screen, and how long a trouble does.
@@ -55,6 +58,16 @@ pub struct Voice {
     send_after: bool,
     /// How many talks have begun: the number that tells the words of one talk from the words of the next, and that a place is kept under until they come (`talks`).
     talks: u64,
+    /// The sound of the talk that is going on, while the person has asked for the sound of a failed talk to be kept (`[voice] keep_failed`, `dictation::keep`). It is in memory and goes with the talk.
+    tap: Option<Tap>,
+    /// The language that the talk that is going on was begun in: the one its sound is heard again in.
+    talk_language: String,
+    /// The one failed talk whose sound is held for a second try, and the strip that offers it.
+    failed: Option<Failed>,
+    /// What hears the sound again: the recognizer that runs on this computer. (Tests put their own in.)
+    local: Arc<dyn Local>,
+    /// The two clocks that the time of the sound that is held is read by. (Tests put their own in.)
+    clock: Box<dyn Fn() -> Moment>,
     /// Nothing outside the window is touched: there is no pill.
     #[cfg(target_os = "macos")]
     scripted: bool,
@@ -80,6 +93,11 @@ impl Voice {
             unavailable: None,
             send_after: false,
             talks: 0,
+            tap: None,
+            talk_language: String::new(),
+            failed: None,
+            local: Arc::new(System::default()),
+            clock: Box::new(Moment::now),
             #[cfg(target_os = "macos")]
             scripted,
             #[cfg(target_os = "macos")]
@@ -95,6 +113,10 @@ impl Voice {
     /// over.
     pub fn reconfigure(&mut self, config: VoiceConfig) {
         self.config = config;
+        // Turning off what keeps the sound of a failed talk, or dictation itself, lets go of the sound at once.
+        if !self.config.keep_failed || !self.config.enabled {
+            self.let_go();
+        }
         if !self.dictation.busy() {
             self.dictation = Dictation::new(self.config.mode);
         }
@@ -149,7 +171,16 @@ impl Voice {
         match heard {
             Heard::Words(words) => self.feed(Input::Heard(words), now),
             Heard::Said(words) => self.feed(Input::Said(words), now),
-            Heard::Failed(why) => self.feed(Input::Failed(why), now),
+            Heard::Failed(why) => {
+                // The sound of a talk that fails is taken out of its tap before the talk ends, which lets go of the tap.
+                let sound = self.dictation.busy().then(|| self.tap.take().map(|tap| tap.take())).flatten();
+                let typed = self.feed(Input::Failed(why.clone()), now);
+                // Words that were heard were typed, and the talk did not fail for them: only a talk that ended with nothing to type has its sound kept.
+                if let (None, Some(sound)) = (&typed, sound) {
+                    self.keep_failed(sound, &why);
+                }
+                typed
+            }
             Heard::Level(level) => {
                 self.level(level);
                 None
@@ -185,7 +216,7 @@ impl Voice {
 
     /// Whether it is to be told about the passing of time.
     pub fn wants_ticks(&self) -> bool {
-        self.dictation.busy() || self.hide_at.is_some()
+        self.dictation.busy() || self.hide_at.is_some() || self.failed.is_some()
     }
 
     /// Whether the microphone is open.
@@ -213,6 +244,13 @@ impl Voice {
     /// What the strip over the field of a Thread shows now (b3286), or nothing: the microphone is open (the words so far and the chart of its levels), the audio is over and the
     /// last words are awaited, or there was no way to listen and the reason is on the screen.
     pub fn bar(&self) -> Option<Bar> {
+        // A talk that failed and whose sound is held has its own strip, for as long as it is held: no talk is going on then, since a new one lets go of it.
+        if !self.dictation.busy()
+            && let Some(failed) = &self.failed
+        {
+            let (stage, note) = failed.face();
+            return Some(Bar { stage, words: note.to_string(), levels: Vec::new() });
+        }
         match self.caption.as_ref()? {
             Caption::Listening(words) => Some(Bar { stage: Stage::Listening, words: words.clone(), levels: self.levels.iter().copied().collect() }),
             Caption::Finishing(words) => Some(Bar { stage: Stage::Processing, words: words.clone(), levels: Vec::new() }),
@@ -227,6 +265,8 @@ impl Voice {
         if self.dictation.busy() {
             let _ = self.feed(Input::Cancel, now);
         }
+        // `Discard`, in the strip of a talk that failed, is this too: the sound that is held goes at once.
+        self.let_go();
         self.send_after = false;
         self.hide();
     }
@@ -262,13 +302,23 @@ impl Voice {
 
     /// What is on the screen, in words.
     pub fn describe(&self) -> Option<String> {
-        Some(match self.caption.as_ref()? {
+        let caption = self.caption.as_ref().map(|caption| match caption {
             Caption::Listening(words) => format!("listening \"{words}\""),
             Caption::Finishing(words) => format!("finishing \"{words}\""),
             Caption::Typed(words) => format!("typed \"{words}\""),
             Caption::Failed(why) => format!("failed: {why}"),
             Caption::Notice(words) => format!("notice: {words}"),
-        })
+        });
+        // Whether a failed talk's sound is held, and what the strip offers: never the sound, and never how much of it.
+        let kept = self.failed.as_ref().map(|failed| match failed.face().0 {
+            Stage::Retry => "kept=retry",
+            Stage::Retrying => "kept=retrying",
+            _ => "kept=unavailable",
+        });
+        match (caption, kept) {
+            (Some(caption), Some(kept)) => Some(format!("{caption}\n{kept}")),
+            (caption, kept) => caption.or(kept.map(str::to_string)),
+        }
     }
 
     fn feed(&mut self, input: Input, now: Instant) -> Option<String> {
@@ -277,20 +327,30 @@ impl Voice {
         while let Some(effect) = effects.pop_front() {
             match effect {
                 Effect::Listen => {
-                    // A new talk begins with an empty chart and no reason of an earlier one.
+                    // A new talk begins with an empty chart and no reason of an earlier one, and the sound that an earlier talk's failure left is let go of.
                     self.talks += 1;
                     self.levels.clear();
                     self.unavailable = None;
+                    self.let_go();
+                    // The sound of this talk is kept in memory only when the person asked for that.
+                    self.tap = self.config.keep_failed.then(Tap::default);
+                    #[cfg(any(target_os = "macos", windows, test))]
+                    let language = language_for(&self.config.language, crate::keymap::live::layout().and_then(|layout| layout.typing_language()));
+                    #[cfg(not(any(target_os = "macos", windows, test)))]
+                    let language = String::new();
                     let settings = Settings {
                         #[cfg(any(target_os = "macos", windows, test))]
-                        language: language_for(&self.config.language, crate::keymap::live::layout().and_then(|layout| layout.typing_language())),
+                        language: language.clone(),
                         #[cfg(any(target_os = "macos", windows, test))]
                         on_device: self.config.on_device,
+                        keep: self.tap.clone(),
                     };
+                    self.talk_language = language;
                     match (self.senses.listen)(&settings, self.sink.clone()) {
                         Ok(ear) => self.ear = Some(ear),
-                        // Not a microphone to open: that is how it ends.
+                        // Not a microphone to open: that is how it ends, with no sound to keep.
                         Err(why) => {
+                            self.tap = None;
                             self.unavailable = Some(why.clone());
                             effects.extend(self.dictation.step(Input::Failed(why), now));
                         }
@@ -313,11 +373,101 @@ impl Voice {
         // The microphone is not kept for a dictation that is over, and `Send voice input` is for the talk that it was pressed in: one that ended with no words has nothing to send.
         if !self.dictation.busy() {
             self.ear = None;
+            // The sound of a talk that is over goes with it (what failed was taken out of the tap by `heard` before it came to this).
+            self.tap = None;
             if typed.is_none() {
                 self.send_after = false;
             }
         }
         typed
+    }
+
+    /// The talk failed for `why` with nothing to type, and `sound` is what the microphone gave: it is held for a second try if the person asked for that and hearing it again could mend what failed.
+    /// Where there is no recognizer on this computer to hear it, no sound is held and the strip says why.
+    fn keep_failed(&mut self, sound: Sound, why: &str) {
+        if !self.config.keep_failed || !self.config.enabled || sound.is_empty() || !retryable(why) {
+            return;
+        }
+        let language = std::mem::take(&mut self.talk_language);
+        self.failed = Some(Failed::new(sound, language, why, (self.clock)(), self.local.verified()));
+    }
+
+    /// Lets go of the sound that is held for a second try, and ends the run that is hearing it: the sound is overwritten when it is dropped.
+    fn let_go(&mut self) {
+        if self.failed.take().is_some_and(|failed| failed.running()) {
+            self.local.stop();
+        }
+    }
+
+    /// Whether the sound of a failed talk is held (or the strip that says there is no way to hear it again), which is what keeps the place that the talk's words were for.
+    pub fn holds_failed(&self) -> bool {
+        self.failed.is_some()
+    }
+
+    /// Lets go of the sound that is held, for a reason of the window's (the place its words were for is gone): whether there was one.
+    pub fn discard(&mut self) -> bool {
+        let held = self.failed.is_some();
+        self.let_go();
+        held
+    }
+
+    /// The talk that is over is not one whose sound is held for a pane (the quick-entry bar had it): what its microphone gave is dropped, and it is not kept.
+    pub fn forget_sound(&mut self) {
+        self.tap = None;
+    }
+
+    /// Time has passed for the sound that is held: it is let go of when two minutes have passed since the talk first failed, asleep or not. Whether it was.
+    pub fn tick_kept(&mut self) -> bool {
+        let now = (self.clock)();
+        if self.failed.as_ref().is_some_and(|failed| failed.expired(now)) {
+            self.let_go();
+            return true;
+        }
+        false
+    }
+
+    /// `Retry`, in the strip: the sound that is held is to be heard again. What is to be run, or none where there is nothing to hear: the time is up, it is being heard already, or the recognizer on this
+    /// computer cannot be used now (the strip then says so, and the sound is let go of).
+    pub fn retry(&mut self) -> Option<Run> {
+        let now = (self.clock)();
+        if self.failed.as_ref()?.expired(now) {
+            self.let_go();
+            return None;
+        }
+        let usable = self.local.verified();
+        self.failed.as_mut()?.begin(now, usable)
+    }
+
+    /// What a run said, for the run called `id`. The words, if it heard some: the sound has done what it was kept for and is let go of. Nothing for an answer that is not for the sound that is held (it was
+    /// let go of, or another run took its place), that came after its time was up, or that had no words (the strip says so, and the sound can be tried again for as long as the time lasts).
+    pub fn retried(&mut self, id: u64, outcome: Result<String, String>) -> Option<String> {
+        let now = (self.clock)();
+        let finish = self.failed.as_mut()?.finish(id, outcome, now);
+        match finish {
+            Finish::Words(words) => {
+                self.failed = None;
+                Some(words)
+            }
+            Finish::Again => None,
+            Finish::Stale => {
+                if self.failed.as_ref().is_some_and(|failed| failed.expired(now)) {
+                    self.let_go();
+                }
+                None
+            }
+        }
+    }
+
+    /// What hears the sound again, for the thread that a run is given to.
+    pub fn local(&self) -> Arc<dyn Local> {
+        self.local.clone()
+    }
+
+    /// Puts in what hears the sound again and the clocks that its time is read by: for tests.
+    #[cfg(test)]
+    pub fn standing_in(&mut self, local: Arc<dyn Local>, clock: Box<dyn Fn() -> Moment>) {
+        self.local = local;
+        self.clock = clock;
     }
 
     fn show(&mut self, caption: Caption, now: Instant) {
@@ -386,6 +536,10 @@ mod language_tests;
 /// What the pill says of each failure that the recognizer gives once the microphone is open, and what none of them does.
 #[cfg(test)]
 mod trouble_tests;
+
+/// The sound of a talk that failed, held for a second try: off until it is asked for, one, bounded, let go of at each end of its life, and bound to two minutes from the first failure.
+#[cfg(test)]
+mod keep_tests;
 
 /// A spoken conversation with an agent, apart from dictation: the person's turns by voice, the agent's last reply read aloud. Its surface is wider than what the window takes of it
 /// (the ways to pause, wake and name things that only its own tests and the stand-ins for its devices use), so the build says so for those parts.

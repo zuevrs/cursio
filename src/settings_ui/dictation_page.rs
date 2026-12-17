@@ -24,6 +24,11 @@ pub(super) const DEVICE_TITLE: &str = tr_const!("On this Mac");
 pub(super) const DEVICE_ABOUT: &str = tr_const!("Your voice stays here if the language is installed");
 const DEVICE_ABOUT_PC: &str = tr_const!("Turned on, your voice never leaves this PC. Turned off, a language it cannot hear may go online, after your yes");
 pub(super) const DEVICE_WORDS: &str = "offline privacy on device recognize recognise local private";
+/// The row of the second try at a talk that failed (`voice.keep_failed`): off, drawn only where a recognizer that runs on this computer is there to hear the sound again (`local_speech_shown`), and
+/// said in the words of what it does with the sound: how long, and where.
+pub(super) const KEEP_TITLE: &str = tr_const!("Retry failed dictation");
+pub(super) const KEEP_ABOUT: &str = tr_const!("Keeps the sound for two minutes, in memory only, to hear it again here");
+pub(super) const KEEP_WORDS: &str = "retry again failed error repeat try second sound audio memory keep";
 /// The row of the microphone: the Mac chooses it in its Sound settings, and the row is the door to that pane. Its line is drawn, since a button that says `Open sound settings` does not say why.
 pub(super) const MICROPHONE_TITLE: &str = tr_const!("Microphone input");
 /// The line under the title of the row of the language, which is drawn for the same reason.
@@ -144,6 +149,11 @@ impl SettingsView {
         }
         let voice_device = self.switch("voice-device", voice.on_device, Pick::DictationOnDevice, cx);
         rows.push(self.calm_row(calm::Row::new(device_title()).hint(device_about()).words(DEVICE_WORDS), voice_device));
+        // A second try needs a recognizer on this computer, and a switch for it is drawn only where there is one to be had.
+        if typed && self.local_speech_shown() {
+            let voice_keep = self.switch("voice-keep", voice.keep_failed, Pick::DictationKeepFailed, cx);
+            rows.push(self.calm_row(calm::Row::new(KEEP_TITLE).hint(KEEP_ABOUT).words(KEEP_WORDS), voice_keep));
+        }
         if typed {
             rows.push(self.send_words_row(window, cx));
             // The words that a person put right in a Thread are kept and changed here (`voice_terms_page.rs`), where the words that send are.

@@ -72,6 +72,8 @@ impl Microphone for SenseMic {
             language: language.to_string(),
             #[cfg(any(target_os = "macos", windows, test))]
             on_device,
+            // A conversation keeps no sound: that is for a dictation that failed.
+            keep: None,
         };
         #[cfg(not(any(target_os = "macos", windows, test)))]
         let _ = (language, on_device);

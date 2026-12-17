@@ -93,6 +93,9 @@ pub struct Settings {
     pub language: String,
     #[cfg(any(target_os = "macos", windows, test))]
     pub on_device: bool,
+    /// Where the sound of this talk is also put, when the person asked for the sound of a failed dictation to be kept (`dictation::keep`): a copy of what the microphone gives, in memory, and
+    /// nothing else of it. Only dictation sets it; a conversation and the test of Settings leave it empty and keep nothing.
+    pub keep: Option<crate::dictation::keep::Tap>,
 }
 
 /// An open microphone, and the recognizer fed from it.
@@ -265,7 +268,7 @@ pub fn listen(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
         return Err(why);
     }
     if let Some(words) = pretend() {
-        return Ok(Counted::on(&OPEN, Box::new(Pretending::start(&words, sink))));
+        return Ok(Counted::on(&OPEN, Box::new(Pretending::start_keeping(&words, sink, settings.keep.clone()))));
     }
     // A window that is drawn for a test has no microphone to open.
     if cfg!(feature = "offscreen") {
@@ -368,12 +371,26 @@ struct Pretending {
     stopped: std::sync::Arc<std::sync::atomic::AtomicBool>,
     words: std::sync::Arc<Vec<String>>,
     sink: Sink,
+    /// Where the sound of each word goes, when the talk is asked to keep it: a short tone, made up, and no voice.
+    keep: Option<crate::dictation::keep::Tap>,
+}
+
+/// The sound that a stand-in puts in the tap for one word: a tenth of a second of a tone, whose pitch follows the length of the word so that two words are not the same sound.
+fn blip(word: &str) -> Vec<f32> {
+    let hertz = 300.0 + 20.0 * word.chars().count() as f32;
+    (0..1600).map(|n| 0.3 * (2.0 * std::f32::consts::PI * hertz * n as f32 / 16_000.0).sin()).collect()
 }
 
 impl Pretending {
+    #[cfg(test)]
     fn start(sentence: &str, sink: Sink) -> Pretending {
-        let talk = Pretending::unpaced(sentence, sink);
-        let thread = Pretending { said: talk.said.clone(), stopped: talk.stopped.clone(), words: talk.words.clone(), sink: talk.sink.clone() };
+        Pretending::start_keeping(sentence, sink, None)
+    }
+
+    fn start_keeping(sentence: &str, sink: Sink, keep: Option<crate::dictation::keep::Tap>) -> Pretending {
+        let mut talk = Pretending::unpaced(sentence, sink);
+        talk.keep = keep;
+        let thread = Pretending { said: talk.said.clone(), stopped: talk.stopped.clone(), words: talk.words.clone(), sink: talk.sink.clone(), keep: talk.keep.clone() };
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(WORD_EVERY);
@@ -394,6 +411,7 @@ impl Pretending {
             stopped: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             words: std::sync::Arc::new(words),
             sink,
+            keep: None,
         }
     }
 
@@ -408,6 +426,9 @@ impl Pretending {
             return false;
         }
         self.said.store(count, Ordering::SeqCst);
+        if let Some(keep) = &self.keep {
+            keep.push(16_000.0, &blip(&self.words[count - 1]));
+        }
         let _ = self.sink.unbounded_send(Heard::Words(self.words[..count].join(" ")));
         let _ = self.sink.unbounded_send(Heard::Level(0.7));
         count < self.words.len()
@@ -614,6 +635,20 @@ mod system {
             let samples = std::slice::from_raw_parts((*channels).as_ptr(), frames);
             let mean = samples.iter().map(|sample| sample * sample).sum::<f32>() / frames as f32;
             (mean.sqrt() * 6.0).min(1.0)
+        }
+    }
+
+    /// Hands the first channel of `buffer` to the tap that keeps the sound of a talk that may fail (`dictation::keep`), which brings it down to the rate that the recognizer on this computer takes.
+    fn tap_sound(keep: &crate::dictation::keep::Tap, buffer: &AVAudioPCMBuffer) {
+        // SAFETY: as in `loudness`: the buffer is live for the call, and `frameLength` samples are valid in its first channel.
+        unsafe {
+            let frames = buffer.frameLength() as usize;
+            let channels = buffer.floatChannelData();
+            if channels.is_null() || frames == 0 {
+                return;
+            }
+            let samples = std::slice::from_raw_parts((*channels).as_ptr(), frames);
+            keep.push(buffer.format().sampleRate(), samples);
         }
     }
 
@@ -847,6 +882,7 @@ mod system {
         let engine = unsafe { AVAudioEngine::new() };
         let levels = sink;
         let fed = request.clone();
+        let kept = settings.keep.clone();
         let count = AtomicU32::new(0);
         let over = Arc::new(AtomicBool::new(false));
         let finished = over.clone();
@@ -858,6 +894,9 @@ mod system {
             let buffer = unsafe { buffer.as_ref() };
             // SAFETY: the request takes buffers from any thread.
             unsafe { fed.appendAudioPCMBuffer(buffer) };
+            if let Some(keep) = &kept {
+                tap_sound(keep, buffer);
+            }
             // About fifteen times a second.
             if count.fetch_add(1, Ordering::Relaxed).is_multiple_of(3) {
                 let _ = levels.unbounded_send(Heard::Level(loudness(buffer)));

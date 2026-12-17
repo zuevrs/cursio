@@ -5123,6 +5123,10 @@ impl SettingsView {
                         (tr!(send_words_row::SEND_WORDS_TITLE), self.send_words_line(), send_words_row::SEND_WORDS_WORDS, Some(dictation_page::MORE_ID)),
                         (tr!(voice_terms_page::TERMS_TITLE), String::new(), voice_terms_page::TERMS_WORDS, Some(dictation_page::MORE_ID)),
                     ]);
+                    // Drawn where a recognizer on this computer is there to hear the sound again (`dictation_more`).
+                    if self.local_speech_shown() {
+                        entries.push((tr!(dictation_page::KEEP_TITLE), tr!(dictation_page::KEEP_ABOUT).to_string(), dictation_page::KEEP_WORDS, Some(dictation_page::MORE_ID)));
+                    }
                 }
                 entries
             }

@@ -11,7 +11,7 @@
 use super::*;
 use crate::chat_ui::{Dictated, Wrote};
 use crate::dictation::terms::Corrections;
-use gpui_kit::EntityId;
+use gpui_kit::{App, EntityId};
 
 /// Where a talk began: what has to be the same when its words come for them to be written there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,6 +79,16 @@ impl Workspace {
         {
             chat.update(cx, |chat, _| chat.dictation_ends(seat.talk));
         }
+    }
+
+    /// Whether the place that a talk's words were for is there still, for the second try that a failed talk's sound is held for: the tab and the pane where it began, the Thread it began in (the pane
+    /// may be showing its program's screen meanwhile, which is the same Thread), and the agent and account that Thread had then. A talk that began in a program's screen or in a Browser has no Thread to
+    /// keep words in, and no sound is held for it.
+    pub(crate) fn dictation_place_holds(&self, seat: &Seat, cx: &App) -> bool {
+        let Form::Thread { chat: began_in, .. } = seat.form else { return false };
+        let Some(ix) = self.tabs.iter().position(|tab| tab.id == seat.tab) else { return false };
+        let Some(pane) = self.panes.get(&seat.pane).filter(|_| self.tab_of_pane(seat.pane) == Some(ix)) else { return false };
+        pane.chat.as_ref().filter(|held| held.entity_id() == began_in).is_some_and(|chat| chat.read(cx).dictation_stands(seat.talk, cx))
     }
 
     /// The words of the talk that began at `seat` have come. `same_computer` is the window's word that the computer in front is the one the talk began on and has not been left since.

@@ -280,6 +280,8 @@ pub enum Pick {
     DictationSend(bool),
     DictationSendWords(Vec<String>),
     DictationOnDevice(bool),
+    /// The sound of a dictation that failed is held in memory for two minutes, to be heard again on this computer (`voice.keep_failed`).
+    DictationKeepFailed(bool),
     /// Dictation starts when the frame on the screen is drawn.
     RegionTalk(bool),
     /// A language such as `ru-RU`; empty is the system's.
@@ -1098,6 +1100,7 @@ impl Pick {
             Pick::DictationSend(on) => one("voice", "send", Setting::Bool(*on)),
             Pick::DictationSendWords(words) => one("voice", "send_words", Setting::List(words.clone())),
             Pick::DictationOnDevice(on) => one("voice", "on_device", Setting::Bool(*on)),
+            Pick::DictationKeepFailed(on) => one("voice", "keep_failed", Setting::Bool(*on)),
             Pick::RegionTalk(on) => one("region", "talk", Setting::Bool(*on)),
             Pick::CaptureWindow(on) => one("capture", "enabled", Setting::Bool(*on)),
             Pick::CaptureText(on) => one("capture", "text", Setting::Bool(*on)),
@@ -3381,6 +3384,7 @@ mod tests {
             Pick::DictationMode(config::VoiceMode::Toggle),
             Pick::DictationSend(true),
             Pick::DictationOnDevice(true),
+            Pick::DictationKeepFailed(true),
             Pick::DictationLanguage("ru-RU".into()),
             Pick::NotifyBell(false),
             Pick::NotifyPrograms(false),
@@ -3393,6 +3397,8 @@ mod tests {
         let config = Config::parse(&apply("", &changes).unwrap()).unwrap();
         assert!(!config.menubar.icon);
         assert!(config.voice.enabled && config.voice.send && config.voice.on_device);
+        assert!(config.voice.keep_failed, "the second try is a switch of its own, off until it is picked");
+        assert!(!Config::default().voice.keep_failed);
         assert_eq!(config.voice.mode, config::VoiceMode::Toggle);
         assert_eq!(config.voice.language, "ru-RU");
         assert!(!config.notifications.bell && !config.notifications.programs);

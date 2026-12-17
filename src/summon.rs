@@ -65,6 +65,8 @@ pub enum Command {
     /// The line of the menu bar's list that says how this Mac's server stands: the window comes forward at the Diagnostics page, where the connections are listed with their details.
     #[cfg(any(not(windows), test))]
     ServerStatus,
+    /// `Retry` in the strip over a Thread's field after a dictation failed and its sound was kept: the sound is heard again, on this computer only (`dictation::keep`).
+    DictateRetry,
 }
 
 impl Command {
@@ -95,6 +97,7 @@ impl Command {
             Command::DictateSend => 19,
             Command::ToggleQuickTerminal => 20,
             Command::ServerStatus => 21,
+            Command::DictateRetry => 22,
         }
     }
 
@@ -122,6 +125,7 @@ impl Command {
             19 => Command::DictateSend,
             20 => Command::ToggleQuickTerminal,
             21 => Command::ServerStatus,
+            22 => Command::DictateRetry,
             tag if (TILE_TAGS + 1..=TILE_TAGS + 9).contains(&tag) => Command::Tile((tag - TILE_TAGS) as u8),
             _ => return None,
         })
@@ -445,6 +449,7 @@ mod tests {
             Command::DictateSend,
             Command::ToggleQuickTerminal,
             Command::ServerStatus,
+            Command::DictateRetry,
         ] {
             assert_eq!(Command::from_tag(command.tag()), Some(command));
         }
@@ -454,9 +459,10 @@ mod tests {
         assert_eq!(Command::CaptureWindow.tag(), 17);
         assert_eq!((Command::DictateCancel.tag(), Command::DictateSend.tag()), (18, 19));
         // Mended to the NEW fact (the quick terminal): its key took 20, and 21 was the first number that no command had. Mended again (the line of the menu bar's list that tells how this
-        // Mac's server stands): it took 21, and 22 is the first now.
+        // Mac's server stands): it took 21, and 22 is the first now. Mended again (the strip of a failed dictation whose sound is held): `Retry` took 22, and 23 is the first now.
         assert_eq!((Command::ToggleQuickTerminal.tag(), Command::ServerStatus.tag()), (20, 21));
-        assert_eq!(Command::from_tag(22), None);
+        assert_eq!(Command::DictateRetry.tag(), 22);
+        assert_eq!(Command::from_tag(23), None);
         // The tiles' keys have their own numbers, 101 to 109, and no tenth.
         assert_eq!((Command::Tile(1).tag(), Command::Tile(9).tag()), (101, 109));
         assert_eq!((Command::from_tag(100), Command::from_tag(110)), (None, None));

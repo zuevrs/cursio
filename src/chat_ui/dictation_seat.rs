@@ -4,7 +4,8 @@
 //! written where the talk began, at the place the person was at, which is carried over what they write in the time between (`dictation::Place`): typing before it moves it, typing after it
 //! leaves it, and a selected range is written over only while its words are still the words that stand there. When they cannot go there (the place was touched, the Thread is not the same
 //! one, the keyboard left the pane even for a moment, the input method has letters marked) they are KEPT in this Thread (`dictation_kept.rs`) for the person to put in by hand. They are never
-//! moved to another pane, to another Thread or to the clipboard, and the sound is never kept: only the words that were recognized.
+//! moved to another pane, to another Thread or to the clipboard, and the sound is not kept here: only the words that were recognized. (A person who asked for it has the sound of a talk that FAILED held in the
+//! window's memory for two minutes, `dictation::keep`; a try to hear it again brings its words to this same seat, which stays for as long as that sound does.)
 //!
 //! A send word is the command that sends what the field holds, so it sends only while the field holds what it held when the talk began, the words are the only change and nothing else moved (the
 //! files, the question that waits for an answer: a send lets a question go). In every other case it is a word like the rest: it stays in the words that are written or kept, and the person reads
@@ -122,6 +123,11 @@ impl ChatView {
         self.dictation_terms_follow(cx);
         let Some(Seat { editor: Editor::Composer(place), .. }) = self.dictation_seat.as_mut() else { return };
         place.follow(&self.composer.read(cx).value());
+    }
+
+    /// Whether this Thread keeps the place of the talk `talk` still and is the Thread that talk began in (the same session, agent and account): what the sound of a failed talk is held for.
+    pub(crate) fn dictation_stands(&self, talk: u64, cx: &App) -> bool {
+        self.dictation_seat.as_ref().is_some_and(|seat| seat.talk == talk && seat.who.is_still(&self.dictation_who(cx)))
     }
 
     /// The talk ended with no words (it was cancelled, or nothing was said, or it failed): its place is let go of.

@@ -52,6 +52,8 @@ mod watching;
 mod quick;
 // Where the words of a dictation go at the window's level: the computer and the pane the talk began in.
 mod dictation_target;
+// A talk that failed and whose sound is held for a second try on this computer: `Retry`, its words, and the sound let go of when its place is gone.
+mod dictation_retry;
 // The Quick Terminal: ONE terminal in a panel over any app, from the shell's side (`quick_terminal.rs`, `quick_terminal/host.rs`).
 mod quick_terminal;
 // The Quick Terminal as the shell holds it: off until it is switched on, the key and the same key, the keyboard leaving, a shell that ends, a drag that is kept.
@@ -3014,6 +3016,8 @@ impl Shell {
                 let typed = self.voice.send_voice_input(Instant::now());
                 self.voice_moved(typed, window, cx);
             }
+            // `Retry`, in the strip of a talk that failed and whose sound is held (`dictation_retry.rs`).
+            Command::DictateRetry => self.dictation_retry(window, cx),
         }
     }
 
@@ -5066,6 +5070,10 @@ impl Shell {
     fn on_heard(&mut self, heard: crate::speech::Heard, window: &mut Window, cx: &mut Context<Self>) {
         // The answer to the system's question is news to what shows the state of it.
         let answer = matches!(heard, crate::speech::Heard::Access(_));
+        // A talk that the quick-entry bar has is not a pane's: no sound of it is held for a second try.
+        if matches!(heard, crate::speech::Heard::Failed(_)) && self.quick_has_the_talk() {
+            self.voice.forget_sound();
+        }
         let typed = self.voice.heard(heard, Instant::now());
         self.voice_moved(typed, window, cx);
         if answer {
@@ -5092,6 +5100,8 @@ impl Shell {
         if let Some(words) = typed {
             self.type_dictated(&words, window, cx);
         }
+        // A sound that is held is held for a place that can say Retry, and it is looked at once more now and not only at the next tick (`dictation_retry.rs`).
+        self.dictation_kept_tick(cx);
         self.quick_voice_moved(cx);
         self.push_dictation_bar(cx);
         self.refresh_status();
@@ -5122,6 +5132,8 @@ impl Shell {
         if let Some(words) = self.voice.tick(Instant::now()) {
             self.type_dictated(&words, window, cx);
         }
+        // The sound of a failed talk that is held lives for two minutes, and for as long as the place of its words does (`dictation_retry.rs`).
+        self.dictation_kept_tick(cx);
         self.quick_voice_moved(cx);
         self.push_dictation_bar(cx);
         let more = self.voice.wants_ticks();
@@ -5175,8 +5187,8 @@ impl Shell {
         if let Some(workspace) = workspace {
             workspace.update(cx, |workspace, cx| workspace.dictation_bar_at(bar, seat.as_ref(), cx));
         }
-        // A talk that is over without words (it was cancelled, nothing was said, it failed) lets go of its place.
-        if !self.voice.has_the_microphone() {
+        // A talk that is over without words (it was cancelled, nothing was said, it failed) lets go of its place, unless its sound is held for a second try: the place stays as long as that does.
+        if !self.voice.has_the_microphone() && !self.voice.holds_failed() {
             self.dictation_over(cx);
         }
     }

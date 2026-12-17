@@ -98,7 +98,11 @@ pub(super) fn general_privacy_is_set(config: &crate::config::Config) -> bool {
 /// Whether the fold `More` of Dictation holds something that was set: how the key works, the Return after the words, the recognition on the Mac, the words that send.
 pub(super) fn dictation_more_is_set(config: &crate::config::Config) -> bool {
     let (voice, start) = (&config.voice, crate::config::Config::default().voice);
-    voice.mode != start.mode || voice.send != start.send || voice.on_device != start.on_device || voice.send_words != start.send_words
+    voice.mode != start.mode
+        || voice.send != start.send
+        || voice.on_device != start.on_device
+        || voice.send_words != start.send_words
+        || voice.keep_failed != start.keep_failed
 }
 
 /// Whether the fold of the Rail page holds something that was set: how long an answer can be taken back, the keys of the tiles, the taps for the pull, the peeks. The place along the edge is

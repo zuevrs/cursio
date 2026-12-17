@@ -60,6 +60,11 @@ pub(super) fn latest(words: &str, room: f32) -> String {
     format!("\u{2026}{}", kept.trim_start())
 }
 
+/// The way that lets go of the sound that a failed talk left, which is the window's `DictateCancel`.
+fn discard() -> Way {
+    Way::new("chat-dictation-discard", tr!("Discard"), move |_: &ClickEvent, _, _| send(Command::DictateCancel))
+}
+
 impl ChatView {
     /// The strip follows dictation: it is shown while the talk is on (or could not begin) and none when it is over. The window pushes it to the Thread that has the keyboard and
     /// to no other.
@@ -87,7 +92,16 @@ impl ChatView {
     /// The strip over the card while dictation is on, or nothing.
     pub(super) fn dictation_strip(&self) -> Option<AnyElement> {
         // The names of one frame: a strip that is gone leaves none of them.
-        for name in ["chat-dictation", "chat-dictation-cancel", "chat-dictation-stop", "chat-dictation-send", "chat-dictation-chart", "chat-dictation-words"] {
+        for name in [
+            "chat-dictation",
+            "chat-dictation-cancel",
+            "chat-dictation-stop",
+            "chat-dictation-send",
+            "chat-dictation-chart",
+            "chat-dictation-words",
+            "chat-dictation-retry",
+            "chat-dictation-discard",
+        ] {
             crate::probe::forget_exact(name);
         }
         let bar = self.dictation.as_ref()?;
@@ -117,6 +131,19 @@ impl ChatView {
                 .note(bar.words.clone())
                 .note_named("chat-dictation-words")
                 .ways([Way::new("chat-dictation-cancel", tr!("Close"), move |_: &ClickEvent, _, _| send(Command::DictateCancel))]),
+            // A talk that failed and whose sound is held for a second try (`dictation::keep`): what failed, `Discard` and `Retry` the main one. `Discard` is the window's `DictateCancel`, which lets the sound go.
+            Stage::Retry => FootCard::new(theme, "chat-dictation", Sign::Warn, tr!("Voice input failed"))
+                .note(bar.words.clone())
+                .note_named("chat-dictation-words")
+                .ways([discard(), Way::new("chat-dictation-retry", tr!("Retry"), move |_: &ClickEvent, _, _| send(Command::DictateRetry)).main()]),
+            Stage::Retrying => FootCard::new(theme, "chat-dictation", Sign::Working, tr!("Hearing it again on this computer\u{2026}"))
+                .one_line()
+                .title_also_named("chat-dictation-words")
+                .ways([discard()]),
+            Stage::NoRetry => FootCard::new(theme, "chat-dictation", Sign::Warn, tr!("Voice input failed"))
+                .note(bar.words.clone())
+                .note_named("chat-dictation-words")
+                .ways([discard()]),
         };
         Some(card.width(self.foot_width()).element())
     }

@@ -2406,6 +2406,10 @@ pub struct VoiceConfig {
     /// The recognizer that hears the person: `system` (the default) or `local`, the one that runs on this computer. A person who chose `local` gets it, or the reason it is not there: never the
     /// system's recognizer, and never a network, in its place.
     pub recognizer: VoiceRecognizer,
+    /// Keep the sound of a dictation that failed in memory for two minutes, so that it can be heard again on this computer (`dictation::keep`). Off until it is turned on: the sound is never saved,
+    /// sent, put in a message or written in a log, and what hears it again is the recognizer that runs on this computer and no other. The one file is the private copy that this recognizer reads
+    /// while a Retry runs, which is removed when that ends.
+    pub keep_failed: bool,
 }
 
 /// The code of Russian, which `language = "auto"` hears a keyboard of Cyrillic letters in (`Layout::typing_language`): the code that the row `Language` of Dictation writes for its word `Russian`.
@@ -2426,6 +2430,7 @@ impl Default for VoiceConfig {
             speech_voice: String::new(),
             speech_rate: SpeechRate::Normal,
             recognizer: VoiceRecognizer::System,
+            keep_failed: false,
         }
     }
 }
@@ -7811,6 +7816,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # "local" only where it was shown to work better than what the system has, and downloads the model only when you press Download there. A "local" that cannot be kept (no model yet, a
 # language it does not take) says why: it never goes on with the system's recognizer or a network instead.
 # recognizer = "system"
+# Keep the sound of a dictation that failed, in memory only, for two minutes, so that Retry in the strip over the field can hear it again on this computer (Settings, Dictation, More). It is
+# never saved, sent, put in a message or written in a log, and it goes at once when the dictation is cancelled, tried again with words, or a new one begins. While a Retry runs, the recognizer of
+# this computer reads a private copy of it that is removed when the Retry ends. Off until you turn it on.
+# keep_failed = false
 # Corrected words: what dictation heard and what to type in its place, for one project or for all of them. `heard` is the words as the recognizer wrote
 # them (case, spacing and punctuation do not count, letters do), `text` is typed instead, as written. `project` is the folder of the project the entry is
 # for, and `machine` the computer that folder is on (left out: this one); with no project the entry is for every project. An entry of the project is

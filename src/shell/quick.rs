@@ -357,6 +357,12 @@ impl Shell {
         true
     }
 
+    /// Whether the bar has the talk that is going on (it asked for it and is up, or was put away in the middle of it): its words are the bar's and the draft's, so no sound of the talk is held for a
+    /// second try over a pane's field.
+    pub(super) fn quick_has_the_talk(&self) -> bool {
+        self.quick.capture.words_go_to_bar(self.quick.panel.is_some()) || self.quick.capture.words_go_to_draft()
+    }
+
     /// The dictation moved on (or the bar was drawn again): the bar's ask is over when the microphone closed, and the button says whether it
     /// is there and whether it listens.
     pub(super) fn quick_voice_moved(&mut self, cx: &mut Context<Self>) {

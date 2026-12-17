@@ -86,7 +86,7 @@ impl MacOnly {
 /// to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar click`, `secure input`) is not found in a row that is not
 /// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
 /// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
-const ABSENT: [(Page, &str); 23] = [
+const ABSENT: [(Page, &str); 24] = [
     (Page::Terminal, tr_const!("Secure Keyboard Entry")),
     // The colour space of a window's layer is the Mac's own (`macos::set_display_p3`); a Windows window has no such choice to make (b3498).
     (Page::Terminal, tr_const!("Use Display P3")),
@@ -121,6 +121,8 @@ const ABSENT: [(Page, &str); 23] = [
     (Page::Dictation, tr_const!("Key mode")),
     (Page::Dictation, tr_const!("Send with Return")),
     (Page::Dictation, tr_const!("Words that send")),
+    // The strip over a Thread's field that offers the second try at a failed talk is typed dictation's too, so its switch has nothing to set on a PC.
+    (Page::Dictation, tr_const!("Retry failed dictation")),
     (Page::Dictation, tr_const!("Dictation key")),
     (Page::Shortcuts, tr_const!("Dictation key")),
 ];
