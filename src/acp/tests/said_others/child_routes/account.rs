@@ -135,6 +135,37 @@ fn a_helper_that_ran_apart_in_the_process_that_is_left_is_stopped_when_the_agent
 }
 
 #[test]
+fn a_question_that_the_process_that_is_left_asked_is_given_up_with_it_and_a_late_press_of_its_card_reaches_nobody_in_the_new_one() {
+    let scratch = Scratch::new("child-routes-account-ask");
+    let accounts = Accounts::new(&scratch);
+    let mut talk = with_a_helper_at_work(&accounts);
+
+    // The helper, apart from any turn, asks leave for a call (the request 40) and its card is drawn. The person does not answer it: they move to the other account and speak.
+    talk.hears(asks_leave(40, HELPER, "call_edit_1", &OPENCODE_OFFERS));
+    let (old, ..) = ask_of(&talk.heard());
+    accounts.switch_to("work");
+    says(&mut talk, "and now?");
+    assert_eq!(talk.restarts, 1, "the agent is begun again on the account in use");
+    // What the program that is left asked is given up with it, before the new one is up: its request is answered as a question that is let go of is, and its card is taken away.
+    assert_eq!(answers_to(&talk, 40), [cancelled()], "the request of the old program is answered once, as given up");
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Answered { id, ok: false, .. } if *id == old)), "the card is over: {told:?}");
+    assert!(talk.asks_is_empty(), "nothing of the old program is asked any more");
+
+    // The new program counts its requests from the first, so a request of its own can have the number 40 again. It is asked at once, the late press of the old card answers neither, and the person's
+    // choice of the new card is the one answer that the new program hears.
+    comes_up(&mut talk, &accounts, "work", "s2");
+    talk.heard();
+    talk.says(chat::Input::Answer { ask: old, choice: Some(0) });
+    assert_eq!(answers_to(&talk, 40), [cancelled()], "a late press of the old card is sent to nobody");
+    talk.hears(asks_leave(40, "s2", "call_edit_2", &OPENCODE_OFFERS));
+    let (new, ..) = ask_of(&talk.heard());
+    assert_ne!(new, old, "the question of the new program is a card of its own");
+    talk.says(chat::Input::Answer { ask: new, choice: Some(0) });
+    assert_eq!(answers_to(&talk, 40), [cancelled(), selected("once")], "the new request is answered by the person's choice, once");
+}
+
+#[test]
 fn a_helper_that_the_new_session_launches_runs_apart_as_any_and_is_kept_through_the_end_of_its_turn() {
     let scratch = Scratch::new("child-routes-account-new-helper");
     let accounts = Accounts::new(&scratch);

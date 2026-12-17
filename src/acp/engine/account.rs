@@ -136,13 +136,17 @@ impl Engine {
     /// (as for the omp that falls back: `fallback_to_omp_acp`), and what the Thread shows is kept: the rows, the queue of what waits and the
     /// draft are not touched, and the window is told nothing of it until the new session is up (a `Hello` that is not ready would take back
     /// the quiet notes of the rows above). The chips keep what they show, and what is chosen on them while the agent comes up: the new session is
-    /// asked for it when it is up (`session.rs`). The helpers that ran apart in the process that is left are the one thing that is told at once: they ended with it, and no frame will say so.
+    /// asked for it when it is up (`session.rs`). The helpers that ran apart in the process that is left, and the questions that it asked and nobody has answered, are what is told at once: they ended with
+    /// it, and no frame will say so.
     fn restart_for_account(&mut self, to: &Path, out: &mut Vec<Out>) {
         self.switching = Some(to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
         self.session = None;
         // A helper that runs apart from its turn and that nothing says the end of (`held_helpers.rs`) is closed as stopped, as a replay and a Stop close it: left at work it would turn on the roster through the
         // first turn of the new session, and the Manager would wait for a report that the new process cannot send.
         self.close_held_helpers(false, out);
+        // A question of the process that is left, asked while no turn was at work (a helper that runs apart asks leave for a call), is not one of the new process: it counts its own requests from the first,
+        // and an answer that went on to it would be heard as the answer to whatever it asks under that number.
+        self.give_up_asks(out);
         // The new session is a new one, not the one that was gone back to or forked at the start.
         self.opts.resume = None;
         self.opts.fork = None;
@@ -174,6 +178,23 @@ impl Engine {
         // No request has the id 0: the one that is made when the new agent is there (`initialize`) takes its place.
         self.enter(Phase::Init(0));
         out.push(Out::Restart);
+    }
+
+    /// The questions that wait for the person are given up as the end of a turn gives them up (`turns.rs`): the agent is answered that the question was let go of, which the process that is still there
+    /// for a moment can hear, and the window is told that each card is over.
+    fn give_up_asks(&mut self, out: &mut Vec<Out>) {
+        if let Some(pending) = self.asks.front() {
+            let erase = pending.choice.erase();
+            self.put(out, &erase);
+            self.page.fresh = true;
+        }
+        for pending in std::mem::take(&mut self.asks) {
+            // The way to sign in is the engine's own question, and there is no request of the agent's to answer.
+            if !matches!(pending.what, What::SignIn { .. }) {
+                out.push(Out::Agent(reply(&pending.id, pending.given_up())));
+            }
+            self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
+        }
     }
 
     /// The agent was begun again, or could not be run. Where it was, `initialize` goes to the new one: what is asked of an agent is asked
