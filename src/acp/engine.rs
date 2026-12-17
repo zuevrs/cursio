@@ -1079,6 +1079,8 @@ pub struct Engine {
     commands: Vec<chat::Command>,
     /// Which of them the agent has a method of its own for (the older way to say modes and models), by id.
     older: Vec<(String, &'static str)>,
+    /// The build of the program that said them, as its `initialize` named it (`agentInfo`): another build, met when the program is begun again, has its own list (`forget_older_build`).
+    built_as: Option<String>,
     /// The modes of the older list that the session's answer had, for the lines under the rows of a mode that is an option (`mode_notes`): the option comes again with every change, the older list does not.
     mode_lines: Vec<mode_notes::Line>,
     /// What was asked of the agent to change, by the id of the request: which setting, what it was before, what it is to be, and since
@@ -1475,6 +1477,7 @@ impl Engine {
             settings: Vec::new(),
             commands: Vec::new(),
             older: Vec::new(),
+            built_as: None,
             mode_lines: Vec::new(),
             changes: HashMap::new(),
             change_holds: Vec::new(),

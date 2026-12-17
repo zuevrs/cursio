@@ -6,6 +6,7 @@
 //! what is called voice (`files_voice`), and what the view does when a Thread is taken to another agent, a program is begun again or the Computer changes (`switches`).
 //! Recordings and the stand-ins of Cursio's two bridges only: no agent is started and nothing that costs is sent.
 
+mod child_routes;
 mod files_voice;
 mod record;
 mod sessions;

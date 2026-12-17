@@ -430,6 +430,7 @@ impl Engine {
                 };
             }
         }
+        self.forget_older_build(&result);
         // What an adapter says of itself (`codex-acp 0.9.1`, `claude-agent-acp 0.99.1`) is not what a person calls the agent. Where a card knows the
         // agent by its command, the Thread says the card's name, whether or not `--name` carried it: the side of a Thread, and every other place
         // that shows who it is with, say the same words (`fix176_thread_across_agents`, t6). The adapter's own words stay in what the agent said.
@@ -1409,6 +1410,26 @@ impl Engine {
     }
 
     // ---- what can be changed in the session
+
+    /// A program that is begun again as another build than the one that said the settings the Thread holds (it was updated while the Thread slept, or between a stop and a restart) lists its own. What the
+    /// build before it said the older way (`modes`, `models`) is carried over by `learn_settings` only for an update of the same program's options, never to a build that does not say it: the mode
+    /// chip, and the Plan that goes with it, stay for the one that has modes and go when the new build has none. The same build begun again keeps what it said, as it did. A start that names no
+    /// build (no `agentInfo`) is not told apart from the one before it.
+    fn forget_older_build(&mut self, result: &Value) {
+        let Some(info) = result.get("agentInfo") else {
+            return;
+        };
+        let (name, version) = (text(info, "name"), text(info, "version"));
+        if name.is_none() && version.is_none() {
+            return;
+        }
+        let build = format!("{} {}", name.unwrap_or_default(), version.unwrap_or_default());
+        if self.built_as.as_ref().is_some_and(|before| *before != build) {
+            self.older.clear();
+            self.mode_lines.clear();
+        }
+        self.built_as = Some(build);
+    }
 
     /// What the agent says can be changed: the options of its configuration (`configOptions`), or, in the
     /// older way of saying it, its modes and its models. A window is told all of it each time it changes.
