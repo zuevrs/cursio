@@ -123,6 +123,8 @@ mod budget_tests;
 #[cfg(test)]
 mod door_tests;
 #[cfg(test)]
+mod e2e_tests;
+#[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]
 mod replay_tests;

@@ -44,6 +44,8 @@ struct Inner {
     gone: bool,
     elements: Vec<Element>,
     silent: bool,
+    /// Working an element leaves the window as it was seen.
+    steady: bool,
     /// The tree it tells instead of the one it makes from its elements.
     tree: Option<Value>,
     /// The picture it puts into every look, asked for or not.
@@ -89,6 +91,7 @@ impl Fake {
                     Element::new("textfield", "Password").secure(),
                 ],
                 silent: false,
+                steady: false,
                 tree: None,
                 picture: None,
                 seen: Vec::new(),
@@ -115,6 +118,12 @@ impl Fake {
     /// A backend that does not say whether an element is a secure field.
     pub fn with_silent_facts(self) -> Fake {
         locked(&self.inner).silent = true;
+        self
+    }
+
+    /// A window that does not change when it is worked: the frame stays, so that nothing but the person's yes stands between a second ask and a second click.
+    pub fn with_steady_frames(self) -> Fake {
+        locked(&self.inner).steady = true;
         self
     }
 
@@ -332,7 +341,9 @@ impl Inner {
             Some("type") => self.typed.push((name, action["text"].as_str().unwrap_or_default().to_string())),
             _ => return no(Code::Failed, "the fake does only click and type"),
         }
-        self.frame += 1;
+        if !self.steady {
+            self.frame += 1;
+        }
         self.with_seen(json!({ "v": 1, "ok": true, "reason": "done", "evidence": { "after": "the window changed" } }))
     }
 }
