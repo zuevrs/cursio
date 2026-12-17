@@ -46,6 +46,12 @@ pub enum Refused {
     NotStopped(String),
     /// A stop may have been made, and it cannot be told.
     StopUnproven(String),
+    /// The Thread that asked is no task's Thread.
+    NotATasksThread,
+    /// An answer was refused at the door, for certain: the question is open as it was.
+    NotAnswered(String),
+    /// An answer may have reached the Thread, and it cannot be told.
+    AnswerUnproven(String),
 }
 
 impl From<Fault> for Refused {
@@ -91,6 +97,9 @@ impl fmt::Display for Refused {
             Refused::SendUnproven(why) => write!(out, "it cannot be told whether the message arrived, so it is not sent again for this press until you say what became of it: {why}"),
             Refused::NotStopped(why) => write!(out, "the Thread was not stopped: {why}"),
             Refused::StopUnproven(why) => write!(out, "it cannot be told whether the Thread was stopped: {why}"),
+            Refused::NotATasksThread => out.write_str("that Thread is not the Thread of any task"),
+            Refused::NotAnswered(why) => write!(out, "the answer was not given: {why}"),
+            Refused::AnswerUnproven(why) => write!(out, "it cannot be told whether the answer arrived, so it is not sent again until you say what became of it: {why}"),
         }
     }
 }

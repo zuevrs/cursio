@@ -73,6 +73,11 @@ impl OperationId {
         format!("{}-f{seq}", self.0)
     }
 
+    /// What the answer to one question of the task's Thread is known by: a question has one answer.
+    pub fn answer_key(&self, seq: u32) -> String {
+        format!("{}-a{seq}", self.0)
+    }
+
     /// What one try to stop the task's Thread is known by.
     pub fn stop_key(&self, attempt: u32) -> String {
         format!("{}-s{attempt}", self.0)

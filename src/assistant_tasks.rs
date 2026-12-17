@@ -25,8 +25,12 @@
 //! - `dispatch`: saying yes and starting, in one order: every rule is asked, one try is claimed, a Worktree is made where files change, the rules are asked again, then the Thread is started.
 //! - `brief`, `recover`, `restore`: the first message of the Thread, what a person says of a start that could not be proven, and what is done with the tasks when Cursio starts again.
 //! - `follow`, `steer`: a message to the Thread that a task already has (never a second Thread), and stopping the work of one task and no other.
+//! - `ask`, `answer`: a question that a task's Thread asks is kept under the exact id of the request and shown to the conversation that handed the task out; an answer reaches that request or is
+//!   refused (late, expired, taken back, for another Thread). A request for access is never answered here: a person approves it in the Thread that asked.
 //! - `refusal`: why a task was not written down or not started, in words that say what to do.
 
+pub mod answer;
+pub mod ask;
 pub mod book;
 mod brief;
 pub mod dispatch;
@@ -45,6 +49,8 @@ pub mod restore;
 pub mod steer;
 pub mod store;
 
+#[cfg(test)]
+mod ask_tests;
 #[cfg(test)]
 mod dispatch_tests;
 #[cfg(test)]
@@ -140,6 +146,18 @@ pub enum Fault {
     StopBusy,
     /// The Worktree is the Worktree of another task.
     PlaceTaken,
+    /// The task has no question with that request id.
+    NoQuestion,
+    /// The answer is for an older question that had the same request id: the agent used the id again.
+    StaleQuestion,
+    /// The question is not open any more (the words say why).
+    QuestionClosed(&'static str),
+    /// A request for access is approved by a person in the Thread that asked, and is never answered through the tasks.
+    AccessAsk,
+    /// An answer is being sent right now by this run (`here`), or was when Cursio last stopped.
+    Answering { here: bool },
+    /// It cannot be told whether an answer to this question arrived.
+    AnswerUnproven,
 }
 
 impl std::fmt::Display for Fault {
@@ -168,6 +186,13 @@ impl std::fmt::Display for Fault {
             Fault::FollowUnproven => out.write_str("it cannot be told whether the follow-up with this press arrived: say what became of it before it is sent again"),
             Fault::StopBusy => out.write_str("the task is being stopped right now"),
             Fault::PlaceTaken => out.write_str("that Worktree is the Worktree of another task"),
+            Fault::NoQuestion => out.write_str("the task asked no such question"),
+            Fault::StaleQuestion => out.write_str("that question was asked again since: answer the newer one"),
+            Fault::QuestionClosed(why) => write!(out, "that question is not open any more: {why}"),
+            Fault::AccessAsk => out.write_str("this asks for access: a person approves it in the Thread that asked, and it is not answered here"),
+            Fault::Answering { here: true } => out.write_str("an answer is being sent right now"),
+            Fault::Answering { here: false } => out.write_str("an answer was being sent when Cursio last stopped: say what became of it before another is sent"),
+            Fault::AnswerUnproven => out.write_str("it cannot be told whether the answer to this question arrived: say what became of it before it is sent again"),
         }
     }
 }

@@ -113,21 +113,46 @@ pub struct Start {
     pub at: u64,
 }
 
+/// What was asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AskKind {
+    /// A question that can be answered in words, by the conversation that handed the task out or by a person.
+    #[default]
+    Question,
+    /// A request for access (to run something, to change something, to reach something). A person approves it in the Thread that asked, on the approval path that Thread already has:
+    /// it is never answered through the tasks, by anyone.
+    Access,
+}
+
 /// What became of a question.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum AskState {
     #[default]
     Open,
-    Answered { at: u64, by: String },
+    /// The Thread has the answer: when, by whom (`person` or `assistant`), and the digest of the words, so that the same answer again is the same.
+    Answered {
+        at: u64,
+        by: String,
+        #[serde(default)]
+        digest: String,
+    },
+    /// Its time ran out before it was answered.
     Expired { at: u64 },
+    /// The Thread does not wait for it any more: it was stopped, is gone, or took the question back.
     Withdrawn { at: u64 },
+    /// An answer was marked and is being sent now by `run`, or was when Cursio last stopped.
+    Sending { at: u64, by: String, run: String, digest: String },
+    /// An answer may or may not have reached the Thread: it is not sent again until a person says what became of it.
+    Unproven { at: u64, by: String, why: String, digest: String },
 }
 
 /// A question that the Thread of a task asked.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Asked {
-    /// The id the agent gave the request: the one thing that an answer is matched on.
+    /// The id the agent gave the request: the one thing that an answer is matched on, exactly. Agents number their requests from the start in every Thread, so it is only ever read together with
+    /// the task.
     pub request: String,
     /// How many questions the task had before this one, so that an id that an agent uses again is a new question.
     pub seq: u32,
@@ -138,6 +163,15 @@ pub struct Asked {
     pub until: Option<u64>,
     #[serde(default)]
     pub state: AskState,
+    #[serde(default)]
+    pub kind: AskKind,
+}
+
+impl Asked {
+    /// Whether the Thread still waits for this: it is open, or an answer is on its way or cannot be told.
+    pub fn is_live(&self) -> bool {
+        matches!(self.state, AskState::Open | AskState::Sending { .. } | AskState::Unproven { .. })
+    }
 }
 
 /// What a result is.
@@ -317,9 +351,14 @@ impl Operation {
         }
     }
 
-    /// The question with this request id that is open now, where there is one.
-    pub fn open_ask(&self, request: &str) -> Option<&Asked> {
-        self.asks.iter().find(|ask| ask.request == request && ask.state == AskState::Open)
+    /// The newest question with this request id, where there is one: an id that an agent uses again is a newer question.
+    pub fn ask_named(&self, request: &str) -> Option<&Asked> {
+        self.asks.iter().filter(|ask| ask.request == request).max_by_key(|ask| ask.seq)
+    }
+
+    /// The question with this request id that the Thread still waits for, where there is one.
+    pub fn live_ask(&self, request: &str) -> Option<&Asked> {
+        self.ask_named(request).filter(|ask| ask.is_live())
     }
 }
 

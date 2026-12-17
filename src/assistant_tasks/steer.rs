@@ -28,7 +28,7 @@ pub enum Actor<'a> {
 }
 
 impl Actor<'_> {
-    fn may_steer(self, task: &Operation) -> bool {
+    pub(super) fn may_steer(self, task: &Operation) -> bool {
         match self {
             Actor::Person => true,
             Actor::Parent(caller) => caller.host == task.caller.host && caller.agent == task.caller.agent && caller.thread == task.caller.thread,

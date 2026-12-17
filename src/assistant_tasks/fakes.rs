@@ -1,14 +1,16 @@
 //! Stand-ins for the doors of a task (`ports`), and a rig that wires them to a world of assistants and a file of tasks. No agent is started, no account is read, no network is asked and no
 //! model is called: a "Thread" here is a line in a list that a look can find, say is at rest, or say is gone.
 
+use super::answer::Raised;
+use super::ask::{Question, Route};
 use super::book::Book;
 use super::dispatch::{Dispatched, Dispatcher, Here};
 use super::fixtures::{ACCOUNT, Case, World, case, propose, world};
 use super::id::OperationId;
 use super::limits::Limits;
 use super::phase::{Outcome, Phase};
-use super::ports::{Authority, Failed, Finder, Found, FollowUpRequest, Lookup, Spend, StartRequest, Started, Starter, StopRequest, Verdict};
-use super::record::{Access, Operation};
+use super::ports::{AnswerRequest, Authority, Failed, Finder, Found, FollowUpRequest, Lookup, Spend, StartRequest, Started, Starter, StopRequest, Verdict};
+use super::record::{Access, AskKind, Link, Operation};
 use crate::config::Config;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -36,6 +38,15 @@ pub(super) struct Seen {
 pub(super) struct Message {
     pub key: String,
     pub native: String,
+    pub text: String,
+}
+
+/// One answer that reached a request of a Thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Given {
+    pub key: String,
+    pub native: String,
+    pub request: String,
     pub text: String,
 }
 
@@ -76,6 +87,10 @@ struct State {
     script: VecDeque<Reply>,
     follow_script: VecDeque<Reply>,
     stop_script: VecDeque<Reply>,
+    answer_script: VecDeque<Reply>,
+    /// The requests that Threads wait for an answer to: the Thread and the id it gave.
+    held: Vec<(String, String)>,
+    answers: Vec<Given>,
     sessions: Vec<Session>,
     seen: Vec<Seen>,
     messages: Vec<Message>,
@@ -120,6 +135,31 @@ impl FakeAgents {
     /// What the next stops answer: `Thread` is "it stopped".
     pub fn script_stop(&self, replies: impl IntoIterator<Item = Reply>) {
         self.state.lock().unwrap().stop_script.extend(replies);
+    }
+
+    /// What the next answers answer: `Thread` is "the request has it".
+    pub fn script_answer(&self, replies: impl IntoIterator<Item = Reply>) {
+        self.state.lock().unwrap().answer_script.extend(replies);
+    }
+
+    /// The Thread `native` waits for an answer to its request `request`, as an agent does while a question is open.
+    pub fn hold(&self, native: &str, request: &str) {
+        self.state.lock().unwrap().held.push((native.to_string(), request.to_string()));
+    }
+
+    /// Whether the Thread `native` still waits for its request `request`.
+    pub fn holds(&self, native: &str, request: &str) -> bool {
+        self.state.lock().unwrap().held.iter().any(|(thread, asked)| thread == native && asked == request)
+    }
+
+    /// The Thread no longer waits for the request: it was answered in the Thread itself, or it gave up.
+    pub fn release(&self, native: &str, request: &str) {
+        self.state.lock().unwrap().held.retain(|(thread, asked)| !(thread == native && asked == request));
+    }
+
+    /// The answers that reached a request, in order.
+    pub fn answers(&self) -> Vec<Given> {
+        self.state.lock().unwrap().answers.clone()
     }
 
     /// The messages that reached a Thread, in order.
@@ -207,6 +247,21 @@ impl Starter for FakeAgents {
         deliver(&mut state, reply, request)
     }
 
+    fn answer(&self, request: &AnswerRequest<'_>) -> Result<(), Failed> {
+        let mut state = self.state.lock().unwrap();
+        if !state.sessions.iter().any(|session| session.native == request.native && is_for(session, request.host, request.agent, request.account, request.id)) {
+            return Err(Failed::Nothing("there is no such Thread for this task".to_string()));
+        }
+        if state.answers.iter().any(|have| have.key == request.key) {
+            return Ok(());
+        }
+        if !state.held.iter().any(|(thread, asked)| thread == request.native && asked == request.request) {
+            return Err(Failed::Nothing("the Thread does not wait for that request".to_string()));
+        }
+        let reply = state.answer_script.pop_front().unwrap_or(Reply::Thread);
+        give(&mut state, reply, request)
+    }
+
     fn stop(&self, request: &StopRequest<'_>) -> Result<(), Failed> {
         let mut state = self.state.lock().unwrap();
         if !state.sessions.iter().any(|session| session.native == request.native && is_for(session, request.host, request.agent, request.account, request.id)) {
@@ -259,6 +314,26 @@ fn deliver(state: &mut State, reply: Reply, request: &FollowUpRequest<'_>) -> Re
         for session in state.sessions.iter_mut().filter(|session| session.native == request.native) {
             session.standing = Standing::Live;
         }
+    };
+    match reply {
+        Reply::Thread => {
+            reach(state);
+            Ok(())
+        }
+        Reply::Nothing(why) => Err(Failed::Nothing(why.to_string())),
+        Reply::LostBefore(why) => Err(Failed::Unknown(why.to_string())),
+        Reply::LostAfter(why) => {
+            reach(state);
+            Err(Failed::Unknown(why.to_string()))
+        }
+    }
+}
+
+/// What an answer to a request comes to when the answer of the door is `reply`: the request has it and is no longer waited for, or not.
+fn give(state: &mut State, reply: Reply, request: &AnswerRequest<'_>) -> Result<(), Failed> {
+    let reach = |state: &mut State| {
+        state.answers.push(Given { key: request.key.to_string(), native: request.native.to_string(), request: request.request.to_string(), text: request.text.to_string() });
+        state.held.retain(|(thread, asked)| !(thread == request.native && asked == request.request));
     };
     match reply {
         Reply::Thread => {
@@ -438,6 +513,16 @@ impl Rig {
         match self.dispatcher("run-a").dispatch(&id, &self.here()).unwrap() {
             Dispatched::Started { native, .. } => (id, native),
             other => panic!("a task that waits is started now, not {other:?}"),
+        }
+    }
+
+    /// The Thread `native` of a task asks a question (`kind`) with the request id `request`: the Thread waits for it, and the task is told. Says where it is shown.
+    pub fn asking(&self, native: &str, request: &str, kind: AskKind) -> Route {
+        self.agents.hold(native, request);
+        let from = Link { host: String::new(), agent: "codex".to_string(), thread: native.to_string() };
+        let ask = Question { request, text: "Which of the two parsers do you mean?", kind, until: None };
+        match self.dispatcher("run-a").asked(&from, &ask).unwrap() {
+            Raised::New(route) | Raised::Again(route) => route,
         }
     }
 

@@ -245,6 +245,7 @@ impl Book {
         one.reason = Some(Reason::Stopped);
         one.stopping = None;
         one.note = None;
+        self.withdraw_asks(at, now);
         Ok(())
     }
 

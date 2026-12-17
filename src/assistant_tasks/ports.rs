@@ -74,6 +74,22 @@ pub struct FollowUpRequest<'a> {
     pub message: &'a str,
 }
 
+/// An answer for a question that a Thread asked, and that is still waiting in it.
+#[derive(Clone, Copy, Debug)]
+pub struct AnswerRequest<'a> {
+    pub id: &'a OperationId,
+    /// What this answer is known by (`OperationId::answer_key`): the door treats a second request with the same key as the first.
+    pub key: &'a str,
+    pub host: &'a str,
+    pub account: &'a str,
+    pub agent: &'a str,
+    /// The Thread that asked, and no other.
+    pub native: &'a str,
+    /// The id the agent gave the request, exactly as it gave it: the door gives the answer to that request of that Thread, or refuses.
+    pub request: &'a str,
+    pub text: &'a str,
+}
+
 /// The end of the work of one Thread.
 #[derive(Clone, Copy, Debug)]
 pub struct StopRequest<'a> {
@@ -119,6 +135,12 @@ pub trait Starter: Sync {
     /// Stops the work of one Thread: what it is doing now is cancelled, and the Thread, its history and its folder stay as they are. It never touches another Thread.
     fn stop(&self, _request: &StopRequest<'_>) -> Result<(), Failed> {
         Err(Failed::Nothing("this door does not stop a Thread".to_string()))
+    }
+
+    /// Gives the answer to the request of the Thread that is waiting for it, as that request's answer and not as a message. A request that the Thread does not wait for any more is refused for
+    /// certain. A door that cannot do it refuses for certain, which is what it does until someone makes it.
+    fn answer(&self, _request: &AnswerRequest<'_>) -> Result<(), Failed> {
+        Err(Failed::Nothing("this door does not answer a Thread's question".to_string()))
     }
 }
 

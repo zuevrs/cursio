@@ -62,6 +62,7 @@ impl Book {
                 one.stopping = None;
                 one.reason = None;
                 one.packet.text = None;
+                self.withdraw_asks(at, now);
                 Ok(())
             }
             _ => Err(Fault::Choice("that is not a thing that can have become of a task in the place it is in")),
@@ -78,6 +79,7 @@ impl Book {
         let one = self.go(at, Phase::Interrupted, "marked as gone", now)?;
         one.reason = Some(Reason::Gone);
         one.stopping = None;
+        self.withdraw_asks(at, now);
         Ok(())
     }
 

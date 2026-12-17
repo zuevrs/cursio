@@ -6,6 +6,7 @@
 //!   sure. "Not found" is not proof that nothing was started (a record can be late), so it never makes the task wait to be started again.
 //! - A task that is running in a Thread that the Computer says is not there is interrupted, and what it did stays where it is.
 //! - A task that was started and whose Thread was never written in the assistant's own record gets that link now.
+//! - A question whose time has run out is closed, and an answer that a run that is over was giving is not known to have arrived: a person says what became of it.
 
 use super::Fault;
 use super::book::Book;
@@ -14,7 +15,7 @@ use super::id::OperationId;
 use super::phase::{Phase, Reason};
 use super::ports::Found;
 use super::recover::Choice;
-use super::record::{Child, FollowState, Operation};
+use super::record::{AskState, Child, FollowState, Operation};
 use super::refusal::Refused;
 
 /// What a pass over the tasks did.
@@ -32,6 +33,10 @@ pub struct Restored {
     pub stopped: Vec<OperationId>,
     /// Tasks with a follow-up that a run that is over was sending: it cannot be told whether it arrived (`Dispatcher::settle_follow`).
     pub unsent: Vec<OperationId>,
+    /// Tasks with an answer that a run that is over was giving: it cannot be told whether it arrived (`Dispatcher::settle_answer`).
+    pub unanswered: Vec<OperationId>,
+    /// Tasks that had a question whose time ran out.
+    pub expired: Vec<OperationId>,
 }
 
 impl Dispatcher<'_> {
@@ -50,6 +55,13 @@ impl Dispatcher<'_> {
                     Err(fault) => return Err(fault),
                 }
             }
+            if op.asks.iter().any(|ask| matches!(&ask.state, AskState::Sending { run, .. } if *run != self.run)) {
+                match self.tasks.change(|book, now| book.answers_cut_short(&op.id, self.run, now)) {
+                    Ok(0) | Err(Fault::Phase { .. }) => {}
+                    Ok(_) => done.unanswered.push(op.id.clone()),
+                    Err(fault) => return Err(fault),
+                }
+            }
             match (op.phase, &op.start) {
                 (Phase::Waiting, Some(start)) if start.run != self.run => {
                     let found = self.finder.find(&self.lookup(op, Some(&start.key), None));
@@ -64,6 +76,7 @@ impl Dispatcher<'_> {
                 _ => {}
             }
         }
+        done.expired = self.expire_questions()?;
         for op in self.tasks.read().all() {
             if let Some(Child { native, .. }) = &op.child
                 && !op.linked
