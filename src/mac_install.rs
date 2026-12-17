@@ -43,6 +43,8 @@ mod reopen_tests;
 mod running_tests;
 #[cfg(test)]
 mod swap_tests;
+#[cfg(all(test, target_os = "macos"))]
+mod real_tools_tests;
 
 // The window (`workspace/update_window/mac.rs`) is the one caller of most of what follows: a headless build of the tests has no window, and is told not to count these as unused.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]

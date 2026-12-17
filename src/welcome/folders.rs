@@ -153,6 +153,15 @@ fn real_spelling(dir: &Path) -> PathBuf {
     crate::os_fs::canonical(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
 
+/// Whether two paths are one folder: the system takes them for one place (`os_fs::same_place`), or, on a Unix, they are spelled alike but for the case of their letters and for the way a letter with
+/// a mark is written (`fold::lower`) and the disk has them as one folder. A Mac's disk takes `Work` and `work` for one name, and `й` written whole and written as `и` and a mark; the history of an agent
+/// has the spelling that a shell typed, and the dialog gives the one that the disk keeps. The disk is asked, once for each, only of two paths that spell alike, so that a disk that tells the case
+/// apart (two folders, `Work` and `work`) is not made one, and nothing is asked of a folder that cannot be the one.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    crate::os_fs::same_place(a, b)
+        || (cfg!(unix) && crate::fold::lower(&a.to_string_lossy()) == crate::fold::lower(&b.to_string_lossy()) && real_spelling(a) == real_spelling(b))
+}
+
 /// The rows as this Mac's agents have them: the newest `READ` sessions of every agent that keeps files, made into rows. It reads files
 /// and asks the disk, so the window runs it away from its own thread and shows the page when it has rows.
 pub fn read_here() -> Vec<Folder> {
@@ -184,10 +193,11 @@ impl Pick {
 
     /// The page with a folder that the person gave by hand on it, ticked: at its top, where the newest is, and in place of an earlier one given by hand. A folder that is on the page already
     /// is ticked where it stands, and none is added twice. Two spellings of one place are one folder as the system takes them (Windows does not tell `C:\work\Beta`, `c:/work/beta` and
-    /// `\\?\C:\work\beta` apart), because the dialog and the history of an agent do not spell a folder the same way.
+    /// `\\?\C:\work\beta` apart, nor does a Mac tell a letter written whole from the same letter written as a letter and a mark), because the dialog and the history of an agent do not spell a
+    /// folder the same way.
     pub fn with_chosen(page: Option<Pick>, chosen: Folder) -> Pick {
         let mut rows = page.map(|page| page.rows).unwrap_or_default();
-        if let Some(at) = rows.iter().position(|row| crate::os_fs::same_place(&row.path, &chosen.path)) {
+        if let Some(at) = rows.iter().position(|row| same_folder(&row.path, &chosen.path)) {
             return Pick { rows, ticked: at };
         }
         rows.retain(|row| row.agent.is_some());
@@ -245,6 +255,10 @@ mod text_folding_tests;
 #[cfg(test)]
 #[path = "folders/by_hand_tests.rs"]
 mod by_hand_tests;
+
+#[cfg(all(test, unix))]
+#[path = "folders/mac_spelling_tests.rs"]
+mod mac_spelling_tests;
 
 #[cfg(test)]
 mod tests {
