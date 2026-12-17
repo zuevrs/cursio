@@ -9,8 +9,8 @@ use super::fixtures::{ACCOUNT, Case, World, case, propose, world};
 use super::id::OperationId;
 use super::limits::Limits;
 use super::phase::{Outcome, Phase};
-use super::ports::{AnswerRequest, Authority, Failed, Finder, Found, FollowUpRequest, Lookup, Spend, StartRequest, Started, Starter, StopRequest, Verdict};
-use super::record::{Access, AskKind, Link, Operation};
+use super::ports::{AnswerRequest, Authority, Failed, Finder, Found, FollowUpRequest, Lookup, Notice, Parent, Shown, Spend, StartRequest, Started, Starter, StopRequest, Verdict};
+use super::record::{Access, AskKind, Caller, Kind, Link, Operation};
 use crate::config::Config;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -458,12 +458,125 @@ impl Spend for FakeSpend {
     }
 }
 
+/// One notice that reached a conversation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Heard {
+    /// The conversation, by the name its agent gave it.
+    pub to: String,
+    pub task: OperationId,
+    pub title: String,
+    pub key: String,
+    pub kind: Kind,
+    pub text: String,
+    pub cut: bool,
+    pub link: Link,
+    pub receipt: String,
+}
+
+#[derive(Default)]
+struct ParentState {
+    closed: Vec<String>,
+    blind: bool,
+    refusals: usize,
+    script: VecDeque<Reply>,
+    heard: Vec<Heard>,
+}
+
+/// Conversations that are stand-ins: open until one is closed, each noticed by key (a second notice with the same key is the first), and able to say whether it has a notice.
+pub(super) struct FakeParent {
+    state: Mutex<ParentState>,
+}
+
+impl FakeParent {
+    pub fn new() -> FakeParent {
+        FakeParent { state: Mutex::default() }
+    }
+
+    /// The conversation `thread` is closed from now on (or open again): a notice for it is refused for certain while it is.
+    pub fn close(&self, thread: &str, closed: bool) {
+        let mut state = self.state.lock().unwrap();
+        state.closed.retain(|have| have != thread);
+        if closed {
+            state.closed.push(thread.to_string());
+        }
+    }
+
+    /// How many notices were refused because their conversation was closed.
+    pub fn refusals(&self) -> usize {
+        self.state.lock().unwrap().refusals
+    }
+
+    /// Asking whether a conversation has a notice cannot be answered.
+    pub fn blind(&self, on: bool) {
+        self.state.lock().unwrap().blind = on;
+    }
+
+    /// What the next notices answer, in order: `Thread` is "the conversation has it".
+    pub fn script(&self, replies: impl IntoIterator<Item = Reply>) {
+        self.state.lock().unwrap().script.extend(replies);
+    }
+
+    /// The notices that reached a conversation, in order.
+    pub fn heard(&self) -> Vec<Heard> {
+        self.state.lock().unwrap().heard.clone()
+    }
+}
+
+impl Parent for FakeParent {
+    fn tell(&self, notice: &Notice<'_>) -> Result<String, Failed> {
+        let mut state = self.state.lock().unwrap();
+        if let Some(have) = state.heard.iter().find(|have| have.key == notice.key && have.to == notice.to.thread) {
+            return Ok(have.receipt.clone());
+        }
+        if state.closed.contains(&notice.to.thread) {
+            state.refusals += 1;
+            return Err(Failed::Nothing("the conversation is closed".to_string()));
+        }
+        let reach = |state: &mut ParentState| {
+            let receipt = format!("seen-{}", state.heard.len() + 1);
+            state.heard.push(Heard {
+                to: notice.to.thread.clone(),
+                task: notice.task.clone(),
+                title: notice.title.to_string(),
+                key: notice.key.to_string(),
+                kind: notice.kind,
+                text: notice.text.to_string(),
+                cut: notice.cut,
+                link: notice.link.clone(),
+                receipt: receipt.clone(),
+            });
+            receipt
+        };
+        match state.script.pop_front().unwrap_or(Reply::Thread) {
+            Reply::Thread => Ok(reach(&mut state)),
+            Reply::Nothing(why) => Err(Failed::Nothing(why.to_string())),
+            Reply::LostBefore(why) => Err(Failed::Unknown(why.to_string())),
+            Reply::LostAfter(why) => {
+                reach(&mut state);
+                Err(Failed::Unknown(why.to_string()))
+            }
+        }
+    }
+
+    fn shown(&self, to: &Caller, key: &str) -> Shown {
+        let state = self.state.lock().unwrap();
+        if state.blind {
+            return Shown::Unknown;
+        }
+        match state.heard.iter().find(|have| have.key == key && have.to == to.thread) {
+            Some(have) => Shown::Has { receipt: have.receipt.clone() },
+            None => Shown::Hasnt,
+        }
+    }
+}
+
 /// A world of assistants and a file of tasks, with the doors of a task wired to stand-ins.
 pub(super) struct Rig {
     pub world: World,
     pub agents: FakeAgents,
     pub authority: FakeAuthority,
     pub spend: FakeSpend,
+    pub parent: FakeParent,
     pub config: Config,
 }
 
@@ -473,7 +586,7 @@ impl Rig {
     }
 
     pub fn with(tag: &str, agents: FakeAgents) -> Rig {
-        Rig { world: world(tag), agents, authority: FakeAuthority::covering("grant-1"), spend: FakeSpend::default(), config: Config::default() }
+        Rig { world: world(tag), agents, authority: FakeAuthority::covering("grant-1"), spend: FakeSpend::default(), parent: FakeParent::new(), config: Config::default() }
     }
 
     /// What a start is made in: the agent signed in as the account that tasks are asked for.
@@ -487,7 +600,7 @@ impl Rig {
     }
 
     pub fn dispatcher_with<'a>(&'a self, run: &'a str, limits: Limits) -> Dispatcher<'a> {
-        Dispatcher::new(&self.world.tasks, &self.world.people, &self.agents, &self.agents, run).granting(&self.authority).metered(&self.spend).limited(limits)
+        Dispatcher::new(&self.world.tasks, &self.world.people, &self.agents, &self.agents, run).granting(&self.authority).metered(&self.spend).reporting_to(&self.parent).limited(limits)
     }
 
     /// A read-only task for the whole project, written down and nothing more.

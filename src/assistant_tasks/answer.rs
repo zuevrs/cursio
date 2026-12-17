@@ -47,7 +47,7 @@ pub enum Answered {
 
 impl Dispatcher<'_> {
     /// The id of the task whose own Thread `from` is.
-    fn task_of(&self, from: &Link) -> Result<OperationId, Refused> {
+    pub(super) fn task_of(&self, from: &Link) -> Result<OperationId, Refused> {
         self.tasks.read().child_of_thread(&from.host, &from.agent, &from.thread).map(|one| one.id.clone()).ok_or(Refused::NotATasksThread)
     }
 

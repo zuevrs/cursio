@@ -1,15 +1,16 @@
-//! What a task needs of the rest of the program, as four narrow doors. The tasks decide WHEN something may happen and WHAT is written down about it; the doors are how it is asked, and each one
+//! What a task needs of the rest of the program, as five narrow doors. The tasks decide WHEN something may happen and WHAT is written down about it; the doors are how it is asked, and each one
 //! has a stand-in in the tests, so that the whole path of a task is exercised without an agent, an account or a network.
 //!
 //! - `Authority`: is this task covered by a grant? The default, `NoGrants`, covers nothing, so a task cannot be started until whoever owns the grants has put theirs in its place.
 //! - `Starter`: start a Thread for a task, through the same door that a person's own start and a Manager's helper go through (never by typing into a terminal).
 //! - `Finder`: look for a Thread by the key it was started with or by its id, to prove what became of a start that was not answered or of a Thread after a restart.
 //! - `Spend`: has the folder's budget been spent?
+//! - `Parent`: tell the conversation that handed the task out what became of it.
 //!
-//! All four are `Sync`, so that two presses at one moment in two threads can share one `Dispatcher` (which is what a double press is).
+//! All five are `Sync`, so that two presses at one moment in two threads can share one `Dispatcher` (which is what a double press is).
 
 use super::id::OperationId;
-use super::record::{Access, Operation};
+use super::record::{Access, Caller, Kind, Link, Operation};
 use std::path::Path;
 
 /// What the owner of the grants says of a task.
@@ -37,6 +38,57 @@ pub struct NoGrants;
 impl Authority for NoGrants {
     fn check(&self, _task: &Operation) -> Verdict {
         Verdict::Refused("no grant lets an assistant hand work to another agent yet".to_string())
+    }
+}
+
+/// What the conversation that handed a task out is told when the task is over.
+#[derive(Clone, Copy, Debug)]
+pub struct Notice<'a> {
+    /// The conversation that is told: the one that handed the task out.
+    pub to: &'a Caller,
+    pub task: &'a OperationId,
+    pub title: &'a str,
+    /// What the notice is known by (`OperationId::report_key`): the door treats a second notice with the same key as the first.
+    pub key: &'a str,
+    pub kind: Kind,
+    /// The Thread's own last words, bounded; `cut` says whether there was more.
+    pub text: &'a str,
+    pub cut: bool,
+    /// Where the whole of it is: the Thread that did the work.
+    pub link: &'a Link,
+}
+
+/// What the parent's side knows of a notice, when it is asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// It has the notice under this key: this is what it acknowledged it with.
+    Has { receipt: String },
+    /// It was asked and has nothing under the key.
+    Hasnt,
+    /// It could not be asked.
+    Unknown,
+}
+
+/// The way to the conversation that handed a task out. It puts the result where that conversation shows it, through the same door that any message to a Thread goes through: nothing is typed
+/// into a terminal, and no model is asked to write it.
+pub trait Parent: Sync {
+    /// Tells the conversation, once for the key. The receipt is what its side acknowledged it with. A conversation that is closed or cannot be reached refuses for certain (`Failed::Nothing`),
+    /// and the result is kept and told when it is open again.
+    fn tell(&self, notice: &Notice<'_>) -> Result<String, Failed>;
+
+    /// Whether the conversation has the notice with this key, so that a restart can prove a delivery whose answer was lost.
+    fn shown(&self, _to: &Caller, _key: &str) -> Shown {
+        Shown::Unknown
+    }
+}
+
+/// The way to the parent that is in place until a real one is: nothing is delivered, so every result is kept and owed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoParent;
+
+impl Parent for NoParent {
+    fn tell(&self, _notice: &Notice<'_>) -> Result<String, Failed> {
+        Err(Failed::Nothing("no way to the conversation that handed the task out is in place yet".to_string()))
     }
 }
 

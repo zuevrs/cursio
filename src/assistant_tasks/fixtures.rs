@@ -7,7 +7,7 @@ use super::id::OperationId;
 use super::life::{Draft, Proposed};
 use super::limits::Limits;
 use super::propose::Proposal;
-use super::record::{Access, Caller, Executor, Origin};
+use super::record::{Access, Caller, Executor, Link, Origin};
 use super::refusal::Refused;
 use super::store::Tasks;
 use crate::agents_health::{self, Health};
@@ -104,6 +104,11 @@ impl Case {
 /// The Thread of the assistant's own conversation, by the name that the agent gave it.
 pub(super) fn parent(thread: &str) -> Caller {
     Caller { host: String::new(), agent: "claude".into(), thread: thread.into(), binding: None }
+}
+
+/// Where the Thread `native` of a task is, as an event of that Thread says it: an agent called codex, on this Computer.
+pub(super) fn child(native: &str) -> Link {
+    Link { host: String::new(), agent: "codex".into(), thread: native.into() }
 }
 
 /// A read-only task for the whole project, asked for by the press `press` from the Thread `parent-1`.

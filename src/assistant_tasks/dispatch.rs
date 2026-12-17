@@ -16,7 +16,7 @@ use super::brief;
 use super::id::OperationId;
 use super::limits::Limits;
 use super::phase::Phase;
-use super::ports::{Authority, Failed, Finder, Found, Lookup, NoGrants, Spend, StartRequest, Starter, Unmetered, Verdict};
+use super::ports::{Authority, Failed, Finder, Found, Lookup, NoGrants, NoParent, Parent, Spend, StartRequest, Starter, Unmetered, Verdict};
 use super::record::{Access, Basis, Child, Executor, Operation, Place, Start};
 use super::refusal::Refused;
 use super::store::Tasks;
@@ -56,6 +56,8 @@ pub struct Dispatcher<'a> {
     pub starter: &'a dyn Starter,
     pub finder: &'a dyn Finder,
     pub spend: &'a dyn Spend,
+    /// The way to the conversation that handed a task out, to tell it what became of the task.
+    pub parent: &'a dyn Parent,
     pub limits: Limits,
     /// What this run of Cursio marks its tries with (`id::run_token`): a try that another run marked is one that a restart interrupted.
     pub run: &'a str,
@@ -64,7 +66,7 @@ pub struct Dispatcher<'a> {
 impl<'a> Dispatcher<'a> {
     /// The doors with nothing granted and no budget looked at: every yes and every start is refused until `granting` puts the owner of the grants in place.
     pub fn new(tasks: &'a Tasks, people: &'a People, starter: &'a dyn Starter, finder: &'a dyn Finder, run: &'a str) -> Dispatcher<'a> {
-        Dispatcher { tasks, people, authority: &NoGrants, starter, finder, spend: &Unmetered, limits: Limits::default(), run }
+        Dispatcher { tasks, people, authority: &NoGrants, starter, finder, spend: &Unmetered, parent: &NoParent, limits: Limits::default(), run }
     }
 
     /// The same, with this owner of the grants.
@@ -75,6 +77,11 @@ impl<'a> Dispatcher<'a> {
     /// The same, with this budget looked at.
     pub fn metered(self, spend: &'a dyn Spend) -> Dispatcher<'a> {
         Dispatcher { spend, ..self }
+    }
+
+    /// The same, with this way to the conversation that handed each task out.
+    pub fn reporting_to(self, parent: &'a dyn Parent) -> Dispatcher<'a> {
+        Dispatcher { parent, ..self }
     }
 
     /// The same, with these caps.

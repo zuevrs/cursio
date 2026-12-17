@@ -64,10 +64,15 @@ pub struct Route {
     pub until: Option<u64>,
 }
 
-/// What an agent said, made safe to keep: control characters other than line breaks and tabs are spaces, and no more than `MOST_QUESTION` bytes.
-fn clean(text: &str) -> String {
+/// What an agent said, made safe to keep: control characters other than line breaks and tabs are spaces, and the ends are trimmed.
+pub(super) fn plain(text: &str) -> String {
     let plain: String = text.chars().map(|one| if one.is_control() && !matches!(one, '\n' | '\t') { ' ' } else { one }).collect();
-    crate::graphemes::head_bytes(plain.trim(), MOST_QUESTION).to_string()
+    plain.trim().to_string()
+}
+
+/// A question as it is kept: plain, and no more than `MOST_QUESTION` bytes.
+fn clean(text: &str) -> String {
+    crate::graphemes::head_bytes(&plain(text), MOST_QUESTION).to_string()
 }
 
 /// The words of an answer as they may be given: something to say, no longer than `MOST_ANSWER`, and no control characters but line breaks and tabs.

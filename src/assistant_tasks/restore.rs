@@ -7,15 +7,16 @@
 //! - A task that is running in a Thread that the Computer says is not there is interrupted, and what it did stays where it is.
 //! - A task that was started and whose Thread was never written in the assistant's own record gets that link now.
 //! - A question whose time has run out is closed, and an answer that a run that is over was giving is not known to have arrived: a person says what became of it.
+//! - A result that a run that is over was telling is looked for in the conversation that was to have it: where it is there, it is delivered; else a person says what became of it.
 
 use super::Fault;
 use super::book::Book;
 use super::dispatch::Dispatcher;
 use super::id::OperationId;
 use super::phase::{Phase, Reason};
-use super::ports::Found;
+use super::ports::{Found, Shown};
 use super::recover::Choice;
-use super::record::{AskState, Child, FollowState, Operation};
+use super::record::{AskState, Child, Delivery, FollowState, Operation};
 use super::refusal::Refused;
 
 /// What a pass over the tasks did.
@@ -37,6 +38,10 @@ pub struct Restored {
     pub unanswered: Vec<OperationId>,
     /// Tasks that had a question whose time ran out.
     pub expired: Vec<OperationId>,
+    /// Results whose delivery could not be proven and that the parent's side showed it has: they are delivered now.
+    pub delivered: Vec<OperationId>,
+    /// Results whose delivery cannot be proven: a person says what became of them (`Dispatcher::settle_delivery`).
+    pub undelivered: Vec<OperationId>,
 }
 
 impl Dispatcher<'_> {
@@ -77,6 +82,7 @@ impl Dispatcher<'_> {
             }
         }
         done.expired = self.expire_questions()?;
+        self.look_at_deliveries(&mut done)?;
         for op in self.tasks.read().all() {
             if let Some(Child { native, .. }) = &op.child
                 && !op.linked
@@ -86,6 +92,33 @@ impl Dispatcher<'_> {
             }
         }
         Ok(done)
+    }
+
+    /// A result that a run that is over was telling has no answer, so it is not sure. Every result that is not sure is looked for in the conversation that was to have it: where that has the
+    /// notice, the result is delivered; where it has not, or cannot be asked, a person says what became of it. Nothing is told again here.
+    fn look_at_deliveries(&self, done: &mut Restored) -> Result<(), Fault> {
+        for op in self.tasks.read().all() {
+            if op.phase == Phase::Ended && matches!(&op.delivery, Delivery::Sending { run, .. } if *run != self.run) {
+                match self.tasks.change(|book, now| book.delivery_cut_short(&op.id, self.run, now)) {
+                    Ok(_) | Err(Fault::Phase { .. }) => {}
+                    Err(fault) => return Err(fault),
+                }
+            }
+        }
+        for op in self.tasks.read().all() {
+            if op.phase != Phase::Ended || op.report.is_none() || !matches!(op.delivery, Delivery::Unproven { .. }) {
+                continue;
+            }
+            match self.parent.shown(&op.caller, &op.id.report_key(op.round)) {
+                Shown::Has { receipt } => match self.tasks.change(|book, now| book.delivered(&op.id, &receipt, now)) {
+                    Ok(()) => done.delivered.push(op.id.clone()),
+                    Err(Fault::Phase { .. } | Fault::NotClaimed(_)) => {}
+                    Err(fault) => return Err(fault),
+                },
+                Shown::Hasnt | Shown::Unknown => done.undelivered.push(op.id.clone()),
+            }
+        }
+        Ok(())
     }
 
     /// A task that runs: its Thread is looked for. A Thread that is not there makes it interrupted; a stop that a run that is over was making is settled where the Thread shows it: at rest is

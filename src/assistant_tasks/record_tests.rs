@@ -118,7 +118,7 @@ fn a_task_counts_against_the_caps_only_while_it_uses_a_place_and_is_let_go_of_on
     }
     one.phase = Phase::Ended;
     assert!(one.is_settled(), "over, with no result owed to anyone");
-    one.report = Some(Report { kind: Kind::Result, text: "done".into(), at: 9, link: Link { host: String::new(), agent: "codex".into(), thread: "child".into() } });
+    one.report = Some(Report { kind: Kind::Result, text: "done".into(), at: 9, link: Link { host: String::new(), agent: "codex".into(), thread: "child".into() }, cut: false });
     assert!(one.owes_delivery() && !one.is_settled(), "the parent has not been told yet");
     one.delivery = Delivery::Delivered { at: 10, receipt: "r".into() };
     assert!(!one.owes_delivery() && one.is_settled());

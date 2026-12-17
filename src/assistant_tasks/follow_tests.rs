@@ -16,7 +16,7 @@ fn say<'a>(id: &'a OperationId, press: &'a str, text: &'a str) -> FollowUp<'a> {
 
 /// What the Thread `native` said when it was done: a result that is owed or has been delivered.
 fn with_result(rig: &Rig, id: &OperationId, native: &str, delivery: Delivery) {
-    let report = Report { kind: Kind::Result, text: "all of it is checked".to_string(), at: 5, link: Link { host: String::new(), agent: "codex".to_string(), thread: native.to_string() } };
+    let report = Report { kind: Kind::Result, text: "all of it is checked".to_string(), at: 5, link: Link { host: String::new(), agent: "codex".to_string(), thread: native.to_string() }, cut: false };
     rig.world
         .tasks
         .change(|book, now| {

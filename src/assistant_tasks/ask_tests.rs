@@ -5,17 +5,12 @@ use super::Fault;
 use super::answer::{Answered, Raised, Reply as Say};
 use super::ask::{MOST_ASKS, MOST_QUESTION, Question};
 use super::fakes::{Given, Reply, Rig, Standing};
-use super::fixtures::parent;
+use super::fixtures::{child, parent};
 use super::id::OperationId;
 use super::phase::Phase;
 use super::record::{AskKind, AskState, Caller, Link};
 use super::refusal::Refused;
 use super::steer::Actor;
-
-/// Where a Thread of an agent called codex is, as an event of that Thread says it.
-fn from(native: &str) -> Link {
-    Link { host: String::new(), agent: "codex".to_string(), thread: native.to_string() }
-}
 
 fn say<'a>(id: &'a OperationId, request: &'a str, seq: u32, text: &'a str) -> Say<'a> {
     Say { id, by: Actor::Person, request, seq, text }
@@ -43,7 +38,7 @@ fn a_duplicate_event_is_one_question_and_an_id_that_is_used_again_is_a_new_one()
     let (id, native) = rig.running("press-1");
     let route = rig.asking(&native, "7", AskKind::Question);
     let ask = Question { request: "7", text: "Which of the two parsers do you mean?", kind: AskKind::Question, until: None };
-    assert_eq!(rig.dispatcher("run-b").asked(&from(&native), &ask).unwrap(), Raised::Again(route));
+    assert_eq!(rig.dispatcher("run-b").asked(&child(&native), &ask).unwrap(), Raised::Again(route));
     assert_eq!(rig.op(&id).asks.len(), 1);
 
     rig.dispatcher("run-a").answer(&say(&id, "7", 1, "the first one"), &rig.here()).unwrap();
@@ -132,8 +127,8 @@ fn a_request_for_access_is_never_answered_through_the_tasks() {
 
     // The person approves it in the Thread that asked; the Thread says it is not waiting any more, and the task goes on.
     rig.agents.release(&native, "9");
-    rig.dispatcher("run-a").question_closed(&from(&native), "9").unwrap();
-    rig.dispatcher("run-a").question_closed(&from(&native), "9").unwrap();
+    rig.dispatcher("run-a").question_closed(&child(&native), "9").unwrap();
+    rig.dispatcher("run-a").question_closed(&child(&native), "9").unwrap();
     let task = rig.op(&id);
     assert_eq!(task.phase, Phase::Running);
     assert!(matches!(task.asks[0].state, AskState::Withdrawn { .. }));
@@ -233,7 +228,7 @@ fn a_question_that_ran_out_of_time_is_closed_and_a_late_answer_is_refused() {
     let (id, native) = rig.running("press-1");
     rig.agents.hold(&native, "1");
     let ask = Question { request: "1", text: "Which of the two parsers do you mean?", kind: AskKind::Question, until: Some(999) };
-    assert!(matches!(rig.dispatcher("run-a").asked(&from(&native), &ask).unwrap(), Raised::New(_)));
+    assert!(matches!(rig.dispatcher("run-a").asked(&child(&native), &ask).unwrap(), Raised::New(_)));
     assert_eq!(rig.op(&id).phase, Phase::NeedsAnswer);
 
     let late = rig.dispatcher("run-a").answer(&say(&id, "1", 1, "the first parser"), &rig.here()).unwrap_err();
@@ -252,7 +247,7 @@ fn the_sweep_closes_only_the_questions_that_are_due() {
     for (native, until) in [(&due_thread, 1_000), (&later_thread, 1_001)] {
         rig.agents.hold(native, "1");
         let ask = Question { request: "1", text: "Which one?", kind: AskKind::Question, until: Some(until) };
-        rig.dispatcher("run-a").asked(&from(native), &ask).unwrap();
+        rig.dispatcher("run-a").asked(&child(native), &ask).unwrap();
     }
     assert_eq!(rig.dispatcher("run-a").expire_questions().unwrap(), vec![due.clone()]);
     assert!(rig.dispatcher("run-a").expire_questions().unwrap().is_empty(), "said once");
@@ -287,12 +282,12 @@ fn only_the_thread_of_a_task_that_runs_can_ask() {
     let rig = Rig::new("ask-source");
     let (id, native) = rig.running("press-1");
     let ask = Question { request: "1", text: "Which one?", kind: AskKind::Question, until: None };
-    assert_eq!(rig.dispatcher("run-a").asked(&from("thread-99"), &ask).unwrap_err(), Refused::NotATasksThread);
+    assert_eq!(rig.dispatcher("run-a").asked(&child("thread-99"), &ask).unwrap_err(), Refused::NotATasksThread);
     let handed_out_from = Link { host: String::new(), agent: "claude".to_string(), thread: "parent-1".to_string() };
     assert_eq!(rig.dispatcher("run-a").asked(&handed_out_from, &ask).unwrap_err(), Refused::NotATasksThread, "the conversation that handed the task out is not its Thread");
 
     rig.dispatcher("run-a").stop(&id, Actor::Person).unwrap();
-    let refused = rig.dispatcher("run-a").asked(&from(&native), &ask).unwrap_err();
+    let refused = rig.dispatcher("run-a").asked(&child(&native), &ask).unwrap_err();
     assert!(matches!(refused, Refused::Fault(Fault::Phase { phase: Phase::Interrupted, .. })), "{refused}");
     assert!(rig.op(&id).asks.is_empty());
 }
@@ -321,13 +316,13 @@ fn the_questions_a_task_may_have_waiting_are_bounded_and_a_closed_one_makes_room
         rig.asking(&native, &format!("r{n}"), AskKind::Question);
     }
     let ask = Question { request: "r-more", text: "One more?", kind: AskKind::Question, until: None };
-    let refused = rig.dispatcher("run-a").asked(&from(&native), &ask).unwrap_err();
+    let refused = rig.dispatcher("run-a").asked(&child(&native), &ask).unwrap_err();
     assert!(matches!(refused, Refused::Fault(Fault::Full { most: MOST_ASKS, .. })), "{refused}");
 
     rig.dispatcher("run-a").answer(&say(&id, "r1", 1, "the first parser"), &rig.here()).unwrap();
     assert_eq!(rig.op(&id).phase, Phase::NeedsAnswer, "seven are still waited for");
     rig.agents.hold(&native, "r-more");
-    assert!(matches!(rig.dispatcher("run-a").asked(&from(&native), &ask).unwrap(), Raised::New(_)));
+    assert!(matches!(rig.dispatcher("run-a").asked(&child(&native), &ask).unwrap(), Raised::New(_)));
     let task = rig.op(&id);
     assert_eq!(task.asks.len(), MOST_ASKS);
     assert!(task.asks.iter().all(|ask| ask.request != "r1"), "the closed one made room");
@@ -352,12 +347,12 @@ fn what_an_agent_says_is_kept_as_one_bounded_piece_and_its_request_id_exactly() 
     let long = format!("{}\u{7}{}", "x".repeat(MOST_QUESTION), "y".repeat(500));
     rig.agents.hold(&native, "1");
     let ask = Question { request: "1", text: &long, kind: AskKind::Question, until: None };
-    rig.dispatcher("run-a").asked(&from(&native), &ask).unwrap();
+    rig.dispatcher("run-a").asked(&child(&native), &ask).unwrap();
     let text = rig.op(&id).asks[0].text.clone();
     assert!(text.len() <= MOST_QUESTION && !text.contains('\u{7}') && text.starts_with("xxx"));
 
     let odd = Question { request: " 2\n", ..ask };
-    let refused = rig.dispatcher("run-a").asked(&from(&native), &odd).unwrap_err();
+    let refused = rig.dispatcher("run-a").asked(&child(&native), &odd).unwrap_err();
     assert!(matches!(refused, Refused::Fault(Fault::Text(_))), "{refused}");
     assert_eq!(rig.op(&id).asks.len(), 1);
 }

@@ -20,11 +20,13 @@
 //! - `limits`: how deep, how many at once, and how many may wait for a yes.
 //! - `life`: written down, said yes to, claimed for a start, and what the start came to.
 //! - `propose`: turning a request into a task, after the assistant's own rules (`assistants::permit`) have been asked.
-//! - `ports`: the four doors that a task goes through (grants, starting a Thread, looking for one, the budget), each with a deny-all or no-op default, so that nothing can be started until
-//!   whoever owns the grants has put theirs in its place.
+//! - `ports`: the five doors that a task goes through (grants, starting a Thread, looking for one, the budget, telling the parent), each with a deny-all or no-op default, so that nothing can be
+//!   started until whoever owns the grants has put theirs in its place.
 //! - `dispatch`: saying yes and starting, in one order: every rule is asked, one try is claimed, a Worktree is made where files change, the rules are asked again, then the Thread is started.
 //! - `brief`, `recover`, `restore`: the first message of the Thread, what a person says of a start that could not be proven, and what is done with the tasks when Cursio starts again.
 //! - `follow`, `steer`: a message to the Thread that a task already has (never a second Thread), and stopping the work of one task and no other.
+//! - `deliver`, `report`: what the Thread said when it was done, kept bounded as it said it (no model writes a second summary) with the way to the rest, and told to the conversation that handed the
+//!   task out exactly once: marked before it is told, acknowledged in the file, and kept and told again when the conversation was closed.
 //! - `ask`, `answer`: a question that a task's Thread asks is kept under the exact id of the request and shown to the conversation that handed the task out; an answer reaches that request or is
 //!   refused (late, expired, taken back, for another Thread). A request for access is never answered here: a person approves it in the Thread that asked.
 //! - `refusal`: why a task was not written down or not started, in words that say what to do.
@@ -33,6 +35,7 @@ pub mod answer;
 pub mod ask;
 pub mod book;
 mod brief;
+pub mod deliver;
 pub mod dispatch;
 pub mod file;
 pub mod follow;
@@ -45,6 +48,7 @@ pub mod propose;
 pub mod recover;
 pub mod record;
 pub mod refusal;
+pub mod report;
 pub mod restore;
 pub mod steer;
 pub mod store;
@@ -73,6 +77,8 @@ mod phase_tests;
 mod propose_tests;
 #[cfg(test)]
 mod record_tests;
+#[cfg(test)]
+mod report_tests;
 #[cfg(test)]
 mod restore_tests;
 #[cfg(test)]
@@ -158,6 +164,10 @@ pub enum Fault {
     Answering { here: bool },
     /// It cannot be told whether an answer to this question arrived.
     AnswerUnproven,
+    /// The result is being told to the parent right now by this run (`here`), or was when Cursio last stopped.
+    Delivering { here: bool },
+    /// It cannot be told whether the parent has the result.
+    DeliveryUnproven,
 }
 
 impl std::fmt::Display for Fault {
@@ -193,6 +203,9 @@ impl std::fmt::Display for Fault {
             Fault::Answering { here: true } => out.write_str("an answer is being sent right now"),
             Fault::Answering { here: false } => out.write_str("an answer was being sent when Cursio last stopped: say what became of it before another is sent"),
             Fault::AnswerUnproven => out.write_str("it cannot be told whether the answer to this question arrived: say what became of it before it is sent again"),
+            Fault::Delivering { here: true } => out.write_str("the result is being told to the conversation right now"),
+            Fault::Delivering { here: false } => out.write_str("the result was being told when Cursio last stopped: say what became of it before it is told again"),
+            Fault::DeliveryUnproven => out.write_str("it cannot be told whether the conversation has the result: say what became of it before it is told again"),
         }
     }
 }

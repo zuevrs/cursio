@@ -259,7 +259,7 @@ fn a_task_that_still_owes_its_parent_a_result_is_not_let_go_of_to_make_room() {
     let ids: Vec<OperationId> = (0..MOST_OPERATIONS).map(|at| book.propose(draft(&format!("p{at}")), &wide, 1).unwrap().id).collect();
     book.withdraw(&ids[0], 10).unwrap();
     let at = book.slot(&ids[0]).unwrap();
-    book.op_mut(at).report = Some(Report { kind: Kind::Result, text: "x".into(), at: 10, link: Link { host: String::new(), agent: "codex".into(), thread: "c".into() } });
+    book.op_mut(at).report = Some(Report { kind: Kind::Result, text: "x".into(), at: 10, link: Link { host: String::new(), agent: "codex".into(), thread: "c".into() }, cut: false });
     assert_eq!(book.propose(draft("one-more"), &wide, 11), Err(Fault::Full { what: "tasks", most: MOST_OPERATIONS }));
     assert!(book.get(&ids[0]).is_some());
 }

@@ -192,13 +192,20 @@ pub struct Link {
     pub thread: String,
 }
 
-/// What the parent is told when the task is over: a few words, and the way to the rest.
+/// What the parent is told when the task is over: the Thread's own last words, cut to a bounded size, and the way to the rest.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
     pub kind: Kind,
     pub text: String,
     pub at: u64,
     pub link: Link,
+    /// Whether the words were cut: the whole of them is in the Thread.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cut: bool,
+}
+
+fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 /// Whether the parent has been told.
@@ -210,6 +217,12 @@ pub enum Delivery {
     Owed,
     /// The parent has it, once: the moment, and what the parent's side said to acknowledge it.
     Delivered { at: u64, receipt: String },
+    /// It was marked and is being told now by `run`, or was when Cursio last stopped.
+    Sending { at: u64, run: String },
+    /// It may or may not have reached the parent: it is not told again until a person says what became of it, or the parent's side shows it has it.
+    Unproven { at: u64, why: String },
+    /// A person said that nobody needs it: nothing is owed for it any more.
+    Dropped { at: u64 },
 }
 
 /// How far one follow-up message got.
@@ -327,7 +340,7 @@ impl Operation {
 
     /// Whether the parent is still to be told what became of it.
     pub fn owes_delivery(&self) -> bool {
-        self.report.is_some() && self.delivery == Delivery::Owed
+        self.report.is_some() && !matches!(self.delivery, Delivery::Delivered { .. } | Delivery::Dropped { .. })
     }
 
     /// Whether nothing is left to do for it: it has ended and the parent has what it was owed. Only such a task is ever let go of to make room.
