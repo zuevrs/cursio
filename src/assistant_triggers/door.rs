@@ -171,11 +171,23 @@ impl Door for TaskDoor<'_> {
             Err(refused) => return land(refused, None),
         };
         if let Err(refused) = self.dispatcher.approve(&id, &self.here) {
-            return land(refused, Some(id));
+            return self.after_refusal(refused, id);
         }
         match self.dispatcher.dispatch(&id, &self.here) {
             Ok(Dispatched::Started { native, .. } | Dispatched::Already { native }) => Launched::Started { task: id, native },
-            Err(refused) => land(refused, Some(id)),
+            Err(refused) => self.after_refusal(refused, id),
         }
+    }
+}
+
+impl TaskDoor<'_> {
+    /// A refusal that came after the task was written down. A task that waits for a person's yes (no grant covers it yet), or one whose start cannot be told, is left as it is. Any other refusal ends
+    /// this run for certain, so the task is taken back: no proposal of a run that did not happen is left for someone to say yes to later, and a refused run holds no place in the task layer. A task
+    /// that cannot be taken back (the task layer says it has gone on) is left to the task layer, which knows what it is.
+    fn after_refusal(&self, refused: Refused, task: OperationId) -> Launched {
+        if !matches!(refused, Refused::Grant(_) | Refused::Unproven(_)) {
+            let _ = self.dispatcher.withdraw(&task);
+        }
+        land(refused, Some(task))
     }
 }

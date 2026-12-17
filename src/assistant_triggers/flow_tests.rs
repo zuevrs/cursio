@@ -10,9 +10,10 @@ use super::fixtures::{Grants, How, Reply, Rig, T0, time_want};
 use super::limits::{Caps, Held};
 use super::make::Make;
 use super::notice::NoticeKind;
-use super::record::{Cause, Pause, Quota, Skip, Spent, Stage, State, TriggerId};
+use super::record::{Cause, Pause, Quota, Skip, Spent, Stage, State, TriggerId, press_of};
 use super::settle::CLAIM_GRACE;
 use super::status::Said;
+use crate::assistant_tasks::phase::{Outcome, Phase};
 use crate::assistant_tasks::record::{Access, Caller, Origin};
 use crate::gitops::{LookTrouble, PrEvent};
 use crate::scheduler::github::Heard;
@@ -431,6 +432,19 @@ fn a_start_that_the_agent_refused_for_certain_is_a_failure_of_the_run() {
     }
     assert_eq!(rig.receipt(&id, 4).stage, Stage::Failed);
     assert!(matches!(rig.book().get(&id).unwrap().state, State::Paused { why: Pause::Failures, .. }));
+}
+
+#[test]
+fn a_run_that_was_refused_for_certain_leaves_no_task_for_a_later_yes() {
+    let rig = Rig::new("flow-withdrawn");
+    let id = armed(&rig, "every 1h");
+    rig.agents.script([Reply::Nothing("the agent said no")]);
+    let step = stepped(&rig, T0 + HOUR);
+    assert!(matches!(step.woke.as_slice(), [(_, Woke::Refused { n: Some(2), barred: Barred::NotStarted(_) })]), "{step:?}");
+    let tasks = rig.world.tasks.read();
+    let one = tasks.by_press(&press_of(&id, 2)).expect("the run was written down as a task before the agent refused it");
+    assert_eq!((one.phase, one.outcome), (Phase::Ended, Some(Outcome::Withdrawn)), "taken back, so that nobody can say yes to it later");
+    assert!(one.packet.text.is_none(), "and its brief is let go of");
 }
 
 #[test]
