@@ -333,7 +333,13 @@ fn words_of_another_capture_or_an_older_place_or_a_late_hour_are_stale() {
 #[test]
 fn typed_words_are_read_like_spoken_ones_and_have_no_capture() {
     let state = ctx(Some(lent(Authority::Do)));
-    assert_eq!(decide(&state, &Said::typed("stop")), decide(&state, &Said::heard("c1", "stop")));
+    match (decide(&state, &Said::typed("stop")), decide(&state, &Said::heard("c1", "stop"))) {
+        (Decision::Ask(by_hand), Decision::Ask(by_voice)) => {
+            assert_eq!((by_hand.why, by_hand.request, by_hand.consume), (by_voice.why, by_voice.request, by_voice.consume));
+            assert_eq!(by_hand.evidence, Some(json!({"heard": "typed"})), "only what it says of where the words came from differs");
+        }
+        other => panic!("typing and speaking both ask: {other:?}"),
+    }
 
     let lent = host(Some(lease("do")));
     let mut request = said(&lent, "stop");
