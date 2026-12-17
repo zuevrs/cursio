@@ -16,7 +16,6 @@ use super::Fault;
 use super::book::Book;
 use super::limits::{self, Active, Caps, Held};
 use super::record::{Cause, Missed, Receipt, Skip, Stage, State, TriggerId};
-use crate::assistants::id::AssistantId;
 use serde_json::Map;
 
 /// What an event uses up of the trigger once it is handled.
@@ -254,10 +253,5 @@ impl Book {
         let at = self.slot(id)?;
         self.advance(at, &Advance::Baseline(fingerprint.to_string()), 0);
         Ok(())
-    }
-
-    /// The assistant that a trigger belongs to, for a caller that has only the id.
-    pub fn assistant_of(&self, id: &TriggerId) -> Option<AssistantId> {
-        self.get(id).map(|one| one.assistant.clone())
     }
 }

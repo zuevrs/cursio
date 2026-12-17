@@ -45,21 +45,10 @@ pub const STEP_GAP: i64 = 30;
 const HELD_BACKOFF: i64 = 60;
 /// How long, in seconds, a look that could not be made is left alone before it is tried again.
 const TROUBLE_BACKOFF: i64 = 60;
-/// How many things are told to a person in one go.
-pub const NOTICES_AT_ONCE: usize = 16;
 
 /// What a run of a trigger cost, as far as anyone can say: the agent's own report of its Thread, where it gives one.
 pub trait Meter: Sync {
     fn spent(&self, task: &Operation) -> Option<Spent>;
-}
-
-/// No meter: no figure is known, and none is invented.
-pub struct Unmetered;
-
-impl Meter for Unmetered {
-    fn spent(&self, _task: &Operation) -> Option<Spent> {
-        None
-    }
 }
 
 /// What one wake came to.

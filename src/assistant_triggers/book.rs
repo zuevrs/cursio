@@ -5,7 +5,7 @@
 //! themselves are in `make` (making, switching on and off, pausing), `claim` (taking a place for a run), `landing` (what a start came to) and `settle` (what the Thread came to).
 
 use super::file::{Doc, Found, Loaded};
-use super::record::{Receipt, Stage, Trigger, TriggerId};
+use super::record::{Receipt, Trigger, TriggerId};
 use super::{Fault, MOST_RECEIPTS, MOST_UNREAD};
 use crate::assistants::id::AssistantId;
 use serde_json::{Map, Value};
@@ -157,10 +157,5 @@ impl Book {
         let one = self.trigger_mut(at);
         one.cursor.seq += 1;
         one.cursor.seq
-    }
-
-    /// Whether a receipt of this trigger ended in a way that a run of it did (not skipped, not still open).
-    pub fn ended(stage: Stage) -> bool {
-        !stage.is_open() && stage != Stage::Skipped
     }
 }

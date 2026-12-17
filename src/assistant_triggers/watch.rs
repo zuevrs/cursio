@@ -44,14 +44,6 @@ pub enum Trouble {
     TooBroad(String),
 }
 
-impl Trouble {
-    pub fn words(&self) -> &str {
-        match self {
-            Trouble::Missing(words) | Trouble::Unreadable(words) | Trouble::TooBroad(words) => words,
-        }
-    }
-}
-
 /// What a look found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seen {

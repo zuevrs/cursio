@@ -16,12 +16,7 @@ pub struct Triggers {
 }
 
 impl Triggers {
-    /// The triggers of this person on this computer.
-    pub fn here() -> Triggers {
-        Triggers::at(file::place())
-    }
-
-    /// The triggers kept in the file at `file`: how a test, or a computer with its data in another place, says where.
+    /// The triggers kept in the file at `file` (`file::place_in` says where it lies under a folder of data).
     pub fn at(file: PathBuf) -> Triggers {
         Triggers { file }
     }

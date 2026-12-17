@@ -68,14 +68,10 @@ pub const MOST_RECEIPTS: usize = 400;
 pub const MOST_UNREAD: usize = 32;
 /// The most bytes of a brief. The task layer keeps 16 KiB for a brief; what is left is room for the line that tells what happened on GitHub.
 pub const MOST_BRIEF: usize = 12 * 1024;
-/// The most bytes of the words of a trigger's name, glob and time zone.
-pub const MOST_WORDS: usize = 200;
-/// The most bytes of a note that is kept with a receipt.
-pub const MOST_NOTE: usize = 300;
 /// Seconds in a day, the length of the window that the day's runs are counted in.
 pub const DAY: i64 = 86_400;
 
-/// Words made into one line of single spaces, no longer than `MOST_NOTE` bytes. A note is never a reason to refuse, so this cuts and does not fail.
+/// Words made into one line of single spaces, cut to what the task layer keeps of a note. A note is never a reason to refuse, so this cuts and does not fail.
 pub(crate) fn one_line(words: &str) -> String {
     crate::assistant_tasks::one_line(words)
 }
