@@ -79,6 +79,7 @@ mod disk;
 mod doctor;
 mod elapsed;
 mod elicit;
+mod excerpt;
 mod facts;
 mod far;
 mod far_path;

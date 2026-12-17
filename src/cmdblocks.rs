@@ -327,6 +327,11 @@ impl Blocks {
         (line <= block.end_line()).then_some(block)
     }
 
+    /// The block whose output began at `started` (`Block::started`), the newest where two did. A command that the screen no longer holds has none.
+    pub fn started_at(&self, started: u64) -> Option<&Block> {
+        self.list.iter().rev().find(|block| block.started == Some(started))
+    }
+
     /// The last block that ended and printed anything.
     pub fn last_with_output(&self) -> Option<&Block> {
         self.list.iter().rev().find(|block| !block.running && block.output_range.is_some())

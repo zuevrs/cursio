@@ -394,7 +394,7 @@ fn part_of(command: Command) -> Part {
         ContinueAllStopped => Part::Out(NEEDS_TWO_STOPPED),
         ContinueAllCut => Part::Out(NEEDS_TWO_CUT),
         // Needs a conversation with something in it.
-        AskAgent | UndoLastTurn | HandOff | AskOnTheSide | ContinueFromSummary | BriefManager | PreviousPrompt | NextPrompt | SelectLastOutput
+        AskAgent | QuoteTerminal | UndoLastTurn | HandOff | AskOnTheSide | ContinueFromSummary | BriefManager | PreviousPrompt | NextPrompt | SelectLastOutput
         | CopyLastOutput | SelectBlockOutput | ThreadPreviousPrompt | ThreadNextPrompt => Part::Out(NEEDS_A_TURN),
         // Stop the agent by name: the stop of the button at the field, which a stand-in pane has nothing running to be stopped by.
         StopAgent => Part::Out(NEEDS_A_RUNNING_TURN),

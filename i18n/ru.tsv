@@ -11405,3 +11405,30 @@ A plugin of another computer is not changed from here	Плагин другог�
 {who} now works in {now}; it had {was}. Nothing is sent until you press Send now on a message that waits, or pick an access.	{who} теперь работает в режиме «{now}»; раньше был «{was}». Ничего не отправляется, пока вы не нажмёте «Отправить сейчас» на сообщении в очереди или не выберете доступ.
 {who} now works in {now}; it had {was}.	{who} теперь работает в режиме «{now}»; раньше был «{was}».
 {who} does not say what access it has now; it had {was}. Nothing is sent until you press Send now on a message that waits, or pick an access.	{who} не сообщает, какой у него сейчас доступ; раньше был «{was}». Ничего не отправляется, пока вы не нажмёте «Отправить сейчас» на сообщении в очереди или не выберете доступ.
+
+# Words of a Terminal quoted in a Thread (src/excerpt.rs, src/chat_ui/view_excerpt.rs, src/workspace/send.rs, src/workspace/excerpts.rs)
+A program fills the Terminal now: its lines come back when it ends	Сейчас Терминал занят программой: строки вернутся, когда она закончит
+Excerpt	Фрагмент
+From a command in a Terminal	Из команды в Терминале
+From the Terminal: {command}	Из Терминала: {command}
+It was not taken from one command, so there is nowhere to go back to	Он взят не из одной команды, поэтому вернуться некуда
+Its lines are no longer in the Terminal, so there is nowhere to go	Его строк больше нет в Терминале, поэтому переходить некуда
+Line {first} of its output	Строка {first} вывода
+Lines {first}–{last} of its output	Строки {first}–{last} вывода
+No longer in the Terminal	Больше нет в Терминале
+Press to show it in the Terminal	Нажмите, чтобы показать его в Терминале
+Press to show it in the Terminal · {chord} comes back	Нажмите, чтобы показать его в Терминале · {chord} возвращает назад
+Quote added to the prompt: add your question, then send it	Цитата добавлена в промпт: допишите вопрос и отправьте
+Quote selection in Thread	Процитировать выделенное в Треде
+Select words in a Terminal to quote them	Выделите слова в Терминале, чтобы процитировать их
+Selected in a Terminal	Выделено в Терминале
+That Terminal cannot be shown now	Этот Терминал сейчас нельзя показать
+The Terminal shows something else where those lines were	В Терминале на месте этих строк теперь другое
+The Thread did not start: select the text and quote it again	Тред не запустился: выделите текст и процитируйте его ещё раз
+The command as it was typed	Команда в том виде, как её набрали
+The excerpt	Фрагмент
+These words are from {from} and this Thread works in {to}. Quote them again to confirm	Эти слова из {from}, а этот Тред работает в {to}. Чтобы подтвердить, процитируйте их ещё раз
+Those lines are no longer in the Terminal	Этих строк больше нет в Терминале
+exit code {code}	код выхода {code}
+quote selected selection text terminal output excerpt command lines add attach chip thread agent prompt ask	цитата цитировать процитировать выделенное выделение текст терминал вывод фрагмент команда строки добавить прикрепить чип тред агент промпт спросить
+{letters} letters are selected and a quote keeps {most}: select less	Выделено {letters} букв, а цитата вмещает не больше {most}: выделите меньше

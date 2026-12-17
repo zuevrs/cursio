@@ -3573,6 +3573,12 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
         {
             pill = context::Pill { kind, label: words.label, tip: Some(words.tip) };
         }
+        // Words that were selected in a Terminal and were sent are still called by their command, and say where they were taken from and their first lines when it is rested on.
+        if kind == context::Kind::Excerpt
+            && let Some(words) = super::view_excerpt::sent_words(path)
+        {
+            pill = context::Pill { kind, label: words.label, tip: Some(words.tip) };
+        }
         // The comments of a review that was sent are still ONE chip, `Review`, and say each comment (its file, its line and its words) when it is rested on.
         if kind == context::Kind::Review
             && let Some((tip, _)) = super::review_chip::sent_words(path)
@@ -3620,6 +3626,8 @@ pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, 
         context::Kind::Review => super::review_chip::sent_words(path).map(|(_, under)| under).unwrap_or_default(),
         context::Kind::Quote => super::thread_refs::quote::sent_words(path).map(|words| words.under).unwrap_or_default(),
         context::Kind::Citation => super::thread_refs::cite::sent_words(path).map(|words| words.under).unwrap_or_default(),
+        // Words from a Terminal say that they are, and that their lines are no longer in it once a press has found that.
+        context::Kind::Excerpt => super::view_excerpt::under(path, pill),
         _ => kind_under(pill),
     };
     attachment_card(pill.label.clone(), context_tip(pill, path), media, under, size, lines, id, theme)

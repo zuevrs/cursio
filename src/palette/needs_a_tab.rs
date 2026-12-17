@@ -24,6 +24,7 @@ impl Command {
                 | Command::FindPrevious
                 | Command::ClearScreen
                 | Command::AskAgent
+                | Command::QuoteTerminal
                 | Command::GlanceAtHeads
         )
     }

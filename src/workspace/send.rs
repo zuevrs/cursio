@@ -253,6 +253,8 @@ impl Workspace {
         let said = send.said();
         let text = match &send {
             Send::Ask(text) | Send::Hunk(text) | Send::Review(text) | Send::Picture(text, ..) => text.clone(),
+            // The words as an ask would put them: for a pane that cannot take the quote as a chip (a Terminal where an agent runs, a Thread that cannot keep a file).
+            Send::Excerpt(capture) => ask::text_for(ask::Matter::Selection(&capture.text)).unwrap_or_default(),
             Send::Mention(path) => {
                 let base = self.current_directory(cx).unwrap_or_default();
                 files::mention(path, &base, true)
@@ -266,6 +268,12 @@ impl Workspace {
         // Lines that are not kept as one paste would run there as commands.
         if text.contains('\n') && !self.keeps_pastes(pane, cx) {
             self.say_here(ask::NOT_KEPT.to_string(), true, cx);
+            return;
+        }
+        // Words from one Project do not go to a Thread that works in another until the same press says so again.
+        if let Send::Excerpt(capture) = &send
+            && !self.quote_goes(pane, capture, cx)
+        {
             return;
         }
         self.reveal(pane, window, cx);
@@ -289,6 +297,8 @@ impl Workspace {
                 // The comments of a review go along with the next message as ONE chip, `Review`, over the very words that tell them to the agent; where they cannot be
                 // one (the agent is on another computer, or a message is being edited) they are put in the field as text, as they always were.
                 Send::Review(words) => chat.update(cx, |chat, cx| chat.add_review(words, cx)),
+                // The quote is ONE chip that holds exactly the selected words, with the record of where they came from beside it; no words are typed into the field.
+                Send::Excerpt(capture) => chat.update(cx, |chat, cx| chat.add_excerpt(capture, cx)),
                 _ => false,
             };
             if attached {
@@ -296,6 +306,10 @@ impl Workspace {
                     said = tr!("Picture attached to the message: say what about it");
                 }
             } else {
+                // A Thread that cannot keep the quote as a chip has the words typed in, as an ask has them: that is what is said.
+                if matches!(send, Send::Excerpt(_)) {
+                    said = Send::Ask(String::new()).said();
+                }
                 chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
             }
         } else if let Some(found) = self.panes.get(&pane) {
@@ -371,26 +385,36 @@ impl Workspace {
     /// one; or, with no agent at all, a thread is started with the default agent and the words go on its line when it is up; or the foot
     /// line of `from` says there is nobody to ask.
     pub(super) fn hand_to(&mut self, taker: Taker, from: PaneId, text: String, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.hand_send_to(taker, from, Send::Ask(text), window, cx)
+    }
+
+    /// `hand_to` for what is to be sent: the words of an ask, or the quote of a Terminal's words (`quote_terminal_with`). Who takes it, the list to pick one from and the thread that is started
+    /// where there is none are the same for both.
+    fn hand_send_to(&mut self, taker: Taker, from: PaneId, send: Send, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match taker {
             Taker::Pane(pane) => {
-                self.deliver(pane, Send::Ask(text), window, cx);
+                self.deliver(pane, send, window, cx);
                 true
             }
             Taker::Pick => {
                 let (_, choices) = self.who(cx);
-                self.open_pick(Send::Ask(text), choices, window, cx);
+                self.open_pick(send, choices, window, cx);
                 true
             }
             Taker::NewThread => {
                 let before = self.tabs.len();
                 self.new_chat(window, cx);
                 let started = (self.tabs.len() > before).then(|| self.tabs.get(self.active).map(|tab| tab.focused)).flatten();
-                match started {
-                    Some(pane) => {
+                match (started, send) {
+                    (Some(pane), Send::Excerpt(capture)) => {
+                        self.quote_when_up(pane, *capture, window, cx);
+                        true
+                    }
+                    (Some(pane), Send::Ask(text)) => {
                         self.put_on_line_when_up(pane, text, window, cx);
                         true
                     }
-                    None => false,
+                    _ => false,
                 }
             }
             Taker::Nobody => {
@@ -398,6 +422,59 @@ impl Workspace {
                 false
             }
         }
+    }
+
+    /// Quotes what is selected in the Terminal in front: the palette's `Quote selection in Thread` comes here. Ask agent is not this: it puts the words on the line as text. The door is `quote_terminal_in`.
+    pub fn quote_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(from) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        self.quote_terminal_in(from, window, cx);
+    }
+
+    /// Quotes what is selected on the screen of `from` as ONE chip of the message that is written in the Thread that takes it (`taker_for`, as an ask is taken): exactly the selected words, and where the
+    /// shell marked the command that printed them, a record of which command and which of its lines, so that the chip can go back to them. A second quote is a second chip. Where nothing is selected, the
+    /// selection is too long for a quote, or the pane is no Terminal, the foot line of `from` says so. Whether the quote went (or a list to pick the Thread from was opened) comes back.
+    pub(super) fn quote_terminal_in(&mut self, from: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(pane) = self.panes.get(&from).filter(|pane| !pane.shows_chat() && pane.browser.is_none()) else {
+            self.say_for(from, tr!("Select words in a Terminal to quote them").to_string(), true, TROUBLED, cx);
+            return false;
+        };
+        let project = pane.project.as_ref().map(|found| found.root.to_string_lossy().into_owned());
+        match pane.terminal.read(cx).excerpt_of_selection(project) {
+            Ok(capture) => self.quote_terminal_with(from, capture, window, cx),
+            Err(crate::excerpt::Refusal::Nothing) => {
+                self.say_for(from, ask::NOTHING_SELECTED.to_string(), true, TROUBLED, cx);
+                false
+            }
+            Err(crate::excerpt::Refusal::TooLong(letters)) => {
+                let said = tr_f!("{letters} letters are selected and a quote keeps {most}: select less", letters = letters, most = crate::excerpt::MOST);
+                self.say_for(from, said, true, TROUBLED, cx);
+                false
+            }
+        }
+    }
+
+    /// `quote_terminal_in` for words that were taken already: they go to the Thread that takes them, which is where an ask from `from` would go.
+    pub(super) fn quote_terminal_with(&mut self, from: PaneId, capture: crate::excerpt::Capture, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let taker = self.taker_for(from, cx);
+        self.hand_send_to(taker, from, Send::Excerpt(Box::new(capture)), window, cx)
+    }
+
+    /// Puts the quote in the Thread of `pane`, which was only just started, once it is up (`when_thread_up`, as `put_on_line_when_up` waits for an ask).
+    fn quote_when_up(&mut self, pane: PaneId, capture: crate::excerpt::Capture, window: &mut Window, cx: &mut Context<Self>) {
+        self.when_thread_up(
+            pane,
+            tr!("The Thread did not start: select the text and quote it again"),
+            move |this, chat, window, cx| {
+                let kept = chat.update(cx, |chat, cx| chat.add_excerpt(&capture, cx));
+                if !kept && let Some(text) = ask::text_for(ask::Matter::Selection(&capture.text)) {
+                    chat.update(cx, |chat, cx| chat.add_text(&format!("{text} "), window, cx));
+                }
+                let said = if kept { Send::Excerpt(Box::new(capture)).said() } else { Send::Ask(String::new()).said() };
+                this.say_for(pane, said.to_string(), false, SETTLED, cx);
+            },
+            window,
+            cx,
+        );
     }
 
     /// Who takes the words of an ask made in `from` (see `taker`): what the row of the pane's menu reads to say "Ask agent" or

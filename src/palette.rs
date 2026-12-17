@@ -1079,6 +1079,9 @@ pub enum Command {
     /// A list of the assistants that are in use, to open the Thread of the one that is picked (`Workspace::talk_to_assistant`), as a press on its line in the sidebar does. It is listed while an
     /// assistant is in use, and has no key of its own.
     TalkToAssistant,
+    /// What is selected in a Terminal, kept as ONE quote that goes along with the next message of an agent's Thread, as its own chip with a way back to the command that printed it
+    /// (`Workspace::quote_terminal`). Ask agent is not changed: it puts the words on the line. It has no key of its own.
+    QuoteTerminal,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1444,6 +1447,7 @@ impl Command {
         Command::ConnectionHelp,
         Command::NewAssistant,
         Command::TalkToAssistant,
+        Command::QuoteTerminal,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1810,6 +1814,7 @@ impl Command {
             Command::ConnectionHelp => tr_const!("Connection help"),
             Command::NewAssistant => tr_const!("New assistant"),
             Command::TalkToAssistant => tr_const!("Talk to assistant\u{2026}"),
+            Command::QuoteTerminal => tr_const!("Quote selection in Thread"),
         }
     }
 
@@ -2243,7 +2248,8 @@ impl Command {
             | Command::RestartAgent
             | Command::ConnectionHelp => return None,
             | Command::NewAssistant
-            | Command::TalkToAssistant => return None,
+            | Command::TalkToAssistant
+            | Command::QuoteTerminal => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
@@ -2848,6 +2854,7 @@ impl Command {
             Command::ConnectionHelp => tr_const!("connection help connect disconnected offline stuck stalled hang not working slow no answer timeout agent sign in login network proxy install missing ask diagnose"),
             Command::NewAssistant => tr_const!("assistant assistants new create make add helper specialist role personal project agent thread ask"),
             Command::TalkToAssistant => tr_const!("assistant assistants talk ask open helper specialist thread chat agent personal project"),
+            Command::QuoteTerminal => tr_const!("quote selected selection text terminal output excerpt command lines add attach chip thread agent prompt ask"),
         }
     }
 }

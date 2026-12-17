@@ -1,0 +1,377 @@
+//! Quoting words of a Terminal into a Thread, and going back from the chip to where they were taken from, in a window of GPUI's test platform. The panes are stand-ins (nothing is spawned): a
+//! shell that is told what a shell with its marks says as its commands run, and a Thread beside it. What a selection comes to, and when rows still hold it, is `terminal/excerpt/tests.rs`; what
+//! the chip is in the field is `chat_ui/window_tests/excerpt_chip.rs`.
+
+use super::door_tests::{quiet_workspace, tab_of};
+use super::popover_kit::window;
+use super::*;
+use crate::cmdblocks::Blocks;
+use crate::excerpt;
+use crate::osc::{self, Taps};
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+
+/// The two runs that every shell here has had: where each one's output began, by the clock of the marks.
+const SEQ: u64 = 9_000_000;
+const ECHO: u64 = 9_000_100;
+
+/// What a shell with its marks says as its commands run.
+struct Shell {
+    parser: Processor<StdSyncHandler>,
+    taps: Taps,
+}
+
+const PROMPT: &str = "\x1b]133;A\x07~/p\r\n$ \x1b]133;B\x07";
+
+impl Shell {
+    fn new() -> Shell {
+        Shell { parser: Processor::new(), taps: Taps::default() }
+    }
+
+    /// `text` arrives at the pane; `now` is what the clock of the marks says as it does.
+    fn say(&mut self, terminal: &Entity<Terminal>, now: Option<u64>, text: &str, cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            terminal.update(cx, |terminal, _| {
+                self.taps.now = now;
+                osc::advance(&mut self.parser, &mut *terminal.term.lock(), &mut self.taps, None, text.as_bytes());
+                terminal.grid_changed();
+            });
+        });
+    }
+
+    /// Two commands, `seq 1 3` that printed three lines and `echo hi there` that printed one, with the prompt after them.
+    fn two_runs(&mut self, terminal: &Entity<Terminal>, cx: &mut TestAppContext) {
+        self.say(terminal, None, &format!("{PROMPT}seq 1 3\r\n"), cx);
+        self.say(terminal, Some(SEQ), "\x1b]133;C\x071\r\n2\r\n3\r\n", cx);
+        self.say(terminal, Some(SEQ + 50), &format!("\x1b]133;D;0\x07{PROMPT}echo hi there\r\n"), cx);
+        self.say(terminal, Some(ECHO), "\x1b]133;C\x07hi there\r\n", cx);
+        self.say(terminal, Some(ECHO + 50), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
+    }
+}
+
+/// What a program that began a conversation would have told: the pane shows a Thread (what the Thread has written is kept under its session, so each pane has its own).
+fn a_conversation(pane: PaneId) -> [crate::chat::Event; 2] {
+    [
+        crate::chat::Event::Reset,
+        crate::chat::Event::Hello { who: "Claude".into(), cwd: format!("/w/{pane}"), ready: true, session: Some(format!("excerpt-window-test-{pane}")) },
+    ]
+}
+
+struct Scene {
+    _guard: crate::probe::WindowGuard,
+    handle: AnyWindowHandle,
+    workspace: Entity<Workspace>,
+    shell: PaneId,
+    thread: PaneId,
+    marks: Shell,
+}
+
+/// A tab of a shell beside a Thread, the shell having had its two runs. `base` keeps the panes of one test from another's.
+fn stage(cx: &mut TestAppContext, base: PaneId) -> Scene {
+    let (shell, thread) = (base + 1, base + 2);
+    let (guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[shell, thread], "one", window, cx);
+        ws
+    });
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&thread].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(&a_conversation(thread), cx));
+    });
+    cx.run_until_parked();
+    let mut marks = Shell::new();
+    let terminal = cx.update(|cx| workspace.read(cx).panes[&shell].terminal.clone());
+    marks.two_runs(&terminal, cx);
+    // No folder is the pane's own, whatever the stand-in's working directory is.
+    cx.update(|cx| {
+        workspace.update(cx, |ws, _| {
+            for pane in [shell, thread] {
+                ws.panes.get_mut(&pane).expect("the pane").project = None;
+            }
+        })
+    });
+    Scene { _guard: guard, handle, workspace, shell, thread, marks }
+}
+
+impl Scene {
+    fn terminal(&self, pane: PaneId, cx: &mut TestAppContext) -> Entity<Terminal> {
+        cx.update(|cx| self.workspace.read(cx).panes[&pane].terminal.clone())
+    }
+
+    /// The first and the last row of what the run that began at `started` printed.
+    fn output(&self, started: u64, cx: &mut TestAppContext) -> (Line, Line) {
+        let terminal = self.terminal(self.shell, cx);
+        cx.update(|cx| {
+            let terminal = terminal.read(cx);
+            let term = terminal.term.lock();
+            Blocks::of(&term).started_at(started).and_then(|block| block.output_range).expect("the run printed what the rows still hold")
+        })
+    }
+
+    /// Selects from a column of a row to a column of another, as a drag does.
+    fn select(&self, from: (Line, usize), to: (Line, usize), cx: &mut TestAppContext) {
+        let terminal = self.terminal(self.shell, cx);
+        cx.update(|cx| {
+            terminal.update(cx, |terminal, _| {
+                let mut selection = Selection::new(SelectionType::Simple, Point::new(from.0, Column(from.1)), Side::Left);
+                selection.update(Point::new(to.0, Column(to.1)), Side::Right);
+                terminal.term.lock().selection = Some(selection);
+            });
+        });
+    }
+
+    /// Selects the `nth` line of the output of the run that began at `started` (from 0), whole.
+    fn select_line(&self, started: u64, nth: i32, width: usize, cx: &mut TestAppContext) {
+        let (first, _) = self.output(started, cx);
+        let line = Line(first.0 + nth);
+        self.select((line, 0), (line, width - 1), cx);
+    }
+
+    /// The panes `from` asks the window to quote what is selected in.
+    fn quote(&self, from: PaneId, cx: &mut TestAppContext) -> bool {
+        cx.update_window(self.handle, |_, window, cx| self.workspace.update(cx, |ws, cx| ws.quote_terminal_in(from, window, cx))).unwrap()
+    }
+
+    /// The files that go along with the message that is being written in the Thread.
+    fn chips(&self, cx: &mut TestAppContext) -> Vec<String> {
+        cx.update(|cx| self.workspace.read(cx).panes[&self.thread].chat.as_ref().map(|chat| chat.read(cx).attached()).unwrap_or_default())
+    }
+
+    /// What is written on the line of the Thread.
+    fn line(&self, cx: &mut TestAppContext) -> String {
+        cx.update(|cx| self.workspace.read(cx).panes[&self.thread].chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_default())
+    }
+
+    /// What the foot line of a pane says.
+    fn note(&self, pane: PaneId, cx: &mut TestAppContext) -> Option<String> {
+        cx.update(|cx| self.workspace.read(cx).panes[&pane].note.as_ref().map(|note| note.text.clone()))
+    }
+
+    /// The chip at `at` is pressed, as a press on it would: the Thread says so, and the window answers.
+    fn press(&self, path: &str, cx: &mut TestAppContext) {
+        let chat = cx.update(|cx| self.workspace.read(cx).panes[&self.thread].chat.clone()).expect("the Thread");
+        cx.update_window(self.handle, |_, _, cx| chat.update(cx, |chat, cx| chat.jump_to_excerpt(path, cx))).unwrap();
+        cx.run_until_parked();
+    }
+
+    /// The pane that has the keyboard in the tab in front.
+    fn focused(&self, cx: &mut TestAppContext) -> PaneId {
+        cx.update(|cx| {
+            let ws = self.workspace.read(cx);
+            ws.tabs[ws.active].focused
+        })
+    }
+
+    fn words_selected_in_the_shell(&self, cx: &mut TestAppContext) -> Option<String> {
+        let terminal = self.terminal(self.shell, cx);
+        cx.update(|cx| terminal.read(cx).selection_text())
+    }
+
+    /// The Thread has the keyboard, as it has when its chip is pressed.
+    fn go_to_the_thread(&self, cx: &mut TestAppContext) {
+        cx.update_window(self.handle, |_, window, cx| self.workspace.update(cx, |ws, cx| ws.reveal(self.thread, window, cx))).unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn two_quotes_from_two_runs_are_two_chips_in_the_order_they_were_made_and_no_word_of_them_is_on_the_line(cx: &mut TestAppContext) {
+    let scene = stage(cx, 100);
+    scene.select_line(SEQ, 1, 1, cx);
+    assert!(scene.quote(scene.shell, cx));
+    scene.select_line(ECHO, 0, 8, cx);
+    assert!(scene.quote(scene.shell, cx));
+    let chips = scene.chips(cx);
+    assert_eq!(chips.len(), 2, "one chip for each quote");
+    assert_eq!(std::fs::read_to_string(&chips[0]).unwrap(), "2\n", "the words that were selected and no others: not the command, not the prompt, not the lines around");
+    assert_eq!(std::fs::read_to_string(&chips[1]).unwrap(), "hi there\n");
+    assert_eq!(scene.line(cx), "", "a quote puts nothing on the line: the person adds the question");
+    let first = excerpt::record_of(&chips[0]).expect("where the first came from is kept");
+    let run = first.run.expect("it lay inside one run");
+    assert_eq!((run.started, run.first, run.lines, run.command.as_deref()), (SEQ, 2, 1, Some("seq 1 3")));
+    assert_eq!(first.pane, scene.shell);
+    let second = excerpt::record_of(&chips[1]).and_then(|record| record.run).expect("the second run");
+    assert_eq!((second.started, second.first, second.command.as_deref()), (ECHO, 1, Some("echo hi there")));
+    // The same selection quoted again is the same chip.
+    assert!(scene.quote(scene.shell, cx));
+    assert_eq!(scene.chips(cx), chips);
+    // Ask agent is what it was: it puts the words on the line, and no chip.
+    scene.select_line(SEQ, 0, 1, cx);
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| assert!(ws.ask_agent_in(scene.shell, window, cx)))).unwrap();
+    assert!(scene.line(cx).contains('1'), "{:?}", scene.line(cx));
+    assert_eq!(scene.chips(cx), chips);
+}
+
+#[gpui_kit::test]
+fn nothing_selected_and_a_pane_that_is_no_terminal_quote_nothing_and_say_so(cx: &mut TestAppContext) {
+    let scene = stage(cx, 110);
+    let terminal = scene.terminal(scene.shell, cx);
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.term.lock().selection = None));
+    assert!(!scene.quote(scene.shell, cx));
+    assert_eq!(scene.note(scene.shell, cx).as_deref(), Some(ask::NOTHING_SELECTED));
+    assert!(scene.chips(cx).is_empty());
+    // A blank selection holds nothing that can be read.
+    let (first, _) = scene.output(SEQ, cx);
+    scene.select((Line(first.0 + 20), 0), (Line(first.0 + 20), 5), cx);
+    assert!(!scene.quote(scene.shell, cx));
+    assert!(scene.chips(cx).is_empty());
+    // The Thread is no Terminal: its words are not quoted this way.
+    assert!(!scene.quote(scene.thread, cx));
+    assert!(scene.chips(cx).is_empty());
+    assert!(scene.note(scene.thread, cx).is_some(), "and the foot line says why");
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_chip_shows_the_lines_where_the_same_command_still_has_them_and_back_comes_to_the_thread(cx: &mut TestAppContext) {
+    let scene = stage(cx, 120);
+    scene.select_line(SEQ, 1, 1, cx);
+    assert!(scene.quote(scene.shell, cx));
+    let chip = scene.chips(cx).remove(0);
+    // The person is at the Thread, writing; the Terminal has the selection of something else.
+    scene.select_line(ECHO, 0, 8, cx);
+    scene.go_to_the_thread(cx);
+    assert_eq!(scene.focused(cx), scene.thread);
+    scene.press(&chip, cx);
+    assert_eq!(scene.focused(cx), scene.shell, "the Terminal is brought in front");
+    assert_eq!(scene.words_selected_in_the_shell(cx).map(|words| words.trim_end().to_string()).as_deref(), Some("2"), "with the quoted lines selected, and no others");
+    assert!(!excerpt::is_lost(&chip));
+    // Back is where the chip was pressed.
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.nav_go(false, window, cx))).unwrap();
+    assert_eq!(scene.focused(cx), scene.thread);
+}
+
+#[gpui_kit::test]
+fn a_press_does_not_go_where_the_screen_was_cleared_or_the_same_command_was_run_again(cx: &mut TestAppContext) {
+    let mut scene = stage(cx, 130);
+    scene.select_line(SEQ, 1, 1, cx);
+    assert!(scene.quote(scene.shell, cx));
+    let chip = scene.chips(cx).remove(0);
+    let terminal = scene.terminal(scene.shell, cx);
+    // `clear`, and then the same command again, which prints the same lines where they were.
+    scene.marks.say(&terminal, None, "\x1b[H\x1b[2J\x1b[3J", cx);
+    scene.marks.say(&terminal, None, &format!("{PROMPT}seq 1 3\r\n"), cx);
+    scene.marks.say(&terminal, Some(SEQ + 5_000), "\x1b]133;C\x071\r\n2\r\n3\r\n", cx);
+    scene.marks.say(&terminal, Some(SEQ + 5_050), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
+    scene.go_to_the_thread(cx);
+    scene.press(&chip, cx);
+    assert_eq!(scene.focused(cx), scene.thread, "the lines that stand there now are another run's: nothing is shown in their place");
+    assert!(excerpt::is_lost(&chip), "the chip says so from then on");
+    assert!(scene.note(scene.thread, cx).is_some(), "and the Thread says why");
+    assert_eq!(scene.words_selected_in_the_shell(cx), None, "nothing in the Terminal was selected for it");
+    // The words are the quote's whatever the Terminal does.
+    assert_eq!(std::fs::read_to_string(&chip).unwrap(), "2\n");
+    assert_eq!(scene.chips(cx), [chip]);
+}
+
+#[gpui_kit::test]
+fn a_press_does_not_go_to_a_pane_that_took_over_the_number_of_the_one_the_words_came_from(cx: &mut TestAppContext) {
+    let scene = stage(cx, 140);
+    // Another shell in the same tab, with commands of its own: it has the number that the record will name, as a pane that came after the first one closed would.
+    let other = 150;
+    cx.update_window(scene.handle, |_, window, cx| {
+        scene.workspace.update(cx, |ws, cx| {
+            let attached = ws.attach_pane(&super::door_tests::pane_info(other), window, cx);
+            ws.session.unregister(attached);
+            // Nothing runs under the made-up number of its shell, and the window is not to look for what does.
+            super::panes::set_pane_procs_for_test(other, super::door_tests::pane_info(other).pid, Vec::new());
+        })
+    })
+    .unwrap();
+    let mut elsewhere = Shell::new();
+    let terminal = scene.terminal(other, cx);
+    elsewhere.say(&terminal, None, &format!("{PROMPT}seq 1 3\r\n"), cx);
+    elsewhere.say(&terminal, Some(SEQ + 777), "\x1b]133;C\x071\r\n2\r\n3\r\n", cx);
+    elsewhere.say(&terminal, Some(SEQ + 827), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
+    scene.select_line(SEQ, 1, 1, cx);
+    let capture = {
+        let terminal = scene.terminal(scene.shell, cx);
+        let mut capture = cx.update(|cx| terminal.read(cx).excerpt_of_selection(None)).expect("a quote");
+        capture.record.pane = other;
+        capture
+    };
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| assert!(ws.quote_terminal_with(scene.shell, capture, window, cx)))).unwrap();
+    let chip = scene.chips(cx).remove(0);
+    scene.go_to_the_thread(cx);
+    scene.press(&chip, cx);
+    assert_eq!(scene.focused(cx), scene.thread, "the pane with that number has the same command but not that run");
+    assert!(excerpt::is_lost(&chip));
+}
+
+#[gpui_kit::test]
+fn words_from_one_project_wait_for_the_same_press_again_before_they_go_to_a_thread_of_another(cx: &mut TestAppContext) {
+    let scene = stage(cx, 160);
+    let in_project = |scene: &Scene, pane: PaneId, root: &str, cx: &mut TestAppContext| {
+        cx.update(|cx| scene.workspace.update(cx, |ws, _| ws.panes.get_mut(&pane).expect("the pane").project = Some(crate::projects::Found::new(PathBuf::from(root), None))));
+    };
+    in_project(&scene, scene.shell, "/work/app", cx);
+    in_project(&scene, scene.thread, "/work/other", cx);
+    scene.select_line(SEQ, 1, 1, cx);
+    scene.quote(scene.shell, cx);
+    assert!(scene.chips(cx).is_empty(), "the first press asks and takes nothing across");
+    let asked = scene.note(scene.shell, cx).expect("the question is said where the person is looking");
+    assert!(asked.contains("app") && asked.contains("other"), "it says where the words are from and where they would go: {asked}");
+    // A press that comes at once is part of the same gesture, and is no answer.
+    scene.quote(scene.shell, cx);
+    assert!(scene.chips(cx).is_empty());
+    // The question was read: the same press again is the answer.
+    cx.update(|cx| scene.workspace.update(cx, |ws, _| ws.asking.age_for_test(Duration::from_secs(1))));
+    assert!(scene.quote(scene.shell, cx));
+    assert_eq!(scene.chips(cx).len(), 1);
+    assert_eq!(scene.note(scene.shell, cx), None, "and the question is taken away with its answer");
+    // The same Project is asked nothing.
+    in_project(&scene, scene.thread, "/work/app", cx);
+    scene.select_line(ECHO, 0, 8, cx);
+    assert!(scene.quote(scene.shell, cx));
+    assert_eq!(scene.chips(cx).len(), 2);
+    // A pane that no folder is known for is asked nothing either: there is nothing to tell the two apart by.
+    in_project(&scene, scene.thread, "/work/other", cx);
+    cx.update(|cx| scene.workspace.update(cx, |ws, _| ws.panes.get_mut(&scene.shell).expect("the pane").project = None));
+    scene.select_line(SEQ, 0, 1, cx);
+    assert!(scene.quote(scene.shell, cx));
+    assert_eq!(scene.chips(cx).len(), 3);
+}
+
+#[gpui_kit::test]
+fn with_several_threads_and_none_beside_the_shell_the_quote_is_offered_to_the_list_and_goes_to_the_one_that_is_picked(cx: &mut TestAppContext) {
+    let (shell, first, second) = (171, 172, 173);
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[shell], "shell", window, cx);
+        tab_of(&mut ws, &[first], "first", window, cx);
+        tab_of(&mut ws, &[second], "second", window, cx);
+        ws.active = 0;
+        ws
+    });
+    cx.update(|cx| {
+        for pane in [first, second] {
+            let terminal = workspace.read(cx).panes[&pane].terminal.clone();
+            terminal.update(cx, |terminal, cx| terminal.hears(&a_conversation(pane), cx));
+        }
+    });
+    cx.run_until_parked();
+    let terminal = cx.update(|cx| workspace.read(cx).panes[&shell].terminal.clone());
+    let mut marks = Shell::new();
+    marks.two_runs(&terminal, cx);
+    let (rows, _) = cx.update(|cx| {
+        let terminal = terminal.read(cx);
+        let term = terminal.term.lock();
+        Blocks::of(&term).started_at(SEQ).and_then(|block| block.output_range).expect("the output")
+    });
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, _| {
+            let mut selection = Selection::new(SelectionType::Simple, Point::new(Line(rows.0 + 1), Column(0)), Side::Left);
+            selection.update(Point::new(Line(rows.0 + 1), Column(0)), Side::Right);
+            terminal.term.lock().selection = Some(selection);
+        })
+    });
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| assert!(ws.quote_terminal_in(shell, window, cx), "a list is opened"))).unwrap();
+    let attached = |cx: &mut TestAppContext, pane: PaneId| cx.update(|cx| workspace.read(cx).panes[&pane].chat.as_ref().map(|chat| chat.read(cx).attached()).unwrap_or_default());
+    assert!(cx.update(|cx| workspace.read(cx).pick.is_some()), "there is no Thread beside the shell, and there are two: one is picked");
+    assert!(attached(cx, first).is_empty() && attached(cx, second).is_empty(), "nothing is quoted until one is picked");
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.pick_do(1, window, cx))).unwrap();
+    assert_eq!(attached(cx, first).len() + attached(cx, second).len(), 1, "the quote went to one Thread");
+    let went_to_the_second = !attached(cx, second).is_empty();
+    let picked = cx.update(|cx| workspace.read(cx).agent_choices(cx).get(1).map(|choice| choice.pane));
+    assert_eq!(picked, Some(if went_to_the_second { second } else { first }), "and it is the one that was picked");
+}

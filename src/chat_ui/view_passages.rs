@@ -39,11 +39,27 @@ pub(super) struct Passaging {
     marked: BTreeSet<usize>,
 }
 
+/// The record of where a chip's words came from, which is kept beside its file: a quote of an earlier Thread has one (`quote`), and so do words that were selected in a Terminal (`crate::excerpt`).
+pub(super) enum Kept {
+    Quote(quote::Record),
+    Excerpt(crate::excerpt::Record),
+}
+
 /// What goes along with the file of a quote: the name that makes it its own, the record of where it came from, and what the chip says when it is rested on.
 pub(super) struct Beside {
     pub(super) stem: String,
-    pub(super) record: quote::Record,
+    pub(super) record: Kept,
     pub(super) tip: String,
+}
+
+impl Beside {
+    /// The record is written beside the file at `path`, whole or not at all.
+    pub(super) fn keep(&self, path: &Path) -> std::io::Result<()> {
+        match &self.record {
+            Kept::Quote(record) => quote::keep_record(path, record),
+            Kept::Excerpt(record) => crate::excerpt::keep_record(path, record),
+        }
+    }
 }
 
 /// Whether `text` has `needle` in it, as a find does where it does not tell capitals apart; `needle` is in small letters.
@@ -271,7 +287,7 @@ impl ChatView {
     /// One passage is kept as a file for the message, with the record of where it came from beside it, under a chip of its own. True where it is among the files of the message afterwards.
     fn keep_quote(&mut self, chosen: &Chosen, cx: &mut Context<Self>) -> bool {
         let record = chosen.record();
-        let beside = Beside { stem: chosen.stem(), tip: quote::tip_of(&record, &chosen.passage.text), record };
+        let beside = Beside { stem: chosen.stem(), tip: quote::tip_of(&record, &chosen.passage.text), record: Kept::Quote(record) };
         let snapshot = context::Snapshot { kind: context::Kind::Quote, label: chosen.label(), text: chosen.payload() };
         self.keep_context_as(snapshot, Some(beside), cx)
     }

@@ -5,9 +5,9 @@ use super::*;
 
 #[test]
 fn the_kind_is_the_twelfth_and_is_a_markdown_file_called_by_its_word() {
-    assert_eq!(Kind::ALL.len(), 12);
-    assert_eq!(Kind::ALL.last(), Some(&Kind::Window), "a new kind goes at the end of the list");
-    assert_eq!(Kind::ALL[Kind::ALL.len() - 2], Kind::Review, "and the kind that was the last is now the one before it");
+    // MENDED to the NEW fact: kinds came after the window (a quote of an earlier Thread, a citation, words of a Terminal), so it is the twelfth and no longer the last, counted from the start.
+    assert_eq!(Kind::ALL.get(11), Some(&Kind::Window), "a new kind goes at the end of the list, after the window");
+    assert_eq!(Kind::ALL.get(10), Some(&Kind::Review), "and the review is the one before the window");
     assert_eq!(Kind::Window.word(), "window");
     assert_eq!(Kind::Window.title(), "Window");
     assert_eq!(Kind::Window.extension(), "md");

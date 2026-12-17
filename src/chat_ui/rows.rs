@@ -1455,6 +1455,8 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         let chip = view_passages::quote_door(file_chip(card, ("user-file-chip", ix * 100 + at)), &files[at], ix * 100 + at, view, cx, theme);
         // The same for a passage of this Thread that was cited: it shows where it was said.
         let chip = view_cite::sent_door(chip, &files[at], ix * 100 + at, view, cx, theme);
+        // And words that were selected in a Terminal: they show the lines in the Terminal that they were taken from, where it still has them.
+        let chip = view_excerpt::sent_door(chip, &files[at], ix * 100 + at, view, cx, theme);
         named(chip, move || name).into_any_element()
     });
     let cards = cards.collect();

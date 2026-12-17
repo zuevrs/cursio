@@ -772,6 +772,8 @@ mod cold_thread_field_free;
 mod settings_held;
 // The chip of a window that a key took the picture of: one chip, called by its app and its title, with the file under it (b2604).
 mod window_chip;
+// The chip of words that were selected in a Terminal: one for each quote, in the order they were put in among the files, taken off and put back one at a time, and never given another's words.
+mod excerpt_chip;
 // The `+` of the field offers the windows of other apps where the capture is on (b2604).
 #[cfg(not(all(windows, not(test))))]
 mod attach_window;

@@ -10,6 +10,8 @@ use super::*;
 pub(super) enum Ask {
     Unpin(u64),
     Archive(String),
+    /// The quote of a Terminal's words (its stem, `excerpt::Capture::stem`) that is to go to the Thread in this pane although that Thread works in another Project.
+    Quote(PaneId, String),
 }
 
 /// What taking a pin off, and putting a session away, say the first time.
@@ -70,6 +72,24 @@ impl Workspace {
             return true;
         }
         self.notice(tr!(ARCHIVE_ASKS), false, cx);
+        false
+    }
+
+    /// Whether a quote of a Terminal's words goes on to the Thread in `pane`. Words that were selected where one Project works do not go to a Thread of another Project until the same press says so a
+    /// second time (`confirm.rs`): the first press says where the words are from and where they would go, and does nothing. It asks nothing where either place is not known or they are the same.
+    pub(super) fn quote_goes(&mut self, pane: PaneId, capture: &crate::excerpt::Capture, cx: &mut Context<Self>) -> bool {
+        let to = self.panes.get(&pane).and_then(|held| held.project.as_ref()).map(|found| found.root.to_string_lossy().into_owned());
+        let Some((from, to)) = capture.record.project.clone().zip(to).filter(|(from, to)| from != to) else {
+            return true;
+        };
+        if self.press_answers(Ask::Quote(pane, capture.stem())) {
+            self.question_over(cx);
+            return true;
+        }
+        let name = |root: &str| Path::new(root).file_name().map_or_else(|| root.to_string(), |name| name.to_string_lossy().into_owned());
+        // Two folders that are called alike are told apart by where they are.
+        let (from, to) = if name(&from) == name(&to) { (from, to) } else { (name(&from), name(&to)) };
+        self.put_question(tr_f!("These words are from {from} and this Thread works in {to}. Quote them again to confirm", from = from, to = to), cx);
         false
     }
 

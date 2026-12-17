@@ -44,12 +44,15 @@ pub enum Kind {
     /// A passage of the Thread that is open, picked with the bar over a selection and commented on (`thread_refs::cite`, `crate::cited`): one chip for each, with the person's own comment in
     /// it; the agent is told them all in ONE block of words after the person's own.
     Citation,
+    /// Words that were selected in a Terminal (`view_excerpt`, `crate::excerpt`): one chip for each quote, with the words as they were selected and nothing around them; where in which command they
+    /// were is kept apart from the file, on this computer, and is never sent.
+    Excerpt,
 }
 
 impl Kind {
     /// Every kind: where the kinds are listed, so that a new one is not missed in one of the lists.
-    pub const ALL: [Kind; 14] =
-        [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste, Kind::Thread, Kind::Annotation, Kind::Git, Kind::Review, Kind::Window, Kind::Quote, Kind::Citation];
+    pub const ALL: [Kind; 15] =
+        [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste, Kind::Thread, Kind::Annotation, Kind::Git, Kind::Review, Kind::Window, Kind::Quote, Kind::Citation, Kind::Excerpt];
 
     /// The word after the `@` that names it (and the first word of the name of the file that it is kept in: an element and a paste have
     /// no `@`, the browser and the paste put them there, so their word is only that).
@@ -69,6 +72,7 @@ impl Kind {
             Kind::Window => "window",
             Kind::Quote => "quote",
             Kind::Citation => crate::cited::WORD,
+            Kind::Excerpt => crate::excerpt::WORD,
         }
     }
 
@@ -84,6 +88,7 @@ impl Kind {
             Kind::Window => tr!("The window").to_string(),
             Kind::Quote => tr!("The quote").to_string(),
             Kind::Citation => tr!("The citation").to_string(),
+            Kind::Excerpt => tr!("The excerpt").to_string(),
             Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol | Kind::Git => format!("@{}", self.word()),
         }
     }
@@ -105,13 +110,15 @@ impl Kind {
             Kind::Window => tr!("Window"),
             Kind::Quote => tr!("Quote"),
             Kind::Citation => tr!("Citation"),
+            Kind::Excerpt => tr!("Excerpt"),
         }
     }
 
     pub fn icon(self) -> &'static str {
         match self {
             Kind::Diff => assets::GIT_BRANCH,
-            Kind::Terminal => assets::PROMPT,
+            // What was read of a Terminal, and what was selected in one, wear the prompt's mark.
+            Kind::Terminal | Kind::Excerpt => assets::PROMPT,
             Kind::Folder => assets::FOLDER,
             Kind::Url => assets::GLOBE,
             Kind::Symbol => assets::FILE_CODE,
@@ -138,7 +145,7 @@ impl Kind {
         match self {
             Kind::Diff | Kind::Git => "diff",
             Kind::Url | Kind::Element | Kind::Thread | Kind::Review | Kind::Window | Kind::Quote => "md",
-            Kind::Terminal | Kind::Folder | Kind::Symbol | Kind::Paste => "txt",
+            Kind::Terminal | Kind::Folder | Kind::Symbol | Kind::Paste | Kind::Excerpt => "txt",
             // The element as data: `browser::annotate::Annotation` written as JSON, which the agent is given as one block of words. A citation is JSON too: the passage, the comment and the place.
             Kind::Annotation | Kind::Citation => "json",
         }
@@ -154,8 +161,8 @@ impl Kind {
             Kind::Annotation => super::annotation_chip::tip(words),
             Kind::Review => super::review_chip::tip_of(words),
             Kind::Window => super::window_chip::tip_of(words),
-            // Its chip says where the words came from, which the file does not (`thread_refs::quote::sent_words`).
-            Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol | Kind::Git | Kind::Quote => None,
+            // Its chip says where the words came from, which the file does not (`thread_refs::quote::sent_words`, `view_excerpt::sent_words`).
+            Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol | Kind::Git | Kind::Quote | Kind::Excerpt => None,
             // Its chip says the passage and the comment, which the file keeps with the place.
             Kind::Citation => super::thread_refs::cite::made_of(words).map(|made| made.words().tip),
         }

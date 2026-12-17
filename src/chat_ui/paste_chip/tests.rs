@@ -276,14 +276,14 @@ fn the_kind_is_in_every_list_of_kinds_and_a_file_of_it_is_known_again_by_its_nam
     // the commit is the one before it, the picked element two before it, the earlier Thread three and the pasted text four.
     // Mended again (`b2604`): the window that a key took the picture of is a kind that came after the review, so the kinds are twelve, it is the last, the review is the one before it,
     // the commit two before it, the picked element three, the earlier Thread four and the pasted text five.
-    assert_eq!(Kind::ALL.len(), 12);
-    assert!(Kind::ALL.contains(&Kind::Paste));
-    assert_eq!(Kind::ALL.last(), Some(&Kind::Window), "a new kind goes at the end of the list");
-    assert_eq!(Kind::ALL[Kind::ALL.len() - 2], Kind::Review, "and the kind that was the last is now the one before it");
-    assert_eq!(Kind::ALL[Kind::ALL.len() - 3], Kind::Git, "and the commit is two before the last");
-    assert_eq!(Kind::ALL[Kind::ALL.len() - 4], Kind::Annotation, "and the picked element is three before the last");
-    assert_eq!(Kind::ALL[Kind::ALL.len() - 5], Kind::Thread, "and the earlier Thread is four before the last");
-    assert_eq!(Kind::ALL[Kind::ALL.len() - 6], Kind::Paste, "and the pasted text is five before the last");
+    // MENDED to the NEW fact: a quote of an earlier Thread, a citation and the words of a Terminal came after the window, so the kinds are counted from the start: the pasted text is the seventh,
+    // the earlier Thread the eighth, the picked element the ninth, the commit the tenth, the review the eleventh and the window the twelfth.
+    assert_eq!(Kind::ALL.get(6), Some(&Kind::Paste), "a new kind goes at the end of the list");
+    assert_eq!(Kind::ALL.get(7), Some(&Kind::Thread), "and the earlier Thread is the one after the pasted text");
+    assert_eq!(Kind::ALL.get(8), Some(&Kind::Annotation), "and the picked element after it");
+    assert_eq!(Kind::ALL.get(9), Some(&Kind::Git), "and the commit after that");
+    assert_eq!(Kind::ALL.get(10), Some(&Kind::Review), "and the review after that");
+    assert_eq!(Kind::ALL.get(11), Some(&Kind::Window), "and the window after that");
     assert_eq!((Kind::Paste.word(), Kind::Paste.title(), Kind::Paste.extension()), ("paste", "Pasted text", "txt"));
     assert_eq!(Kind::Paste.lead(), "The pasted text");
     assert_eq!(Kind::Paste.icon(), assets::FILE_TEXT, "a glyph that reads as text");

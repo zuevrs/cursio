@@ -100,6 +100,10 @@ mod tab_ops;
 mod ask_first;
 #[cfg(all(test, feature = "offscreen"))]
 mod ask_first_tests;
+// The quote of a Terminal's words: where a press on its chip goes back to the lines it was taken from.
+mod excerpts;
+#[cfg(all(test, feature = "offscreen"))]
+mod excerpt_window_tests;
 mod tab_title;
 mod strip_hold;
 mod strip_helpers;
@@ -3278,6 +3282,9 @@ enum Send {
     Picture(String, PathBuf, Option<crate::glimpse::Glimpse>),
     /// No words at all: the agent in this pane goes under the manager that is picked (`adopt_under`), as if it had started it.
     Adopt(PaneId),
+    /// Words that were selected in a Terminal, as a quote of their own (`Workspace::quote_terminal`): a Thread that takes files has them as ONE chip with the way back to the command; any other pane is
+    /// put the words as an ask puts them.
+    Excerpt(Box<crate::excerpt::Capture>),
 }
 
 impl Send {
@@ -3286,7 +3293,7 @@ impl Send {
         match self {
             // The one act of putting a file, some lines, a piece of a change or the comments on an agent's prompt has the one name
             // (`card::ADD_TO_PROMPT`) here and where it is said afterwards: nothing is sent, the text lands on the input line.
-            Send::Ask(_) | Send::Mention(_) | Send::Hunk(_) | Send::Review(_) => tr!("Add to which agent\u{2019}s prompt?"),
+            Send::Ask(_) | Send::Mention(_) | Send::Hunk(_) | Send::Review(_) | Send::Excerpt(_) => tr!("Add to which agent\u{2019}s prompt?"),
             Send::Picture(..) => tr!("Show the picture to which agent?"),
             Send::Adopt(_) => tr!("Add to which manager?"),
         }
@@ -3301,6 +3308,7 @@ impl Send {
             Send::Review(_) => tr!("Comments added to the prompt: add to them, then send"),
             Send::Picture(..) => tr!("Picture put on the line: say what about it"),
             Send::Adopt(_) => tr!("Added to the manager"),
+            Send::Excerpt(_) => tr!("Quote added to the prompt: add your question, then send it"),
         }
     }
 }

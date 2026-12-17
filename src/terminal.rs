@@ -34,6 +34,7 @@ use std::time::{Duration, Instant};
 
 mod across;
 mod early;
+mod excerpt;
 mod kind;
 mod link_word;
 mod reset;

@@ -1080,7 +1080,7 @@ impl ChatView {
             }
         };
         if let Some(beside) = &beside
-            && let Err(why) = thread_refs::quote::keep_record(&path, &beside.record)
+            && let Err(why) = beside.keep(&path)
         {
             self.terminal.update(cx, |terminal, cx| terminal.note(&tr_f!("{lead}: it could not be kept for the message: {}", crate::io_words::why(&why), lead = lead), cx));
             return false;
@@ -2077,6 +2077,12 @@ impl ChatView {
                 // with no pill, and they are known by their names.
                 _ if view_cite::is_citation(&file.path) => {
                     let chip = self.cite_chip(at, squeeze, x, &show, cx);
+                    super::motion::chip_in(arriving[at], chip, ("chat-file-in", at))
+                }
+                // Words that were selected in a Terminal: a press shows the lines where they were taken from, and the x takes the chip off (`view_excerpt`). A draft that came back from the disk has these as
+                // files with no pill, and they are known by their names too.
+                _ if view_excerpt::is_excerpt(&file.path) => {
+                    let chip = self.excerpt_chip(at, squeeze, x, &show, cx);
                     super::motion::chip_in(arriving[at], chip, ("chat-file-in", at))
                 }
                 Some(pill) => {

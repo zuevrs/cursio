@@ -1,0 +1,162 @@
+//! The chip of words that were selected in a Terminal, in the field of a Thread: ONE chip for each quote, holding the selected words and nothing else; a second quote is a second chip, after
+//! the files that are there; the same quote twice is one; a chip is taken off and put back alone; a draft that comes back from the disk has the chips as files and calls them again by their
+//! files; and a Thread that cannot read a file of this computer takes none. What the rules under the chip are is `view_excerpt/tests.rs`, and how a quote comes from the Terminal is
+//! `terminal/excerpt/tests.rs` and `workspace::excerpt_window_tests`.
+use super::*;
+use crate::cmdblocks::Part;
+use crate::excerpt::{self, Capture, Record, Run};
+
+/// A quote of `words` taken from the output of `command`, which began at `started`, in the pane of a Project that no Thread of these tests works in.
+fn quote(words: &str, command: &str, started: u64) -> Capture {
+    let run = Run { started, digest: excerpt::digest(command), part: Part::Output, first: 1, lines: 1, command: Some(command.to_string()), exit: Some(0) };
+    Capture::new(words, Record { pane: 7, run: Some(run), project: Some("/projects/secret-app".to_string()), at: started }).expect("words to quote")
+}
+
+#[gpui_kit::test]
+fn a_quote_is_one_chip_that_holds_the_selected_words_and_the_next_is_another_after_the_files_that_are_there(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    forget_told();
+    let plain = a_file("excerpt-notes.txt");
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        view.update(cx, |view, cx| view.attach(std::slice::from_ref(&plain), cx));
+        let (first, second) = (quote("alpha\nbeta", "seq 1 2", 11_000), quote("gamma", "make", 12_000));
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&first, cx)));
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&second, cx)));
+        let field = view.read(cx);
+        let paths = field.attached();
+        assert_eq!(paths.len(), 3);
+        assert_eq!(Path::new(&paths[0]), plain.as_path(), "the file that was there stays first, and the quotes come after it in the order they were put in");
+        assert_eq!(std::fs::read_to_string(&paths[1]).unwrap(), "alpha\nbeta\n", "the words that were selected and no others");
+        assert_eq!(std::fs::read_to_string(&paths[2]).unwrap(), "gamma\n");
+        let kinds: Vec<Option<context::Kind>> = field.files.iter().map(|file| file.pill.as_ref().map(|pill| pill.kind)).collect();
+        assert_eq!(kinds, [None, Some(context::Kind::Excerpt), Some(context::Kind::Excerpt)], "one chip for each quote, and the plain file is no chip");
+        let name = |at: usize| Path::new(&paths[at]).file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name(1).starts_with("excerpt-") && name(2).starts_with("excerpt-") && name(1) != name(2), "{} {}", name(1), name(2));
+        assert!(field.draft(cx).is_empty(), "no word of it is in the field: {:?}", field.draft(cx));
+        assert!(said_so().is_empty(), "nothing is said to the agent until Send is pressed: {:?}", said_so());
+        // The same quote again is the same file and the same chip.
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&first, cx)));
+        assert_eq!(view.read(cx).attached(), paths);
+        // The same words printed by another run of the command are another quote.
+        let again = quote("alpha\nbeta", "seq 1 2", 13_000);
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&again, cx)));
+        assert_eq!(view.read(cx).attached().len(), 4);
+        let drawn = frames_of(window, cx);
+        assert!(drawn.contains_key("chat-excerpt-1") && drawn.contains_key("chat-excerpt-2") && drawn.contains_key("chat-excerpt-3"), "{:?}", drawn.keys().collect::<Vec<_>>());
+        assert!(!drawn.contains_key("chat-excerpt-0"), "the plain file has a card of its own");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_message_carries_the_quotes_as_files_in_their_order_and_nothing_of_where_they_came_from(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    forget_told();
+    let plain = a_file("excerpt-notes-sent.txt");
+    cx.update_window(handle, |_, window, cx| {
+        let (first, second) = (quote("one", "deploy --verbose", 21_000), quote("two", "make test", 22_000));
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&first, cx)));
+        view.update(cx, |view, cx| view.attach(std::slice::from_ref(&plain), cx));
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&second, cx)));
+        let paths = view.read(cx).attached();
+        assert_eq!(paths.len(), 3);
+        super::menus_and_slash::write_and_send(&view, "compare these", window, cx);
+        // The files go in the order they stand in, with the words of the person and nothing else.
+        assert_eq!(said_so(), [chat::Input::Say { text: "compare these".into(), files: paths.clone() }]);
+        let wire = serde_json::to_string(&said_so()[0]).unwrap();
+        for unselected in ["deploy", "make test", "secret-app", "verbose"] {
+            assert!(!wire.contains(unselected), "what goes to the agent is the words and their files: {unselected} is in {wire}");
+        }
+        // The record of where the words came from is kept apart from the folder whose files an agent is let read without being asked.
+        for path in paths.iter().filter(|path| view_excerpt::is_excerpt(path)) {
+            let record = excerpt::record_path(Path::new(path));
+            assert_ne!(record.parent(), Path::new(path).parent(), "{record:?} stands beside {path}");
+            assert_ne!(record.parent(), Some(chat::context_dir().as_path()));
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_chip_is_taken_off_alone_and_undo_puts_it_back_where_it_stood(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, _, cx| {
+        for (words, command, started) in [("one", "a", 31_000), ("two", "b", 32_000), ("three", "c", 33_000)] {
+            assert!(view.update(cx, |view, cx| view.add_excerpt(&quote(words, command, started), cx)));
+        }
+        let all = view.read(cx).attached();
+        view.update(cx, |view, cx| view.detach(1, cx));
+        assert_eq!(view.read(cx).attached(), [all[0].clone(), all[2].clone()], "only the chip that was taken off is gone");
+        assert!(std::path::Path::new(&all[1]).is_file(), "and its words are kept, for Undo");
+        assert!(view.update(cx, |view, cx| view.put_back_chip(cx)), "Undo puts it back");
+        assert_eq!(view.read(cx).attached(), all, "in the place it stood");
+        assert!(!view.update(cx, |view, cx| view.put_back_chip(cx)), "and there is nothing more to put back");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_draft_that_comes_back_from_the_disk_has_the_chips_as_files_and_calls_them_again_by_their_files(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let made = quote("alpha", "seq 1 2", 41_000);
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&made, cx)));
+        // A draft that was saved keeps the paths of its files and no more: its pills are made again from the files.
+        let path = view.update(cx, |view, _| {
+            view.files[0].pill = None;
+            view.files[0].path.clone()
+        });
+        let drawn = frames_of(window, cx);
+        assert!(drawn.contains_key("chat-excerpt-0"), "the chip of a quote is known by its file: {:?}", drawn.keys().collect::<Vec<_>>());
+        let words = view_excerpt::sent_words(&path).expect("the chip is called again by its file and its record");
+        assert_eq!(words.label, "seq 1 2", "it is called by the command that printed the words");
+        assert!(words.tip.contains("alpha"), "and says the words when it is rested on: {}", words.tip);
+        // A quote whose record is gone keeps its words, and is called by them.
+        let dir = chat::context_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let bare = dir.join(format!("excerpt-{:08x}-0123456789ab.txt", std::process::id()));
+        std::fs::write(&bare, "alpha beta\n").unwrap();
+        let said = view_excerpt::sent_words(bare.to_str().unwrap()).expect("the words are the quote's whatever the record says");
+        assert_eq!(said.label, "alpha beta", "a chip whose record is gone is called by its words");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_thread_on_another_computer_takes_no_chip_of_a_quote_and_keeps_nothing(cx: &mut TestAppContext) {
+    let (_guard, _handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    view.update(cx, |view, _| view.local = false);
+    let added = cx.update(|cx| view.update(cx, |view, cx| view.add_excerpt(&quote("alpha", "ls", 51_000), cx)));
+    assert!(!added, "a file of this computer is no file of that one");
+    cx.update(|cx| assert!(view.read(cx).files.is_empty()));
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_chip_asks_the_window_to_show_where_the_words_were_taken_from(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let subscription = cx.update(|cx| {
+        let heard = heard.clone();
+        cx.subscribe(&view, move |_, event: &ChatEvent, _| {
+            if let ChatEvent::ExcerptSource(path) = event {
+                heard.borrow_mut().push(path.clone());
+            }
+        })
+    });
+    let path = cx
+        .update_window(handle, |_, _, cx| {
+            assert!(view.update(cx, |view, cx| view.add_excerpt(&quote("alpha", "ls", 61_000), cx)));
+            let path = view.read(cx).attached().remove(0);
+            view.update(cx, |view, cx| view.jump_to_excerpt(&path, cx));
+            path
+        })
+        .unwrap();
+    // An event is heard when the update that made it is over.
+    cx.run_until_parked();
+    assert_eq!(*heard.borrow(), [path], "the window is asked with the file that was pressed, which is how it finds the record");
+    drop(subscription);
+}

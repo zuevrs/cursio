@@ -254,6 +254,7 @@ mod view_find;
 mod view_hit;
 mod view_offers;
 mod view_cite;
+mod view_excerpt;
 mod view_passages;
 // «Insert text» on a skill of the `/` list: its instructions go into the field as words that can be changed.
 mod skill_text;
@@ -1591,6 +1592,9 @@ pub enum ChatEvent {
     /// project and the computer the words were typed in. The window asks the entries again, and writes the one entry only when the offer still says what is kept
     /// (`Workspace::keep_term`); a press is the only way an entry is written from here.
     KeepTerm { offer: crate::dictation::terms::learn::Offer, machine: Option<String>, project: Option<String> },
+    /// The chip of words that were selected in a Terminal was pressed, in the field or in a message that was sent (`view_excerpt`): the file of the quote is the one that was pressed. The window shows the
+    /// lines in the Terminal that the words were taken from where that pane still has the same command and the same lines, and says why not where it does not (`Workspace::open_excerpt_source`).
+    ExcerptSource(String),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

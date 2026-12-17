@@ -1,0 +1,55 @@
+//! The chip of a quote of a Terminal's words, pressed (`ChatEvent::ExcerptSource`): the lines are shown in the Terminal they were taken from, or the Thread says why they cannot be.
+//!
+//! The record of a quote (`excerpt::record_of`) names a pane and the run of a command in it, and is trusted for nothing: the lines are shown only where that pane still holds the same run, by the
+//! moment its output began and the command that was typed, and its lines still say what the quote says (`Terminal::excerpt_standing`). A number that a later pane took over, a history that was
+//! cut and a screen that was cleared all answer "not here", and nothing else is shown in their place.
+
+use super::*;
+use crate::excerpt::{self, Standing};
+
+impl Workspace {
+    /// The chip of the quote in the file `path` was pressed in the Thread of the pane `from`. Where its lines are in the Terminal they came from, that pane is brought in front with them selected and
+    /// at the top, and Back is the Thread (`nav.quote_return`). Where they are not, the foot line of `from` says why and the chip says from then on that they are gone, if they are (`excerpt::mark_lost`):
+    /// a full-screen program in the Terminal only hides them until it ends. The words of the quote are the quote's whatever the Terminal does.
+    pub(super) fn open_excerpt_source(&mut self, from: PaneId, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(record), Some(words)) = (excerpt::record_of(path), excerpt::words_of_file(path)) else {
+            self.say_for(from, tr!(excerpt::NOT_ONE_COMMAND).to_string(), true, TROUBLED, cx);
+            return;
+        };
+        let Some(run) = record.run.as_ref() else {
+            self.say_for(from, tr!(excerpt::NOT_ONE_COMMAND).to_string(), true, TROUBLED, cx);
+            return;
+        };
+        let held = self.panes.get(&record.pane).filter(|pane| !pane.shows_chat() && pane.browser.is_none());
+        let standing = held.map_or(Standing::Gone, |pane| pane.terminal.read(cx).excerpt_standing(&record, &words));
+        let Standing::Here { top, bottom } = standing else {
+            if matches!(standing, Standing::Gone | Standing::Changed) {
+                excerpt::mark_lost(path);
+            }
+            self.say_for(from, lines_not_here(standing).to_string(), true, TROUBLED, cx);
+            if let Some(chat) = self.panes.get(&from).and_then(|pane| pane.chat.clone()) {
+                chat.update(cx, |_, cx| cx.notify());
+            }
+            return;
+        };
+        if !self.reveal(record.pane, window, cx) {
+            self.say_for(from, tr!("That Terminal cannot be shown now").to_string(), true, TROUBLED, cx);
+            return;
+        }
+        if let Some(pane) = self.panes.get(&record.pane) {
+            pane.terminal.update(cx, |terminal, _| terminal.show_excerpt(run.started, top, bottom));
+            pane.view.update(cx, |_, cx| cx.notify());
+        }
+        self.nav.quote_return = Some((from, record.pane));
+    }
+}
+
+/// What is said where the lines of a quote cannot be shown, by why.
+fn lines_not_here(standing: Standing) -> &'static str {
+    match standing {
+        Standing::Here { .. } | Standing::Gone => tr!("Those lines are no longer in the Terminal"),
+        Standing::Changed => tr!("The Terminal shows something else where those lines were"),
+        Standing::Hidden => tr!("A program fills the Terminal now: its lines come back when it ends"),
+        Standing::Unmarked => tr!(excerpt::NOT_ONE_COMMAND),
+    }
+}

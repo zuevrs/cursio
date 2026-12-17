@@ -141,6 +141,7 @@ impl Workspace {
             Command::PreviousSearchResult => self.step_search_result(false, window, cx),
             Command::OpenGallery => self.open_gallery(window, cx),
             Command::AskAgent => self.ask_agent(window, cx),
+            Command::QuoteTerminal => self.quote_terminal(window, cx),
             Command::MarkAgent => {
                 if let Some(tab) = self.tabs.get(self.active) {
                     let id = tab.focused;

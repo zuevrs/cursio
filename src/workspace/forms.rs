@@ -366,6 +366,8 @@ impl Workspace {
                 ChatEvent::CloseThread => this.request_close_pane(id, false, window, cx),
                 // The chip of a quote of an earlier Thread: that Thread is shown at the passage, or the person is told that it is not there.
                 ChatEvent::QuoteSource { agent, session, name, anchor } => this.open_quote_source(id, agent, session, name, anchor.clone(), window, cx),
+                // The chip of a quote of a Terminal's words: those lines are shown in that Terminal where it still has the command and the lines, else the Thread says why not (`excerpts.rs`).
+                ChatEvent::ExcerptSource(path) => this.open_excerpt_source(id, path, window, cx),
                 // The pill of a link that has been picked up again for long: the window tries the link now, as the chip of its computer does.
                 ChatEvent::ReconnectNow => this.reconnect_now(cx),
                 // An assistant was chosen in the list of `@`: the card that says what would be handed over, and to whom, comes before anything is (`handover_card.rs`).
