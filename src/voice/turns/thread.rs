@@ -1,11 +1,12 @@
 //! The verdict a conversation asks of the Thread before it hands words over, as far as the Thread's state can say it.
 //!
 //! The window's own path (the one a typed message takes) has the last word: it checks again with what it knows and may refuse for reasons that
-//! are not here. This is the check that does not wait for it, so that words that cannot go are kept for the person at once and are never put to a
-//! queue, to a steer or to the composer. A message of a conversation never queues, never steers a turn that is at work and never answers a question
-//! of the agent.
+//! are not here. This is the check that does not wait for it, so that words that cannot go are kept for the person at once and are never put to the
+//! composer. A message of a conversation never queues and never steers a turn that is at work by itself, and never answers a question of the agent:
+//! the plain way (`verdict`) refuses a Thread that is at work. Only words that were kept for that one reason, and only when the person asks for it
+//! (`Delivery`), wait behind the turn or go into it, and only where the session of the Thread says it takes them there (`offered`, `verdict_by`).
 
-use super::state::{Facts, Refusal};
+use super::state::{AtWork, Delivery, Facts, Refusal};
 
 /// Whether words may be handed to a Thread that is as `facts` say.
 pub fn verdict(facts: &Facts, text: &str) -> Result<(), Refusal> {
@@ -41,6 +42,41 @@ pub fn verdict(facts: &Facts, text: &str) -> Result<(), Refusal> {
         return Err(Refusal::Command);
     }
     Ok(())
+}
+
+/// Whether the microphone may be opened for words that are about to be said. What is said is kept where it cannot go, so a turn at work and messages that wait
+/// are no reason to stay deaf; every other reason is one for any delivery, and the person is told at once and not after they have spoken.
+pub fn listen_verdict(facts: &Facts) -> Result<(), Refusal> {
+    verdict(&Facts { working: false, queued: 0, ..facts.clone() }, "words")
+}
+
+/// Where words that the plain way refuses for the one reason that a turn is at work may go instead: nowhere unless that is the whole of the reason (nothing waits ahead of them,
+/// no question waits, the Thread's own checks pass), and then only where the session of the Thread said it takes them.
+pub fn offered(facts: &Facts, text: &str) -> AtWork {
+    if verdict(facts, text) != Err(Refusal::Busy) {
+        return AtWork::default();
+    }
+    if verdict(&Facts { working: false, ..facts.clone() }, text).is_err() {
+        return AtWork::default();
+    }
+    facts.at_work
+}
+
+/// The verdict for words that are handed over by `delivery`, and the way that they really go: a Thread that is free takes them as a turn of their own whatever was
+/// asked, and one that is at work refuses a way that it was not said to offer, with the reason that the plain way would give.
+pub fn verdict_by(facts: &Facts, text: &str, delivery: Delivery) -> Result<Delivery, Refusal> {
+    match verdict(facts, text) {
+        Ok(()) => Ok(Delivery::Turn),
+        Err(Refusal::Busy) => {
+            let at_work = offered(facts, text);
+            match delivery {
+                Delivery::Queue if at_work.queues => Ok(Delivery::Queue),
+                Delivery::Steer if at_work.steers => Ok(Delivery::Steer),
+                _ => Err(Refusal::Busy),
+            }
+        }
+        Err(other) => Err(other),
+    }
 }
 
 /// Words that the Thread's field would take for a command (a slash command, a shell line) and not for something said. A recognizer does not write
@@ -85,5 +121,86 @@ mod tests {
         // An approval or a question on the screen is answered there; "yes" said into the microphone is no answer to it.
         let waiting = Facts { ask_waits: true, working: true, ..Facts::open() };
         assert_eq!(verdict(&waiting, "yes, allow it"), Err(Refusal::AskWaits));
+    }
+
+    /// Three stand-in agents at work: one whose session takes a message into the turn, one that only lets it wait behind the turn, one that does neither (or has not said).
+    fn agents_at_work() -> [(&'static str, Facts); 3] {
+        let at_work = |at_work| Facts { working: true, at_work, ..Facts::open() };
+        [
+            ("steers", at_work(AtWork { queues: true, steers: true })),
+            ("queues", at_work(AtWork { queues: true, steers: false })),
+            ("neither", at_work(AtWork::default())),
+        ]
+    }
+
+    #[test]
+    fn a_turn_at_work_refuses_the_plain_way_for_every_agent_and_offers_only_what_its_session_said() {
+        for (who, facts) in agents_at_work() {
+            assert_eq!(verdict(&facts, "check the logs"), Err(Refusal::Busy), "{who}: the plain way never joins a turn");
+            assert_eq!(verdict_by(&facts, "check the logs", Delivery::Turn), Err(Refusal::Busy), "{who}");
+            assert_eq!(offered(&facts, "check the logs"), facts.at_work, "{who}");
+        }
+        let [(_, steers), (_, queues), (_, neither)] = agents_at_work();
+        assert_eq!(verdict_by(&steers, "check the logs", Delivery::Steer), Ok(Delivery::Steer));
+        assert_eq!(verdict_by(&steers, "check the logs", Delivery::Queue), Ok(Delivery::Queue));
+        assert_eq!(verdict_by(&queues, "check the logs", Delivery::Queue), Ok(Delivery::Queue));
+        assert_eq!(verdict_by(&queues, "check the logs", Delivery::Steer), Err(Refusal::Busy), "a session that did not say it steers is not steered");
+        assert_eq!(verdict_by(&neither, "check the logs", Delivery::Queue), Err(Refusal::Busy));
+        assert_eq!(verdict_by(&neither, "check the logs", Delivery::Steer), Err(Refusal::Busy));
+    }
+
+    #[test]
+    fn nothing_is_offered_beside_a_turn_when_a_second_reason_stands_in_the_way() {
+        for (who, at_work) in agents_at_work() {
+            let with = |change: fn(&mut Facts)| {
+                let mut facts = at_work.clone();
+                change(&mut facts);
+                facts
+            };
+            // Messages that wait come first, a spoken message does not take a place in the line.
+            let waiting = with(|facts| facts.queued = 1);
+            assert_eq!(verdict(&waiting, "hi"), Err(Refusal::Busy), "{who}");
+            assert_eq!(offered(&waiting, "hi"), AtWork::default(), "{who}");
+            assert_eq!(verdict_by(&waiting, "hi", Delivery::Queue), Err(Refusal::Busy), "{who}");
+            assert_eq!(offered(&with(|facts| facts.budget_stops = true), "hi"), AtWork::default(), "{who}");
+            assert_eq!(offered(&with(|facts| facts.first_choice = true), "hi"), AtWork::default(), "{who}");
+            assert_eq!(offered(&at_work, "/compact"), AtWork::default(), "{who}: what would run a command is no message");
+            // A question on the screen, a line that is down or a Thread that is not ready are the reasons that come before the turn: they are told as they are.
+            let before: [(fn(&mut Facts), Refusal); 3] = [
+                (|facts| facts.ask_waits = true, Refusal::AskWaits),
+                (|facts| facts.link_up = false, Refusal::LinkDown),
+                (|facts| facts.ready = false, Refusal::NotReady),
+            ];
+            for (change, reason) in before {
+                let facts = with(change);
+                assert_eq!(offered(&facts, "hi"), AtWork::default(), "{who}: {reason:?}");
+                assert_eq!(verdict_by(&facts, "hi", Delivery::Steer), Err(reason.clone()), "{who}: {reason:?}");
+                assert_eq!(verdict_by(&facts, "hi", Delivery::Queue), Err(reason), "{who}");
+            }
+            assert_eq!(offered(&at_work, "  "), AtWork::default(), "{who}: nothing said is nothing to hand over");
+        }
+    }
+
+    #[test]
+    fn a_thread_that_is_free_takes_the_words_as_a_turn_whatever_place_was_asked() {
+        for delivery in [Delivery::Turn, Delivery::Queue, Delivery::Steer] {
+            assert_eq!(verdict_by(&Facts::open(), "run the tests", delivery), Ok(Delivery::Turn), "{delivery:?}: nothing is at work to wait behind or to join");
+        }
+        // Still refused for what is wrong with the words themselves.
+        assert_eq!(verdict_by(&Facts::open(), "/clear", Delivery::Queue), Err(Refusal::Command));
+        assert_eq!(verdict_by(&Facts { queued: 2, ..Facts::open() }, "hi", Delivery::Steer), Err(Refusal::QueueWaits));
+    }
+
+    #[test]
+    fn the_microphone_is_opened_for_words_that_may_be_kept_and_not_for_words_that_never_could_go() {
+        for (who, facts) in agents_at_work() {
+            assert_eq!(listen_verdict(&facts), Ok(()), "{who}: a turn at work is no reason to stay deaf");
+            assert_eq!(listen_verdict(&Facts { queued: 2, ..facts.clone() }), Ok(()), "{who}: nor are messages that wait");
+            assert_eq!(listen_verdict(&Facts { ask_waits: true, ..facts.clone() }), Err(Refusal::AskWaits), "{who}");
+            assert_eq!(listen_verdict(&Facts { link_up: false, ..facts.clone() }), Err(Refusal::LinkDown), "{who}");
+            assert_eq!(listen_verdict(&Facts { budget_stops: true, ..facts.clone() }), Err(Refusal::Budget), "{who}");
+            assert_eq!(listen_verdict(&Facts { first_choice: true, ..facts }), Err(Refusal::FirstChoice), "{who}");
+        }
+        assert_eq!(listen_verdict(&Facts::open()), Ok(()));
     }
 }

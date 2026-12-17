@@ -5,9 +5,9 @@
 //! what the log holds when it is asked, so it is never older than the last thing the program told, and nothing is kept of it.
 
 use super::*;
-use crate::vendors::session_actions::ways::{Want, Way};
+use crate::vendors::session_actions::ways::{Message, Want, Way};
 use crate::vendors::session_actions::{Block, SessionActions};
-use crate::voice::turns::Refusal;
+use crate::voice::turns::{AtWork, Delivery, Refusal};
 
 impl ChatView {
     /// What the session of this Thread can do now, or none for a pane that is a terminal screen. `account_moved` is what the window that looks at the store of accounts says of it
@@ -19,17 +19,33 @@ impl ChatView {
         Some(log.session_actions(log.target(self.machine.as_deref().unwrap_or_default(), terminal.restarts()), live))
     }
 
-    /// Why the session of this Thread does not take words that a person said aloud as its next turn now, where the way of the typed message differs from that: none where they go as a
-    /// turn of their own. The other reasons are `verdict`'s, which is asked first.
-    pub(super) fn session_refusal(&self, account_moved: bool, cx: &App) -> Option<Refusal> {
-        let view = self.session_actions(account_moved, cx)?;
-        refusal_of(view.way(Want::Send))
+    /// Where a message may go beside a turn that is at work, as the session says it now: asked for the offers of the strip, and for nothing else. Neither is true while no turn is at work,
+    /// where there is nothing to be beside.
+    pub(super) fn voice_at_work(&self, account_moved: bool, cx: &App) -> AtWork {
+        let Some(view) = self.session_actions(account_moved, cx) else { return AtWork::default() };
+        AtWork { queues: view.way(Want::Send) == Way::AfterTurn, steers: view.way(Want::Steer(Message::default())) == Way::IntoTurn }
     }
 }
 
-/// What a way of sending that is not a turn of its own comes to for a spoken message, in the words of the refusals that a conversation already has. A spoken message is only ever handed
-/// over as a turn of its own to the session that it was said in: it is never queued, put into a turn that is at work, kept for an agent that is not up, or sent to the new session that an
-/// account that moved would begin.
+/// How words that were said go, by the place that the person asked for, as the session says it at this moment: a free session takes them as a turn of their own whatever was asked, a turn at
+/// work takes them behind it where they were asked to wait, and into it where they were asked to steer and the session confirmed that it takes a message there. A place that the session did
+/// not confirm is refused as busy (it is never swapped for the other), and what stops every way is refused for its own reason.
+pub(super) fn way_of_saying(view: &SessionActions, words: &str, delivery: Delivery) -> Result<Delivery, Refusal> {
+    let want = match delivery {
+        Delivery::Turn | Delivery::Queue => Want::Send,
+        Delivery::Steer => Want::Steer(Message { files: false, slash: crate::voice::turns::is_command_like(words) }),
+    };
+    match (delivery, view.way(want)) {
+        (_, Way::NewTurn) => Ok(Delivery::Turn),
+        (Delivery::Queue, Way::AfterTurn) => Ok(Delivery::Queue),
+        (Delivery::Steer, Way::IntoTurn) => Ok(Delivery::Steer),
+        (_, way) => Err(refusal_of(way).unwrap_or(Refusal::Busy)),
+    }
+}
+
+/// What a way of sending that is not a turn of its own comes to for a spoken message, in the words of the refusals that a conversation already has. A spoken message is handed over as a turn
+/// of its own to the session that it was said in, and is never kept for an agent that is not up or sent to the new session that an account that moved would begin. Beside a turn that is at
+/// work it goes only where the person pressed for it (`way_of_saying`), never by itself and never in a way that stops the turn.
 fn refusal_of(way: Way) -> Option<Refusal> {
     match way {
         Way::NewTurn => None,
@@ -56,7 +72,7 @@ mod tests {
         for way in [Way::Refused(Block::Over), Way::WhenUp] {
             assert_eq!(refusal_of(way), Some(Refusal::NotReady), "{way:?}");
         }
-        // A spoken message never goes into a turn that is at work, and never stops one.
+        // As a turn of its own, a spoken message never goes behind or into a turn that is at work, and never stops one.
         for way in [Way::AfterTurn, Way::IntoTurn, Way::StopsThenSends] {
             assert_eq!(refusal_of(way), Some(Refusal::Busy), "{way:?}");
         }

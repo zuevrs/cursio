@@ -53,7 +53,7 @@ impl Workspace {
             Ok(target) => target.look(),
             Err(_) => Look {
                 binding: None,
-                facts: Facts { takes_text: false, link_up: false, ready: false, over: false, working: false, queued: 0, ask_waits: false, budget_stops: false, first_choice: false },
+                facts: Facts { takes_text: false, link_up: false, ready: false, ..Facts::open() },
             },
         }
     }

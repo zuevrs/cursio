@@ -38,6 +38,9 @@ pub enum CallPanelEvent {
     Pause,
     /// Show where macOS lets the microphone and the speech recognition be allowed, for a conversation that was not allowed to listen.
     OpenAccess,
+    /// The words that were kept because the agent is at work: hand them over to wait behind its turn, or into it. Offered only where the session of the Thread says it takes them there.
+    Queue,
+    Steer,
 }
 
 /// What the strip draws a conversation from.

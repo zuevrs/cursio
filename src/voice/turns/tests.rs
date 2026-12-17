@@ -10,5 +10,6 @@ mod cut_over;
 mod driver;
 pub(crate) mod fixtures;
 mod interplay;
+mod follow_up;
 mod machine;
 mod reply;

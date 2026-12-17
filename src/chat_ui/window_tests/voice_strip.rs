@@ -10,7 +10,7 @@ use super::message_time::{Boxes, at, said, user};
 use super::*;
 use crate::call_panel::{CallPanelEvent, Model, What};
 use crate::chat::{Event, How};
-use crate::voice::turns::{Agent, Binding, Call, CutIn, Mode, Notice, Pause, Phase, Snapshot};
+use crate::voice::turns::{Agent, Binding, Call, CutIn, Kept, KeptWays, KeptWhy, Mode, Notice, Pause, Phase, Refusal, Snapshot};
 use gpui_kit::test::TestEventExt;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -33,6 +33,7 @@ fn snapshot(phase: Phase) -> Snapshot {
         ask_waits: false,
         reply_held: false,
         cut_in: CutIn::Off,
+        kept_ways: Default::default(),
     }
 }
 
@@ -247,5 +248,61 @@ fn a_narrow_window_still_has_every_way_of_the_strip_inside_it_and_the_head_does_
                 assert!(way.1 >= strip.1 - 0.5 && way.1 + way.3 <= strip.1 + strip.3 + 0.5, "{who} at {width}: {probe} is inside the strip: {way:?} {strip:?}");
             }
         }
+    }
+}
+
+#[gpui_kit::test]
+fn the_places_that_kept_words_may_go_are_drawn_inside_the_strip_at_every_width_and_reached_by_pointer_and_keyboard(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = thread_with_rows(cx, "Codex");
+    let asked = asked_of(cx, &view);
+    let mut shown = snapshot(Phase::Waiting);
+    shown.kept = Some(Kept { text: "also check the logs".into(), why: KeptWhy::NotSent(Refusal::Busy) });
+    shown.notice = Some(Notice::NotSent(Refusal::Busy));
+    shown.kept_ways = KeptWays { resend: false, queue: true, steer: true };
+    show(cx, handle, &view, Some(model("Codex", shown)));
+    let wanted = ["call-discard", "call-queue", "call-steer", "call-main", "call-end"];
+    for width in [900.0, 560.0, 420.0, 360.0, 300.0] {
+        let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, width)).unwrap();
+        let (strip, field) = (at(&open, "chat-call"), at(&open, "chat-field"));
+        assert!(strip.1 + strip.3 <= field.1 + 0.5, "at {width}: the strip stands over the card, not on it: {strip:?} {field:?}");
+        for probe in wanted {
+            assert!(open.contains_key(probe), "at {width}: {probe} is drawn: {:?}", strip_names(&open));
+            let way = at(&open, probe);
+            assert!(way.0 >= strip.0 - 0.5 && way.0 + way.2 <= strip.0 + strip.2 + 0.5, "at {width}: {probe} is inside the strip: {way:?} {strip:?}");
+            assert!(way.1 >= strip.1 - 0.5 && way.1 + way.3 <= strip.1 + strip.3 + 0.5, "at {width}: {probe} is inside the strip: {way:?} {strip:?}");
+        }
+        assert!(!open.contains_key("call-resend"), "at {width}: sending again is not offered while the turn is at work: {:?}", strip_names(&open));
+    }
+    // The pointer asks for the one place or the other, once each.
+    cx.update_window(handle, |_, window, cx| {
+        drawn_in(window, cx, 900.0);
+        click_on(window, cx, "call-queue");
+    })
+    .unwrap();
+    assert_eq!(*asked.borrow(), [CallPanelEvent::Queue]);
+    asked.borrow_mut().clear();
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-steer")).unwrap();
+    assert_eq!(*asked.borrow(), [CallPanelEvent::Steer]);
+    // The keyboard reaches each of them with Tab and presses it with Enter.
+    for (probe, event) in [("call-queue", CallPanelEvent::Queue), ("call-steer", CallPanelEvent::Steer)] {
+        asked.borrow_mut().clear();
+        cx.update_window(handle, |_, window, cx| {
+            drawn_in(window, cx, 900.0);
+            let field = view.read(cx).focus.clone();
+            window.focus(&field, cx);
+            window.render_frame(cx);
+            for _ in 0..60 {
+                if crate::controls::stop_here(window).as_deref() == Some(probe) {
+                    break;
+                }
+                window.press("tab", cx);
+                window.render_frame(cx);
+            }
+            assert_eq!(crate::controls::stop_here(window).as_deref(), Some(probe), "Tab reaches {probe}");
+            window.press("enter", cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        assert_eq!(*asked.borrow(), [event], "Enter on {probe} asks what a click on it asks");
     }
 }

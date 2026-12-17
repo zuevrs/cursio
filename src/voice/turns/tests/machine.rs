@@ -733,12 +733,17 @@ fn cancel_while_the_agent_works_does_not_stop_the_agent() {
 }
 
 #[test]
-fn a_key_pressed_while_the_agent_works_is_not_listened_to() {
+fn a_key_pressed_while_the_agent_works_is_listened_to_and_before_the_thread_took_the_message_it_is_not() {
+    // MENDED to the new fact: a key pressed while the agent works on the message that was just said used to be refused (`Cannot(Busy)`). The words that come of it are kept for the person and
+    // go nowhere by themselves (`follow_up.rs` holds what comes of them), so the microphone is opened. Only the moment before the Thread has said that it took the message is still refused.
     let mut b = Bench::new(Config::default());
     let turn = b.talk(0, 900, "refactor the engine");
-    b.at(1000, Input::Sent { turn, outcome: Submitted::Accepted });
-    assert!(b.at(2000, down()).is_empty());
-    assert_eq!(b.snap(2000).notice, Some(Notice::Cannot(Refusal::Busy)));
+    assert!(b.at(1050, down()).is_empty());
+    assert_eq!(b.snap(1050).notice, Some(Notice::Cannot(Refusal::Busy)));
+    b.at(1100, Input::Sent { turn, outcome: Submitted::Accepted });
+    let fx = b.at(2000, down());
+    assert!(matches!(&fx[..], [Effect::Open { .. }]), "{fx:?}");
+    assert_eq!(b.phase(), Phase::Listening);
 }
 
 #[test]

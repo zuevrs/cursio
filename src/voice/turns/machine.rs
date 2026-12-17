@@ -10,6 +10,9 @@
 //! - The microphone is open only after the person asked for it (a key held, or hands-free switched on) and never while a reply is said, while the
 //!   conversation is paused, or while the window is not in front.
 //! - A message that may or may not have gone is never sent again by itself.
+//! - Words that were said while the agent is at work are kept and never lost: they are never joined to the turn, and never made to wait behind
+//!   it, by themselves. Where the session of the Thread says that it takes a message there, the person is offered the place, and one press of
+//!   theirs hands the words over there, once (`Input::Queue`, `Input::Steer`).
 
 use super::barge::{Limit, Sound};
 use super::clean;
@@ -17,7 +20,7 @@ use super::echo;
 use super::ids::{Binding, CaptureId, Call, SpeechId, TurnId};
 use super::reply::Seen;
 use super::state::*;
-use super::thread::verdict;
+use super::thread::{listen_verdict, offered, verdict, verdict_by};
 use crate::speech::Heard;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -80,6 +83,11 @@ pub enum Input {
     /// What the system says of the sound path now: where the voice goes, what is done to the sound of the capture that is open, and whether the microphone can be watched. Only a
     /// conversation that was asked to let the person cut in by speaking takes any notice of it (`barge`).
     Sound(Sound),
+    // The person, again: where words that were kept for the agent at work may go.
+    /// Hand the words that were kept to the Thread to wait behind the turn that is at work. Only the person asks for it, and only where it was offered.
+    Queue,
+    /// Hand the words that were kept to the Thread to go into the turn that is at work. Only the person asks for it, and only where it was offered.
+    Steer,
 }
 
 /// What the conversation asks for.
@@ -107,6 +115,9 @@ pub enum Effect {
     /// A person spoke over the voice: the microphone of this watch becomes the talk `id`, and the recognizer is given the sound from `preroll` before now so that the first words are
     /// not lost. The voice was silenced in the same step. Where it cannot be done the port says so with `Input::OpenFailed` for `id`.
     Adopt { watch: CaptureId, id: CaptureId, preroll: Duration },
+    /// Hand these words to the Thread by `delivery`, which is a place beside the turn that is at work (`Delivery::Queue`, `Delivery::Steer`); tell the outcome with `Input::Sent`.
+    /// `tracked`: the reply to it is waited for from now on, as for `Submit`; where a message of the conversation is waited for already, it is not, and the words are only handed over.
+    HandOver { turn: TurnId, text: String, delivery: Delivery, tracked: bool },
 }
 
 /// What is known of the talk that the microphone is open for.
@@ -139,6 +150,14 @@ struct Sent {
     began: bool,
     /// By when it must show as a turn, once the Thread has said that it took it.
     begin_by: Option<Instant>,
+}
+
+/// Words that were handed to the Thread beside the turn that is at work while the reply to an earlier message of the conversation is waited for: only whether the Thread took them is
+/// known, and the reply to them is not waited for (the one that is, is the earlier message's).
+struct Side {
+    id: TurnId,
+    text: String,
+    at: Instant,
 }
 
 struct Talk {
@@ -175,6 +194,10 @@ pub struct Machine {
     speeches: u32,
     turns: u32,
     sent: Option<Sent>,
+    /// Words handed over beside a turn while `sent` is waited for, whose outcome is not known yet.
+    side: Option<Side>,
+    /// The last such words that were given up as a doubt for want of an answer, so that an answer that comes late can still settle it, once.
+    doubted: Option<(TurnId, String)>,
     talk: Option<Talk>,
     spoken: Option<Spoken>,
     /// What came as a reply while the conversation stood still: said when it goes on.
@@ -223,6 +246,8 @@ impl Machine {
             speeches: 0,
             turns: 0,
             sent: None,
+            side: None,
+            doubted: None,
             talk: None,
             spoken: None,
             held: None,
@@ -300,7 +325,25 @@ impl Machine {
             ask_waits: self.ask_waits,
             reply_held: self.held.is_some(),
             cut_in: self.cut_in(),
+            kept_ways: self.kept_ways(),
         }
+    }
+
+    /// What the person may ask for the words that were kept: sending them again where the Thread could take them as a turn now, or a place beside the turn that is at work where
+    /// the session of the Thread says it takes them there.
+    fn kept_ways(&self) -> KeptWays {
+        let Some(kept) = &self.kept else { return KeptWays::default() };
+        let facts = self.look.as_ref().filter(|look| look.binding.as_ref() == Some(&self.binding)).map(|look| &look.facts);
+        let busy = matches!(kept.why, KeptWhy::NotSent(Refusal::Busy));
+        // A press of `Resend` while the same turn is at work would be refused again: it is not offered then.
+        let still_busy = busy && facts.is_some_and(|facts| verdict(facts, &kept.text) == Err(Refusal::Busy));
+        let beside = match facts {
+            Some(facts) if busy && self.side.is_none() && matches!(self.phase, Phase::Idle | Phase::Waiting) => offered(facts, &kept.text),
+            _ => AtWork::default(),
+        };
+        // Sending again would only be refused again while the turn is at work or while words that went beside it are not answered for.
+        let resend = matches!(self.phase, Phase::Idle | Phase::Paused(Pause::Uncertain)) && !still_busy && self.side.is_none();
+        KeptWays { resend, queue: beside.queues, steer: beside.steers }
     }
 
     pub fn step(&mut self, input: Input, now: Instant) -> Vec<Effect> {
@@ -338,7 +381,10 @@ impl Machine {
             Input::Quit => self.end(End::Quit, &mut fx),
             Input::Tick => self.tick(now, &mut fx),
             Input::Sound(sound) => self.sounded(sound),
+            Input::Queue => self.deliver(Delivery::Queue, now, &mut fx),
+            Input::Steer => self.deliver(Delivery::Steer, now, &mut fx),
         }
+        self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
         fx
     }
@@ -361,8 +407,10 @@ impl Machine {
                 self.silence(now, fx);
                 self.open(true, now, fx);
             }
-            // The message is out and its reply is waited for: nothing that is said now could be sent.
-            Phase::Sending | Phase::Waiting => self.tell(Notice::Cannot(Refusal::Busy), now),
+            // The agent is at work on the message and its reply is waited for: what is said now is a follow-up that is kept, and the person says where it goes.
+            Phase::Waiting => self.open(true, now, fx),
+            // The Thread has not yet said that it took the message: nothing is said before it has.
+            Phase::Sending => self.tell(Notice::Cannot(Refusal::Busy), now),
             _ => {}
         }
     }
@@ -499,6 +547,8 @@ impl Machine {
         if self.sent.take().is_some() {
             fx.push(Effect::Disarm);
         }
+        self.side = None;
+        self.doubted = None;
         self.armed = false;
         self.reopen_at = None;
         self.held = None;
@@ -543,14 +593,22 @@ impl Machine {
             self.tell(Notice::MicTaken, now);
             return;
         }
+        // Words that may or may not have gone beside the turn are the person's to settle first (sent again, or let go of): what is said now would take their place.
+        if matches!(&self.kept, Some(Kept { why: KeptWhy::Uncertain, .. })) {
+            self.tell(Notice::Uncertain, now);
+            if self.mode == Mode::HandsFree {
+                self.armed = false;
+            }
+            return;
+        }
         if let Some(look) = &self.look {
             // A conversation that is tied to another Thread never listens for this one.
             if look.binding.as_ref() != Some(&self.binding) {
                 self.pause(Pause::Target, now, fx);
                 return;
             }
-            // Words that could not be sent are not listened for: the person is told why instead.
-            if let Err(why) = verdict(&look.facts, "words") {
+            // Words that could not be kept for the person to send are not listened for: they are told why instead. A turn at work is no such reason.
+            if let Err(why) = listen_verdict(&look.facts) {
                 self.tell(Notice::Cannot(why), now);
                 if self.mode == Mode::HandsFree {
                     self.armed = false;
@@ -786,6 +844,8 @@ impl Machine {
             if self.sent.take().is_some() {
                 fx.push(Effect::Disarm);
             }
+            self.side = None;
+            self.doubted = None;
             self.pause(Pause::Target, now, fx);
         } else if gone {
             self.pause(Pause::Link, now, fx);
@@ -793,6 +853,12 @@ impl Machine {
     }
 
     fn sent(&mut self, turn: TurnId, outcome: Submitted, now: Instant, fx: &mut Vec<Effect>) {
+        if self.side.as_ref().is_some_and(|side| side.id == turn) {
+            return self.handed(outcome, now);
+        }
+        if self.doubted.as_ref().is_some_and(|(id, _)| *id == turn) {
+            return self.settled_late(outcome, now);
+        }
         if self.sent.as_ref().is_none_or(|sent| sent.id != turn) {
             self.ignored += 1;
             return;
@@ -852,8 +918,8 @@ impl Machine {
                 self.took(true, now);
                 self.over_turn();
                 let speakable = clean::speakable(&text, self.cfg.most_spoken);
-                if matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) {
-                    // It is said when the person resumes, not before.
+                if matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) || self.cap.is_some() {
+                    // It is said when the person resumes, or when the person has finished talking, and not before: the voice never talks over the microphone.
                     self.held = Some(speakable);
                 } else {
                     self.read(speakable, now, fx);
@@ -963,6 +1029,11 @@ impl Machine {
             self.rest(now, Duration::ZERO);
             return;
         }
+        // What was said before for an agent at work and was not handed over is the first half of what is said now: both are the person's, in the order they came, and neither is lost.
+        let text = match &self.kept {
+            Some(Kept { text: before, why: KeptWhy::NotSent(Refusal::Busy) }) => squeezed(&format!("{before} {text}")),
+            _ => text,
+        };
         let Some(look) = self.look.clone() else {
             // The window has not said what the Thread is: nothing is handed to a Thread that is not known.
             self.keep(text, KeptWhy::NotSent(Refusal::Target), Notice::NotSent(Refusal::Target), now);
@@ -981,6 +1052,14 @@ impl Machine {
             self.rest(now, Duration::ZERO);
             return;
         }
+        // A message of this conversation is still waited for, or words that went beside the turn have not been answered for: nothing else goes as a turn of its own beside it, and the words wait
+        // for the person.
+        if self.sent.is_some() || self.side.is_some() {
+            self.keep(text, KeptWhy::NotSent(Refusal::Busy), Notice::NotSent(Refusal::Busy), now);
+            self.armed = false;
+            self.rest(now, Duration::ZERO);
+            return;
+        }
         self.kept = None;
         self.clear_sticky_notice();
         self.turns += 1;
@@ -989,6 +1068,84 @@ impl Machine {
         self.held = None;
         self.phase = Phase::Sending;
         fx.push(Effect::Submit { turn: id, text });
+    }
+
+    /// The person asked for the words that were kept to wait behind the turn that is at work, or to go into it. Nothing happens that was not offered: the verdict is asked again with
+    /// what the Thread is now, and a Thread that is free by now takes them as a turn of their own.
+    fn deliver(&mut self, by: Delivery, now: Instant, fx: &mut Vec<Effect>) {
+        let Some(kept) = self.kept.clone() else { return };
+        // One hand-over is out at a time, and only words that were kept for the turn at work have a place beside it.
+        if !matches!(kept.why, KeptWhy::NotSent(Refusal::Busy)) || self.side.is_some() || !matches!(self.phase, Phase::Idle | Phase::Waiting) {
+            return;
+        }
+        let Some(look) = self.look.clone() else { return };
+        if look.binding.as_ref() != Some(&self.binding) {
+            return;
+        }
+        let way = match verdict_by(&look.facts, &kept.text, by) {
+            Ok(way) => way,
+            Err(why) => {
+                self.keep(kept.text, KeptWhy::NotSent(why.clone()), Notice::NotSent(why), now);
+                return;
+            }
+        };
+        // A reply is waited for from one message at a time: the earlier one's, where there is one.
+        let tracked = self.sent.is_none();
+        if way == Delivery::Turn && !tracked {
+            return;
+        }
+        self.kept = None;
+        self.clear_sticky_notice();
+        self.turns += 1;
+        let id = TurnId::new(self.call, self.turns);
+        let text = kept.text;
+        if tracked {
+            self.sent = Some(Sent { id, text: text.clone(), at: now, accepted: false, began: false, begin_by: None });
+            self.held = None;
+            self.phase = Phase::Sending;
+        } else {
+            self.side = Some(Side { id, text: text.clone(), at: now });
+        }
+        fx.push(match way {
+            Delivery::Turn => Effect::Submit { turn: id, text },
+            delivery => Effect::HandOver { turn: id, text, delivery, tracked },
+        });
+    }
+
+    /// What the Thread said of the words that were handed over beside a turn: they are in the Thread, or they are kept again, and a doubt is never settled by sending them again.
+    fn handed(&mut self, outcome: Submitted, now: Instant) {
+        let Some(side) = self.side.take() else { return };
+        match outcome {
+            Submitted::Accepted => {}
+            Submitted::Refused(why) => self.keep(side.text, KeptWhy::NotSent(why.clone()), Notice::NotSent(why), now),
+            Submitted::Uncertain => self.keep(side.text, KeptWhy::Uncertain, Notice::Uncertain, now),
+        }
+    }
+
+    /// The Thread answers, late, for words that went beside a turn and were given up as a doubt: it knows now, and the doubt is settled the way it says, once. Words that the person has let
+    /// go of or replaced by others in the meantime have nothing here to settle.
+    fn settled_late(&mut self, outcome: Submitted, now: Instant) {
+        let Some((_, text)) = self.doubted.take() else { return };
+        if !matches!(&self.kept, Some(Kept { text: kept, why: KeptWhy::Uncertain }) if *kept == text) {
+            return;
+        }
+        match outcome {
+            Submitted::Accepted => {
+                self.kept = None;
+                self.clear_sticky_notice();
+            }
+            Submitted::Refused(why) => self.keep(text, KeptWhy::NotSent(why.clone()), Notice::NotSent(why), now),
+            Submitted::Uncertain => {}
+        }
+    }
+
+    /// A reply that came while the person was talking is said once the talk is over.
+    fn settle(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.cap.is_none() && self.phase == Phase::Idle && self.held.is_some() {
+            if let Some(held) = self.held.take() {
+                self.read(held, now, fx);
+            }
+        }
     }
 
     fn keep(&mut self, text: String, why: KeptWhy, notice: Notice, now: Instant) {
@@ -1005,6 +1162,12 @@ impl Machine {
         }
         self.watch_starved(now, fx);
         self.adopted_silent(now);
+        let unanswered = self.side.as_ref().filter(|side| now.saturating_duration_since(side.at) >= t.send_within).map(|side| (side.id, side.text.clone()));
+        if let Some(doubt) = unanswered {
+            // The window did not say whether the words that went beside the turn were taken: they may have been, and they are not sent again. An answer that comes late still settles it.
+            self.handed(Submitted::Uncertain, now);
+            self.doubted = Some(doubt);
+        }
         match self.phase {
             Phase::Idle => {
                 if self.reopen_at.is_some_and(|at| now >= at) && self.can_listen() {
@@ -1100,7 +1263,12 @@ impl Machine {
 
     /// Where the conversation stands when nothing is going on. Hands-free listens again after `wait`, if it is on.
     fn rest(&mut self, now: Instant, wait: Duration) {
-        self.phase = Phase::Idle;
+        // A message of the conversation that the agent is still at work on is still waited for: a follow-up that was said, kept or dropped does not end that.
+        self.phase = match &self.sent {
+            Some(sent) if sent.accepted || sent.began => Phase::Waiting,
+            Some(_) => Phase::Sending,
+            None => Phase::Idle,
+        };
         self.listening_since = None;
         self.reopen_at = self.armed.then_some(now + wait);
     }

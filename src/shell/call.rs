@@ -391,7 +391,7 @@ impl Shell {
             // model that is being updated cannot be read.
             let chat = workspace.read(cx).voice_chat_to_say(pane, cx);
             let said = match chat {
-                Some((chat, account_moved)) => chat.update(cx, |chat, cx| chat.say_by_voice(&submission.text, account_moved, cx)),
+                Some((chat, account_moved)) => chat.update(cx, |chat, cx| chat.say_by_voice_as(&submission.text, account_moved, submission.delivery, cx)),
                 None => Err(Refusal::NoText),
             };
             match said {
@@ -615,6 +615,8 @@ impl Shell {
             CallPanelEvent::Pause => self.call_do(window, cx, |turns, now| turns.pause(now)),
             CallPanelEvent::Resend => self.call_do(window, cx, |turns, now| turns.resend(now)),
             CallPanelEvent::Discard => self.call_do(window, cx, |turns, now| turns.discard(now)),
+            CallPanelEvent::Queue => self.call_do(window, cx, |turns, now| turns.queue(now)),
+            CallPanelEvent::Steer => self.call_do(window, cx, |turns, now| turns.steer(now)),
             CallPanelEvent::End | CallPanelEvent::Close => self.end_call(window, cx),
             CallPanelEvent::Begin => self.call_intro_answered(true, window, cx),
             CallPanelEvent::NotNow => self.call_intro_answered(false, window, cx),

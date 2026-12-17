@@ -135,7 +135,8 @@ pub enum Refusal {
     LinkDown,
     /// The agent is not up, is over, or has not said that it is ready.
     NotReady,
-    /// The agent is at work; a voice message does not steer or queue.
+    /// The agent is at work. A voice message never joins a turn by itself: the words are kept, and the person says whether they wait behind the turn or go into it
+    /// (`Delivery`, `Offers`).
     Busy,
     /// Messages of the person are waiting their turn.
     QueueWaits,
@@ -169,6 +170,8 @@ pub struct Facts {
     pub budget_stops: bool,
     /// The first message needs a decision (a Worktree, a folder) that has not been made.
     pub first_choice: bool,
+    /// Where a message may go while a turn is at work, as the session of the Thread says it (`vendors::session_actions`): read for the offers beside the turn and for nothing else.
+    pub at_work: AtWork,
 }
 
 impl Facts {
@@ -184,8 +187,41 @@ impl Facts {
             ask_waits: false,
             budget_stops: false,
             first_choice: false,
+            at_work: AtWork::default(),
         }
     }
+}
+
+/// What the session of a Thread does with a message that is told while a turn is at work. Both are false until the session says so: what nobody confirmed is not offered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AtWork {
+    /// The message may wait behind the turn and begin one of its own when it is over (what Return does in the field while the agent works).
+    pub queues: bool,
+    /// The agent takes a message into the turn that is at work (the session confirmed it, and nothing stops it now).
+    pub steers: bool,
+}
+
+/// How words reach the Thread. The plain way is the only one that a conversation takes by itself; the others are for the person to ask for words that were kept because the agent is at work.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Delivery {
+    /// A turn of its own, now: the Thread is free to begin one.
+    #[default]
+    Turn,
+    /// Behind the turn that is at work, as a message of its own that begins a turn when that one is over.
+    Queue,
+    /// Into the turn that is at work.
+    Steer,
+}
+
+/// What the person may ask for the words that were kept: the buttons of the strip.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeptWays {
+    /// Hand them over again as a turn of their own.
+    pub resend: bool,
+    /// Hand them over to wait behind the turn that is at work.
+    pub queue: bool,
+    /// Hand them over into the turn that is at work.
+    pub steer: bool,
 }
 
 /// What the window sees of the Thread, at one moment.
@@ -358,7 +394,7 @@ pub struct Snapshot {
     /// The microphone's last levels, newest last.
     pub levels: Vec<f32>,
     pub notice: Option<Notice>,
-    /// Words that did not go and wait for the person: `Input::Resend` or `Input::Discard`.
+    /// Words that did not go and wait for the person: `Input::Resend`, `Input::Queue`, `Input::Steer` or `Input::Discard`.
     pub kept: Option<Kept>,
     /// The agent waits for the person on the screen.
     pub ask_waits: bool,
@@ -366,4 +402,6 @@ pub struct Snapshot {
     pub reply_held: bool,
     /// Whether the person may cut a reply short by speaking over it: `Off` unless they asked, and then on, or exactly why it is not (`barge`).
     pub cut_in: CutIn,
+    /// Which of those the kept words may be handed over by now (none while nothing is kept).
+    pub kept_ways: KeptWays,
 }

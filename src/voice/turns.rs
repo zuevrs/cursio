@@ -14,6 +14,9 @@
 //! - The words are handed to the Thread as a message of the person by a way of their own, apart from the composer: the draft, its files, the
 //!   selection and the queue are never touched, the Thread's own checks and permission paths decide, and a message that may or may not have gone
 //!   is never sent again by itself: it is kept for the person to send again or let go.
+//! - While the agent is at work the person can go on talking: what is said is kept, never lost and never joined to the turn by itself. Where the
+//!   session of the Thread says it takes a message behind the turn or into it, the person is offered that, and only a press of theirs does it
+//!   (`Delivery`, `Input::Queue`, `Input::Steer`); where it says nothing the words stay for the person to send when the turn is over.
 //! - Of the agent's turn only its last visible reply is read (`reply`, `clean`): no thought, no call of a tool, no log, no code, nothing told
 //!   twice, nothing told again from the history. A question of the agent that waits on the screen is never answered by voice.
 //! - One thing speaks or listens at a time: the microphone is shut while a reply is said and for a moment after, and what it hears after that
@@ -55,9 +58,9 @@ pub use ports::{MicEvent, Microphone, Mute, Routes, Speaker};
 pub use reply::{Lost, ReplyTap, Seen};
 pub use route::{NoRoutes, SystemRoutes};
 pub use state::{
-    Config, End, Facts, How, Kept, KeptWhy, Look, Mode, NoVoice, Notice, Pause, Phase, Refusal, Snapshot, Spoke, Submitted, Timing,
+    AtWork, Config, Delivery, End, Facts, How, Kept, KeptWays, KeptWhy, Look, Mode, NoVoice, Notice, Pause, Phase, Refusal, Snapshot, Spoke, Submitted, Timing,
 };
-pub use thread::{is_command_like, verdict};
+pub use thread::{is_command_like, listen_verdict, offered, verdict, verdict_by};
 
 // What the cleaning of a reply and the Mac's voice do that knows nothing of a conversation, for what else reads a reply aloud (`voice::reader`).
 pub(crate) use clean::{closes_fence, is_log_line, is_rule, is_table_row, opens_fence, plain, strip_bullet, with_stop};

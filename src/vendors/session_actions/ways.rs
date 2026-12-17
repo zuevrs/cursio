@@ -6,14 +6,14 @@
 
 use super::{Ability, Block, SessionActions};
 
-/// What the sender asks for. A spoken turn asks the plain send and no more. The two keys of the field that act on a turn at work are read where tests hold them to the keys' own answer
-/// (`SendFacts::may_steer`), and are there for an assistant that asks what a key would do; a reader that needs them in the window takes the gate off.
+/// What the sender asks for. A spoken turn asks the plain send, and the steer or the queue only where the person pressed the one or the other for words that were kept for a turn at work
+/// (`ChatView::say_by_voice_as`). `Send now` is read where tests hold it to the key's own answer (`SendFacts::may_steer`), and is there for an assistant that asks what a key would do; a
+/// reader that needs it in the window takes the gate off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Want {
     /// Plain send: what Return does. With no turn at work the message goes at once; with one it waits for the turn to end.
     Send,
     /// Into the turn that is at work, where the agent takes a message in (Command and Return); where it does not, what Return does.
-    #[cfg(test)]
     Steer(Message),
     /// `Send now` on a message that waits: into the turn where the agent takes it in, or by stopping the turn and making the message the next one.
     #[cfg(test)]
@@ -21,7 +21,6 @@ pub enum Want {
 }
 
 /// What a message is, as far as the way of putting it into a turn depends on it.
-#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Message {
     /// It carries files.
@@ -35,8 +34,7 @@ pub struct Message {
 pub enum Way {
     /// No turn is at work: it goes at once as a turn of its own.
     NewTurn,
-    /// Into the turn that is at work, which takes it in. Only the keys that steer reach it (`Want::Steer`), and only tests ask them.
-    #[cfg(test)]
+    /// Into the turn that is at work, which takes it in. Only the keys that steer reach it (`Want::Steer`), and a spoken turn that the person asked to steer.
     IntoTurn,
     /// It waits in the queue for the turn to end, and then goes as a turn of its own.
     AfterTurn,
@@ -72,14 +70,12 @@ impl SessionActions {
         }
         match want {
             Want::Send => Way::AfterTurn,
-            #[cfg(test)]
             want => self.way_at_work(want),
         }
     }
 
     /// Whether a message of this kind goes into the turn that is at work: the agent takes it in, the turn is neither ending nor waiting for an answer, and the message is of a kind that the
     /// agent takes in (not a command of the agent's screen, and files only where the agent takes them).
-    #[cfg(test)]
     fn may_steer(&self, message: Message) -> bool {
         self.steer.confirmed_in_principle()
             && !self.live.stopping
@@ -89,16 +85,18 @@ impl SessionActions {
     }
 
     /// Command and Return, and Send now, with a turn at work.
-    #[cfg(test)]
     fn way_at_work(&self, want: Want) -> Way {
         match want {
             Want::Send => Way::AfterTurn,
             Want::Steer(message) if self.may_steer(message) => Way::IntoTurn,
             Want::Steer(_) => Way::AfterTurn,
+            #[cfg(test)]
             Want::SendNow(message) if self.may_steer(message) => Way::IntoTurn,
             // The turn is stopped for it only where Stop reaches the agent: a message with files for an agent that takes words into a turn and no more is sent this way too, and a turn that is
             // already being stopped is not stopped twice.
+            #[cfg(test)]
             Want::SendNow(_) if self.stop_and_send.confirmed_in_principle() && !self.live.stopping && !self.live.pending.waits() => Way::StopsThenSends,
+            #[cfg(test)]
             Want::SendNow(_) => Way::AfterTurn,
         }
     }

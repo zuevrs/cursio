@@ -3,12 +3,13 @@
 //! The words of a conversation are a message of the person like any other, but they do not come from the field. The composer, its draft, the files and chips in it, the selection, the
 //! queue and the history of what was sent are never touched, and the Thread's own checks are made again at the last moment (`voice_facts`, `say_by_voice`). It is not the typed way
 //! with other words: that way lets a question of the agent go and steers with the message, makes a worktree from the first words, holds words for an agent that is not up and runs
-//! commands, and a spoken message does none of those. It goes to an agent that is up and idle, with nothing waiting, or it does not go.
+//! commands, and a spoken message does none of those. It goes to an agent that is up and idle, with nothing waiting, or it does not go. The one thing it shares with the typed way is
+//! the place beside a turn at work, and only where the person pressed for it on words that were kept for that turn (`say_by_voice_as`).
 
 use super::*;
 use crate::session::Attempt;
 use gpui_kit::component::menu::ContextMenuExt as _;
-use crate::voice::turns::{Agent, Facts, Refusal, verdict};
+use crate::voice::turns::{Agent, Delivery, Facts, Refusal, verdict_by};
 
 #[cfg(test)]
 thread_local! {
@@ -53,17 +54,20 @@ impl ChatView {
         };
         // What waits for the agent to be up, or for its first words, is before a spoken message: it never jumps the line.
         let waiting = waiting_at_end(log) + self.held.len();
+        let working = log.working.is_some();
         Facts {
             takes_text: true,
             link_up: terminal.takes_a_line_now(),
             ready: log.ready && !log.asleep && !self.restarting && !terminal.picks_wait && !terminal.pointer_waits,
             over: log.over,
-            working: log.working.is_some(),
+            working,
             queued: waiting,
             // The card of the question and the line of the log say the same, and either is enough: what is said does not answer it.
             ask_waits: log.asked().is_some() || self.ask_now(cx).is_some(),
             budget_stops: self.words_wait(),
             first_choice: self.isolation_now(cx).is_some_and(|isolation| isolation.worktree || isolation.making.is_some()),
+            // Where a message may go beside the turn, as the session says it (only asked while a turn is at work: there is nothing to be beside before).
+            at_work: if working { self.voice_at_work(false, cx) } else { Default::default() },
         }
     }
 
@@ -74,19 +78,30 @@ impl ChatView {
 
     /// Hands `words` to the agent as a message of the person, by a way that is not the field's, and says whether the line took them. What became of them on the line is told
     /// afterwards (`Terminal::spoken_outcome`) for the attempt that is returned; nothing is ever said again by this.
+    #[cfg(test)]
     pub(crate) fn say_by_voice(&mut self, words: &str, account_moved: bool, cx: &mut Context<Self>) -> Result<Attempt, Refusal> {
+        self.say_by_voice_as(words, account_moved, Delivery::Turn, cx)
+    }
+
+    /// `say_by_voice` by the place that the person asked for. The plain place is a turn of its own, which a Thread at work refuses. Words that were kept for a turn at work go behind it (`Queue`)
+    /// or into it (`Steer`) only because the person pressed the one or the other, and only where the session of the Thread says it takes them there at this moment; where it does not, or has
+    /// stopped saying so, they are refused as busy and stay kept, never put into the other place instead. A Thread that has become free takes them as a turn of their own.
+    pub(crate) fn say_by_voice_as(&mut self, words: &str, account_moved: bool, delivery: Delivery, cx: &mut Context<Self>) -> Result<Attempt, Refusal> {
         // The cost is read again: another Thread of the Task may have spent the budget since this one looked, as it is before a press of Return.
         self.budget_look_again(cx);
-        verdict(&self.voice_facts(cx), words)?;
+        let delivery = verdict_by(&self.voice_facts(cx), words, delivery)?;
         // And what the session can do is asked again, as it is at this moment: where the account moved, the words would begin the agent again in a session of its own, which is not the one
         // that the conversation is in.
-        if let Some(refusal) = self.session_refusal(account_moved, cx) {
-            return Err(refusal);
-        }
+        let delivery = match self.session_actions(account_moved, cx) {
+            Some(view) => session_actions::way_of_saying(&view, words, delivery)?,
+            None => delivery,
+        };
         let words = words.trim();
         // The brief of a restart goes with the first message that is told, as the typed way has it, and goes back where it was if the line did not take the message.
         let saved_prelude = self.restart_prelude.clone();
         let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, words);
+        // Into a turn that is at work a message goes as the field's own steer does: told as one that waits at the end of the strip, and then taken in at the place it has there.
+        let steer_at = (delivery == Delivery::Steer).then(|| (self.terminal.read(cx).chat().map_or(0, waiting_at_end), outbound.clone()));
         let input = chat::Input::Say { text: outbound, files: Vec::new() };
         if chat::too_long_to_say(&input) {
             self.restart_prelude = saved_prelude;
@@ -110,6 +125,9 @@ impl ChatView {
             return Err(Refusal::LinkDown);
         }
         self.terminal.update(cx, |terminal, _| terminal.follow_spoken(attempt));
+        if let Some((at, text)) = steer_at {
+            self.tell(&chat::Input::SendNow { at, text }, cx);
+        }
         // What was said is at the end of the conversation, and the reader of it goes on from there as after any message.
         if let Some(len) = self.terminal.read(cx).chat().map(|log| log.items.len()) {
             let prev = self.read_mark.unwrap_or(len).min(len);

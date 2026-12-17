@@ -132,6 +132,8 @@ pub fn main_of(snapshot: &Snapshot) -> Main {
         Phase::Listening if hands_free => Main::StopListening,
         Phase::Listening => Main::HoldToTalk,
         Phase::Pending => Main::CancelPhrase,
+        // The agent is at work on the message: the person may go on talking, and what is said is kept for them (`Machine::key_down`). Hands-free listens by itself when the work is over.
+        Phase::Waiting if !hands_free => Main::HoldToTalk,
         Phase::Finalizing | Phase::Sending | Phase::Waiting => Main::Wait,
         Phase::Speaking => Main::StopSpeaking,
         Phase::Paused(Pause::Uncertain) => Main::Wait,
@@ -162,7 +164,7 @@ pub fn access_pane(standing: &crate::speech::Standing) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::super::turns::{Agent, Call, CutIn, End, Notice};
+    use super::super::turns::{Agent, Call, CutIn, End, KeptWays, Notice};
     use super::*;
 
     #[test]
@@ -202,6 +204,7 @@ mod tests {
             ask_waits: false,
             reply_held: false,
             cut_in: CutIn::Off,
+            kept_ways: KeptWays::default(),
         }
     }
 
@@ -232,7 +235,11 @@ mod tests {
         assert_eq!(main_of(&snapshot(Phase::Listening)), Main::HoldToTalk);
         assert_eq!(main_of(&snapshot(Phase::Finalizing)), Main::Wait);
         assert_eq!(main_of(&snapshot(Phase::Sending)), Main::Wait);
-        assert_eq!(main_of(&snapshot(Phase::Waiting)), Main::Wait);
+        // Changed on purpose: while the agent is at work the person may go on talking and the words are kept, so the button that is held is there (it was `Wait`).
+        assert_eq!(main_of(&snapshot(Phase::Waiting)), Main::HoldToTalk);
+        let mut hands_free = snapshot(Phase::Waiting);
+        hands_free.mode = Mode::HandsFree;
+        assert_eq!(main_of(&hands_free), Main::Wait, "hands-free listens by itself when the work is over");
         assert_eq!(main_of(&snapshot(Phase::Speaking)), Main::StopSpeaking);
         assert_eq!(main_of(&snapshot(Phase::Paused(Pause::Person))), Main::Resume);
         assert_eq!(main_of(&snapshot(Phase::Paused(Pause::Uncertain))), Main::Wait, "the words are decided on, not the pause");

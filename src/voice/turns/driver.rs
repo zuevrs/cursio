@@ -10,7 +10,8 @@
 //! 4. calls `tick` while `wants_ticks` says so (about every 100 ms): the devices are asked what happened and time goes on;
 //! 5. does what a call gives back: when it returns a `Submission`, hands the words to the Thread through the way that is apart from the composer
 //!    (the Thread's normal validation, its permission paths and its record of the message as a turn of the person), and says what became of
-//!    it with `submitted`. It never queues the words, steers a turn with them, answers a question of the agent with them or touches the draft.
+//!    it with `submitted`. It never answers a question of the agent with them or touches the draft, and it never queues the words or steers a turn
+//!    with them unless the `Submission` says `Delivery::Queue` or `Delivery::Steer`, which only the person's own press of `queue` or `steer` asks for.
 //!
 //! `snapshot` is what to draw. Nothing in here draws, waits or blocks.
 
@@ -20,7 +21,7 @@ use super::machine::{Effect, Input, Machine};
 use super::ports::{MicEvent, Microphone, Mute, Routes, Speaker};
 use super::route::{NoRoutes, SystemRoutes};
 use super::reply::ReplyTap;
-use super::state::{Config, Look, Snapshot, Spoke, Submitted};
+use super::state::{Config, Delivery, Look, Snapshot, Spoke, Submitted};
 use crate::chat::Event;
 use crate::speech::Access;
 use std::time::Instant;
@@ -31,6 +32,8 @@ pub struct Submission {
     /// The number of this message. The outcome and the reply are told by it, and a retry has another.
     pub turn: TurnId,
     pub text: String,
+    /// Where it goes: a turn of its own, or (only where the person asked for it of words that were kept) beside the turn that is at work.
+    pub delivery: Delivery,
 }
 
 /// Why a conversation was not begun.
@@ -187,6 +190,16 @@ impl Turns {
         self.run([Input::Discard], now)
     }
 
+    /// Hands the words that were kept for an agent at work to the Thread to wait behind its turn. Only for the person to ask, and only where `Snapshot::kept_ways` offered it.
+    pub fn queue(&mut self, now: Instant) -> Option<Submission> {
+        self.run([Input::Queue], now)
+    }
+
+    /// Hands the words that were kept for an agent at work to the Thread to go into its turn. Only for the person to ask, and only where `Snapshot::kept_ways` offered it.
+    pub fn steer(&mut self, now: Instant) -> Option<Submission> {
+        self.run([Input::Steer], now)
+    }
+
     // The world.
 
     /// The window is, or is not, the one in front in the app that is in front.
@@ -295,7 +308,14 @@ impl Turns {
                     Effect::Submit { turn, text } => {
                         // Armed before the words leave, so that nothing the Thread says of them can come first.
                         self.tap.arm(turn, &text);
-                        out = Some(Submission { turn, text });
+                        out = Some(Submission { turn, text, delivery: Delivery::Turn });
+                    }
+                    Effect::HandOver { turn, text, delivery, tracked } => {
+                        // The reply of a message that is waited for already stays the one that is: words handed over beside its turn do not take the tap from it.
+                        if tracked {
+                            self.tap.arm(turn, &text);
+                        }
+                        out = Some(Submission { turn, text, delivery });
                     }
                     Effect::Speak { id, text } => {
                         voiceless = false;

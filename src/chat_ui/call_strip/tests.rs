@@ -3,7 +3,7 @@
 //! tests (`window_tests/voice_strip.rs`) hold what is drawn and pressed.
 
 use super::*;
-use crate::voice::turns::{Agent, Binding, Call, CutIn, End, Kept, KeptWhy, Notice, Pause, Refusal};
+use crate::voice::turns::{Agent, Binding, Call, CutIn, End, Kept, KeptWays, KeptWhy, Notice, Pause, Refusal};
 
 fn snapshot(phase: Phase) -> Snapshot {
     Snapshot {
@@ -23,6 +23,7 @@ fn snapshot(phase: Phase) -> Snapshot {
         ask_waits: false,
         reply_held: false,
         cut_in: CutIn::Off,
+        kept_ways: Default::default(),
     }
 }
 
@@ -117,13 +118,68 @@ fn a_conversation_that_is_over_offers_the_one_thing_left_which_is_to_put_the_str
 fn words_that_did_not_go_are_offered_back_before_anything_else_and_are_shown() {
     let mut paused = snapshot(Phase::Paused(Pause::Uncertain));
     paused.kept = Some(Kept { text: "run the tests".into(), why: KeptWhy::Uncertain });
+    paused.kept_ways = KeptWays { resend: true, ..Default::default() };
     let offered = plan(&model(paused), 780.0);
     assert_eq!(&probes(&offered)[..2], ["call-discard", "call-resend"]);
     assert!(offered.ways.iter().all(|way| way.probe != "call-main"), "nothing but the two and the end can be asked while it is not known whether they went");
     let mut idle = snapshot(Phase::Idle);
     idle.kept = Some(Kept { text: "run the tests".into(), why: KeptWhy::NotSent(Refusal::Busy) });
+    idle.kept_ways = KeptWays { resend: true, ..Default::default() };
     let waiting = plan(&model(idle), 780.0);
     assert!(waiting.said.contains("run the tests"), "the words that wait are the ones shown: {:?}", waiting.said);
+}
+
+/// Words that were kept for the turn that is at work, as the strip is given them by a conversation that waits for the agent's reply.
+fn kept_at_work(places: KeptWays, words: &str) -> Snapshot {
+    let mut waiting = snapshot(Phase::Waiting);
+    waiting.kept = Some(Kept { text: words.into(), why: KeptWhy::NotSent(Refusal::Busy) });
+    waiting.notice = Some(Notice::NotSent(Refusal::Busy));
+    waiting.kept_ways = places;
+    waiting
+}
+
+#[test]
+fn words_kept_for_a_turn_at_work_are_offered_only_the_places_that_the_engine_says_and_never_sent_again() {
+    let first = |plan: &Plan, count: usize| probes(plan)[..count].to_vec();
+    let none = plan(&model(kept_at_work(KeptWays::default(), "also check the logs")), 780.0);
+    assert_eq!(first(&none, 1), ["call-discard"], "letting them go is always there");
+    for gone in ["call-queue", "call-steer", "call-resend"] {
+        assert!(none.ways.iter().all(|way| way.probe != gone), "{gone}: the engine did not say it, so the strip offers nothing of the kind: {:?}", probes(&none));
+    }
+    let queue = plan(&model(kept_at_work(KeptWays { queue: true, ..Default::default() }, "also check the logs")), 780.0);
+    assert_eq!(first(&queue, 2), ["call-discard", "call-queue"]);
+    assert!(queue.ways.iter().all(|way| way.probe != "call-steer" && way.probe != "call-resend"), "{:?}", probes(&queue));
+    let both = plan(&model(kept_at_work(KeptWays { queue: true, steer: true, ..Default::default() }, "also check the logs")), 780.0);
+    assert_eq!(first(&both, 3), ["call-discard", "call-queue", "call-steer"]);
+    assert_eq!(way(&both, "call-queue").event, Some(CallPanelEvent::Queue));
+    assert_eq!(way(&both, "call-steer").event, Some(CallPanelEvent::Steer));
+    assert!(both.ways.iter().all(|way| !way.main || way.probe == "call-main" || way.probe == "call-end"), "no place is the main button");
+    assert_eq!(both.ways.last().map(|way| way.probe), Some("call-end"), "the end is still the last");
+}
+
+#[test]
+fn words_that_did_not_go_are_shown_under_the_reason_on_a_line_of_their_own_from_their_newest_end() {
+    let phrase = "also check the logs of the build and then the lint output of the whole workspace and the last one";
+    for (width, who) in [(780.0, "wide"), (300.0, "narrow")] {
+        let shown = plan(&model(kept_at_work(KeptWays::default(), phrase)), width);
+        assert!(shown.warn, "{who}");
+        let lines: Vec<&str> = shown.said.lines().collect();
+        assert_eq!(lines.len(), 2, "{who}: the reason and the words, and nothing more: {:?}", shown.said);
+        assert_eq!(lines[0], call_panel::notice_words(&Notice::NotSent(Refusal::Busy), "Codex"), "{who}");
+        assert!(lines[1].ends_with("the last one"), "{who}: the end of what was said is what shows: {:?}", lines[1]);
+    }
+    // A short phrase shows whole, and so does the doubt about words that went beside the turn.
+    let mut doubtful = kept_at_work(KeptWays::default(), "run it");
+    doubtful.kept = Some(Kept { text: "run it".into(), why: KeptWhy::Uncertain });
+    doubtful.notice = Some(Notice::Uncertain);
+    let shown = plan(&model(doubtful), 780.0);
+    assert_eq!(shown.said, format!("{}\nrun it", call_panel::notice_words(&Notice::Uncertain, "Codex")));
+    // A short notice of something else comes first, and the words are shown again, as they were, when it is gone.
+    let mut other = kept_at_work(KeptWays::default(), "run it");
+    other.notice = Some(Notice::HeardNothing);
+    assert_eq!(plan(&model(other.clone()), 780.0).said, call_panel::notice_words(&Notice::HeardNothing, "Codex"));
+    other.notice = None;
+    assert_eq!(plan(&model(other), 780.0).said, format!("{}: run it", tr!("Not sent")));
 }
 
 #[test]

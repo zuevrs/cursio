@@ -14,7 +14,7 @@ use super::thread_card;
 use super::*;
 use crate::call_panel::{self, CallPanelEvent, Model, What};
 use crate::voice::call::{self, Main};
-use crate::voice::turns::{Mode, Pause, Phase, Place as Where, Snapshot};
+use crate::voice::turns::{Mode, Notice, Pause, Phase, Place as Where, Snapshot};
 
 /// How many bars the chart of the microphone has before the stage: as wide at the first word as at the last, so that nothing beside it moves.
 const BARS: usize = 10;
@@ -104,10 +104,20 @@ fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
     let ended = matches!(snapshot.phase, Phase::Ended(_));
     let way = |probe: &'static str, label: &'static str, event: CallPanelEvent| Pressing { probe, label, event: Some(event), main: false, danger: false };
     let mut ways = Vec::new();
-    // Words that did not go wait for the person, and what to do with them comes before the rest.
+    // Words that did not go wait for the person, and what to do with them comes before the rest: what the engine says may be done with them, and nothing it did not say (the strip decides
+    // nothing). Where the agent is at work the words may wait behind its turn or go into it, each only where the session of the Thread said it takes them there.
     if snapshot.kept.is_some() {
+        let kept = snapshot.kept_ways;
         ways.push(way("call-discard", tr!("Discard"), CallPanelEvent::Discard));
-        ways.push(way("call-resend", tr!("Send again"), CallPanelEvent::Resend));
+        if kept.resend {
+            ways.push(way("call-resend", tr!("Send again"), CallPanelEvent::Resend));
+        }
+        if kept.queue {
+            ways.push(way("call-queue", tr!("Queue"), CallPanelEvent::Queue));
+        }
+        if kept.steer {
+            ways.push(way("call-steer", tr!("Steer"), CallPanelEvent::Steer));
+        }
     }
     // Hands-free is chosen while nothing is being said, and not while the conversation stands still.
     if snapshot.phase == Phase::Idle {
@@ -151,7 +161,12 @@ fn said_of(model: &Model, snapshot: &Snapshot, width: f32) -> (String, bool) {
     let agent = model.agent.as_str();
     // What did not go, why the conversation stands still, and what the agent asks on the screen are what the person has to know first.
     if let Some(notice) = &snapshot.notice {
-        return (call_panel::notice_words(notice, agent), true);
+        let line = call_panel::notice_words(notice, agent);
+        // Words that did not go are shown with the reason, so that what is about to be sent, put beside a turn or let go is never out of sight; of a long one the newest end shows in a line.
+        return match snapshot.kept.as_ref().filter(|_| matches!(notice, Notice::NotSent(_) | Notice::Uncertain)) {
+            Some(kept) => (format!("{line}\n{}", latest(&kept.text, said_room(width) / 2.0)), true),
+            None => (line, true),
+        };
     }
     if let Phase::Paused(why) = snapshot.phase {
         return (call_panel::pause_words(why, agent), true);

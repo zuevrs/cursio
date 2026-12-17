@@ -191,6 +191,8 @@ mod code_buttons;
 mod mic_in_place;
 // What a spoken conversation hands to a Thread and what it leaves alone: the field, its files, the held words, a question that waits.
 mod voice_call;
+// Where words that were said while the agent works may go beside its turn, and that only a press sends them there.
+mod voice_follow_up;
 // The wave beside the microphone: the way in to a conversation, in the bar and, where the room is short, in the overflow's list.
 mod voice_strip;
 mod voice_wave;
