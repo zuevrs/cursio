@@ -1,0 +1,52 @@
+//! The spoken front of attended window control: what a person says to the Thread (or types where the microphone would have been), read as a word for the screen or as
+//! the ordinary words of a Thread that they are.
+//!
+//! It asks, and never does. It does not work a window, it does not take an authority and it does not hold one: the person gives the authority on the screen, once and for
+//! the window that they were shown, and nothing that is said, sent or named here is that. A word never grants anything; the most a word can do is ask for something that the
+//! controller of the boundary (`attended`) then checks against what it holds. There is one controller, and this door is not another: it keeps no lease, no pause and no
+//! approval, and what it asks is asked in the Thread's name and in the person's own (`caller: person`), which it takes from the host and never from the words.
+//!
+//! The door is `handle`: one request in, one answer out, version 1 of the boundary. A request has two kinds of fact that never mix. The HOST's (`host`: the Thread, who is
+//! speaking, the clock, the lease the controller holds, the microphone's opening, the last look at the window) are put in by the code that owns the Thread's screen and are
+//! trusted as far as that code is; the WORDS (`utterance`) are what a recognizer wrote or a person typed, and nothing of them is believed but their letters. A request that
+//! carries anything else (a grant, an agent's name, a target, a thing to do) is refused whole, and the answer says which kind of thing was wrong.
+//!
+//! The grammar is closed (`grammar`): a whole short utterance that is one of its phrases is for the screen, and all the rest goes on to the agent as it always did. What the
+//! words ask for is decided from the words and the host's facts and nothing else (`decide`), and what comes out is a request of the boundary for the host to give the
+//! controller, or a word that the words are not for the screen. The tree is read first (`find`), and a thing is pointed at by its `ref` and never by a name or a place.
+//!
+//! Until the Thread's controller calls `handle` no word reaches the screen, and the voice that is there already (the conversation in `voice`, which sends final words to the
+//! Thread) is not touched: a screen that nothing is wired to listens to nobody.
+
+// Until the Thread's screen control calls the door, only the tests read it, and a door that nothing opens does nothing.
+#![cfg_attr(
+    not(test),
+    expect(dead_code, unused_imports, reason = "the Thread's screen control calls this door when it is wired in; until then its tests read it")
+)]
+
+mod context;
+mod decide;
+mod find;
+mod grammar;
+mod wire;
+
+#[cfg(test)]
+mod tests;
+
+pub(crate) use context::{Authority, Context, Lease, Said, Scope};
+pub(crate) use decide::{Decision, decide};
+
+/// The door of the boundary, version 1: a request in, an answer out.
+///
+/// Request: `{"v": 1, "utterance": {...}, "host": {...}}`. The `utterance` is `{"kind": "partial" | "final", "text": ..., "source": "voice" | "typed", "capture", "seq",
+/// "at_ms"}`. The `host` is `{"thread", "caller": "person", "now_ms", "lease"?, "voice"?, "seen"?}` where `lease` is the controller's `LeaseFacts` (`id`, `thread`, `window`,
+/// `generation`, `frame`, `scope`, `authority`, `left_ms`, `paused`; none: nothing is lent), `voice` is `{"capture", "latest"}` (the microphone's opening that is listened to
+/// now, and the place of its newest partial) and `seen` is `{"frame", "tree"}` (the last look at the window).
+///
+/// Answer: always `v`, `ok` (a bool), `reason` (words for a person), `route`, `why` (a word that never changes) and `consume`, and `code` when not `ok`. The route is `pass` (not for
+/// the screen: the words go where they would have gone), `ignore` (a partial or stale words: nothing is done and the words are not taken for anything), `ask` (a `request` of the
+/// boundary for the controller, which the host gives it with `caller: person`; `consume`: the words are that request and not also a message to the agent; `next: "ask_again"`:
+/// when it is done, ask again with the same words and what was seen; `evidence`: what was found, for the strip to say) or `refuse` (`ok: false`, with the `code` of the boundary).
+pub(crate) fn handle(request: &serde_json::Value) -> serde_json::Value {
+    wire::handle(request)
+}

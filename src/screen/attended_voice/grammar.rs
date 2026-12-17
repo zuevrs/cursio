@@ -1,0 +1,137 @@
+//! The narrow grammar: the few short things that can be said to a screen, read from words that a recognizer wrote or a person typed.
+//!
+//! It is closed on purpose. A recognizer writes what it believes it heard, and a person talks to the Thread about all sorts of things, so only a whole short utterance
+//! that is one of the phrases below is a word for the screen; anything else is for the agent, as it always was. A phrase is matched by its letters alone (case, marks and
+//! spaces do not count), whole and nothing but whole: `stop` is a word for the screen, `do not stop` and `stop the build` are not.
+
+/// The longest run of words that can be a command. Longer is a sentence.
+const MOST_WORDS: usize = 16;
+
+/// What one utterance asks of the screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Intent {
+    /// End the control and take the authority back.
+    Stop,
+    /// Point at the error that is on the window, and nothing else.
+    ShowError,
+}
+
+/// Words that mean nothing to the command that they stand beside: politeness, a hesitation, the name of the app.
+const FILLERS: &[&str] = &["ну", "так", "вот", "ладно", "окей", "ок", "пожалуйста", "плиз", "курсио", "please", "okay", "ok", "hey", "cursio"];
+
+/// Words that turn a phrase round. A phrase that has one is never a command, whatever else it says: `не останавливайся` is a person asking for the opposite.
+const NEGATIONS: &[&str] = &["не", "нет", "ни", "без", "никогда", "no", "not", "dont", "doesnt", "never", "without"];
+
+/// What stops the screen.
+const STOP: &[&str] = &[
+    "стоп",
+    "стой",
+    "стоп управление",
+    "остановись",
+    "останови",
+    "остановить",
+    "останови управление",
+    "остановить управление",
+    "прекрати",
+    "прекратить",
+    "хватит",
+    "отмена",
+    "отмени",
+    "отменить",
+    "отзови доступ",
+    "забери доступ",
+    "отключи управление",
+    "stop",
+    "stop it",
+    "stop that",
+    "stop now",
+    "stop control",
+    "stop controlling",
+    "cancel",
+    "abort",
+    "enough",
+    "halt",
+    "revoke access",
+];
+
+/// What points at the error on the window. Asking where it is, is asking to be shown.
+const SHOW_ERROR: &[&str] = &[
+    "покажи ошибку",
+    "покажи мне ошибку",
+    "покажи ошибку на экране",
+    "покажи где ошибка",
+    "где ошибка",
+    "где тут ошибка",
+    "show the error",
+    "show me the error",
+    "show error",
+    "where is the error",
+    "where is the error on the screen",
+    "point at the error",
+    "highlight the error",
+];
+
+/// The words of `text` as the grammar reads them: small letters in one form (`fold::lower`), `ё` as `е`, an apostrophe inside a word taken out (`don't` is `dont`), every other
+/// mark a space.
+pub(super) fn words(text: &str) -> Vec<String> {
+    let lowered = crate::fold::lower(text);
+    let mut out = Vec::new();
+    let mut word = String::new();
+    for letter in lowered.chars() {
+        match letter {
+            'ё' => word.push('е'),
+            '\'' | '’' | 'ʼ' => {}
+            letter if letter.is_alphanumeric() => word.push(letter),
+            _ => {
+                if !word.is_empty() {
+                    out.push(std::mem::take(&mut word));
+                }
+            }
+        }
+    }
+    if !word.is_empty() {
+        out.push(word);
+    }
+    out
+}
+
+/// The words of an utterance with what carries no meaning taken off both ends and a word that was said twice in a row (`стоп стоп стоп`) said once. `None` when what is left is
+/// too long to be a command or has a word that turns it round.
+fn core(words: &[String]) -> Option<Vec<&str>> {
+    let mut core: Vec<&str> = Vec::new();
+    for word in words.iter().map(String::as_str) {
+        if core.last() != Some(&word) {
+            core.push(word);
+        }
+    }
+    while core.first().is_some_and(|word| FILLERS.contains(word)) {
+        core.remove(0);
+    }
+    while core.last().is_some_and(|word| FILLERS.contains(word)) {
+        core.pop();
+    }
+    if core.is_empty() || core.len() > MOST_WORDS || core.iter().any(|word| NEGATIONS.contains(word)) {
+        return None;
+    }
+    Some(core)
+}
+
+/// Whether the words, whole, are one of the phrases.
+fn is_one_of(core: &[&str], phrases: &[&str]) -> bool {
+    phrases.iter().any(|phrase| {
+        let phrase = words(phrase);
+        phrase.len() == core.len() && phrase.iter().zip(core).all(|(a, b)| a == b)
+    })
+}
+
+/// What the words ask of the screen, or `None` when they are not for it.
+pub(super) fn classify(words: &[String]) -> Option<Intent> {
+    let core = core(words)?;
+    if is_one_of(&core, STOP) {
+        return Some(Intent::Stop);
+    }
+    if is_one_of(&core, SHOW_ERROR) {
+        return Some(Intent::ShowError);
+    }
+    None
+}

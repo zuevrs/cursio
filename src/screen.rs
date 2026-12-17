@@ -65,6 +65,9 @@ const MACOS_ONLY: &str = "the screen tools are for macOS only";
 /// The most that is typed in one go.
 const MOST_TYPED: usize = 20_000;
 
+/// What a person says to the Thread, or types, read as a word for the screen or not. It asks and never does, and nothing calls it until the Thread's screen control is wired.
+pub(crate) mod attended_voice;
+
 /// Said when a mouse or keyboard command would land in a window of Cursio itself.
 pub const OWN_WINDOW_REFUSAL: &str =
     "Cursio will not click or type into its own window: say what you want in the Thread";
