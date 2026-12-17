@@ -68,4 +68,25 @@ impl ChatView {
         window.focus(&self.focus, cx);
         true
     }
+
+    /// Whether the Thread beside the side takes a conclusion that was selected in an answer (`conclusion::thread_takes`).
+    pub(in crate::chat_ui) fn takes_conclusion(&self, cx: &App) -> bool {
+        self.side.beside.as_ref().is_some_and(|beside| beside.program.read(cx).chat().map(Now::of).is_some_and(conclusion::thread_takes))
+    }
+
+    /// The words of a conclusion (`conclusion::quoted`) are put at the end of this Thread's field, as `take_from_side` puts a quote, and nothing else is done: nothing is sent, the
+    /// files of the draft stay, and what was written stays before them. Where a question of the agent has the field, the draft is put and the keyboard is left where it is.
+    /// Whether the words went in.
+    pub(in crate::chat_ui) fn take_conclusion(&mut self, quote: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let up = self.terminal.read(cx).chat().map(Now::of).is_some_and(conclusion::thread_takes);
+        if !up {
+            return false;
+        }
+        let asked = self.terminal.read(cx).chat().is_some_and(|log| log.asked().is_some());
+        self.add_text(quote, window, cx);
+        if !asked {
+            window.focus(&self.focus, cx);
+        }
+        true
+    }
 }

@@ -27,6 +27,10 @@ mod node_words;
 mod typed_btw;
 mod hides_mid_answer;
 mod add_to_thread;
+// A conclusion selected in an answer of the card, offered to the Thread's draft with its question.
+mod conclusion;
+// The replies that the Thread completes while the side is open, picked for the next question.
+mod fresh_replies;
 // The card that is asked for again lists the newest five questions that were answered before (b2432).
 mod earlier_exchanges;
 mod fork_from_a_side;

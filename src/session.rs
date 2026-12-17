@@ -2630,6 +2630,8 @@ fn watch(shared: &Arc<Shared>, quiet: Duration, answer: Duration) -> std::io::Re
                 *lock(&shared.pulse) =
                     Pulse { heard: now_steady.checked_sub(quiet).unwrap_or(now_steady), asked: None, probe: None };
                 shared.nudge.ring();
+                // The Threads that were at work hear that the computer is back, once, whoever else says it (`returns`).
+                crate::returns::note(crate::returns::Signal::Woke);
             } else if bringing {
                 heard(&shared);
             }

@@ -285,7 +285,11 @@ pub fn run() {
             })
             .detach();
             cx.on_system_sleep(|_| crate::window_log::note("the Mac is going to sleep")).detach();
-            cx.on_system_wake(|_| crate::window_log::note("the Mac woke")).detach();
+            cx.on_system_wake(|_| {
+                crate::window_log::note("the Mac woke");
+                crate::returns::note(crate::returns::Signal::Woke);
+            })
+            .detach();
         }
         // A Quit that the window in front has no line for (the settings, an agent taken out, the Quick Terminal's panel, no window) is the first window's, with its questions.
         crate::shell::route_quit(cx);

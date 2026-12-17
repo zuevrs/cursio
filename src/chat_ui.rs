@@ -345,6 +345,9 @@ mod live_line;
 pub(crate) use live_line::line_stands;
 // The row under the last row of a Thread whose turn a plugin that checks turns holds: why, and for an ask `Done anyway` and `Tell the agent` (b1508).
 mod turn_hold;
+mod returned;
+mod work_block;
+mod work_join;
 // How the answer that is being written comes into view: by whole words, at a pace that follows the stream and never leaps (`design20_thread_reveal`).
 mod reveal;
 mod ask_files;
@@ -1918,6 +1921,10 @@ pub struct ChatView {
     cite_edit: Option<view_cite::CiteEdit>,
     /// Where the list and the keyboard were before a citation took the list to its source, for Back (`view_cite`).
     cite_from: Option<view_cite::CiteFrom>,
+    /// The line under the last row that says what holds the answer, and the list it opens (`work_block`).
+    work: work_block::Work,
+    /// The return of the computer (`returns`) that this Thread has heard, and the turn it found at work (`returned`).
+    returned: returned::Returned,
     /// The right-click / `ContextMenu` popup of a message row (`msg-menu`), while it is open.
     msg_menu: Option<MsgMenu>,
     msg_menu_return_focus: Option<FocusHandle>,
@@ -2816,6 +2823,8 @@ impl ChatView {
             editing: None,
             cite_edit: None,
             cite_from: None,
+            work: work_block::Work::default(),
+            returned: returned::Returned::new(),
             msg_menu: None,
             msg_menu_return_focus: None,
             edit_drafts: std::collections::BTreeMap::new(),

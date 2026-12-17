@@ -576,6 +576,8 @@ impl ChatView {
         let unheard = self.stop_look(cx) == super::view_draft::StopLook::Force;
         // A Stop of this window, or of the agent's own word that it is stopping: the line says `Stopping` from the frame of the press (b2055).
         let stopped = self.stop_standing(cx);
+        // The computer came back while this turn was at work (`returned`): what the agent had told then, while it has told nothing since.
+        let returned = self.returned_now(cx);
         let laid = {
             let term = terminal.read(cx);
             // The agent at work, or the agent on its way up: one line for both, under the last row (`live_line::start_facts`).
@@ -589,6 +591,7 @@ impl ChatView {
                         .began_ago(term.start_age())
                         .not_stopped(unheard)
                         .stopped(stopped)
+                        .returned(returned)
                         .carried(term.chat().is_some_and(|log| self.row_tells_the_work(log)))
                         .helped_by(|| self.family_working(cx))
                 });
@@ -607,9 +610,13 @@ impl ChatView {
         let hold = self.turn_hold(cx).filter(|_| laid.line.is_none() && !laid.quiet);
         // In a Thread that is not wide the question of an `ask` and its two buttons do not stand on one line (`turn_hold::stacked`).
         let hold_stacked = turn_hold::stacked(self.narrow_class());
+        // What holds the answer (`work_block`) hangs under the last row as well, under the line or the hold where one stands, and keeps its room under them.
+        let work = self.work_shown(cx);
+        let work_below = if laid.line.is_some() { live_line::ROOM } else { hold.as_ref().map_or(0.0, |hold| turn_hold::room(hold, hold_stacked)) };
         // The room of the tray of to-dos is the top of the list; the room under the end is what the line and the hold keep, and is one number (see `rest`).
         let todos_room = self.todos_room(cx);
-        let room = self.room_for_rows(laid.room.max(hold.as_ref().map_or(0.0, |hold| turn_hold::room(hold, hold_stacked))), working, window);
+        let work_room = work.as_ref().map_or(0.0, |work| work.room);
+        let room = self.room_for_rows(laid.room.max(hold.as_ref().map_or(0.0, |hold| turn_hold::room(hold, hold_stacked))) + work_room, working, window);
         // The line of the start has come (`COME_AFTER`): where there is no row to hang it under, the room or the pill says it in the same frames.
         let line_up = laid.line.is_some();
         let live = laid.line;
@@ -642,6 +649,7 @@ impl ChatView {
                 .active(design::press(&theme));
             let live_rows = live.clone();
             let hold_rows = hold.clone();
+            let work_rows = work.clone();
             // The last item that has a row (a message that waits and a question that waits have none: `list_slots::parked`, `waits`): the end of its last row is
             // where the conversation ends for the eye, and the line and the room under the end of the list belong to that row (as the box of the glide does, `glide::tail`).
             let drawn_item = last_drawn(&self.slots);
@@ -678,6 +686,7 @@ impl ChatView {
                     );
                     // The line hangs under the row INSIDE the box of the glide, so that it goes up with the row (see `live_line::hang`).
                     let hung = turn_hold::under(live_line::hang(part, ends, live_rows.as_ref(), theme, &view, cx), ends, hold_rows.as_ref(), theme, &view, hold_stacked);
+                    let hung = work_block::under(hung, ends, work_rows.as_ref(), work_below, theme, &view);
                     let glided = glide::tail(hung, entry, at, &view, cx);
                     #[cfg(feature = "offscreen")]
                     let glided = super::flash_frames::row_mark(glided, entry.ix, entry.part, "answer");
@@ -688,6 +697,7 @@ impl ChatView {
                     Some(item) => {
                         let row = cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, at, &seen, &view);
                         let hung = turn_hold::under(live_line::hang(row, ends, live_rows.as_ref(), theme, &view, cx), ends, hold_rows.as_ref(), theme, &view, hold_stacked);
+                        let hung = work_block::under(hung, ends, work_rows.as_ref(), work_below, theme, &view);
                         let glided = glide::tail(hung, entry, at, &view, cx);
                         #[cfg(feature = "offscreen")]
                         let glided = {

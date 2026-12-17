@@ -27,12 +27,17 @@ use super::*;
 mod add_to_thread;
 mod body;
 mod card;
+// The words picked in an answer, offered to the Thread's draft with the question they answer: the bar over a selection, in the card of a side and in the panel of omp's own.
+pub(in crate::chat_ui) mod conclusion;
 // What Control and C does in the card: the copy of what is selected on a PC, the stop of the answer where nothing is (b4310).
 mod copy_key;
 // The questions of omp's panel that wait for the answer that is on its way (b4311).
 mod held;
 // What a Thread remembers of its side's earlier questions, listed in the card that is asked for again (b2432).
 mod earlier;
+// The Thread's replies that were completed after the side was opened, and the ones that the person picks to go with the next question.
+mod fresh;
+mod fresh_block;
 // The person's hand on the card: its head carries it, its left and bottom edges and the corner size it (`build279_side_card_moves_and_resizes`). The panel of omp's own
 // side question (`btw_panel`) has the same hand.
 mod grips;

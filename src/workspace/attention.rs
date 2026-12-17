@@ -630,6 +630,8 @@ impl Workspace {
                     self.carry_on_lost_soon(window, cx);
                     self.channels_after_link();
                 }
+                // A link that was lost and is up again is the network coming back, which the Threads at work hear once (`returns`).
+                crate::returns::link(link == crate::session::Condition::Up);
                 cx.notify();
             }
             // The computer has not answered for a few seconds, or has: its chip offers `Retry now` while it does not, and the head of
@@ -638,6 +640,8 @@ impl Workspace {
                 if let Some(name) = &self.machine {
                     self.machines.update(cx, |machines, cx| machines.set_quiet(name, quiet, cx));
                 }
+                // A computer that did not answer and does again is the network coming back as well (`returns`).
+                crate::returns::link(!quiet);
                 cx.notify();
             }
         }

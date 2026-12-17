@@ -605,6 +605,8 @@ mod math_typeset;
 mod plan_door;
 mod restart_cut;
 mod turn_hold;
+mod work_block;
+mod returned;
 mod composer_row_window;
 // omp's approval mode as the access chip of a Thread of omp, in the window (`omp_approval`).
 mod omp_approval_chip;

@@ -208,6 +208,15 @@ omp did not take the question.	omp не принял вопрос.
 omp did not take the question: {why}	omp не принял вопрос: {why}
 This omp has no side questions. They came with omp 18.13.	В этом omp нет побочных вопросов. Они появились в omp 18.13.
 
+# The words picked in an answer of the side, offered to the Thread's draft with where they are from (src/chat_ui/side/conclusion.rs), and the Thread's newer replies that are picked for the next question (src/chat_ui/side/fresh_block.rs)
+From a side question	Из побочного вопроса
+From a side question: {question}	Из побочного вопроса: {question}
+{n} new reply in the Thread	{n} новый ответ в Треде	{n} новых ответа в Треде	{n} новых ответов в Треде
+Pick	Выбрать
+Picked	Выбран
+With your next question	С вашим следующим вопросом
+A reply you picked has changed in the Thread, so it was left out.	Выбранный вами ответ изменился в Треде, поэтому он не вошёл в вопрос.
+
 # The red note of a change that the agent refused, drawn by the names that the menu of the setting shows (src/chat/setting_notes.rs, refusal_drawn)
 {setting} did not change to {value}: {why}	Не удалось сменить {setting} на {value}: {why}
 
@@ -7275,6 +7284,13 @@ Not stopped yet	Ещё не остановлено
 Stopping the agent and {n} subagent	Останавливаем агента и {n} субагента	Останавливаем агента и {n} субагентов	Останавливаем агента и {n} субагентов
 Stopping the agent	Останавливаем агента
 Waiting on {n} subagent	Ждём {n} субагента	Ждём {n} субагентов	Ждём {n} субагентов
+Waiting on {n} item	Ждём {n} элемент	Ждём {n} элемента	Ждём {n} элементов
+{n} finished	Завершено: {n}
+{n} runs on its own	{n} работает сам по себе	{n} работают сами по себе	{n} работают сами по себе
+Waiting for your approval	Ждёт вашего разрешения
+Waiting for your answer	Ждёт вашего ответа
+Helper	Помощник
+A question	Вопрос
 Retry {} of {}	Повтор {} из {}
 Retrying	Повторяем
 in {span}	через {span}
@@ -12128,3 +12144,5 @@ A password is being typed here, so no key is listened for	Здесь вводя�
 Press the shortcut to explain. Esc cancels	Нажмите сочетание, чтобы его объяснить. Esc — отмена
 Explain a shortcut	Объяснить сочетание клавиш
 explain shortcut shortcuts key keys keyboard binding bound chord press what does this do conflict precedence fallback	объяснить сочетание сочетания клавиша клавиши клавиатура привязка нажатие что делает конфликт приоритет
+The computer is back. Waiting to hear from the agent	Компьютер снова на связи. Ждём ответа агента
+No word from the agent since the computer came back	С тех пор как компьютер вернулся, агент молчит

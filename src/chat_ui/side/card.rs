@@ -71,7 +71,7 @@ pub(in crate::chat_ui) struct SideCard {
     /// The questions of the side's agent that were answered with no, by their number.
     refused: HashSet<u64>,
     /// What the card says of what was typed, when it was not sent, or of a door that is shut (`say`).
-    said: Option<SharedString>,
+    pub(super) said: Option<SharedString>,
     /// When the answer to the question that runs began to be waited for, and none while there is none to wait for: the minute after which the card says
     /// that there is no answer yet is counted from here (`says::NO_ANSWER_AFTER`).
     waiting_since: Option<Instant>,
@@ -104,6 +104,19 @@ pub(in crate::chat_ui) struct SideCard {
     mark: Rc<dyn Fn()>,
     marked: bool,
     ended: bool,
+    /// The words selected in an answer and the bar that offers them to the Thread's draft (`conclusion`).
+    conclusion: conclusion::Conclusion,
+    /// The Thread's own program, which the replies that the Thread completes after the side was opened are read from (`fresh`). It is only read.
+    pub(super) parent: Entity<Terminal>,
+    /// What the fork has of the Thread, the replies that the person picked for the next question, and those that went along with a question already.
+    pub(super) known: fresh::Known,
+    pub(super) picked: Vec<fresh::Reply>,
+    pub(super) handed: HashSet<(fresh::Source, u64)>,
+    /// Whether the list of the Thread's new replies is open, which of them are open to be read (by their place among the Thread's replies), and how many rows the Thread's log had
+    /// when the card last looked: it is drawn again when that moves, for a reply that the Thread completes is a row of it.
+    pub(super) fresh_open: bool,
+    pub(super) fresh_read: HashSet<usize>,
+    parent_len: usize,
     _listening: Vec<Subscription>,
     _wake: Task<()>,
 }
@@ -147,6 +160,9 @@ impl SideCard {
     ) -> Self {
         let Made { terminal, mark } = made;
         let parent_working = parent.read(cx).chat().is_some_and(|log| log.working.is_some());
+        // What the fork has of the Thread is what the Thread has now (`fresh`): what it completes after this is offered, and nothing before it.
+        let known = parent.read(cx).chat().map(fresh::Known::of).unwrap_or_default();
+        let parent_len = parent.read(cx).chat().map_or(0, |log| log.items.len());
         let view = cx.new(|cx| ChatView::new(terminal.clone(), theme, mono.clone(), true, window, cx));
         // The view of the rows knows the Thread that the side is beside: it is the Thread's field that `Add to the Thread` puts an answer in.
         view.update(cx, |view, _| view.set_beside(parent.clone(), thread));
@@ -176,6 +192,12 @@ impl SideCard {
                 }
                 if working != this.parent_working {
                     this.parent_working = working;
+                    cx.notify();
+                }
+                // A row of the Thread that came or went may be a reply that is complete now: the card is drawn again (not for each piece of the words of the reply that is written).
+                let len = parent.read(cx).chat().map_or(0, |log| log.items.len());
+                if len != this.parent_len {
+                    this.parent_len = len;
                     cx.notify();
                 }
             }),
@@ -238,6 +260,14 @@ impl SideCard {
             mark,
             marked: false,
             ended: false,
+            conclusion: conclusion::Conclusion::default(),
+            known,
+            parent,
+            picked: Vec::new(),
+            handed: HashSet::new(),
+            fresh_open: false,
+            fresh_read: HashSet::new(),
+            parent_len,
             _listening: listening,
             _wake: wake,
         }
@@ -361,14 +391,20 @@ impl SideCard {
         self.waiting = false;
         self.said = None;
         let items = self.terminal.read(cx).chat().map_or(0, |log| log.items.len());
+        // The replies of the Thread that the person picked for this question go before it, once, in the same message: no second call is made for them (`fresh`).
+        let question = match self.picked_for_question(cx) {
+            Some(context) => format!("{context}{text}"),
+            None => text.clone(),
+        };
         // A side that has no fork has its brief put before the first question, once; the rows show the question alone (`chat_restart::displayed_user_text`). A question that did not go keeps it for the next.
         let kept = self.prelude.clone();
-        let outbound = crate::chat_restart::take_prelude(&mut self.prelude, &text);
+        let outbound = crate::chat_restart::take_prelude(&mut self.prelude, &question);
         let sent = self.view.update(cx, |view, cx| view.tell(&chat::Input::Say { text: outbound, files: Vec::new() }, cx));
         if !sent {
             self.prelude = kept;
         }
         if sent {
+            self.hand_over();
             // The card answers from the press: the field says that it waits and the arrow is the square, before the program says that it works.
             self.sent = Some((live_line::clock(), items));
             self.field.update(cx, |field, cx| field.set_value("", window, cx));
@@ -438,6 +474,28 @@ impl SideCard {
         }
     }
 
+    /// `Add to the Thread` over a selection: the words that are selected in an answer go into the Thread's draft as a quote, with the question that was asked on the side
+    /// (`conclusion`). Nothing is sent. The bar and the selection are let go of once the words are in; where the Thread did not take them they stay, for the Thread may take
+    /// them a moment later.
+    fn add_conclusion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(words) = self.conclusion.words().map(str::to_string) else { return };
+        let question = self.terminal.read(cx).chat().and_then(|log| conclusion::question_of(&log.items, &words));
+        let quote = conclusion::quoted(&words, question.as_deref());
+        let taken = self.view.read(cx).thread_beside().is_some_and(|thread| thread.update(cx, |thread, cx| thread.take_conclusion(&quote, window, cx)).unwrap_or(false));
+        if taken {
+            self.conclusion.let_go(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// The bar over the selection in an answer, drawn over the whole pane as the menu of an answer is. A selection is offered while no answer is being written (the list follows
+    /// the end of one, and the words would move from under the bar) and the Thread beside takes it.
+    fn conclusion_bar(&mut self, busy: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let takes = self.view.read(cx).takes_conclusion(cx);
+        self.conclusion.refresh(!busy && takes, window, cx);
+        self.conclusion.bar(self.theme, self.room.get().0, cx.entity().downgrade(), |card| &mut card.conclusion, Self::add_conclusion, window)
+    }
+
     /// The square at the end of the field: it ends the question that is on its way, as Control and C do, and asks once (`ChatView::press_stop`: from the
     /// press until the answer is over the square is the quieter one, and a second press sends nothing).
     fn stop(&mut self, cx: &mut Context<Self>) {
@@ -479,9 +537,15 @@ impl SideCard {
         let keys = &event.keystroke;
         let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt && !keys.modifiers.shift;
         match keys.key.as_str() {
-            // Escape ends the side. It never goes on to the Thread under, where it would stop the agent that works there.
+            // Escape ends the side. It never goes on to the Thread under, where it would stop the agent that works there. While the bar over a selection is up it is the bar's:
+            // the bar and the selection go, and the card stays.
             "escape" if plain => {
-                self.close(cx);
+                if self.conclusion.is_up() {
+                    self.conclusion.let_go(window, cx);
+                    cx.notify();
+                } else {
+                    self.close(cx);
+                }
                 cx.stop_propagation();
             }
             // Tab walks the two stops of the card, the field and the close button, and never leaves it (`app.rs` leaves Tab to this context).
@@ -867,7 +931,37 @@ impl Render for SideCard {
         let line_up = silent || laid.line.is_some();
         let rows = has_rows.then(|| {
             let list = self.view.update(cx, |view, cx| view.side_list(&self.fit, line_up, window, cx));
-            named(div().w_full().flex_1().min_h_0().relative().child(list).child(self.fit.viewport()), || "chat-side-answer".to_string())
+            named(
+                div()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .child(list)
+                    .child(self.fit.viewport())
+                    // A selection made in an answer is finished where the pointer is let go, and has the bar that offers it to the Thread's draft (`conclusion`); a turn of the wheel
+                    // moves the words from under the bar and takes it away.
+                    .capture_any_mouse_down(cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, _| {
+                        if event.button == MouseButton::Left {
+                            this.conclusion.press();
+                        }
+                    }))
+                    .capture_any_mouse_up(cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| {
+                        if event.button == MouseButton::Left {
+                            this.conclusion.release(event.position, cx.entity().downgrade(), |card| &mut card.conclusion, window, cx);
+                        }
+                    }))
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| this.conclusion.release(event.position, cx.entity().downgrade(), |card| &mut card.conclusion, window, cx)),
+                    )
+                    .on_scroll(cx.listener(|this, _: &gpui_kit::ScrollEvent, _, cx| {
+                        if this.conclusion.put_away() {
+                            cx.notify();
+                        }
+                    })),
+                || "chat-side-answer".to_string(),
+            )
         });
         let padded = |words: SharedString, ink, name: &'static str| {
             named(anatomy::sub(ink).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(words), move || name.to_string())
@@ -886,6 +980,8 @@ impl Render for SideCard {
         };
         // A question that waits for the side says so, for as long as there is a question in the field; otherwise it is what was said of a line that
         // was not sent.
+        // A reply that was picked and has changed in the Thread since is not what the person picked: it is let go of, and the card says so (`fresh`).
+        self.settle_picks(cx);
         let holding = self.waiting && matches!(self.phase, Phase::Starting) && !self.field.read(cx).value().trim().is_empty();
         let note = if holding { Some(SharedString::from(tr!(WAITS))) } else { self.said.clone() }.map(|words| padded(words, theme.text_dim, "chat-side-note"));
         let field = (!matches!(self.phase, Phase::Failed(_))).then(|| self.ask_field(say.button, window, cx));
@@ -923,20 +1019,43 @@ impl Render for SideCard {
         let sized = self.sized(cx);
         let grips = if sheet { Vec::new() } else { self.grips(cx) };
         let earlier = self.earlier_block(cx);
+        let fresh = self.fresh_block(cx);
+        let context = self.context_strip(cx);
         let frame = named(
-            frame.child(header).children(earlier).children(rows).children(spacer).children(live).children(state).children(note).children(field).child(sized).children(grips),
+            frame
+                .child(header)
+                .children(fresh)
+                .children(earlier)
+                .children(rows)
+                .children(spacer)
+                .children(live)
+                .children(state)
+                .children(note)
+                .children(context)
+                .children(field)
+                .child(sized)
+                .children(grips),
             || "chat-side-card".to_string(),
         );
         // The root takes no mouse of its own: what is not the card is the Thread's, and goes on being touched. It listens to the drag of the card's head and edges
         // (`grips`), which follows the pointer wherever it goes.
+        let conclusion_bar = self.conclusion_bar(busy, window, cx);
         let root = div()
             .id("chat-side")
-            .key_context("SideCard")
+            .key_context(selection::key_context("SideCard", self.conclusion.is_up()))
             .absolute()
             .top_0()
             .left_0()
             .size_full()
             .on_key_down(cx.listener(Self::key_down))
+            // The key of the Thread's quote, while the bar over a selection is up: it adds the selected words to the Thread's draft, as the bar's action does.
+            .on_action(cx.listener(|this, _: &crate::chat_ui::QuoteSelection, window, cx| {
+                if this.conclusion.is_up() {
+                    this.add_conclusion(window, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             // Control and C where it is also the copy (a PC): the field has the keyboard and takes the key as the copy before the card hears it, so the card asks first, and with
             // nothing selected and an answer on its way the key is the stop (b4310).
             .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Copy, window, cx| {
@@ -948,7 +1067,8 @@ impl Render for SideCard {
             .child(frame)
             // The menu of an answer (a right-click on it, or the menu key on its stop) is the one of the view that draws the rows, which is never drawn as a Thread: its layer
             // stands here, over the whole pane as the Thread's own does, so that a line of it can reach past the card's edge (b2678).
-            .children(self.view.update(cx, |view, cx| view.msg_menu_layer(window, cx)));
+            .children(self.view.update(cx, |view, cx| view.msg_menu_layer(window, cx)))
+            .children(conclusion_bar);
         let root = named(self.listen_to_the_hand(root, cx), move || if sheet { "chat-side-sheet".to_string() } else { "chat-side".to_string() });
         // It comes up from a little below, as the other cards docked over the field do (`design::motion::TRAY_IN`); the root fills the pane, so the root is what is lowered.
         crate::chat_ui::motion::tray_in(crate::chat_ui::motion::tray_moves(), root, "chat-side-in", |root, below| root.top(px(below)))

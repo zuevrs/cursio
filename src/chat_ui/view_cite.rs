@@ -33,6 +33,8 @@ pub(super) struct CiteFrom {
     end: bool,
     /// The file of the chip that had the keyboard, where one did.
     chip: Option<String>,
+    /// The name of the stop of a line of the Thread that had the keyboard (`work_block`), where one did.
+    door: Option<String>,
 }
 
 /// What a person needs to know of a selection that is quoted as it always was: it holds more than a citation takes.
@@ -301,9 +303,16 @@ impl ChatView {
         }
         if self.cite_from.is_none() {
             let in_field = self.files.iter().any(|file| file.path == path).then(|| path.to_string());
-            self.cite_from = Some(CiteFrom { first: self.spans.borrow().first_in_sight(), end: !self.list.read(cx).is_scrolled_up(), chip: in_field });
+            self.cite_from = Some(CiteFrom { first: self.spans.borrow().first_in_sight(), end: !self.list.read(cx).is_scrolled_up(), chip: in_field, door: None });
         }
         self.show_passage(Box::new(record.anchor), String::new(), cx);
+    }
+
+    /// Keeps where the list stands, and the stop `door` that took it away, for Back, as a citation does: once, and not again while Back has not been used.
+    pub(super) fn remember_place(&mut self, door: Option<String>, cx: &App) {
+        if self.cite_from.is_none() {
+            self.cite_from = Some(CiteFrom { first: self.spans.borrow().first_in_sight(), end: !self.list.read(cx).is_scrolled_up(), chip: None, door });
+        }
     }
 
     /// Whether Back has somewhere to put the list: a citation took it to its source and it has not come back.
@@ -321,9 +330,10 @@ impl ChatView {
             self.reveal(first, cx);
         }
         let chip = from.chip.and_then(|path| self.files.iter().position(|file| file.path == path));
-        match chip {
-            Some(at) => window.focus(&self.stop_handle(&format!("chat-cite-{at}"), cx), cx),
-            None => window.focus(&self.focus, cx),
+        match (chip, from.door) {
+            (Some(at), _) => window.focus(&self.stop_handle(&format!("chat-cite-{at}"), cx), cx),
+            (None, Some(door)) => window.focus(&self.stop_handle(&door, cx), cx),
+            (None, None) => window.focus(&self.focus, cx),
         }
         cx.notify();
         true

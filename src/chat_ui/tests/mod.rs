@@ -287,6 +287,8 @@ mod own_question_tool_words;
 mod live_line_stalled;
 // A stall is offered ONE press, `Stop and send again`, where no call is open and nothing in the turn changed anything on the disk; where it is not, the line says why.
 mod stall_offer;
+// A Thread that was at work when the computer came back counts the agent's silence from the return, says so, and offers the person's press sooner, never over a call that is open.
+mod return_stall;
 // The tips of the quiet line under the field of the empty Thread: which have something to say, which stands as time goes by, how it fades, and the room that the line needs (b3395).
 mod tips_facts;
 // What the Thread remembers of the branches that its agent worked on, and the part more that the tip of the chain says of one that it has not (b3382).

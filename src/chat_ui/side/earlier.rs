@@ -32,6 +32,8 @@ pub(super) fn answered(items: &[Item]) -> Vec<Exchange> {
     let mut found = Vec::new();
     for (n, &from) in asked.iter().enumerate() {
         let Item::User { text, .. } = &items[from] else { continue };
+        // What the question was asked with (the brief of a side with no fork, the replies that were picked for it) is not part of it.
+        let text = crate::chat_restart::displayed_user_text(text);
         let turn = &items[from + 1..asked.get(n + 1).copied().unwrap_or(items.len())];
         let last_footer = turn.iter().rposition(|item| matches!(item, Item::Footer { .. }));
         let last_words = turn.iter().rposition(|item| matches!(item, Item::Said(_)));

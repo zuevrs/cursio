@@ -208,6 +208,34 @@ pub(super) fn stall_for(quiet_secs: u64, call_open: bool, kinds: &[&str], agent:
     Some(Stall { words: stalled_words(quiet_secs), offer: due && !changed, why: (due && changed).then(|| tr!(CHANGED_FILES).to_string()) })
 }
 
+/// The seconds after the computer came back, with nothing told by the agent, for which the line says only that the computer is back: a model may think for that long before its first word.
+pub(super) const RETURNED_FOR: u64 = 30;
+
+/// What the line says and offers of a turn that was at work when the computer came back and has been told nothing by the agent for `quiet_secs` since (`Facts::returned`). For `RETURNED_FOR` it says
+/// that the computer is back and offers nothing. After that it says that no word has come since, and a stream with no call open and nothing in the turn that changed anything on the disk has the one press
+/// that `stall_for` offers, `Stop and send again`, which is the person's: a call that is open (however long it takes) is left alone and the line says why there is no press, and so does a turn that changed
+/// files. A pure function of what the line knows: nothing is stopped, sent or asked of the agent by it.
+pub(super) fn return_stall(quiet_secs: u64, call_open: bool, kinds: &[&str]) -> Option<Stall> {
+    if quiet_secs < RETURNED_FOR {
+        return Some(Stall { words: Some(returned_words()), offer: false, why: None });
+    }
+    if call_open {
+        return Some(Stall { words: None, offer: false, why: Some(tr!(TOOL_RUNNING).to_string()) });
+    }
+    let changed = changes_files(kinds);
+    Some(Stall { words: Some(no_word_since_return_words()), offer: !changed, why: changed.then(|| tr!(CHANGED_FILES).to_string()) })
+}
+
+/// What the line says while the computer has just come back and the agent has not yet told anything.
+pub(super) fn returned_words() -> String {
+    tr!("The computer is back. Waiting to hear from the agent").to_string()
+}
+
+/// What the line says when the agent has told nothing for a while after the computer came back.
+pub(super) fn no_word_since_return_words() -> String {
+    tr!("No word from the agent since the computer came back").to_string()
+}
+
 /// What the line says of an agent that the engine says has been silent for `secs` (`Facts::silent`, `Event::Silent`): the engine keeps the clock and the card's own time, the window says it, and the
 /// Stop, `Keep waiting` and `Open in Terminal` stand beside the words. These words take the place of the notices above (`quiet_words`, `stalled_words`), which are the window's own count of the same silence.
 /// They do not name the agent: the Thread is one agent's and its tab says whose.
@@ -660,6 +688,9 @@ pub(super) struct Facts {
     pub agent: &'static str,
     /// The turn began with a message of the person's, so that there is one to say again (`ChatLog::turn_message`). Never of a start.
     pub said: bool,
+    /// The computer came back while this turn was at work (`returns`, `returned`): how many things the agent had told when it did. While the agent has told nothing since, the wait is counted from the
+    /// return, and the line says that the computer is back (`return_stall`). Never of a start.
+    pub returned: Option<u64>,
 }
 
 /// What a Stop did to the turn that the line is of (b2055).
@@ -706,6 +737,12 @@ impl Facts {
     /// These facts of a turn whose Stop of this window has gone unheard (`yes`); a start has no Stop to say it of.
     pub(super) fn not_stopped(mut self, yes: bool) -> Facts {
         self.not_stopped = yes && !self.start;
+        self
+    }
+
+    /// These facts of a turn that the computer came back in (`returned`: the count of the agent's news at the return); a start has no turn to be in.
+    pub(super) fn returned(mut self, at: Option<u64>) -> Facts {
+        self.returned = at.filter(|_| !self.start);
         self
     }
 
@@ -826,6 +863,7 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         kinds: log.items.memo(TURN_KINDS, crate::activity::turn_kinds),
         agent: agent_of(log, command),
         said: log.turn_message().is_some(),
+        returned: None,
     })
 }
 
@@ -897,6 +935,7 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         kinds: Vec::new(),
         agent: "",
         said: false,
+        returned: None,
     })
 }
 
@@ -1060,6 +1099,12 @@ impl Live {
         self.asking = asks;
     }
 
+    /// The computer came back (`returns`) while the turn was at work: the silence of the agent is counted from now, in the line's own clock, which stood still in the sleep and has no word for the
+    /// network that went. The words that stand stay and the line does not come again; only the count of the silence begins anew.
+    pub(super) fn forget_silence(&mut self) {
+        self.heard = None;
+    }
+
     /// Says whether words of an answer are still waiting to be let into view at the pace (`Reveal::is_idle`): the room under the last row that the line keeps stays up while they are, also
     /// after the line is gone, so that the end of the Thread does not go down by the room in the frames that the last words come into view in and up by them again.
     pub(super) fn hold_room_for_words(&mut self, waiting: bool) {
@@ -1133,8 +1178,14 @@ impl Live {
                 // `STALL_FROM`, the line says that the connection stalled, in the place of the notice of a quiet agent, whatever the verb is (`Thinking` as well as `Working`). Only
                 // the word is given (b3384): the Stop beside it is the person's, and so is the press that stops the turn and says its message again (`stall_for`: only where no call is open and the turn changed
                 // nothing on the disk; over a tool that is still running, or a turn that changed files, the line says why there is none).
+                // The computer came back while the turn was at work and the agent has told nothing since (`Facts::returned`): the silence is counted from the return (`Live::forget_silence`), and the
+                // wait is shorter before the press is offered than for a stream that has only gone quiet (`return_stall`). Nothing is stopped or sent by the line.
+                let back = facts.returned.is_some_and(|at| at == facts.news);
                 let stall = ((facts.stream || facts.call_open) && !facts.steady && tries.is_none())
-                    .then(|| stall_for(silent, facts.call_open, &facts.kinds.iter().map(String::as_str).collect::<Vec<_>>(), facts.agent))
+                    .then(|| {
+                        let kinds = facts.kinds.iter().map(String::as_str).collect::<Vec<_>>();
+                        if back { return_stall(silent, facts.call_open, &kinds) } else { stall_for(silent, facts.call_open, &kinds, facts.agent) }
+                    })
                     .flatten();
                 let quiet = stall.as_ref().and_then(|stall| stall.words.clone()).or(quiet);
                 // Where the engine spoke of the silence (`Event::Silent`: it keeps the clock, and the card's own time) its words take the place of the window's own, and the ways out stand beside them. Never said over a

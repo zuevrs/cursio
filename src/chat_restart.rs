@@ -20,6 +20,11 @@ const PRELUDE_HEAD: &str = "Context from earlier in this conversation before it 
 const SIDE_PRELUDE_HEAD: &str = "A question is asked on the side, beside the conversation that follows, which goes on elsewhere. Answer it from this summary of that conversation and from reading the files. Change nothing and run nothing.\n\n";
 const PRELUDE_DIVIDER: &str = "\n\n---";
 const PRELUDE_JOIN: &str = "\n\n---\n\n";
+/// What goes before a question that is asked on the side when the person picked replies of the conversation for it (`picked_context`): which replies they are, and that they are
+/// newer than what the side has.
+const PICKED_HEAD: &str = "The person picked these replies of the conversation that this question is asked beside. They were written after this side was opened, so the side does not have them yet:\n\n";
+/// The line that ends them: the question follows. A reply may hold a rule of its own, so the end is not a rule.
+const PICKED_END: &str = "\n\n[end of the picked replies]\n\n";
 
 /// What is kept of a conversation that is cut at `keep`: the messages and footers before `keep` that stay on screen, and the brief of
 /// those turns for the restarted agent.
@@ -121,15 +126,31 @@ pub fn take_prelude(prelude: &mut Option<String>, say: &str) -> String {
     }
 }
 
-/// Strips the restart prelude from a user turn's wire text so the transcript bubble shows only the user's words. The prelude ends at the FIRST rule that
-/// stands alone (the brief has none of its own): a rule in the words is the person's, and the words are shown from their first letter.
+/// The words that go before a question on the side for the replies of the conversation that the person picked for it: each reply as it was said, then the line that ends them. The
+/// question goes after it in the same message (`displayed_user_text` shows the question alone).
+pub fn picked_context(replies: &[String]) -> String {
+    let said: Vec<String> = replies.iter().map(|words| format!("<reply>\n{}\n</reply>", words.trim())).collect();
+    format!("{PICKED_HEAD}{}{PICKED_END}", said.join("\n\n"))
+}
+
+/// Strips the restart prelude, the side's brief and the replies that were picked for a question from a user turn's wire text so the transcript bubble shows only the user's words.
+/// The prelude ends at the FIRST rule that stands alone (the brief has none of its own): a rule in the words is the person's, and the words are shown from their first letter. The
+/// picked replies end at their own line (a reply may hold a rule). A side's first question may have the brief and the replies both, in that order.
 pub fn displayed_user_text(text: &str) -> &str {
-    if (text.starts_with(PRELUDE_HEAD) || text.starts_with(SIDE_PRELUDE_HEAD))
-        && let Some((_, words)) = text.split_once(PRELUDE_JOIN)
-    {
-        return words;
+    let mut words = text;
+    loop {
+        if words.starts_with(PICKED_HEAD)
+            && let Some((_, rest)) = words.split_once(PICKED_END)
+        {
+            words = rest;
+        } else if (words.starts_with(PRELUDE_HEAD) || words.starts_with(SIDE_PRELUDE_HEAD))
+            && let Some((_, rest)) = words.split_once(PRELUDE_JOIN)
+        {
+            words = rest;
+        } else {
+            return words;
+        }
     }
-    text
 }
 
 #[cfg(test)]

@@ -90,6 +90,8 @@ const WINDOW: &[&str] = &[
     "keyboard_let_go",
     // What the window does with a key that is held down: it reads the window's own key events (`gpui_kit`), and is built only with a window.
     "key_repeat",
+    // What tells every Thread at work, once, that the computer came back after a sleep or a lost link: it reads the window's own wake and link signals.
+    "returns",
     // The repaint of the window when an answer that it keeps came in on a thread of its own.
     "kept_wake",
     "keymap", "keys", "launch_record", "launch_reveal", "layers", "lines", "links",

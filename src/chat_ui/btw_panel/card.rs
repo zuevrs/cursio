@@ -6,6 +6,7 @@
 
 use crate::whole_letters::WholeLetters as _;
 use super::model::{self, Body, Row, Shown, State, Ui};
+use super::side::conclusion::{self, Conclusion};
 use super::side::{Arrival, Hand, Handed, Held, Kept, STILL_ANSWERING, SideMemory, layout};
 use super::*;
 use crate::assets;
@@ -79,6 +80,8 @@ pub(in crate::chat_ui) struct BtwCard {
     copied: Option<Instant>,
     /// What the person's hand made of the card and holds, which the window shares with the card of a side (`side::grips`).
     hand: Hand,
+    /// The words selected in an answer and the bar that offers them to the Thread's draft (`side::conclusion`).
+    conclusion: Conclusion,
     _listening: Vec<Subscription>,
 }
 
@@ -167,6 +170,7 @@ impl BtwCard {
             copied: None,
             // The card begins where the hand last put one in this window (none: where it comes).
             hand: Hand::new(memory),
+            conclusion: Conclusion::default(),
             _listening: listening,
         };
         // omp keeps the topics of the session: the ones it has are asked for, so that the card can show them under `Earlier`.
@@ -379,6 +383,28 @@ impl BtwCard {
         self.terminal.read(cx).chat().map(chat_msgs::Now::of).is_some_and(|now| now.open && !now.busy)
     }
 
+    /// `Add to the Thread` over a selection: the words that are selected in an answer go into the Thread's draft as a quote with the question they answer (`side::conclusion`).
+    /// Nothing is sent. The bar and the selection are let go of once the words are in.
+    fn add_conclusion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(words) = self.conclusion.words().map(str::to_string) else { return };
+        let body = self.body(cx);
+        let question = conclusion::question_among(body.turns.iter().map(|turn| (turn.question.as_str(), turn.answer.as_str())), &words);
+        let quote = conclusion::quoted(&words, question.as_deref());
+        let taken = self.thread.update(cx, |thread, cx| thread.take_conclusion(&quote, window, cx)).unwrap_or(false);
+        if taken {
+            self.conclusion.let_go(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// The bar over the selection in an answer. A selection is offered while no answer is being written (the list goes to the end of one, and the words would move from under
+    /// the bar) and the Thread takes it.
+    fn conclusion_bar(&mut self, busy: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let takes = self.terminal.read(cx).chat().map(chat_msgs::Now::of).is_some_and(conclusion::thread_takes);
+        self.conclusion.refresh(!busy && takes, window, cx);
+        self.conclusion.bar(self.theme, self.room.get().0, cx.entity().downgrade(), |card| &mut card.conclusion, Self::add_conclusion, window)
+    }
+
     /// The card asks the Thread to take it away: Escape, the close button and Return on it.
     fn close(&mut self, cx: &mut Context<Self>) {
         cx.emit(Closed);
@@ -396,9 +422,15 @@ impl BtwCard {
         let keys = &event.keystroke;
         let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt && !keys.modifiers.shift;
         match keys.key.as_str() {
-            // Escape closes the card. It never goes on to the Thread under, where it would stop the agent that works there.
+            // Escape closes the card. It never goes on to the Thread under, where it would stop the agent that works there. While the bar over a selection is up it is the bar's:
+            // the bar and the selection go, and the card stays.
             "escape" if plain => {
-                self.close(cx);
+                if self.conclusion.is_up() {
+                    self.conclusion.let_go(window, cx);
+                    cx.notify();
+                } else {
+                    self.close(cx);
+                }
                 cx.stop_propagation();
             }
             // Tab walks the two stops of the card, the field and the close button, and never leaves it.
@@ -807,6 +839,27 @@ impl Render for BtwCard {
                 .min_h_0()
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
+                // A selection made in an answer is finished where the pointer is let go, and has the bar that offers it to the Thread's draft (`side::conclusion`); a turn of the wheel
+                // moves the words from under the bar and takes it away.
+                .capture_any_mouse_down(cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, _| {
+                    if event.button == MouseButton::Left {
+                        this.conclusion.press();
+                    }
+                }))
+                .capture_any_mouse_up(cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| {
+                    if event.button == MouseButton::Left {
+                        this.conclusion.release(event.position, cx.entity().downgrade(), |card| &mut card.conclusion, window, cx);
+                    }
+                }))
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| this.conclusion.release(event.position, cx.entity().downgrade(), |card| &mut card.conclusion, window, cx)),
+                )
+                .on_scroll(cx.listener(|this, _: &gpui_kit::ScrollEvent, _, cx| {
+                    if this.conclusion.put_away() {
+                        cx.notify();
+                    }
+                }))
                 .child(div().w_full().flex().flex_col().gap(px(S3)).px(px(anatomy::PAD)).pb(px(anatomy::GAP)).children(inside));
             let list = if sheet || stood.given.is_some() { list.flex_1() } else { list.flex_shrink_1() };
             named(list, || "chat-btw-answer".to_string())
@@ -840,7 +893,26 @@ impl Render for BtwCard {
         );
         // The root takes no mouse of its own: what is not the card is the Thread's, and goes on being touched. It listens to the drag of the card's head and edges, which
         // follows the pointer wherever it goes.
-        let root = div().id("chat-btw").key_context("SideCard").absolute().top_0().left_0().size_full().on_key_down(cx.listener(Self::key_down)).child(measure).child(frame);
+        let conclusion_bar = self.conclusion_bar(body.busy, window, cx);
+        let root = div()
+            .id("chat-btw")
+            .key_context(selection::key_context("SideCard", self.conclusion.is_up()))
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .on_key_down(cx.listener(Self::key_down))
+            // The key of the Thread's quote, while the bar over a selection is up: it adds the selected words to the Thread's draft, as the bar's action does.
+            .on_action(cx.listener(|this, _: &crate::chat_ui::QuoteSelection, window, cx| {
+                if this.conclusion.is_up() {
+                    this.add_conclusion(window, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .child(measure)
+            .child(frame)
+            .children(conclusion_bar);
         let root = named(self.listen_to_the_hand(root, cx), move || if sheet { "chat-btw-sheet".to_string() } else { "chat-btw".to_string() });
         // It comes up from a little below, as the other cards docked over the field do.
         crate::chat_ui::motion::tray_in(crate::chat_ui::motion::tray_moves(), root, "chat-btw-in", |root, below| root.top(px(below)))
