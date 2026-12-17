@@ -143,11 +143,22 @@ impl Host {
     /// A command of plugin `plugin` was asked for, for pane `pane` when there is one: its function of the same name (`-` as `_`) is called with `{ pane = N }`. The answer is the function's
     /// own, or the words of why it was not given; the effects are what the code did in it, in the same order as for every other call.
     pub fn command(&mut self, plugin: &str, command: &str, pane: Option<u32>, now: Instant) -> (Result<Json, Told>, Vec<EngineEffect>) {
+        self.call(plugin, &command.replace('-', "_"), json!({ "pane": pane }), now)
+    }
+
+    /// A file viewer of plugin `plugin` is asked to draw a file: its function `function` is called with `argument`, which is what `viewer_grant` made of the file. The answer is the function's own, a tree of nodes
+    /// for the peek, or the words of why it was not given; what the code did meanwhile comes out in the effects, as for a command.
+    pub fn view(&mut self, plugin: &str, function: &str, argument: Json, now: Instant) -> (Result<Json, Told>, Vec<EngineEffect>) {
+        self.call(plugin, function, argument, now)
+    }
+
+    /// The function `function` of a plugin that runs, called with `argument`: what a command and a viewer have in common.
+    fn call(&mut self, plugin: &str, function: &str, argument: Json, now: Instant) -> (Result<Json, Told>, Vec<EngineEffect>) {
         let mut out = Vec::new();
         let Some(live) = self.live.get_mut(plugin) else {
             return (Err(Told::new("refused", format!("plugin {plugin} is not running in this window"))), out);
         };
-        let answer = live.runner.call(&command.replace('-', "_"), json!({ "pane": pane }), now);
+        let answer = live.runner.call(function, argument, now);
         settle(plugin, live, now, &mut out);
         (answer, out)
     }

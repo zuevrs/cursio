@@ -498,20 +498,27 @@ fn drawn(chip: &Chip, theme: Theme, root: &std::sync::Arc<PathBuf>, door: &WeakE
 
 impl ChatView {
     /// The menu of a file chip (`chat-file-menu`), where the right button is let go on it: `Open` shows the file, as a press does, `Add to the Thread` puts it in the field as a file that goes along with the
-    /// next message (b3267), and `Copy path` puts its path on the clipboard.
+    /// next message (b3267), a line `Open with TITLE` for each viewer of a running plugin that takes the file (`viewer_lines`), and `Copy path`, which puts its path on the clipboard.
     pub(super) fn open_file_menu(&mut self, path: PathBuf, said: String, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let door = cx.weak_entity();
-        let (open_door, add_door) = (door.clone(), door);
-        let (add_path, copied) = (path.clone(), path.display().to_string());
-        let lines = vec![
+        let viewers = self.viewer_lines(&path, cx);
+        let (open_door, add_door) = (door.clone(), door.clone());
+        let (add_path, copied, open_said) = (path.clone(), path.display().to_string(), said.clone());
+        let mut lines = vec![
             Line::new(tr!("Open"), "open", move |_, cx| {
-                open_door.update(cx, |this, cx| this.open_said_path(&said, cx)).ok();
+                open_door.update(cx, |this, cx| this.open_said_path(&open_said, cx)).ok();
             }),
             Line::new(tr!("Add to the Thread"), "add", move |_, cx| {
                 add_door.update(cx, |this, cx| this.attach(std::slice::from_ref(&add_path), cx)).ok();
             }),
-            Line::new(tr!("Copy path"), "copy", move |_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone()))),
         ];
+        lines.extend(viewers.into_iter().map(|viewer| {
+            let (door, said) = (door.clone(), said.clone());
+            Line::new(viewer.label.clone(), format!("view-{}-{}", viewer.plugin, viewer.viewer), move |_, cx| {
+                door.update(cx, |this, cx| this.open_said_path_with(&said, &viewer, cx)).ok();
+            })
+        }));
+        lines.push(Line::new(tr!("Copy path"), "copy", move |_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone()))));
         self.open_small_menu("chat-file-menu", at, lines, window, cx);
     }
 }

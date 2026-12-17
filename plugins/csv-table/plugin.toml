@@ -1,0 +1,16 @@
+id = "csv-table"
+name = "CSV Table"
+version = "0.1.0"
+description = "Open a CSV or TSV file as a table with a filter box: quoted fields, commas and line breaks inside quotes, and text in any language"
+kind = "luau"
+capabilities = ["file_viewers"]
+
+[engines]
+cursio = "0.1.0-alpha.15"
+
+# One viewer. It is a line `Open with Table` in the menu of a .csv or .tsv file, in the Files panel and on a file chip in a Thread; the file's own `Open` stays beside it. Its code is the function `view_table`
+# in init.luau, which is given the head of the file as text and what is typed in the filter, and returns the document to show.
+[[file_viewers]]
+id = "table"
+title = "Table"
+extensions = ["csv", "tsv"]

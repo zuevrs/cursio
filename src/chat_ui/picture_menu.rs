@@ -211,11 +211,11 @@ mod tests {
     #[test]
     fn a_file_that_is_named_as_a_picture_has_the_line_that_opens_it_and_bytes_have_only_copy_and_save() {
         let door = WeakEntity::<ChatView>::new_invalid();
-        let names = |picture: &ThreadPicture| lines_of(picture, &door).iter().map(|line| line.name).collect::<Vec<_>>();
+        let names = |picture: &ThreadPicture| lines_of(picture, &door).iter().map(|line| line.name.to_string()).collect::<Vec<_>>();
         assert_eq!(names(&ThreadPicture::file(PathBuf::from("/tmp/shot.PNG"), "")), ["copy", "save", "open"]);
         assert_eq!(names(&ThreadPicture::file(PathBuf::from("/tmp/run.command"), "")), ["copy", "save"], "a file that runs is never handed to the system");
         assert_eq!(names(&ThreadPicture::bytes(Arc::new(Image::from_bytes(ImageFormat::Png, png())), "inline")), ["copy", "save"]);
-        let labels = lines_of(&ThreadPicture::file(PathBuf::from("/tmp/a.png"), ""), &door).iter().map(|line| line.label).collect::<Vec<_>>();
+        let labels = lines_of(&ThreadPicture::file(PathBuf::from("/tmp/a.png"), ""), &door).iter().map(|line| line.label.to_string()).collect::<Vec<_>>();
         assert_eq!(labels, ["Copy image", "Save image as\u{2026}", "Open in default app"]);
     }
 

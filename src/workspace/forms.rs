@@ -92,6 +92,8 @@ impl Workspace {
             let assistants_here = workspace.clone();
             // How many Threads a restart cut and that are offered to go on: with two or more the strip of each says `Continue all 3` (`chat_ui::continue_where`).
             let cut = workspace.clone();
+            // The viewers of plugins that offer to draw a file that a chip names, for the lines of the chip's menu (`chat_ui::viewer_lines`).
+            let viewers = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_hold_source(std::rc::Rc::new(move |cx: &gpui_kit::App| held.upgrade()?.read(cx).turn_hold_of(id)));
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
@@ -151,6 +153,7 @@ impl Workspace {
                 chat.set_this_mac(&self.this_mac_label(), cx);
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
                 chat.set_plugin_lines(self.composer_lines(), cx);
+                chat.set_viewer_source(std::rc::Rc::new(move |cx: &gpui_kit::App, path: &Path| viewers.upgrade().map(|workspace| workspace.read(cx).viewer_lines_for(path)).unwrap_or_default()));
             });
             let focused = cx.subscribe_in(&chat, window, move |this, _, event: &ChatEvent, window, cx| match event {
                 ChatEvent::Focused => this.note_focus(id, cx),
@@ -254,6 +257,12 @@ impl Workspace {
                 ChatEvent::OpenFileAt(path, line) => {
                     this.note_focus(id, cx);
                     this.preview_open_found_line(path, *line, window, cx);
+                }
+                // A line `Open with TITLE` of a file chip's menu: the file is opened as the tree opens it, and the viewer of that plugin is asked to draw it.
+                ChatEvent::OpenFileWith { path, plugin, viewer } => {
+                    this.note_focus(id, cx);
+                    let provider = crate::plugin_host::file_viewers::Provider { plugin: plugin.clone(), viewer: viewer.clone() };
+                    this.plugin_view_file(&provider, path, window, cx);
                 }
                 // The roster over the field, of the panes this chat started: go to one, stop one, answer one that asks.
                 ChatEvent::FamilyOpen(pane) => {

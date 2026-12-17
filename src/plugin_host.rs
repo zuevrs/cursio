@@ -267,6 +267,8 @@ mod prompts;
 mod waiting;
 pub mod luau_files;
 pub mod luau_kind;
+pub mod file_viewers;
+pub mod viewer_grant;
 // The door that the Luau code of a folder under check is given: the engine's own answer to its calls (b2709).
 #[cfg(feature = "luau")]
 pub(crate) mod luau_door;
@@ -295,6 +297,7 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "cli",
     "backgrounds",
     "kind",
+    "file_viewers",
 ];
 
 // ---- Budgets ----------------------------------------------------------------
@@ -576,6 +579,7 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
     }
     needs::check_declared(manifest, raw)?;
     backgrounds::check(manifest, raw)?;
+    file_viewers::check(manifest, raw)?;
 
     if manifest.commands.len() > MAX_COMMANDS {
         let line = line_of(raw, "[[commands]]");
@@ -1964,6 +1968,7 @@ impl PluginSlot {
                     checks_turns: m.checks_turns,
                     kind: m.kind,
                     included: crate::plugin_included::holds(&self.dir),
+                    file_viewers: m.file_viewers.clone(),
                 }
             }
             Err(reason) => PluginSummary {
@@ -1999,6 +2004,7 @@ impl PluginSlot {
                 checks_turns: false,
                 kind: PluginKind::Process,
                 included: crate::plugin_included::holds(&self.dir),
+                file_viewers: Vec::new(),
             },
         }
     }
@@ -5357,6 +5363,11 @@ mod places_line_menu_tests;
 // The kind `luau` (b2707): what its manifest may say, the files that its approval pins, and what its slot does while no engine is built in.
 #[cfg(test)]
 mod luau_kind_tests;
+// What `[[file_viewers]]` may say, which viewers a file is offered, and how they are ordered: the registration of the viewers of Luau plugins.
+#[cfg(test)]
+mod file_viewers_tests;
+#[cfg(test)]
+mod viewer_grant_tests;
 #[cfg(test)]
 mod luau_files_tests;
 #[cfg(test)]

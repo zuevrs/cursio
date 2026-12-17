@@ -1126,6 +1126,8 @@ impl Workspace {
         items.extend(self.files_more_items(dir, far));
         // What running plugins offer to open the file with: a line each, `Open with NAME`, before the ones that copy its path.
         let openers = if dir { Vec::new() } else { plugins::openers_for(&self.plugins, &path.to_string_lossy()) };
+        // And the viewers of Luau plugins that take the file (`[[file_viewers]]`), from the one resolver that a Thread's file chip uses too.
+        let viewers = if dir { Vec::new() } else { self.viewer_offers(&path) };
         let popup = crate::controls::build_menu(window, cx, None, {
             let path = path.clone();
             move |mut menu, _, _| {
@@ -1133,6 +1135,9 @@ impl Workspace {
                 for (label, key, what) in items {
                     if key == "copy" {
                         for line in plugins::open_with_items(&openers, &this, &path, theme) {
+                            menu = menu.item(line);
+                        }
+                        for line in super::plugin_viewers::view_with_items(&viewers, &openers, &this, &path, theme) {
                             menu = menu.item(line);
                         }
                     }

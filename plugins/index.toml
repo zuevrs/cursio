@@ -43,3 +43,14 @@ license = "Apache-2.0"
 capabilities = ["places"]
 tags = ["scenes", "background", "pictures"]
 source = "plugins/open-scenes"
+
+[[plugin]]
+id = "csv-table"
+name = "CSV Table"
+version = "0.1.0"
+description = "Open a CSV or TSV file as a table with a filter box, from the menu of a file in the Files panel and in a Thread"
+author = "Cursio"
+license = "MIT"
+capabilities = ["file_viewers"]
+tags = ["csv", "table", "viewer", "files"]
+source = "plugins/csv-table"

@@ -138,6 +138,7 @@ mod roster_card;
 #[cfg(test)]
 mod roster_logic_tests;
 pub(crate) mod plugins;
+mod plugin_viewers;
 pub(crate) mod plugin_panels;
 mod carry_on;
 mod lazy_shells;

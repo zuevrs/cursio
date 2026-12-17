@@ -22,6 +22,7 @@
 mod half;
 mod host;
 mod plan;
+mod viewing;
 
 pub use half::{Half, Order, Said};
 pub use plan::Wanted;
@@ -35,3 +36,5 @@ mod plan_tests;
 mod host_tests;
 #[cfg(test)]
 mod half_tests;
+#[cfg(test)]
+mod viewing_tests;

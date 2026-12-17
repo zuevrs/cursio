@@ -344,6 +344,10 @@ fn enable_lines(
     if let Some(places) = plugin_host::needs::places_line(manifest) {
         lines.push(format!("{places} ({})", plugin_host::needs::ENFORCED));
     }
+    // The other: the one file that the person opens with one of its viewers, and how much of it (`viewer_grant`).
+    if let Some(files) = plugin_host::needs::files_line(manifest) {
+        lines.push(format!("{files} ({})", plugin_host::needs::ENFORCED));
+    }
     // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508).
     if manifest.checks_turns {
         lines.push(crate::turn_check::CHECKS_TURNS_LINE.to_string());

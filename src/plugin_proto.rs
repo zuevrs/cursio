@@ -108,6 +108,9 @@ pub const BACKGROUNDS_SINCE: &str = "0.1.0-alpha.5";
 /// The first Cursio that reads `kind = "luau"`, a plugin that is Luau code and no program (b2707). A manifest of that kind names this build, or a newer, in `engines.cursio`, so that an older Cursio
 /// (which would ignore the key and then fail to read a plugin that has no `run`) refuses the plugin at the turn-on in words that say which Cursio it needs (`plugin_host::luau_kind`).
 pub const LUAU_SINCE: &str = "0.1.0-alpha.6";
+/// The first Cursio that reads `[[file_viewers]]`: a manifest that has them names this build, or a newer, in `engines.cursio`, so that an older Cursio (which would ignore the table and
+/// offer no viewer) refuses the plugin at the turn-on in words that say which Cursio it needs (`plugin_host::file_viewers`).
+pub const FILE_VIEWERS_SINCE: &str = "0.1.0-alpha.15";
 /// The file of a Luau plugin's own folder that starts it.
 pub const LUAU_ENTRY: &str = "init.luau";
 /// The ending of the files of a Luau plugin that an approval pins, in any case of letters (`plugin_host::luau_files`): the loader reads files with this ending and no other.
@@ -453,6 +456,18 @@ impl PluginOpenerSpec {
     pub fn opens(&self, path: &str) -> bool {
         self.glob.iter().any(|glob| glob_matches(glob, path))
     }
+}
+
+/// A way that a plugin of Luau code draws the one file the person opens with it (`Open with TITLE`), declared in `[[file_viewers]]`. It names the files by their ending (`extensions`, in lower
+/// case, without the dot) and by their exact name (`filenames`), and nothing else: no glob and no folder. The code that draws is the plugin's function `view_ID` (`plugin_host::file_viewers`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginFileViewerSpec {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    pub filenames: Vec<String>,
 }
 
 /// Whether a file's path is one that a glob names. `*` stands for any run of letters but `/`, `**` for any run, `**/` for any number of
@@ -1042,6 +1057,9 @@ pub struct PluginManifest {
     /// Scenes for the ground behind an empty Thread (`[[backgrounds]]`, b2697): data only, read by the window from the plugin's own folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub backgrounds: Vec<PluginBackgroundSpec>,
+    /// Files that a plugin of Luau code draws when the person opens one with it (`[[file_viewers]]`): `Open with TITLE` in the menu of a file of the Files panel and of a file that a Thread names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_viewers: Vec<PluginFileViewerSpec>,
 }
 
 fn default_protocol() -> u32 {
@@ -1944,6 +1962,9 @@ pub struct PluginSummary {
     /// the person's own folder, and for a server that does not say.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub included: bool,
+    /// The files that the plugin draws on request (`[[file_viewers]]` of its manifest). Empty for a plugin that has none, and for a server that does not say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_viewers: Vec<PluginFileViewerSpec>,
 }
 
 /// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.

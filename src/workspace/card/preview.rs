@@ -35,6 +35,7 @@ mod lines;
 use lines::{LineRange, Page, Picked, Row};
 mod at_line;
 mod at_revision;
+mod viewer;
 use at_revision::At;
 mod aids;
 mod blame;
@@ -166,6 +167,8 @@ pub(super) struct Opened {
     source: Shown,
     /// The plugin has this long to answer, and then the peek says it did not.
     _due: Option<Task<()>>,
+    /// What a viewer of a Luau plugin was asked (`viewer.rs`): none for a plugin that opens the file by its path.
+    viewer: Option<viewer::ViewerAsk>,
 }
 
 /// How the asking of a plugin stands.
@@ -1204,6 +1207,7 @@ impl Workspace {
             side: Side::Source,
             source,
             _due: Some(due),
+            viewer: None,
         }));
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -1220,36 +1224,27 @@ impl Workspace {
     /// peek says in a line and is otherwise as it was. An answer that is for a file that is not looked at any more, or that the peek
     /// did not ask for (or has been given already), is left alone.
     pub(in crate::workspace) fn preview_plugin_answer(&mut self, answer: plugins::OpenAnswer, window: &mut Window, cx: &mut Context<Self>) {
-        let (theme, mono) = (self.theme, SharedString::from(self.config.font.family.clone()));
-        let Some(preview) = self.files.card.preview.as_mut().filter(|preview| preview.path.to_string_lossy() == answer.path) else { return };
-        let Shown::Plugin(open) = &mut preview.shown else { return };
-        if !open.awaits(&answer.plugin, &answer.opener) {
-            return;
-        }
-        open._due = None;
-        match answer.doc {
-            Some(news) if crate::tsp::panel::is_open(&news) => {
-                let doc = cx.new(|_| PanelDoc::default());
-                let view = cx.new(|cx| TspView::for_plugin(doc.clone(), theme, mono, cx));
-                // A still picture of the file: what is done in it goes nowhere (no panel of the plugin is its own), and a click that no
-                // field took gives the keyboard back to the peek, where Esc is.
-                let hears = cx.subscribe_in(&view, window, |this, _, event: &TspEvent, window, cx| {
-                    if matches!(event, TspEvent::GiveBack) {
-                        window.focus(&this.peek_focus, cx);
-                    }
-                });
-                doc.update(cx, |doc, cx| doc.apply(&news, cx));
-                let summary = crate::tsp::panel::describe(doc.read(cx).doc());
-                open.asking = Asking::Drawn { view, summary, _doc: doc };
-                open.side = Side::Preview;
-                preview.hears = Some(hears);
+        let drawn = {
+            let Some(preview) = self.files.card.preview.as_mut().filter(|preview| preview.path.to_string_lossy() == answer.path) else { return };
+            let Shown::Plugin(open) = &mut preview.shown else { return };
+            if open.viewer.is_some() || !open.awaits(&answer.plugin, &answer.opener) {
+                return;
             }
-            _ => {
-                let why = answer.error.unwrap_or_else(|| "the plugin drew nothing".to_string());
-                open.asking = Asking::Failed(plugins::open_failure_words(&open.name, &why));
+            open._due = None;
+            match answer.doc {
+                Some(news) if crate::tsp::panel::is_open(&news) => Some(news),
+                _ => {
+                    let why = answer.error.unwrap_or_else(|| "the plugin drew nothing".to_string());
+                    open.asking = Asking::Failed(plugins::open_failure_words(&open.name, &why));
+                    None
+                }
             }
+        };
+        match drawn {
+            // A still picture of the file: what is done in it goes nowhere (no panel of the plugin is its own), and a click that no field took gives the keyboard back to the peek, where Esc is.
+            Some(news) => self.preview_draw(news, window, cx),
+            None => cx.notify(),
         }
-        cx.notify();
     }
 
     /// The time that a plugin has to draw a file is over: the peek says so, and is the file's own.
@@ -2056,7 +2051,7 @@ mod tests {
     }
 
     fn asked(source: Shown, asking: Asking, side: Side) -> Shown {
-        Shown::Plugin(Box::new(Opened { plugin: "demo".into(), name: "Demo".into(), opener: "tables".into(), asking, side, source, _due: None }))
+        Shown::Plugin(Box::new(Opened { plugin: "demo".into(), name: "Demo".into(), opener: "tables".into(), asking, side, source, _due: None, viewer: None }))
     }
 
     #[test]
@@ -2083,7 +2078,7 @@ mod tests {
 
     #[test]
     fn an_answer_is_taken_only_by_the_plugin_and_the_opener_that_were_asked_and_only_once() {
-        let waiting = Opened { plugin: "demo".into(), name: "Demo".into(), opener: "tables".into(), asking: Asking::Waiting, side: Side::Source, source: Shown::Reading, _due: None };
+        let waiting = Opened { plugin: "demo".into(), name: "Demo".into(), opener: "tables".into(), asking: Asking::Waiting, side: Side::Source, source: Shown::Reading, _due: None, viewer: None };
         assert!(waiting.awaits("demo", "tables"));
         assert!(!waiting.awaits("other", "tables") && !waiting.awaits("demo", "csv"), "another plugin's answer, or another opener's, is not this one's");
         let failed = Opened { asking: Asking::Failed("Demo did not answer in time.".into()), ..waiting };

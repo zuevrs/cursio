@@ -26,6 +26,9 @@ pub enum Order {
     Sync(Wanted),
     /// A command of plugin `plugin` was pressed, for pane `pane` when it has one.
     Command { plugin: String, command: String, pane: Option<u32> },
+    /// A file viewer of plugin `plugin` is to draw a file: its function `function` is called with `argument`, which holds the file's text and what the person typed (`viewer_grant`). `ticket` is the window's
+    /// own number for the asking, given back with the answer so that an answer to an asking that was given up is known.
+    View { plugin: String, function: String, ticket: u64, argument: serde_json::Value },
 }
 
 /// What the half tells the window.
@@ -36,6 +39,8 @@ pub enum Said {
     Standing(BTreeMap<String, PluginStatus>),
     /// A command did not run: `message` is the server's own kind of error (`code: words`), which the window says as it says one that came from a program.
     Problem { message: String },
+    /// What a viewer drew for asking `ticket` of plugin `plugin`: the news of its document, or why there is none (`code: words`).
+    Viewed { plugin: String, ticket: u64, drawn: Result<crate::tsp::Native, String> },
 }
 
 /// The half: its orders go to a thread that it keeps.
@@ -77,6 +82,12 @@ fn serve(inbox: &mpsc::Receiver<Order>, told: impl Fn(Said)) {
                 if let Err(refusal) = answer {
                     told(Said::Problem { message: refusal.to_string() });
                 }
+                effects
+            }
+            Ok(Order::View { plugin, function, ticket, argument }) => {
+                let (answer, effects) = host.view(&plugin, &function, argument, Instant::now());
+                let drawn = answer.map_err(|refusal| refusal.to_string()).and_then(super::viewing::drawn);
+                told(Said::Viewed { plugin, ticket, drawn });
                 effects
             }
             Err(RecvTimeoutError::Timeout) => Vec::new(),

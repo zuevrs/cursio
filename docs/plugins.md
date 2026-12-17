@@ -131,6 +131,50 @@ Values cross between the code and the host as JSON: numbers, text, lists and tab
 
 A script that runs past its deadline is stopped at the next call or loop of the code, so `pcall` cannot take it further. The window never waits for a script: the code runs on a thread of its own.
 
+## Open a file with your own viewer
+
+A plugin of kind `luau` can add a line `Open with TITLE` to the menu of a file, in the Files panel (a row of the tree, and the three dots in the head of the file that is read) and on a file chip in a Thread (the right button). The file's own `Open` stays where it was and no viewer takes its place: a file that no viewer is for has no line more, and a person who never turns the plugin on sees nothing of it.
+
+A viewer is registered in `plugin.toml`. The plugin says the word `file_viewers` in `capabilities`, names the build that first reads the table in `engines.cursio` (a plugin that has the table and does not is refused), and lists up to eight viewers:
+
+```toml
+capabilities = ["file_viewers"]
+
+[engines]
+cursio = "0.1.0-alpha.15"
+
+[[file_viewers]]
+id = "table"
+title = "Table"
+extensions = ["csv", "tsv"]
+filenames = ["Makefile.data"]
+```
+
+- `id` is the viewer's name for good: a letter and then letters, digits and `_`, up to 32 bytes. With the plugin's own id it is the viewer's identity, which a title, an order or another viewer never changes. Its code is the function `view_ID`, here `view_table`.
+- `title` is what the line says after `Open with` (40 letters at most). Where two lines carry one title, the plugin's name follows it.
+- `extensions` (the ending in lower case, without the dot) and `filenames` (the whole name, capitals and all) say which files the viewer is for, and nothing else does: a viewer is for a kind of file, never a folder, a path or a pattern. Each list holds sixteen at most, and at least one of the two is there.
+- Where several viewers are for one file the lines come in a fixed order: those that name the file's exact name first, then by the plugin's id and the viewer's id. Twelve lines are shown at most.
+
+The function is called with the head of the ONE file that the person chose, read as text, and what they have typed in the fields of the document that it drew last:
+
+```lua
+function view_table(input)
+  -- input.file  = { name = "people.csv", ending = "csv", size = 1204, cut = false, text = "..." }
+  -- input.state = { filter = "ann" }
+  return ui.col{ ui.input{ id = "filter", placeholder = "Filter rows" }, ui.text("...") }
+end
+```
+
+It returns the document, a tree of the nodes of a panel, and the peek shows it in front of the file, with the file as it is written one switch away. It is called again after each change in a field of the document that has an `id`; what was typed is in `input.state` under that id, and a field that is given no `text` of its own keeps what the person typed.
+
+- The grant is read-only and is the file and nothing else: its name (never its folder), its ending, how many bytes it has, and the first 256 KiB of it as text. `cut` is true when the file is bigger and `text` is its head, which ends at a whole letter. A file with a NUL byte or bytes that are not UTF-8 is not text, and the viewer is not called: the peek says so in a line.
+- The code has no path, cannot ask for another file or a folder, and cannot write or run anything in the name of what the file holds. A file of another Computer is never fetched for a viewer, and a window that shows another Computer offers none.
+- The file is looked at again when the line is chosen, on the disk as it is then: a file that is gone, or that is not inside the project of the Files panel once links are followed, or that is not a plain file, is not given to the viewer. A plugin that was turned off while the menu stood open is asked nothing.
+- The document is taken as a panel's is (ids, the budget of a panel), and it holds no `image`: a viewer is given no folder to draw a picture from.
+- A viewer that fails, does not answer in time (the limits above, and two and a half seconds for the first answer, the file's read included), or draws a document that is not taken leaves the peek as the file's own, with one quiet line that says why. Esc or the cross gives the asking up, and an answer that comes after it is dropped. At most one asking is out at a time: what is typed meanwhile is asked once more when the answer comes.
+
+`cursio plugin check DIR --call view_table --with JSON` runs the function once on data that you make up (the `input` above, as JSON), as the window would. The plugin `plugins/csv-table` is a viewer to copy: quoted fields, commas and line breaks inside quotes, text in any language, and a filter that finds words and never reads them as a pattern.
+
 ## An example to copy
 
 The folder [`plugins/project-grounds`](../plugins/project-grounds/plugin.toml) is a plugin of this repository to copy from; the app does not carry it (the scenes that come with the app are those of Open Scenes). It gives the Threads a choice of grounds: twelve painted scenes, each in three layers (a sky, a far layer and a near one) that move a little with the pointer, and the far and the near one also drift slowly on their own. The row `Scene parallax`, under the background in Settings, Appearance, says how far (Off, Subtle, Normal or Deep): it is the choice `parallax` in the plugin's own `[[settings]]`, and the step that a person picks is kept in `[plugin.project-grounds]`. It also has a few lines of Luau that choose a ground for a project. A project that is named in `grounds.luau` gets the scene that is written there, and any other gets one by the letters of its folder's name, so a project keeps its ground from one day to the next.

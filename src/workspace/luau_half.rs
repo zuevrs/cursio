@@ -141,6 +141,14 @@ impl Workspace {
         true
     }
 
+    /// A file viewer of plugin `plugin` is asked to draw a file when the plugin is code that runs in this window: the half calls its function and says what it drew (`Said::Viewed`). Whether it was asked.
+    pub(super) fn luau_view(&mut self, plugin: &str, function: &str, ticket: u64, argument: serde_json::Value) -> bool {
+        let code = self.plugins.iter().any(|known| known.id == plugin && known.kind == PluginKind::Luau);
+        let Some(half) = self.plugin_state.luau.half.as_ref().filter(|_| code && self.machine.is_none()) else { return false };
+        half.send(Order::View { plugin: plugin.to_string(), function: function.to_string(), ticket, argument });
+        true
+    }
+
     /// What the half said: what the code drew is drawn as what a program drew is, and how the plugins stand is laid over the list.
     fn luau_said(&mut self, said: Said, window: &mut Window, cx: &mut Context<Self>) {
         match said {
@@ -161,6 +169,7 @@ impl Workspace {
                 self.set_plugins(list, cx);
             }
             Said::Problem { message } => self.plugin_problem(&message, window, cx),
+            Said::Viewed { plugin, ticket, drawn } => self.preview_viewer_answer(&plugin, ticket, drawn, window, cx),
         }
     }
 }
@@ -173,6 +182,10 @@ impl Workspace {
     pub(super) fn luau_follow(&mut self) {}
 
     pub(super) fn luau_command(&mut self, _plugin: &str, _command: &str, _pane: Option<PaneId>) -> bool {
+        false
+    }
+
+    pub(super) fn luau_view(&mut self, _plugin: &str, _function: &str, _ticket: u64, _argument: serde_json::Value) -> bool {
         false
     }
 }

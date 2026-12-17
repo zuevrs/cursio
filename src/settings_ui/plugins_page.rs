@@ -147,8 +147,8 @@ pub(super) const LEAD: &str =
 /// What a plugin declares, as the lines that stand under its name in the card that turns it on and in the card of a plugin that comes with Cursio, which asks nothing: the words that are only
 /// declared, and the places of the window that it may fill, each with quieter words that say whether Cursio keeps it. A line is there only where the plugin declares something for it; `ids` are
 /// the names that a script clicks or reads them by.
-pub(super) fn declared_lines(theme: Theme, plugin: &PluginSummary, ids: [String; 2]) -> Vec<AnyElement> {
-    let [declares_id, places_id] = ids;
+pub(super) fn declared_lines(theme: Theme, plugin: &PluginSummary, ids: [String; 3]) -> Vec<AnyElement> {
+    let [declares_id, places_id, files_id] = ids;
     let mut lines = Vec::new();
     let unkept = crate::plugin_host::needs::not_enforced(&plugin.capabilities);
     if !unkept.is_empty() {
@@ -179,6 +179,22 @@ pub(super) fn declared_lines(theme: Theme, plugin: &PluginSummary, ids: [String;
                     .child(div().min_w_0().child(SharedString::from(format!("{}: {places}", tr!("Places")))))
                     .child(div().text_color(theme.text_faint).child(SharedString::from(tr!(crate::plugin_host::needs::ENFORCED)))),
                 move || places_id,
+            )
+            .into_any_element(),
+        );
+    }
+    if crate::plugin_host::needs::declares_files(&plugin.capabilities) {
+        // The other word that Cursio keeps: what a viewer of the plugin is given of a file that the person opens with it, from the bound that the grant holds (`viewer_grant`).
+        let files = tr_f!("the text of a file that you open with it, up to {size} KiB of it, to read and nothing else", size = crate::plugin_host::viewer_grant::MAX_BYTES / 1024);
+        lines.push(
+            named(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.0))
+                    .child(div().min_w_0().child(SharedString::from(format!("{}: {files}", tr!("Files")))))
+                    .child(div().text_color(theme.text_faint).child(SharedString::from(tr!(crate::plugin_host::needs::ENFORCED)))),
+                move || files_id,
             )
             .into_any_element(),
         );
@@ -426,6 +442,9 @@ impl SettingsView {
             if crate::plugin_host::needs::declares_places(&plugin.capabilities) {
                 out.push_str(&format!("  plugin {} places: {} ({})\n", plugin.id, crate::plugin_host::places::words_of_places().join(", "), crate::plugin_host::needs::ENFORCED));
             }
+            if crate::plugin_host::needs::declares_files(&plugin.capabilities) {
+                out.push_str(&format!("  plugin {} files: {} ({})\n", plugin.id, crate::plugin_host::needs::files_words(), crate::plugin_host::needs::ENFORCED));
+            }
             if !matches!(plugin.status, PluginStatus::Invalid(_)) {
                 let access = plugins_review::Access::of(plugin);
                 if let (Some(line), Some(aside)) = (access.bare(), access.aside()) {
@@ -470,6 +489,9 @@ impl SettingsView {
                 }
                 if crate::plugin_host::needs::declares_places(&plugin.capabilities) {
                     out.push_str(&format!("  plugins asking places: {} ({})\n", crate::plugin_host::places::words_of_places().join(", "), crate::plugin_host::needs::ENFORCED));
+                }
+                if crate::plugin_host::needs::declares_files(&plugin.capabilities) {
+                    out.push_str(&format!("  plugins asking files: {} ({})\n", crate::plugin_host::needs::files_words(), crate::plugin_host::needs::ENFORCED));
                 }
                 if plugin.checks_turns {
                     out.push_str(&format!("  plugins asking checks: {}\n", crate::turn_check::CHECKS_TURNS_LINE));
@@ -658,7 +680,7 @@ impl SettingsView {
                     .when_some(origin.recorded(), |lines, words| lines.child(line("plugin-confirm-from", tr!("From"), words)))
                     .when(origin == plugins_review::Origin::NotRecorded, |lines| lines.child(line("plugin-confirm-unrecorded", tr!("From"), tr!("not recorded"))))
                     .when_some(plugin.build_words.as_deref(), |lines, words| lines.child(line("plugin-confirm-build", tr!("Build"), words)))
-                    .children(declared_lines(theme, plugin, ["plugin-confirm-declares".to_string(), "plugin-confirm-places".to_string()]))
+                    .children(declared_lines(theme, plugin, ["plugin-confirm-declares".to_string(), "plugin-confirm-places".to_string(), "plugin-confirm-files".to_string()]))
                     .children(access_line(theme, plugin, "plugin-confirm-access".to_string()))
                     // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508): it may hold Done with a reason, and allows nothing.
                     .when(plugin.checks_turns, |lines| lines.child(named(div().child(crate::turn_check::CHECKS_TURNS_LINE), || "plugin-confirm-checks".to_string())))

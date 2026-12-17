@@ -332,6 +332,8 @@ mod limits_strip;
 // The line that a plugin puts under the field, as data (`composer.line`, b2607).
 mod plugin_line;
 pub use plugin_line::PluginLine;
+mod viewer_lines;
+pub use viewer_lines::{ViewerLine, ViewerSource};
 // The one quiet line after the last row of a Thread at work, which says what the agent does now (`design18_thread_alive`).
 mod live_line;
 pub(crate) use live_line::line_stands;
@@ -1578,6 +1580,9 @@ pub enum ChatEvent {
     /// send and show it, a pin or a leave-out asks for it again, and `Switch to ...` says which payload the person saw. The window answers with the card (`ChatView::show_handoff_preview`) and makes the
     /// switch only with exactly the payload that was approved (`Workspace::handoff_preview_ask`).
     HandoffPreview { switch: handoff_preview::Switch, ask: handoff_preview::PreviewAsk },
+    /// A line `Open with TITLE` of a file chip's menu was pressed (`viewer_lines`): the file that the chip names, found as `Open` finds it, and the viewer of the plugin that was chosen (its id and the viewer's id
+    /// in its manifest). The window checks that the viewer is still offered for this file, reads the file for it and shows what it drew in the Files panel (`Workspace::plugin_view_file`); nothing is read here.
+    OpenFileWith { path: PathBuf, plugin: String, viewer: String },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1981,6 +1986,8 @@ pub struct ChatView {
     plugin_actions: Vec<ComposerAction>,
     /// The lines that plugins put under the field, as the window last told them (`set_plugin_lines`, `plugin_line`).
     plugin_lines: Vec<PluginLine>,
+    /// How to ask the window which file viewers of plugins offer to draw a file that a chip names (`set_viewer_source`, `viewer_lines`).
+    viewer_source: Option<ViewerSource>,
     /// The end of the list, which glides while the reader follows it (see `glide`).
     glide: glide::State,
     /// The room under the end of the list while a turn is at work (see `rest`).
@@ -2819,6 +2826,7 @@ impl ChatView {
             read_mark,
             plugin_actions: Vec::new(),
             plugin_lines: Vec::new(),
+            viewer_source: None,
             glide: glide::State::default(),
             rest: rest::State::default(),
             placing: newroom::Placing::default(),

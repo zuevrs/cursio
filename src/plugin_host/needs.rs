@@ -19,7 +19,7 @@ pub const NOT_ENFORCED: &str = tr_const!("declared, not enforced");
 pub const ENFORCED: &str = tr_const!("declared, enforced");
 
 /// The words of `capabilities` that Cursio keeps and does not only show. A word that is not here is only declared.
-pub const ENFORCED_WORDS: [&str; 1] = [places::PERMISSION];
+pub const ENFORCED_WORDS: [&str; 2] = [places::PERMISSION, file_viewers::PERMISSION];
 
 /// Where a plugin keeps its copy of the SDK, by the language it is written in: Rust, Python and Node (`plugin_scaffold::Language::sdk_file` writes them).
 const SDK_FILES: [&str; 3] = ["src/cursio_plugin.rs", "src/cursio_plugin.py", "src/cursio_plugin.mjs"];
@@ -58,6 +58,21 @@ pub fn not_enforced(words: &[String]) -> Vec<&str> {
 /// Whether the words that a plugin declares have the one that lets it fill the places of the window.
 pub fn declares_places(words: &[String]) -> bool {
     words.iter().any(|word| word == places::PERMISSION)
+}
+
+/// Whether the words that a plugin declares have the one that lets it be given a file that the person opens with one of its viewers (`file_viewers`).
+pub fn declares_files(words: &[String]) -> bool {
+    words.iter().any(|word| word == file_viewers::PERMISSION)
+}
+
+/// What that word gives, said in a phrase for a line of the turn-on: one file at a time, the one the person opens with the plugin, the head of it as text, to read.
+pub fn files_words() -> String {
+    format!("the text of a file that you open with it, up to {} KiB of it, to read and nothing else", viewer_grant::MAX_BYTES / 1024)
+}
+
+/// The line of the turn-on for a plugin that declared `file_viewers`: `Files: the text of a file that you open with it, up to 256 KiB of it, to read and nothing else`. The bound is the one that the grant holds.
+pub fn files_line(manifest: &PluginManifest) -> Option<String> {
+    declares_files(&declared(manifest)).then(|| format!("Files: {}", files_words()))
 }
 
 /// The line of the turn-on that says what a plugin declares and Cursio does not keep, or none when there is none: `Declares: panes.read, ui.panel`. The word that Cursio keeps

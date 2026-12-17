@@ -10,16 +10,17 @@ use std::rc::Rc;
 /// What a line of the menu does when it is picked.
 type Run = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// One line of the menu: its words, the end of the name that a script presses it by (`{menu}-{name}`) and what it does.
+/// One line of the menu: its words, the end of the name that a script presses it by (`{menu}-{name}`) and what it does. The words and the name are written in the code, or made when the menu opens
+/// (the lines that a plugin's file viewers add, `viewer_lines`).
 pub(super) struct Line {
-    pub(super) label: &'static str,
-    pub(super) name: &'static str,
+    pub(super) label: SharedString,
+    pub(super) name: SharedString,
     pub(super) run: Run,
 }
 
 impl Line {
-    pub(super) fn new(label: &'static str, name: &'static str, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        Line { label, name, run: Rc::new(run) }
+    pub(super) fn new(label: impl Into<SharedString>, name: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        Line { label: label.into(), name: name.into(), run: Rc::new(run) }
     }
 }
 
@@ -57,7 +58,8 @@ impl ChatView {
                     let (label, name, run, on) = (line.label, line.name, line.run, view.clone());
                     menu = menu.item(
                         crate::controls::menu_item(move |_, _| {
-                            named(crate::controls::menu_line(label, crate::controls::MenuLook::default(), true, theme), move || format!("{id}-{name}"))
+                            let name = name.clone();
+                            named(crate::controls::menu_line(label.clone(), crate::controls::MenuLook::default(), true, theme), move || format!("{id}-{name}"))
                         })
                         .on_click(move |_, window, cx| {
                             on.update(cx, |this, cx| this.close_small_menu(window, cx)).ok();
