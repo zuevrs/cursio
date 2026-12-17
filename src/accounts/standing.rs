@@ -1,12 +1,14 @@
 //! Where each account of an agent stands, in the order the rotation tries them (b2756, F19: the Accounts page).
 //!
-//! The rotation is already there and is not touched: from the account in use onward, in the order of the names and wrapping round, the first that is ready (`Ok`), and failing that the first that is close to its
-//! limit (`Warning`); one that is out is passed by until its window resets (`next_available_for_profiles`, `rotate_on_limit_with_error_in`, `another_ready_profile_in`). This only SAYS that order, so that a page can
-//! list the accounts of an agent as the rotation would try them, each with the windows it was told. It moves no request, picks nothing and changes which account is in use no more than the list of `cursio account` does.
+//! The rotation is already there and is not touched: from the account in use onward, in the order the person put the accounts in (`order`; the order of the names where nobody did) and wrapping round, the
+//! first that is ready (`Ok`), and failing that the first that is close to its limit (`Warning`); one that is out is passed by until its window resets (`tried::Tried`, which the rotation, `Switch account` and
+//! this page all ask). This only SAYS that order, so that a page can list the accounts of an agent as the rotation would try them, each with the windows it was told and, for one the rotation passes by,
+//! why. It moves no request, picks nothing and changes which account is in use no more than the list of `cursio account` does.
 //!
 //! What an account was told of its windows is what `build_profile` reads: the windows the agent wrote in the account's own folder, or what a limit error stored. Codex writes them in its sessions there. Claude Code's
 //! are kept there by the engine of a Thread that runs on the account (`acp::engine::session::learn_allowance`). An agent that tells no windows has none to say, and its accounts are listed with their status alone.
 
+use super::tried::{Skip, Tried};
 use super::*;
 
 /// What an account is in the order of the rotation.
@@ -25,35 +27,38 @@ pub enum Place {
 pub struct Standing {
     pub info: ProfileInfo,
     pub place: Place,
+    /// Why the rotation passes the account by, where it does: it is out, or close to its limit while another account is ready (`Tried::skip_of`). None for the one in use, the one that is next and one that is only later.
+    pub skip: Option<Skip>,
     /// The windows that were told and have not reset, as the plan's card says them (`limits::said`); none where nothing is known or every window is over.
     pub said: Option<limits::Said>,
 }
 
-/// The order in which the page lists the accounts, each with its place: the one in use first, then the ready ones in the order the rotation tries them, then those close to their limit, then
-/// those that are out (their windows reset in time, and then they are ready again: `QuotaStatus::effective`). `profiles` are in the order of the names, as `list_in` gives them. Each answer is an index
-/// into `profiles`.
-pub(crate) fn listed(profiles: &[ProfileInfo], now: i64) -> Vec<(usize, Place)> {
-    let len = profiles.len();
-    if len == 0 {
-        return Vec::new();
-    }
+/// Every account of `profiles` with its place and, where the rotation passes it by, why, in the order the page lists them. `profiles` are in the order of the names or of the person's order, as `list_in`
+/// gives them, and each answer is an index into them. Where the person has put the accounts in an order (`put`) the page lists them as they put them, each with its place; where nobody has, it groups them:
+/// the one in use first, then the ready ones in the order the rotation tries them, then those close to their limit, then those that are out (their windows reset in time, and then they are ready again:
+/// `QuotaStatus::effective`).
+pub(crate) fn placed(profiles: &[ProfileInfo], now: i64, put: bool) -> Vec<(usize, Place, Option<Skip>)> {
     let in_use = profiles.iter().position(|profile| profile.active);
-    // The order of the rotation: after the account in use, wrapping round, and that account itself is not one of those it moves to.
-    let start = in_use.map_or(0, |at| (at + 1) % len);
-    let tried: Vec<usize> = (0..len).map(|step| (start + step) % len).filter(|at| Some(*at) != in_use).collect();
-    let by = |wanted: fn(QuotaStatus) -> bool| -> Vec<usize> { tried.iter().copied().filter(|at| wanted(profiles[*at].status.effective(now))).collect() };
-    let ready = by(|status| status == QuotaStatus::Ok);
-    let close = by(|status| status == QuotaStatus::Warning);
-    let out = by(|status| matches!(status, QuotaStatus::Exhausted { .. }));
-    // The one the rotation moves to: the first that is ready, or failing that the first that is close to its limit; never one that is out.
-    let next = ready.first().or_else(|| close.first()).copied();
-    in_use
+    let tried = Tried::after(profiles, in_use, now);
+    let next = tried.next();
+    let order: Vec<usize> = if put {
+        (0..profiles.len()).collect()
+    } else {
+        in_use.into_iter().chain(tried.ready.iter().copied()).chain(tried.close.iter().copied()).chain(tried.out.iter().copied()).collect()
+    };
+    order
         .into_iter()
-        .chain(ready)
-        .chain(close)
-        .chain(out)
-        .map(|at| (at, if Some(at) == in_use { Place::InUse } else if Some(at) == next { Place::Next } else { Place::Later }))
+        .map(|at| {
+            let place = if Some(at) == in_use { Place::InUse } else if Some(at) == next { Place::Next } else { Place::Later };
+            (at, place, tried.skip_of(at, profiles, now))
+        })
         .collect()
+}
+
+/// `placed` for accounts that nobody put in an order: the grouped list, each answer an index and its place.
+#[cfg(test)]
+pub(crate) fn listed(profiles: &[ProfileInfo], now: i64) -> Vec<(usize, Place)> {
+    placed(profiles, now, false).into_iter().map(|(at, place, _)| (at, place)).collect()
 }
 
 /// The accounts of `product` under `base` in the order the page lists them, with the windows each was told, on a clock that is `offset` seconds ahead of UTC. None for an agent that has no accounts.
@@ -65,11 +70,12 @@ pub fn standings_in(base: &Path, product: Product, now: i64, offset: i64) -> Vec
     let built: Vec<(ProfileInfo, Option<Limits>)> =
         profile_names_in(base, &store, product).iter().map(|name| build_profile(base, &store, product, name, now)).collect();
     let infos: Vec<ProfileInfo> = built.iter().map(|(info, _)| info.clone()).collect();
-    listed(&infos, now)
+    let put = store.products.get(product_slug(product)).is_some_and(|ps| !ps.order.is_empty());
+    placed(&infos, now, put)
         .into_iter()
-        .map(|(at, place)| {
+        .map(|(at, place, skip)| {
             let (info, told) = &built[at];
-            Standing { info: info.clone(), place, said: told.as_ref().and_then(|told| limits::said(told, now, offset)) }
+            Standing { info: info.clone(), place, skip, said: told.as_ref().and_then(|told| limits::said(told, now, offset)) }
         })
         .collect()
 }

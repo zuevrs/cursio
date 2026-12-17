@@ -9,7 +9,7 @@ use crate::atomic_file::kit;
 const NOW: i64 = 1_800_000_000;
 
 /// An account as `list_in` gives it, with the status it has at `NOW`.
-fn account(name: &str, active: bool, status: QuotaStatus) -> ProfileInfo {
+pub(super) fn account(name: &str, active: bool, status: QuotaStatus) -> ProfileInfo {
     ProfileInfo {
         product: "claude".to_string(),
         agent: "Claude Code".to_string(),
@@ -78,7 +78,7 @@ fn with_none_in_use_the_rotation_begins_at_the_first_name_and_the_account_in_use
 }
 
 /// Sets the store of `product` under `base` to three accounts `a`, `b` and `c` in the given states, with `active` in use (none where it is `None`).
-fn three(base: &Path, active: Option<usize>, states: [u8; 3]) {
+pub(super) fn three(base: &Path, active: Option<usize>, states: [u8; 3]) {
     let names = ["a", "b", "c"];
     for name in names {
         add_in_a_click(base, Product::Claude, name, NOW).unwrap();

@@ -23,6 +23,12 @@ pub(crate) mod standing;
 // Whether a folder is in a project that has an account of its own, as the window reads it: from memory.
 mod kept_belongs;
 
+// The order a person puts the accounts of an agent in, which the rotation takes them in.
+pub(crate) mod order;
+
+// Which account the rotation moves to from the one in use, and which it passes by and why: one answer for the rotation, `Switch account` and the Accounts page.
+pub(crate) mod tried;
+
 const STATE_FILE: &str = "accounts.json";
 
 /// The agents that the store lists: the Accounts page (where each account has `Sign in again` and `Sign out`), the chips of the Sessions list, the report and `cursio account list` read these six.
@@ -631,6 +637,9 @@ struct ProductStore {
     /// and every folder while this is empty, works on the one in use (`active`), as it always did.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     projects: BTreeMap<String, String>,
+    /// The names of the accounts in the order the person put them in (`order`): the rotation takes them in it. Empty until one is moved, and the accounts are then in the order of their names, as they always were.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    order: Vec<String>,
     #[serde(default)]
     profiles: BTreeMap<String, StoredProfile>,
 }
@@ -659,6 +668,8 @@ fn load_store(base: &Path) -> Store {
         }
         // A project that names an account that is no name, or has no folder to be a project of, is not read; a name that is a name but no account is looked at when the folder is asked about.
         ps.projects.retain(|folder, account| !folder.trim().is_empty() && valid_profile_name(account).is_ok());
+        // An order that names what is no name, or names one twice, is read for the names that are there once (a name that is a name but no account is passed over where the accounts are listed).
+        order::tidy(&mut ps.order);
     }
     store
 }
@@ -810,7 +821,8 @@ impl ProfileInfo {
     }
 }
 
-/// Discovers profile names for `product`: both what `accounts.json` recorded and any subdirectories on disk.
+/// Discovers profile names for `product`: both what `accounts.json` recorded and any subdirectories on disk. They are in the order of their names, or where the person has put the accounts in an
+/// order of their own (`order`), in that: every list of accounts, and so every pick of one, goes by the same order.
 fn profile_names_in(base: &Path, store: &Store, product: Product) -> Vec<String> {
     let slug = product_slug(product);
     let mut names = BTreeSet::new();
@@ -832,7 +844,11 @@ fn profile_names_in(base: &Path, store: &Store, product: Product) -> Vec<String>
             }
         }
     }
-    names.into_iter().collect()
+    let names: Vec<String> = names.into_iter().collect();
+    match store.products.get(slug) {
+        Some(ps) => order::arranged(names, &ps.order),
+        None => names,
+    }
 }
 
 /// Reads any newer limits found inside the profile's own directory (`claude-limits.json`, `limits.json`, or Codex `sessions/`).
@@ -1077,10 +1093,11 @@ pub fn rename_in_a_click(base: &Path, product: Product, from: &str, to: &str, no
     if ps.active.as_deref() == Some(from) {
         ps.active = Some(to.to_string());
     }
-    // The projects that work on it go on working on it, by its new name.
+    // The projects that work on it go on working on it, by its new name, and it keeps its place in the order the person put the accounts in.
     for account in ps.projects.values_mut().filter(|account| account.as_str() == from) {
         *account = to.to_string();
     }
+    order::renamed(ps, from, to);
     if let Err(why) = save_store_in_a_click(base, &store) {
         if moves {
             let _ = crate::os_fs::rename_over(&new, &old);
@@ -1111,6 +1128,7 @@ pub fn remove_in_a_click(base: &Path, product: Product, profile: &str) -> Result
         }
         // The projects that worked on it are on the one in use again.
         ps.projects.retain(|_, account| account.as_str() != profile);
+        order::removed(ps, profile);
     }
     // The store is written first, so that a store that cannot be written leaves the account whole, and a folder that cannot be deleted is listed again as the account it is.
     save_store_in_a_click(base, &store)?;
@@ -1468,18 +1486,9 @@ pub fn rotate_on_limit_with_error_in(
         .iter()
         .map(|name| build_profile_info(base, &store, product, name, now))
         .collect();
-    let len = infos.len();
-    let start = infos.iter().position(|p| p.profile == target).map_or(0, |ix| (ix + 1) % len.max(1));
-    let candidates: Vec<&ProfileInfo> = (0..len)
-        .map(|offset| &infos[(start + offset) % len])
-        .filter(|p| p.profile != target && !p.status.is_exhausted(now))
-        .collect();
-
-    let next_name = candidates
-        .iter()
-        .find(|p| p.status.effective(now) == QuotaStatus::Ok)
-        .or_else(|| candidates.first())
-        .map(|p| p.profile.clone());
+    // The account that the limit was met on has just been written off, so it is never the one moved to; the rest are tried as the page says they are (`tried`).
+    let from = infos.iter().position(|p| p.profile == target);
+    let next_name = tried::Tried::after(&infos, from, now).next().map(|at| infos[at].profile.clone());
 
     if let Some(ref next) = next_name {
         let dir = profile_dir_in(base, product, next);
@@ -1569,7 +1578,8 @@ impl RateLimitOutcome {
 /// Handles a rate-limit error for `product` in `base`: marks the current profile exhausted and either
 /// automatically switches the active profile (when `auto_rotate` is enabled) or returns the next ready
 /// profile and its handoff environment without changing `active`. The limit of one model (`model_limit_of`)
-/// marks nothing: the account stays ready for its other models.
+/// marks nothing: the account stays ready for its other models, and neither does a limit met with no account in use
+/// (`limit_of_own_login`).
 pub fn on_rate_limit_in(
     base: &Path,
     product: Product,
@@ -1581,13 +1591,11 @@ pub fn on_rate_limit_in(
     if profiles.is_empty() {
         return None;
     }
-    let current = profiles
-        .iter()
-        .find(|p| p.active)
-        .or_else(|| profiles.first())?
-        .profile
-        .clone();
     let should_rotate = auto_rotate_in(base, product);
+    let Some(in_use) = profiles.iter().find(|p| p.active) else {
+        return Some(limit_of_own_login(base, product, &profiles, should_rotate, now));
+    };
+    let current = in_use.profile.clone();
     let mut not_saved = None;
     // The limit of one model is not the account's: the account is left as it is, its other models work, and a message to another of them is not warned of. Where a rotation is asked for the
     // account that is ready next takes the Thread, which may have the model (`model_limit_of`).
@@ -1630,6 +1638,33 @@ pub fn on_rate_limit_in(
         handoff_env,
         not_saved,
     })
+}
+
+/// What a limit comes to where no account is in use (`on_rate_limit_in`): the agent ran on its own login, so no account of the store met it, and none is written off. The first of them in the
+/// order the rotation takes them would have been, which is the one a person that puts accounts in an order wants to keep most. The one the rotation takes first is the one to move to, and where
+/// the rotation is on the agent moves to it. The login that met the limit is `default`, as the note of a limit that no account could be found for has it.
+fn limit_of_own_login(base: &Path, product: Product, profiles: &[ProfileInfo], should_rotate: bool, now: i64) -> RateLimitOutcome {
+    let mut not_saved = None;
+    let next_profile = match tried::Tried::after(profiles, None, now).next() {
+        Some(at) if should_rotate => match use_profile_in(base, product, &profiles[at].profile, now) {
+            Ok(info) => Some(info),
+            Err(why) => {
+                not_saved = Some(why);
+                None
+            }
+        },
+        Some(at) => Some(profiles[at].clone()),
+        None => None,
+    };
+    let handoff_env = next_profile.as_ref().map(|p| (p.env_var.clone(), p.dir.clone()));
+    RateLimitOutcome {
+        product: product_slug(product).to_string(),
+        exhausted_profile: "default".to_string(),
+        next_profile,
+        auto_rotated: should_rotate && handoff_env.is_some(),
+        handoff_env,
+        not_saved,
+    }
 }
 
 fn next_available_for_profiles(profiles: &[ProfileInfo], now: i64) -> Option<String> {
@@ -1680,20 +1715,10 @@ pub fn another_ready_profile_in(base: &Path, product: Product, now: i64) -> Opti
     if profiles.len() < 2 {
         return None;
     }
-    let len = profiles.len();
-    let start = profiles.iter().position(|p| p.active).map_or(0, |ix| (ix + 1) % len);
-    let ordered: Vec<&ProfileInfo> = (0..len).map(|offset| &profiles[(start + offset) % len]).collect();
-    if let Some(ok) = ordered
-        .iter()
-        .find(|p| !p.active && !p.status.is_exhausted(now) && p.status.effective(now) == QuotaStatus::Ok)
-    {
-        return Some((*ok).clone());
-    }
-    if let Some(warn) = ordered
-        .iter()
-        .find(|p| !p.active && !p.status.is_exhausted(now) && p.status.effective(now) == QuotaStatus::Warning)
-    {
-        return Some((*warn).clone());
+    // The one the page marks as next in line (`standing`): the same answer, from the same place.
+    let in_use = profiles.iter().position(|p| p.active);
+    if let Some(next) = tried::Tried::after(&profiles, in_use, now).next() {
+        return Some(profiles[next].clone());
     }
     if profiles.iter().any(|p| p.status.is_exhausted(now))
         && let Some(active) = profiles.iter().find(|p| p.active && !p.status.is_exhausted(now))
@@ -2038,6 +2063,21 @@ mod claude_credit_words_tests;
 mod model_limit_tests;
 #[cfg(test)]
 mod command_words_tests;
+// The order a person puts the accounts of an agent in: kept, read again, and what a rename, a removal and a list that is out of date do to it.
+#[cfg(test)]
+mod order_tests;
+// A limit met while no account is in use is no account's.
+#[cfg(test)]
+mod own_login_tests;
+// What an agent keeps for an account stays in that account's folder, whatever the rotation or the order does.
+#[cfg(test)]
+mod boundary_tests;
+// Which account the rotation moves to and which it passes by: the page, `Switch account` and the rotation never differ, in any state or order.
+#[cfg(all(test, feature = "gui"))]
+mod tried_tests;
+// The same against windows that a fake agent told: a reset while the page is open, a reading that is out of date, the limit of one model.
+#[cfg(all(test, feature = "gui"))]
+mod fake_window_tests;
 
 #[cfg(test)]
 mod tests {
