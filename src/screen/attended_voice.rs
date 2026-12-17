@@ -17,7 +17,7 @@
 //!
 //! What the voice can ask for is this and no more: to look, to point at the error, to point at the step that waits (never to do it: the person's yes is a hand on the screen),
 //! to hold the window back when the person speaks over the agent at work (by the first partial words, or by the last words when that is all the host has, and by typed words
-//! as well), to go on after being held back, to stop (a stop is never too late, whatever its age), and to repeat the kept steps (alone, or in a build that was made after a
+//! as well), to go on after being held back, to stop, and to repeat the kept steps (alone, or in a build that was made after a
 //! fix). What the person has to give first (the authority to work a window) is asked for in the answer and never taken from it.
 //!
 //! Until the Thread's controller calls `handle` no word reaches the screen, and the voice that is there already (the conversation in `voice`, which sends final words to the

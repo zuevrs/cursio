@@ -340,32 +340,6 @@ fn words_of_another_capture_or_an_older_place_or_a_late_hour_are_stale() {
 }
 
 #[test]
-fn a_stop_is_never_too_late_or_of_another_opening() {
-    let lent = host(Some(lease("do")));
-    let mut other = said(&lent, "стоп");
-    other["host"]["voice"] = json!({"capture": "c2"});
-    let out = handle(&other);
-    assert_eq!((route(&out), why_of(&out)), ("ask", "stop"), "taking the lease back is safe, whichever opening of the microphone said it");
-
-    let mut held_up = said(&lent, "stop");
-    held_up["utterance"]["at_ms"] = json!(100);
-    held_up["host"]["now_ms"] = json!(60_000);
-    let out = handle(&held_up);
-    assert_eq!((route(&out), why_of(&out)), ("ask", "stop"), "and however late it comes");
-    assert_eq!(out["request"]["op"], json!("stop"));
-
-    // What is not a stop is still too late, and so are the first words of one: they never stop anything.
-    let mut go_on = said(&lent, "покажи ошибку");
-    go_on["utterance"]["at_ms"] = json!(100);
-    go_on["host"]["now_ms"] = json!(60_000);
-    assert_eq!(why_of(&handle(&go_on)), "stale");
-    let mut partial = said(&lent, "стоп");
-    partial["utterance"] = json!({"kind": "partial", "text": "стоп", "capture": "c1", "seq": 1, "at_ms": 100});
-    partial["host"]["now_ms"] = json!(60_000);
-    assert_eq!(why_of(&handle(&partial)), "stale");
-}
-
-#[test]
 fn typed_words_are_read_like_spoken_ones_and_have_no_capture() {
     let state = ctx(Some(lent(Authority::Do)));
     match (decide(&state, &Said::typed("stop")), decide(&state, &Said::heard("c1", "stop"))) {

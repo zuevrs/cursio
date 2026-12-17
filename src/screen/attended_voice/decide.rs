@@ -122,16 +122,14 @@ impl Ask {
 
 /// What to do with `said` in the screen of `ctx`.
 pub(crate) fn decide(ctx: &Context, said: &Said) -> Decision {
-    let intent = if said.kind == Kind::Final { grammar::classify(&grammar::words(&said.text)) } else { None };
-    // A stop is never too late: taking the lease back is the safe thing to do with the person's words, whatever their age or opening of the microphone.
-    if intent != Some(Intent::Stop) && is_stale(ctx, said) {
+    if is_stale(ctx, said) {
         return Decision::Ignore(why::STALE);
     }
     // What may still change is never a command. It may hold the window back, because a person who starts to speak is not to be worked over.
     if said.kind == Kind::Partial {
         return partial(ctx, said);
     }
-    match intent {
+    match grammar::classify(&grammar::words(&said.text)) {
         // Whatever else is said to the agent while it works the window holds the window back too: it may well be a correction, and the window waits for the person to say to go on.
         None => talking_over(ctx, said).unwrap_or(Decision::Pass(why::NOT_FOR_THE_SCREEN)),
         Some(Intent::Stop) => stop(ctx, said),
