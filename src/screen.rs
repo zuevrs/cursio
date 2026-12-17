@@ -2153,6 +2153,14 @@ mod mac {
     }
 }
 
+/// The adapter for one approved Mac window (boundary v1: a JSON object in, a JSON object out). Nothing of the app calls it yet, so
+/// it is built for the tests only, and it answers "not armed" to everything until the host that wires it arms a lease. Whoever adds the
+/// first caller changes this gate to `target_os = "macos"` alone.
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) mod attended_mac;
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use attended_mac::handle as attended_mac_handle;
+
 #[cfg(test)]
 mod tests {
     use super::*;

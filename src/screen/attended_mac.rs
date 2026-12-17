@@ -1,0 +1,4184 @@
+//! The attended adapter for the Mac: one window that a person approved, worked on while they watch.
+//!
+//! `handle` is the whole door (boundary v1): a JSON object in, a JSON object out. The seven things it does are the `op`s:
+//! `preview` (read the elements of the window, or look at a screen), `show` (a highlight, never input), `act` (one element action),
+//! `pause`, `stop`, `resume` and `replay` (the steps of an earlier run, on a rebuilt app).
+//!
+//! Who is trusted, in one paragraph. Only the host of the app, after the person said yes on the screen, may give this module the right
+//! to do anything: `arm` takes a `Grant` and nothing in a request can make one. A request is the host's context (`thread`, `lease`,
+//! `window`, `generation`, `frame`, which the host writes from its own records) with the agent's words beside it (`selector`,
+//! `action`): the context is never believed, it is compared with the grant and with the window as it is now, and the agent's part is
+//! read strictly and may name an element, never a place, a window, a lease or a consent (a key that this module does not know is a
+//! refusal, so a "consent" that an agent slipped into a request is read as what it is). Until the host has armed it nothing here acts or
+//! reads: it fails closed, and `pause` and `stop` are the only words that always work.
+//!
+//! What stays true however the host uses it: an element is acted on through the accessibility tree and never at a place that was
+//! told; the window of Cursio itself is never the target; a password field is never read or written; and the picture the agent has
+//! (`frame`) is looked at again just before the action, so a window that changed since is refused, not guessed at.
+//!
+//! A window is named by its number, the process behind it and when that process began: a pid that comes round again, or a number that
+//! another process comes to have, is not the window that was approved. The host is also given the number of the window's creation (a
+//! count that only goes up); a window number with a new process behind it is a new creation, and what was approved for the old one is
+//! of no use for it. A replay is for the window of a rebuilt app: its elements are named by what they are, the same Thread must have
+//! acted before, and the window must not be the one those steps were done on.
+//!
+//! An action is sent only after one more look, at the screen as it is at that moment: the window has the keyboard (one that lost it
+//! pauses the lease), is on the screen and has not moved; the screens are those of the look, each with a scale that is known; and what a
+//! person would look at to see the element shows this window and no other.
+//!
+//! What is read has to be the window's own: its elements lie in its frame, and a window that has a twin (the same app, title and place)
+//! is not worked on, since the system could not tell which of the two is meant. `show` only says where an element is (`highlight`), for
+//! the host to draw; the adapter itself has no way to move the mouse, type or post an event.
+//!
+//! The tree comes first. A picture of the window is made only where the tree says too little to work from, and only when macOS has let
+//! this record the screen (asking for that is the host's). A screen is a lease of another kind: it is looked at, with a picture of it,
+//! and never worked on; the grant for it names the screen and the way the screens were set up, and a request for it says `scope:
+//! display`. Pictures go into a folder that only the person can open, the last few are kept, and a pause or the end of the lease takes
+//! them away.
+//!
+//! The person stays in charge. A lease that acts is armed only while the keyboard and the mouse can be listened to (a tap that only
+//! listens, which needs Input Monitoring: the host asks for it, this never does). A key, a click, a drag, a scroll or a long move of the
+//! mouse by the person pauses the lease and makes whatever was in flight old; an event that Cursio posted itself is told from theirs
+//! (this module posts none). Esc twice, in any state and whichever app has the keyboard, takes the lease back for good, and the next
+//! thing the lease can do is a new yes. Nothing is done in a window whose password field has the cursor, and nothing when the listening
+//! has stopped.
+//!
+//! For the host: `state`, `revoke`, `highlight`, `allow_resume` and `permissions` never wait for a request that is being served, so an
+//! interface thread may call them on every frame; `bind`, `arm` and `disarm` do wait, so they are called off it.
+
+use super::tree::{AxNode, MOST_ELEMENT_TEXT, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, TreeRef, TreeSnapshot, build_outline};
+use super::{Front, OWN_WINDOW_REFUSAL, Window, is_cursio_window, one_line, platform};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+
+// ---- the words of the door -------------------------------------------------------------------------------
+
+/// The version of the request and the reply that this module speaks.
+const VERSION: u64 = 1;
+
+/// The longest an opaque word of the context may be (and the biggest a whole request may be, in bytes, is `MOST_REQUEST`).
+const MOST_ID: usize = 200;
+const MOST_REQUEST: usize = 8 * 1024;
+
+/// The most a role named by a selector may be, and the last of the elements it may count to.
+const MOST_ROLE: usize = 64;
+const MOST_NTH: usize = 50;
+
+/// How long a lease may last at the longest, in seconds: the host asks for what it wants and gets at most this.
+const LONGEST_LEASE: u64 = 30 * 60;
+
+/// The keys of a request. Anything else is refused: there is no place in a request for a consent, a point or a window of one's own.
+const KEYS: [&str; 10] = ["v", "op", "thread", "lease", "window", "generation", "frame", "selector", "action", "scope"];
+/// The keys of a selector: an element by its number in the tree that was shown, or by what it is called.
+const SELECTOR_KEYS: [&str; 4] = ["ref", "role", "label", "nth"];
+/// Words that mean a place on the screen, which no part of a request may carry.
+const PLACE_KEYS: [&str; 10] = ["x", "y", "at", "point", "position", "coordinates", "from", "to", "left", "top"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Op {
+    Preview,
+    Show,
+    Act,
+    Pause,
+    Stop,
+    Resume,
+    Replay,
+}
+
+impl Op {
+    fn parse(word: &str) -> Option<Op> {
+        Some(match word {
+            "preview" => Op::Preview,
+            "show" => Op::Show,
+            "act" => Op::Act,
+            "pause" => Op::Pause,
+            "stop" => Op::Stop,
+            "resume" => Op::Resume,
+            "replay" => Op::Replay,
+            _ => return None,
+        })
+    }
+}
+
+/// What a request is about: the window that was approved, or the display (which is only ever looked at).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scope {
+    Window,
+    Display,
+}
+
+/// What an agent may ask to be done to an element.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Press,
+}
+
+impl Action {
+    fn parse(word: &str) -> Option<Action> {
+        match word {
+            "press" => Some(Action::Press),
+            _ => None,
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Action::Press => "press",
+        }
+    }
+}
+
+/// How an element is named: by its number in the tree the agent was shown, or by its role and what it is called (the only way that
+/// survives a new build of the app, and so the only one a replay may use).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Selector {
+    Ref(usize),
+    Find { role: String, label: String, nth: Option<usize> },
+}
+
+/// A request, read and bounded. The context is the host's; `selector` and `action` are the agent's.
+#[derive(Debug)]
+struct Request {
+    op: Op,
+    thread: Option<String>,
+    lease: Option<String>,
+    window: Option<String>,
+    generation: Option<String>,
+    frame: Option<String>,
+    selector: Option<Selector>,
+    action: Option<Action>,
+    scope: Scope,
+}
+
+/// Why a request was not done. Each has a `code` that a program may rely on and `words` for a person.
+#[derive(Debug)]
+enum Refusal {
+    BadRequest(String),
+    Version,
+    UnknownKey(String),
+    NotArmed,
+    Busy,
+    Mismatch(&'static str),
+    ViewOnly,
+    Scope,
+    Expired,
+    Paused(Why),
+    Revoked,
+    NoAccess,
+    NoWindow,
+    OwnWindow,
+    Stale,
+    NoElement,
+    Ambiguous,
+    Disabled,
+    NoAction,
+    Secret,
+    Interrupted,
+    Platform(String),
+    Internal,
+    NeedsLookup,
+    NoEarlierRun,
+    SameWindow,
+    Occluded,
+    OffScreen,
+    DisplayChanged,
+    TwinWindow,
+    WrongTree,
+    NoRecording,
+    NoWatch(String),
+}
+
+impl Refusal {
+    fn code(&self) -> &'static str {
+        match self {
+            Refusal::BadRequest(_) => "bad_request",
+            Refusal::Version => "version",
+            Refusal::UnknownKey(_) => "unknown_key",
+            Refusal::NotArmed => "not_armed",
+            Refusal::Busy => "busy",
+            Refusal::Mismatch(_) => "context_mismatch",
+            Refusal::ViewOnly => "view_only",
+            Refusal::Scope => "scope",
+            Refusal::Expired => "expired",
+            Refusal::Paused(_) => "paused",
+            Refusal::Revoked => "revoked",
+            Refusal::NoAccess => "no_accessibility",
+            Refusal::NoWindow => "window_gone",
+            Refusal::OwnWindow => "own_window",
+            Refusal::Stale => "stale_frame",
+            Refusal::NoElement => "no_element",
+            Refusal::Ambiguous => "ambiguous",
+            Refusal::Disabled => "disabled",
+            Refusal::NoAction => "no_action",
+            Refusal::Secret => "secret_field",
+            Refusal::Interrupted => "interrupted",
+            Refusal::Platform(_) => "platform",
+            Refusal::Internal => "internal",
+            Refusal::NeedsLookup => "needs_lookup",
+            Refusal::NoEarlierRun => "no_earlier_run",
+            Refusal::SameWindow => "same_window",
+            Refusal::Occluded => "occluded",
+            Refusal::OffScreen => "off_screen",
+            Refusal::DisplayChanged => "display_changed",
+            Refusal::TwinWindow => "window_ambiguous",
+            Refusal::WrongTree => "tree_mismatch",
+            Refusal::NoRecording => "no_recording",
+            Refusal::NoWatch(_) => "no_input_watch",
+        }
+    }
+
+    fn words(&self) -> String {
+        match self {
+            Refusal::BadRequest(what) => format!("the request is not understood: {what}"),
+            Refusal::Version => format!("this speaks version {VERSION} of the request only"),
+            Refusal::UnknownKey(key) => {
+                format!("`{key}` is not a key of the request: a consent, a place or a window of its own cannot be asked for")
+            }
+            Refusal::NotArmed => "no window has been approved to work on".to_string(),
+            Refusal::Busy => "a window is already being worked on; one at a time".to_string(),
+            Refusal::Mismatch(what) => format!("the {what} of the request is not the one that was approved"),
+            Refusal::ViewOnly => "the person allowed looking only, not acting".to_string(),
+            Refusal::Scope => "that is not what was approved: the window is worked on, the display is only looked at".to_string(),
+            Refusal::Expired => "the time that was given for this is over; the person has to say yes again".to_string(),
+            Refusal::Paused(Why::Asked) => "paused: waiting for the person to say go on".to_string(),
+            Refusal::Paused(Why::Manual) => "paused: the person took the mouse or the keyboard; waiting for them to say go on".to_string(),
+            Refusal::Paused(Why::Focus) => "paused: the window is no longer in front; waiting for the person to say go on".to_string(),
+            Refusal::Revoked => "the person took the control back (Esc twice); a new yes is needed".to_string(),
+            Refusal::NoAccess => "macOS has not let this work the screen (Accessibility)".to_string(),
+            Refusal::NoWindow => "the approved window is not on the screen".to_string(),
+            Refusal::OwnWindow => OWN_WINDOW_REFUSAL.to_string(),
+            Refusal::Stale => "the window changed since it was looked at: look again".to_string(),
+            Refusal::NoElement => "no such element in the window".to_string(),
+            Refusal::Ambiguous => "more than one element answers to that: name which (`nth`) or use its number".to_string(),
+            Refusal::Disabled => "the element is switched off".to_string(),
+            Refusal::NoAction => "the element cannot do that".to_string(),
+            Refusal::Secret => "a password is for the person to type".to_string(),
+            Refusal::Interrupted => "the person took over, so what was left was dropped".to_string(),
+            Refusal::Platform(why) => why.clone(),
+            Refusal::Internal => "the adapter stopped on an error and ended the lease".to_string(),
+            Refusal::NeedsLookup => "a replay names an element by what it is (`role` and `label`), not by its number in an earlier look".to_string(),
+            Refusal::NoEarlierRun => "this Thread has not worked on a window before, so there is nothing to replay".to_string(),
+            Refusal::SameWindow => "these steps were done on this very window: a replay is for the window of a new build, use act here".to_string(),
+            Refusal::Occluded => "the element is covered by another window, or has no place that could be seen: nothing is pressed under it".to_string(),
+            Refusal::OffScreen => "the element is not on a screen that is on".to_string(),
+            Refusal::DisplayChanged => "the screens are not what they were when the window was looked at, or their scale cannot be told: look again".to_string(),
+            Refusal::TwinWindow => "another window of this app has the same title and place, so which one is meant cannot be told: nothing is done".to_string(),
+            Refusal::WrongTree => "what was read is not in the approved window: it may be another window of the app, so nothing is shown or done".to_string(),
+            Refusal::NoRecording => "macOS has not let this record the screen (Screen Recording)".to_string(),
+            Refusal::NoWatch(why) => format!("nothing is worked on while the keyboard and the mouse cannot be watched: {why}"),
+        }
+    }
+}
+
+// ---- reading a request -------------------------------------------------------------------------------------
+
+/// An opaque word of the context: a short word of plain characters, so that it can go into a log and a reply untouched.
+fn opaque(value: &Value, key: &str) -> Result<String, Refusal> {
+    let word = value.as_str().ok_or_else(|| Refusal::BadRequest(format!("`{key}` is not a string")))?;
+    let plain = |letter: char| letter.is_ascii_alphanumeric() || "._:~=+-".contains(letter);
+    if word.is_empty() || word.len() > MOST_ID || !word.chars().all(plain) {
+        return Err(Refusal::BadRequest(format!("`{key}` is not a plain word of at most {MOST_ID} characters")));
+    }
+    Ok(word.to_string())
+}
+
+fn small_number(value: &Value, key: &str, most: usize, least: usize) -> Result<usize, Refusal> {
+    let number = value.as_u64().ok_or_else(|| Refusal::BadRequest(format!("`{key}` is not a whole number")))?;
+    if number < least as u64 || number > most as u64 {
+        return Err(Refusal::BadRequest(format!("`{key}` is not between {least} and {most}")));
+    }
+    Ok(number as usize)
+}
+
+fn parse_selector(value: &Value) -> Result<Selector, Refusal> {
+    let object = value.as_object().ok_or_else(|| Refusal::BadRequest("`selector` is not an object".into()))?;
+    for key in object.keys() {
+        if !SELECTOR_KEYS.contains(&key.as_str()) {
+            return Err(Refusal::UnknownKey(format!("selector.{}", one_line(key, MOST_ROLE))));
+        }
+    }
+    if let Some(number) = object.get("ref") {
+        if object.len() > 1 {
+            return Err(Refusal::BadRequest("a selector is a `ref` or a `role` with a `label`, not both".into()));
+        }
+        return Ok(Selector::Ref(small_number(number, "ref", MOST_TREE_ELEMENTS, 1)?));
+    }
+    let text = |key: &str, most: usize| -> Result<String, Refusal> {
+        let word = object
+            .get(key)
+            .and_then(Value::as_str)
+            .ok_or_else(|| Refusal::BadRequest(format!("a selector needs a `ref`, or a `role` and a `label` (no `{key}`)")))?
+            .trim();
+        if word.is_empty() || word.chars().count() > most || word.chars().any(char::is_control) {
+            return Err(Refusal::BadRequest(format!("`{key}` is empty, too long or not plain text")));
+        }
+        Ok(word.to_string())
+    };
+    let nth = match object.get("nth") {
+        Some(number) => Some(small_number(number, "nth", MOST_NTH, 0)?),
+        None => None,
+    };
+    Ok(Selector::Find { role: text("role", MOST_ROLE)?, label: text("label", MOST_ELEMENT_TEXT)?, nth })
+}
+
+impl Request {
+    fn parse(request: &Value) -> Result<Request, Refusal> {
+        let object = request.as_object().ok_or_else(|| Refusal::BadRequest("a request is an object".into()))?;
+        if request.to_string().len() > MOST_REQUEST {
+            return Err(Refusal::BadRequest(format!("a request is at most {MOST_REQUEST} bytes")));
+        }
+        for key in object.keys() {
+            if PLACE_KEYS.contains(&key.as_str()) || !KEYS.contains(&key.as_str()) {
+                return Err(Refusal::UnknownKey(one_line(key, MOST_ROLE)));
+            }
+        }
+        if object.get("v").and_then(Value::as_u64) != Some(VERSION) {
+            return Err(Refusal::Version);
+        }
+        let op = object
+            .get("op")
+            .and_then(Value::as_str)
+            .and_then(Op::parse)
+            .ok_or_else(|| Refusal::BadRequest("`op` is one of preview, show, act, pause, stop, resume, replay".into()))?;
+        let word = |key: &str| object.get(key).map(|value| opaque(value, key)).transpose();
+        let scope = match object.get("scope").map(|value| value.as_str()) {
+            None | Some(Some("window")) => Scope::Window,
+            Some(Some("display")) => Scope::Display,
+            Some(_) => return Err(Refusal::BadRequest("`scope` is window or display".into())),
+        };
+        let action = match object.get("action") {
+            None => None,
+            Some(value) => Some(
+                value
+                    .as_str()
+                    .and_then(Action::parse)
+                    .ok_or_else(|| Refusal::BadRequest("`action` is one of: press".into()))?,
+            ),
+        };
+        Ok(Request {
+            op,
+            thread: word("thread")?,
+            lease: word("lease")?,
+            window: word("window")?,
+            generation: word("generation")?,
+            frame: word("frame")?,
+            selector: object.get("selector").map(parse_selector).transpose()?,
+            action,
+            scope,
+        })
+    }
+}
+
+// ---- the reply -------------------------------------------------------------------------------------------
+
+fn done(tree: Option<String>, evidence: Value) -> Value {
+    let mut reply = json!({ "ok": true, "reason": "", "evidence": evidence });
+    if let (Some(tree), Some(object)) = (tree, reply.as_object_mut()) {
+        object.insert("tree".into(), Value::String(tree));
+    }
+    reply
+}
+
+fn refuse(why: &Refusal, state: State) -> Value {
+    json!({ "ok": false, "reason": why.words(), "evidence": { "code": why.code(), "state": state.word() } })
+}
+
+// ---- the state of a lease, which the person can change from the keyboard -------------------------------------------
+
+/// Why a lease is paused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Why {
+    /// The agent or the host asked for it (a question for the person, for one).
+    Asked,
+    /// The person used the mouse or the keyboard.
+    Manual,
+    /// The window is no longer the one in front.
+    Focus,
+}
+
+/// Where a lease stands: nothing approved, working, waiting for the person, or taken back by them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum State {
+    Idle,
+    Running,
+    Paused(Why),
+    Revoked,
+}
+
+impl State {
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            State::Idle => "idle",
+            State::Running => "running",
+            State::Paused(_) => "paused",
+            State::Revoked => "revoked",
+        }
+    }
+}
+
+/// What the person can change at any moment, kept apart from the session so that whoever watches their input (a thread of its own)
+/// never waits for a request that is being served: its lock is held for a few assignments and never while anything is read or done.
+struct Interlock {
+    cell: Mutex<Cell>,
+}
+
+struct Cell {
+    state: State,
+    /// Counts every change of the lease; a look at the window (`frame`) and an action that was begun belong to one number of it, and
+    /// a pause, a stop or a take-over makes both old.
+    epoch: u64,
+    /// The person said go on, once; a pause is left only with it.
+    may_resume: bool,
+    /// When the lease began to run (it was armed, or went on), on the clock of the module.
+    since_ms: u64,
+}
+
+impl Interlock {
+    fn new() -> Interlock {
+        Interlock { cell: Mutex::new(Cell { state: State::Idle, epoch: 0, may_resume: false, since_ms: 0 }) }
+    }
+
+    fn cell(&self) -> MutexGuard<'_, Cell> {
+        // Plain state that each method changes in a few assignments: a panic cannot leave it half written.
+        self.cell.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn read(&self) -> (State, u64) {
+        let cell = self.cell();
+        (cell.state, cell.epoch)
+    }
+
+    /// A new lease. Only from nothing, or from one that the person took back (and so said yes again).
+    fn arm(&self, now_ms: u64) -> Result<(), State> {
+        let mut cell = self.cell();
+        match cell.state {
+            State::Idle | State::Revoked => {
+                cell.state = State::Running;
+                cell.epoch += 1;
+                cell.may_resume = false;
+                cell.since_ms = now_ms;
+                Ok(())
+            }
+            other => Err(other),
+        }
+    }
+
+    fn pause(&self, why: Why) -> State {
+        let mut cell = self.cell();
+        if cell.state == State::Running {
+            cell.state = State::Paused(why);
+            cell.epoch += 1;
+            cell.may_resume = false;
+        }
+        cell.state
+    }
+
+    fn stop(&self) -> State {
+        let mut cell = self.cell();
+        if cell.state != State::Idle {
+            cell.state = State::Idle;
+            cell.epoch += 1;
+            cell.may_resume = false;
+        }
+        cell.state
+    }
+
+    /// The person took the control back for good: nothing is served until the host arms a new lease.
+    fn revoke(&self) -> State {
+        let mut cell = self.cell();
+        if cell.state != State::Idle {
+            cell.state = State::Revoked;
+            cell.epoch += 1;
+            cell.may_resume = false;
+        }
+        cell.state
+    }
+
+    fn allow_resume(&self) {
+        let mut cell = self.cell();
+        if matches!(cell.state, State::Paused(_)) {
+            cell.may_resume = true;
+        }
+    }
+
+    fn may_resume(&self) -> bool {
+        let cell = self.cell();
+        matches!(cell.state, State::Paused(_)) && cell.may_resume
+    }
+
+    fn resume(&self, now_ms: u64) -> Result<(), State> {
+        let mut cell = self.cell();
+        match cell.state {
+            State::Paused(_) if cell.may_resume => {
+                cell.state = State::Running;
+                cell.epoch += 1;
+                cell.may_resume = false;
+                cell.since_ms = now_ms;
+                Ok(())
+            }
+            other => Err(other),
+        }
+    }
+
+    /// When the lease that is running began (or went on after a pause), or `None` if none is running.
+    fn running_since(&self) -> Option<u64> {
+        let cell = self.cell();
+        (cell.state == State::Running).then_some(cell.since_ms)
+    }
+
+    /// Whether the lease is still running and nothing has changed it since `epoch` was read.
+    fn unchanged_since(&self, epoch: u64) -> bool {
+        let cell = self.cell();
+        cell.state == State::Running && cell.epoch == epoch
+    }
+}
+
+// ---- the person's hands ----------------------------------------------------------------------------------------
+
+/// The mark that a program of Cursio's puts on the keyboard and mouse events it posts, in the field that the system keeps for it (the
+/// user data of the event source), so that they are not taken for the person's. An event is Cursio's own only with this mark and from
+/// this very process: the mark alone is a thing that any program could write.
+pub(crate) const OWN_INPUT_MARK: i64 = 0x4355_5253_494F;
+
+/// What was done at the keyboard or the mouse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// The mouse moved.
+    Move,
+    /// A button went down.
+    Press,
+    /// The mouse moved with a button down.
+    Drag,
+    Scroll,
+    KeyDown,
+    /// A button, a key or a modifier let go: the end of something that began before, which says nothing new.
+    Release,
+}
+
+/// One input event as the system reports it, reduced to what is judged.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Input {
+    pub kind: Kind,
+    /// The process that posted it; 0 for the hardware.
+    pub from_pid: i64,
+    pub mark: i64,
+    /// The key code, for a key.
+    pub key: i64,
+    /// How far the mouse moved, in points, for a move.
+    pub moved: f64,
+}
+
+/// How long after a lease is armed or goes on its first inputs are not judged: the person said yes with a click or a key that may still
+/// be letting go, and that is not taking over.
+const GRACE_MS: u64 = 250;
+/// A mouse that only moves counts when it travels this many points within this many milliseconds: a bump of the desk is not a take-over.
+const DRIFT_POINTS: f64 = 60.0;
+const DRIFT_MS: u64 = 1_000;
+/// The key code of Esc, and how close together, in milliseconds, two of them are the person taking everything back.
+const KEY_ESCAPE: i64 = 53;
+const DOUBLE_ESCAPE_MS: u64 = 700;
+
+/// What the person's hands did, judged against the lease. It holds nothing of the screen and never sleeps: whoever asks gives the time.
+struct Takeover {
+    own_pid: i64,
+    drift_from_ms: u64,
+    drifted: f64,
+    /// When the last Esc was pressed, if the one before it has not made a pair.
+    escape_at: Option<u64>,
+}
+
+/// What one input came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Heard {
+    /// Cursio's own.
+    Own,
+    /// Nothing that takes over: no lease is running, it has only just begun, or the event says nothing new.
+    Nothing,
+    /// The person took over: the lease is paused, and what was in flight is dropped (a look or an action that was begun is old).
+    Took,
+    /// Esc twice: the lease is taken back for good, whatever was running or waiting.
+    Revoked,
+}
+
+impl Takeover {
+    fn new(own_pid: i64) -> Takeover {
+        Takeover { own_pid, drift_from_ms: 0, drifted: 0.0, escape_at: None }
+    }
+
+    fn hear(&mut self, input: Input, now_ms: u64, interlock: &Interlock) -> Heard {
+        if input.from_pid == self.own_pid && input.mark == OWN_INPUT_MARK {
+            return Heard::Own;
+        }
+        // Esc twice takes everything back, from a lease that runs and from one that waits, in the first moments too, and whichever
+        // program has the keyboard: it is asked before anything else, and nothing about the window or the focus is.
+        if input.kind == Kind::KeyDown && input.key == KEY_ESCAPE && self.is_second_escape(now_ms) && interlock.revoke() == State::Revoked {
+            return Heard::Revoked;
+        }
+        let Some(since) = interlock.running_since() else {
+            return Heard::Nothing;
+        };
+        if now_ms < since + GRACE_MS {
+            return Heard::Nothing;
+        }
+        let took = match input.kind {
+            Kind::Press | Kind::Drag | Kind::Scroll | Kind::KeyDown => true,
+            Kind::Move => self.has_drifted(input.moved, now_ms),
+            Kind::Release => false,
+        };
+        if !took {
+            return Heard::Nothing;
+        }
+        interlock.pause(Why::Manual);
+        Heard::Took
+    }
+
+    /// Notes an Esc and says whether it is the second of a pair; a pair is used up, so that three make one pair and a half.
+    fn is_second_escape(&mut self, now_ms: u64) -> bool {
+        let pair = self.escape_at.is_some_and(|before| now_ms.saturating_sub(before) <= DOUBLE_ESCAPE_MS);
+        self.escape_at = if pair { None } else { Some(now_ms) };
+        pair
+    }
+
+    /// Whether the mouse has now moved far enough, within the last second, to be a hand on it.
+    fn has_drifted(&mut self, by: f64, now_ms: u64) -> bool {
+        if now_ms.saturating_sub(self.drift_from_ms) > DRIFT_MS {
+            self.drift_from_ms = now_ms;
+            self.drifted = 0.0;
+        }
+        self.drifted += by.abs();
+        self.drifted >= DRIFT_POINTS
+    }
+}
+
+// ---- what the host gives: a window, and the right to work on it --------------------------------------------------------
+
+/// What the host approved after the person said yes on the screen.
+#[derive(Clone)]
+pub(crate) struct Grant {
+    /// The Thread that holds the lease: the only one whose requests are served.
+    pub thread: String,
+    pub lease: String,
+    pub target: Target,
+    /// Whether the person allowed acting, or only looking.
+    pub acts: bool,
+    /// How long it lasts, in seconds (at most half an hour).
+    pub seconds: u64,
+}
+
+/// What is approved. The ends of the list are for what comes later.
+#[derive(Clone)]
+pub(crate) enum Target {
+    Window { window: String, generation: String },
+    /// One screen, to be looked at and nothing else: a lease for it never acts, whatever else the grant says.
+    Display { display: String, generation: String },
+}
+
+/// What the host learns of a window that the person picked, to show them and to put in the grant.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Bound {
+    pub window: String,
+    pub generation: String,
+    pub app: String,
+    pub title: String,
+}
+
+/// The window as the system names it, the process behind it, and when that process began (in microseconds since 1970): a pid is
+/// handed out again after a process ends, and a window number may come to be another process's, but the three together are not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Identity {
+    window: u32,
+    pid: i32,
+    started: u64,
+}
+
+impl Identity {
+    fn token(&self) -> String {
+        format!("w1.{}.{}.{}", self.window, self.pid, self.started)
+    }
+
+    fn parse(token: &str) -> Option<Identity> {
+        let mut parts = token.strip_prefix("w1.")?.split('.');
+        let identity = Identity {
+            window: parts.next()?.parse().ok()?,
+            pid: parts.next()?.parse().ok()?,
+            started: parts.next()?.parse().ok()?,
+        };
+        (parts.next().is_none() && identity.window > 0 && identity.pid > 0).then_some(identity)
+    }
+}
+
+fn generation_token(number: u64) -> String {
+    format!("g1.{number}")
+}
+
+/// How a screen is named in the grant and in the context of a request.
+fn display_token(id: u32) -> String {
+    format!("d1.{id}")
+}
+
+fn display_id(token: &str) -> Option<u32> {
+    token.strip_prefix("d1.")?.parse().ok().filter(|id| *id > 0)
+}
+
+/// A word for the screens as they are set up (where each is, how big, at what scale): the generation of a lease for a screen, so that
+/// one that was plugged in, taken out, moved or set to another scale since is not the screen that was approved.
+fn config_token(displays: &[Display]) -> String {
+    let mut sorted: Vec<&Display> = displays.iter().collect();
+    sorted.sort_by_key(|display| display.id);
+    let mut text = String::new();
+    for display in sorted {
+        text.push_str(&format!(
+            "{}|{}|{}|{}|{}|{}\n",
+            display.id, display.x, display.y, display.width, display.height, display.scale
+        ));
+    }
+    format!("c1.{}", &crate::sha256::hex(text.as_bytes())[..16])
+}
+
+fn generation_number(token: &str) -> Option<u64> {
+    token.strip_prefix("g1.")?.parse().ok()
+}
+
+/// What the adapter has been told of the windows the host picked: which identity a window number has now, and the number of the
+/// creation (a count that only goes up, for the whole run of the app) that the host was given for it. A window number that another
+/// process comes to have is a new creation with a higher number, and what was approved for the old one stays with the old one.
+struct Registry {
+    last: u64,
+    seen: HashMap<u32, (Identity, u64)>,
+}
+
+impl Registry {
+    /// The most window numbers that are kept; the oldest creations go first, never the one that is being worked on.
+    const MOST: usize = 256;
+
+    fn new() -> Registry {
+        Registry { last: 0, seen: HashMap::new() }
+    }
+
+    /// The creation number of a window: what it had when the host picked it, or the next one in line if this is another process or
+    /// has not been seen.
+    fn creation(&mut self, identity: Identity, working_on: Option<u32>) -> u64 {
+        if let Some((known, number)) = self.seen.get(&identity.window)
+            && *known == identity
+        {
+            return *number;
+        }
+        self.last += 1;
+        if self.seen.len() >= Self::MOST
+            && let Some(oldest) = self.seen.iter().filter(|(window, _)| Some(**window) != working_on).min_by_key(|(_, (_, number))| *number).map(|(window, _)| *window)
+        {
+            self.seen.remove(&oldest);
+        }
+        self.seen.insert(identity.window, (identity, self.last));
+        self.last
+    }
+
+    /// The creation number of this very window, if the host has picked it and nothing has come to have its number since.
+    fn current(&self, identity: Identity) -> Option<u64> {
+        self.seen.get(&identity.window).filter(|(known, _)| *known == identity).map(|(_, number)| *number)
+    }
+}
+
+/// A lease that is armed: the grant, the window it is for, the creation of that window it was given, and when it ends.
+#[derive(Clone)]
+struct Armed {
+    grant: Grant,
+    identity: Identity,
+    window: String,
+    generation: String,
+    creation: u64,
+    acts: bool,
+    ends_at: u64,
+    /// The window that this Thread last acted on before this lease began: what a replay has to be a different window from.
+    earlier: Option<Identity>,
+    /// The number of the screen, when the lease is for a screen to be looked at and not for a window.
+    display: Option<u32>,
+}
+
+/// Where each Thread last acted, for as long as the app runs: a replay is for a window that is not the one the steps were done on.
+struct Ran {
+    threads: Vec<(String, Identity)>,
+}
+
+impl Ran {
+    const MOST: usize = 64;
+
+    fn last(&self, thread: &str) -> Option<Identity> {
+        self.threads.iter().find(|(known, _)| known == thread).map(|(_, identity)| *identity)
+    }
+
+    fn record(&mut self, thread: &str, identity: Identity) {
+        self.threads.retain(|(known, _)| known != thread);
+        self.threads.push((thread.to_string(), identity));
+        if self.threads.len() > Self::MOST {
+            self.threads.remove(0);
+        }
+    }
+}
+
+struct Session {
+    armed: Option<Armed>,
+    interlock: Arc<Interlock>,
+    registry: Registry,
+    ran: Ran,
+    shown: Mark,
+    pictures: Pictures,
+}
+
+/// The pictures made for the agent, in a folder of their own: a few are kept, the oldest go first, and all go when the lease ends.
+struct Pictures {
+    dir: Option<PathBuf>,
+    kept: Vec<PathBuf>,
+    made: u64,
+}
+
+impl Pictures {
+    /// The most that are kept.
+    const MOST: usize = 3;
+
+    fn new() -> Pictures {
+        Pictures { dir: None, kept: Vec::new(), made: 0 }
+    }
+
+    fn forget_all(&mut self) {
+        for path in self.kept.drain(..) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Where the host is to draw a mark over the screen, to show the person which element an agent means, and what the mark is for.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Highlight {
+    pub window: u32,
+    pub label: String,
+    /// The element's place in the points of the screen: x, y, width and height.
+    pub at: (f64, f64, f64, f64),
+}
+
+/// A highlight and the time and the lease it belongs to: it is gone when its few seconds are over or when the lease was paused, stopped
+/// or taken back since.
+#[derive(Clone)]
+struct Shown {
+    highlight: Highlight,
+    epoch: u64,
+    until: u64,
+}
+
+/// How long a highlight stays on the screen, in milliseconds.
+const SHOWN_FOR_MS: u64 = 5_000;
+
+/// The highlight that is on, kept apart from the session like the interlock, so that the host asks for it on every frame without waiting
+/// for a request that is being served.
+type Mark = Arc<Mutex<Option<Shown>>>;
+
+/// What the person can change at any moment, for the whole app: the session works with it, and the host reads and changes it without
+/// waiting for a request that is being served.
+static INTERLOCK: LazyLock<Arc<Interlock>> = LazyLock::new(|| Arc::new(Interlock::new()));
+
+static MARK: LazyLock<Mark> = LazyLock::new(|| Arc::new(Mutex::new(None)));
+
+static SESSION: LazyLock<Mutex<Session>> =
+    LazyLock::new(|| Mutex::new(Session { shown: MARK.clone(), ..Session::new(INTERLOCK.clone()) }));
+
+/// The session of the app. One that a panic left half written is believed in nothing: it is cleared, and the lease with it.
+fn lock_session() -> MutexGuard<'static, Session> {
+    match SESSION.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => {
+            let mut guard = poisoned.into_inner();
+            guard.clear();
+            RealMac.unwatch();
+            SESSION.clear_poison();
+            guard
+        }
+    }
+}
+
+impl Session {
+    fn new(interlock: Arc<Interlock>) -> Session {
+        Session {
+            armed: None,
+            interlock,
+            registry: Registry::new(),
+            ran: Ran { threads: Vec::new() },
+            shown: Arc::new(Mutex::new(None)),
+            pictures: Pictures::new(),
+        }
+    }
+
+    fn mark(&self) -> MutexGuard<'_, Option<Shown>> {
+        // A highlight is replaced whole: a panic cannot leave it half written.
+        self.shown.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn state(&self) -> State {
+        self.interlock.read().0
+    }
+
+    fn clear(&mut self) {
+        self.armed = None;
+        *self.mark() = None;
+        self.pictures.forget_all();
+        self.interlock.stop();
+    }
+}
+
+// ---- the door ---------------------------------------------------------------------------------------------
+
+/// Boundary v1. Never panics and never blocks on the person: the reply says `ok`, why not (`reason`, and `evidence.code` to rely on),
+/// and the `tree` and `evidence` of what was asked.
+pub(crate) fn handle(request: &Value) -> Value {
+    let mut session = lock_session();
+    guarded(&mut session, &mut RealMac, request)
+}
+
+/// The host's side of the door: what the person picked, for the grant. It waits for a request that is being served, so a host calls it
+/// off its interface thread.
+pub(crate) fn bind(window: u32) -> Result<Bound, String> {
+    let mut session = lock_session();
+    bind_in(&mut session, &RealMac, window).map_err(|why| why.words())
+}
+
+/// The host's side of the door: the screen that the person picked to be looked at, for the grant.
+pub(crate) fn bind_display(display: u32) -> Result<Bound, String> {
+    bind_display_in(&RealMac, display).map_err(|why| why.words())
+}
+
+/// The host's side of the door: the person said yes. Nothing in a request does this. It waits for a request that is being served (and
+/// for the listening to start), so a host calls it off its interface thread.
+pub(crate) fn arm(grant: Grant) -> Result<(), String> {
+    let mut session = lock_session();
+    arm_in(&mut session, &mut RealMac, grant).map_err(|why| why.words())
+}
+
+/// What macOS has let this do. The host shows it before it asks for a lease, and asks for what is missing itself: nothing here ever asks.
+/// Looking at a window needs `accessibility`, a picture needs `screen_recording`, and working on a window needs `input_monitoring` as well,
+/// so that a person who takes the mouse or the keyboard is heard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Permissions {
+    pub accessibility: bool,
+    pub screen_recording: bool,
+    pub input_monitoring: bool,
+}
+
+pub(crate) fn permissions() -> Permissions {
+    permissions_of(&RealMac)
+}
+
+fn permissions_of(mac: &impl Mac) -> Permissions {
+    Permissions { accessibility: mac.can_control(), screen_recording: mac.can_record(), input_monitoring: mac.can_watch() }
+}
+
+/// The host's side of the door: the person said go on after a pause. It lets one `resume` through.
+pub(crate) fn allow_resume() {
+    INTERLOCK.allow_resume();
+}
+
+/// The host's side of the door: the end of the lease, whatever is being served. What is in flight is made old at once; the lease itself is
+/// cleared when that request has ended, so a host calls it off its interface thread (`revoke` is the one that never waits).
+pub(crate) fn disarm() {
+    INTERLOCK.stop();
+    let mut session = lock_session();
+    stop_in(&mut session, &mut RealMac);
+}
+
+/// Where the lease stands, for the mark that tells the person.
+pub(crate) fn state() -> State {
+    INTERLOCK.read().0
+}
+
+/// The person takes the control back for good (a stop button, say): nothing is served until the host arms a new lease. It never waits for
+/// a request that is being served, and does nothing when no lease is armed.
+pub(crate) fn revoke() -> State {
+    INTERLOCK.revoke()
+}
+
+/// What the host is to draw over the screen now to show which element is meant, or `None`. It is the host that draws it: the adapter
+/// gives a place and a name, and sends nothing to the window.
+pub(crate) fn highlight() -> Option<Highlight> {
+    highlight_of(&MARK, &INTERLOCK, clock_ms())
+}
+
+fn highlight_in(session: &Session, mac: &impl Mac) -> Option<Highlight> {
+    highlight_of(&session.shown, &session.interlock, mac.now_ms())
+}
+
+fn highlight_of(mark: &Mutex<Option<Shown>>, interlock: &Interlock, now_ms: u64) -> Option<Highlight> {
+    let shown = mark.lock().unwrap_or_else(PoisonError::into_inner);
+    let shown = shown.as_ref()?;
+    (now_ms < shown.until && interlock.unchanged_since(shown.epoch)).then(|| shown.highlight.clone())
+}
+
+fn guarded(session: &mut Session, mac: &mut impl Mac, request: &Value) -> Value {
+    let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle_in(&mut *session, &mut *mac, request)));
+    served.unwrap_or_else(|_| {
+        stop_in(session, mac);
+        refuse(&Refusal::Internal, State::Idle)
+    })
+}
+
+fn handle_in(session: &mut Session, mac: &mut impl Mac, request: &Value) -> Value {
+    let request = match Request::parse(request) {
+        Ok(request) => request,
+        Err(why) => return refuse(&why, session.state()),
+    };
+    let served = match request.op {
+        Op::Stop => Ok(stop_in(session, mac)),
+        Op::Pause => Ok(pause_in(session, mac)),
+        Op::Preview => preview(session, mac, &request),
+        Op::Act => act(session, mac, &request, false),
+        Op::Resume => resume(session, mac, &request),
+        Op::Show => show(session, mac, &request),
+        Op::Replay => act(session, mac, &request, true),
+    };
+    served.unwrap_or_else(|why| {
+        if matches!(request.op, Op::Act | Op::Replay) {
+            // The code only: what an agent wrote never goes into the person's log.
+            mac.note(&format!("attended: refused {}", why.code()));
+        }
+        refuse(&why, session.state())
+    })
+}
+
+// ---- the lease ------------------------------------------------------------------------------------------
+
+fn bind_in(session: &mut Session, mac: &impl Mac, window: u32) -> Result<Bound, Refusal> {
+    // 0 is the system's "no window": nothing to look for.
+    if window == 0 {
+        return Err(Refusal::NoWindow);
+    }
+    let windows = mac.windows().map_err(Refusal::Platform)?;
+    let found = windows.iter().find(|one| one.id == window && one.visible()).ok_or(Refusal::NoWindow)?;
+    if is_cursio_window(found, mac.own_pid()) {
+        return Err(Refusal::OwnWindow);
+    }
+    // A process that cannot be asked when it began cannot be told from another one that came to have its pid.
+    let started = mac.started(found.pid).ok_or(Refusal::NoWindow)?;
+    if has_a_twin(found, &windows) {
+        return Err(Refusal::TwinWindow);
+    }
+    let identity = Identity { window: found.id, pid: found.pid, started };
+    let working_on = session.armed.as_ref().map(|armed| armed.identity.window);
+    let creation = session.registry.creation(identity, working_on);
+    Ok(Bound {
+        window: identity.token(),
+        generation: generation_token(creation),
+        app: one_line(&found.app, MOST_ELEMENT_TEXT),
+        title: one_line(&found.title, MOST_ELEMENT_TEXT),
+    })
+}
+
+fn bind_display_in(mac: &impl Mac, id: u32) -> Result<Bound, Refusal> {
+    let displays = mac.displays().map_err(Refusal::Platform)?;
+    let found = displays.iter().find(|one| one.id == id).ok_or(Refusal::OffScreen)?;
+    if !found.scale_is_known() {
+        return Err(Refusal::DisplayChanged);
+    }
+    Ok(Bound {
+        window: display_token(id),
+        generation: config_token(&displays),
+        app: format!("Screen {id}"),
+        title: format!("{} x {} points, scale {}", found.width.round(), found.height.round(), found.scale),
+    })
+}
+
+/// The lease for a screen: looked at, never worked on.
+fn arm_display(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Result<(), Refusal> {
+    let Target::Display { display, generation } = &grant.target else {
+        return Err(Refusal::Internal);
+    };
+    let id = display_id(display).ok_or_else(|| Refusal::BadRequest("the grant names no screen".into()))?;
+    if grant.acts {
+        return Err(Refusal::BadRequest("a screen is looked at and is never worked on".into()));
+    }
+    // A screen is looked at by a picture, so a lease that cannot be given one is not approved at all.
+    if !mac.can_record() {
+        return Err(Refusal::NoRecording);
+    }
+    let displays = mac.displays().map_err(Refusal::Platform)?;
+    let found = displays.iter().find(|one| one.id == id).ok_or(Refusal::OffScreen)?;
+    if !found.scale_is_known() {
+        return Err(Refusal::DisplayChanged);
+    }
+    if config_token(&displays) != *generation {
+        return Err(Refusal::Mismatch("generation"));
+    }
+    if let Err(state) = session.interlock.arm(mac.now_ms()) {
+        return Err(if state == State::Revoked { Refusal::Revoked } else { Refusal::Busy });
+    }
+    let seconds = grant.seconds.min(LONGEST_LEASE);
+    let (window, generation) = (display.clone(), generation.clone());
+    mac.note(&format!("attended: a look at screen {id} approved (looking only)"));
+    let ends_at = mac.now_ms() + seconds * 1000;
+    let identity = Identity { window: id, pid: 0, started: 0 };
+    session.armed =
+        Some(Armed { grant, identity, window, generation, creation: 0, acts: false, ends_at, earlier: None, display: Some(id) });
+    Ok(())
+}
+
+fn arm_in(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Result<(), Refusal> {
+    for (what, word) in [("thread", &grant.thread), ("lease", &grant.lease)] {
+        if word.is_empty() || word.len() > MOST_ID {
+            return Err(Refusal::BadRequest(format!("the grant has no {what}")));
+        }
+    }
+    if grant.seconds == 0 {
+        return Err(Refusal::BadRequest("the grant has no time".into()));
+    }
+    let Target::Window { window, generation } = &grant.target else {
+        return arm_display(session, mac, grant);
+    };
+    let identity = Identity::parse(window).ok_or_else(|| Refusal::BadRequest("the grant names no window".into()))?;
+    if !mac.can_control() {
+        return Err(Refusal::NoAccess);
+    }
+    let windows = mac.windows().map_err(Refusal::Platform)?;
+    let found = windows
+        .iter()
+        .find(|one| one.id == identity.window && one.pid == identity.pid && one.visible())
+        .ok_or(Refusal::NoWindow)?;
+    if is_cursio_window(found, mac.own_pid()) {
+        return Err(Refusal::OwnWindow);
+    }
+    if mac.started(found.pid) != Some(identity.started) {
+        return Err(Refusal::NoWindow);
+    }
+    if has_a_twin(found, &windows) {
+        return Err(Refusal::TwinWindow);
+    }
+    let creation = generation_number(generation).ok_or_else(|| Refusal::BadRequest("the grant names no generation".into()))?;
+    if session.registry.current(identity) != Some(creation) {
+        return Err(Refusal::Mismatch("generation"));
+    }
+    if let Err(state) = session.interlock.arm(mac.now_ms()) {
+        return Err(if state == State::Revoked { Refusal::Revoked } else { Refusal::Busy });
+    }
+    let seconds = grant.seconds.min(LONGEST_LEASE);
+    // Acting is for a person who is watched for: if their keyboard and mouse cannot be listened to, nothing is ever worked on.
+    if grant.acts
+        && let Err(why) = mac.watch(&session.interlock, seconds)
+    {
+        session.interlock.stop();
+        return Err(Refusal::NoWatch(why));
+    }
+    let (window, generation, acts) = (window.clone(), generation.clone(), grant.acts);
+    let earlier = session.ran.last(&grant.thread);
+    mac.note(&format!(
+        "attended: {} window {} of {} approved{}",
+        if acts { "work on" } else { "a look at" },
+        found.id,
+        found.app,
+        if acts { "" } else { " (looking only)" }
+    ));
+    let ends_at = mac.now_ms() + seconds * 1000;
+    session.armed = Some(Armed { grant, identity, window, generation, creation, acts, ends_at, earlier, display: None });
+    Ok(())
+}
+
+fn stop_in(session: &mut Session, mac: &mut impl Mac) -> Value {
+    let had = session.armed.is_some();
+    session.clear();
+    mac.unwatch();
+    if had {
+        mac.note("attended: stopped");
+    }
+    done(None, json!({ "state": State::Idle.word() }))
+}
+
+fn pause_in(session: &mut Session, mac: &mut impl Mac) -> Value {
+    let before = session.state();
+    let state = session.interlock.pause(Why::Asked);
+    session.pictures.forget_all();
+    if before == State::Running {
+        mac.note("attended: paused");
+    }
+    done(None, json!({ "state": state.word() }))
+}
+
+/// What a request has to be before anything is read or done for it: a lease that is armed, running, not over, and the context of the
+/// request the same as what was approved.
+fn gate(session: &mut Session, mac: &impl Mac, request: &Request, needs_acts: bool) -> Result<Armed, Refusal> {
+    let (state, _) = session.interlock.read();
+    if session.armed.is_none() {
+        return Err(if state == State::Revoked { Refusal::Revoked } else { Refusal::NotArmed });
+    }
+    // A pause or a take-back may come from the thread that listens to the person's hands, which cannot reach the pictures: the first request
+    // that finds it takes them away.
+    if let State::Paused(why) = state {
+        session.pictures.forget_all();
+        return Err(Refusal::Paused(why));
+    }
+    if state == State::Revoked {
+        session.pictures.forget_all();
+        return Err(Refusal::Revoked);
+    }
+    if state != State::Running {
+        return Err(Refusal::NotArmed);
+    }
+    if session.armed.as_ref().is_some_and(|armed| mac.now_ms() >= armed.ends_at) {
+        session.clear();
+        mac.unwatch();
+        return Err(Refusal::Expired);
+    }
+    let armed = session.armed.as_ref().ok_or(Refusal::NotArmed)?;
+    context_matches(armed, request)?;
+    // What was approved is either a window or a screen, and a request is for the one it was approved for.
+    let approved = if armed.display.is_some() { Scope::Display } else { Scope::Window };
+    if request.scope != approved {
+        return Err(Refusal::Scope);
+    }
+    if needs_acts && !armed.acts {
+        return Err(Refusal::ViewOnly);
+    }
+    if armed.display.is_none() && !mac.can_control() {
+        return Err(Refusal::NoAccess);
+    }
+    Ok(armed.clone())
+}
+
+/// The request names the same Thread, lease and window as the grant: not a belief in them, a comparison.
+fn context_matches(armed: &Armed, request: &Request) -> Result<(), Refusal> {
+    let same = |what: &'static str, asked: &Option<String>, approved: &str| match asked {
+        Some(word) if word == approved => Ok(()),
+        _ => Err(Refusal::Mismatch(what)),
+    };
+    same("thread", &request.thread, &armed.grant.thread)?;
+    same("lease", &request.lease, &armed.grant.lease)?;
+    same("window", &request.window, &armed.window)?;
+    same("generation", &request.generation, &armed.generation)
+}
+
+/// The approved window as it is now, or why it is not the one that was approved: the number, the process behind it, when that process
+/// began and the creation that the host was given must all be the same.
+fn live_window(armed: &Armed, mac: &impl Mac, registry: &Registry) -> Result<Window, Refusal> {
+    if armed.display.is_some() {
+        return Err(Refusal::Scope);
+    }
+    let windows = mac.windows().map_err(Refusal::Platform)?;
+    let found = windows
+        .iter()
+        .find(|one| one.id == armed.identity.window && one.pid == armed.identity.pid && one.visible())
+        .ok_or(Refusal::NoWindow)?
+        .clone();
+    if is_cursio_window(&found, mac.own_pid()) {
+        return Err(Refusal::OwnWindow);
+    }
+    // The pid may be another process's by now, however well the window number and the pid agree.
+    if mac.started(found.pid) != Some(armed.identity.started) {
+        return Err(Refusal::NoWindow);
+    }
+    if registry.current(armed.identity) != Some(armed.creation) {
+        return Err(Refusal::Mismatch("generation"));
+    }
+    if has_a_twin(&found, &windows) {
+        return Err(Refusal::TwinWindow);
+    }
+    Ok(found)
+}
+
+/// The approved screen as it is now, or why it is not the one that was approved: it has to be there, with a scale that is known, and the
+/// screens as a whole must be set up as they were (a screen plugged in, taken out or moved is another setup).
+fn live_display(armed: &Armed, mac: &impl Mac) -> Result<Display, Refusal> {
+    let id = armed.display.ok_or(Refusal::Scope)?;
+    let displays = mac.displays().map_err(Refusal::Platform)?;
+    let found = displays.iter().find(|one| one.id == id).ok_or(Refusal::OffScreen)?;
+    if !found.scale_is_known() || config_token(&displays) != armed.generation {
+        return Err(Refusal::DisplayChanged);
+    }
+    Ok(found.clone())
+}
+
+// ---- looking ------------------------------------------------------------------------------------------------
+
+/// The elements of the window as they stand, with the word that says which look they are (`frame`).
+struct Look {
+    outline: String,
+    snapshot: TreeSnapshot,
+    roots: Vec<AxNode>,
+    frame: String,
+    /// The screens when it was taken: what the screens are at the moment of an action is compared with them.
+    displays: Vec<Display>,
+}
+
+fn look(armed: &Armed, mac: &impl Mac, window: &Window, epoch: u64) -> Result<Look, Refusal> {
+    let roots = mac.tree(window, MOST_TREE_DEPTH).map_err(Refusal::Platform)?;
+    if !is_of_window(&roots, window) {
+        return Err(Refusal::WrongTree);
+    }
+    let displays = mac.displays().map_err(Refusal::Platform)?;
+    let (outline, snapshot) = build_outline(window, &roots, MOST_TREE_DEPTH);
+    let frame = frame_token(armed, epoch, window, &roots, &snapshot, &displays);
+    Ok(Look { outline, snapshot, roots, frame, displays })
+}
+
+/// Whether the cursor is in a password field of the window.
+fn in_a_password(roots: &[AxNode]) -> bool {
+    roots.iter().any(|node| (node.focused && node.is_secure()) || in_a_password(&node.children))
+}
+
+fn node_at<'a>(roots: &'a [AxNode], path: &[usize]) -> Option<&'a AxNode> {
+    let (&first, rest) = path.split_first()?;
+    let mut node = roots.get(first)?;
+    for &index in rest {
+        node = node.children.get(index)?;
+    }
+    Some(node)
+}
+
+/// A word for a look at the window that a change of anything an agent could act on makes another word: the lease and its epoch, and for
+/// each element what it is, what it is called, whether it is on and can be pressed, and where it is in the window. What is typed in a
+/// field and where the cursor is do not count, so that a window that only blinks is the same look. The screens count: a look from
+/// before one was plugged in, taken out or set to another scale is not of the screen there is now.
+fn frame_token(
+    armed: &Armed,
+    epoch: u64,
+    window: &Window,
+    roots: &[AxNode],
+    snapshot: &TreeSnapshot,
+    displays: &[Display],
+) -> String {
+    let mut text = format!("{}|{}|{}|{epoch}\n", armed.window, armed.generation, armed.grant.lease);
+    for display in displays {
+        text.push_str(&format!(
+            "d|{}|{}|{}|{}|{}|{}\n",
+            display.id, display.x, display.y, display.width, display.height, display.scale
+        ));
+    }
+    for entry in &snapshot.refs {
+        let on = node_at(roots, &entry.path).and_then(|node| node.enabled);
+        let place = entry.frame.map(|(x, y, width, height)| {
+            format!("{}:{}:{}:{}", (x - window.x).round(), (y - window.y).round(), width.round(), height.round())
+        });
+        text.push_str(&format!(
+            "{}|{:?}|{}|{}|{on:?}|{}|{place:?}\n",
+            entry.index, entry.path, entry.role, entry.label, entry.can_press
+        ));
+    }
+    let digest = crate::sha256::hex(text.as_bytes());
+    format!("f1.{}", &digest[..24])
+}
+
+/// The element a selector names, in the look that was just taken.
+fn find<'a>(look: &'a Look, selector: &Selector) -> Result<(&'a TreeRef, &'a AxNode), Refusal> {
+    let entry = match selector {
+        Selector::Ref(number) => number
+            .checked_sub(1)
+            .and_then(|index| look.snapshot.refs.get(index))
+            .ok_or(Refusal::NoElement)?,
+        Selector::Find { role, label, nth } => {
+            let mut matches = look.snapshot.refs.iter().filter(|entry| entry.role == *role && entry.label == *label);
+            match nth {
+                Some(index) => matches.nth(*index).ok_or(Refusal::NoElement)?,
+                None => {
+                    let first = matches.next().ok_or(Refusal::NoElement)?;
+                    if matches.next().is_some() {
+                        return Err(Refusal::Ambiguous);
+                    }
+                    first
+                }
+            }
+        }
+    };
+    let node = node_at(&look.roots, &entry.path).ok_or(Refusal::NoElement)?;
+    Ok((entry, node))
+}
+
+fn element_evidence(entry: &TreeRef, node: &AxNode, window: &Window) -> Value {
+    let place = entry.frame.map(|(x, y, width, height)| {
+        json!([(x - window.x).round(), (y - window.y).round(), width.round(), height.round()])
+    });
+    json!({
+        "ref": entry.index,
+        "role": entry.role,
+        "label": entry.label,
+        "enabled": node.enabled,
+        "can_press": node.can_press,
+        "at": place,
+    })
+}
+
+fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Result<Value, Refusal> {
+    let interlock = session.interlock.clone();
+    let armed = gate(session, mac, request, false)?;
+    let (_, epoch) = interlock.read();
+    if armed.display.is_some() {
+        return preview_display(session, mac, &armed, epoch);
+    }
+    let window = live_window(&armed, mac, &session.registry)?;
+    let seen = look(&armed, mac, &window, epoch)?;
+    let mut evidence = json!({
+        "state": State::Running.word(),
+        "window": armed.window,
+        "generation": armed.generation,
+        "frame": seen.frame,
+        "app": one_line(&window.app, MOST_ELEMENT_TEXT),
+        "title": one_line(&window.title, MOST_ELEMENT_TEXT),
+        "elements": seen.snapshot.refs.len(),
+    });
+    if let (Some(selector), Some(object)) = (&request.selector, evidence.as_object_mut()) {
+        let (entry, node) = find(&seen, selector)?;
+        object.insert("element".into(), element_evidence(entry, node, &window));
+    }
+    // The tree comes first; a picture only where the tree does not say enough to work from.
+    if needs_a_picture(&seen.snapshot)
+        && let Some(object) = evidence.as_object_mut()
+    {
+        let image = picture(session, mac, Of::Window(&window)).unwrap_or_else(|why| json!({ "available": false, "code": why.code() }));
+        object.insert("image".into(), image);
+    }
+    if !interlock.unchanged_since(epoch) {
+        session.pictures.forget_all();
+        return Err(Refusal::Interrupted);
+    }
+    Ok(done(Some(seen.outline), evidence))
+}
+
+/// A look at a whole screen: where it is and a picture of it, and nothing else. A screen has no tree and nothing to act on.
+fn preview_display(session: &mut Session, mac: &mut impl Mac, armed: &Armed, epoch: u64) -> Result<Value, Refusal> {
+    let screen = live_display(armed, mac)?;
+    let image = picture(session, mac, Of::Display(&screen))?;
+    if !session.interlock.unchanged_since(epoch) {
+        session.pictures.forget_all();
+        return Err(Refusal::Interrupted);
+    }
+    let at = [screen.x.round(), screen.y.round(), screen.width.round(), screen.height.round()];
+    Ok(done(
+        None,
+        json!({
+            "state": State::Running.word(),
+            "window": armed.window,
+            "generation": armed.generation,
+            "display": { "at": at, "scale": screen.scale },
+            "image": image,
+        }),
+    ))
+}
+
+/// Whether the tree says too little to work from: fewer than three elements that can be pressed or are called anything. Then, and only
+/// then, is a picture of the window worth making.
+fn needs_a_picture(snapshot: &TreeSnapshot) -> bool {
+    snapshot.refs.iter().filter(|entry| entry.can_press || !entry.label.is_empty()).count() < 3
+}
+
+// ---- pictures ---------------------------------------------------------------------------------------------
+
+/// What a picture is of.
+enum Of<'a> {
+    Window(&'a Window),
+    Display(&'a Display),
+}
+
+/// No picture is wider than this many pixels: a person's screen at about a pixel to a point, and no more than an agent can use.
+const WIDEST_PICTURE: u32 = 1280;
+
+/// A picture of the window or of the screen, as it is given back (`image`): where the file is and how big it is. It is made only when
+/// macOS has let this record the screen, into a folder of its own, and the lease keeps the last few.
+fn picture(session: &mut Session, mac: &mut impl Mac, of: Of<'_>) -> Result<Value, Refusal> {
+    if !mac.can_record() {
+        return Err(Refusal::NoRecording);
+    }
+    let dir = match session.pictures.dir.clone() {
+        Some(dir) => dir,
+        None => {
+            let dir = mac.picture_dir().map_err(Refusal::Platform)?;
+            session.pictures.dir = Some(dir.clone());
+            dir
+        }
+    };
+    session.pictures.made += 1;
+    let (name, points) = match &of {
+        Of::Window(window) => (format!("window-{}", window.id), window.width),
+        Of::Display(display) => (format!("screen-{}", display.id), display.width),
+    };
+    let out = dir.join(format!("{name}-{}.png", session.pictures.made));
+    let widest = (points.round() as u32).clamp(1, WIDEST_PICTURE);
+    match of {
+        Of::Window(window) => mac.window_picture(window, &out, widest),
+        Of::Display(display) => mac.display_picture(display, &out, widest),
+    }
+    .map_err(Refusal::Platform)?;
+    let Some((width, height)) = png_header(&out) else {
+        let _ = std::fs::remove_file(&out);
+        return Err(Refusal::Platform("the picture is not a PNG".into()));
+    };
+    session.pictures.kept.push(out.clone());
+    while session.pictures.kept.len() > Pictures::MOST {
+        let oldest = session.pictures.kept.remove(0);
+        let _ = std::fs::remove_file(oldest);
+    }
+    Ok(json!({ "available": true, "path": out.to_string_lossy(), "width": width, "height": height }))
+}
+
+/// The size of a PNG in pixels, from the first bytes of its file.
+fn png_header(path: &Path) -> Option<(u32, u32)> {
+    use std::io::Read;
+    let mut head = [0u8; 24];
+    std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    super::png_size(&head)
+}
+
+// ---- the screen just before an action ----------------------------------------------------------------------
+
+/// A screen that is on, in points (the unit of the windows and of the elements), and how many pixels make a point on it.
+#[derive(Clone, Debug, PartialEq)]
+struct Display {
+    id: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    scale: f64,
+}
+
+impl Display {
+    fn holds(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
+    }
+
+    /// 1 for a plain screen, 2 for a Retina one and what lies between for a scaled mode. 0 is how the system says it does not know.
+    fn scale_is_known(&self) -> bool {
+        (1.0..=4.0).contains(&self.scale)
+    }
+}
+
+/// The app in front, the windows and the screens as they are at one moment. It is read when an action is about to be sent, after
+/// everything slow, so that what is checked is the screen the person has at that moment and not the one of the look.
+struct Scene {
+    front: Option<Front>,
+    windows: Vec<Window>,
+    displays: Vec<Display>,
+    /// Whether the keyboard and the mouse are being listened to.
+    watching: bool,
+}
+
+fn scene(mac: &impl Mac) -> Result<Scene, Refusal> {
+    // The slow read first: the geometry is read last, as near to the action as it can be.
+    let front = mac.front();
+    let windows = mac.windows().map_err(Refusal::Platform)?;
+    let displays = mac.displays().map_err(Refusal::Platform)?;
+    Ok(Scene { front, windows, displays, watching: mac.watching() })
+}
+
+/// Whether the app of the window has the keyboard. When the system cannot say, that is not a yes and not a no: nothing is done, and the
+/// lease is not paused for a thing nobody saw.
+fn has_the_keyboard(front: &Option<Front>, window: &Window) -> Result<bool, Refusal> {
+    match front.as_ref().and_then(|front| front.pid) {
+        Some(pid) => Ok(pid == window.pid),
+        None => Err(Refusal::Platform("the app that has the keyboard cannot be told".into())),
+    }
+}
+
+/// The same place and size on the screen, to within `slack` points.
+fn same_place(one: &Window, other: &Window, slack: f64) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() < slack;
+    near(one.x, other.x) && near(one.y, other.y) && near(one.width, other.width) && near(one.height, other.height)
+}
+
+/// Another window of the same app with the same title and, to two points, the same place and size. The system finds a window of an app
+/// by its number and, where the app does not give that, by its title and place: nothing tells a window that has a twin from the twin.
+fn has_a_twin(window: &Window, windows: &[Window]) -> bool {
+    windows.iter().any(|other| {
+        other.id != window.id
+            && other.pid == window.pid
+            && other.visible()
+            && other.title == window.title
+            && same_place(other, window, 2.0)
+    })
+}
+
+/// Whether the elements that were read lie in the window that was asked for. Where the system cannot find the window of an app by its
+/// number it guesses, and a guess that went to another window of the app would read it (and press in it). The elements next to the window
+/// itself are inside its frame, to a few points, for the most part; a tree that is not, or that cannot be told, is not taken for the
+/// window's. A window with nothing in it has nothing to give away.
+fn is_of_window(roots: &[AxNode], window: &Window) -> bool {
+    const SLACK: f64 = 4.0;
+    let framed: Vec<(f64, f64, f64, f64)> = roots.iter().filter_map(|node| node.frame).collect();
+    if framed.is_empty() {
+        return roots.is_empty();
+    }
+    let inside = framed
+        .iter()
+        .filter(|&&(x, y, width, height)| {
+            x >= window.x - SLACK
+                && y >= window.y - SLACK
+                && x + width <= window.x + window.width + SLACK
+                && y + height <= window.y + window.height + SLACK
+        })
+        .count();
+    inside * 2 >= framed.len()
+}
+
+/// The places of an element that a person looks at to see what is pressed: its middle and four points near its corners. An element
+/// that is not at least a point in size cannot be seen, so it has none.
+fn places(frame: (f64, f64, f64, f64)) -> Option<[(f64, f64); 5]> {
+    let (x, y, width, height) = frame;
+    if !(width >= 1.0 && height >= 1.0) {
+        return None;
+    }
+    let at = |across: f64, down: f64| (x + width * across, y + height * down);
+    Some([at(0.5, 0.5), at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)])
+}
+
+/// The last look before an action is sent, at the screen as it is then: the element can be seen (`seeable`) and its window has the
+/// keyboard. A window that lost the keyboard pauses the lease, since the person or something else took it and going on is the person's
+/// to say; every other thing is a refusal, and the next look is a new one.
+fn ready(interlock: &Interlock, window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result<(), Refusal> {
+    // Nobody is listening for a person who takes over: nothing is done.
+    if !now.watching {
+        return Err(Refusal::NoWatch("the listening stopped".into()));
+    }
+    // A person who is in a password field is typing it, and what is typed in one cannot be heard: nothing is done in that window.
+    if in_a_password(&seen.roots) {
+        return Err(Refusal::Secret);
+    }
+    if !has_the_keyboard(&now.front, window)? {
+        return Err(match interlock.pause(Why::Focus) {
+            State::Paused(why) => Refusal::Paused(why),
+            State::Revoked => Refusal::Revoked,
+            _ => Refusal::Interrupted,
+        });
+    }
+    seeable(window, seen, entry, now)
+}
+
+/// Whether a person could see the element where it is: its window is on the screen and where it was; the screens are those of the look,
+/// each with a scale that is known; and every place of the element that a person would look at is on a screen and shows this window and
+/// no other.
+fn seeable(window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result<(), Refusal> {
+    let here = now
+        .windows
+        .iter()
+        .find(|one| one.id == window.id && one.pid == window.pid && one.visible())
+        .ok_or(Refusal::NoWindow)?;
+    if !same_place(here, window, 0.5) {
+        return Err(Refusal::Stale);
+    }
+    if now.displays != seen.displays || !now.displays.iter().all(Display::scale_is_known) {
+        return Err(Refusal::DisplayChanged);
+    }
+    for (x, y) in entry.frame.and_then(places).ok_or(Refusal::Occluded)? {
+        if !now.displays.iter().any(|display| display.holds(x, y)) {
+            return Err(Refusal::OffScreen);
+        }
+        if super::at(&now.windows, x, y).map(|top| top.id) != Some(window.id) {
+            return Err(Refusal::Occluded);
+        }
+    }
+    Ok(())
+}
+
+// ---- doing --------------------------------------------------------------------------------------------------
+
+/// A highlight of one element: where it is on the screen, for the person to see what an agent means before anything is done to it. The
+/// host draws it (`highlight()`); nothing is sent to the window, so a lease for looking only is enough, and the window need not have
+/// the keyboard, only be seen where the element is.
+fn show(session: &mut Session, mac: &impl Mac, request: &Request) -> Result<Value, Refusal> {
+    let interlock = session.interlock.clone();
+    let armed = gate(session, mac, request, false)?;
+    let Some(selector) = &request.selector else {
+        return Err(Refusal::BadRequest("a show needs a `selector`".into()));
+    };
+    let (_, epoch) = interlock.read();
+    let window = live_window(&armed, mac, &session.registry)?;
+    let seen = look(&armed, mac, &window, epoch)?;
+    let (entry, node) = find(&seen, selector)?;
+    let now = scene(mac)?;
+    seeable(&window, &seen, entry, &now)?;
+    let at = entry.frame.ok_or(Refusal::Occluded)?;
+    if !interlock.unchanged_since(epoch) {
+        return Err(Refusal::Interrupted);
+    }
+    let label = one_line(&entry.label, MOST_ELEMENT_TEXT);
+    *session.mark() = Some(Shown { highlight: Highlight { window: window.id, label, at }, epoch, until: mac.now_ms() + SHOWN_FOR_MS });
+    let mut shown = element_evidence(entry, node, &window);
+    if let Some(object) = shown.as_object_mut() {
+        object.insert("screen".into(), json!([at.0.round(), at.1.round(), at.2.round(), at.3.round()]));
+        object.insert("for_ms".into(), json!(SHOWN_FOR_MS));
+    }
+    Ok(done(None, json!({ "state": State::Running.word(), "highlight": shown })))
+}
+
+/// One action on one element. A replay is the same, but for the steps of an earlier run on the app as it was built then: the elements
+/// are named by what they are, never by a number from a look at another window, and the window is a different one from the window
+/// those steps were done on (the new build's, which the person approved as a window of its own).
+fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: bool) -> Result<Value, Refusal> {
+    let interlock = session.interlock.clone();
+    let armed = gate(session, mac, request, true)?;
+    let (selector, action) = match (&request.selector, request.action) {
+        (Some(selector), Some(action)) => (selector, action),
+        _ => return Err(Refusal::BadRequest("an act needs a `selector` and an `action`".into())),
+    };
+    if replay {
+        if !matches!(selector, Selector::Find { .. }) {
+            return Err(Refusal::NeedsLookup);
+        }
+        match armed.earlier {
+            None => return Err(Refusal::NoEarlierRun),
+            Some(earlier) if earlier == armed.identity => return Err(Refusal::SameWindow),
+            Some(_) => {}
+        }
+    }
+    let (_, epoch) = interlock.read();
+    let window = live_window(&armed, mac, &session.registry)?;
+    let seen = look(&armed, mac, &window, epoch)?;
+    if request.frame.as_deref() != Some(seen.frame.as_str()) {
+        return Err(Refusal::Stale);
+    }
+    let (entry, node) = find(&seen, selector)?;
+    if node.is_secure() {
+        return Err(Refusal::Secret);
+    }
+    if node.enabled == Some(false) {
+        return Err(Refusal::Disabled);
+    }
+    match action {
+        Action::Press if !node.can_press => return Err(Refusal::NoAction),
+        Action::Press => {}
+    }
+    // Everything slow is done: what the screen is like is read now, and judged now.
+    let now = scene(mac)?;
+    ready(&interlock, &window, &seen, entry, &now)?;
+    if !interlock.unchanged_since(epoch) {
+        return Err(Refusal::Interrupted);
+    }
+    let place = format!("[{}] {} \"{}\" ({} window {})", entry.index, entry.role, entry.label, window.app, window.id);
+    mac.note(&format!("attended {} {place}", action.word()));
+    // Writing it down took a moment, and a person may have used it: the last thing before the press is to ask again.
+    if !interlock.unchanged_since(epoch) {
+        return Err(Refusal::Interrupted);
+    }
+    mac.press(&window, &entry.path).map_err(Refusal::Platform)?;
+    session.ran.record(&armed.grant.thread, armed.identity);
+    Ok(done(
+        None,
+        json!({
+            "state": State::Running.word(),
+            "acted": { "action": action.word(), "replay": replay, "element": element_evidence(entry, node, &window) },
+        }),
+    ))
+}
+
+fn resume(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Result<Value, Refusal> {
+    let (state, _) = session.interlock.read();
+    if session.armed.as_ref().is_some_and(|armed| mac.now_ms() >= armed.ends_at) {
+        session.clear();
+        mac.unwatch();
+        return Err(Refusal::Expired);
+    }
+    let Some(armed) = session.armed.as_ref() else {
+        return Err(if state == State::Revoked { Refusal::Revoked } else { Refusal::NotArmed });
+    };
+    if state == State::Revoked {
+        return Err(Refusal::Revoked);
+    }
+    context_matches(armed, request)?;
+    if !matches!(state, State::Paused(_)) {
+        return Ok(done(None, json!({ "state": state.word() })));
+    }
+    if !session.interlock.may_resume() {
+        return Err(Refusal::Paused(match state {
+            State::Paused(why) => why,
+            _ => Why::Asked,
+        }));
+    }
+    if armed.display.is_some() {
+        live_display(armed, mac)?;
+    } else {
+        if !mac.can_control() {
+            return Err(Refusal::NoAccess);
+        }
+        let window = live_window(armed, mac, &session.registry)?;
+        // Going on is for a window that has the keyboard again: otherwise the first action would only pause the lease once more.
+        if !has_the_keyboard(&mac.front(), &window)? {
+            return Err(Refusal::Paused(Why::Focus));
+        }
+        // The listening may have stopped (the system turns one off that is slow): a person who says go on gets it started again, or
+        // the lease stays as it is.
+        if armed.acts && !mac.watching() {
+            let seconds = armed.ends_at.saturating_sub(mac.now_ms()) / 1000 + 1;
+            mac.watch(&session.interlock, seconds).map_err(Refusal::NoWatch)?;
+        }
+    }
+    if session.interlock.resume(mac.now_ms()).is_err() {
+        return Err(Refusal::Interrupted);
+    }
+    mac.note("attended: went on");
+    // No `frame` is given back: what was seen before the pause is not what the agent knows now, so it looks again.
+    Ok(done(None, json!({ "state": State::Running.word(), "next": "preview" })))
+}
+
+// ---- the platform ----------------------------------------------------------------------------------------
+
+/// What this module needs of the computer. The real one is the Mac; the fake is a window made up for the tests.
+trait Mac {
+    fn own_pid(&self) -> i32;
+    /// Whether macOS has let this work the screen through the accessibility tree.
+    fn can_control(&self) -> bool;
+    fn windows(&self) -> Result<Vec<Window>, String>;
+    /// The app that has the keyboard, or `None` when the system cannot say.
+    fn front(&self) -> Option<Front>;
+    /// The screens that are on, with their places and scales.
+    fn displays(&self) -> Result<Vec<Display>, String>;
+    /// When the process began, in microseconds since 1970, or `None` if it cannot be asked (it is gone, or not let be asked).
+    fn started(&self, pid: i32) -> Option<u64>;
+    fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String>;
+    fn press(&mut self, window: &Window, path: &[usize]) -> Result<(), String>;
+    /// Whether macOS has let this record the screen (Screen Recording). Asking for it is the host's, never this module's.
+    fn can_record(&self) -> bool;
+    /// A folder for pictures that only the person who runs this can open, made if it is not there.
+    fn picture_dir(&mut self) -> Result<PathBuf, String>;
+    /// A picture of the window, a PNG in `out`, at most `widest` pixels wide.
+    fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String>;
+    /// A picture of the whole screen of the display, a PNG in `out`, at most `widest` pixels wide.
+    fn display_picture(&mut self, display: &Display, out: &Path, widest: u32) -> Result<(), String>;
+    /// Whether macOS has let this listen to the keyboard and the mouse (Input Monitoring). It asks for nothing.
+    fn can_watch(&self) -> bool;
+    /// Starts listening to the keyboard and the mouse for the lease that `interlock` stands for, for `seconds` at most, or says why it
+    /// cannot. Asking macOS for the permission is the host's, never this module's.
+    fn watch(&self, interlock: &Arc<Interlock>, seconds: u64) -> Result<(), String>;
+    /// Stops listening: nothing is heard while no lease is armed.
+    fn unwatch(&self);
+    /// Whether the listening goes on.
+    fn watching(&self) -> bool;
+    /// Writes down what is about to be done, where the person can read it (`cursio screen log`).
+    fn note(&mut self, what: &str);
+    /// A clock that only goes forward, in milliseconds.
+    fn now_ms(&self) -> u64;
+}
+
+struct RealMac;
+
+impl Mac for RealMac {
+    fn own_pid(&self) -> i32 {
+        std::process::id() as i32
+    }
+    fn can_control(&self) -> bool {
+        platform::can_control()
+    }
+    fn windows(&self) -> Result<Vec<Window>, String> {
+        platform::windows()
+    }
+    fn front(&self) -> Option<Front> {
+        platform::front()
+    }
+    fn displays(&self) -> Result<Vec<Display>, String> {
+        read_displays()
+    }
+    fn started(&self, pid: i32) -> Option<u64> {
+        process_started(pid)
+    }
+    fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
+        platform::tree(window, depth)
+    }
+    fn press(&mut self, window: &Window, path: &[usize]) -> Result<(), String> {
+        platform::press_element(window, path)
+    }
+    fn can_record(&self) -> bool {
+        platform::can_record()
+    }
+    fn picture_dir(&mut self) -> Result<PathBuf, String> {
+        let dir = std::env::temp_dir().join(format!("cursio-attended-{}", std::process::id()));
+        private_dir(&dir)?;
+        Ok(dir)
+    }
+    fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String> {
+        platform::capture(window.id, out)?;
+        shrink(out, widest);
+        Ok(())
+    }
+    fn display_picture(&mut self, display: &Display, out: &Path, widest: u32) -> Result<(), String> {
+        let _ = std::fs::remove_file(out);
+        // The area is named by its place in the points of the screen, which does not depend on how the system numbers its displays.
+        let area = format!(
+            "-R{},{},{},{}",
+            display.x.round() as i64,
+            display.y.round() as i64,
+            display.width.round() as i64,
+            display.height.round() as i64
+        );
+        let done = std::process::Command::new("/usr/sbin/screencapture")
+            .args(["-x", "-t", "png", &area])
+            .arg(out)
+            .output()
+            .map_err(|error| format!("screencapture could not be run: {}", crate::io_words::why(&error)))?;
+        if !done.status.success() || !out.exists() {
+            return Err(format!("the screen {} could not be pictured", display.id));
+        }
+        shrink(out, widest);
+        Ok(())
+    }
+    fn can_watch(&self) -> bool {
+        listen::allowed()
+    }
+    fn watch(&self, interlock: &Arc<Interlock>, seconds: u64) -> Result<(), String> {
+        listen::start(interlock.clone(), seconds)
+    }
+    fn unwatch(&self) {
+        listen::stop();
+    }
+    fn watching(&self) -> bool {
+        listen::alive()
+    }
+    fn note(&mut self, what: &str) {
+        super::note(what);
+    }
+    fn now_ms(&self) -> u64 {
+        clock_ms()
+    }
+}
+
+/// A clock that only goes forward, in milliseconds, for the session and for the thread that listens alike.
+fn clock_ms() -> u64 {
+    static START: LazyLock<std::time::Instant> = LazyLock::new(std::time::Instant::now);
+    START.elapsed().as_millis() as u64
+}
+
+/// The real listening to the keyboard and the mouse: an event tap that only listens, run by a thread of its own for as long as a lease that
+/// acts is armed. It needs Input Monitoring, which this never asks for: without it nothing can act, and the host is the one to ask.
+mod listen {
+    use super::*;
+    use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
+    use core_graphics::event::{
+        CGEvent, CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventType, CallbackResult, EventField,
+    };
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::time::Duration;
+
+    /// The thread that listens, as whoever started it keeps hold of it: how to stop it, whether it is still there, and when it ends.
+    pub(super) struct Going {
+        pub(super) stop: Arc<AtomicBool>,
+        pub(super) alive: Arc<AtomicBool>,
+        /// When the listening ends of itself, on the clock of the module. A lease that is armed while it goes on pushes it out.
+        pub(super) deadline: Arc<AtomicU64>,
+    }
+
+    /// Lets a listening that goes on serve one more lease until `end`: the one that is going has an end of its own, which is only pushed out.
+    /// Says whether there was one to serve it.
+    pub(super) fn reuse(going: &Option<Going>, end: u64) -> bool {
+        let Some(one) = going.as_ref().filter(|one| one.alive.load(Ordering::Acquire)) else {
+            return false;
+        };
+        one.deadline.fetch_max(end, Ordering::AcqRel);
+        true
+    }
+
+    static GOING: Mutex<Option<Going>> = Mutex::new(None);
+
+    /// How long `start` waits for the thread to say that the tap is in place: the program's own wait, which a slower machine does not stretch.
+    const TAP_WAIT: Duration = Duration::from_secs(3);
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGPreflightListenEventAccess() -> bool;
+    }
+
+    fn going() -> MutexGuard<'static, Option<Going>> {
+        GOING.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn alive() -> bool {
+        going().as_ref().is_some_and(|one| one.alive.load(Ordering::Acquire))
+    }
+
+    /// Whether macOS has let this listen to the keyboard and the mouse. It only reads that, and never asks the person.
+    pub(super) fn allowed() -> bool {
+        // SAFETY: a call that takes nothing and only reads whether the permission was given.
+        unsafe { CGPreflightListenEventAccess() }
+    }
+
+    pub(super) fn stop() {
+        if let Some(one) = going().take() {
+            one.stop.store(true, Ordering::Release);
+        }
+    }
+
+    /// Starts the thread that listens, unless one is going already, and says when the tap is in place or why it could not be.
+    pub(super) fn start(interlock: Arc<Interlock>, seconds: u64) -> Result<(), String> {
+        let mut slot = going();
+        let end = clock_ms() + seconds * 1000;
+        if reuse(&slot, end) {
+            return Ok(());
+        }
+        if !allowed() {
+            return Err("macOS has not let this watch the keyboard and the mouse (Input Monitoring)".to_string());
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let alive = Arc::new(AtomicBool::new(false));
+        let (told, hears) = std::sync::mpsc::channel::<Result<(), String>>();
+        let deadline = Arc::new(AtomicU64::new(end));
+        let (thread_stop, thread_alive, thread_deadline) = (stop.clone(), alive.clone(), deadline.clone());
+        std::thread::Builder::new()
+            .name("attended-watch".into())
+            .spawn(move || run(&interlock, &thread_deadline, &thread_stop, &thread_alive, &told))
+            .map_err(|error| format!("the listening could not be started: {}", crate::io_words::why(&error)))?;
+        match hears.recv_timeout(TAP_WAIT) {
+            Ok(Ok(())) => {
+                *slot = Some(Going { stop, alive, deadline });
+                Ok(())
+            }
+            Ok(Err(why)) => Err(why),
+            Err(_) => {
+                stop.store(true, Ordering::Release);
+                Err("the listening did not start".to_string())
+            }
+        }
+    }
+
+    fn run(
+        interlock: &Interlock,
+        deadline: &AtomicU64,
+        stop: &AtomicBool,
+        alive: &AtomicBool,
+        told: &std::sync::mpsc::Sender<Result<(), String>>,
+    ) {
+        let takeover = Mutex::new(Takeover::new(i64::from(std::process::id())));
+        let callback = |_: *const std::ffi::c_void, kind: CGEventType, event: &CGEvent| {
+            if matches!(kind, CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput) {
+                // The system turned the listening off, so the person is no longer watched for: it is a take-over, and nothing acts.
+                alive.store(false, Ordering::Release);
+                interlock.pause(Why::Manual);
+            } else if let Some(input) = input_of(kind, event) {
+                let mut takeover = takeover.lock().unwrap_or_else(PoisonError::into_inner);
+                if takeover.hear(input, clock_ms(), interlock) == Heard::Revoked {
+                    // Taken back for good: nothing more is listened to, and the host has to ask again for anything new.
+                    alive.store(false, Ordering::Release);
+                }
+            }
+            CallbackResult::Keep
+        };
+        let kinds = vec![
+            CGEventType::MouseMoved,
+            CGEventType::LeftMouseDown,
+            CGEventType::RightMouseDown,
+            CGEventType::OtherMouseDown,
+            CGEventType::LeftMouseDragged,
+            CGEventType::RightMouseDragged,
+            CGEventType::OtherMouseDragged,
+            CGEventType::ScrollWheel,
+            CGEventType::KeyDown,
+        ];
+        let tapped = CGEventTap::with_enabled(
+            CGEventTapLocation::HID,
+            CGEventTapPlacement::HeadInsertEventTap,
+            CGEventTapOptions::ListenOnly,
+            kinds,
+            callback,
+            || {
+                alive.store(true, Ordering::Release);
+                let _ = told.send(Ok(()));
+                while !stop.load(Ordering::Acquire) && alive.load(Ordering::Acquire) && clock_ms() < deadline.load(Ordering::Acquire) {
+                    // SAFETY: the mode is a constant that the system defines.
+                    let mode = unsafe { kCFRunLoopDefaultMode };
+                    CFRunLoop::run_in_mode(mode, Duration::from_millis(250), false);
+                }
+            },
+        );
+        alive.store(false, Ordering::Release);
+        if tapped.is_err() {
+            let _ = told.send(Err("the system did not give a place to listen to the keyboard and the mouse".to_string()));
+        }
+    }
+
+    /// An event of the system, reduced to what is judged. Only what is listened to is turned into anything.
+    fn input_of(kind: CGEventType, event: &CGEvent) -> Option<Input> {
+        let kind = match kind {
+            CGEventType::MouseMoved => Kind::Move,
+            CGEventType::LeftMouseDown | CGEventType::RightMouseDown | CGEventType::OtherMouseDown => Kind::Press,
+            CGEventType::LeftMouseDragged | CGEventType::RightMouseDragged | CGEventType::OtherMouseDragged => Kind::Drag,
+            CGEventType::ScrollWheel => Kind::Scroll,
+            CGEventType::KeyDown => Kind::KeyDown,
+            _ => return None,
+        };
+        let field = |which| event.get_integer_value_field(which);
+        Some(Input {
+            kind,
+            from_pid: field(EventField::EVENT_SOURCE_UNIX_PROCESS_ID),
+            mark: field(EventField::EVENT_SOURCE_USER_DATA),
+            key: field(EventField::KEYBOARD_EVENT_KEYCODE),
+            moved: (field(EventField::MOUSE_EVENT_DELTA_X).abs() + field(EventField::MOUSE_EVENT_DELTA_Y).abs()) as f64,
+        })
+    }
+}
+
+/// A folder that is the person's own and closed to everyone else, made if it is not there. One that is there already has to be a plain
+/// folder of this user, closed the same way, or it is not used: a place that someone else made is not a place for what is on the screen.
+fn private_dir(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    let why = |error: &std::io::Error| crate::io_words::why_at(path, error);
+    match std::fs::DirBuilder::new().mode(0o700).create(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let found = std::fs::symlink_metadata(path).map_err(|error| why(&error))?;
+            // SAFETY: `getuid` takes nothing, touches no memory and cannot fail.
+            let mine = found.uid() == unsafe { libc::getuid() };
+            if found.is_dir() && mine && found.permissions().mode() & 0o077 == 0 {
+                Ok(())
+            } else {
+                Err(format!("{} is not a folder that only this user can open", path.display()))
+            }
+        }
+        Err(error) => Err(why(&error)),
+    }
+}
+
+/// A picture made no wider than `widest` pixels, in its own proportion. One that cannot be made smaller is left as it is.
+fn shrink(path: &Path, widest: u32) {
+    let Some((width, height)) = png_header(path) else {
+        return;
+    };
+    if width > widest {
+        let high = (u64::from(height) * u64::from(widest) / u64::from(width)).max(1) as u32;
+        let _ = platform::resize(path, widest, high);
+    }
+}
+
+/// The screens that are on, as the system lists them: where each is in the points of the windows and how many pixels make a point on
+/// it (its pixel width over its width in points). A screen whose mode cannot be read has the scale 0, which is "not known".
+fn read_displays() -> Result<Vec<Display>, String> {
+    use core_graphics::display::CGDisplay;
+    let ids = CGDisplay::active_displays().map_err(|code| format!("the system does not list the screens ({code})"))?;
+    Ok(ids
+        .into_iter()
+        .map(|id| {
+            let screen = CGDisplay::new(id);
+            let bounds = screen.bounds();
+            let scale = screen
+                .display_mode()
+                .filter(|mode| mode.width() > 0)
+                .map_or(0.0, |mode| mode.pixel_width() as f64 / mode.width() as f64);
+            Display { id, x: bounds.origin.x, y: bounds.origin.y, width: bounds.size.width, height: bounds.size.height, scale }
+        })
+        .collect())
+}
+
+/// When a process began, in microseconds since 1970, as the kernel keeps it: what tells a pid from the process that had it before.
+fn process_started(pid: i32) -> Option<u64> {
+    if pid <= 0 {
+        return None;
+    }
+    // SAFETY: `info` is plain data, zero-filled, and the size passed is its own; `proc_pidinfo` writes at most that many bytes and says
+    // how many it wrote, which is checked before anything in it is read.
+    let (info, whole) = unsafe {
+        let mut info: libc::proc_bsdinfo = std::mem::zeroed();
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        let wrote = libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size);
+        (info, wrote == size)
+    };
+    (whole && info.pbi_start_tvsec > 0).then(|| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The names and words of the fixture are made up: no window, name or text of a person is in any of it.
+    const FIXTURE_PID: i32 = 7001;
+    const FIXTURE_WINDOW: u32 = 41;
+    /// When the made-up process began (the 14th of November 2023), in microseconds since 1970.
+    const FIXTURE_STARTED: u64 = 1_700_000_000_000_000;
+
+    /// A window of an app that does not exist, with a small form in it, and a record of what was done to it.
+    struct Fixture {
+        own_pid: i32,
+        control: bool,
+        windows: Vec<Window>,
+        started: HashMap<i32, u64>,
+        trees: HashMap<u32, Vec<AxNode>>,
+        pressed: Vec<(u32, Vec<usize>)>,
+        log: Vec<String>,
+        clock: u64,
+        trees_read: std::cell::Cell<usize>,
+        /// The app that has the keyboard (`None`: the system cannot say).
+        front: Option<Front>,
+        displays: Vec<Display>,
+        windows_read: std::cell::Cell<usize>,
+        displays_read: std::cell::Cell<usize>,
+        /// From this read of the windows on, the window is 30 points further right: a person who moved it while a look was being taken.
+        window_moves_at: std::cell::Cell<Option<usize>>,
+        /// From this read of the screens on, the screen is at another scale.
+        displays_change_at: std::cell::Cell<Option<usize>>,
+        /// Whether macOS has let this record the screen.
+        record: bool,
+        /// A folder of the test's own for the pictures, and how many pictures were asked for.
+        pictures_in: PathBuf,
+        pictures_taken: usize,
+        /// A lease whose person takes the mouse while a picture is being made.
+        takes_over: Option<Arc<Interlock>>,
+        /// A lease whose person takes the mouse as the app is asked who has the keyboard: the last thing read before an action.
+        takes_over_at_front: Option<Arc<Interlock>>,
+        /// A lease whose person takes everything back while the press that is about to be made is being written down.
+        takes_back_at_note: Option<Arc<Interlock>>,
+        /// The windows whose tree was read, and the ones that were pictured, in order: nothing may be read or pictured but the approved one.
+        read_ids: std::cell::RefCell<Vec<u32>>,
+        pictured_ids: Vec<u32>,
+        /// Whether listening to the keyboard and the mouse can be started, whether it goes on, and how often it was started and stopped.
+        watch_works: bool,
+        watching: std::cell::Cell<bool>,
+        watches: std::cell::Cell<usize>,
+        unwatches: std::cell::Cell<usize>,
+    }
+
+    /// Gives each fixture a folder of its own for pictures.
+    static FOLDERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.pictures_in);
+        }
+    }
+
+    /// Moves the places of elements to the right.
+    fn shift(nodes: &mut [AxNode], dx: f64) {
+        for node in nodes {
+            node.frame = node.frame.map(|(x, y, width, height)| (x + dx, y, width, height));
+            shift(&mut node.children, dx);
+        }
+    }
+
+    fn node(role: &str, title: &str, at: (f64, f64, f64, f64)) -> AxNode {
+        AxNode { role: role.into(), title: title.into(), enabled: Some(true), frame: Some(at), ..AxNode::default() }
+    }
+
+    fn button(title: &str, at: (f64, f64, f64, f64)) -> AxNode {
+        AxNode { can_press: true, ..node("AXButton", title, at) }
+    }
+
+    fn form() -> Vec<AxNode> {
+        let mut secret = node("AXSecureTextField", "Passphrase", (120.0, 190.0, 200.0, 24.0));
+        secret.value = Some("fixture-secret-value".into());
+        let mut name = node("AXTextField", "Name", (120.0, 150.0, 200.0, 24.0));
+        name.value = Some("Fixture Person".into());
+        vec![AxNode {
+            children: vec![
+                node("AXStaticText", "Fixture form", (110.0, 110.0, 300.0, 20.0)),
+                name,
+                secret,
+                button("Save", (120.0, 240.0, 80.0, 28.0)),
+                AxNode { enabled: Some(false), ..button("Remove", (220.0, 240.0, 80.0, 28.0)) },
+                button("More", (320.0, 240.0, 80.0, 28.0)),
+                button("More", (420.0, 240.0, 80.0, 28.0)),
+            ],
+            ..node("AXGroup", "", (100.0, 100.0, 420.0, 200.0))
+        }]
+    }
+
+    impl Fixture {
+        fn new() -> Fixture {
+            let window = Window {
+                id: FIXTURE_WINDOW,
+                pid: FIXTURE_PID,
+                app: "Fixture App".into(),
+                title: "Fixture Window".into(),
+                layer: 0,
+                alpha: 1.0,
+                x: 100.0,
+                y: 80.0,
+                width: 600.0,
+                height: 400.0,
+            };
+            Fixture {
+                own_pid: 4242,
+                control: true,
+                windows: vec![window],
+                started: HashMap::from([(FIXTURE_PID, FIXTURE_STARTED)]),
+                trees: HashMap::from([(FIXTURE_WINDOW, form())]),
+                pressed: Vec::new(),
+                log: Vec::new(),
+                clock: 1_000,
+                trees_read: std::cell::Cell::new(0),
+                front: Some(Front { name: "Fixture App".into(), bundle: None, pid: Some(FIXTURE_PID) }),
+                displays: vec![Display { id: 1, x: 0.0, y: 0.0, width: 1440.0, height: 900.0, scale: 2.0 }],
+                windows_read: std::cell::Cell::new(0),
+                displays_read: std::cell::Cell::new(0),
+                window_moves_at: std::cell::Cell::new(None),
+                displays_change_at: std::cell::Cell::new(None),
+                record: true,
+                pictures_in: std::env::temp_dir().join(format!(
+                    "cursio-attended-test-{}-{}",
+                    std::process::id(),
+                    FOLDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                )),
+                pictures_taken: 0,
+                takes_over: None,
+                takes_over_at_front: None,
+                takes_back_at_note: None,
+                read_ids: std::cell::RefCell::new(Vec::new()),
+                pictured_ids: Vec::new(),
+                watch_works: true,
+                watching: std::cell::Cell::new(false),
+                watches: std::cell::Cell::new(0),
+                unwatches: std::cell::Cell::new(0),
+            }
+        }
+
+        /// A PNG that is only a header: all that is read of a picture is its size.
+        fn write_picture(&mut self, out: &Path, width: u32, height: u32) -> Result<(), String> {
+            self.pictures_taken += 1;
+            if let Some(interlock) = &self.takes_over {
+                interlock.pause(Why::Manual);
+            }
+            let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+            png.extend_from_slice(&width.to_be_bytes());
+            png.extend_from_slice(&height.to_be_bytes());
+            png.extend_from_slice(&[8, 6, 0, 0, 0]);
+            std::fs::write(out, png).map_err(|error| error.to_string())
+        }
+
+        /// Counts a read and says whether the change that is set to come with the `at`-th read is due.
+        fn due(count: &std::cell::Cell<usize>, at: &std::cell::Cell<Option<usize>>) -> bool {
+            count.set(count.get() + 1);
+            at.get().is_some_and(|nth| count.get() >= nth)
+        }
+
+        /// A person drags the window to the right: its elements go with it.
+        fn move_window(&mut self, id: u32, dx: f64) {
+            self.windows.iter_mut().filter(|window| window.id == id).for_each(|window| window.x += dx);
+            if let Some(tree) = self.trees.get_mut(&id) {
+                shift(tree, dx);
+            }
+        }
+
+        /// The window is put in front of the others and its app is given the keyboard: what a person does before an agent works on it.
+        fn bring_to_front(&mut self, id: u32) {
+            let at = self.windows.iter().position(|window| window.id == id).expect("a window of the fixture");
+            let window = self.windows.remove(at);
+            self.front = Some(Front { name: window.app.clone(), bundle: None, pid: Some(window.pid) });
+            self.windows.insert(0, window);
+        }
+
+        /// A window of another app, in front of the others, with the place and the glass (alpha) that the test gives it.
+        fn put_in_front(&mut self, id: u32, at: (f64, f64, f64, f64), alpha: f64) {
+            let first = self.windows[0].clone();
+            let (x, y, width, height) = at;
+            let cover = Window { id, pid: 8000 + id as i32, app: "Cover App".into(), title: String::new(), alpha, x, y, width, height, ..first };
+            self.windows.insert(0, cover);
+        }
+
+        /// Another made-up window with the same form, of another process (a rebuilt app, say), put behind the first.
+        fn add_window(&mut self, id: u32, pid: i32, started: u64) {
+            let first = self.windows[0].clone();
+            self.windows.push(Window { id, pid, ..first });
+            self.started.insert(pid, started);
+            self.trees.insert(id, form());
+        }
+    }
+
+    /// The token of the fixture window as the host gets it.
+    fn fixture_token() -> String {
+        format!("w1.{FIXTURE_WINDOW}.{FIXTURE_PID}.{FIXTURE_STARTED}")
+    }
+
+    impl Mac for Fixture {
+        fn own_pid(&self) -> i32 {
+            self.own_pid
+        }
+        fn can_control(&self) -> bool {
+            self.control
+        }
+        fn windows(&self) -> Result<Vec<Window>, String> {
+            let mut windows = self.windows.clone();
+            if Fixture::due(&self.windows_read, &self.window_moves_at) {
+                windows.iter_mut().filter(|window| window.id == FIXTURE_WINDOW).for_each(|window| window.x += 30.0);
+            }
+            Ok(windows)
+        }
+        fn front(&self) -> Option<Front> {
+            if let Some(interlock) = &self.takes_over_at_front {
+                interlock.pause(Why::Manual);
+            }
+            self.front.clone()
+        }
+        fn displays(&self) -> Result<Vec<Display>, String> {
+            let mut displays = self.displays.clone();
+            if Fixture::due(&self.displays_read, &self.displays_change_at) {
+                displays.iter_mut().for_each(|display| display.scale = 1.0);
+            }
+            Ok(displays)
+        }
+        fn started(&self, pid: i32) -> Option<u64> {
+            self.started.get(&pid).copied()
+        }
+        fn tree(&self, window: &Window, _depth: usize) -> Result<Vec<AxNode>, String> {
+            self.trees_read.set(self.trees_read.get() + 1);
+            self.read_ids.borrow_mut().push(window.id);
+            self.trees.get(&window.id).cloned().ok_or_else(|| "no accessible windows".to_string())
+        }
+        fn press(&mut self, window: &Window, path: &[usize]) -> Result<(), String> {
+            self.pressed.push((window.id, path.to_vec()));
+            Ok(())
+        }
+        fn can_record(&self) -> bool {
+            self.record
+        }
+        fn picture_dir(&mut self) -> Result<PathBuf, String> {
+            std::fs::create_dir_all(&self.pictures_in).map_err(|error| error.to_string())?;
+            Ok(self.pictures_in.clone())
+        }
+        fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String> {
+            self.pictured_ids.push(window.id);
+            let wide = (window.width.round() as u32).min(widest);
+            self.write_picture(out, wide, (window.height * f64::from(wide) / window.width).round() as u32)
+        }
+        fn display_picture(&mut self, display: &Display, out: &Path, widest: u32) -> Result<(), String> {
+            let wide = (display.width.round() as u32).min(widest);
+            self.write_picture(out, wide, (display.height * f64::from(wide) / display.width).round() as u32)
+        }
+        fn can_watch(&self) -> bool {
+            self.watch_works
+        }
+        fn watch(&self, _: &Arc<Interlock>, _: u64) -> Result<(), String> {
+            if !self.watch_works {
+                return Err("the fixture lets nothing be listened to".to_string());
+            }
+            self.watches.set(self.watches.get() + 1);
+            self.watching.set(true);
+            Ok(())
+        }
+        fn unwatch(&self) {
+            self.unwatches.set(self.unwatches.get() + 1);
+            self.watching.set(false);
+        }
+        fn watching(&self) -> bool {
+            self.watching.get()
+        }
+        fn note(&mut self, what: &str) {
+            if what.starts_with("attended press")
+                && let Some(interlock) = &self.takes_back_at_note
+            {
+                interlock.revoke();
+            }
+            self.log.push(what.to_string());
+        }
+        fn now_ms(&self) -> u64 {
+            self.clock
+        }
+    }
+
+    /// A session with a lease on the fixture window, and what the host holds of it.
+    struct Rig {
+        session: Session,
+        fixture: Fixture,
+        bound: Bound,
+    }
+
+    fn grant(bound: &Bound, acts: bool) -> Grant {
+        Grant {
+            thread: "thread-1".into(),
+            lease: "lease-1".into(),
+            target: Target::Window { window: bound.window.clone(), generation: bound.generation.clone() },
+            acts,
+            seconds: 600,
+        }
+    }
+
+    impl Rig {
+        fn armed(acts: bool) -> Rig {
+            let mut fixture = Fixture::new();
+            let mut session = Session::new(Arc::new(Interlock::new()));
+            let bound = bind_in(&mut session, &fixture, FIXTURE_WINDOW).expect("the fixture window is there");
+            arm_in(&mut session, &mut fixture, grant(&bound, acts)).expect("armed");
+            Rig { session, fixture, bound }
+        }
+
+        /// A session with a lease on the fixture's screen, to be looked at.
+        fn on_screen() -> Rig {
+            let mut fixture = Fixture::new();
+            let mut session = Session::new(Arc::new(Interlock::new()));
+            let bound = bind_display_in(&fixture, 1).expect("the fixture screen is there");
+            let target = Target::Display { display: bound.window.clone(), generation: bound.generation.clone() };
+            let grant = Grant { thread: "thread-1".into(), lease: "lease-1".into(), target, acts: false, seconds: 600 };
+            arm_in(&mut session, &mut fixture, grant).expect("armed");
+            Rig { session, fixture, bound }
+        }
+
+        /// The context of a request as the host writes it, with what the agent said beside it.
+        fn request(&self, op: &str, rest: Value) -> Value {
+            let mut request = json!({
+                "v": 1, "op": op, "thread": "thread-1", "lease": "lease-1",
+                "window": self.bound.window, "generation": self.bound.generation,
+            });
+            if let (Some(into), Some(from)) = (request.as_object_mut(), rest.as_object()) {
+                into.extend(from.clone());
+            }
+            request
+        }
+
+        fn ask(&mut self, request: Value) -> Value {
+            handle_in(&mut self.session, &mut self.fixture, &request)
+        }
+
+        /// The `frame` of a look at the window, as an agent would get it.
+        fn frame(&mut self) -> String {
+            let request = self.request("preview", json!({}));
+            let reply = self.ask(request);
+            assert_eq!(reply["ok"], true, "{reply}");
+            reply["evidence"]["frame"].as_str().expect("a frame").to_string()
+        }
+
+        fn act(&mut self, selector: Value) -> Value {
+            let frame = self.frame();
+            let request = self.request("act", json!({ "frame": frame, "selector": selector, "action": "press" }));
+            self.ask(request)
+        }
+    }
+
+    fn code(reply: &Value) -> &str {
+        reply["evidence"]["code"].as_str().unwrap_or("")
+    }
+
+    #[test]
+    fn nothing_is_done_or_read_until_the_host_has_armed_it() {
+        let mut fixture = Fixture::new();
+        let mut session = Session::new(Arc::new(Interlock::new()));
+        for op in ["preview", "show", "act", "resume", "replay"] {
+            let request = json!({
+                "v": 1, "op": op, "thread": "thread-1", "lease": "lease-1", "window": "w1.41.7001.1700000000000000", "generation": "g1.1",
+                "frame": "f1.0", "selector": { "ref": 1 }, "action": "press",
+            });
+            let reply = handle_in(&mut session, &mut fixture, &request);
+            assert_eq!(reply["ok"], false, "{op}: {reply}");
+            assert_eq!(code(&reply), "not_armed", "{op}: {reply}");
+        }
+        assert!(fixture.pressed.is_empty(), "nothing was pressed");
+        assert_eq!(fixture.trees_read.get(), 0, "nothing was read");
+        for op in ["pause", "stop"] {
+            let reply = handle_in(&mut session, &mut fixture, &json!({ "v": 1, "op": op }));
+            assert_eq!(reply["ok"], true, "{op} always works: {reply}");
+            assert_eq!(reply["evidence"]["state"], "idle");
+        }
+    }
+
+    #[test]
+    fn the_door_of_the_app_is_closed_until_something_arms_it() {
+        let reply = crate::screen::attended_mac_handle(&json!({ "v": 1, "op": "preview" }));
+        assert_eq!(reply["ok"], false);
+        assert_eq!(reply["evidence"]["code"], "not_armed");
+        assert_eq!(state(), State::Idle);
+    }
+
+    #[test]
+    fn a_request_is_read_strictly_and_a_consent_or_a_place_in_it_is_a_key_that_is_not_known() {
+        let mut rig = Rig::armed(true);
+        let cases = [
+            (json!("preview"), "bad_request"),
+            (json!({ "op": "preview" }), "version"),
+            (json!({ "v": 2, "op": "preview" }), "version"),
+            (json!({ "v": "1", "op": "preview" }), "version"),
+            (json!({ "v": 1 }), "bad_request"),
+            (json!({ "v": 1, "op": "delete" }), "bad_request"),
+            (json!({ "v": 1, "op": "preview", "approved": true }), "unknown_key"),
+            (json!({ "v": 1, "op": "act", "consent": "yes" }), "unknown_key"),
+            (json!({ "v": 1, "op": "act", "x": 10, "y": 20 }), "unknown_key"),
+            (json!({ "v": 1, "op": "act", "selector": { "ref": 1, "x": 3 } }), "unknown_key"),
+            (json!({ "v": 1, "op": "act", "selector": { "at": [1, 2] } }), "unknown_key"),
+            (json!({ "v": 1, "op": "act", "selector": { "ref": 0 } }), "bad_request"),
+            (json!({ "v": 1, "op": "act", "selector": { "ref": 1, "role": "AXButton" } }), "bad_request"),
+            (json!({ "v": 1, "op": "act", "selector": { "role": "AXButton" } }), "bad_request"),
+            (json!({ "v": 1, "op": "act", "selector": { "role": "AXButton", "label": "" } }), "bad_request"),
+            (json!({ "v": 1, "op": "act", "selector": { "role": "AXButton", "label": "a\u{7}b" } }), "bad_request"),
+            (json!({ "v": 1, "op": "act", "selector": { "role": "AXButton", "label": "x", "nth": 99 } }), "bad_request"),
+            (json!({ "v": 1, "op": "act", "action": "drag" }), "bad_request"),
+            (json!({ "v": 1, "op": "act", "action": 7 }), "bad_request"),
+            (json!({ "v": 1, "op": "preview", "scope": "desktop" }), "bad_request"),
+            (json!({ "v": 1, "op": "preview", "thread": "a b" }), "bad_request"),
+            (json!({ "v": 1, "op": "preview", "lease": "" }), "bad_request"),
+            (json!({ "v": 1, "op": "preview", "frame": 12 }), "bad_request"),
+            (json!({ "v": 1, "op": "preview", "window": "x".repeat(MOST_ID + 1) }), "bad_request"),
+            (json!({ "v": 1, "op": "preview", "thread": "t".repeat(MOST_REQUEST) }), "bad_request"),
+        ];
+        for (request, wanted) in cases {
+            let reply = rig.ask(request.clone());
+            assert_eq!(reply["ok"], false, "{request}");
+            assert_eq!(code(&reply), wanted, "{request}: {reply}");
+        }
+        assert!(rig.fixture.pressed.is_empty());
+    }
+
+    #[test]
+    fn the_fixture_window_is_looked_at_and_its_save_button_is_pressed_through_the_tree() {
+        let mut rig = Rig::armed(true);
+        let request = rig.request("preview", json!({ "selector": { "role": "AXButton", "label": "Save" } }));
+        let reply = rig.ask(request);
+        assert_eq!(reply["ok"], true, "{reply}");
+        let tree = reply["tree"].as_str().expect("the elements as text");
+        assert!(tree.contains("AXButton \"Save\""), "{tree}");
+        assert!(!tree.contains("fixture-secret-value"), "the value of a password field is never given: {tree}");
+        let element = &reply["evidence"]["element"];
+        assert_eq!((element["role"].as_str(), element["label"].as_str()), (Some("AXButton"), Some("Save")));
+        assert_eq!(element["at"], json!([20.0, 160.0, 80.0, 28.0]), "in the points of the window");
+
+        let reply = rig.act(json!({ "role": "AXButton", "label": "Save" }));
+        assert_eq!(reply["ok"], true, "{reply}");
+        // The group is the first element of the window, and Save its fourth child.
+        assert_eq!(rig.fixture.pressed, vec![(FIXTURE_WINDOW, vec![0, 3])]);
+        assert!(rig.fixture.log.iter().any(|line| line.starts_with("attended press [5] AXButton \"Save\"")), "{:?}", rig.fixture.log);
+        let by_number = rig.act(json!({ "ref": 5 }));
+        assert_eq!(by_number["ok"], true, "{by_number}");
+        assert_eq!(rig.fixture.pressed.len(), 2);
+    }
+
+    #[test]
+    fn looking_only_is_not_acting() {
+        let mut rig = Rig::armed(false);
+        let reply = rig.act(json!({ "ref": 5 }));
+        assert_eq!(code(&reply), "view_only", "{reply}");
+        assert!(rig.fixture.pressed.is_empty());
+        let request = rig.request("preview", json!({}));
+        assert_eq!(rig.ask(request)["ok"], true, "a look is still allowed");
+    }
+
+    #[test]
+    fn a_look_that_is_not_the_window_as_it_is_now_is_stale_and_nothing_is_pressed() {
+        let mut rig = Rig::armed(true);
+        let frame = rig.frame();
+        let sent = |rig: &mut Rig, frame: Value| {
+            let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+            rig.ask(request)
+        };
+        assert_eq!(code(&sent(&mut rig, json!("f1.not-a-look"))), "stale_frame");
+        let request = rig.request("act", json!({ "selector": { "ref": 5 }, "action": "press" }));
+        assert_eq!(code(&rig.ask(request)), "stale_frame", "a request with no look is the same as a wrong one");
+        // The app puts another label on the button after the agent looked.
+        rig.fixture.trees.get_mut(&FIXTURE_WINDOW).expect("the tree")[0].children[3].title = "Save and quit".into();
+        assert_eq!(code(&sent(&mut rig, json!(frame))), "stale_frame");
+        assert!(rig.fixture.pressed.is_empty());
+    }
+
+    #[test]
+    fn a_text_that_is_typed_or_a_cursor_that_moves_does_not_make_a_look_old() {
+        let mut rig = Rig::armed(true);
+        let before = rig.frame();
+        let group = &mut rig.fixture.trees.get_mut(&FIXTURE_WINDOW).expect("the tree")[0].children;
+        group[1].value = Some("Someone else".into());
+        group[1].focused = true;
+        assert_eq!(rig.frame(), before);
+    }
+
+    #[test]
+    fn the_context_of_a_request_is_compared_with_what_was_approved_not_believed() {
+        let mut rig = Rig::armed(true);
+        let frame = rig.frame();
+        for (key, wrong, what) in [
+            ("thread", "thread-2", "thread"),
+            ("lease", "lease-2", "lease"),
+            ("window", "w1.99.1", "window"),
+            ("generation", "g1.2", "generation"),
+        ] {
+            let mut request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+            request[key] = json!(wrong);
+            let reply = rig.ask(request);
+            assert_eq!(code(&reply), "context_mismatch", "{key}: {reply}");
+            assert!(reply["reason"].as_str().is_some_and(|words| words.contains(what)), "{reply}");
+            let mut request = rig.request("preview", json!({}));
+            request.as_object_mut().expect("an object").remove(key);
+            assert_eq!(code(&rig.ask(request)), "context_mismatch", "a request that leaves out the {key} is refused");
+        }
+        assert!(rig.fixture.pressed.is_empty());
+    }
+
+    #[test]
+    fn an_element_that_is_off_secret_missing_or_not_pressable_is_refused_by_what_it_is() {
+        let mut rig = Rig::armed(true);
+        let refused = |rig: &mut Rig, selector: Value| code(&rig.act(selector)).to_string();
+        assert_eq!(refused(&mut rig, json!({ "role": "AXButton", "label": "Remove" })), "disabled");
+        assert_eq!(refused(&mut rig, json!({ "role": "AXSecureTextField", "label": "Passphrase" })), "secret_field");
+        assert_eq!(refused(&mut rig, json!({ "role": "AXButton", "label": "More" })), "ambiguous");
+        assert_eq!(refused(&mut rig, json!({ "role": "AXButton", "label": "Nothing" })), "no_element");
+        assert_eq!(refused(&mut rig, json!({ "ref": 99 })), "no_element");
+        assert_eq!(refused(&mut rig, json!({ "role": "AXTextField", "label": "Name" })), "no_action");
+        assert!(rig.fixture.pressed.is_empty());
+        let second = rig.act(json!({ "role": "AXButton", "label": "More", "nth": 1 }));
+        assert_eq!(second["ok"], true, "{second}");
+        assert_eq!(rig.fixture.pressed, vec![(FIXTURE_WINDOW, vec![0, 6])]);
+    }
+
+    #[test]
+    fn the_window_of_cursio_itself_is_never_the_target() {
+        let mut fixture = Fixture::new();
+        let mut session = Session::new(Arc::new(Interlock::new()));
+        fixture.windows[0].pid = fixture.own_pid;
+        fixture.started.insert(fixture.own_pid, FIXTURE_STARTED);
+        assert!(matches!(bind_in(&mut session, &fixture, FIXTURE_WINDOW), Err(Refusal::OwnWindow)));
+        fixture.windows[0].pid = FIXTURE_PID;
+        fixture.windows[0].app = "Cursio".into();
+        assert!(matches!(bind_in(&mut session, &fixture, FIXTURE_WINDOW), Err(Refusal::OwnWindow)));
+        // The grant is refused as well, for a window that was picked before it turned out to be Cursio's.
+        let grant = Grant {
+            thread: "thread-1".into(),
+            lease: "lease-1".into(),
+            target: Target::Window { window: fixture_token(), generation: "g1.1".into() },
+            acts: true,
+            seconds: 60,
+        };
+        assert!(matches!(arm_in(&mut session, &mut fixture, grant), Err(Refusal::OwnWindow)));
+        assert_eq!(session.state(), State::Idle);
+    }
+
+    #[test]
+    fn a_pause_flushes_and_going_on_needs_the_person_and_a_new_look() {
+        let mut rig = Rig::armed(true);
+        let old = rig.frame();
+        let paused = rig.ask(rig.request("pause", json!({})));
+        assert_eq!((paused["ok"].as_bool(), paused["evidence"]["state"].as_str()), (Some(true), Some("paused")));
+        let request = rig.request("act", json!({ "frame": old, "selector": { "ref": 5 }, "action": "press" }));
+        assert_eq!(code(&rig.ask(request)), "paused");
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "paused", "not even a look while it is paused");
+        // The agent cannot go on by itself.
+        assert_eq!(code(&rig.ask(rig.request("resume", json!({})))), "paused");
+        assert_eq!(state_of(&rig), State::Paused(Why::Asked));
+        // The host says the person said go on.
+        rig.session.interlock.allow_resume();
+        let resumed = rig.ask(rig.request("resume", json!({})));
+        assert_eq!(resumed["ok"], true, "{resumed}");
+        assert!(resumed["evidence"].get("frame").is_none(), "no look is given with the go-on");
+        // What was seen before the pause is not the look of now.
+        let request = rig.request("act", json!({ "frame": old, "selector": { "ref": 5 }, "action": "press" }));
+        assert_eq!(code(&rig.ask(request)), "stale_frame");
+        assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+        assert_eq!(rig.fixture.pressed.len(), 1);
+    }
+
+    fn state_of(rig: &Rig) -> State {
+        rig.session.state()
+    }
+
+    #[test]
+    fn going_on_is_revalidated_and_a_window_that_went_keeps_the_lease_paused() {
+        let mut rig = Rig::armed(true);
+        rig.ask(rig.request("pause", json!({})));
+        rig.session.interlock.allow_resume();
+        rig.fixture.windows.clear();
+        assert_eq!(code(&rig.ask(rig.request("resume", json!({})))), "window_gone");
+        assert_eq!(state_of(&rig), State::Paused(Why::Asked), "it stays paused, and the person's go-on is not spent");
+        assert!(rig.session.interlock.may_resume());
+    }
+
+    #[test]
+    fn a_stop_ends_the_lease_and_a_new_one_needs_a_new_yes() {
+        let mut rig = Rig::armed(true);
+        let stopped = rig.ask(rig.request("stop", json!({})));
+        assert_eq!(stopped["evidence"]["state"], "idle");
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "not_armed");
+        assert!(rig.fixture.log.iter().any(|line| line == "attended: stopped"));
+        let again = grant(&rig.bound, true);
+        arm_in(&mut rig.session, &mut rig.fixture, again).expect("the host may arm again");
+        assert!(rig.frame().starts_with("f1."), "the new lease is looked at afresh");
+    }
+
+    #[test]
+    fn only_one_lease_at_a_time_and_a_lease_has_an_end() {
+        let mut rig = Rig::armed(true);
+        let second = grant(&rig.bound, true);
+        assert!(matches!(arm_in(&mut rig.session, &mut rig.fixture, second), Err(Refusal::Busy)));
+        rig.fixture.clock += 600 * 1000;
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "expired");
+        assert_eq!(state_of(&rig), State::Idle);
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "not_armed");
+    }
+
+    #[test]
+    fn a_lease_is_never_longer_than_the_longest_and_needs_a_time_a_thread_and_a_lease() {
+        let mut rig = Rig::armed(true);
+        rig.session.clear();
+        let mut long = grant(&rig.bound, true);
+        long.seconds = 24 * 3600;
+        arm_in(&mut rig.session, &mut rig.fixture, long).expect("armed");
+        rig.fixture.clock += LONGEST_LEASE * 1000;
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "expired");
+        for broken in [
+            Grant { seconds: 0, ..grant(&rig.bound, true) },
+            Grant { thread: String::new(), ..grant(&rig.bound, true) },
+            Grant { lease: String::new(), ..grant(&rig.bound, true) },
+            Grant { target: Target::Window { window: "nonsense".into(), generation: rig.bound.generation.clone() }, ..grant(&rig.bound, true) },
+            Grant { target: Target::Window { window: rig.bound.window.clone(), generation: "g1.9".into() }, ..grant(&rig.bound, true) },
+        ] {
+            assert!(arm_in(&mut rig.session, &mut rig.fixture, broken).is_err());
+            assert_eq!(state_of(&rig), State::Idle, "a grant that is refused leaves nothing armed");
+        }
+    }
+
+    #[test]
+    fn a_window_that_is_gone_or_is_another_process_is_not_the_one_that_was_approved() {
+        let mut rig = Rig::armed(true);
+        let original = rig.fixture.windows.clone();
+        rig.fixture.windows[0].pid = 7002;
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "window_gone");
+        rig.fixture.windows[0] = Window { alpha: 0.0, ..original[0].clone() };
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "window_gone", "glass nobody can see is not a window");
+        rig.fixture.windows.clear();
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "window_gone");
+        rig.fixture.windows = original;
+        assert_eq!(rig.ask(rig.request("preview", json!({})))["ok"], true);
+    }
+
+    #[test]
+    fn without_accessibility_nothing_is_read_or_done() {
+        let mut rig = Rig::armed(true);
+        rig.fixture.control = false;
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "no_accessibility");
+        assert_eq!(rig.fixture.trees_read.get(), 0);
+        rig.fixture.control = true;
+        assert_eq!(rig.ask(rig.request("preview", json!({})))["ok"], true);
+    }
+
+    #[test]
+    fn a_window_has_nothing_to_say_of_a_display_and_no_scope_is_guessed() {
+        let mut rig = Rig::armed(true);
+        let request = rig.request("preview", json!({ "scope": "display" }));
+        assert_eq!(code(&rig.ask(request)), "scope");
+        let request = rig.request("preview", json!({ "scope": "window" }));
+        assert_eq!(rig.ask(request)["ok"], true);
+    }
+
+    #[test]
+    fn a_panic_ends_the_lease_and_is_answered_with_a_refusal() {
+        struct Breaks(Fixture);
+        impl Mac for Breaks {
+            fn own_pid(&self) -> i32 {
+                self.0.own_pid()
+            }
+            fn can_control(&self) -> bool {
+                self.0.can_control()
+            }
+            fn windows(&self) -> Result<Vec<Window>, String> {
+                self.0.windows()
+            }
+            fn front(&self) -> Option<Front> {
+                self.0.front()
+            }
+            fn displays(&self) -> Result<Vec<Display>, String> {
+                self.0.displays()
+            }
+            fn started(&self, pid: i32) -> Option<u64> {
+                self.0.started(pid)
+            }
+            fn tree(&self, _: &Window, _: usize) -> Result<Vec<AxNode>, String> {
+                panic!("a fault in the platform")
+            }
+            fn press(&mut self, window: &Window, path: &[usize]) -> Result<(), String> {
+                self.0.press(window, path)
+            }
+            fn can_record(&self) -> bool {
+                self.0.can_record()
+            }
+            fn picture_dir(&mut self) -> Result<PathBuf, String> {
+                self.0.picture_dir()
+            }
+            fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String> {
+                self.0.window_picture(window, out, widest)
+            }
+            fn display_picture(&mut self, display: &Display, out: &Path, widest: u32) -> Result<(), String> {
+                self.0.display_picture(display, out, widest)
+            }
+            fn can_watch(&self) -> bool {
+                self.0.can_watch()
+            }
+            fn watch(&self, interlock: &Arc<Interlock>, seconds: u64) -> Result<(), String> {
+                self.0.watch(interlock, seconds)
+            }
+            fn unwatch(&self) {
+                self.0.unwatch()
+            }
+            fn watching(&self) -> bool {
+                self.0.watching()
+            }
+            fn note(&mut self, what: &str) {
+                self.0.note(what)
+            }
+            fn now_ms(&self) -> u64 {
+                self.0.now_ms()
+            }
+        }
+        let mut rig = Rig::armed(true);
+        let mut breaks = Breaks(std::mem::replace(&mut rig.fixture, Fixture::new()));
+        let request = rig.request("preview", json!({}));
+        let reply = guarded(&mut rig.session, &mut breaks, &request);
+        assert_eq!((reply["ok"].as_bool(), code(&reply)), (Some(false), "internal"));
+        assert_eq!(state_of(&rig), State::Idle);
+    }
+
+    #[test]
+    fn a_pause_keeps_its_first_reason_and_a_take_back_needs_a_new_yes() {
+        for why in [Why::Asked, Why::Manual, Why::Focus] {
+            let mut rig = Rig::armed(true);
+            assert_eq!(rig.session.interlock.pause(why), State::Paused(why));
+            assert_eq!(rig.session.interlock.pause(Why::Asked), State::Paused(why), "a second reason does not take the first one's place");
+            assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "paused", "{why:?}");
+        }
+        let mut rig = Rig::armed(true);
+        let old = rig.frame();
+        assert_eq!(rig.session.interlock.revoke(), State::Revoked);
+        for op in ["preview", "act", "resume"] {
+            assert_eq!(code(&rig.ask(rig.request(op, json!({})))), "revoked", "{op}");
+        }
+        rig.session.interlock.allow_resume();
+        assert_eq!(code(&rig.ask(rig.request("resume", json!({})))), "revoked", "a take-back is not a pause that can be gone on from");
+        let again = grant(&rig.bound, true);
+        arm_in(&mut rig.session, &mut rig.fixture, again).expect("a new yes arms it again");
+        assert_eq!(state_of(&rig), State::Running);
+        let request = rig.request("act", json!({ "frame": old, "selector": { "ref": 5 }, "action": "press" }));
+        assert_eq!(code(&rig.ask(request)), "stale_frame", "a look from before the take-back is not good any more");
+        assert!(rig.fixture.pressed.is_empty());
+    }
+
+    #[test]
+    fn the_host_is_told_which_window_it_picked_and_what_it_is_called() {
+        let mut rig = Rig::armed(true);
+        let bound = &rig.bound;
+        assert_eq!(bound.window, fixture_token());
+        assert_eq!(bound.generation, "g1.1");
+        assert_eq!((bound.app.as_str(), bound.title.as_str()), ("Fixture App", "Fixture Window"));
+        assert!(matches!(bind_in(&mut rig.session, &rig.fixture, FIXTURE_WINDOW + 1), Err(Refusal::NoWindow)));
+        assert!(matches!(bind_in(&mut rig.session, &rig.fixture, 0), Err(Refusal::NoWindow)));
+    }
+
+    #[test]
+    fn the_hosts_own_door_turns_away_what_is_not_a_window_or_a_grant_before_it_touches_the_screen() {
+        assert!(bind(0).is_err(), "0 is no window, so the screen is not even asked");
+        let no_thread = Grant {
+            thread: String::new(),
+            lease: "lease-1".into(),
+            target: Target::Window { window: "w1.1.1.1".into(), generation: "g1.1".into() },
+            acts: true,
+            seconds: 60,
+        };
+        assert!(arm(no_thread).is_err());
+        allow_resume();
+        disarm();
+        assert_eq!(state(), State::Idle);
+    }
+
+    #[test]
+    fn a_window_is_named_by_its_number_its_process_and_when_that_process_began() {
+        let token = fixture_token();
+        assert_eq!(token, "w1.41.7001.1700000000000000");
+        assert_eq!(Identity::parse(&token), Some(Identity { window: FIXTURE_WINDOW, pid: FIXTURE_PID, started: FIXTURE_STARTED }));
+        for broken in ["", "w1.41.7001", "w1.41.7001.1.2", "w2.41.7001.1", "w1.x.7001.1", "w1.41.-5.1", "w1.0.7001.1", "w1.41.0.1", "w1.41.7001.", "41.7001.1"] {
+            assert_eq!(Identity::parse(broken), None, "{broken:?}");
+        }
+        assert_eq!((generation_number("g1.7"), generation_number("g2.7"), generation_number("g1.")), (Some(7), None, None));
+    }
+
+    #[test]
+    fn the_start_of_a_process_can_be_read_for_this_one_and_not_for_one_that_is_not_there() {
+        let own = std::process::id() as i32;
+        let first = process_started(own).expect("this process began at some time");
+        assert_eq!(process_started(own), Some(first), "it does not change while the process lives");
+        assert!(first > 1_000_000_000_000_000, "microseconds since 1970, not seconds");
+        for no_process in [0, -1, i32::MAX] {
+            assert_eq!(process_started(no_process), None, "{no_process}");
+        }
+    }
+
+    #[test]
+    fn a_pid_that_another_process_came_to_have_is_not_the_process_that_was_approved() {
+        let mut rig = Rig::armed(true);
+        rig.fixture.started.insert(FIXTURE_PID, FIXTURE_STARTED + 5_000_000);
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "window_gone");
+        rig.fixture.started.insert(FIXTURE_PID, FIXTURE_STARTED);
+        assert_eq!(rig.ask(rig.request("preview", json!({})))["ok"], true);
+        // Before a lease: the host picks the window, the pid is taken over, and the grant is refused.
+        let mut session = Session::new(Arc::new(Interlock::new()));
+        let bound = bind_in(&mut session, &rig.fixture, FIXTURE_WINDOW).expect("bound");
+        rig.fixture.started.insert(FIXTURE_PID, FIXTURE_STARTED + 1);
+        assert!(matches!(arm_in(&mut session, &mut rig.fixture, grant(&bound, true)), Err(Refusal::NoWindow)));
+        // A process that cannot be asked when it began is not trusted either.
+        rig.fixture.started.remove(&FIXTURE_PID);
+        assert!(matches!(bind_in(&mut session, &rig.fixture, FIXTURE_WINDOW), Err(Refusal::NoWindow)));
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "window_gone");
+    }
+
+    #[test]
+    fn the_same_window_keeps_its_creation_and_each_new_one_has_a_higher_number() {
+        let mut fixture = Fixture::new();
+        fixture.add_window(42, 7002, FIXTURE_STARTED + 10);
+        let mut session = Session::new(Arc::new(Interlock::new()));
+        let first = bind_in(&mut session, &fixture, 41).expect("bound");
+        assert_eq!(bind_in(&mut session, &fixture, 41).expect("bound"), first, "picking the same window again gives the same words");
+        let second = bind_in(&mut session, &fixture, 42).expect("bound");
+        assert_eq!((first.generation.as_str(), second.generation.as_str()), ("g1.1", "g1.2"));
+        assert_ne!(first.window, second.window);
+        // Window number 41 comes to be the number of another process.
+        fixture.windows[0].pid = 7003;
+        fixture.started.insert(7003, FIXTURE_STARTED + 20);
+        let third = bind_in(&mut session, &fixture, 41).expect("bound");
+        assert_eq!((third.generation.as_str(), third.window.as_str()), ("g1.3", "w1.41.7003.1700000000000020"));
+        assert_eq!(bind_in(&mut session, &fixture, 42).expect("bound"), second, "the other window is as it was");
+    }
+
+    #[test]
+    fn what_was_approved_for_one_creation_of_a_window_number_is_not_good_for_the_next() {
+        let mut fixture = Fixture::new();
+        let mut session = Session::new(Arc::new(Interlock::new()));
+        let old = bind_in(&mut session, &fixture, 41).expect("bound");
+        fixture.windows[0].pid = 7003;
+        fixture.started.insert(7003, FIXTURE_STARTED + 20);
+        let new = bind_in(&mut session, &fixture, 41).expect("bound");
+        assert_ne!(old.generation, new.generation);
+        let mixed = Grant { target: Target::Window { window: new.window.clone(), generation: old.generation.clone() }, ..grant(&new, true) };
+        assert!(matches!(arm_in(&mut session, &mut fixture, mixed), Err(Refusal::Mismatch("generation"))));
+        assert!(matches!(arm_in(&mut session, &mut fixture, grant(&old, true)), Err(Refusal::NoWindow)), "the old words are of a process that is gone");
+        assert_eq!(session.state(), State::Idle);
+        arm_in(&mut session, &mut fixture, grant(&new, true)).expect("the new creation is approved by its own words");
+        assert_eq!(session.state(), State::Running);
+    }
+
+    #[test]
+    fn a_lease_is_not_served_once_the_host_has_been_given_a_newer_creation_of_its_window_number() {
+        let mut rig = Rig::armed(true);
+        let stranger = Identity { window: FIXTURE_WINDOW, pid: 7009, started: FIXTURE_STARTED + 7 };
+        let newer = rig.session.registry.creation(stranger, None);
+        assert!(newer > 1);
+        let reply = rig.ask(rig.request("preview", json!({})));
+        assert_eq!(code(&reply), "context_mismatch", "{reply}");
+        assert!(reply["reason"].as_str().is_some_and(|words| words.contains("generation")), "{reply}");
+        assert_eq!(rig.fixture.trees_read.get(), 0, "nothing of that window was read");
+    }
+
+    #[test]
+    fn the_creations_that_are_kept_are_bounded_and_the_one_being_worked_on_stays() {
+        let mut registry = Registry::new();
+        let keep = Identity { window: 1, pid: 10, started: 1 };
+        let kept = registry.creation(keep, Some(1));
+        for window in 2..(Registry::MOST as u32 + 40) {
+            registry.creation(Identity { window, pid: 10 + window as i32, started: 1 }, Some(1));
+        }
+        assert!(registry.seen.len() <= Registry::MOST);
+        assert_eq!(registry.current(keep), Some(kept));
+        assert_eq!(registry.current(Identity { window: 2, pid: 12, started: 1 }), None, "an old creation was let go");
+    }
+
+    #[test]
+    fn a_replay_is_for_the_window_of_a_new_build_and_finds_its_elements_by_what_they_are() {
+        let mut rig = Rig::armed(true);
+        let first = rig.frame();
+        let request = rig.request("replay", json!({ "frame": first, "selector": { "role": "AXButton", "label": "Save" }, "action": "press" }));
+        assert_eq!(code(&rig.ask(request)), "no_earlier_run", "nothing was done in this Thread yet");
+        assert_eq!(rig.act(json!({ "role": "AXButton", "label": "Save" }))["ok"], true);
+        // The app is built again: a new process, with a window that the person approves for the same Thread.
+        rig.ask(rig.request("stop", json!({})));
+        rig.fixture.add_window(55, 7100, FIXTURE_STARTED + 90_000_000);
+        rig.fixture.bring_to_front(55);
+        let bound = bind_in(&mut rig.session, &rig.fixture, 55).expect("bound");
+        arm_in(&mut rig.session, &mut rig.fixture, grant(&bound, true)).expect("armed");
+        rig.bound = bound;
+        let frame = rig.frame();
+        let by_number = rig.request("replay", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+        assert_eq!(code(&rig.ask(by_number)), "needs_lookup");
+        let step = rig.request("replay", json!({ "frame": frame, "selector": { "role": "AXButton", "label": "Save" }, "action": "press" }));
+        let reply = rig.ask(step);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(reply["evidence"]["acted"]["replay"], true);
+        assert_eq!(rig.fixture.pressed, vec![(FIXTURE_WINDOW, vec![0, 3]), (55, vec![0, 3])]);
+        // The next step goes on in the same lease, on the same new window.
+        let frame = rig.frame();
+        let step = rig.request("replay", json!({ "frame": frame, "selector": { "role": "AXButton", "label": "More", "nth": 1 }, "action": "press" }));
+        assert_eq!(rig.ask(step)["ok"], true);
+        assert_eq!(rig.fixture.pressed.last(), Some(&(55, vec![0, 6])));
+    }
+
+    #[test]
+    fn a_replay_on_the_window_the_steps_were_done_on_or_in_another_thread_is_refused() {
+        let mut rig = Rig::armed(true);
+        assert_eq!(rig.act(json!({ "role": "AXButton", "label": "Save" }))["ok"], true);
+        rig.ask(rig.request("stop", json!({})));
+        let again = grant(&rig.bound, true);
+        arm_in(&mut rig.session, &mut rig.fixture, again).expect("armed again on the same window");
+        let frame = rig.frame();
+        let step = rig.request("replay", json!({ "frame": frame, "selector": { "role": "AXButton", "label": "Save" }, "action": "press" }));
+        assert_eq!(code(&rig.ask(step)), "same_window");
+        // Another Thread has done nothing before, whatever window it is given.
+        rig.ask(rig.request("stop", json!({})));
+        rig.fixture.add_window(55, 7100, FIXTURE_STARTED + 90_000_000);
+        rig.fixture.bring_to_front(55);
+        let bound = bind_in(&mut rig.session, &rig.fixture, 55).expect("bound");
+        let other = Grant { thread: "thread-2".into(), ..grant(&bound, true) };
+        arm_in(&mut rig.session, &mut rig.fixture, other).expect("armed");
+        let context = json!({ "v": 1, "thread": "thread-2", "lease": "lease-1", "window": bound.window, "generation": bound.generation });
+        let say = |rig: &mut Rig, op: &str, rest: Value| {
+            let mut request = context.clone();
+            request["op"] = json!(op);
+            if let (Some(into), Some(from)) = (request.as_object_mut(), rest.as_object()) {
+                into.extend(from.clone());
+            }
+            handle_in(&mut rig.session, &mut rig.fixture, &request)
+        };
+        let looked = say(&mut rig, "preview", json!({}));
+        let frame = looked["evidence"]["frame"].as_str().expect("a frame").to_string();
+        let step = json!({ "frame": frame, "selector": { "role": "AXButton", "label": "Save" }, "action": "press" });
+        assert_eq!(code(&say(&mut rig, "replay", step)), "no_earlier_run");
+        assert_eq!(rig.fixture.pressed.len(), 1, "only the first step was ever done");
+    }
+
+    #[test]
+    fn a_refused_act_is_written_down_by_its_code_and_never_by_the_words_of_the_agent() {
+        let mut rig = Rig::armed(true);
+        let reply = rig.act(json!({ "role": "AXButton", "label": "zz-the-agents-own-words-zz" }));
+        assert_eq!(code(&reply), "no_element");
+        assert!(rig.fixture.log.iter().any(|line| line == "attended: refused no_element"), "{:?}", rig.fixture.log);
+        assert!(rig.fixture.log.iter().all(|line| !line.contains("zz-the-agents")), "{:?}", rig.fixture.log);
+    }
+
+    /// The Save button of the fixture form, to be changed by a test.
+    fn save_of(fixture: &mut Fixture) -> &mut AxNode {
+        &mut fixture.trees.get_mut(&FIXTURE_WINDOW).expect("the form of the fixture window")[0].children[3]
+    }
+
+    fn in_front(pid: i32) -> Option<Front> {
+        Some(Front { name: "Made-up App".into(), bundle: None, pid: Some(pid) })
+    }
+
+    #[test]
+    fn an_action_is_sent_only_while_its_window_is_the_one_in_front() {
+        // Another app has the keyboard, or Cursio itself (the Thread the person is reading).
+        for other in [in_front(9000), in_front(4242)] {
+            let mut rig = Rig::armed(true);
+            rig.fixture.front = other;
+            let reply = rig.act(json!({ "ref": 5 }));
+            assert_eq!(code(&reply), "paused", "{reply}");
+            assert_eq!(state_of(&rig), State::Paused(Why::Focus));
+            assert!(rig.fixture.pressed.is_empty());
+            assert!(rig.fixture.log.iter().all(|line| !line.starts_with("attended press")), "{:?}", rig.fixture.log);
+            // Going on while the window still is not in front is turned away, and the person's yes is kept for when it is.
+            rig.session.interlock.allow_resume();
+            assert_eq!(code(&rig.ask(rig.request("resume", json!({})))), "paused");
+            assert_eq!(state_of(&rig), State::Paused(Why::Focus));
+            assert!(rig.session.interlock.may_resume());
+            rig.fixture.front = in_front(FIXTURE_PID);
+            assert_eq!(rig.ask(rig.request("resume", json!({})))["ok"], true);
+            assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+            assert_eq!(rig.fixture.pressed.len(), 1);
+        }
+    }
+
+    #[test]
+    fn an_app_in_front_that_the_system_cannot_name_is_not_guessed_at() {
+        let mut rig = Rig::armed(true);
+        rig.fixture.front = None;
+        assert_eq!(code(&rig.act(json!({ "ref": 5 }))), "platform");
+        assert_eq!(state_of(&rig), State::Running, "nothing was seen that a pause could be for");
+        rig.fixture.front = Some(Front { name: "Fixture App".into(), bundle: None, pid: None });
+        assert_eq!(code(&rig.act(json!({ "ref": 5 }))), "platform", "a name alone is not the process");
+        assert!(rig.fixture.pressed.is_empty());
+        rig.fixture.front = in_front(FIXTURE_PID);
+        assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+    }
+
+    #[test]
+    fn an_element_under_another_window_is_not_pressed_and_glass_or_a_window_behind_is_not_over_it() {
+        let mut rig = Rig::armed(true);
+        // A window of another app, in front, over where Save is.
+        rig.fixture.put_in_front(90, (100.0, 200.0, 300.0, 100.0), 1.0);
+        let reply = rig.act(json!({ "ref": 5 }));
+        assert_eq!(code(&reply), "occluded", "{reply}");
+        assert_eq!(state_of(&rig), State::Running, "a covered element is a refusal and not a pause");
+        assert!(rig.fixture.pressed.is_empty());
+        // A corner that is under a window is enough: the person could not see what is pressed.
+        rig.fixture.windows[0].x = 170.0;
+        rig.fixture.windows[0].y = 255.0;
+        assert_eq!(code(&rig.act(json!({ "ref": 5 }))), "occluded");
+        // Clear glass over it is nothing a person would see.
+        rig.fixture.windows[0].alpha = 0.0;
+        assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+        // And a window that is behind is not over it.
+        rig.fixture.windows[0].alpha = 1.0;
+        let cover = rig.fixture.windows.remove(0);
+        rig.fixture.windows.push(cover);
+        assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+        assert_eq!(rig.fixture.pressed.len(), 2);
+    }
+
+    #[test]
+    fn an_element_with_no_place_or_outside_its_window_or_the_screen_is_not_pressed() {
+        let mut rig = Rig::armed(true);
+        let places = [
+            (None, "occluded"),
+            (Some((120.0, 240.0, 0.0, 0.0)), "occluded"),
+            // On the screen, but not in the window: what is there is not this window.
+            (Some((900.0, 600.0, 80.0, 28.0)), "occluded"),
+            (Some((3000.0, 3000.0, 80.0, 28.0)), "off_screen"),
+        ];
+        for (frame, refused) in places {
+            save_of(&mut rig.fixture).frame = frame;
+            let reply = rig.act(json!({ "ref": 5 }));
+            assert_eq!(code(&reply), refused, "{frame:?}: {reply}");
+            assert_eq!(state_of(&rig), State::Running);
+        }
+        assert!(rig.fixture.pressed.is_empty());
+        save_of(&mut rig.fixture).frame = Some((120.0, 240.0, 80.0, 28.0));
+        assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+    }
+
+    #[test]
+    fn a_window_that_moved_while_it_was_looked_at_is_not_acted_on() {
+        let mut rig = Rig::armed(true);
+        // An act reads the windows three times: for its own look, for the check of the window, and for the screen just before the action.
+        let reads = rig.fixture.windows_read.get();
+        rig.fixture.window_moves_at.set(Some(reads + 3));
+        let reply = rig.act(json!({ "ref": 5 }));
+        assert_eq!(code(&reply), "stale_frame", "{reply}");
+        assert_eq!(rig.fixture.windows_read.get(), reads + 3, "it was the screen just before the action that showed the move");
+        assert!(rig.fixture.pressed.is_empty());
+        // Where it is now is where the next look finds it.
+        rig.fixture.window_moves_at.set(None);
+        rig.fixture.move_window(FIXTURE_WINDOW, 30.0);
+        assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+    }
+
+    #[test]
+    fn a_screen_that_changed_since_the_look_or_has_no_known_scale_stops_the_action() {
+        // Another scale between the look and the action.
+        let mut rig = Rig::armed(true);
+        let reads = rig.fixture.displays_read.get();
+        rig.fixture.displays_change_at.set(Some(reads + 3));
+        let reply = rig.act(json!({ "ref": 5 }));
+        assert_eq!(code(&reply), "display_changed", "{reply}");
+        assert_eq!(rig.fixture.displays_read.get(), reads + 3, "it was the screen just before the action that showed the change");
+        assert!(rig.fixture.pressed.is_empty());
+        // A look from before the change is not a look of the screen there is now.
+        let mut rig = Rig::armed(true);
+        let old = rig.frame();
+        rig.fixture.displays[0].scale = 1.0;
+        let request = rig.request("act", json!({ "frame": old, "selector": { "ref": 5 }, "action": "press" }));
+        assert_eq!(code(&rig.ask(request)), "stale_frame");
+        // A scale that the system does not tell is not a scale of 1.
+        rig.fixture.displays[0].scale = 0.0;
+        assert_eq!(code(&rig.act(json!({ "ref": 5 }))), "display_changed");
+        // With no screen on there is no place that a person could see.
+        let screens = std::mem::take(&mut rig.fixture.displays);
+        assert_eq!(code(&rig.act(json!({ "ref": 5 }))), "off_screen");
+        assert!(rig.fixture.pressed.is_empty());
+        rig.fixture.displays = screens;
+        rig.fixture.displays[0].scale = 2.0;
+        assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+    }
+
+    #[test]
+    fn a_window_that_cannot_be_seen_is_not_the_window_that_was_approved() {
+        let mut rig = Rig::armed(true);
+        rig.fixture.windows[0].alpha = 0.0;
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "window_gone");
+        rig.fixture.windows[0].alpha = 1.0;
+        rig.fixture.windows[0].width = 2.0;
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "window_gone");
+    }
+
+    #[test]
+    fn the_screens_of_this_computer_can_be_read_and_each_has_a_size_and_a_scale_or_none() {
+        for screen in read_displays().unwrap_or_default() {
+            assert!(screen.width > 0.0 && screen.height > 0.0, "{screen:?}");
+            assert!(screen.scale == 0.0 || screen.scale_is_known(), "{screen:?}");
+        }
+    }
+
+    #[test]
+    fn a_show_tells_where_the_element_is_and_does_nothing_to_it() {
+        // A lease for looking only is enough.
+        let mut rig = Rig::armed(false);
+        assert_eq!(highlight(), None, "nothing is shown by an adapter that was not armed");
+        let request = rig.request("show", json!({ "selector": { "role": "AXButton", "label": "Save" } }));
+        let reply = rig.ask(request);
+        assert_eq!(reply["ok"], true, "{reply}");
+        let shown = &reply["evidence"]["highlight"];
+        assert_eq!(shown["screen"], json!([120.0, 240.0, 80.0, 28.0]));
+        assert_eq!(shown["at"], json!([20.0, 160.0, 80.0, 28.0]));
+        assert_eq!(shown["label"], "Save");
+        assert!(rig.fixture.pressed.is_empty(), "a highlight sends nothing to the window");
+        assert!(rig.fixture.log.iter().all(|line| !line.starts_with("attended press")), "{:?}", rig.fixture.log);
+        let mark = highlight_in(&rig.session, &rig.fixture).expect("the host has a mark to draw");
+        assert_eq!((mark.window, mark.label.as_str(), mark.at), (FIXTURE_WINDOW, "Save", (120.0, 240.0, 80.0, 28.0)));
+        // It is gone after its few seconds.
+        rig.fixture.clock += SHOWN_FOR_MS - 1;
+        assert!(highlight_in(&rig.session, &rig.fixture).is_some());
+        rig.fixture.clock += 1;
+        assert_eq!(highlight_in(&rig.session, &rig.fixture), None);
+    }
+
+    #[test]
+    fn a_highlight_goes_when_the_lease_is_paused_stopped_or_taken_back() {
+        for end in ["pause", "stop", "revoke"] {
+            let mut rig = Rig::armed(true);
+            let request = rig.request("show", json!({ "selector": { "ref": 5 } }));
+            assert_eq!(rig.ask(request)["ok"], true);
+            assert!(highlight_in(&rig.session, &rig.fixture).is_some());
+            if end == "revoke" {
+                rig.session.interlock.revoke();
+            } else {
+                rig.ask(rig.request(end, json!({})));
+            }
+            assert_eq!(highlight_in(&rig.session, &rig.fixture), None, "after {end}");
+        }
+        // A new one takes the place of the old.
+        let mut rig = Rig::armed(true);
+        for label in [5, 6] {
+            let request = rig.request("show", json!({ "selector": { "ref": label } }));
+            rig.ask(request);
+        }
+        assert_eq!(highlight_in(&rig.session, &rig.fixture).map(|mark| mark.label), Some("Remove".to_string()));
+    }
+
+    #[test]
+    fn a_show_needs_a_selector_and_an_element_that_can_be_seen() {
+        let mut rig = Rig::armed(false);
+        assert_eq!(code(&rig.ask(rig.request("show", json!({})))), "bad_request");
+        assert_eq!(code(&rig.ask(rig.request("show", json!({ "selector": { "ref": 99 } })))), "no_element");
+        rig.fixture.put_in_front(90, (100.0, 200.0, 300.0, 100.0), 1.0);
+        let covered = rig.request("show", json!({ "selector": { "ref": 5 } }));
+        assert_eq!(code(&rig.ask(covered.clone())), "occluded");
+        assert_eq!(highlight_in(&rig.session, &rig.fixture), None);
+        // A window that does not have the keyboard can still be shown where it is seen, and is not paused for it.
+        rig.fixture.windows.remove(0);
+        rig.fixture.front = in_front(9000);
+        assert_eq!(rig.ask(covered.clone())["ok"], true);
+        assert_eq!(state_of(&rig), State::Running);
+        rig.ask(rig.request("pause", json!({})));
+        assert_eq!(code(&rig.ask(covered)), "paused");
+    }
+
+    #[test]
+    fn the_adapter_has_no_way_to_move_the_mouse_type_or_post_an_event() {
+        let source = include_str!("attended_mac.rs");
+        let code = source.split("#[cfg(test)]").next().expect("the code comes first");
+        for word in [
+            "CGEventPost",
+            "CGEventCreateMouseEvent",
+            "CGEventCreateKeyboardEvent",
+            "CGWarpMouseCursorPosition",
+            "osascript",
+            "System Events",
+            "cliclick",
+            "enigo",
+            "Desktop",
+            "move_to",
+            "type_text",
+            "new_mouse_event",
+            "new_keyboard_event",
+            "CGEvent::new",
+            ".post(",
+            "CGEventTapOptions::Default",
+        ] {
+            assert!(!code.contains(word), "the adapter names `{word}`");
+        }
+        // It may hear the person's hands (that came with the take-over), and only hear: a tap that cannot change or drop what it hears.
+        assert!(code.contains("CGEventTapOptions::ListenOnly"));
+        // Of the platform it uses the list of windows, the app in front, the tree, the press of one element, and (for the pictures) the
+        // permission, the capture and the shrinking of one: nothing that clicks at a place or types a key. The last three came with the
+        // pictures. The three names of the listening (`watch`, `unwatch`, `watching`) in the list below came with the take-over: they hear the
+        // person and do nothing to the computer.
+        let mut used: Vec<&str> = code
+            .split("platform::")
+            .skip(1)
+            .filter_map(|rest| rest.split(|letter: char| !(letter.is_alphanumeric() || letter == '_')).next())
+            .collect();
+        used.sort_unstable();
+        used.dedup();
+        assert_eq!(used, ["can_control", "can_record", "capture", "front", "press_element", "resize", "tree", "windows"]);
+        // And what it is given to do with the computer is only this.
+        let seam = code.split("trait Mac {").nth(1).and_then(|rest| rest.split("\n}\n").next()).expect("the seam of the platform");
+        let mut names: Vec<&str> = seam
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("fn "))
+            .filter_map(|rest| rest.split('(').next())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            [
+                "can_control",
+                "can_record",
+                "can_watch",
+                "display_picture",
+                "displays",
+                "front",
+                "note",
+                "now_ms",
+                "own_pid",
+                "picture_dir",
+                "press",
+                "started",
+                "tree",
+                "unwatch",
+                "watch",
+                "watching",
+                "window_picture",
+                "windows"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_window_that_has_a_twin_is_not_told_apart_and_nothing_is_done_in_it() {
+        let mut rig = Rig::armed(true);
+        let twin = Window { id: 61, ..rig.fixture.windows[0].clone() };
+        rig.fixture.windows.push(twin);
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "window_ambiguous");
+        let act = rig.request("act", json!({ "frame": "f1.0", "selector": { "ref": 5 }, "action": "press" }));
+        assert_eq!(code(&rig.ask(act)), "window_ambiguous");
+        assert!(rig.fixture.pressed.is_empty());
+        assert_eq!(rig.fixture.trees_read.get(), 0, "not even a look at either of them");
+        // The host cannot name it or arm it either.
+        rig.ask(rig.request("stop", json!({})));
+        assert!(matches!(bind_in(&mut rig.session, &rig.fixture, FIXTURE_WINDOW), Err(Refusal::TwinWindow)));
+        let again = grant(&rig.bound, true);
+        assert!(matches!(arm_in(&mut rig.session, &mut rig.fixture, again), Err(Refusal::TwinWindow)));
+        // A window that differs by its title, by more than two points, by its app, or that cannot be seen is not a twin.
+        type Change = fn(&mut Window);
+        let cases: [(&str, Change); 4] = [
+            ("title", |window| window.title = "Another Window".into()),
+            ("place", |window| window.x += 3.0),
+            ("app", |window| window.pid = 7500),
+            ("glass", |window| window.alpha = 0.0),
+        ];
+        for (what, change) in cases {
+            let mut rig = Rig::armed(true);
+            let mut other = Window { id: 61, ..rig.fixture.windows[0].clone() };
+            change(&mut other);
+            rig.fixture.windows.push(other);
+            assert_eq!(rig.ask(rig.request("preview", json!({})))["ok"], true, "a window that differs in its {what}");
+        }
+    }
+
+    #[test]
+    fn elements_that_are_not_in_the_approved_window_are_not_read() {
+        let mut rig = Rig::armed(true);
+        // The system guessed another window of the app: its elements are somewhere else on the screen.
+        shift(rig.fixture.trees.get_mut(&FIXTURE_WINDOW).expect("the form"), 1000.0);
+        let reply = rig.ask(rig.request("preview", json!({})));
+        assert_eq!(code(&reply), "tree_mismatch", "{reply}");
+        assert!(reply.get("tree").is_none_or(Value::is_null), "nothing of that window is shown: {reply}");
+        let act = rig.request("act", json!({ "frame": "f1.0", "selector": { "ref": 5 }, "action": "press" }));
+        assert_eq!(code(&rig.ask(act)), "tree_mismatch");
+        assert_eq!(code(&rig.ask(rig.request("show", json!({ "selector": { "ref": 5 } })))), "tree_mismatch");
+        // Elements that have no place cannot be told to be in the window.
+        let mut rig = Rig::armed(true);
+        rig.fixture.trees.get_mut(&FIXTURE_WINDOW).expect("the form")[0].frame = None;
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "tree_mismatch");
+        // A window with nothing in it has nothing to give away.
+        rig.fixture.trees.insert(FIXTURE_WINDOW, Vec::new());
+        let reply = rig.ask(rig.request("preview", json!({})));
+        assert_eq!((reply["ok"].as_bool(), reply["evidence"]["elements"].as_u64()), (Some(true), Some(0)), "{reply}");
+        // Scrolled-away content is inside an element that is itself in the window: the roots are what count.
+        let mut rig = Rig::armed(true);
+        rig.fixture.trees.get_mut(&FIXTURE_WINDOW).expect("the form")[0].children[0].frame = Some((100.0, 3000.0, 300.0, 20.0));
+        assert_eq!(rig.ask(rig.request("preview", json!({})))["ok"], true);
+    }
+
+    #[test]
+    fn a_window_with_a_tree_to_work_with_is_not_pictured() {
+        let mut rig = Rig::armed(true);
+        let reply = rig.ask(rig.request("preview", json!({})));
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert!(reply["evidence"].get("image").is_none(), "the tree is enough: {reply}");
+        assert_eq!(rig.fixture.pictures_taken, 0);
+    }
+
+    #[test]
+    fn a_window_that_its_tree_says_little_of_is_pictured_when_macos_allows_and_told_when_not() {
+        let mut rig = Rig::armed(true);
+        // A canvas: one element with no name and nothing to press.
+        rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0))]);
+        let reply = rig.ask(rig.request("preview", json!({})));
+        assert_eq!(reply["ok"], true, "{reply}");
+        let image = &reply["evidence"]["image"];
+        assert_eq!(image["available"], true, "{reply}");
+        assert_eq!((image["width"].as_u64(), image["height"].as_u64()), (Some(600), Some(400)));
+        let path = PathBuf::from(image["path"].as_str().expect("a path"));
+        assert!(path.starts_with(&rig.fixture.pictures_in) && path.exists());
+        assert_eq!(rig.fixture.pictures_taken, 1);
+        // Without the permission there is no picture, and the tree still comes: asking for it is the host's.
+        rig.fixture.record = false;
+        let reply = rig.ask(rig.request("preview", json!({})));
+        assert_eq!(reply["ok"], true, "{reply}");
+        let image = &reply["evidence"]["image"];
+        assert_eq!((image["available"].as_bool(), image["code"].as_str()), (Some(false), Some("no_recording")));
+        assert!(reply["tree"].as_str().is_some(), "{reply}");
+        assert_eq!(rig.fixture.pictures_taken, 1);
+    }
+
+    #[test]
+    fn a_screen_is_looked_at_only_under_a_lease_of_its_own_and_never_worked_on() {
+        let mut rig = Rig::on_screen();
+        let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert!(reply.get("tree").is_none(), "a screen has no tree");
+        let evidence = &reply["evidence"];
+        assert_eq!(evidence["display"], json!({ "at": [0.0, 0.0, 1440.0, 900.0], "scale": 2.0 }));
+        assert_eq!((evidence["image"]["width"].as_u64(), evidence["image"]["height"].as_u64()), (Some(1280), Some(800)));
+        // The lease is for the screen: not for a window, and nothing in it acts.
+        let window = rig.request("preview", json!({}));
+        assert_eq!(code(&rig.ask(window)), "scope");
+        for op in ["act", "replay"] {
+            let request = rig.request(op, json!({ "scope": "display", "frame": "f1.0", "selector": { "ref": 1 }, "action": "press" }));
+            assert_eq!(code(&rig.ask(request)), "view_only", "{op}");
+        }
+        let show = rig.request("show", json!({ "scope": "display", "selector": { "ref": 1 } }));
+        assert_eq!(code(&rig.ask(show)), "scope");
+        assert!(rig.fixture.pressed.is_empty());
+        assert_eq!(rig.fixture.trees_read.get(), 0, "no window was read");
+        // A grant for a screen that says it may act is not taken for one that may.
+        let mut fixture = Fixture::new();
+        let mut session = Session::new(Arc::new(Interlock::new()));
+        let bound = bind_display_in(&fixture, 1).expect("bound");
+        let target = Target::Display { display: bound.window.clone(), generation: bound.generation.clone() };
+        let acts = Grant { thread: "thread-1".into(), lease: "lease-1".into(), target, acts: true, seconds: 600 };
+        assert!(matches!(arm_in(&mut session, &mut fixture, acts), Err(Refusal::BadRequest(_))));
+        assert_eq!(session.state(), State::Idle);
+        // Going on after a pause is for the screen too, and needs no window in front.
+        rig.fixture.front = in_front(9000);
+        rig.ask(rig.request("pause", json!({})));
+        rig.session.interlock.allow_resume();
+        assert_eq!(rig.ask(rig.request("resume", json!({ "scope": "display" })))["ok"], true);
+        assert_eq!(rig.ask(rig.request("preview", json!({ "scope": "display" })))["ok"], true);
+    }
+
+    #[test]
+    fn a_window_lease_does_not_look_at_the_screen_and_a_screen_lease_does_not_name_a_window() {
+        let mut rig = Rig::armed(true);
+        let request = rig.request("preview", json!({ "scope": "display" }));
+        assert_eq!(code(&rig.ask(request)), "scope");
+        assert_eq!(rig.fixture.pictures_taken, 0);
+        assert_eq!(display_id("d1.1"), Some(1));
+        for token in ["d1.0", "d1.x", "d1.", "w1.1.2.3", "1", ""] {
+            assert_eq!(display_id(token), None, "{token}");
+        }
+        let window = Rig::on_screen();
+        assert_eq!(window.bound.window, "d1.1");
+        assert!(window.bound.generation.starts_with("c1."));
+        assert!(bind_display(u32::MAX).is_err(), "no screen of this computer has that number");
+    }
+
+    #[test]
+    fn a_screen_that_was_set_up_again_or_cannot_be_recorded_is_not_pictured() {
+        let mut rig = Rig::on_screen();
+        let look = |rig: &mut Rig| {
+            let request = rig.request("preview", json!({ "scope": "display" }));
+            rig.ask(request)
+        };
+        rig.fixture.displays[0].scale = 1.0;
+        assert_eq!(code(&look(&mut rig)), "display_changed");
+        rig.fixture.displays[0].scale = 2.0;
+        assert_eq!(look(&mut rig)["ok"], true, "back as it was");
+        // A screen plugged in is another setup, and so is one taken out.
+        rig.fixture.displays.push(Display { id: 2, x: 1440.0, y: 0.0, width: 1920.0, height: 1080.0, scale: 1.0 });
+        assert_eq!(code(&look(&mut rig)), "display_changed");
+        rig.fixture.displays.clear();
+        assert_eq!(code(&look(&mut rig)), "off_screen");
+        assert_eq!(rig.fixture.pictures_taken, 1, "only the first look was pictured");
+        // The host cannot name a screen that is not there, or one whose scale is not told.
+        let fixture = Fixture::new();
+        assert!(matches!(bind_display_in(&fixture, 9), Err(Refusal::OffScreen)));
+        let mut blind = Fixture::new();
+        blind.displays[0].scale = 0.0;
+        assert!(matches!(bind_display_in(&blind, 1), Err(Refusal::DisplayChanged)));
+        // And one that has no permission to record is refused with its own word, and nothing is made.
+        let mut rig = Rig::on_screen();
+        rig.fixture.record = false;
+        assert_eq!(code(&look(&mut rig)), "no_recording");
+        assert_eq!(rig.fixture.pictures_taken, 0);
+        // A generation that is not the one of the screens as they are is not armed.
+        let mut session = Session::new(Arc::new(Interlock::new()));
+        let mut fixture = Fixture::new();
+        let target = Target::Display { display: "d1.1".into(), generation: "c1.0000000000000000".into() };
+        let grant = Grant { thread: "thread-1".into(), lease: "lease-1".into(), target, acts: false, seconds: 600 };
+        assert!(matches!(arm_in(&mut session, &mut fixture, grant), Err(Refusal::Mismatch("generation"))));
+    }
+
+    #[test]
+    fn pictures_are_few_and_go_when_the_lease_is_paused_or_ends() {
+        let mut rig = Rig::on_screen();
+        let mut paths = Vec::new();
+        for _ in 0..5 {
+            let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
+            paths.push(PathBuf::from(reply["evidence"]["image"]["path"].as_str().expect("a path")));
+        }
+        let alive: Vec<bool> = paths.iter().map(|path| path.exists()).collect();
+        assert_eq!(alive, [false, false, true, true, true], "the last {} are kept", Pictures::MOST);
+        rig.ask(rig.request("pause", json!({})));
+        assert!(paths.iter().all(|path| !path.exists()), "a pause takes them away");
+        rig.session.interlock.allow_resume();
+        assert_eq!(rig.ask(rig.request("resume", json!({ "scope": "display" })))["ok"], true);
+        let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
+        let one = PathBuf::from(reply["evidence"]["image"]["path"].as_str().expect("a path"));
+        assert!(one.exists());
+        rig.ask(rig.request("stop", json!({})));
+        assert!(!one.exists(), "and so does the end of the lease");
+    }
+
+    #[test]
+    fn a_picture_made_while_the_person_took_over_is_dropped_and_not_given() {
+        let mut rig = Rig::on_screen();
+        rig.fixture.takes_over = Some(rig.session.interlock.clone());
+        let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
+        assert_eq!(code(&reply), "interrupted", "{reply}");
+        assert!(reply["evidence"].get("image").is_none());
+        assert!(rig.session.pictures.kept.is_empty());
+        assert_eq!(state_of(&rig), State::Paused(Why::Manual));
+        assert_eq!(std::fs::read_dir(&rig.fixture.pictures_in).map(Iterator::count).unwrap_or(0), 0, "nothing is left on the disk");
+        // The same for a window that is pictured because its tree says little.
+        let mut rig = Rig::armed(true);
+        rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0))]);
+        rig.fixture.takes_over = Some(rig.session.interlock.clone());
+        let reply = rig.ask(rig.request("preview", json!({})));
+        assert_eq!(code(&reply), "interrupted", "{reply}");
+        assert_eq!(std::fs::read_dir(&rig.fixture.pictures_in).map(Iterator::count).unwrap_or(0), 0);
+    }
+
+    #[test]
+    fn the_folder_of_pictures_is_the_persons_own_and_closed_to_others() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("cursio-attended-test-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir(&base).expect("a folder to try in");
+        let dir = base.join("pictures");
+        private_dir(&dir).expect("made");
+        assert_eq!(std::fs::metadata(&dir).expect("there").permissions().mode() & 0o777, 0o700);
+        private_dir(&dir).expect("one that is there already, and is the person's own, is used");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).expect("opened");
+        assert!(private_dir(&dir).is_err(), "one that others can open is not used");
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&dir, &link).expect("a link");
+        assert!(private_dir(&link).is_err(), "a link is not a folder of one's own");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // ---- the person's hands ---------------------------------------------------------------------------------
+
+    fn heard(kind: Kind) -> Input {
+        Input { kind, from_pid: 0, mark: 0, key: 0, moved: 0.0 }
+    }
+
+    fn drift(by: f64) -> Input {
+        Input { moved: by, ..heard(Kind::Move) }
+    }
+
+    /// What listens to the person's hands, when the lease of the rig has been running for a good while.
+    fn settled(rig: &mut Rig) -> Takeover {
+        rig.fixture.clock += 10_000;
+        Takeover::new(i64::from(rig.fixture.own_pid))
+    }
+
+    #[test]
+    fn a_button_a_key_a_drag_or_a_scroll_by_the_person_pauses_the_lease_and_what_was_asked_is_dropped() {
+        for kind in [Kind::Press, Kind::KeyDown, Kind::Drag, Kind::Scroll] {
+            let mut rig = Rig::armed(true);
+            let old = rig.frame();
+            let mut takeover = settled(&mut rig);
+            assert_eq!(takeover.hear(heard(kind), rig.fixture.clock, &rig.session.interlock), Heard::Took, "{kind:?}");
+            assert_eq!(state_of(&rig), State::Paused(Why::Manual), "{kind:?}");
+            let request = rig.request("act", json!({ "frame": old, "selector": { "ref": 5 }, "action": "press" }));
+            assert_eq!(code(&rig.ask(request)), "paused", "{kind:?}");
+            assert!(rig.fixture.pressed.is_empty(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_bump_of_the_mouse_is_not_a_hand_on_it_but_a_long_move_is() {
+        let mut rig = Rig::armed(true);
+        let mut takeover = settled(&mut rig);
+        let at = rig.fixture.clock;
+        // Five points ten times in under a second: a desk that was knocked.
+        for n in 0..10 {
+            assert_eq!(takeover.hear(drift(5.0), at + n * 90, &rig.session.interlock), Heard::Nothing);
+        }
+        assert_eq!(state_of(&rig), State::Running);
+        assert_eq!(takeover.hear(drift(12.0), at + 950, &rig.session.interlock), Heard::Took, "sixty points inside a second");
+        assert_eq!(state_of(&rig), State::Paused(Why::Manual));
+        // A mouse that creeps never adds up: each second begins afresh.
+        let mut rig = Rig::armed(true);
+        let mut takeover = settled(&mut rig);
+        let mut now = rig.fixture.clock;
+        for _ in 0..200 {
+            now += DRIFT_MS + 100;
+            assert_eq!(takeover.hear(drift(40.0), now, &rig.session.interlock), Heard::Nothing);
+        }
+        assert_eq!(state_of(&rig), State::Running);
+    }
+
+    #[test]
+    fn what_lets_go_and_the_first_moments_of_a_lease_are_no_take_over() {
+        let mut rig = Rig::armed(true);
+        let mut takeover = Takeover::new(i64::from(rig.fixture.own_pid));
+        let armed_at = rig.fixture.clock;
+        // The yes was a click or a key that may still be letting go: the first moments are not judged.
+        assert_eq!(takeover.hear(heard(Kind::KeyDown), armed_at + GRACE_MS - 1, &rig.session.interlock), Heard::Nothing);
+        assert_eq!(state_of(&rig), State::Running);
+        let release = heard(Kind::Release);
+        assert_eq!(takeover.hear(release, armed_at + 5_000, &rig.session.interlock), Heard::Nothing, "a let-go says nothing new");
+        assert_eq!(state_of(&rig), State::Running);
+        assert_eq!(takeover.hear(heard(Kind::KeyDown), armed_at + GRACE_MS, &rig.session.interlock), Heard::Took);
+        // A go on after a pause is a new yes, and a new moment that is not judged.
+        rig.session.interlock.allow_resume();
+        rig.fixture.clock = 20_000;
+        assert_eq!(rig.ask(rig.request("resume", json!({})))["ok"], true);
+        assert_eq!(takeover.hear(heard(Kind::Press), 20_000 + GRACE_MS - 1, &rig.session.interlock), Heard::Nothing);
+        assert_eq!(takeover.hear(heard(Kind::Press), 20_000 + GRACE_MS, &rig.session.interlock), Heard::Took);
+    }
+
+    #[test]
+    fn an_event_that_cursio_posted_is_not_the_persons_but_a_look_alike_is() {
+        let own = Input { from_pid: 4242, mark: OWN_INPUT_MARK, ..heard(Kind::Press) };
+        let mut rig = Rig::armed(true);
+        let mut takeover = settled(&mut rig);
+        assert_eq!(takeover.hear(own, rig.fixture.clock, &rig.session.interlock), Heard::Own);
+        assert_eq!(state_of(&rig), State::Running);
+        // The mark alone is a thing that another program can write, and a process alone says nothing of who is typing.
+        for liar in [Input { from_pid: 4243, ..own }, Input { mark: 0, ..own }, Input { mark: OWN_INPUT_MARK + 1, ..own }] {
+            let mut rig = Rig::armed(true);
+            let mut takeover = settled(&mut rig);
+            assert_eq!(takeover.hear(liar, rig.fixture.clock, &rig.session.interlock), Heard::Took, "{liar:?}");
+            assert_eq!(state_of(&rig), State::Paused(Why::Manual), "{liar:?}");
+        }
+    }
+
+    #[test]
+    fn nothing_is_heard_for_a_lease_that_is_not_running() {
+        let mut rig = Rig::armed(true);
+        rig.session.interlock.pause(Why::Asked);
+        let mut takeover = settled(&mut rig);
+        assert_eq!(takeover.hear(heard(Kind::KeyDown), rig.fixture.clock, &rig.session.interlock), Heard::Nothing);
+        assert_eq!(state_of(&rig), State::Paused(Why::Asked), "the first reason stays");
+        let idle = Interlock::new();
+        assert_eq!(takeover.hear(heard(Kind::KeyDown), 99_000, &idle), Heard::Nothing);
+        assert_eq!(idle.read().0, State::Idle);
+    }
+
+    #[test]
+    fn a_hand_on_the_mouse_in_the_last_instant_before_an_action_drops_it() {
+        let mut rig = Rig::armed(true);
+        let frame = rig.frame();
+        rig.fixture.takes_over_at_front = Some(rig.session.interlock.clone());
+        let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+        let reply = rig.ask(request);
+        assert_eq!(code(&reply), "interrupted", "{reply}");
+        assert!(rig.fixture.pressed.is_empty(), "the press that was asked for was never made");
+        assert_eq!(state_of(&rig), State::Paused(Why::Manual));
+        rig.fixture.takes_over_at_front = None;
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "paused", "and what comes after it waits");
+    }
+
+    #[test]
+    fn a_pause_that_the_hands_made_takes_the_pictures_away_at_the_next_request() {
+        let mut rig = Rig::on_screen();
+        let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
+        let path = PathBuf::from(reply["evidence"]["image"]["path"].as_str().expect("a path"));
+        assert!(path.exists());
+        let mut takeover = settled(&mut rig);
+        assert_eq!(takeover.hear(heard(Kind::KeyDown), rig.fixture.clock, &rig.session.interlock), Heard::Took);
+        assert!(path.exists(), "the thread that listens does not reach them");
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({ "scope": "display" })))), "paused");
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_lease_that_acts_is_armed_only_while_the_keyboard_and_the_mouse_can_be_watched() {
+        let mut fixture = Fixture::new();
+        fixture.watch_works = false;
+        let mut session = Session::new(Arc::new(Interlock::new()));
+        let bound = bind_in(&mut session, &fixture, FIXTURE_WINDOW).expect("the fixture window is there");
+        let refused = arm_in(&mut session, &mut fixture, grant(&bound, true)).expect_err("nobody can be watched for");
+        assert_eq!(refused.code(), "no_input_watch");
+        assert!(session.armed.is_none());
+        assert_eq!(session.state(), State::Idle, "nothing stays half armed");
+        // To look only is to act on nothing, and needs no watching.
+        arm_in(&mut session, &mut fixture, grant(&bound, false)).expect("a lease to look only");
+        assert_eq!(fixture.watches.get(), 0);
+    }
+
+    #[test]
+    fn the_watching_goes_with_the_lease_and_ends_with_it() {
+        let mut rig = Rig::armed(true);
+        assert_eq!((rig.fixture.watches.get(), rig.fixture.watching.get()), (1, true));
+        rig.ask(rig.request("stop", json!({})));
+        assert!(!rig.fixture.watching.get());
+        // A lease that ran out ends it too.
+        let mut rig = Rig::armed(true);
+        rig.fixture.clock += 601_000;
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "expired");
+        assert!(!rig.fixture.watching.get());
+    }
+
+    #[test]
+    fn if_the_watching_stops_nothing_is_done_until_it_is_back() {
+        let mut rig = Rig::armed(true);
+        let frame = rig.frame();
+        let act = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+        rig.fixture.watching.set(false);
+        assert_eq!(code(&rig.ask(act.clone())), "no_input_watch");
+        assert!(rig.fixture.pressed.is_empty());
+        assert_eq!(rig.ask(rig.request("preview", json!({})))["ok"], true, "to read is still allowed");
+        rig.fixture.watching.set(true);
+        assert_eq!(rig.ask(act)["ok"], true, "the same look is good again, since nothing happened to the window");
+        assert_eq!(rig.fixture.pressed.len(), 1);
+    }
+
+    fn escape() -> Input {
+        Input { key: KEY_ESCAPE, ..heard(Kind::KeyDown) }
+    }
+
+    #[test]
+    fn esc_twice_takes_everything_back_and_one_esc_only_pauses() {
+        let mut rig = Rig::armed(true);
+        let mut takeover = settled(&mut rig);
+        let at = rig.fixture.clock;
+        let interlock = rig.session.interlock.clone();
+        assert_eq!(takeover.hear(escape(), at, &interlock), Heard::Took, "a first Esc is a hand on the keyboard");
+        assert_eq!(state_of(&rig), State::Paused(Why::Manual));
+        assert_eq!(takeover.hear(escape(), at + DOUBLE_ESCAPE_MS, &interlock), Heard::Revoked);
+        assert_eq!(state_of(&rig), State::Revoked);
+        // Three presses are a pair and a first of the next: the third takes back nothing more.
+        assert_eq!(takeover.hear(escape(), at + DOUBLE_ESCAPE_MS + 10, &interlock), Heard::Nothing);
+        assert_eq!(state_of(&rig), State::Revoked);
+        // Two that are far apart are two first ones.
+        let mut rig = Rig::armed(true);
+        let mut takeover = settled(&mut rig);
+        let at = rig.fixture.clock;
+        let interlock = rig.session.interlock.clone();
+        assert_eq!(takeover.hear(escape(), at, &interlock), Heard::Took);
+        assert_eq!(takeover.hear(escape(), at + DOUBLE_ESCAPE_MS + 1, &interlock), Heard::Nothing);
+        assert_eq!(state_of(&rig), State::Paused(Why::Manual), "still only a pause");
+        // The late one began a new pair, and one more soon after it takes everything back.
+        assert_eq!(takeover.hear(escape(), at + DOUBLE_ESCAPE_MS + 100, &interlock), Heard::Revoked);
+    }
+
+    #[test]
+    fn esc_twice_works_for_any_pause_in_the_first_moments_and_whichever_app_has_the_keyboard() {
+        for why in [Why::Asked, Why::Manual, Why::Focus] {
+            let mut rig = Rig::armed(true);
+            rig.session.interlock.pause(why);
+            // The keyboard went to another app, and to a window that is not the lease's: nothing of it is asked.
+            rig.fixture.front = Some(Front { name: "Other App".into(), bundle: None, pid: Some(9999) });
+            let mut takeover = settled(&mut rig);
+            let at = rig.fixture.clock;
+            assert_eq!(takeover.hear(escape(), at, &rig.session.interlock), Heard::Nothing, "{why:?}");
+            assert_eq!(takeover.hear(escape(), at + 50, &rig.session.interlock), Heard::Revoked, "{why:?}");
+            assert_eq!(state_of(&rig), State::Revoked, "{why:?}");
+        }
+        // Not even the first quarter of a second after the yes is a time of no listening for it.
+        let rig = Rig::armed(true);
+        let mut takeover = Takeover::new(i64::from(rig.fixture.own_pid));
+        let armed_at = rig.fixture.clock;
+        assert_eq!(takeover.hear(escape(), armed_at + 10, &rig.session.interlock), Heard::Nothing);
+        assert_eq!(takeover.hear(escape(), armed_at + 20, &rig.session.interlock), Heard::Revoked);
+        // A lease that is not there has nothing to take back, and an Esc of Cursio's own is nobody's.
+        let idle = Interlock::new();
+        assert_eq!(takeover.hear(escape(), 90_000, &idle), Heard::Nothing);
+        assert_eq!(takeover.hear(escape(), 90_010, &idle), Heard::Nothing);
+        assert_eq!(idle.read().0, State::Idle);
+        let mut rig = Rig::armed(true);
+        let mut takeover = settled(&mut rig);
+        let own = Input { from_pid: 4242, mark: OWN_INPUT_MARK, ..escape() };
+        assert_eq!(takeover.hear(own, rig.fixture.clock, &rig.session.interlock), Heard::Own);
+        assert_eq!(takeover.hear(own, rig.fixture.clock + 10, &rig.session.interlock), Heard::Own);
+        assert_eq!(state_of(&rig), State::Running);
+    }
+
+    #[test]
+    fn what_was_asked_and_is_waiting_is_dropped_when_everything_is_taken_back() {
+        let mut rig = Rig::armed(true);
+        let frame = rig.frame();
+        let shown = rig.request("show", json!({ "selector": { "ref": 5 } }));
+        assert_eq!(rig.ask(shown)["ok"], true);
+        assert!(highlight_in(&rig.session, &rig.fixture).is_some());
+        let queued: Vec<Value> = (0..3)
+            .map(|_| rig.request("act", json!({ "frame": frame.clone(), "selector": { "ref": 5 }, "action": "press" })))
+            .collect();
+        let mut takeover = settled(&mut rig);
+        let at = rig.fixture.clock;
+        takeover.hear(escape(), at, &rig.session.interlock);
+        assert_eq!(takeover.hear(escape(), at + 100, &rig.session.interlock), Heard::Revoked);
+        for request in queued {
+            assert_eq!(code(&rig.ask(request)), "revoked");
+        }
+        assert!(rig.fixture.pressed.is_empty(), "not one of them was made");
+        assert_eq!(highlight_in(&rig.session, &rig.fixture), None, "and the mark on the screen is gone");
+        // A new yes is a new lease, and what was waiting for the old one is not good for it.
+        let again = grant(&rig.bound, true);
+        arm_in(&mut rig.session, &mut rig.fixture, again).expect("a new yes arms it again");
+        let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+        assert_eq!(code(&rig.ask(request)), "stale_frame");
+        assert!(rig.fixture.pressed.is_empty());
+    }
+
+    #[test]
+    fn a_press_that_is_being_written_down_when_the_person_takes_everything_back_is_not_made() {
+        let mut rig = Rig::armed(true);
+        let frame = rig.frame();
+        rig.fixture.takes_back_at_note = Some(rig.session.interlock.clone());
+        let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+        let reply = rig.ask(request);
+        assert_eq!(code(&reply), "interrupted", "{reply}");
+        assert!(rig.fixture.pressed.is_empty());
+        assert_eq!(state_of(&rig), State::Revoked);
+    }
+
+    #[test]
+    fn a_person_in_a_password_field_is_typing_and_nothing_is_done_in_that_window() {
+        let mut rig = Rig::armed(true);
+        let frame = rig.frame();
+        let group = &mut rig.fixture.trees.get_mut(&FIXTURE_WINDOW).expect("the tree")[0].children;
+        group[2].focused = true;
+        let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+        assert_eq!(code(&rig.ask(request.clone())), "secret_field");
+        assert!(rig.fixture.pressed.is_empty());
+        let group = &mut rig.fixture.trees.get_mut(&FIXTURE_WINDOW).expect("the tree")[0].children;
+        group[2].focused = false;
+        assert_eq!(rig.ask(request)["ok"], true, "the same look is good again once the cursor has left the field");
+        assert_eq!(rig.fixture.pressed.len(), 1);
+    }
+
+    #[test]
+    fn the_host_can_take_the_control_back_at_any_time_and_with_nothing_armed_it_changes_nothing() {
+        assert_eq!(revoke(), State::Idle);
+        assert_eq!(state(), State::Idle);
+        let interlock = Interlock::new();
+        assert_eq!(interlock.revoke(), State::Idle);
+        interlock.arm(0).expect("armed");
+        assert_eq!(interlock.revoke(), State::Revoked);
+    }
+
+    #[test]
+    fn a_go_on_starts_the_listening_again_or_leaves_the_lease_as_it_was() {
+        let mut rig = Rig::armed(true);
+        rig.session.interlock.pause(Why::Manual);
+        rig.session.interlock.allow_resume();
+        rig.fixture.watching.set(false);
+        rig.fixture.watch_works = false;
+        assert_eq!(code(&rig.ask(rig.request("resume", json!({})))), "no_input_watch");
+        assert_eq!(state_of(&rig), State::Paused(Why::Manual));
+        assert!(rig.session.interlock.may_resume(), "the person's yes is not used up by a refusal");
+        rig.fixture.watch_works = true;
+        assert_eq!(rig.ask(rig.request("resume", json!({})))["ok"], true);
+        assert_eq!((rig.fixture.watches.get(), rig.fixture.watching.get()), (2, true));
+        assert_eq!(state_of(&rig), State::Running);
+    }
+
+    // ---- a missing permission, and a target that is not the approved one any more ----------------------------------
+
+    /// Windows that are not the approved one: a look-alike of another process (the same app, title and place) and a window of another
+    /// app. A look, a picture or a press that lands on either of them is a fault.
+    fn add_decoys(fixture: &mut Fixture) {
+        fixture.add_window(71, 7100, FIXTURE_STARTED + 1);
+        let first = fixture.windows[0].clone();
+        fixture.windows.push(Window { id: 72, pid: 7200, app: "Decoy App".into(), title: "Decoy".into(), x: 800.0, ..first });
+        fixture.started.insert(7200, FIXTURE_STARTED + 2);
+        fixture.trees.insert(72, form());
+    }
+
+    /// What holds after any request, whatever it was answered with: of all the windows, only the approved one was read, pictured or pressed.
+    fn only_the_approved_window_was_touched(rig: &Rig, what: &str) {
+        let read = rig.fixture.read_ids.borrow();
+        assert!(read.iter().all(|id| *id == FIXTURE_WINDOW), "{what}: read {read:?}");
+        let pictured = &rig.fixture.pictured_ids;
+        assert!(pictured.iter().all(|id| *id == FIXTURE_WINDOW), "{what}: pictured {pictured:?}");
+        let pressed = &rig.fixture.pressed;
+        assert!(pressed.iter().all(|(id, _)| *id == FIXTURE_WINDOW), "{what}: pressed {pressed:?}");
+    }
+
+    /// One request of each kind that reads or acts, as an agent writes it, for the look (`frame`) that it has.
+    fn each_op(rig: &Rig, frame: &str) -> Vec<(&'static str, Value)> {
+        let save = json!({ "role": "AXButton", "label": "Save" });
+        vec![
+            ("preview", rig.request("preview", json!({}))),
+            ("show", rig.request("show", json!({ "selector": { "ref": 5 } }))),
+            ("act", rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }))),
+            ("replay", rig.request("replay", json!({ "frame": frame, "selector": save, "action": "press" }))),
+        ]
+    }
+
+    #[test]
+    fn the_host_can_see_which_permission_is_missing_and_nothing_here_asks_for_any() {
+        let mut fixture = Fixture::new();
+        assert_eq!(permissions_of(&fixture), Permissions { accessibility: true, screen_recording: true, input_monitoring: true });
+        fixture.control = false;
+        fixture.watch_works = false;
+        assert_eq!(permissions_of(&fixture), Permissions { accessibility: false, screen_recording: true, input_monitoring: false });
+        fixture.record = false;
+        assert_eq!(permissions_of(&fixture), Permissions { accessibility: false, screen_recording: false, input_monitoring: false });
+        // On the real computer it only reads what macOS says (the answer is the person's, so none is asserted), and never asks.
+        let _ = permissions();
+    }
+
+    #[test]
+    fn without_accessibility_nothing_is_armed_read_or_done_and_a_pause_and_a_stop_still_work() {
+        let mut fixture = Fixture::new();
+        let mut session = Session::new(Arc::new(Interlock::new()));
+        let bound = bind_in(&mut session, &fixture, FIXTURE_WINDOW).expect("a window");
+        fixture.control = false;
+        let refused = arm_in(&mut session, &mut fixture, grant(&bound, false)).expect_err("nothing is approved without it");
+        assert_eq!(refused.code(), "no_accessibility");
+        assert_eq!(session.state(), State::Idle);
+        // And one that was approved loses it: every op that reads or acts is refused before any window is looked at.
+        let mut rig = Rig::armed(true);
+        add_decoys(&mut rig.fixture);
+        let frame = rig.frame();
+        let reads = rig.fixture.read_ids.borrow().len();
+        rig.fixture.control = false;
+        for (op, request) in each_op(&rig, &frame) {
+            assert_eq!(code(&rig.ask(request)), "no_accessibility", "{op}");
+        }
+        assert_eq!(rig.fixture.read_ids.borrow().len(), reads, "nothing was read once it was gone");
+        assert!(rig.fixture.pressed.is_empty());
+        only_the_approved_window_was_touched(&rig, "no accessibility");
+        for op in ["pause", "stop"] {
+            assert_eq!(rig.ask(rig.request(op, json!({})))["ok"], true, "{op} always works");
+        }
+    }
+
+    #[test]
+    fn without_screen_recording_a_screen_is_not_approved_and_a_window_is_told_it_has_no_picture() {
+        let mut fixture = Fixture::new();
+        fixture.record = false;
+        let bound = bind_display_in(&fixture, 1).expect("the fixture screen is there");
+        let target = Target::Display { display: bound.window, generation: bound.generation };
+        let grant = Grant { thread: "thread-1".into(), lease: "lease-1".into(), target, acts: false, seconds: 600 };
+        let refused = arm_in(&mut Session::new(Arc::new(Interlock::new())), &mut fixture, grant);
+        assert_eq!(refused.expect_err("a screen is looked at by a picture").code(), "no_recording");
+        assert_eq!(fixture.pictures_taken, 0);
+        // A screen that was approved and then lost the permission gives none either.
+        let mut rig = Rig::on_screen();
+        rig.fixture.record = false;
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({ "scope": "display" })))), "no_recording");
+        assert_eq!(rig.fixture.pictures_taken, 0);
+        // A window goes on being read by its tree, and where a picture would have said more the agent is told that there is none.
+        let mut rig = Rig::armed(true);
+        add_decoys(&mut rig.fixture);
+        rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0))]);
+        rig.fixture.record = false;
+        let reply = rig.ask(rig.request("preview", json!({})));
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(reply["evidence"]["image"]["code"], "no_recording", "{reply}");
+        assert!(rig.fixture.pictured_ids.is_empty());
+        only_the_approved_window_was_touched(&rig, "no screen recording");
+    }
+
+    #[test]
+    fn without_input_monitoring_a_person_cannot_be_heard_so_nothing_is_done_though_looking_goes_on() {
+        let mut rig = Rig::armed(true);
+        add_decoys(&mut rig.fixture);
+        let frame = rig.frame();
+        rig.fixture.watching.set(false);
+        let answers: Vec<(&str, String)> =
+            each_op(&rig, &frame).into_iter().take(3).map(|(op, request)| (op, code(&rig.ask(request)).to_string())).collect();
+        assert_eq!(answers, [("preview", String::new()), ("show", String::new()), ("act", "no_input_watch".to_string())]);
+        assert!(rig.fixture.pressed.is_empty());
+        only_the_approved_window_was_touched(&rig, "no input monitoring");
+    }
+
+    #[test]
+    fn a_target_that_is_not_the_approved_one_any_more_is_refused_and_no_other_window_is_touched() {
+        type Change = fn(&mut Fixture);
+        // What happened to the window after the agent looked at it, and what a look, a show and an action are each answered with
+        // ("" is an answer that is not a refusal).
+        let cases: [(&str, Change, [&str; 3]); 10] = [
+            ("it was closed", |f| f.windows.retain(|window| window.id != FIXTURE_WINDOW), ["window_gone"; 3]),
+            (
+                "another process came to have its number",
+                |f| {
+                    f.windows[0].pid = 9100;
+                    f.started.insert(9100, FIXTURE_STARTED);
+                },
+                ["window_gone"; 3],
+            ),
+            (
+                "its process was started again under the same pid",
+                |f| {
+                    f.started.insert(FIXTURE_PID, FIXTURE_STARTED + 5);
+                },
+                ["window_gone"; 3],
+            ),
+            ("it was made clear glass", |f| f.windows[0].alpha = 0.0, ["window_gone"; 3]),
+            (
+                "a window of the same app, title and place came",
+                |f| {
+                    let twin = Window { id: 61, ..f.windows[0].clone() };
+                    f.windows.push(twin);
+                },
+                ["window_ambiguous"; 3],
+            ),
+            ("what is read of it is not in it", |f| shift(f.trees.get_mut(&FIXTURE_WINDOW).expect("a tree"), 5000.0), ["tree_mismatch"; 3]),
+            // The elements are told by where they are IN the window, so a window that is the same window and was only moved is still it.
+            ("it was moved", |f| f.move_window(FIXTURE_WINDOW, 40.0), ["", "", ""]),
+            ("another window was put over it", |f| f.put_in_front(90, (100.0, 80.0, 600.0, 400.0), 1.0), ["", "occluded", "occluded"]),
+            (
+                "another app was given the keyboard",
+                |f| f.front = Some(Front { name: "Other App".into(), bundle: None, pid: Some(9999) }),
+                ["", "", "paused"],
+            ),
+            ("the screens were set up again", |f| f.displays[0].scale = 1.0, ["", "", "stale_frame"]),
+        ];
+        for (what, change, wanted) in cases {
+            let mut rig = Rig::armed(true);
+            add_decoys(&mut rig.fixture);
+            let frame = rig.frame();
+            change(&mut rig.fixture);
+            let answers: Vec<String> =
+                each_op(&rig, &frame).into_iter().take(3).map(|(_, request)| code(&rig.ask(request)).to_string()).collect();
+            assert_eq!(answers, wanted, "{what}");
+            // A press was made only where the action was answered with no refusal.
+            assert_eq!(rig.fixture.pressed.len(), usize::from(answers[2].is_empty()), "{what}");
+            only_the_approved_window_was_touched(&rig, what);
+        }
+    }
+
+    #[test]
+    fn nothing_a_password_field_holds_is_in_a_reply_a_note_or_a_picture_of_a_whole_session() {
+        let mut rig = Rig::armed(true);
+        add_decoys(&mut rig.fixture);
+        let frame = rig.frame();
+        let mut said = String::new();
+        for (_, request) in each_op(&rig, &frame) {
+            said.push_str(&rig.ask(request).to_string());
+        }
+        said.push_str(&rig.act(json!({ "role": "AXSecureTextField", "label": "Passphrase" })).to_string());
+        rig.session.interlock.pause(Why::Manual);
+        said.push_str(&rig.ask(rig.request("preview", json!({}))).to_string());
+        rig.session.interlock.allow_resume();
+        said.push_str(&rig.ask(rig.request("resume", json!({}))).to_string());
+        said.push_str(&rig.ask(rig.request("stop", json!({}))).to_string());
+        said.push_str(&rig.fixture.log.join("\n"));
+        assert!(!said.is_empty());
+        assert!(!said.contains("fixture-secret-value"), "{said}");
+        // A tree that says little is pictured; what is made is a picture of nothing but a size.
+        let mut rig = Rig::armed(true);
+        rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0))]);
+        let reply = rig.ask(rig.request("preview", json!({})));
+        let path = PathBuf::from(reply["evidence"]["image"]["path"].as_str().expect("a path"));
+        let bytes = std::fs::read(&path).expect("the picture");
+        assert!(!String::from_utf8_lossy(&bytes).contains("fixture-secret-value"));
+    }
+
+    #[test]
+    fn what_the_host_reads_and_does_in_a_hurry_never_waits_for_a_request_that_is_being_served() {
+        let busy = lock_session();
+        let (told, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            allow_resume();
+            let _ = told.send((state(), highlight(), revoke()));
+        });
+        let answer = heard.recv_timeout(crate::testkit::slack_for(std::time::Duration::from_secs(10)));
+        drop(busy);
+        assert_eq!(answer.expect("they did not wait"), (State::Idle, None, State::Idle));
+    }
+
+    #[test]
+    fn a_lease_armed_while_the_listening_goes_on_pushes_its_end_out_and_one_that_has_stopped_is_not_used() {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        let one = |alive: bool| listen::Going {
+            stop: Arc::new(AtomicBool::new(false)),
+            alive: Arc::new(AtomicBool::new(alive)),
+            deadline: Arc::new(AtomicU64::new(10_000)),
+        };
+        assert!(!listen::reuse(&None, 50_000), "nothing is going");
+        let stopped = Some(one(false));
+        assert!(!listen::reuse(&stopped, 50_000), "one that is over is not used");
+        let going = Some(one(true));
+        assert!(listen::reuse(&going, 50_000));
+        let end = || going.as_ref().map(|one| one.deadline.load(Ordering::Acquire));
+        assert_eq!(end(), Some(50_000), "its end is pushed out to the new lease's");
+        assert!(listen::reuse(&going, 20_000));
+        assert_eq!(end(), Some(50_000), "and never brought in: the lease that goes on is still served");
+    }
+}
