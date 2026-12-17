@@ -48,12 +48,12 @@ fn profile_in(base: &Path, product: Product, own: impl Fn(&str) -> bool) -> Opti
 
 /// Where the store of accounts is that says who is on what: the person's own. A test that has not named one (`accounts_dir_for_test`) has none, and everything is on the person's own login in it.
 #[cfg(not(test))]
-fn store() -> Option<PathBuf> {
+pub(super) fn store() -> Option<PathBuf> {
     Some(crate::accounts::accounts_dir())
 }
 
 #[cfg(test)]
-fn store() -> Option<PathBuf> {
+pub(super) fn store() -> Option<PathBuf> {
     crate::accounts::store_is_named_in_test().then(crate::accounts::accounts_dir)
 }
 

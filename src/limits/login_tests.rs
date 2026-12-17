@@ -197,6 +197,28 @@ fn claude_codes_file_is_read_for_the_login_in_use_only_though_it_holds_what_the_
 }
 
 #[test]
+fn what_claude_code_told_on_the_account_in_use_is_found_in_its_own_folder_where_the_shared_file_names_another() {
+    let dir = folder("claude-own-folder");
+    let usage = usage_dir_in(&dir);
+    fs::create_dir_all(&usage).unwrap();
+    let work = accounts::add_in(&dir, Product::Claude, "work", NOW).unwrap();
+    let team = accounts::add_in(&dir, Product::Claude, "team", NOW).unwrap();
+    let _held = accounts::accounts_dir_for_test(&dir);
+    let read = |whose: &Logins| read_claude_for(&usage, NOW, whose).and_then(|told| told.five_hour).map(|window| window.used);
+    // Team told ten minutes ago and its own folder kept it; then work told, and the file that is shared holds work's.
+    save_claude(&team.dir, &told(12.0, 3.0, 600), NOW - 600).unwrap();
+    save_claude_on(&usage, &told(70.0, 30.0, 0), Some(work.dir.as_path()), NOW).unwrap();
+    assert_eq!(read(&on("work")), Some(70.0));
+    assert_eq!(read(&on("team")), Some(12.0), "team's folder has what team told, old by its age, and what the file says is work's");
+    assert_eq!(read(&on(OWN_LOGIN)), None, "the person's own login has no folder in the store, and the file is not its");
+    assert_eq!(read(&on("spare")), None, "a login that the store has no folder for has nothing");
+    // What team tells next is the later one, in the file and in its folder.
+    save_claude_on(&usage, &told(15.0, 4.0, 0), Some(team.dir.as_path()), NOW + 1).unwrap();
+    assert_eq!(read(&on("team")), Some(15.0));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_kept_reading_is_taken_by_the_login_it_was_told_on_and_by_no_other() {
     let dir = folder("kept");
     let usage = usage_dir_in(&dir);

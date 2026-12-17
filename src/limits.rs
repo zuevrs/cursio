@@ -1000,11 +1000,23 @@ fn read(now: i64, logins: &Logins) -> Shown {
     }
 }
 
-/// What Claude Code's file says, when it says it of the login in use. The file holds the reading of the account that told last, whole, and another account's windows are not this one's (`login::belongs`),
-/// however alike the two plans are.
+/// What Claude Code told of the login in use. The file holds the reading of the account that told last, whole, and another account's windows are not this one's (`login::belongs`), however alike the two
+/// plans are. What an account told is kept in its own folder too (the status line and a Thread's engine put it there), so the account in use has its last reading to show where the file names another
+/// (the person turned to it, or a Thread of another account told last), as Codex has its own sessions: the later of the two is its.
 fn read_claude_for(usage: &Path, now: i64, logins: &Logins) -> Option<Limits> {
-    let (told, whose) = read_claude_of(usage, now)?;
-    login::belongs(whose.as_deref(), logins.of(Product::Claude.name())).then_some(told)
+    let in_use = logins.of(Product::Claude.name());
+    let shared = read_claude_of(usage, now).and_then(|(told, whose)| login::belongs(whose.as_deref(), in_use).then_some(told));
+    let own = login::store().zip(in_use).and_then(|(base, login)| claude_in_account_folder(&base, login, now));
+    newer(shared, own)
+}
+
+/// What Claude Code told on the account `login` of the store in `base`, as its own folder keeps it, which is one account's by where it is. None for the person's own login, which has no folder in the store.
+fn claude_in_account_folder(base: &Path, login: &str, now: i64) -> Option<Limits> {
+    if login == OWN_LOGIN {
+        return None;
+    }
+    let folder = crate::accounts::profile_dir_in(base, Product::Claude, login);
+    read_claude_of(&folder, now).map(|(told, _)| told)
 }
 
 /// What the rollout files of Codex say, when the sessions that are read are those of the login in use: the folder of a profile is its login's alone (`login::home_is_in_use`).
@@ -2640,3 +2652,7 @@ mod login_tests;
 /// What is asked of an agent is asked of the account in use, and an answer that comes after the account moved is let go of.
 #[cfg(test)]
 mod ask_login_tests;
+
+/// What is shown stays as it was told where a question fails, and a window is over at the second of its reset and not before.
+#[cfg(test)]
+mod steady_tests;
