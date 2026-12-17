@@ -65,3 +65,25 @@ license = "MIT"
 capabilities = ["messages"]
 tags = ["thread", "messages", "layout", "example"]
 source = "plugins/thread-layouts"
+
+[[plugin]]
+id = "waiting-first"
+name = "Waiting First"
+version = "0.1.0"
+description = "A list of Threads for the side of the window that puts the ones that wait for you first, in a group for each project"
+author = "Cursio"
+license = "MIT"
+capabilities = ["sidebar.list"]
+tags = ["threads", "sidebar", "list", "waiting"]
+source = "plugins/waiting-first"
+
+[[plugin]]
+id = "waiting-board"
+name = "Waiting Board"
+version = "0.1.0"
+description = "A section under the lanes of the Board that lists the Threads that wait for you, the longest wait first"
+author = "Cursio"
+license = "MIT"
+capabilities = ["board.sections"]
+tags = ["board", "threads", "waiting"]
+source = "plugins/waiting-board"

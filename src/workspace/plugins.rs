@@ -802,6 +802,8 @@ pub(crate) struct State {
     pub removing: Option<String>,
     /// The copies that are being made for an agent to change (`plugin_change.rs`).
     pub changes: super::plugin_change::Changes,
+    /// The list at the side that a plugin gives, and what the window holds of its questions (`plugin_list.rs`).
+    pub lists: super::plugin_list::Lists,
 }
 
 /// How long an ask is remembered: the server answers within five seconds.
@@ -927,6 +929,7 @@ impl Workspace {
         self.plugin_state.places.keep_only(&self.plugins);
         self.plugin_panels_follow(cx);
         self.plugin_composers_follow(cx);
+        self.plugin_lists_changed(cx);
         cx.emit(WorkspaceEvent::PluginsChanged);
         cx.notify();
     }

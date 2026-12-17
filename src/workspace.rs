@@ -1878,6 +1878,13 @@ mod tab_words_room_tests;
 mod luau_half;
 #[cfg(all(test, feature = "offscreen", feature = "luau"))]
 mod luau_half_window_tests;
+// The list of Threads at the side that a plugin gives: what the window asks of it, keeps, draws and puts back (`plugin_list.rs`, `plugin_list_view.rs`), and the sections that a plugin adds
+// under the lanes of the Board by the same machinery (`plugin_board.rs`, drawn by `overview/trays_sections.rs`).
+mod plugin_board;
+mod plugin_list;
+mod plugin_list_view;
+#[cfg(all(test, feature = "offscreen", feature = "luau"))]
+mod plugin_list_window_tests;
 // The questions that plugins ask the person (`ui.input`, `ui.pick`, b2918): drawn in the one search, answered once for all the windows, and closed on the others.
 mod plugin_prompt;
 #[cfg(all(test, feature = "offscreen"))]
@@ -4079,6 +4086,8 @@ impl Render for Workspace {
         // The tab in front is always in the strip: a tab that came to the front from another project (a notification, the palette, the Board, a hook) takes the strip's scope
         // to its project, and a scope that has no tab left is every project again (`strip_scope.rs`). Before the strip's room is asked, which reads what the scope leaves.
         self.settle_scope(cx);
+        // The list that a plugin gives is asked for the picture that the window has now, once for each change of it and never for each frame (`plugin_list.rs`).
+        self.plugin_lists_follow(window, cx);
         // The tabs of a Manager's helpers that are quiet stand behind one chip after its tab: which they are is worked out once for the frame, before anything asks what the strip shows.
         self.refresh_strip_nests(window, cx);
         // The strip of tabs is laid out by the room the last frame found for it, and

@@ -185,6 +185,18 @@ impl Host {
         (answer, out)
     }
 
+    /// A question of the window to plugin `plugin`: its function `function` is called with `argument`, as a command is, and the answer is the function's own value or the words of why there is none.
+    /// What the code drew in answering goes the way of every other call's effects. Nothing here keeps the question: a plugin that is down answers with a refusal, and that is all.
+    pub fn ask(&mut self, plugin: &str, function: &str, argument: Json, now: Instant) -> (Result<Json, Told>, Vec<EngineEffect>) {
+        let mut out = Vec::new();
+        let Some(live) = self.live.get_mut(plugin) else {
+            return (Err(Told::new("refused", format!("plugin {plugin} is not running in this window"))), out);
+        };
+        let answer = live.runner.call(function, argument, now);
+        settle(plugin, live, now, &mut out);
+        (answer, out)
+    }
+
     /// Stops everything that runs and takes away everything that it drew: the window is going, or its half is.
     pub fn stop_all(&mut self) -> Vec<EngineEffect> {
         let mut out = Vec::new();

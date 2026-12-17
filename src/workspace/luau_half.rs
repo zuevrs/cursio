@@ -181,6 +181,15 @@ impl Workspace {
         }
     }
 
+    /// A question of the window to the code of plugin `plugin` (`function` is called with `argument`), answered later as `Said::Answer` with the same `token`: what the window asks of a plugin that gives the list
+    /// at the side. Whether it was sent: nothing is for a plugin that is not code that runs here.
+    pub(super) fn luau_ask(&mut self, token: u64, plugin: &str, function: &str, argument: serde_json::Value) -> bool {
+        let code = self.plugins.iter().any(|known| known.id == plugin && known.kind == PluginKind::Luau);
+        let Some(half) = self.plugin_state.luau.half.as_ref().filter(|_| code && self.machine.is_none()) else { return false };
+        half.send(Order::Ask { token, plugin: plugin.to_string(), function: function.to_string(), argument });
+        true
+    }
+
     /// What the half said: what the code drew is drawn as what a program drew is, and how the plugins stand is laid over the list.
     fn luau_said(&mut self, said: Said, window: &mut Window, cx: &mut Context<Self>) {
         match said {
@@ -204,11 +213,12 @@ impl Workspace {
             Said::Viewed { plugin, ticket, drawn } => self.preview_viewer_answer(&plugin, ticket, drawn, window, cx),
             Said::Messages(resolved) => self.plugin_messages_provider(resolved, cx),
             Said::Rendered { ticket, tree } => self.plugin_message_answer(ticket, tree, cx),
+            Said::Answer { token, plugin, answer } => self.plugin_list_answered(token, &plugin, answer.map_err(|told| (told.code, told.words)), cx),
         }
     }
 }
 
-/// The same three calls in a build with no engine: there is no half to start, to tell or to ask for a command, and a command goes to the server as it does for a program (which lists the plugin failed).
+/// The same calls in a build with no engine: there is no half to start, to tell or to ask for a command or a list, and a command goes to the server as it does for a program (which lists the plugin failed).
 #[cfg(not(feature = "luau"))]
 impl Workspace {
     pub(super) fn luau_listen(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
@@ -220,6 +230,10 @@ impl Workspace {
     }
 
     pub(super) fn luau_view(&mut self, _plugin: &str, _function: &str, _ticket: u64, _argument: serde_json::Value) -> bool {
+        false
+    }
+
+    pub(super) fn luau_ask(&mut self, _token: u64, _plugin: &str, _function: &str, _argument: serde_json::Value) -> bool {
         false
     }
 }

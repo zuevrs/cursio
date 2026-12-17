@@ -614,7 +614,7 @@ impl Workspace {
 
     /// The overview is over: it is gone in the next frame, with nothing drawn on the way out, since a card was just picked and the person
     /// wants the tab.
-    fn end_overview(&mut self) {
+    pub(super) fn end_overview(&mut self) {
         self.overview = None;
     }
 
@@ -792,6 +792,8 @@ impl Workspace {
         // A form of a task over the overview has the keyboard by right, and so has the card that closing a tab asks (`close_ask`): a middle click on the card of an agent at work raises it,
         // and it is drawn while what it asks about is there. Asked before the overview is borrowed, since it reads the tabs and the panes.
         let form_open = self.task.is_some() || self.close_ask_tab().is_some();
+        // The room that the lanes have is what the plugins' band leaves (`trays_sections.rs`).
+        let band_h = self.plugin_board_band_h((viewport.1 - top - foot).max(0.0), cx);
         let Some(overview) = self.overview.as_mut() else {
             return;
         };
@@ -806,7 +808,7 @@ impl Workspace {
             }
             return;
         }
-        overview.room = (viewport.1 - top - foot).max(0.0);
+        overview.room = (viewport.1 - top - foot - band_h).max(0.0);
         overview.width = viewport.0;
         if !widgets::step_mode() && overview.inbox.moving(now) {
             window.request_animation_frame();
@@ -1010,7 +1012,10 @@ impl Workspace {
         // The Board lies between the first row at the top (none where it is away, `board_top`) and the bar at the foot, which it leaves to the person (`foot_kept`).
         let room = (viewport.1 - top - self.foot_kept()).max(0.0);
         let agents = self.agents(cx);
-        let (heads, body) = self.render_inbox(viewport, overview, &agents, cx);
+        // The sections that plugins add stand in a band under the lanes, and the lanes are laid in the room that it leaves (`trays_sections.rs`): none where no section was chosen.
+        let band = self.plugin_board_band(viewport.0, room, window, cx);
+        let band_h = band.as_ref().map_or(0.0, |(_, height)| *height);
+        let (heads, body) = self.render_inbox((viewport.0, viewport.1 - band_h), overview, &agents, cx);
         // A card that has just begun to fade in was given its time in the pass above, and the settling before the frame could not know
         // it: the next frame is asked for here, until nothing is on its way.
         if !widgets::step_mode() && overview.inbox.moving(widgets::now()) {
@@ -1034,7 +1039,8 @@ impl Workspace {
             .flex_col()
             .child(self.inbox_header(viewport.0, cx))
             .children(heads)
-            .child(area);
+            .child(area)
+            .children(band.map(|(element, _)| element));
         // Lying from the window's top edge where the row is away, the Board covers the gutter that takes the window there (`host_edge_drag`), so it keeps one of its own. A press on it moves the
         // window and is not a press on the ground, which would put the Board away.
         let edge = self.host_edge_drag(window).map(|strip| {

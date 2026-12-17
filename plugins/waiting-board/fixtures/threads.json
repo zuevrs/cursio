@@ -1,0 +1,113 @@
+{
+  "api": 1,
+  "threads": [
+    {
+      "id": "t1",
+      "title": "Refactor the parser",
+      "state": "waiting",
+      "limit": false,
+      "unread": true,
+      "pinned": false,
+      "front": false,
+      "agents": 1,
+      "panes": [
+        {
+          "id": "p11",
+          "state": "waiting",
+          "focused": false
+        }
+      ],
+      "project": "p-0a1b2c3d4e",
+      "project_name": "parser",
+      "minutes": 42
+    },
+    {
+      "id": "t2",
+      "title": "Fix the flaky login test",
+      "state": "working",
+      "limit": false,
+      "unread": false,
+      "pinned": false,
+      "front": true,
+      "agents": 1,
+      "panes": [
+        {
+          "id": "p21",
+          "state": "working",
+          "focused": true
+        }
+      ],
+      "project": "p-0a1b2c3d4e",
+      "project_name": "parser",
+      "minutes": 3
+    },
+    {
+      "id": "t3",
+      "title": "Draft the release notes",
+      "state": "waiting",
+      "limit": false,
+      "unread": true,
+      "pinned": false,
+      "front": false,
+      "agents": 2,
+      "panes": [
+        {
+          "id": "p31",
+          "state": "working",
+          "focused": false
+        },
+        {
+          "id": "p32",
+          "state": "waiting",
+          "focused": false
+        }
+      ],
+      "project": "p-9f8e7d6c5b",
+      "project_name": "docs",
+      "minutes": 130
+    },
+    {
+      "id": "t4",
+      "title": "Tidy the build script",
+      "state": "done",
+      "limit": false,
+      "unread": false,
+      "pinned": false,
+      "front": false,
+      "agents": 1,
+      "panes": [
+        {
+          "id": "p41",
+          "state": "done",
+          "focused": false
+        }
+      ],
+      "project": "p-9f8e7d6c5b",
+      "project_name": "docs",
+      "minutes": 9
+    },
+    {
+      "id": "t5",
+      "title": "Check the CI output",
+      "state": "waiting",
+      "limit": false,
+      "unread": false,
+      "pinned": false,
+      "front": false,
+      "agents": 1,
+      "parent": "t1",
+      "panes": [
+        {
+          "id": "p51",
+          "state": "waiting",
+          "focused": false
+        }
+      ],
+      "project": "p-0a1b2c3d4e",
+      "project_name": "parser",
+      "minutes": 42
+    }
+  ],
+  "cut": 0,
+  "front": "t2"
+}

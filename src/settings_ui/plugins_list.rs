@@ -170,7 +170,7 @@ impl SettingsView {
         let id = plugin.id.clone();
         let stacked = Self::plugins_stacked(window);
         let (offers_reload, offers_logs) = plugin_words::offers(&plugin.status, self.plugins.logged.contains(&plugin.id));
-        let has_settings = !plugin.settings.is_empty() || super::scene_rows::gives_scenes(&crate::chat_ui::backdrops::all(), &plugin.id);
+        let has_settings = !plugin.settings.is_empty() || super::scene_rows::gives_scenes(&crate::chat_ui::backdrops::all(), &plugin.id) || Self::offers_surfaces(plugin);
         let mut detail = div()
             .w_full()
             .flex_none()
@@ -318,7 +318,10 @@ impl SettingsView {
         if has_settings {
             // The row `Scene` of a plugin that gives scenes comes first, above the settings that the plugin declares (`Scene parallax` among them).
             let scene = self.plugin_scene_row(&id, stacked, cx);
-            let rows: Vec<AnyElement> = scene.into_iter().chain(plugin.settings.iter().map(|setting| self.plugin_setting(&id, setting, window, cx))).collect();
+            // What the plugin offers to put in the window (its list at the side, its sections of the Board) is the person's choice here, under the scene and above the settings that the plugin declares.
+            let offers = self.plugin_surface_rows(plugin, stacked, cx);
+            let rows: Vec<AnyElement> =
+                scene.into_iter().chain(offers).chain(plugin.settings.iter().map(|setting| self.plugin_setting(&id, setting, window, cx))).collect();
             detail = detail.child(div().w_full().flex().flex_col().gap(px(controls::SM)).pt(px(controls::XS)).children(rows));
         }
         detail

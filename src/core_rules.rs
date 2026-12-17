@@ -97,7 +97,7 @@ const WINDOW: &[&str] = &[
     "keymap", "keys", "launch_record", "launch_reveal", "layers", "lines", "links",
     "list_memory", "logging", "luau_window", "mac_install", "machines", "macos", "mark", "model_line", "mouse",
     "notices", "notify", "open_paths", "os_identity", "os_recycle", "os_sound", "os_taskbar", "palette", "panel",
-    "pc_setup", "pdf_pages", "pebble", "picture_cache", "privacy", "probe", "proc_list", "progress_bar",
+    "pc_setup", "pdf_pages", "pebble", "picture_cache", "plugin_list", "privacy", "probe", "proc_list", "progress_bar",
     "progress_ring", "quick_edit", "quick_entry", "quick_entry_ui", "quick_terminal", "quicklook", "quiet_start", "rail", "rail_ui",
     "railplan", "railstatus",
     // The reads of a folder that may stand still, made on another thread so that the window keeps drawing: it takes the window's background executor (`gpui_kit`), and is built only with a window.

@@ -258,8 +258,11 @@ mod manifest_memo;
 pub(crate) mod run_files;
 pub(crate) mod run_names;
 pub mod backgrounds;
+pub mod board_sections;
 pub mod needs;
 pub mod places;
+pub mod registration;
+pub mod sidebar_list;
 pub mod remove;
 mod turn_asks;
 mod prompts;
@@ -300,6 +303,8 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "kind",
     "file_viewers",
     "messages",
+    "sidebar_lists",
+    "board_sections",
 ];
 
 // ---- Budgets ----------------------------------------------------------------
@@ -585,6 +590,8 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
     backgrounds::check(manifest, raw)?;
     file_viewers::check(manifest, raw)?;
     messages::check(manifest, raw)?;
+    sidebar_list::check(manifest, raw)?;
+    board_sections::check(manifest, raw)?;
 
     if manifest.commands.len() > MAX_COMMANDS {
         let line = line_of(raw, "[[commands]]");
@@ -1974,6 +1981,8 @@ impl PluginSlot {
                     kind: m.kind,
                     included: crate::plugin_included::holds(&self.dir),
                     file_viewers: m.file_viewers.clone(),
+                    sidebar_lists: sidebar_list::offered(m),
+                    board_sections: board_sections::offered(m),
                 }
             }
             Err(reason) => PluginSummary {
@@ -2010,6 +2019,8 @@ impl PluginSlot {
                 kind: PluginKind::Process,
                 included: crate::plugin_included::holds(&self.dir),
                 file_viewers: Vec::new(),
+                sidebar_lists: Vec::new(),
+                board_sections: Vec::new(),
             },
         }
     }
@@ -5362,6 +5373,9 @@ mod places_tests;
 // The permission that the places ask, and the table that holds them (b2702).
 #[cfg(test)]
 mod places_guard_tests;
+// The registrations of the list at the side and of the sections of the Board: the tables, the words kept, the functions, what a person's file chooses.
+#[cfg(test)]
+mod registration_tests;
 // The line under the field and the item in a pane's menu (b2607): the keys that each place takes, the permission asked first, the turn that each place has.
 #[cfg(test)]
 mod places_line_menu_tests;

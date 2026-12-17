@@ -1,0 +1,16 @@
+id = "waiting-board"
+name = "Waiting Board"
+version = "0.1.0"
+description = "A section under the lanes of the Board that lists the Threads that wait for you, the longest wait first, each one a press away from the very pane that asks"
+kind = "luau"
+capabilities = ["board.sections"]
+
+[engines]
+cursio = "0.1.0-alpha.15"
+
+# The section is only offered here. Cursio draws it under the Board's own lanes when you choose it in Settings, on this plugin's card, and never in the place of a lane.
+[[board_sections]]
+id = "waiting"
+title = "Waiting for you"
+description = "The Threads that wait for you, the longest wait first, with the project and how long"
+api = 1

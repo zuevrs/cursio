@@ -14,6 +14,7 @@ This page is for the person who writes one. It lists everything the code can use
 - The code cannot ask the person a question. `ui.input` and `ui.pick`, the line and the list that a plugin may put in the one search, are for plugins that are programs; code that runs in the window has no call for them.
 - The scenes of a plugin, its `[[backgrounds]]`, are data. The window reads them from the folder itself, so they work today whether or not the code does.
 - A plugin of this kind names `0.1.0-alpha.6` in `engines.cursio`. A Cursio that is older refuses to turn it on and says which one it needs.
+- A plugin may also offer its own list of Threads for the side of the window and its own sections for the Board, which a person picks in Settings: [plugin_lists.md](plugin_lists.md) says how.
 
 ## A first plugin
 

@@ -1074,6 +1074,12 @@ pub struct PluginManifest {
     /// The plugin draws the messages of a Thread (`[messages]`): only a plugin of kind `luau` that declares the word `messages`, and only for a person who turned its switch `messages` on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub messages: Option<PluginMessagesSpec>,
+    /// Lists of Threads that the plugin offers for the side of the window (`[[sidebar_lists]]`): a choice of the person, never put there by the plugin (`plugin_host::sidebar_list`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_lists: Vec<crate::plugin_host::sidebar_list::Spec>,
+    /// Sections that the plugin offers to add to the Board (`[[board_sections]]`): a choice of the person, and beside the Board's own (`plugin_host::board_sections`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub board_sections: Vec<crate::plugin_host::board_sections::Spec>,
 }
 
 fn default_protocol() -> u32 {
@@ -1979,6 +1985,12 @@ pub struct PluginSummary {
     /// The files that the plugin draws on request (`[[file_viewers]]` of its manifest). Empty for a plugin that has none, and for a server that does not say.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub file_viewers: Vec<PluginFileViewerSpec>,
+    /// The lists for the side of the window that the plugin offers, when it declares the word for them (`plugin_host::sidebar_list::offered`). Empty for a plugin that has none, and for a server that does not say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_lists: Vec<crate::plugin_host::sidebar_list::Spec>,
+    /// The sections for the Board that the plugin offers, when it declares the word for them (`plugin_host::board_sections::offered`). Empty for a plugin that has none, and for a server that does not say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub board_sections: Vec<crate::plugin_host::board_sections::Spec>,
 }
 
 /// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.

@@ -920,6 +920,13 @@ pub enum Pick {
     /// One change of the list of corrected words (`[[voice_term]]`): an entry kept from an offer that follows a correction, or added, changed, taken away or put back in the list on the
     /// Dictation page. It is held to the rule that the reader of the file holds, and refused whole before the file is touched where the reader would not keep it.
     VoiceTerm(voice_terms::TermEdit),
+    /// Which list of Threads that the plugin `plugin` offers stands at the side in place of the window's own (`sidebar_list` in `[plugin.ID]`): the id of the list, and an empty word for none, which puts
+    /// the window's own list back. `clear` are the plugins whose list stood there: only one list stands, so a list that is chosen puts theirs aside (an empty word in their tables). It is the person's
+    /// choice and nothing of the plugin's: the plugin only says what it offers (`plugin_host::sidebar_list`).
+    SidebarList { plugin: String, list: String, clear: Vec<String> },
+    /// Which of the Board sections that the plugin `plugin` offers are on (`board_sections` in `[plugin.ID]`): the whole list of their ids, so that a press of one switch writes the list with the id on it or
+    /// without it.
+    BoardSections { plugin: String, sections: Vec<String> },
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1552,6 +1559,15 @@ impl Pick {
             Pick::SpeechRate(rate) => one("voice", "speech_rate", Setting::Text(rate.word().to_string())),
             Pick::DictationRecognizer(kind) => one("voice", "recognizer", Setting::Text(kind.word().to_string())),
             Pick::VoiceTerm(edit) => vec![Change::VoiceTerm(edit.clone())],
+            Pick::SidebarList { plugin, list, clear } => {
+                let key = crate::plugin_host::sidebar_list::CHOICE_KEY;
+                let chosen = !list.trim().is_empty();
+                let aside = clear.iter().filter(|other| chosen && *other != plugin).map(|other| Change::SetPluginSetting { id: other.clone(), key: key.to_string(), value: Setting::Text(String::new()) });
+                aside.chain([Change::SetPluginSetting { id: plugin.clone(), key: key.to_string(), value: Setting::Text(list.clone()) }]).collect()
+            }
+            Pick::BoardSections { plugin, sections } => {
+                vec![Change::SetPluginSetting { id: plugin.clone(), key: crate::plugin_host::board_sections::CHOICE_KEY.to_string(), value: Setting::List(sections.clone()) }]
+            }
         }
     }
 

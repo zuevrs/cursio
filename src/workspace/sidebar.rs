@@ -84,11 +84,11 @@ pub(super) const FUNNEL_COUNT_ROOM: f32 = FUNNEL_COUNT_GAP + 32.0;
 /// How far above the window's bottom edge the menu of the foot's `...` ends: the button stands on the middle of the foot (the last row of the window, `FOOT` tall) and the menu ends
 /// two points over its top.
 pub(super) const FOOT_MENU_RISE: f32 = (FOOT + crate::design::rhythm::CONTROL) / 2.0 + 2.0;
-const LIST_END: f32 = 20.0;
+pub(super) const LIST_END: f32 = 20.0;
 /// What the list lets for the one block that it says when no tab is listed (the eye is on and nothing is going on). The block is 32 points of
 /// its sentence with nothing under it, and 52 with `NO_AGENT_FILLS` under it on one line (68 on two: the words have the column's width less 64
 /// points, which is 176 at the usual 240 and 136 at the narrowest, 200), so the 64 is what the rows after it are counted from, to within 12.
-const NO_ROWS: f32 = 64.0;
+pub(super) const NO_ROWS: f32 = 64.0;
 /// What fills the list that has nothing in it (`build134_rex_small_words`, row 14 of Rex's 40 small things): the line under the block's sentence,
 /// as the Files panel says what shows up in an empty folder (`A file you make shows up here`). It is no longer than 29 letters so that it is one
 /// line of the usual column, and what is listed in this mode is what the agents are doing.
@@ -97,7 +97,7 @@ pub(super) const NO_AGENT_FILLS: &str = tr_const!("Agents you start show up here
 const HEAD_RIGHT: f32 = 12.0;
 /// How far the first row of a list that has no heading stands under the head's buttons: a heading has its own room over its word (`HEADING_TOP`), a row has none, and the plate of the first
 /// would touch the buttons of the row over it. It is made of the list's own length (the list's box does not move), so it scrolls away with the rows.
-const HEAD_GAP: f32 = 6.0;
+pub(super) const HEAD_GAP: f32 = 6.0;
 /// How tall the row is that the chip of the projects has under the title row where the title row has no room for it (`build_vertical_list_project_chip`, his A983a; since his A1283i that is the
 /// one case, the Back and Forward capsule drawn in a column too narrow to hold it and the chip together): the strip's chip, 28 high with four points above and below it. The list of the tabs
 /// begins this much lower then.
@@ -1220,6 +1220,10 @@ impl Workspace {
         if self.side_width(width) == 0.0 && !self.list_hides(width) {
             return None;
         }
+        // The list that a plugin gives is what orders the tabs for the keys while it stands (`plugin_list.rs`): they walk what it shows, in its order.
+        if let Some(order) = self.plugin_list_order(cx) {
+            return Some(order);
+        }
         let rows = self.sidebar_rows(cx);
         // The list is narrowed by the strip's scope (it has the chip that says so), in the layout and as the drawer of a list that hides: the keys walk what the list shows.
         Some(model::top_to_bottom(&rows, &self.sidebar_sections(&rows, self.list_has_chip(width), cx)))
@@ -1230,6 +1234,9 @@ impl Workspace {
     pub(super) fn listed_tabs_now(&self, cx: &gpui_kit::App) -> Option<Vec<usize>> {
         if !self.vertical() {
             return None;
+        }
+        if let Some(order) = self.plugin_list_order(cx) {
+            return Some(order);
         }
         let rows = self.sidebar_rows(cx);
         Some(model::top_to_bottom(&rows, &self.sidebar_sections(&rows, self.list_narrowed_now(), cx)))
@@ -2830,7 +2837,11 @@ impl Workspace {
         self.forget_pane_place();
         let gap_at = self.pane_place.list_gap();
 
-        let list = if draw_rows {
+        // The list that a plugin gives stands in the place of the rows below, where one is chosen and has answered; the window's own rows are then not built, and are all there the frame that the plugin
+        // fails in (`plugin_list.rs`).
+        let own_list = if draw_rows { self.plugin_list_rows(column, window, cx) } else { None };
+        let own = own_list.is_some();
+        let list = if draw_rows && !own {
             let rows = self.sidebar_rows(cx);
             self.sidebar.column.set(super::tab_fan::common_column(&rows));
             // With the pointer on the list the order it had when the pointer came is kept, and it is let go in the first frame after the pointer left (`hold_still`, b2855): the rows of
@@ -3318,7 +3329,7 @@ impl Workspace {
             self.sidebar.hold.away();
             *self.sidebar.list_gap.borrow_mut() = None;
             self.pane_place.note_rows(pane_place::Rows::default());
-            Vec::new()
+            own_list.unwrap_or_default()
         };
 
         // The layout button is gone from the head (fix417, his A852; its doors are the palette, the View menu and the `tabs` setting). The filter is no choice (design36,
@@ -3471,6 +3482,8 @@ impl Workspace {
         let limits = self.list_limits_strip(&limit_lines, &limit_rows, width, window, cx);
         let standing = self.standing_strip(&standing_lines, cx);
         let assistants = self.assistant_strip(&assistant_lines, cx);
+        // Why the list that a plugin gives is not there, where the window's own is drawn for want of it: a strip under the rows with what to do (`plugin_list_view.rs`).
+        let plugin_note = self.plugin_list_strip(cx);
         // What the buttons at the right of the foot take, with the gaps between them: what is left of the row is the room of the open field, and where that is too little for the word it says none.
         let right_widths: Vec<f32> = [
             update.as_ref().map(|_| update_notice::chip_width(self.update_mark_count(), update_shown)),
@@ -3508,7 +3521,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .overflow_y_scroll()
-                .track_scroll(&self.sidebar.scroll)
+                .track_scroll(if own { &self.plugin_state.lists.scroll } else { &self.sidebar.scroll })
                 .pb(px(LIST_END))
                 .hover(|style| style)
                 // The rows hold their places while the pointer is on the list (`hold_still`): the frame that follows takes or lets go of what is held.
@@ -3608,6 +3621,7 @@ impl Workspace {
                 .child(first)
                 .children(chip_row)
                 .child(scrolling)
+                .children(plugin_note)
                 .children(assistants)
                 .children(standing)
                 .children(limits)
@@ -4235,8 +4249,8 @@ impl Workspace {
     /// Whether the tab at `ix` has a place to go back (left, or up) and forward (right, or down): inside its group of the list when the tabs are in the list (`by_list`), where the row beside
     /// it is the one it changes places with, and along the strip otherwise, where a pinned tab stays among the pinned and one that is not among the rest.
     pub(super) fn tab_can_move(&self, ix: usize, by_list: bool, cx: &gpui_kit::App) -> (bool, bool) {
-        if by_list && self.list_sort_now() != crate::config::ListSort::Tabs {
-            // A list that a sort puts in order has no place of a tab to move to: the sort is where each stands.
+        if by_list && (self.list_sort_now() != crate::config::ListSort::Tabs || self.plugin_list_stands(cx)) {
+            // A list that a sort puts in order, or that a plugin does, has no place of a tab to move to: the order is where each stands.
             (false, false)
         } else if by_list {
             (self.row_beside(ix, -1, cx).is_some(), self.row_beside(ix, 1, cx).is_some())

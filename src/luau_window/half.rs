@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use super::host::Host;
 use super::plan::{Wanted, plan};
+use crate::luau_host::told::Told;
 use crate::plugin_host::{ApprovalStore, Budgets, EngineEffect, append_plugin_log};
 use crate::plugin_message::choice::{Resolved, resolve};
 use crate::plugin_message::tree::{self, Tree};
@@ -38,6 +39,9 @@ pub enum Order {
     Render { plugin: String, ticket: u64, subject: serde_json::Value, blocks: usize, by: Instant },
     /// A line for the log of plugin `plugin`, of what the window knows and the thread does not (that the plugin was held down for messages, and why).
     Note { plugin: String, line: String },
+    /// A question of the window to plugin `plugin`: its function `function` is called with `argument`, and what it gives back, or why it gave none, is told as `Said::Answer` with this `token`.
+    /// The list at the side and the sections of the Board are asked for this way (`plugin_list`).
+    Ask { token: u64, plugin: String, function: String, argument: serde_json::Value },
 }
 
 /// What the half tells the window.
@@ -54,6 +58,8 @@ pub enum Said {
     Messages(Resolved),
     /// What the plugin made for the ask `ticket`: a tree that was read and accepted, or why there is none.
     Rendered { ticket: u64, tree: Result<Tree, String> },
+    /// The answer to the question with `token` that was asked of `plugin`: the value of its function, or the words and the code of why there is none (`Told`).
+    Answer { token: u64, plugin: String, answer: Result<serde_json::Value, Told> },
 }
 
 /// The half: its orders go to a thread that it keeps.
@@ -127,6 +133,11 @@ fn serve(inbox: &mpsc::Receiver<Order>, told: impl Fn(Said)) {
                 } else {
                     Vec::new()
                 }
+            }
+            Ok(Order::Ask { token, plugin, function, argument }) => {
+                let (answer, effects) = host.ask(&plugin, &function, argument, Instant::now());
+                told(Said::Answer { token, plugin, answer });
+                effects
             }
             Err(RecvTimeoutError::Timeout) => Vec::new(),
             Err(RecvTimeoutError::Disconnected) => {

@@ -174,6 +174,7 @@ mod plugin_customize;
 mod plugin_host;
 mod plugin_included;
 mod plugin_install;
+mod plugin_list;
 mod plugin_message;
 mod plugin_proto;
 mod plugin_scaffold;

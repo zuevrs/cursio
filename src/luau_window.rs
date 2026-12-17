@@ -40,3 +40,6 @@ mod half_tests;
 mod viewing_tests;
 #[cfg(test)]
 mod messaging_tests;
+// The two example plugins of the list at the side and of the Board's sections, run in a real VM against their fixtures (`plugins/waiting-first`, `plugins/waiting-board`).
+#[cfg(test)]
+mod plugin_list_example_tests;

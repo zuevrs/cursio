@@ -1,0 +1,47 @@
+{
+  "api": 1,
+  "threads": [
+    {
+      "id": "t2",
+      "title": "Fix the flaky login test",
+      "state": "working",
+      "limit": false,
+      "unread": false,
+      "pinned": false,
+      "front": true,
+      "agents": 1,
+      "panes": [
+        {
+          "id": "p21",
+          "state": "working",
+          "focused": true
+        }
+      ],
+      "project": "p-0a1b2c3d4e",
+      "project_name": "parser",
+      "minutes": 3
+    },
+    {
+      "id": "t4",
+      "title": "Tidy the build script",
+      "state": "done",
+      "limit": false,
+      "unread": false,
+      "pinned": false,
+      "front": false,
+      "agents": 1,
+      "panes": [
+        {
+          "id": "p41",
+          "state": "done",
+          "focused": false
+        }
+      ],
+      "project": "p-9f8e7d6c5b",
+      "project_name": "docs",
+      "minutes": 9
+    }
+  ],
+  "cut": 0,
+  "front": "t2"
+}

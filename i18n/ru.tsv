@@ -12229,3 +12229,13 @@ finished {ago}	готово {ago}
 {n} new message	{n} новое сообщение	{n} новых сообщения	{n} новых сообщений
 enter open the first · e mark all read · esc	enter — открыть первое · e — отметить все прочитанными · esc
 enter open the first · esc	enter — открыть первое · esc
+Thread list	Список Тредов
+In place of the window's own list of Threads	Вместо собственного списка Тредов окна
+Takes hold while the plugin is on	Действует, пока плагин включён
+A section of the Board, beside the Board's own	Раздел на Доске рядом со встроенными
+Not in use: the list of {plugin} stands at the side	Не используется: сбоку стоит список от {plugin}
+The Thread list from {name} stopped	Список Тредов от {name} остановился
+The Thread list from {name} is not running	Список Тредов от {name} не запущен
+Use the standard list	Вернуть обычный список
+The section from {name} stopped	Раздел от {name} остановился
+The section from {name} is not running	Раздел от {name} не запущен

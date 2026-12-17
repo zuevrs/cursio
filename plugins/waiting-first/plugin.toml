@@ -1,0 +1,16 @@
+id = "waiting-first"
+name = "Waiting First"
+version = "0.1.0"
+description = "A list of Threads for the side of the window that puts the ones that wait for you at the top, in a group for each project, and the rest of them under those"
+kind = "luau"
+capabilities = ["sidebar.list"]
+
+[engines]
+cursio = "0.1.0-alpha.15"
+
+# The list is only offered here. Cursio shows it at the side when you choose it in Settings, on this plugin's card, and puts its own list back the moment this one cannot be drawn.
+[[sidebar_lists]]
+id = "waiting-first"
+title = "Waiting first"
+description = "The Threads that wait for you at the top, by project, and the rest under them"
+api = 1

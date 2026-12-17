@@ -289,6 +289,20 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("SpeechVoice", vec![Pick::SpeechVoice("alpha".to_string()), Pick::SpeechVoice("beta".to_string())]),
         ("SpeechRate", vec![Pick::SpeechRate(config::SpeechRate::Slow), Pick::SpeechRate(config::SpeechRate::Normal), Pick::SpeechRate(config::SpeechRate::Fast)]),
         ("DictationRecognizer", vec![Pick::DictationRecognizer(config::VoiceRecognizer::System), Pick::DictationRecognizer(config::VoiceRecognizer::Local)]),
+        (
+            "SidebarList",
+            vec![
+                Pick::SidebarList { plugin: "alpha".to_string(), list: "one".to_string(), clear: Vec::new() },
+                Pick::SidebarList { plugin: "alpha".to_string(), list: "two".to_string(), clear: vec!["beta".to_string()] },
+            ],
+        ),
+        (
+            "BoardSections",
+            vec![
+                Pick::BoardSections { plugin: "alpha".to_string(), sections: vec!["one".to_string()] },
+                Pick::BoardSections { plugin: "alpha".to_string(), sections: vec!["one".to_string(), "two".to_string()] },
+            ],
+        ),
     ]
 }
 

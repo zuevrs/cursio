@@ -415,7 +415,8 @@ impl Workspace {
                     return;
                 }
                 self.areas.pick = None;
-                let pane = self.areas.pick_pane.take();
+                // A row of a plugin's list that is about a pane brings that pane (`plugin_list.rs`), where the arrows did not stand on one among the cards of the row's fan.
+                let pane = self.areas.pick_pane.take().or_else(|| self.tabs.get(here_tab).and_then(|tab| self.plugin_list_pane_of(tab.id, cx)));
                 self.select_tab_at(here_tab, window, cx);
                 // The tab that is in front already is not selected again; the keyboard goes to its pane all the same: to the pane the arrows stood on among the cards of its fan, where they did.
                 match pane {

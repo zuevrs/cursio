@@ -359,6 +359,11 @@ fn enable_lines(
     if let Some(messages) = plugin_host::needs::messages_line(manifest) {
         lines.push(format!("{messages} ({})", plugin_host::needs::ENFORCED));
     }
+    // The list at the side and the sections of the Board that a plugin may give (the other words that Cursio keeps): what the person is turning on, said before they do. Nothing is shown until
+    // they choose it in Settings, on the plugin's card.
+    for line in [plugin_host::sidebar_list::line(manifest), plugin_host::board_sections::line(manifest)].into_iter().flatten() {
+        lines.push(format!("{line} ({})", plugin_host::needs::ENFORCED));
+    }
     // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508).
     if manifest.checks_turns {
         lines.push(crate::turn_check::CHECKS_TURNS_LINE.to_string());

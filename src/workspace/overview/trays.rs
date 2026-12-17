@@ -31,6 +31,9 @@ mod lanes;
 /// How high a card is, said in one place for the layout, the keys and the drawing.
 #[path = "trays_height.rs"]
 mod height;
+// The sections that plugins add under the lanes (`plugin_board.rs` asks for them): the band's room, and its trays.
+#[path = "trays_sections.rs"]
+mod sections;
 use ask::open_room;
 use lanes::board_row;
 pub(super) use lanes::{LANES, lane_cap, lane_column, lane_content_h, lane_count, lanes_of, most_sideways, seen_in_lane, seen_with_tray};

@@ -257,6 +257,7 @@ mod permissions_capture;
 mod permissions_drag;
 // What the scenes of a plugin add to the row `Empty Thread background`, a preview before each name, and the row of the steps under it (b2700).
 mod scene_rows;
+mod plugin_surfaces;
 mod row_reset;
 // A number that is pressed and pulled sideways: one step for each 6 points, Shift ten of them, Option a tenth of one (b4157).
 mod number_drag;
