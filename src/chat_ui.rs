@@ -521,6 +521,11 @@ mod process_slot;
 // The marks and the lists of the words in the field (`**bold**`, `- `, `1. `, a fence for code) and the links as pure edits of the text; the commands that put them on the
 // field, the keys that run them, and the bar of ten buttons that stands over the selected words (`format_bar` names the buttons, `view_format` draws the bar).
 mod prompt_marks;
+// What the words of a draft say when they are read as marks: the characters that are not drawn, the places of the screen they leave as one, the selection and the keys that take
+// letters away over them. It is pure: the draft's words are the one text, and this is only how they are read.
+mod draft_styles;
+// The draft drawn as what it says, and the keys that go by what is seen over it (`draft_styles` is the reading; this is the window's side of it, behind the feature `kit-styles`).
+mod view_styled;
 mod format_bar;
 mod view_format;
 // The keys of the field inside a block of code: Return keeps the indentation, Tab puts lines in and out, and Command and Return is the key that sends (`prompt_code` is what they do
@@ -2107,6 +2112,8 @@ pub struct ChatView {
     strip_hover: Option<usize>,
     /// The bar over the selected words of the field, and what it follows from one frame to the next (`view_format.rs`).
     format: view_format::FormatBar,
+    /// How the draft is drawn, and the reading of its words that the field was last given (`view_styled.rs`).
+    draft_look: view_styled::DraftLook,
     /// The handle that the card of the queue holds the keyboard with while a person walks the lines that wait with the arrows (`view_strips::queue_walk`). It is no tab stop: the keyboard comes to
     /// it by Up in the field and leaves by Down past the last line or by Escape, and nothing else gives it focus.
     queue_focus: FocusHandle,
@@ -2599,6 +2606,7 @@ impl ChatView {
                 this.dictation_follows(cx);
                 this.format_follows(window, cx);
                 this.composing_follows(window, cx);
+                this.restyle(cx);
                 this.code_follows(cx);
             }),
             // A composition that the system lets go of tells nobody (`unmarkText`): its letters are read as the change they are before the key that comes after is dealt with (`composer_settle`).
@@ -2852,6 +2860,7 @@ impl ChatView {
             list_fade: Default::default(),
             strip_hover: None,
             format: Default::default(),
+            draft_look: Default::default(),
             queue_focus: cx.focus_handle(),
             queue_walk: None,
             field_chips: Default::default(),

@@ -159,7 +159,7 @@ whole_letters_for!(of_line, InputState);
 /// Where the cluster that ends at byte `at` of `text` begins: the place that Backspace and Left go back to, `0` at the start of the text. A place inside a cluster goes back to where that cluster
 /// begins, and one inside a char to the char before it. It reads the cluster and no more of the text (a flag looks back to the start of its run of flag letters, a family to its first member), so a
 /// key in a text of twenty megabytes costs what one in a short text costs.
-fn edge_before(text: &str, at: usize) -> usize {
+pub(crate) fn edge_before(text: &str, at: usize) -> usize {
     let mut at = at.min(text.len());
     while !text.is_char_boundary(at) {
         at -= 1;
@@ -176,7 +176,7 @@ fn edge_before(text: &str, at: usize) -> usize {
 
 /// Where the cluster that begins at byte `at` of `text` ends: the place that Delete and Right go on to, the end of the text at its end. A place inside a cluster goes on to where that cluster ends,
 /// and one inside a char to the char after it. Where it cannot tell, it is one char on, so a key never stands still.
-fn edge_after(text: &str, at: usize) -> usize {
+pub(crate) fn edge_after(text: &str, at: usize) -> usize {
     let mut at = at.min(text.len());
     while !text.is_char_boundary(at) {
         at += 1;

@@ -1,5 +1,6 @@
 use super::*;
 use crate::whole_letters::WholeLetters as _;
+use super::view_styled::DraftKeys as _;
 use gpui_kit::Keystroke;
 use crate::design::{Form, Shaped};
 
@@ -1132,6 +1133,8 @@ impl ChatView {
                     cx.stop_propagation();
                 }
             }))
+            // The keys that go by a letter or a word go by what is seen where the draft leaves characters out of its drawing, and stand before the keys of the chips and of whole letters (`view_styled`).
+            .draft_keys(cx)
             // Backspace at the start of the field takes back a chip of the row over it, before the field would do nothing with it; so do the keys that delete to the start of
             // the line or of the word, which have nothing before the start either (`take_back_chip`).
             .capture_action(cx.listener(|this, _: &Backspace, _, cx| {

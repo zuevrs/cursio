@@ -181,6 +181,7 @@ impl ChatView {
         let changed = self.theme != theme;
         self.theme = theme;
         self.card_theme.set(theme);
+        self.restyle(cx);
         if let Some(field) = self.model_search.as_ref().and_then(WeakEntity::upgrade) {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }
@@ -712,12 +713,14 @@ impl ChatView {
         }
         self.composing.set(false);
         self.composer_changed(window, cx);
+        self.restyle(cx);
     }
 
     /// The keyboard left the field in the middle of a composition: the letters stay in the field as they are, and are read as the change they are.
     pub(super) fn composer_let_go(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.composing.replace(false) {
             self.composer_changed(window, cx);
+            self.restyle(cx);
         }
     }
 

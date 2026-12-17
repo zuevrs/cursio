@@ -2,9 +2,10 @@
 //!
 //! What the field sends is its text, and the agents read Markdown, so a mark here is the Markdown that writes it (`**bold**`, `*italic*`,
 //! `<u>underline</u>`, `~~strike~~`, back ticks for code, `[label](address)` for a link) and a list or a quote is the lead of the line (`- `, `1. `,
-//! `> `, a fence of back ticks round a block of code). The kit's text box draws no styled runs, so the marks stay in sight as the marks they are;
-//! what a rich editor does with its marks this file does with their words: it says which marks are on for a selection and, for a command, writes
-//! or takes away the marks of exactly those words, so that the same command twice gives the text back.
+//! `> `, a fence of back ticks round a block of code). The words in the field are always this Markdown: what a rich editor does with its marks this file
+//! does with their words, it says which marks are on for a selection and, for a command, writes or takes away the marks of exactly those words, so that the
+//! same command twice gives the text back. What the field draws of them (`draft_styles`) is read from the same grammar (`found_in`), so a word that the
+//! Bold button finds on is a word that is drawn bold.
 //!
 //! It is pure, text and a selection in and an `Edit` out, and the window applies an edit as one step of undo (`view_format.rs`). Every offset is
 //! a byte of the text, on the edge of a character, as the kit counts them.
@@ -303,18 +304,18 @@ fn lead_of(text: &str, line: &Range<usize>) -> Lead {
 
 /// A mark found in a line: the bytes of what opens it and of what closes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Span {
-    mark: Mark,
-    open: Range<usize>,
-    close: Range<usize>,
+pub(super) struct Span {
+    pub(super) mark: Mark,
+    pub(super) open: Range<usize>,
+    pub(super) close: Range<usize>,
 }
 
 impl Span {
-    fn whole(&self) -> Range<usize> {
+    pub(super) fn whole(&self) -> Range<usize> {
         self.open.start..self.close.end
     }
 
-    fn inner(&self) -> Range<usize> {
+    pub(super) fn inner(&self) -> Range<usize> {
         self.open.end..self.close.start
     }
 }
@@ -504,6 +505,61 @@ fn link_from(text: &str, open: usize, end: usize) -> Option<Link> {
         at += 1;
     };
     Some(Link { whole: open..url_end + 1, label: open + 1..close, url: url..url_end })
+}
+
+// ---- what the field draws -----------------------------------------------------------------------------------------------------
+
+/// A fenced block of code by its bytes: the line of the opening fence (with what is written after the ticks), the lines of code between the fences (empty where there is
+/// none), and the line of the closing fence, which a block that is never closed does not have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Fenced {
+    pub(super) open: Range<usize>,
+    pub(super) code: Range<usize>,
+    pub(super) close: Option<Range<usize>>,
+}
+
+/// What the grammar finds in a text, for the field to draw: the marks that pair up, the links, the leads of the quoted lines and the list markers, and the fenced blocks.
+/// Nothing is looked for inside a fenced block, and what does not pair up (`**bold` with no end) is not found, so it is drawn as the words it is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Found {
+    /// The marks, code included, in the order of where they begin.
+    pub(super) spans: Vec<Span>,
+    pub(super) links: Vec<Link>,
+    /// The quote marks that begin a line, with the spaces round them.
+    pub(super) quotes: Vec<Range<usize>>,
+    /// The markers of the items of a list: `-`, `*`, `+`, `1.`.
+    pub(super) items: Vec<Range<usize>>,
+    pub(super) fenced: Vec<Fenced>,
+}
+
+/// What the grammar finds in `text`.
+pub(super) fn found_in(text: &str) -> Found {
+    let lines = line_ranges(text);
+    let fences = fences_of(text, &lines);
+    let mut found = Found::default();
+    for fence in &fences {
+        let open = lines[fence.open].clone();
+        let last = if fence.closed { fence.close.saturating_sub(1) } else { fence.close };
+        let code = if fence.open < last { lines[fence.open + 1].start..lines[last].end } else { open.end..open.end };
+        found.fenced.push(Fenced { open, code, close: fence.closed.then(|| lines[fence.close].clone()) });
+    }
+    for (row, line) in lines.iter().enumerate() {
+        if fence_of(&fences, row).is_some() {
+            continue;
+        }
+        let lead = lead_of(text, line);
+        if let Some(quote) = &lead.first_quote {
+            found.quotes.push(quote.start..lead.marker_at.max(quote.end));
+        }
+        if let Some((_, marker)) = &lead.marker {
+            found.items.push(marker.clone());
+        }
+        let words = lead.words.min(line.end)..line.end;
+        found.spans.extend(spans_in(text, &words));
+        found.links.extend(links_in(text, &words));
+    }
+    found.spans.sort_by_key(|span| span.open.start);
+    found
 }
 
 // ---- the words of a selection -------------------------------------------------------------------------------------------------

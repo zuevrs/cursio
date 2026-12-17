@@ -7758,6 +7758,8 @@ Force stop	Остановить принудительно
 # src/chat_ui/view_edit.rs
 going on takes the Thread back and puts back the files that it can	продолжение вернёт Тред назад и те файлы, которые можно вернуть
 # src/chat_ui/view_format.rs
+Show Markdown	Показать Markdown
+Show formatting	Показать форматирование
 Paste or type a link…	Вставьте или введите ссылку…
 Apply link	Применить ссылку
 Link URL	Адрес ссылки

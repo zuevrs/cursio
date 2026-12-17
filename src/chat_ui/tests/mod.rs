@@ -245,6 +245,9 @@ mod prompt_marks_edits;
 // The commands over words that are hard on a text box and over code that must stay as written: taken back byte for byte, edits on the edges of characters, fences never touched.
 mod prompt_marks_exact;
 mod prompt_marks_links;
+// The words of a draft read as what they say: what is not drawn, which offsets are one place, what a selection and the keys that take letters away make of them.
+mod draft_styles_map;
+mod draft_styles_random;
 mod format_bar_tests;
 // Which picture ends a turn: the last one that a call of a browser tool gave back, where the row of the call is behind a shut line.
 mod page_picture;

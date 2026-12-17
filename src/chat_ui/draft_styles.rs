@@ -1,0 +1,302 @@
+//! The words of a draft drawn as what they say, from the one text that the field holds.
+//!
+//! The field's text is the Markdown that is sent (`prompt_marks.rs` writes the marks and says where they are), and nothing here changes it. What the field draws is a reading of that
+//! text: the words between `**` and `**` in bold with the stars not drawn, the words of a link in the colour of a link with the brackets and the address not drawn, a block of code
+//! on a ground of its own with its fences quiet. A mark that does not pair up (`**bold` with no end) is not a mark, so it is drawn as the characters it is, and nothing is looked for
+//! inside a block of code. The other look, `Look::Markdown`, draws the text as it is, in the same field.
+//!
+//! A character that is not drawn has no width, so two offsets of the text can stand at the same place of the screen: the one before the stars that close a word and the one after them.
+//! Everything that a person does with the caret goes by what is seen: `Styled::class` says which offsets are one place, `inside` finds a caret that stands in a character that is not
+//! drawn (which no click can put it in), `settled` makes a selection of the words that are seen, with the stars of every mark that it takes whole (so that a copy is `**bold**` and
+//! a cut is the whole of it), and `cut` is what Backspace and Delete take: one letter that is seen, and the stars with it where it was the last letter of its mark, so that no `****`
+//! is left to show. Every offset is a byte of the text on the edge of a character, as the kit counts them; none of this is ever stored: it is read from the text again where the text changes.
+
+use super::prompt_marks::{self, Mark};
+use crate::whole_letters::{edge_after, edge_before};
+use std::ops::Range;
+
+/// How the field draws its words.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Look {
+    /// The marks are drawn as what they say and the characters that write them are not drawn.
+    #[default]
+    Formatted,
+    /// The words are drawn as they are written.
+    Markdown,
+}
+
+/// The most bytes of a draft that is drawn in place: a longer one is drawn as the Markdown it is, because every key would read all of it again.
+pub(super) const MOST: usize = 48 * 1024;
+
+/// What a stretch of words is drawn with, as a set: one bit for each of the looks a mark can give.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Ink(u8);
+
+impl Ink {
+    pub(super) const BOLD: Ink = Ink(1);
+    pub(super) const ITALIC: Ink = Ink(1 << 1);
+    pub(super) const UNDERLINE: Ink = Ink(1 << 2);
+    pub(super) const STRIKE: Ink = Ink(1 << 3);
+    /// Code inside a line: a small ground of its own behind the letters.
+    pub(super) const CODE: Ink = Ink(1 << 4);
+    pub(super) const LINK: Ink = Ink(1 << 5);
+    /// What is there to be seen but is not the words: the fences of a block of code, the quote marks, the markers of a list.
+    pub(super) const QUIET: Ink = Ink(1 << 6);
+    const BITS: u8 = 7;
+
+    /// Whether every look of `other` is in this set. Only the field that can draw them asks, and the tests.
+    #[cfg(any(feature = "kit-styles", test))]
+    pub(super) fn has(self, other: Ink) -> bool {
+        self.0 & other.0 == other.0 && other.0 != 0
+    }
+
+    fn of(mark: Mark) -> Ink {
+        match mark {
+            Mark::Bold => Ink::BOLD,
+            Mark::Italic => Ink::ITALIC,
+            Mark::Underline => Ink::UNDERLINE,
+            Mark::Strike => Ink::STRIKE,
+            Mark::Code => Ink::CODE,
+        }
+    }
+}
+
+/// A stretch of the text and what it is drawn with. The runs of a text do not overlap, are in the order of the text, and one stands next to another only where their inks differ.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Run {
+    pub(super) range: Range<usize>,
+    pub(super) ink: Ink,
+}
+
+/// A ground that is drawn behind whole lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shape {
+    /// A block of code, fences included: every row of it from edge to edge.
+    Block,
+    /// A quoted line: a bar at the left edge of its rows.
+    Quote,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Band {
+    pub(super) range: Range<usize>,
+    pub(super) shape: Shape,
+}
+
+/// A mark, or a link, seen from outside: what writes its beginning, its words and what writes its end. It is what a selection takes whole or not at all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Group {
+    pub(super) open: Range<usize>,
+    pub(super) inner: Range<usize>,
+    pub(super) close: Range<usize>,
+}
+
+/// What the field draws of a text, and what its offsets are by what is drawn.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Styled {
+    pub(super) runs: Vec<Run>,
+    /// The characters that are not drawn, in the order of the text: apart from each other, never holding a line break.
+    pub(super) hidden: Vec<Range<usize>>,
+    pub(super) groups: Vec<Group>,
+    pub(super) bands: Vec<Band>,
+}
+
+impl Styled {
+    /// What the field draws of `text` in `look`. The text of the Markdown look, a text of nothing and one that is too long are drawn as they are. `tokens` are the places that the field draws
+    /// as a piece of their own (the chips of a mention): the characters of a mark that stand in one are the piece's, so that mark is not a mark.
+    pub(super) fn of(text: &str, look: Look, tokens: &[Range<usize>]) -> Styled {
+        if look == Look::Markdown || text.is_empty() || text.len() > MOST {
+            return Styled::default();
+        }
+        let clear = |range: &Range<usize>| !tokens.iter().any(|token| token.start < range.end && range.start < token.end);
+        let found = prompt_marks::found_in(text);
+        let mut hidden: Vec<Range<usize>> = Vec::new();
+        let mut groups = Vec::new();
+        let mut inks: Vec<(Range<usize>, Ink)> = Vec::new();
+        for span in &found.spans {
+            let inner = span.inner();
+            if inner.is_empty() || !clear(&span.open) || !clear(&span.close) {
+                continue;
+            }
+            hidden.push(span.open.clone());
+            hidden.push(span.close.clone());
+            groups.push(Group { open: span.open.clone(), inner: inner.clone(), close: span.close.clone() });
+            inks.push((inner, Ink::of(span.mark)));
+        }
+        for link in &found.links {
+            let (open, close) = (link.whole.start..link.label.start, link.label.end..link.whole.end);
+            if link.label.is_empty() || !clear(&open) || !clear(&close) {
+                continue;
+            }
+            hidden.push(open.clone());
+            hidden.push(close.clone());
+            groups.push(Group { open, inner: link.label.clone(), close });
+            inks.push((link.label.clone(), Ink::LINK));
+        }
+        let mut bands = Vec::new();
+        for quote in &found.quotes {
+            inks.push((quote.clone(), Ink::QUIET));
+            let end = text[quote.end..].find('\n').map_or(text.len(), |at| quote.end + at);
+            bands.push(Band { range: quote.start..end, shape: Shape::Quote });
+        }
+        for item in &found.items {
+            inks.push((item.clone(), Ink::QUIET));
+        }
+        for block in &found.fenced {
+            inks.push((block.open.clone(), Ink::QUIET));
+            if let Some(close) = &block.close {
+                inks.push((close.clone(), Ink::QUIET));
+            }
+            let end = block.close.as_ref().map_or(block.code.end.max(block.open.end), |close| close.end);
+            bands.push(Band { range: block.open.start..end, shape: Shape::Block });
+        }
+        bands.sort_by_key(|band| band.range.start);
+        groups.sort_by_key(|group| (group.open.start, std::cmp::Reverse(group.close.end)));
+        Styled { runs: runs_of(inks), hidden: apart(hidden), groups, bands }
+    }
+
+    /// Whether nothing is left out of the drawing, so that every offset is a place of its own.
+    pub(super) fn is_plain(&self) -> bool {
+        self.hidden.is_empty()
+    }
+
+    /// The hidden range that holds byte `at` between its first and its last byte: a place that no click and no letter can have.
+    pub(super) fn inside(&self, at: usize) -> Option<Range<usize>> {
+        let first = self.hidden.partition_point(|range| range.end <= at);
+        self.hidden.get(first).filter(|range| range.start < at).cloned()
+    }
+
+    /// The offsets that stand at the same place as `at` once what is not drawn has no width: from the first byte of the characters that end at it, or hold it, to the last byte of
+    /// those that begin at it, or hold it. An offset that has no such neighbour is a place of its own.
+    pub(super) fn class(&self, at: usize) -> Range<usize> {
+        let first = self.hidden.partition_point(|range| range.end < at);
+        let (mut start, mut end) = (at, at);
+        if let Some(range) = self.hidden.get(first) {
+            if range.start < at {
+                start = range.start;
+            }
+            if range.start <= at && at < range.end {
+                end = range.end;
+            }
+        }
+        start..end
+    }
+
+    /// The offset that a caret that stands inside a character that is not drawn goes to: the nearer edge of it, the first where both are as near.
+    pub(super) fn out_of(&self, at: usize) -> usize {
+        match self.inside(at) {
+            Some(range) if range.end - at < at - range.start => range.end,
+            Some(range) => range.start,
+            None => at,
+        }
+    }
+
+    /// Whether a key that moved the caret by one step of the field, from `before` to `now`, is sent again: the step ended inside what is not drawn, or at another offset of the place where
+    /// it began. A key that moved nothing (the start or the end of the words) is not sent again.
+    pub(super) fn hop_on(&self, before: usize, now: usize) -> bool {
+        now != before && (self.inside(now).is_some() || self.class(now) == self.class(before))
+    }
+
+    /// A selection made of the words that are seen: each end goes in from the characters that are not drawn next to it, and a selection with no word in it is a caret. Where it takes
+    /// all the words of a mark or of a link, it takes the characters that write them too, so that what is copied and what is cut is whole.
+    pub(super) fn settled(&self, selection: Range<usize>) -> Range<usize> {
+        if self.is_plain() || selection.is_empty() {
+            return selection;
+        }
+        let mut start = match self.inside(selection.start) {
+            Some(range) => range.end,
+            None => selection.start,
+        };
+        let mut end = match self.inside(selection.end) {
+            Some(range) => range.start,
+            None => selection.end,
+        };
+        start = self.class(start).end;
+        end = self.class(end).start;
+        if start >= end {
+            let at = self.class(selection.start).start;
+            return at..at;
+        }
+        loop {
+            let before = (start, end);
+            for group in &self.groups {
+                if start <= group.inner.start && group.inner.end <= end {
+                    start = start.min(group.open.start);
+                    end = end.max(group.close.end);
+                }
+            }
+            if before == (start, end) {
+                return start..end;
+            }
+        }
+    }
+
+    /// What Backspace (`back`) or Delete takes with the caret at `at`: the one letter that is seen next to it on that side, with the characters of the marks that it was the last letter of.
+    /// Empty where there is no letter on that side.
+    pub(super) fn cut(&self, text: &str, at: usize, back: bool) -> Range<usize> {
+        let place = self.class(at);
+        let letter = if back {
+            if place.start == 0 {
+                return 0..0;
+            }
+            edge_before(text, place.start)..place.start
+        } else {
+            if place.end >= text.len() {
+                return text.len()..text.len();
+            }
+            place.end..edge_after(text, place.end)
+        };
+        let whole = self.settled(letter.clone());
+        if whole.is_empty() { letter } else { whole }
+    }
+}
+
+/// The ranges in order, with those that overlap or touch made one.
+fn apart(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.retain(|range| range.start < range.end);
+    ranges.sort_by_key(|range| (range.start, range.end));
+    let mut out: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        match out.last_mut() {
+            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+            _ => out.push(range),
+        }
+    }
+    out
+}
+
+/// The runs of a set of stretches that may overlap: where several are over the same bytes the run has all their inks.
+fn runs_of(inks: Vec<(Range<usize>, Ink)>) -> Vec<Run> {
+    let mut events: Vec<(usize, u8, i32)> = Vec::with_capacity(inks.len() * 2);
+    for (range, ink) in &inks {
+        if range.is_empty() {
+            continue;
+        }
+        for bit in 0..Ink::BITS {
+            if ink.0 & (1 << bit) != 0 {
+                events.push((range.start, bit, 1));
+                events.push((range.end, bit, -1));
+            }
+        }
+    }
+    events.sort_unstable();
+    let mut counts = [0i32; Ink::BITS as usize];
+    let mut runs: Vec<Run> = Vec::new();
+    let (mut at, mut next) = (0, 0);
+    while next < events.len() {
+        let place = events[next].0;
+        let ink = Ink(counts.iter().enumerate().fold(0u8, |set, (bit, count)| if *count > 0 { set | (1 << bit) } else { set }));
+        if ink != Ink::default() && at < place {
+            match runs.last_mut() {
+                Some(last) if last.ink == ink && last.range.end == at => last.range.end = place,
+                _ => runs.push(Run { range: at..place, ink }),
+            }
+        }
+        while next < events.len() && events[next].0 == place {
+            counts[events[next].1 as usize] += events[next].2;
+            next += 1;
+        }
+        at = place;
+    }
+    runs
+}

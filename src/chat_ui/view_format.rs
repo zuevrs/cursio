@@ -440,6 +440,7 @@ impl ChatView {
         let lines = text.get(selection.clone()).is_some_and(|words| words.contains('\n'));
         let now = prompt_marks::active(&text, selection);
         let rest: Vec<(Action, bool)> = format_bar::rest(lines, &self.format.drawn).into_iter().map(|action| (action, is_on(&now, action))).collect();
+        let markdown = self.draft_look.look == super::draft_styles::Look::Markdown;
         self.open_popup(
             format_bar::MENU_ID,
             at,
@@ -456,6 +457,20 @@ impl ChatView {
                                 view.update(cx, |this, cx| {
                                     this.close_small_menu(window, cx);
                                     this.format_pressed(action, window, cx);
+                                })
+                                .ok();
+                            }),
+                    );
+                }
+                // Where the field can draw the marks as what they say (`view_styled::DRAWS`), the last line of the menu draws the words as they are written, in the same field, and back.
+                if super::view_styled::DRAWS {
+                    let (label, view) = (if markdown { tr!("Show formatting") } else { tr!("Show Markdown") }, view.clone());
+                    menu = menu.separator().item(
+                        crate::controls::menu_item(move |_, _| named(crate::controls::menu_line(label, Default::default(), true, theme), move || format!("{}-look", format_bar::MENU_ID)))
+                            .on_click(move |_, window, cx| {
+                                view.update(cx, |this, cx| {
+                                    this.close_small_menu(window, cx);
+                                    this.draft_look_flip(cx);
                                 })
                                 .ok();
                             }),
