@@ -16,6 +16,24 @@ pub enum Refused {
     ForeignThread,
     /// The task, or what it is kept in, is not in a state for this (`Fault` says).
     Fault(Fault),
+    /// The agent is signed in as another account than the one the task was said yes to.
+    Account { approved: String, now: String },
+    /// The task is for one Computer, and what would start it is on another.
+    Elsewhere { approved: String, here: String },
+    /// What the task would run as is not what it was said yes to: the words say which part changed.
+    Changed(&'static str),
+    /// No grant covers the task (the owner of the grants says what is missing).
+    Grant(String),
+    /// The budget of the folder is spent.
+    Budget(String),
+    /// A task that changes files needs a Worktree of its own, and none can be made: it is not started in the working folder instead.
+    Isolation(String),
+    /// The start did nothing, for certain: the task waits and may be tried again.
+    NotStarted(String),
+    /// A start may have been made, and it cannot be told: nothing is sent again until a person says what became of it.
+    Unproven(String),
+    /// The brief of the task is no longer kept.
+    NoBrief,
 }
 
 impl From<Fault> for Refused {
@@ -24,12 +42,37 @@ impl From<Fault> for Refused {
     }
 }
 
+/// An account as a person reads it: its name, or that there is none.
+fn account_words(account: &str) -> &str {
+    if account.is_empty() { "no account" } else { account }
+}
+
+/// A Computer as a person reads it: its name, or that it is this one.
+fn computer_words(host: &str) -> &str {
+    if host.is_empty() { "this Computer" } else { host }
+}
+
 impl fmt::Display for Refused {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refused::Assistant(barred) => fmt::Display::fmt(barred, out),
             Refused::ForeignThread => out.write_str("this Thread is the conversation of another assistant: a task is handed out from the conversation of the assistant that is answerable for it"),
             Refused::Fault(fault) => fmt::Display::fmt(fault, out),
+            Refused::Account { approved, now } => write!(
+                out,
+                "the agent is signed in as {} and the task was said yes to as {}: take the task back and ask for it again",
+                account_words(now),
+                account_words(approved)
+            ),
+            Refused::Elsewhere { approved, here } => {
+                write!(out, "the task is for {} and this would start it on {}: take the task back and ask for it again", computer_words(approved), computer_words(here))
+            }
+            Refused::Changed(what) => write!(out, "{what} changed since the task was said yes to: take it back and ask for it again"),
+            Refused::Grant(words) | Refused::Budget(words) => out.write_str(words),
+            Refused::Isolation(words) => write!(out, "no Worktree of its own can be made for this task, and it is not started in the working folder instead: {words}"),
+            Refused::NotStarted(why) => write!(out, "nothing was started: {why}"),
+            Refused::Unproven(why) => write!(out, "it cannot be told whether the task was started, so nothing is sent again until you say what became of it: {why}"),
+            Refused::NoBrief => out.write_str("the brief of the task is no longer kept: take the task back and ask for it again"),
         }
     }
 }

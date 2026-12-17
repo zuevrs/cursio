@@ -1,0 +1,356 @@
+//! Starting a task that was said yes to: the one place that turns a waiting task into a Thread, and the order in which that is done.
+//!
+//! 1. The task is looked at as it stands and every rule is asked (`gate`): the Computer and the account are the ones that were said yes to, the assistant may still be used for this folder with this
+//!    agent, what the task would run as is still what the yes was bound to (`Operation::digest`), a grant covers it and the budget of the folder is not spent. Nothing is changed by this.
+//! 2. One try is claimed in the file (`Book::claim`), in the same write that checks the caps. Of two presses at one moment only one gets it; the other is told the task is being started.
+//! 3. A task that changes files gets its Worktree (`helper_worktree`), after the claim and before anything is started. No Worktree means no start: never the working folder in its place.
+//! 4. The rules are asked once more, right before the start, because making a Worktree takes time.
+//! 5. The Thread is started through the `Starter` with the brief as its first message and the key of the try. What came of it is written down: the Thread (`Book::started`), nothing for certain
+//!    (`Book::start_refused`: the task waits and a new try is a person's to ask), or not known (`Book::start_unproven`: nothing is sent again until a person says what became of it).
+//! 6. The Thread is written in the assistant's own record, which is a link and never a condition: the task's own record is what is trusted.
+//!
+//! No lock of the file is held while a Worktree is made or a Thread is started: every write is a short turn of its own.
+
+use super::Fault;
+use super::brief;
+use super::id::OperationId;
+use super::limits::Limits;
+use super::phase::Phase;
+use super::ports::{Authority, Failed, Finder, Found, Lookup, NoGrants, Spend, StartRequest, Starter, Unmetered, Verdict};
+use super::record::{Access, Basis, Child, Executor, Operation, Place, Start};
+use super::refusal::Refused;
+use super::store::Tasks;
+use crate::assistants::agent::{Facts, Part};
+use crate::assistants::binding::Identity;
+use crate::assistants::boundary::Cleared;
+use crate::assistants::id::{AssistantId, ProjectId};
+use crate::assistants::permit::Ask;
+use crate::assistants::store::Store as People;
+use crate::config::Config;
+use crate::helper_worktree::{self, Called, Caller, Repo, Why};
+use crate::vendors::power::Level;
+use std::path::{Path, PathBuf};
+
+/// What a start is made in: what is in hand about the agent now, the account it is signed in as on this Computer, and the settings.
+#[derive(Clone, Copy)]
+pub struct Here<'a> {
+    pub facts: Facts<'a>,
+    pub account: &'a str,
+    pub config: &'a Config,
+}
+
+/// What a dispatch came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Dispatched {
+    /// The Thread was started now. `linked` says whether it was written in the assistant's own record too (a look after a restart does it where it was not).
+    Started { native: String, linked: bool },
+    /// The task was started already (a double press, a duplicate event, or a start that a restart found): the same Thread is answered and nothing is started.
+    Already { native: String },
+}
+
+/// The doors that a task goes through, and the run that is making the calls.
+pub struct Dispatcher<'a> {
+    pub tasks: &'a Tasks,
+    pub people: &'a People,
+    pub authority: &'a dyn Authority,
+    pub starter: &'a dyn Starter,
+    pub finder: &'a dyn Finder,
+    pub spend: &'a dyn Spend,
+    pub limits: Limits,
+    /// What this run of Cursio marks its tries with (`id::run_token`): a try that another run marked is one that a restart interrupted.
+    pub run: &'a str,
+}
+
+impl<'a> Dispatcher<'a> {
+    /// The doors with nothing granted and no budget looked at: every yes and every start is refused until `granting` puts the owner of the grants in place.
+    pub fn new(tasks: &'a Tasks, people: &'a People, starter: &'a dyn Starter, finder: &'a dyn Finder, run: &'a str) -> Dispatcher<'a> {
+        Dispatcher { tasks, people, authority: &NoGrants, starter, finder, spend: &Unmetered, limits: Limits::default(), run }
+    }
+
+    /// The same, with this owner of the grants.
+    pub fn granting(self, authority: &'a dyn Authority) -> Dispatcher<'a> {
+        Dispatcher { authority, ..self }
+    }
+
+    /// The same, with this budget looked at.
+    pub fn metered(self, spend: &'a dyn Spend) -> Dispatcher<'a> {
+        Dispatcher { spend, ..self }
+    }
+
+    /// The same, with these caps.
+    pub fn limited(self, limits: Limits) -> Dispatcher<'a> {
+        Dispatcher { limits, ..self }
+    }
+}
+
+/// What the rules said yes to.
+pub(super) struct Gated {
+    pub cleared: Cleared,
+    pub grant: String,
+}
+
+/// The assistant that is not there.
+fn unknown(id: &AssistantId) -> Refused {
+    Refused::Assistant(crate::assistants::permit::Refused::Assistant(crate::assistants::Fault::Unknown(id.clone())))
+}
+
+/// Which part of what a yes was bound to is not what it was.
+fn what_changed(op: &Operation, now: &Executor, project: &ProjectId, folder: &str) -> &'static str {
+    if *now != op.executor {
+        "the agent or the model that does the work"
+    } else if *project != op.project {
+        "the project"
+    } else if folder != op.folder {
+        "the folder"
+    } else {
+        "what the task would run as"
+    }
+}
+
+/// Why a folder cannot be given a Worktree, in words for the one who asked for the task.
+fn why_not(why: &Why) -> String {
+    match why {
+        Why::NoRepository(reason) => super::one_line(reason),
+        Why::NoCommit => "no commit is checked out in the folder yet".to_string(),
+        Why::OtherComputer => "the folder is on another Computer".to_string(),
+        Why::Person | Why::ReadsOnly | Why::Asked => "it would share the working folder".to_string(),
+    }
+}
+
+impl Dispatcher<'_> {
+    /// The task as the file holds it now.
+    pub(super) fn task(&self, id: &OperationId) -> Result<Operation, Fault> {
+        self.tasks.read().get(id).cloned().ok_or_else(|| Fault::Unknown(id.clone()))
+    }
+
+    /// The identity that the assistant's working part is used as for this task: the Computer and account that were said yes to, with the agent that the assistant is set up to work with.
+    pub(super) fn identity(&self, op: &Operation) -> Option<Identity> {
+        let people = self.people.read();
+        let seat = people.get(&op.owner)?.seat_for(Part::Works).agent.clone();
+        Some(Identity { host: op.host.clone(), agent: seat, account: op.account.clone() })
+    }
+
+    /// Every rule that stands between a task and a start, asked now and changing nothing: the Computer and the account are what was said yes to, the assistant may be used for the folder with this
+    /// agent and account (`assistants::permit`), what the task would run as is what the yes was bound to, a grant covers it, and the budget is not spent.
+    pub(super) fn gate(&self, op: &Operation, here: &Here<'_>) -> Result<Gated, Refused> {
+        let computer = self.starter.computer();
+        if computer != op.host {
+            return Err(Refused::Elsewhere { approved: op.host.clone(), here: computer.to_string() });
+        }
+        if here.account != op.account {
+            return Err(Refused::Account { approved: op.account.clone(), now: here.account.to_string() });
+        }
+        let people = self.people.read();
+        let seat = people.get(&op.owner).ok_or_else(|| unknown(&op.owner))?.seat_for(Part::Works).agent.clone();
+        let who = Identity { host: op.host.clone(), agent: seat, account: here.account.to_string() };
+        let ask = Ask { assistant: &op.owner, part: Part::Works, folder: Path::new(&op.folder), who: &who, binding: None, facts: &here.facts };
+        let permit = people.permit(&ask).map_err(Refused::Assistant)?;
+        let now = Executor { agent: permit.ready.key.to_string(), model: permit.ready.model.clone() };
+        let folder = permit.cleared.folder.to_string_lossy().into_owned();
+        let fresh = Basis {
+            owner: &op.owner,
+            caller: &op.caller,
+            executor: &now,
+            host: &op.host,
+            account: here.account,
+            project: &permit.cleared.project,
+            folder: &folder,
+            access: op.access,
+            title: &op.title,
+            packet: &op.packet.digest,
+        };
+        if fresh.digest() != op.digest {
+            return Err(Refused::Changed(what_changed(op, &now, &permit.cleared.project, &folder)));
+        }
+        let grant = match self.authority.check(op) {
+            Verdict::Covered { grant } => grant,
+            Verdict::Refused(words) => return Err(Refused::Grant(super::one_line(&words))),
+        };
+        if let Some(words) = self.spend.over(&permit.cleared.folder) {
+            return Err(Refused::Budget(super::one_line(&words)));
+        }
+        Ok(Gated { cleared: permit.cleared, grant })
+    }
+
+    /// Says yes to a task that was proposed: the rules are asked, and the grant that covers it is written in the task. Nothing is started. The same yes again changes nothing.
+    pub fn approve(&self, id: &OperationId, here: &Here<'_>) -> Result<(), Refused> {
+        let op = self.task(id)?;
+        if !matches!(op.phase, Phase::Proposed | Phase::Waiting) {
+            return Err(Fault::Phase { id: op.id.clone(), phase: op.phase, doing: "said yes to" }.into());
+        }
+        let gated = self.gate(&op, here)?;
+        self.tasks.change(|book, now| book.approve(id, &gated.grant, now))?;
+        Ok(())
+    }
+
+    /// Starts the task that was said yes to, once. A task that is running already answers with its Thread; a try that is being made answers that it is; one that a restart interrupted is looked
+    /// for by its key and found or left for a person to say what became of it (`Book::reconcile`); anything else that is not waiting is refused.
+    pub fn dispatch(&self, id: &OperationId, here: &Here<'_>) -> Result<Dispatched, Refused> {
+        let book = self.tasks.read();
+        if let Some(fault) = book.found().forbids_writing() {
+            return Err(fault.into());
+        }
+        let op = book.get(id).cloned().ok_or_else(|| Fault::Unknown(id.clone()))?;
+        match op.phase {
+            Phase::Waiting => {}
+            Phase::Running | Phase::NeedsAnswer if op.child.is_some() => {
+                let native = op.child.as_ref().map(|child| child.native.clone()).unwrap_or_default();
+                return Ok(Dispatched::Already { native });
+            }
+            phase => return Err(Fault::Phase { id: op.id.clone(), phase, doing: "started" }.into()),
+        }
+        if let Some(start) = &op.start {
+            return self.settle_mark(&op, start);
+        }
+        let gated = self.gate(&op, here)?;
+        let claimed = self.tasks.change(|book, now| {
+            book.approve(id, &gated.grant, now)?;
+            book.claim(id, self.run, &self.limits, now)
+        });
+        match claimed {
+            Ok(claimed) => self.carry_out(&op, &gated, &claimed.key, here),
+            Err(fault @ Fault::Phase { .. }) => self.moved_on(id, fault),
+            Err(fault) => Err(fault.into()),
+        }
+    }
+
+    /// The task changed place between the look and the claim, because another press of the same moment got there first: where that press has made the Thread, it is the answer.
+    fn moved_on(&self, id: &OperationId, fault: Fault) -> Result<Dispatched, Refused> {
+        match self.task(id) {
+            Ok(op) if matches!(op.phase, Phase::Running | Phase::NeedsAnswer) => match &op.child {
+                Some(child) => Ok(Dispatched::Already { native: child.native.clone() }),
+                None => Err(fault.into()),
+            },
+            _ => Err(fault.into()),
+        }
+    }
+
+    /// A try is marked already. This run's own is being made right now; another run's was cut short by a restart, and what it came to is looked for by its key: a Thread that is found is the
+    /// task's, and where nothing can be proven the task is left for a person to settle. Nothing is ever started here.
+    fn settle_mark(&self, op: &Operation, start: &Start) -> Result<Dispatched, Refused> {
+        if start.run == self.run {
+            return Err(Fault::Starting { here: true }.into());
+        }
+        match self.finder.find(&self.lookup(op, Some(&start.key), None)) {
+            Found::Live { native } | Found::Resting { native, .. } => {
+                self.record(op, &native)?;
+                Ok(Dispatched::Already { native })
+            }
+            Found::Gone | Found::Unknown => {
+                self.tasks.change(|book, now| book.start_unproven(&op.id, "a restart cut the start short and no Thread of it could be found", now))?;
+                Err(Fault::Phase { id: op.id.clone(), phase: Phase::Uncertain, doing: "started" }.into())
+            }
+        }
+    }
+
+    /// What to look a task's Thread up by.
+    pub(super) fn lookup<'o>(&self, op: &'o Operation, key: Option<&'o str>, native: Option<&'o str>) -> Lookup<'o> {
+        Lookup { id: &op.id, key, native, host: &op.host, agent: &op.executor.agent, account: &op.account }
+    }
+
+    /// Writes down that the Thread `native` is the task's and links it. A Thread that cannot be the task's (its parent, or another task's) is not taken: the task is left not sure.
+    pub(super) fn record(&self, op: &Operation, native: &str) -> Result<bool, Refused> {
+        let written = self.tasks.change(|book, now| book.started(&op.id, Child { native: native.to_string(), started: now }, now));
+        match written {
+            Ok(()) => Ok(self.link(op, native)),
+            Err(fault @ (Fault::OwnThread | Fault::ChildTaken | Fault::Text(_))) => {
+                let _ = self.tasks.change(|book, now| book.start_unproven(&op.id, &fault.to_string(), now));
+                Err(Refused::Unproven(super::one_line(&fault.to_string())))
+            }
+            Err(fault) => Err(fault.into()),
+        }
+    }
+
+    /// The Thread goes in the assistant's own record, with the binding that the assistant's working part has for this identity and project. Best effort and said so: what is trusted is the task's
+    /// own record, and a link that was not written is tried again at the next restore.
+    pub(super) fn link(&self, op: &Operation, native: &str) -> bool {
+        let Some(who) = self.identity(op) else { return false };
+        let linked = self
+            .people
+            .bind(&op.owner, Part::Works, &op.project, &who)
+            .and_then(|binding| self.people.attach_task(&op.owner, &binding, op.id.as_str(), Some(native)))
+            .is_ok();
+        linked && self.tasks.change(|book, now| book.linked(&op.id, now)).is_ok()
+    }
+
+    /// Everything after the try is claimed. Any refusal here says the try came to nothing, for certain, and the task goes on waiting.
+    fn carry_out(&self, op: &Operation, gated: &Gated, key: &str, here: &Here<'_>) -> Result<Dispatched, Refused> {
+        let nothing = |refused: Refused| {
+            let _ = self.tasks.change(|book, now| book.start_refused(&op.id, &refused.to_string(), now));
+            refused
+        };
+        let (folder, place) = self.place(op, gated, here).map_err(nothing)?;
+        if let Some(place) = place {
+            self.tasks.change(|book, now| book.placed(&op.id, place, now)).map_err(|fault| nothing(fault.into()))?;
+        }
+        let last = self.gate(op, here).map_err(nothing)?;
+        let Some(text) = op.packet.text.as_deref() else { return Err(nothing(Refused::NoBrief)) };
+        let from = self.people.read().get(&op.owner).map_or_else(|| "an assistant".to_string(), |one| one.name.clone());
+        let message = brief::first_message(&from, &folder, text);
+        let request = StartRequest {
+            id: &op.id,
+            key,
+            host: &op.host,
+            account: &op.account,
+            agent: &op.executor.agent,
+            model: op.executor.model.as_deref(),
+            folder: &folder,
+            access: op.access,
+            name: &op.title,
+            first_message: &message,
+        };
+        match self.starter.start(&request) {
+            Ok(started) => {
+                self.authority.spent(op, &last.grant);
+                let linked = self.record(op, &started.native)?;
+                Ok(Dispatched::Started { native: started.native, linked })
+            }
+            Err(Failed::Nothing(why)) => Err(nothing(Refused::NotStarted(super::one_line(&why)))),
+            Err(Failed::Unknown(why)) => {
+                self.authority.spent(op, &last.grant);
+                let _ = self.tasks.change(|book, now| book.start_unproven(&op.id, &why, now));
+                Err(Refused::Unproven(super::one_line(&why)))
+            }
+        }
+    }
+
+    /// Where the Thread works: the project's folder for a task that only reads, and for one that changes files a Worktree of its own, made now or by an earlier try of this task. Where none can
+    /// be made the task is refused, and never started in the working folder in its place. A Worktree that a task made is never taken away by the task: what is in it may be the only copy of work.
+    fn place(&self, op: &Operation, gated: &Gated, here: &Here<'_>) -> Result<(PathBuf, Option<Place>), Refused> {
+        if op.access == Access::Read {
+            return Ok((gated.cleared.folder.clone(), None));
+        }
+        if let Some(have) = &op.place {
+            let cwd = PathBuf::from(&have.cwd);
+            if cwd.is_dir() {
+                return Ok((cwd, None));
+            }
+            return Err(Refused::Isolation(format!("the Worktree {} that was made for this task is not there any more", have.name)));
+        }
+        let looked = helper_worktree::look_repo(&gated.cleared.folder);
+        let ask = helper_worktree::Ask { caller: Caller::Manager, power: Level::Edits, same_folder: false, other_computer: !op.host.is_empty() };
+        let ready = match helper_worktree::decide(&ask, || looked.repo.clone()) {
+            helper_worktree::Verdict::Worktree(ready) => ready,
+            helper_worktree::Verdict::Shares(why) => return Err(Refused::Isolation(why_not(&why))),
+            helper_worktree::Verdict::Refused(_) => {
+                let reason = match &looked.repo {
+                    Repo::Unreadable(why) => super::one_line(why),
+                    _ => "git could not be asked about the folder".to_string(),
+                };
+                return Err(Refused::Isolation(reason));
+            }
+        };
+        let Some(project) = looked.project.as_ref() else { return Err(Refused::Isolation("the project could not be looked at".to_string())) };
+        let called = Called { name: None, task: Some(&op.title), tab: None, agent: Some(&op.executor.agent) };
+        let made = helper_worktree::make(project, &ready, &gated.cleared.folder, &called, here.config).map_err(|why| Refused::Isolation(super::one_line(&why)))?;
+        let place = Place {
+            name: made.name,
+            branch: made.branch,
+            path: made.path.to_string_lossy().into_owned(),
+            cwd: made.cwd.to_string_lossy().into_owned(),
+            from: made.from,
+            commit: made.commit,
+        };
+        Ok((made.cwd, Some(place)))
+    }
+}

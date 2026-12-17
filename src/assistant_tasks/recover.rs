@@ -1,0 +1,84 @@
+//! Putting a task right when what it knew is no longer what is true: a start whose answer was lost, a Thread that is gone, a link that was not written.
+//!
+//! Nothing here starts anything. The changes only record what was proven (a Thread was found, a Thread is not there) or what a person said (`Choice`), so that no path of recovery is a second
+//! launch in disguise.
+
+use super::Fault;
+use super::book::Book;
+use super::id::OperationId;
+use super::phase::{Outcome, Phase, Reason};
+use super::record::Child;
+
+/// What a person says became of a start that could not be proven.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// The Thread was started, and this is it.
+    Adopt { native: String },
+    /// Nothing was started: the task goes back to waiting, and the next try has a key of its own.
+    NotStarted,
+    /// Stop following the task, whatever became of it: it ends, and nothing more is owed for it.
+    Drop,
+}
+
+impl Book {
+    /// Settles a task whose start could not be proven, as a person said. The same choice again changes nothing; a choice that is not one that can be made of a task in this place is refused.
+    pub(super) fn reconcile(&mut self, id: &OperationId, choice: Choice, now: u64) -> Result<(), Fault> {
+        let at = self.slot(id)?;
+        let one = &self.operations[at];
+        match &choice {
+            Choice::Adopt { native } if one.phase == Phase::Running && one.child.as_ref().is_some_and(|have| &have.native == native) => return Ok(()),
+            Choice::NotStarted if one.phase == Phase::Waiting && one.start.is_none() => return Ok(()),
+            Choice::Drop if one.phase == Phase::Ended && one.outcome == Some(Outcome::Dropped) => return Ok(()),
+            _ => {}
+        }
+        if one.phase != Phase::Uncertain || one.reason != Some(Reason::StartUnproven) {
+            return Err(Fault::Choice("only a task whose start could not be proven is settled this way"));
+        }
+        match choice {
+            Choice::Adopt { native } => self.started(id, Child { native, started: now }, now),
+            Choice::NotStarted => {
+                let one = self.go(at, Phase::Waiting, "settled", now)?;
+                one.start = None;
+                one.reason = None;
+                one.note = Some(super::one_line("a person said the start did not happen"));
+                Ok(())
+            }
+            Choice::Drop => {
+                let one = self.go(at, Phase::Ended, "settled", now)?;
+                one.outcome = Some(Outcome::Dropped);
+                one.start = None;
+                one.reason = None;
+                one.packet.text = None;
+                Ok(())
+            }
+        }
+    }
+
+    /// The Thread of a task that was running is not there any more, on a look that could ask: the task is interrupted, and what it had done stays where it was. The same news again changes nothing.
+    pub(super) fn lost(&mut self, id: &OperationId, now: u64) -> Result<(), Fault> {
+        let at = self.slot(id)?;
+        let one = &self.operations[at];
+        if one.phase == Phase::Interrupted && one.reason == Some(Reason::Gone) {
+            return Ok(());
+        }
+        let one = self.go(at, Phase::Interrupted, "marked as gone", now)?;
+        one.reason = Some(Reason::Gone);
+        Ok(())
+    }
+
+    /// The Thread of the task is written in the assistant's own record (`assistants`): said once, and a second time changes nothing.
+    pub(super) fn linked(&mut self, id: &OperationId, now: u64) -> Result<(), Fault> {
+        let at = self.slot(id)?;
+        let one = &self.operations[at];
+        if one.child.is_none() {
+            return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "linked" });
+        }
+        if one.linked {
+            return Ok(());
+        }
+        let one = self.op_mut(at);
+        one.linked = true;
+        one.changed = now;
+        Ok(())
+    }
+}

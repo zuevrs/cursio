@@ -20,23 +20,38 @@
 //! - `limits`: how deep, how many at once, and how many may wait for a yes.
 //! - `life`: written down, said yes to, claimed for a start, and what the start came to.
 //! - `propose`: turning a request into a task, after the assistant's own rules (`assistants::permit`) have been asked.
+//! - `ports`: the four doors that a task goes through (grants, starting a Thread, looking for one, the budget), each with a deny-all or no-op default, so that nothing can be started until
+//!   whoever owns the grants has put theirs in its place.
+//! - `dispatch`: saying yes and starting, in one order: every rule is asked, one try is claimed, a Worktree is made where files change, the rules are asked again, then the Thread is started.
+//! - `brief`, `recover`, `restore`: the first message of the Thread, what a person says of a start that could not be proven, and what is done with the tasks when Cursio starts again.
 //! - `refusal`: why a task was not written down or not started, in words that say what to do.
 
 pub mod book;
+mod brief;
+pub mod dispatch;
 pub mod file;
 pub mod id;
 pub mod life;
 pub mod limits;
 pub mod phase;
+pub mod ports;
 pub mod propose;
+pub mod recover;
 pub mod record;
 pub mod refusal;
+pub mod restore;
 pub mod store;
 
+#[cfg(test)]
+mod dispatch_tests;
+#[cfg(test)]
+mod fakes;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]
 mod fixtures;
+#[cfg(test)]
+mod isolation_tests;
 #[cfg(test)]
 mod life_tests;
 #[cfg(test)]
@@ -45,6 +60,8 @@ mod phase_tests;
 mod propose_tests;
 #[cfg(test)]
 mod record_tests;
+#[cfg(test)]
+mod restore_tests;
 
 use id::OperationId;
 use limits::Limit;
@@ -102,6 +119,8 @@ pub enum Fault {
     ChildTaken,
     /// A cap on what may be handed out.
     Limit(Limit),
+    /// A person said what became of a task, and that is not a thing that can have become of it in the place it is in (the words say which).
+    Choice(&'static str),
 }
 
 impl std::fmt::Display for Fault {
@@ -123,6 +142,7 @@ impl std::fmt::Display for Fault {
             Fault::OwnThread => out.write_str("the task cannot be done in the Thread that handed it out"),
             Fault::ChildTaken => out.write_str("that Thread is the Thread of another task"),
             Fault::Limit(limit) => std::fmt::Display::fmt(limit, out),
+            Fault::Choice(words) => out.write_str(words),
         }
     }
 }

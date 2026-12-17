@@ -69,6 +69,11 @@ impl OperationId {
     }
 }
 
+/// What one run of Cursio marks its starts with: random, and new at every start of the program, so that a try that was marked by a run that is over is known for what it is. It is no id of a task.
+pub fn run_token() -> String {
+    format!("run-{}", hex(&random()[..8]))
+}
+
 impl TryFrom<String> for OperationId {
     type Error = String;
 
