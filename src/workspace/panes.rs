@@ -521,6 +521,10 @@ impl Workspace {
                     {
                         attached.terminal.update(cx, |terminal, cx| {
                             carry_on::restore_held(terminal, saved);
+                            // A Thread whose program still runs goes on with the line that began it, so that the layout saved next still has it.
+                            if !crate::procinfo::is_shell(&info.process) {
+                                carry_on::keep_line_of(terminal, saved);
+                            }
                             // A Thread that nobody spoke in, whose program went while the window was away and left the shell in front, is the Thread that ended, and not a screen with
                             // the program's last lines (`Terminal::ended_before_it_spoke`). One whose program is still in front tells its own conversation.
                             if saved.chat && !saved.spoken && crate::procinfo::is_shell(&info.process) && let Some(command) = saved.command.as_deref() {

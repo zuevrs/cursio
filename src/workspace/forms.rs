@@ -1980,6 +1980,10 @@ mod switch_thread_picks_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "restart_drafts_tests.rs"]
 mod restart_drafts_tests;
+// A window that attaches to a Thread that the server kept running goes on with the line that began it, so that a later start can bring a custom agent's Thread back.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "adopted_line_tests.rs"]
+mod adopted_line_tests;
 // A Thread that comes back from the agent's own screen over a record that is not read shows the words it left as its rows, and not as old words (b2528).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "thread_at_once_whole_tests.rs"]

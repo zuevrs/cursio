@@ -778,6 +778,14 @@ pub(super) fn restore_held(terminal: &mut crate::terminal::Terminal, saved: &Sav
     }
 }
 
+/// The line that a Thread's program was started with, for a pane that this window attached to and did not start: the server holds the program and not the line it was begun with, so
+/// without this the layout that the window saves next says the agent had none, and a start after the server is lost has no adapter to run for a custom agent's Thread (`decide_under`).
+pub(super) fn keep_line_of(terminal: &mut crate::terminal::Terminal, saved: &SavedAgent) {
+    if let Some(line) = saved.command.as_deref().filter(|_| saved.chat) {
+        terminal.keep_record_line(line.to_string());
+    }
+}
+
 impl Workspace {
     /// A Thread that comes back from a layout that was saved while its agent was not up (`thread_picks`) is asked for the picks again once it is, as the Thread of a switch is
     /// (`carry_options_into`): the window that was closed in the middle had not asked yet, and the agent gives a session its own defaults.
