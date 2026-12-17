@@ -2089,6 +2089,14 @@ mod add_folder_tests;
 // The folders that a Thread was started with besides its own are kept by its pane and named by its head and the tip of its path.
 #[cfg(all(test, feature = "offscreen"))]
 mod given_folders_tests;
+// The folders that a Project keeps beside its own, given to the Threads that a person starts in it and carried by a switch of the agent (`project_roots.rs`).
+mod project_roots;
+#[cfg(all(test, feature = "offscreen"))]
+mod project_roots_tests;
+// The panel at the right turned to one of the repositories that the Thread in front works in (`project_repos.rs`).
+mod project_repos;
+#[cfg(all(test, feature = "offscreen"))]
+mod project_repos_tests;
 // Control-G in the field of a Thread: the draft goes to the person's own editor in a tab of its own and comes back when the editor ends (`draft_edit.rs`).
 mod draft_edit;
 #[cfg(all(test, feature = "offscreen", unix))]
@@ -2988,6 +2996,8 @@ struct FilesPanel {
     pop: sessions_door::Pop,
     /// The folder of the pane it follows, as it was last looked at.
     following: Option<PathBuf>,
+    /// The repository that the panel was turned to, when the Thread in front works in more than one (`project_repos.rs`): it is followed in place of the folder of the pane while it holds.
+    turned: Option<project_repos::Turned>,
     /// The folders of panes that did not answer when the files were asked where they are rooted, and were said so: said once, and again only after one has answered in between.
     silent: std::collections::HashSet<PathBuf>,
     /// The folder of the pane in front, while it has not answered where its files are rooted (`files_rooted`): the panel says so, and what it is waiting for, in place of the files of the folder that it showed

@@ -1772,6 +1772,18 @@ pub(super) fn command_to_start_with_folders(options: &Options, dirs: &[PathBuf])
     }
 }
 
+/// For an agent that takes a folder by a flag on the line that starts its program (omp), the folders of the Projects that the Thread asked for (`--project-folder`, `ids`) are resolved against the file and the
+/// disk NOW, and the line is given the flag for each that can be given: the line, and what was given and what was held back, to be told with the session (`Engine::project_dirs_now`). Any other
+/// agent, and a Thread that asked for none, is given the line as it was and nothing to tell. The flag is on THIS start only: a program that is begun again is begun from the line as it was configured, and is
+/// told that it was not given them, so that no place is ever handed over again without being looked at.
+pub(super) fn command_with_project_flags(command: Vec<String>, options: &Options, ids: &[String], store: &crate::project_folders::Store) -> (Vec<String>, Option<crate::project_folders::reach::Told>) {
+    use crate::project_folders::reach::{self, By};
+    let flag = crate::vendors::session_reach::of(crate::vendors::VendorId::Omp).folder_flag;
+    let Some(flag) = flag.filter(|_| options.omp_rpc && options.side.is_none() && !ids.is_empty()) else { return (command, None) };
+    let resolved = reach::resolve(ids, &store.read(), By::Flag);
+    (super::options::with_folder_flag(&command, flag, &resolved.give), Some(resolved.told))
+}
+
 /// `command` as the card of its agent wants it started in `cwd` (`vendors::launch_folder`): an agent that moves itself away from the person's home folder
 /// is told by its own flag to stay in it, so the Thread that says `~` has an agent that works there, and a side that goes into a copy of its session finds
 /// the agent in the folder the copy's header says. A session that is gone back to (`session`) keeps what its header says: the flag is put only where the
@@ -1862,6 +1874,10 @@ fn run(mut options: Options) -> i32 {
     // The adapter of Codex, going back to a session, is run through the bridge that joins the shared server where it
     // holds that session, so that the chat does not wait for the minute it holds it (see `codex_bridge`).
     let mut command = command_to_start_with_folders(&options, &super::options::parsed_dirs());
+    // The folders of the Projects that the Thread asked for go on the line of an agent that takes them there (omp), and the engine that is made after the start is told what was given.
+    let (line, flagged) = command_with_project_flags(command, &options, &super::options::parsed_project_folders(), &crate::project_folders::Store::here());
+    command = line;
+    super::options::remember_flagged_project_folders(flagged);
     // What a sign-in runs at the terminal is the agent as it was configured, and the folder it works in.
     let (mut configured, cwd) = (options.command.clone(), options.cwd.clone());
     let (tx, rx) = mpsc::channel::<Ev>();
@@ -1930,6 +1946,8 @@ fn run(mut options: Options) -> i32 {
                 omp_rpc = false;
                 options.omp_rpc = false;
                 options.command = acp_cmd.clone();
+                // The line that omp's ACP is started with has none of the flags of the line that failed: nothing that was said to be given on it was.
+                super::options::remember_flagged_project_folders(None);
                 command = acp_cmd.clone();
                 configured = acp_cmd;
                 fresh

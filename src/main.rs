@@ -187,6 +187,7 @@ mod profiles;
 mod progress;
 mod program_status;
 mod project;
+mod project_folders;
 mod projects;
 mod pty;
 mod remote;

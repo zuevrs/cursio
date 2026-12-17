@@ -1096,6 +1096,16 @@ pub struct Engine {
     /// The folders that the line that began this Thread gave besides the one it works in (`--add-dir`, `options::take_parsed_dirs`): told to an agent that takes more folders, with the git
     /// folders of a Worktree, in the requests that begin a session or go back to one (`session.rs`, `with_extra_dirs`).
     added_dirs: Vec<PathBuf>,
+    /// The ids of the folders that a Project keeps, which the line that began this Thread asked for (`--project-folder`, `options::take_parsed_project_folders`): resolved against the file and the disk each time
+    /// a session is begun or gone back to and never taken as places, so that a folder that is gone, replaced or let go of is not given (`engine/said.rs`, `project_dirs_now`).
+    project_ids: Vec<String>,
+    /// Where the folders of the Projects are kept: the file of this person on this computer, and another in a test.
+    pub(super) folders_store: crate::project_folders::Store,
+    /// What the request that began the session carried of them, until the agent has taken the session and it is told (`tell_folders`); and what was told last, which is looked at again before each turn.
+    folders_asked: Option<crate::project_folders::reach::Told>,
+    folders_told: Option<crate::project_folders::reach::Told>,
+    /// For an agent that is given its folders on the line that starts its program (omp): what that start gave and held back, for the first run of this Thread's program only (`cli::command_with_project_flags`).
+    folders_flagged: Option<crate::project_folders::reach::Told>,
     /// The agent takes a system prompt in the request that begins a session or goes back to one (`sessionCapabilities.systemPrompt`): the paragraph
     /// that tells it where it runs is given that way (`system_paragraph`).
     can_system_prompt: bool,
@@ -1472,6 +1482,11 @@ impl Engine {
             can_resume: false,
             can_extra_dirs: false,
             added_dirs: super::options::take_parsed_dirs(),
+            project_ids: super::options::take_parsed_project_folders(),
+            folders_store: crate::project_folders::Store::here(),
+            folders_asked: None,
+            folders_told: None,
+            folders_flagged: super::options::take_flagged_project_folders(),
             can_system_prompt: false,
             tells_where: super::system_paragraph::never,
             custom_by: super::system_paragraph::no_custom,

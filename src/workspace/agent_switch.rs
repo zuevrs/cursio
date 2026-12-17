@@ -372,7 +372,7 @@ impl Workspace {
     /// A new tab that is the page of tiles, in the folder of the pane in front. Where no agent can be started it is the Thread that has none, which says so.
     pub(super) fn new_page_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cwd = self.current_directory(cx);
-        self.open_page_tab_in(cwd, window, cx);
+        self.beginning_a_thread(|this| this.open_page_tab_in(cwd, window, cx));
     }
 
     /// What a folder is kept under in the memory of the last agent (`LastAgents`): the root of the project it is in, and the folder itself where it

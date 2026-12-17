@@ -423,6 +423,10 @@ impl Workspace {
     /// The project as the Changes view knows it, in what the asks need: git is read while that view is open, and the palette goes by
     /// what was read last.
     pub(super) fn git_now(&self) -> Git {
+        // The panel shows a repository that is not the Thread's own: the agent works in the folder it was started in, and a request to commit or push on its line would be taken for that one (`project_repos`).
+        if self.panel_is_turned() {
+            return Git::default();
+        }
         git_of(&self.files.card.ship, self.files.tree.as_ref().map(|tree| tree.root()))
     }
 

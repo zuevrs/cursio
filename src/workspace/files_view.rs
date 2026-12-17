@@ -368,6 +368,9 @@ impl Workspace {
         let waiting_for = self.files_waiting_for();
         let tree = self.files.tree.as_ref().filter(|_| waiting_for.is_none());
         let view = self.files.card.view;
+        // Where the Thread in front works in more than one repository a row of words over the body names them and turns the panel to one (`project_repos`); the body has that much less room.
+        let repo_row = self.repo_bar(view, window, cx);
+        let body_rect = if repo_row.is_some() { Rect { h: (rect.h - project_repos::BAR_HEIGHT).max(0.0), ..rect } } else { rect };
         let query = self.files_query(cx);
         let searching = !query.is_empty();
         // The count of what has changed is the switch's (`Changes 3`). `changed_only` (the tree lists only those files) is set by nothing
@@ -560,12 +563,12 @@ impl Workspace {
         };
         // What the file was drawn as, for the scripted runs and for the keyboard that it holds (`file_is_in_panel`); none where no file is drawn.
         let seen = |tree: f32| files_panel::ReadSeen { panel: rect.w, tree, file: read_room };
-        let read = file_open.then(|| self.render_preview(Rect::new(0.0, 0.0, read_room, (rect.h - DOCK_HEAD).max(0.0)), window, cx));
+        let read = file_open.then(|| self.render_preview(Rect::new(0.0, 0.0, read_room, (body_rect.h - DOCK_HEAD).max(0.0)), window, cx));
         self.files.read_seen.set(None);
         let body = match tree {
             _ if view == card::View::Plugin => self.plugin_body(cx),
             _ if waiting_for.is_some() => self.files_unanswered(waiting_for.as_deref().unwrap_or(Path::new("")), &theme),
-            _ if view == card::View::Changes => self.changes_body(rect, window, cx),
+            _ if view == card::View::Changes => self.changes_body(body_rect, window, cx),
             None => match (&self.machine, &self.files.trouble) {
                 (Some(machine), None) if self.far.is_some() => files_reading(&theme, tr_f!("Reading {machine}\u{2026}", machine = machine)),
                 (Some(machine), None) => card::computer_gone(machine, "files", "files-open-computers", theme, cx).into_any_element(),
@@ -797,6 +800,7 @@ impl Workspace {
         let card = self
             .dock_card("files", rect)
             .child(header)
+            .children(repo_row)
             .children(search)
             // Another view comes in with a short fade where motion is wanted; where it is not, this is the body as it is.
             .child(widgets::eased(

@@ -945,7 +945,7 @@ fn explorer_program() -> PathBuf {
 
 /// A path as it is reached from a folder: below it, or up from it by `..`
 /// when they share more than the root of the disk, and not too far up.
-fn relative_to(path: &Path, base: &Path) -> Option<PathBuf> {
+pub(crate) fn relative_to(path: &Path, base: &Path) -> Option<PathBuf> {
     use std::path::Component;
     let path: Vec<_> = path.components().collect();
     let base: Vec<_> = base.components().collect();

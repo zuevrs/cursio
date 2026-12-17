@@ -518,6 +518,9 @@ impl Workspace {
         let carried = if items.is_empty() { Vec::new() } else { self.panes.get(&id).map(|pane| pane.terminal.read(cx).carried_if_replaced()).unwrap_or_default() };
         // The stays of the agents that were in the Thread go on with its rows (`handoff::back`): a switch back to one of them is made from them.
         let visits = if items.is_empty() { Default::default() } else { self.visits_of(id, cx) };
+        // The Thread keeps the folders of its Project that it was begun with where it goes on in the same Project (`project_roots.rs`): a switch of the agent neither widens nor narrows what it was asked to work in, and
+        // the new agent is told what it is given once it is up.
+        let command = self.keep_project_folders(id, command, cwd.as_deref(), cx);
         let new_pane = self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx)?;
         // The words in the field go on with the Thread, in memory (`restore_after_restart`, below), and the pane that was let go of saved its field as it went (`replace_pane`): no draft of
         // it may keep them. A restart numbers the panes again, so the first new tab after it is given the number of this pane and would show them in a Thread that is not there.

@@ -185,6 +185,9 @@ pub(crate) mod procinfo {
     #[cfg(windows)]
     pub(crate) use crate::procinfo::started_ticks;
 }
+pub(crate) mod project_folders {
+    pub(crate) use crate::project_folders::fixtures::Scene;
+}
 pub(crate) mod projects {
     pub(crate) use crate::projects::copy_names_tests;
 }

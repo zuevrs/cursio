@@ -34,6 +34,8 @@ pub(super) struct Yours {
     pub(super) choices: Vec<super::project_scope::Front>,
     /// The project that the strip named on the Projects page, whose line the next frame opens (the choice is made without a window, and the fields of the line need one).
     pub(super) follow: Option<PathBuf>,
+    /// The folders that the open project keeps beside its own, and what waits for a press (`more_folders.rs`).
+    pub(super) more: super::more_folders::State,
 }
 
 /// Why what is typed cannot be a name and a logo, or nothing when it can.
@@ -62,6 +64,7 @@ impl SettingsView {
         self.yours.branches = known.iter().filter_map(|root| branch_kept(root, &before, branch_of).map(|branch| (root.clone(), branch))).collect();
         self.yours.known = known;
         self.refresh_choices();
+        self.reload_more_folders();
         // What is being typed in a field is left as it is: the fields hold what the file says once the keyboard is out of them.
         let typing = [&self.fields.project_name, &self.fields.project_logo].iter().any(|field| field.read(cx).focus.is_focused(window));
         if !typing {
@@ -102,6 +105,7 @@ impl SettingsView {
             self.fill_project_fields(window, cx);
         }
         self.yours.asking = None;
+        self.reload_more_folders();
         cx.notify();
     }
 

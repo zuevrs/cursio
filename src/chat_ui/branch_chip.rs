@@ -277,6 +277,10 @@ impl ChatView {
         if let Some(also) = crate::given_folders::tip_words(&self.terminal.read(cx).given_folders) {
             found.more = format!("{} \u{b7} {also}", found.more);
         }
+        // The folders of its Project that the agent has, or was held back from and why, as its engine told them (`project_folders::words`): never what a setting says.
+        for sentence in self.terminal.read(cx).project_folder_words() {
+            found.more = format!("{} \u{b7} {sentence}", found.more);
+        }
         Some(found)
     }
 

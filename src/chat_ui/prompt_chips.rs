@@ -60,6 +60,16 @@ fn name_of(path: &str) -> &str {
     crate::os_paths::name_of(path)
 }
 
+/// What the chip of a file says: its name, and for a file of another folder of the Thread (`../web/src/main.rs`, told from the folder the agent works in: `more_files`) the name of that folder before it,
+/// as the name alone could be the one of any of them. A path that goes up more than one level names no folder that can be told from the path, and is the name alone.
+fn file_label(path: &str) -> String {
+    let name = name_of(path);
+    match path.strip_prefix("../").and_then(|rest| rest.split_once('/')) {
+        Some((folder, below)) if !folder.is_empty() && folder != ".." && !below.is_empty() => format!("{folder}/{name}"),
+        _ => name.to_string(),
+    }
+}
+
 /// A name of a command or a skill as it is typed and shown: a slash before it; nothing for no name.
 fn slash(name: &str) -> String {
     if name.is_empty() { String::new() } else { format!("/{name}") }
@@ -68,7 +78,7 @@ fn slash(name: &str) -> String {
 /// The chip that an offer is once it is chosen: none for what is no mention (a word that waits for its end, a value, a Thread, a command of the window's own).
 pub(crate) fn chip_of(offer: &Offer) -> Option<Chip> {
     let (kind, key, label) = match offer {
-        Offer::File(path) => (Kind::File, path.clone(), name_of(path).to_string()),
+        Offer::File(path) => (Kind::File, path.clone(), file_label(path)),
         Offer::Folder(path) => (Kind::Folder, path.clone(), name_of(path).to_string()),
         Offer::Context(context @ (Context::Diff | Context::BranchDiff)) => (Kind::Diff, context.word().to_string(), context.word().to_string()),
         Offer::Context(context @ Context::Terminal) => (Kind::Terminal, context.word().to_string(), context.word().to_string()),

@@ -84,7 +84,7 @@ impl SettingsView {
             .pb(px(controls::MD))
             .child(self.field_line("project-name-row", self.field_row(tr!("Name"), Some(hint), YOURS_WORDS, name_well)))
             .child(self.field_line("project-logo-row", self.field_row(tr!("Logo"), None, YOURS_WORDS, logo_well)))
-            .child(div().px(px(controls::MD)).flex().flex_col().gap(px(controls::SM)).child(self.project_agent_row(ix, root, cx)).child(self.project_setup_block(root, cx)))
+            .child(div().px(px(controls::MD)).flex().flex_col().gap(px(controls::SM)).child(self.project_agent_row(ix, root, cx)).child(self.more_folders_block(ix, root, cx)).child(self.project_setup_block(root, cx)))
     }
 
     /// The agent that a new Thread starts with in this project: a choice among the agents that are here and can be a Thread, and `First ready`, which takes the project's own choice away so
@@ -144,6 +144,7 @@ impl SettingsView {
             && let Some(root) = self.yours_chosen()
         {
             out.push_str(&format!("  your project: {:?} drawn as {:?}\n", crate::projects::name_of(&root), self.config.project_label(&root)));
+            out.push_str(&self.more_folders_describe());
         }
         for root in &listed {
             let (branch, agent) = (self.yours.branches.get(root), self.config.for_folder(root).default_chat_agent);

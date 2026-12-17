@@ -344,6 +344,7 @@ impl ChatView {
         // The pictures that the rows of this frame draw are the Thread's own, and the ones of its own that this frame leaves out are far from the reader (`picture_watch.rs`).
         crate::picture_cache::thread_framed(cx.entity_id(), cx);
         self.pictures_framed(cx);
+        file_chip::keep_also(cx.entity_id(), if self.local { self.also_roots(cx) } else { Vec::new() });
         // The pictures drawn from bytes (diagrams, pictures in an answer) that were not drawn for a while are given back, once this frame has noted the ones it draws.
         crate::picture_cache::let_go_of_bytes_after_the_frame(window, cx);
         // This draw gives the platform the field's input handler, so a letter no longer has to be put in by hand (`letter_on_words`).

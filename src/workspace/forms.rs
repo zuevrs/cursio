@@ -1178,7 +1178,8 @@ impl Workspace {
     pub fn start_chat_here(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
             let cwd = self.current_directory(cx);
-            self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx);
+            // A start that a person asks for, as the palette's is: the Thread is given the folders that its Project keeps (`project_roots.rs`).
+            self.beginning_a_thread(|this| this.replace_pane(id, format!("{command}\r"), cwd, None, window, cx));
         }
     }
 

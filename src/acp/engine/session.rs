@@ -822,10 +822,12 @@ impl Engine {
     /// takes the field is told, and only when there is something to tell, so the request of every other folder is as it was.
     /// The four requests that begin a session or go back to one all pass here, so it is also where each is given the paragraph that tells the agent where it
     /// runs (`with_system_paragraph`, b1544).
-    fn with_extra_dirs(&self, mut params: Value) -> Value {
+    fn with_extra_dirs(&mut self, mut params: Value) -> Value {
+        // The folders that the Thread asked for from the Projects that keep them, looked at for this request: what is told is what the file and the disk say now (`project_dirs_now`).
+        let kept = self.project_dirs_now();
         if self.can_extra_dirs {
             let mut roots = super::super::git_roots::of(&self.opts.cwd);
-            for dir in &self.added_dirs {
+            for dir in self.added_dirs.iter().chain(&kept) {
                 // The folder it works in is its own already, and a folder that is named twice is told once.
                 if *dir != self.opts.cwd && !roots.contains(dir) {
                     roots.push(dir.clone());
@@ -1040,6 +1042,8 @@ impl Engine {
     pub(super) fn session_ready(&mut self, result: Value, out: &mut Vec<Out>) {
         // A session is up: whoever came back from the agent's own screen is signed in (`still_signed_out`).
         self.back_from_screen = false;
+        // What the request that began it carried of the folders that the Thread asked for is told now that the agent has taken it (`tell_folders`).
+        self.tell_folders(out);
         // The words of an agent that could not tell the session (`omp_replay_failed`): taken here, so that they are of this load and no other.
         let replay_failed = self.replay_failed.take();
         // The agent that was let go of loaded the session of the Thread: the window has the rows, and is only told that it is up.

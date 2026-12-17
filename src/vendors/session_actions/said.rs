@@ -98,6 +98,10 @@ pub struct Said {
     /// What was asked of the agent in this run and refused as a method it does not have (`NO_SUCH_METHOD`): never asked for again in this run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<Action>,
+    /// What this run was given of the folders that a Project keeps and that its Thread asked for, and what it was held back from and why (`project_folders::reach`): none until the session is up, and none
+    /// for a Thread that asked for none. It is what the agent was TOLD, never a setting: a window says that a Thread has a folder only from this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders_told: Option<crate::project_folders::reach::Told>,
 }
 
 /// The longest name or version that is kept, in letters: an agent writes them, and an event that carries a hostile one must stay small.

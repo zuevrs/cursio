@@ -315,6 +315,11 @@ impl ChatView {
         }
     }
 
+    /// The folders that the agent has besides the one it works in, as its engine told them (`project_folders`): the files that its answers name in them are chips too (`file_chip`).
+    pub(super) fn also_roots(&self, cx: &App) -> Vec<PathBuf> {
+        crate::project_folders::words::head_places(self.terminal.read(cx).project_folders_told())
+    }
+
     /// Where the agent works is where the pane is; what the conversation says of it is for reading, and is the way to it when the
     /// pane does not know.
     pub(super) fn agent_root(&self, cx: &App) -> Option<PathBuf> {
@@ -469,6 +474,9 @@ impl ChatView {
             Some(word) if self.local && root.is_some() => {
                 let root = root.unwrap_or_default();
                 self.want_index(&root, cx);
+                // The folders that the agent has besides its own (`more_files`) are read as the Thread's own is, away from the keys, and only the ones that its engine said it has.
+                let others = if more_files::names_a_file(&word.typed) { self.also_roots(cx) } else { Vec::new() };
+                self.want_more_files(&root, &others, cx);
                 let lowered = word.typed.to_ascii_lowercase();
                 if lowered.starts_with("sym") {
                     self.want_symbols(&root, cx);
@@ -528,6 +536,10 @@ impl ChatView {
                     let keep = chat_offer::Keep { files: Some(&self.found_files), folders: Some(&self.found_folders) };
                     chat_offer::mentions_kept(&chat_offer::Sources { files, folders, symbols, git, terminal, history, agents, recent: &recent }, &word.typed, OFFERS_MOST, keep)
                 };
+                // The best files of the other folders stand after the Thread's own, each by its place; nothing typed yet is the Thread's own folder's to offer.
+                if !alone && !others.is_empty() && !word.typed.trim().is_empty() {
+                    rows = more_files::merged(rows, more_files::rows(&self.mentions.elsewhere.read, &word.typed), OFFERS_MOST);
+                }
                 // Nothing typed at such a root offers its folders as well, after its files: the entries of one folder are all that there is, and a folder is the way to what is in it.
                 if !alone && word.typed.trim().is_empty() && wide.is_some() {
                     rows.extend(chat_offer::wide_root_folders(folders, OFFERS_MOST.saturating_sub(rows.len())));
@@ -683,6 +695,42 @@ impl ChatView {
             .ok();
         })
         .detach();
+    }
+
+    /// The files of the folders that the agent has besides its own are read, each on its own and away from the keys, when an `@` that can name a file is typed, and again at the first `@` after `INDEX_FRESH`
+    /// (`more_files`). A folder that the agent does not have now, and a list that was told from another folder than the one the agent works in, are let go; a folder that holds more than a project is not read.
+    fn want_more_files(&mut self, root: &Path, folders: &[PathBuf], cx: &mut Context<Self>) {
+        let elsewhere = &mut self.mentions.elsewhere;
+        elsewhere.read.retain(|read| read.from == root && folders.contains(&read.place));
+        elsewhere.walking.retain(|(place, from)| from == root && folders.contains(place));
+        let home = crate::os_paths::home_dir();
+        for place in folders {
+            let fresh = elsewhere.read.iter().any(|read| &read.place == place && read.read_at.elapsed() < INDEX_FRESH);
+            let walking = elsewhere.walking.iter().any(|(walking, _)| walking == place);
+            if fresh || walking || crate::disk::too_wide_to_index(place, &home) {
+                continue;
+            }
+            elsewhere.walking.push((place.clone(), root.to_path_buf()));
+            let (place, from) = (place.clone(), root.to_path_buf());
+            cx.spawn(async move |this, cx| {
+                let (walked, told) = (place.clone(), more_files::told_from(&place, &from));
+                let files = cx.background_executor().spawn(async move { more_files::read(&walked, &told) }).await;
+                this.update(cx, |this, cx| {
+                    // The order of the folders is the one that the engine told them in, whichever walk ended first.
+                    let order = this.also_roots(cx);
+                    let elsewhere = &mut this.mentions.elsewhere;
+                    // The Thread went on while the folder was read (to another folder, or the agent does not have this one any more): what was read is not wanted.
+                    let Some(at) = elsewhere.walking.iter().position(|(walking, was)| walking == &place && was == &from) else { return };
+                    elsewhere.walking.remove(at);
+                    elsewhere.read.retain(|read| read.place != place);
+                    elsewhere.read.push(more_files::Folder { place, from, files: Arc::new(files), found: Default::default(), read_at: Instant::now() });
+                    elsewhere.read.sort_by_key(|read| order.iter().position(|told| told == &read.place).unwrap_or(usize::MAX));
+                    this.offer(cx);
+                })
+                .ok();
+            })
+            .detach();
+        }
     }
 
     /// The files and folders that an `@` names at a root that is too wide to be walked (`want_index`): those of the one folder that the typed path has reached (`chat_offer::folder_reached`), by

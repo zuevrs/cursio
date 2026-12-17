@@ -158,6 +158,8 @@ mod plan_answer;
 mod pinned_bar;
 mod timeline_and_rows;
 mod mentions_and_drafts;
+// An `@` in a Thread whose agent has more than one folder (`more_files`).
+mod more_folders_at;
 mod draft_carry;
 // Escape twice on the empty field of a Thread of an agent that is not omp: the edit of the last message.
 mod escape_edit;

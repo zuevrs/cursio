@@ -162,6 +162,37 @@ pub fn parsed_dirs() -> Vec<PathBuf> {
     PARSED_DIRS.with(|cell| cell.borrow().clone())
 }
 
+thread_local! {
+    /// The ids of the folders that a Project keeps, which the line asks for (`--project-folder ID`, `project_folders::start`): kept beside the options as the folders of `--add-dir` are. The engine takes them
+    /// when it is made and resolves them against the file and the disk each time it begins a session (`engine/said.rs`, `project_dirs_now`): the line never carries a place for them.
+    static PARSED_PROJECT_FOLDERS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// What the start of an agent that takes folders on its own line (omp) gave of them and held back, for the engine that is made after the start (`cli::command_with_project_flags`).
+    static FLAGGED_PROJECT_FOLDERS: std::cell::RefCell<Option<crate::project_folders::reach::Told>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn remember_parsed_project_folders(ids: Vec<String>) {
+    PARSED_PROJECT_FOLDERS.with(|cell| *cell.borrow_mut() = ids);
+}
+
+/// The ids asked for on the line, and none from then on.
+pub fn take_parsed_project_folders() -> Vec<String> {
+    PARSED_PROJECT_FOLDERS.with(|cell| std::mem::take(&mut *cell.borrow_mut()))
+}
+
+/// The ids asked for on the line, left where they are for the engine: the start of an agent that takes folders by a flag of its own reads them first.
+pub fn parsed_project_folders() -> Vec<String> {
+    PARSED_PROJECT_FOLDERS.with(|cell| cell.borrow().clone())
+}
+
+pub fn remember_flagged_project_folders(told: Option<crate::project_folders::reach::Told>) {
+    FLAGGED_PROJECT_FOLDERS.with(|cell| *cell.borrow_mut() = told);
+}
+
+/// What the start of the agent's program gave of the folders, and none from then on.
+pub fn take_flagged_project_folders() -> Option<crate::project_folders::reach::Told> {
+    FLAGGED_PROJECT_FOLDERS.with(|cell| cell.borrow_mut().take())
+}
+
 /// The words that start an agent, with `flag=FOLDER` added for each folder in `dirs` that the words do not name already (`--add-dir /a` and `--add-dir=/a` both name `/a`). The words are a
 /// list for the program and not a line for a shell, so a folder with a blank in its name is one word. It is for an agent that lists no `additionalDirectories` but has the flag in its own
 /// `--help` (`session_reach::SessionReach::folder_flag`): it works in the folders from its first moment, where the protocol's field tells an agent that is already up.
@@ -313,6 +344,9 @@ usage: cursio acp [options] -- AGENT [ARGS…]
                       no tools is asked again without them, and says so
   --add-dir FOLDER    give the agent this folder besides the one it works in (it may be given several), in the request that begins
                       the session, for an agent that lists `additionalDirectories`; any other agent is not told. An absolute path
+  --project-folder ID ask for a folder that a Project keeps beside its own (`fld-` and 32 digits; it may be given several): it is
+                      looked at each time a session begins, and given as --add-dir is only where it is still the folder that
+                      was added. No place is on the line
   --list              ask the agent which sessions it has in the folder (--cwd),
                       for the agents that can say (`session/list`), and print
                       them as one JSON array on the standard output: sessionId,
@@ -350,8 +384,9 @@ pub fn folder_line(cwd: &Path) -> Option<String> {
 
 /// The options of `cursio acp` that take the next word for their value, WHATEVER the word is: `--name --` is a name, and the `--` that stands there ends nothing. They are the arms of
 /// `parse_args` that ask for a value, and a test holds the two together (`vendors::power_acp_cut_tests`).
-const TAKE_A_WORD: [&str; 16] = [
+const TAKE_A_WORD: [&str; 17] = [
     "--cwd", "--approve", "--prompt", "--prompt-file", "--auth", "--name", "--model", "--effort", "--mode", "--resume", "--fork", "--fork-point", "--side", "--tools", "--warm-take", "--add-dir",
+    "--project-folder",
 ];
 
 /// The words that follow `cursio acp`, cut where `cursio acp` cuts them (`walk_options`).
@@ -393,9 +428,12 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     remember_parsed_model(None);
     remember_parsed_choices(None, None);
     remember_parsed_dirs(Vec::new());
+    remember_parsed_project_folders(Vec::new());
+    remember_flagged_project_folders(None);
     remember_parsed_warm(None);
     remember_parsed_held(false);
     let mut added_dirs: Vec<PathBuf> = Vec::new();
+    let mut project_ids: Vec<String> = Vec::new();
     let mut warm_asked: Option<WarmWord> = None;
     let mut held_asked = false;
     let mut prompt_file: Option<String> = None;
@@ -534,6 +572,16 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                     added_dirs.push(dir);
                 }
             }
+            "--project-folder" => {
+                // An id and nothing else: the place of the folder is read from the file when a session begins, so a line that names a place here was not written by a window.
+                let id = value("--project-folder")?;
+                if !crate::project_folders::store::is_id(&id) {
+                    return Err(format!("`{id}` is not the id of a folder that a Project keeps, as --project-folder wants"));
+                }
+                if !project_ids.contains(&id) && project_ids.len() < crate::project_folders::MOST_FOLDERS {
+                    project_ids.push(id);
+                }
+            }
             "--no-color" => options.color = false,
             "-h" | "--help" => return Err(String::new()),
             // Every word that the walker hands over as an option begins with a dash.
@@ -595,6 +643,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     }
     remember_parsed_choices(effort_asked, mode_asked);
     remember_parsed_dirs(added_dirs);
+    remember_parsed_project_folders(project_ids);
     remember_parsed_warm(warm_asked);
     remember_parsed_held(held_asked);
     Ok(options)

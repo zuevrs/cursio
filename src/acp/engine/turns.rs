@@ -115,6 +115,8 @@ impl Engine {
         {
             return self.hold_for_account(prompt, echo, announce, &to, out);
         }
+        // The folders that the Thread was given besides its own are looked at again before each turn (`recheck_folders`).
+        self.recheck_folders(out);
         self.start_turn(prompt, echo, announce, out);
     }
 

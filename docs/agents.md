@@ -75,6 +75,27 @@ cursio acp --help
 
 A Thread is given Cursio's own tools (panes, browser, screen, through MCP) at the level of `[tools] set`, which is `panes` by default. `chat_tools` names another level: `none`, `read`, `panes` or `all`.
 
+## More folders for a Project's Threads
+
+A Thread works in one folder, its Project's. A Project of two or three repositories (an app and the service behind it) can keep folders beside its own: Settings, Projects, `Add folder…` under the Project. A Thread of that Project that you start afterwards, whose agent takes more than one folder, works in all of them as ONE Thread of ONE agent. Cursio hides no text in your messages and starts no second session.
+
+- Before a folder is kept the page shows where it really is (a link is followed) and what adding it does. The Project's own folder or one inside it, a folder that holds it, your home folder and a whole disk are refused with the reason. Cursio never looks beside a folder to find others: only the ones that you added are given.
+- Each folder keeps an id. The start line of the Thread has the ids and never the places, and the Thread reads the list and the disk again each time a session begins or goes back. A folder that is gone, is another folder now, cannot be read or does not answer in time is left out and named in the Thread, and the Thread goes on in the others.
+- The Thread says what its agent has. Its head names the folders that the agent was confirmed to have, and its tip says why another was not given. A setting alone is never shown as access, and an agent that works in one folder says so and what takes more.
+- `Remove` takes a folder off the list and never deletes a file. A Thread that runs now keeps what it was given until it restarts, and says so. Changing the list changes no Thread that runs, no other Project and no other computer.
+- Only a Thread that you start in a Project of this computer is given folders. A Thread of another computer, in a Worktree, from an Automation, a helper or a link from outside, one that goes back to an older session, and the first tab of a window are not. Another agent in the same Thread keeps the folders only if it takes them and the Thread stays in the same Project.
+- Files and Changes follow the folder of the Thread. With more than one repository a row of their names turns them to one at a time, with its branch, and a commit or a push there is of that repository only. A file named in a Thread's answer opens when it is in the Thread's folder or in one that its agent was confirmed to have. The `@` list of the composer offers the Thread's own folder first. Once something is typed, the best files of the other folders that the agent has follow, each told by its place from the Thread's folder (`../web/src/main.rs`), so that two files of one name are two rows; a folder that the agent was not given is never read for it.
+
+| Agent | How it is given the folders | Checked here |
+| --- | --- | --- |
+| Claude Code | `additionalDirectories` of `session/new`, where its `initialize` lists it | its recorded handshake, and a stand-in that answers as it does, in unit tests and in a run of the app |
+| Codex | the same | the same |
+| Devin, Antigravity | the same, as their cards say | their cards, and the same stand-in |
+| omp | `--add-dir` on its start line, once for each folder | the start line; no run of omp |
+| pi, Cursor Agent, OpenCode, Gemini CLI, Grok Build, dsh, Droid, Hermes Agent | not given: one folder, and the Thread says so | a stand-in that lists none, in unit tests and in a run of the app (a switch to it, and a new Thread of it) |
+
+The checks start no real agent and call no vendor: stand-ins that speak the protocol answer by rule, in disposable repositories with files of the same name, with a folder that the disk will not open, one that is renamed and one that is swapped for another after it was added. A run of the app on a Mac (macOS 15) did this with the stand-ins: it added two folders, started a Thread, wrote in all three, read each repository's own changes, took one folder out, switched the Thread to the stand-in that takes one folder, started a new Thread and started the app again. It was also run with a renamed folder and with one that cannot be read, in the dark and the light look and at a larger text. What a real agent does with a folder (its own prompts, what it will write) was not checked, and none of it was run on Windows.
+
 ## TSP: omp
 
 omp needs nothing. It says how it is by itself, and `cursio hooks` has no settings of its to change. It is a Thread unless `own_screen_agents` has it.

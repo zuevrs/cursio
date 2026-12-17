@@ -2596,7 +2596,7 @@ impl Workspace {
     pub(super) fn open_new_tab_in(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         match self.config.new_tab() {
             crate::config::NewTabOpens::Thread => {
-                self.open_page_tab_in(Some(root), window, cx);
+                self.beginning_a_thread(|this| this.open_page_tab_in(Some(root), window, cx));
             }
             crate::config::NewTabOpens::Terminal => {
                 let program = self.terminal_program(Some(&root), cx);

@@ -181,6 +181,28 @@ thread_local! {
     static ROOTS: RefCell<HashMap<gpui_kit::EntityId, std::sync::Arc<std::path::PathBuf>>> = RefCell::new(HashMap::new());
 }
 
+thread_local! {
+    /// The folders that the agent of each Thread has besides its own, as its last frame set them (`keep_also`): a file under one of them is a chip too, and the chip says which folder it is in.
+    static ALSO: RefCell<HashMap<gpui_kit::EntityId, std::sync::Arc<Vec<PathBuf>>>> = RefCell::new(HashMap::new());
+}
+
+/// Says which folders the agent of the Thread `of` has besides its own (what its engine told, `Terminal::project_folders_told`): none for a Thread whose agent has no more, which leaves nothing in the table.
+pub(super) fn keep_also(of: gpui_kit::EntityId, places: Vec<PathBuf>) {
+    ALSO.with(|table| {
+        let mut table = table.borrow_mut();
+        if places.is_empty() {
+            table.remove(&of);
+        } else if table.get(&of).is_none_or(|kept| **kept != places) {
+            table.insert(of, std::sync::Arc::new(places));
+        }
+    });
+}
+
+/// The folders that the agent of the Thread `of` has besides its own, as its last frame set them.
+fn also_of(of: gpui_kit::EntityId) -> std::sync::Arc<Vec<PathBuf>> {
+    ALSO.with(|table| table.borrow().get(&of).cloned().unwrap_or_default())
+}
+
 /// Says where the Thread `of` looks for files: its folder, when the Thread is on this computer; none otherwise, and then nothing of it is a chip.
 pub(super) fn keep_root(of: gpui_kit::EntityId, root: Option<PathBuf>) {
     ROOTS.with(|roots| {
@@ -201,7 +223,11 @@ pub(super) fn keep_root(of: gpui_kit::EntityId, root: Option<PathBuf>) {
 /// what a Thread that was closed left in it stayed for as long as the app ran (`closed_pane_lets_go_tests`).
 pub(super) fn forget_when_let_go(cx: &mut Context<ChatView>) {
     let of = cx.entity_id();
-    cx.on_release(move |_, _| keep_root(of, None)).detach();
+    cx.on_release(move |_, _| {
+        keep_root(of, None);
+        keep_also(of, Vec::new());
+    })
+    .detach();
 }
 
 /// The folder that the Thread `of` looks for files in, as its last frame set it.
@@ -225,11 +251,13 @@ pub(super) fn kept_roots() -> usize {
 /// revision that a view is told to parse again by is theirs and the folder's, so that a Thread that moves to another folder reads its words again.
 pub(super) fn with_files(extensions: MarkdownExtensions, theme: Theme, door: &WeakEntity<ChatView>, at: String) -> MarkdownExtensions {
     let Some(root) = root_of(door.entity_id()) else { return extensions };
+    let also = also_of(door.entity_id());
     let mut hasher = DefaultHasher::new();
     root.hash(&mut hasher);
     // A folder that answered after the words were read has more to say of the files they name: the words are read again when it has (`is_there`), once for each time that it did.
     crate::stuck_disk::late_answers("chip", &root).hash(&mut hasher);
-    extensions.parser_revision(issue_chip::generation().wrapping_add(hasher.finish())).plugin(Files { theme, door: door.clone(), root, at })
+    also.hash(&mut hasher);
+    extensions.parser_revision(issue_chip::generation().wrapping_add(hasher.finish())).plugin(Files { theme, door: door.clone(), root, also, at })
 }
 
 /// One file that a piece of code names and that is there.
@@ -243,18 +271,30 @@ pub(super) struct Chip {
     path: PathBuf,
     /// The words of the link that this chip is made of, where it is one (`[the login screen](docs/login.png)`): they stand on the chip in the place of the file's name.
     words: Option<String>,
+    /// The name of the folder that the file is in where that is one that the agent has besides the Thread's own: the same name in two repositories is two files, and the chip says which.
+    repo: Option<String>,
 }
 
 /// The chip that a piece of code is, when it names a file of the Thread's folder `root` that is there: none for any other code. The disk is asked about no path but one that lies under `root`
 /// (`is_there`); `open_target` and `file_ref` ask it nothing.
+#[cfg(test)]
 pub(super) fn chip_of(root: &Path, code: &str) -> Option<Chip> {
+    chip_of_in(root, &[], code)
+}
+
+/// `chip_of` for a Thread whose agent has the folders `also` besides `root`: a file under one of them is a chip too, and says which folder it is in (`repo`). A path that is written whole is the file that it names, in
+/// whichever folder; a path that is not is the agent's own folder's, as the agent reads it. The disk is asked about no path that does not lie under one of these folders, and each is asked under its own place
+/// (`is_there`), so that one that does not answer holds up the others' chips no more than it holds up a frame.
+pub(super) fn chip_of_in(root: &Path, also: &[PathBuf], code: &str) -> Option<Chip> {
     let wanted = file_ref(code)?;
     let (path, _) = turn::open_target(root, wanted.said)?;
-    if !path.starts_with(root) || !is_there(root, &path) {
+    let held = if path.starts_with(root) { root } else { also.iter().map(PathBuf::as_path).find(|held| crate::os_fs::is_within(&path, held))? };
+    if !is_there(held, &path) {
         return None;
     }
     let name = path.file_name()?.to_string_lossy().into_owned();
-    Some(Chip { said: target_of(wanted.said, wanted.lines.as_deref()), name, lines: wanted.lines, path, words: None })
+    let repo = (held != root).then(|| held.file_name().map_or_else(|| held.display().to_string(), |name| name.to_string_lossy().into_owned()));
+    Some(Chip { said: target_of(wanted.said, wanted.lines.as_deref()), name, lines: wanted.lines, path, words: None, repo })
 }
 
 /// The most that the words of a link may be for the link to be a chip: longer words are a sentence, and stay the library's link.
@@ -282,7 +322,13 @@ fn link_words(nodes: &[markdown_ast::Node], out: &mut String) -> bool {
 /// The chip that a link is, when its destination names a PICTURE of the Thread's folder that is there (`[the login screen](docs/login.png)`), so that the card of the picture can hang from it (`peek`): the
 /// chip says what the link said, where that is short, and a press does what a press on the link did (it shows the picture). None for every other link, for a link whose words are a sentence, and for one
 /// to a file that is no picture, which stay as the library sets them. The disk is asked what it is asked for a file in code (`chip_of`), and no more.
+#[cfg(test)]
 pub(super) fn picture_link_of(root: &Path, link: &markdown_ast::Link) -> Option<Chip> {
+    picture_link_in(root, &[], link)
+}
+
+/// `picture_link_of` for a Thread whose agent has the folders `also` besides `root` (`chip_of_in`).
+pub(super) fn picture_link_in(root: &Path, also: &[PathBuf], link: &markdown_ast::Link) -> Option<Chip> {
     let url = link.url.trim();
     if url.starts_with('#') || crate::links::allowed(url) {
         return None;
@@ -300,7 +346,7 @@ pub(super) fn picture_link_of(root: &Path, link: &markdown_ast::Link) -> Option<
     if crate::graphemes::head(&said, MOST_LINK_WORDS).len() < said.len() {
         return None;
     }
-    let mut chip = chip_of(root, wanted.said)?;
+    let mut chip = chip_of_in(root, also, wanted.said)?;
     chip.words = (!said.is_empty()).then_some(said);
     Some(chip)
 }
@@ -320,6 +366,8 @@ pub(super) struct Files {
     /// The Thread's view: a press on a chip shows the file (`open_said_path`).
     door: WeakEntity<ChatView>,
     root: std::sync::Arc<PathBuf>,
+    /// The folders that the Thread's agent has besides its own (`keep_also`).
+    also: std::sync::Arc<Vec<PathBuf>>,
     /// Which words of the Thread these are (the kind of row and its number): the stop of a chip that the keyboard may come to is called by it and by the file, so that the same picture named in two messages is two stops.
     at: String,
 }
@@ -332,11 +380,11 @@ impl MarkdownPlugin for Files {
     fn parse(&self, node: &markdown_ast::Node, _cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
         match node {
             markdown_ast::Node::InlineCode(code) => {
-                let chip = chip_of(&self.root, &code.value)?;
+                let chip = chip_of_in(&self.root, &self.also, &code.value)?;
                 Some(MarkdownNode::new("file-chip", chip).text(code.value.clone()))
             }
             markdown_ast::Node::Link(link) => {
-                let chip = picture_link_of(&self.root, link)?;
+                let chip = picture_link_in(&self.root, &self.also, link)?;
                 let words = chip.words.clone().unwrap_or_else(|| chip.name.clone());
                 Some(MarkdownNode::new("file-chip", chip).text(words))
             }
@@ -441,6 +489,7 @@ fn drawn(chip: &Chip, theme: Theme, root: &std::sync::Arc<PathBuf>, door: &WeakE
         element
             .child(div().flex_none().child(glyph(crate::files_list::icon_small_of(&chip.name, false), crate::controls::ICON_SMALL, dim(theme))))
             .child(SharedString::from(label))
+            .children(chip.repo.clone().map(|repo| div().flex_none().text_color(dim(theme)).child(SharedString::from(format!("\u{b7} {repo}")))))
             .children(chip.lines.clone().map(|lines| div().flex_none().text_color(dim(theme)).child(SharedString::from(lines)))),
         move || format!("chat-file-chip-{name}"),
     )
@@ -469,6 +518,8 @@ impl ChatView {
 
 #[cfg(test)]
 mod picture_links_tests;
+#[cfg(test)]
+mod repo_chips_tests;
 
 #[cfg(test)]
 mod tests {

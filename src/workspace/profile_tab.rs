@@ -108,7 +108,7 @@ impl Workspace {
         match self.profile_start(name) {
             Ok((entry, line)) => {
                 let cwd = self.current_directory(cx);
-                self.start_thread_tab(cwd, &entry, line, window, cx)
+                self.beginning_a_thread(|this| this.start_thread_tab(cwd, &entry, line, window, cx))
             }
             Err(why) => {
                 self.say_here_error(format!("{name}: {why}"), cx);

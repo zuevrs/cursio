@@ -671,6 +671,9 @@ pub struct Terminal {
     /// The folders that the line which started this pane gave it besides its own (`--add-dir`, written by `Add folder…`): read back from that line when the pane is made, so that the head and the tip of the
     /// Thread's path can name them (`given_folders.rs`). They are the pane's own and no other's: a Thread that begins after it is given none unless the person adds more.
     pub given_folders: Vec<PathBuf>,
+    /// The ids of the folders of its Project that the Thread in this pane was asked to work in besides its own (`--project-folder` on the line that started it, `project_folders::start`): none for a Thread that
+    /// was begun without any. What the agent was GIVEN is what its engine told (`project_folders_told`), never this.
+    pub project_folders: Vec<String>,
     /// Whether the title that the program set names the pane (`shell`, the usual) or the running program and its folder do (`generated`):
     /// the config's `tab_title`, handed to the pane when it is made and again when the settings change.
     pub tab_title: crate::config::TabTitle,
@@ -970,6 +973,7 @@ impl Terminal {
             cede: Default::default(),
             program: None,
             given_folders: Vec::new(),
+            project_folders: Vec::new(),
             tab_title: crate::config::TabTitle::default(),
         }
     }
@@ -1434,6 +1438,33 @@ impl Terminal {
     /// The conversation, when a program in the pane tells it.
     pub fn chat(&self) -> Option<&ChatLog> {
         self.chat.as_ref()
+    }
+
+    /// What the engine of the Thread in this pane told of the folders that it was asked to work in: which the agent has, which it was held back from and why (`project_folders::reach`). None until it has said, and
+    /// for a Thread that was asked for none.
+    pub fn project_folders_told(&self) -> Option<&crate::project_folders::reach::Told> {
+        self.chat.as_ref()?.declared.as_ref()?.folders_told.as_ref()
+    }
+
+    /// The folders that the Thread of this pane works in besides its own, as the head names them: the ones that `Add folder…` gave it, then the ones of its Project that the agent has (`project_folders::words::head_places`).
+    pub fn also_in(&self) -> Vec<PathBuf> {
+        let mut places = self.given_folders.clone();
+        for place in crate::project_folders::words::head_places(self.project_folders_told()) {
+            if !places.contains(&place) {
+                places.push(place);
+            }
+        }
+        places
+    }
+
+    /// What the tip of the Thread's path says of the folders of its Project: a sentence for each kind of thing that is true of them, and that they are not confirmed yet while the Thread asked for some and its engine
+    /// has not said.
+    pub fn project_folder_words(&self) -> Vec<String> {
+        match self.project_folders_told() {
+            Some(told) => crate::project_folders::words::tip_sentences(told),
+            None if !self.project_folders.is_empty() => vec![crate::project_folders::words::not_told_yet()],
+            None => Vec::new(),
+        }
     }
 
     /// The card of the agent that the conversation in this pane is with, as the card of its sign-in finds it: by the name it said, or by the program its line runs. None where no card knows it.

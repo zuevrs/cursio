@@ -23,6 +23,16 @@ pub(crate) fn index_for_mentions(root: &Path) -> Vec<String> {
     crate::disk::walk_files(root, MENTIONED, NEVER_MENTIONED, None, None)
 }
 
+/// The most files of one of the folders that a Thread's agent has besides its own that an `@` looks through, and the longest that its walk may take (`chat_ui::more_files`): a Thread reads each of them alone,
+/// so the list is held smaller than the Thread's own folder's and has a clock, and a folder that is huge or slow costs the Thread's other folders and its keys nothing.
+const MENTIONED_ELSEWHERE: usize = 100_000;
+const ELSEWHERE_TIME: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The files that an `@` of a Thread can name in one of the agent's other folders, by their paths from that folder, in the order of the names (`MENTIONED_ELSEWHERE` at most, and none of `NEVER_MENTIONED`).
+pub(crate) fn index_elsewhere(folder: &Path) -> Vec<String> {
+    crate::disk::walk_files(folder, MENTIONED_ELSEWHERE, NEVER_MENTIONED, None, Some(ELSEWHERE_TIME))
+}
+
 /// The files of the first levels of a project, listed as `index_for_mentions` lists them: read in a moment, so that a first `@` has something to name while the whole walk goes on. It says nothing of a
 /// project that it could not hold whole (`disk::first_files`): the whole walk that follows is the one that says whether the project is large.
 pub(crate) fn index_near(root: &Path) -> Vec<String> {

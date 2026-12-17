@@ -890,7 +890,9 @@ impl Workspace {
         self.note_thread_opened(&input, cwd, tools);
         // The folders that the person added for this agent's next Thread (`add_folder.rs`) are put on after the holder is asked, as the tools are: it was started for the line without them.
         let line = crate::agents::with_chat_tools(&self.warm_take(input, cwd), tools);
-        self.with_added_folders(line)
+        let line = self.with_added_folders(line);
+        // The folders that the Project keeps beside its own, as ids, for a Thread that a person asked for in it (`project_roots.rs`): put on after the holder is asked, as the rest.
+        self.with_project_folders(line, cwd)
     }
 
     /// `spawn_pane`, with the program that the pane runs in place of the login shell (`terminal_command`): only a new Terminal gives one.
@@ -945,6 +947,7 @@ impl Workspace {
         let pressed = switch_timeline::Pressed::now();
         // The folders that the line gives the Thread besides its own, for its head and the tip of its path (`given_folders.rs`).
         let given = input.as_deref().map(crate::given_folders::in_line).unwrap_or_default();
+        let project_ids = input.as_deref().map(crate::project_folders::start::ids_in_line).unwrap_or_default();
         let terminal = cx.new(|cx| {
             let mut terminal = Terminal::spawn(&session, id, cwd, input, scrollback, palette, cx);
             terminal.history_at_once = history_at_once;
@@ -952,6 +955,7 @@ impl Workspace {
             terminal.tsp = tsp;
             terminal.program = program;
             terminal.given_folders = given;
+            terminal.project_folders = project_ids;
             terminal
         });
         (id, terminal, thread_agent, pressed)

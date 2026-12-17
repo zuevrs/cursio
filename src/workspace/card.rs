@@ -3025,6 +3025,7 @@ impl Workspace {
         if view == View::Sessions {
             return;
         }
+        self.repos_describe(out, cx);
         self.peek_describe(out, cx);
         self.preview_describe(out);
     }

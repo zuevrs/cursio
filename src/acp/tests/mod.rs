@@ -53,6 +53,8 @@ mod picture_sent_smaller;
 mod annotations;
 mod send_now_compact;
 mod folder_removed;
+// The folders that a Project keeps beside its own, given to a Thread by the ids on its line and told back by what the engine did (`project_folders`).
+mod project_folders;
 mod steer_files;
 mod mcp_library;
 // A Library server goes to the agent by the whole path of its program.

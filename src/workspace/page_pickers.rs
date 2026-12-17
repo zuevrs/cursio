@@ -386,7 +386,7 @@ impl Workspace {
         }
         let Some(pane) = pane else {
             self.remember_started_in(&dir, cx);
-            self.open_page_tab_in(Some(dir), window, cx);
+            self.beginning_a_thread(|this| this.open_page_tab_in(Some(dir), window, cx));
             return;
         };
         let now = self.folder_of_pane(pane, cx);

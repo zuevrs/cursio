@@ -115,6 +115,8 @@ const UI: &[&str] = &[
     "src/config_edit.rs",
     "src/acp/engine/keep.rs",
     "src/acp/engine/session.rs",
+    // What the head and the tip say of the folders that a Project keeps beside its own, and what Settings says when one cannot be added.
+    "src/project_folders/words.rs",
     // The sentences that the row of an agent's update says while the update is followed (build139_agent_update_follows).
     "src/update_check/follow.rs",
 ];

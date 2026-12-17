@@ -112,6 +112,8 @@ pub(crate) mod your_projects;
 mod projects_list;
 // Its end: where the project is set up, `Remove` with the question it asks first, and the projects that were taken out with `Put back`.
 mod your_projects_remove;
+// The folders that a project keeps beside its own, in its open line: `Also works in` (`more_folders.rs`).
+mod more_folders;
 pub(crate) mod login_item;
 mod keys;
 mod keyboard_page;

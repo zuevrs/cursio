@@ -1703,7 +1703,7 @@ impl Workspace {
     /// names, else the first that is ready, else the first that is here: `agent_switch::agent_for_new_thread`). Nothing is asked of any
     /// agent for this: what Check learned is used where there is any. Where no agent is found nothing opens and a line says so.
     pub(super) fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_thread_tab(false, window, cx);
+        self.beginning_a_thread(|this| this.open_thread_tab(false, window, cx));
     }
 
     /// New Thread with...: the agents that a thread can be started with, as a list of the palette, the default first and then the ones

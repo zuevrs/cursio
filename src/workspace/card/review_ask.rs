@@ -146,10 +146,20 @@ impl Workspace {
             Some((count.added, count.removed))
         };
         let files = asked_files(&rows, count_of);
-        let project = tree.root().file_name().map_or_else(|| "the project".to_string(), |name| name.to_string_lossy().into_owned());
+        let turned = self.panel_is_turned();
+        // Another repository than the agent's own is named by its whole place, and the request says to read it there (`project_repos::elsewhere_note`).
+        let project = if turned {
+            tree.root().display().to_string()
+        } else {
+            tree.root().file_name().map_or_else(|| "the project".to_string(), |name| name.to_string_lossy().into_owned())
+        };
         // Git's answer was cut only for the uncommitted changes (`changes_head_now`): the other scopes are made of rows that are kept as they are.
         let cut = scope == ReviewScope::Uncommitted && self.files.card.ship.cut();
-        Some(review_request(scope, &project, tree.branch(), &files, cut))
+        let mut text = review_request(scope, &project, tree.branch(), &files, cut);
+        if turned {
+            text.push_str(&crate::project_folders::for_the_agent::elsewhere_note(tree.root()));
+        }
+        Some(text)
     }
 
     /// The lines of the menu of asks as they are now: the review of what is listed when something is, then each ask about git that fits

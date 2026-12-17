@@ -578,7 +578,7 @@ impl Workspace {
             self.follow_files_far(cx);
             return;
         }
-        let cwd = self.current_directory(cx);
+        let cwd = self.panel_directory(cx);
         // The panel waits for the folder of the pane that it waited for, and for no other (`files_rooted` says it again when a look is turned away).
         if self.files.unanswered.is_some() && self.files.unanswered != cwd {
             self.files.unanswered = None;

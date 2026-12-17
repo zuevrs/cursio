@@ -255,6 +255,8 @@ mod view_passages;
 mod skill_text;
 mod recent_files;
 mod shared_index;
+// The files of the folders that the agent has besides its own, for an `@` (`more_files.rs`).
+mod more_files;
 mod view_hunks;
 // `Stop and send again` on a stalled stream (`live_line::stall_for`): the press, and the same message said once more when the stop is over.
 mod view_stall;

@@ -239,6 +239,7 @@ impl SettingsView {
         self.yours.open = true;
         self.yours.asking = None;
         self.fill_project_fields(window, cx);
+        self.reload_more_folders();
     }
 
     /// Every group of `page` that is open when the page is shown as it stands: the general settings' (`advanced_set`). No fold of any page holds a row that a project says for itself (the row of the checkpoints

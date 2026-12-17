@@ -1021,7 +1021,7 @@ impl Workspace {
             let terminal = pane.terminal.read(cx);
             (
                 terminal.heading(),
-                crate::given_folders::head_place(terminal.short_dir(), &terminal.given_folders),
+                crate::given_folders::head_place(terminal.short_dir(), &terminal.also_in()),
                 terminal.exited,
                 terminal.lost,
                 // The head says that the link is picked up again by the same rule as the pill over the field (`Terminal::link_says`): not for a link that is back at once.
@@ -1581,7 +1581,7 @@ impl Workspace {
             let terminal = pane.terminal.read(cx);
             (
                 self.head_title(id, cx),
-                crate::given_folders::head_place(terminal.short_dir(), &terminal.given_folders),
+                crate::given_folders::head_place(terminal.short_dir(), &terminal.also_in()),
                 terminal.exited,
                 terminal.lost,
                 // The head says that the link is picked up again by the same rule as the pill over the field (`Terminal::link_says`): not for a link that is back at once.

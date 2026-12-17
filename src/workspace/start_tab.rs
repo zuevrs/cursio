@@ -154,7 +154,7 @@ impl Workspace {
         });
         let Some(entry) = entry else { return false };
         let line = entry.start_line_with_starts(&self.config);
-        let Some(pane) = self.start_thread_split(axis, cwd, &entry, line, window, cx) else { return false };
+        let Some(pane) = self.beginning_a_thread(|this| this.start_thread_split(axis, cwd, &entry, line, window, cx)) else { return false };
         self.show_page(pane, window, cx);
         true
     }
@@ -323,7 +323,7 @@ impl Workspace {
             return pane;
         }
         let line = entry.start_line_with_starts(&self.config);
-        self.start_thread_tab(cwd, &entry, line, window, cx)
+        self.beginning_a_thread(|this| this.start_thread_tab(cwd, &entry, line, window, cx))
     }
 
     /// The page that the window with no tab shows in place of its card: made on the first frame and kept. It is `StartPage` with the window's own keyboard handle, so that the

@@ -205,6 +205,10 @@ impl Workspace {
             return out;
         };
         let mut out = chat_head(pane.shows_chat(), &log.who, &log.cwd, log.ready);
+        // What the tip of the Thread's path says of the folders of its Project, as its engine told them: the same sentences, so that a script reads what a person reads.
+        for sentence in pane.terminal.read(cx).project_folder_words() {
+            out.push_str(&format!("project folders: {sentence}\n"));
+        }
         // Whether the program took the session up again (`loaded`) and how many rows it told, for a script that has to know a Thread was resumed and not begun anew.
         if let Some((loaded, told)) = log.resumed {
             out.push_str(&format!("resumed: loaded={loaded} told={told}\n"));

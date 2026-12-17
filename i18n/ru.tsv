@@ -11053,3 +11053,49 @@ Added {n} file to {title}	В {title} добавлен {n} файл	В {title} д
 Added {added} of {n} file to {title}: the rest could not be attached	В {title} добавлено {added} из {n} файла: остальные приложить не удалось	В {title} добавлено {added} из {n} файлов: остальные приложить не удалось	В {title} добавлено {added} из {n} файлов: остальные приложить не удалось
 {n} file is in the message of {title} already	{n} файл уже приложен в {title}	{n} файла уже приложены в {title}	{n} файлов уже приложены в {title}
 Nothing was added to {title}: the files could not be attached	В {title} ничего не добавлено: файлы приложить не удалось
+# The folders that a project keeps beside its own: what the head and the tip say of them (src/project_folders/words.rs) and the block of the open project in Settings (src/settings_ui/more_folders.rs)
+The folders of this project are not confirmed yet	Папки этого проекта ещё не подтверждены
+{folders}: taken out of this project. This Thread keeps access until it restarts	{folders}: убрано из проекта. Этот Тред сохранит доступ до перезапуска
+{folders}: another folder is at this place now. Restart this Thread	{folders}: по этому пути теперь другая папка. Перезапустите Тред
+{folders}: cannot be reached now	{folders}: сейчас недоступно
+{folders}: not given, this agent works in one folder. {agents} take more	{folders}: не передано, этот агент работает в одной папке. Больше папок берут: {agents}
+{folders}: not given, the agent was started again without folders. Start a new Thread	{folders}: не передано, агент перезапущен без папок. Начните новый Тред
+{folders}: not found at the place that was chosen	{folders}: не найдено по выбранному пути
+{folders}: another folder is at this place now, so nothing was given	{folders}: по этому пути теперь другая папка, поэтому ничего не передано
+{folders}: could not be read	{folders}: не удалось прочитать
+{folders}: no answer from the disk in time	{folders}: диск не ответил вовремя
+The folders of this project could not be read	Не удалось прочитать папки этого проекта
+Not found at the place that was chosen	Не найдено по выбранному пути
+Another folder is at this place now	По этому пути теперь другая папка
+This folder could not be read: {why}	Не удалось прочитать эту папку: {why}
+No answer from the disk in time	Диск не ответил вовремя
+That folder is not there	Такой папки нет
+That folder could not be read: {why}	Не удалось прочитать эту папку: {why}
+That folder holds your home folder or is a whole disk. Choose a smaller one	Эта папка содержит вашу домашнюю папку или является целым диском. Выберите поменьше
+That is the folder of this project: a Thread works in it already	Это папка самого проекта: Тред уже работает в ней
+That folder is inside the folder of this project: a Thread works in it already	Эта папка внутри папки проекта: Тред уже работает в ней
+That folder holds the folder of this project, so everything beside it would be given too. Choose a smaller one	Эта папка содержит папку проекта, и вместе с ней открылось бы всё, что рядом. Выберите поменьше
+That folder is added already	Эта папка уже добавлена
+That folder is inside {place}, which is added already	Эта папка внутри {place}, которая уже добавлена
+That folder holds {place}, which is added already. Take that one out first	Эта папка содержит {place}, которая уже добавлена. Сначала уберите её
+The name of that folder cannot be kept. Choose another	Имя этой папки нельзя сохранить. Выберите другую
+A project keeps up to {n} folders besides its own. Take one out first	Проект хранит не больше {n} папок, кроме своей. Сначала уберите одну
+A different folder is there now. Choose it again	Теперь там другая папка. Выберите её снова
+The folders of a project on another computer are kept on that computer	Папки проекта на другом компьютере хранятся на том компьютере
+The folder of this project is not there	Папки этого проекта нет
+A newer Cursio wrote the folders of the projects: they are left as they are	Папки проектов записала более новая версия Cursio: они оставлены как есть
+The folders of the projects could not be read: {why}	Не удалось прочитать папки проектов: {why}
+The folders could not be saved: {why}	Не удалось сохранить папки: {why}
+The folders of the projects are too many to keep more	Папок проектов слишком много, чтобы хранить ещё
+Also works in	Также работает в
+No other folder: a Thread of this project works in its own folder	Других папок нет: Тред этого проекта работает только в своей папке
+New Threads get these folders if their agent takes more than one: {agents}	Новые Треды получают эти папки, если их агент берёт больше одной: {agents}
+Add folder…	Добавить папку…
+chosen as {place}	выбрано как {place}
+Take {name} out of {project}? Nothing is deleted: {place} stays on the disk. A Thread that runs now keeps it until it restarts	Убрать {name} из проекта {project}? Ничего не удаляется: {place} остаётся на диске. Запущенный Тред сохранит доступ до перезапуска
+Add {folder} to {project}?	Добавить {folder} в проект {project}?
+Real place: {place}	Настоящий путь: {place}
+You chose {place}, which leads here	Вы выбрали {place}, это ссылка сюда
+New Threads of this project can work there if their agent takes more than one folder: {agents}. Other agents keep to the folder of the project	Новые Треды этого проекта смогут работать там, если их агент берёт больше одной папки: {agents}. Остальные агенты остаются в папке проекта
+Threads that run now, other projects and other computers are not changed	Запущенные Треды, другие проекты и другие компьютеры не меняются
+The disk did not answer in time. Try again	Диск не ответил вовремя. Попробуйте ещё раз

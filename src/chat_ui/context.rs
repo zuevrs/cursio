@@ -266,6 +266,8 @@ pub struct Mentions {
     pub subagents_source: Option<SubagentsSource>,
     /// What an `@` names at a root that is too wide to be walked: the entries of the one folder that the typed path has reached, kept for the next key.
     pub wide: Option<WideEntries>,
+    /// The files of the folders that the agent has besides its own (`more_files`), as they were walked.
+    pub elsewhere: super::more_files::Elsewhere,
 }
 
 /// The entries of one folder of a root that is too wide to be walked (`disk::entries_one_level`), and for which root and which folder of it they were read, and when.
