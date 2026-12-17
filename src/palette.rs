@@ -22,10 +22,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
-// The tests of the rows (`words_tests`, `task_look`) make a Thread's time out of it.
-#[cfg(test)]
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 // What a query is and how candidates are scored is the engine's (`fuzzy`); the window's code still says `goto` for it.
 pub(crate) use crate::fuzzy as goto;
