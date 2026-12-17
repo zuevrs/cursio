@@ -7,6 +7,7 @@
 //! away, so they never wait for a request that is in the middle of the window.
 
 use super::lease::{Desk, Ended, Lease, Pause};
+use super::route::{Event, Intent, Target};
 use super::{Adapter, Asker, Authority, Caller, Code, Host, Op, Refusal, Request, Response, Scope, forwarded};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
@@ -38,7 +39,12 @@ pub struct Controller {
     /// One request that touches the window at a time. `stop` and `pause` never take it: they change `desk` alone.
     turn: Mutex<()>,
     desk: Mutex<Desk>,
+    /// Who is told what happened, and the one that is telling it now.
+    listeners: Mutex<Vec<Listener>>,
+    delivering: Mutex<()>,
 }
+
+type Listener = Arc<dyn Fn(&Event) + Send + Sync>;
 
 /// The wall clock in milliseconds: a lease that was given before a night's sleep is over after it, which a clock that stands still in sleep would not say.
 fn wall_ms() -> u64 {
@@ -64,6 +70,10 @@ fn not_connected(what: &str) -> Refusal {
     Refusal::new(Code::NotConnected, format!("{what} is not connected: nothing was done"))
 }
 
+fn not_open() -> Refusal {
+    Refusal::new(Code::WrongThread, "that Thread is not open")
+}
+
 impl Controller {
     fn build(adapter: Option<Arc<dyn Adapter>>) -> Controller {
         Controller {
@@ -74,6 +84,8 @@ impl Controller {
             log: Arc::new(|what| crate::screen::note(what)),
             turn: Mutex::new(()),
             desk: Mutex::new(Desk::default()),
+            listeners: Mutex::new(Vec::new()),
+            delivering: Mutex::new(()),
         }
     }
 
@@ -111,11 +123,68 @@ impl Controller {
         (self.clock)()
     }
 
+    /// `listener` is told, in order, what happens to the window from now on: the strip, the highlight and the voice listen here. It is called with no lock of the
+    /// controller held, so it may ask the controller anything; a listener that panics is not heard again for that event and breaks nothing.
+    pub fn subscribe(&self, listener: impl Fn(&Event) + Send + Sync + 'static) {
+        self.listeners.locked().push(Arc::new(listener));
+    }
+
+    /// Tells what has happened and has not been told. One caller tells at a time and takes what the others have left, so the order is the order it happened in.
+    fn flush(&self) {
+        loop {
+            {
+                let Ok(_telling) = self.delivering.try_lock() else { return };
+                let events = std::mem::take(&mut self.desk.locked().outbox);
+                if !events.is_empty() {
+                    let listeners = self.listeners.locked().clone();
+                    for event in &events {
+                        for listener in &listeners {
+                            let _ = crate::window_log::catch_quietly(std::panic::AssertUnwindSafe(|| listener(event)));
+                        }
+                    }
+                }
+            }
+            if self.desk.locked().outbox.is_empty() {
+                return;
+            }
+        }
+    }
+
     // ---- the person's side: trusted, never an agent's words ----------------------------------------------------------------
+
+    /// The host's word that a Thread is open (its agent is there and the person can see it): only an open Thread is lent a window, and only an open Thread is heard.
+    pub fn thread_began(&self, thread: &str) -> Result<(), Refusal> {
+        if thread.is_empty() || thread.chars().count() > super::MOST_OPAQUE || thread.chars().any(char::is_control) {
+            return Err(Refusal::new(Code::BadRequest, "a Thread is named by 1 to 128 characters"));
+        }
+        self.desk.locked().threads.insert(thread.to_string());
+        Ok(())
+    }
+
+    /// The host's word that a Thread is over (closed, or its agent is gone): the lease that was for it ends with it, what it had begun is not carried out,
+    /// and the backend is told to drop what it has queued. The same call again is nothing.
+    pub fn thread_ended(&self, thread: &str) {
+        let ended = self.desk.locked().close(thread);
+        if ended.is_some() {
+            self.tell_adapter("stop", &Asker::new(thread, Caller::Person));
+        }
+        self.flush();
+    }
+
+    /// Whether the host said the Thread is open and has not said it is over.
+    pub fn is_open(&self, thread: &str) -> bool {
+        self.desk.locked().threads.contains(thread)
+    }
 
     /// The person's yes: `thread` may look at (and, with `Authority::Do`, work) `window` for `ttl_ms`. The backend is asked about the window first and nothing
     /// is promised for one it does not know, one of Cursio's own, or a desktop that is already some Thread's.
     pub fn grant(&self, thread: &str, window: &str, scope: Scope, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
+        let granted = self.lend(thread, window, scope, authority, ttl_ms);
+        self.flush();
+        granted
+    }
+
+    fn lend(&self, thread: &str, window: &str, scope: Scope, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
         let adapter = self.adapter.clone().ok_or_else(|| not_connected("the window backend"))?;
         if thread.is_empty() {
             return Err(Refusal::new(Code::NoLease, "a lease is for a Thread"));
@@ -125,6 +194,9 @@ impl Controller {
         {
             let mut desk = self.desk.locked();
             desk.expire(now);
+            if !desk.threads.contains(thread) {
+                return Err(not_open());
+            }
             if let Some(held) = &desk.lease
                 && held.thread != thread
             {
@@ -132,18 +204,7 @@ impl Controller {
             }
         }
         let host = Host { thread: thread.to_string(), caller: Caller::Person, now_ms: now, lease: None, target: None };
-        let probe = Request {
-            op: Op::Preview,
-            thread: None,
-            lease: None,
-            window: Some(window.to_string()),
-            generation: None,
-            frame: None,
-            selector: None,
-            action: None,
-            scope,
-            recipe: None,
-        };
+        let probe = Request { window: Some(window.to_string()), scope, ..Request::of(Op::Preview) };
         let seen = self.ask(&adapter, &forwarded(&probe, &host));
         if !seen.ok {
             return Err(Refusal::new(seen.code.unwrap_or(Code::Failed), seen.reason));
@@ -188,6 +249,7 @@ impl Controller {
         // The same Thread given another window: the first lease is over, so that there is never a second.
         desk.end(Ended::Replaced);
         (self.log)(&format!("attended: {} of a {} of {app} given for {} s", authority.word(), scope.word(), ttl / 1000));
+        desk.outbox.push(Event::Lent { thread: thread.to_string(), app: app.to_string(), scope, authority, expires_ms: grant.expires_ms });
         desk.lease = Some(lease);
         desk.epoch += 1;
         Ok(grant)
@@ -195,9 +257,13 @@ impl Controller {
 
     /// The lease, as the person sees it: none when nothing is lent.
     pub fn lease_of(&self, thread: &str) -> Option<String> {
-        let mut desk = self.desk.locked();
-        desk.expire(self.now());
-        desk.lease.as_ref().filter(|lease| lease.thread == thread).map(|lease| lease.id.clone())
+        let held = {
+            let mut desk = self.desk.locked();
+            desk.expire(self.now());
+            desk.lease.as_ref().filter(|lease| lease.thread == thread).map(|lease| lease.id.clone())
+        };
+        self.flush();
+        held
     }
 
     // ---- the agent's side: untrusted words, with the host beside them ------------------------------------------------------
@@ -208,6 +274,7 @@ impl Controller {
             Ok(request) => self.run(asker, &request),
             Err(refusal) => refusal.into(),
         };
+        self.flush();
         reply.to_value()
     }
 
@@ -224,6 +291,10 @@ impl Controller {
             Some(action) => format!("{} {}", request.op.word(), action.kind()),
             None => request.op.word().to_string(),
         };
+        if !reply.ok && matches!(request.op, Op::Show | Op::Act) {
+            let (code, reason) = (reply.code.unwrap_or(Code::Failed), reply.reason.clone());
+            self.desk.locked().outbox.push(Event::Refused { thread: asker.thread.clone(), op: request.op, code, reason });
+        }
         let outcome = if reply.ok { "done".to_string() } else { format!("refused ({})", reply.code.unwrap_or(Code::Failed).word()) };
         (self.log)(&format!("attended: {} {what} in {}: {outcome}", asker.caller.word(), if app.is_empty() { "no window" } else { &app }));
         reply
@@ -288,11 +359,69 @@ impl Controller {
         let _ = self.ask(&adapter, &request);
     }
 
-    fn resume_by(&self, asker: &Asker, _request: &Request) -> Response {
+    /// The person lets a held lease go on: the window is looked at again first (it must be the one that was lent), the agent has to look again before it
+    /// does anything, and the backend is told. Nobody else can: an agent that holds itself back stays held back until a person says so.
+    fn resume_by(&self, asker: &Asker, request: &Request) -> Response {
         if asker.caller != Caller::Person {
             return Refusal::new(Code::NeedsPerson, "only the person lets a held lease go on").into();
         }
-        not_connected("resume").into()
+        let Some(adapter) = self.adapter.clone() else { return not_connected("the window backend").into() };
+        let _turn = self.turn.locked();
+        let now = self.now();
+        let (lease, epoch) = {
+            let mut desk = self.desk.locked();
+            desk.expire(now);
+            let Some(lease) = desk.lease.clone() else {
+                return match desk.ended_for(request.lease.as_deref()) {
+                    Some(ended) => ended.refusal().into(),
+                    None => Refusal::new(Code::NoLease, "nothing is lent").into(),
+                };
+            };
+            if request.lease.as_ref().is_some_and(|claimed| *claimed != lease.id) {
+                return Refusal::new(Code::WrongLease, "that is not the lease the host holds").into();
+            }
+            if lease.pause.is_none() {
+                return Response::yes("it was not held back");
+            }
+            (lease, desk.epoch)
+        };
+        let host = Host { thread: lease.thread.clone(), caller: Caller::Person, now_ms: now, lease: Some(lease.facts(now)), target: None };
+        let ask = Request {
+            lease: Some(lease.id.clone()),
+            window: Some(lease.window.clone()),
+            generation: Some(lease.generation.clone()),
+            scope: lease.scope,
+            ..Request::of(Op::Resume)
+        };
+        let seen = self.ask(&adapter, &forwarded(&ask, &host));
+        if let Err(refusal) = self.reconcile(&lease, &seen, false) {
+            return refusal.into();
+        }
+        if !seen.ok {
+            return Refusal::new(seen.code.unwrap_or(Code::Failed), seen.reason).into();
+        }
+        let mut guard = self.desk.locked();
+        let desk = &mut *guard;
+        match desk.lease.as_mut() {
+            Some(live) if live.id == lease.id && desk.epoch == epoch => {
+                live.pause = None;
+                // The screen was the person's meanwhile: what the agent saw is not what is there.
+                live.frame = None;
+                desk.epoch += 1;
+                desk.outbox.push(Event::Resumed { thread: lease.thread.clone() });
+                Response::yes("going on: look again before anything is done")
+            }
+            _ => Refusal::new(Code::Stale, "the lease changed while this was being done").into(),
+        }
+    }
+
+    /// The person lets the held lease of `thread` go on (the strip's button, the word): the same as a `resume` that only the person can make.
+    pub fn resume(&self, thread: &str) -> Result<(), Refusal> {
+        let lease = self.lease_of(thread).ok_or_else(|| Refusal::new(Code::NoLease, "nothing is lent to that Thread"))?;
+        let request = Request { lease: Some(lease), ..Request::of(Op::Resume) };
+        let reply = self.resume_by(&Asker::new(thread, Caller::Person), &request);
+        self.flush();
+        if reply.ok { Ok(()) } else { Err(Refusal::new(reply.code.unwrap_or(Code::Failed), reply.reason)) }
     }
 
     /// The lease, vetted against what the request claims; a copy of it and the epoch it was vetted in.
@@ -303,6 +432,9 @@ impl Controller {
             && *claimed != asker.thread
         {
             return Err(Refusal::new(Code::WrongThread, "that is not the Thread this request comes from"));
+        }
+        if !desk.threads.contains(&asker.thread) {
+            return Err(not_open());
         }
         let Some(lease) = desk.lease.clone() else {
             return Err(match desk.ended_for(request.lease.as_deref()) {
@@ -384,16 +516,22 @@ impl Controller {
             Err(refusal) => return refusal.into(),
         };
         let mut host = Host { thread: asker.thread.clone(), caller: asker.caller, now_ms: now, lease: Some(lease.facts(now)), target: None };
-        if request.op == Op::Preview {
-            let seen = self.ask(&adapter, &forwarded(request, &host));
+        // What the request is for decides what the backend is asked: a look is a look, a point is a point, and only work is work.
+        let intent = Intent::of(request);
+        if intent == Intent::Look {
+            let seen = self.ask(&adapter, &forwarded(&intent.forward(request), &host));
             return match self.reconcile(&lease, &seen, true) {
-                Ok(()) => self.told(&lease, seen),
+                Ok(()) => {
+                    if seen.ok {
+                        self.announce(Event::Looked { thread: asker.thread.clone() });
+                    }
+                    self.told(&lease, seen)
+                }
                 Err(refusal) => refusal.into(),
             };
         }
         // Find the element first: what it is decides what may be done to it.
-        let find = Request { op: Op::Preview, action: None, ..request.clone() };
-        let found = self.ask(&adapter, &forwarded(&find, &host));
+        let found = self.ask(&adapter, &forwarded(&Intent::Look.forward(request), &host));
         if let Err(refusal) = self.reconcile(&lease, &found, false) {
             return refusal.into();
         }
@@ -406,25 +544,39 @@ impl Controller {
         if found.frame != lease.frame {
             return Refusal::new(Code::Stale, "the screen changed since it was seen: look again").into();
         }
-        let Some(target) = found.evidence.as_ref().and_then(|evidence| evidence.get("target")).cloned() else {
+        let Some(facts) = found.evidence.as_ref().and_then(|evidence| evidence.get("target")).cloned() else {
             return Refusal::new(Code::Failed, "the backend did not say what the element is: nothing was done").into();
         };
-        host.target = Some(target);
-        if matches!(request.op, Op::Show | Op::Act) {
-            let Some(guard) = self.guard.clone() else { return not_connected("the policy").into() };
-            let decided = self.ask(&guard, &forwarded(request, &host));
-            if !decided.ok {
-                return Refusal::new(decided.code.unwrap_or(Code::Denied), decided.reason).into();
-            }
+        let target = Target::of(&facts);
+        host.target = Some(facts);
+        let Some(guard) = self.guard.clone() else { return not_connected("the policy").into() };
+        let sent = forwarded(&intent.forward(request), &host);
+        let decided = self.ask(&guard, &sent);
+        if !decided.ok {
+            return Refusal::new(decided.code.unwrap_or(Code::Denied), decided.reason).into();
         }
         if let Err(refusal) = self.still(epoch) {
             return refusal.into();
         }
-        let done = self.ask(&adapter, &forwarded(request, &host));
-        match self.reconcile(&lease, &done, request.op == Op::Act) {
-            Ok(()) => self.told(&lease, done),
+        let done = self.ask(&adapter, &sent);
+        match self.reconcile(&lease, &done, matches!(intent, Intent::Work(_))) {
+            Ok(()) => {
+                if done.ok {
+                    let thread = asker.thread.clone();
+                    self.announce(match intent {
+                        Intent::Work(action) => Event::Worked { thread, target, kind: action.kind() },
+                        Intent::Point | Intent::Look => Event::Pointed { thread, target },
+                    });
+                }
+                self.told(&lease, done)
+            }
             Err(refusal) => refusal.into(),
         }
+    }
+
+    /// What happened, to be told once the request is over.
+    fn announce(&self, event: Event) {
+        self.desk.locked().outbox.push(event);
     }
 
     /// The reply of the backend as the agent is given it, with the lease's own words beside it.

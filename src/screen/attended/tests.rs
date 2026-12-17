@@ -264,6 +264,7 @@ fn nothing_reaches_the_backend_but_what_the_controller_vouches_for() {
 fn an_act_with_no_guard_is_not_done() {
     let fake = Arc::new(Fake::new("Fixture"));
     let controller = Controller::new(fake.clone()).with_log(|_| {});
+    controller.thread_began("t").unwrap();
     let grant = controller.grant("t", "w1", Scope::Window, Authority::Do, 60_000).unwrap();
     let agent = Asker::new("t", Caller::Agent);
     let seen = controller.handle(&agent, &json!({ "v": 1, "op": "preview", "lease": grant.lease }));
@@ -297,6 +298,7 @@ fn a_lease_for_looking_points_and_does_not_click() {
 #[test]
 fn a_display_is_looked_at_and_nothing_else() {
     let rig = Rig::new();
+    rig.open("thread-1");
     let grant = rig.controller.grant("thread-1", "w1", Scope::Display, Authority::Do, 60_000).unwrap();
     let agent = Rig::agent("thread-1");
     let look = rig.ask(&agent, json!({ "v": 1, "op": "preview", "scope": "display", "lease": grant.lease }));
@@ -319,6 +321,7 @@ fn another_threads_words_do_not_use_the_lease() {
     let rig = Rig::new();
     let grant = rig.grant("thread-1", Authority::Do);
     let frame = rig.look("thread-1", &grant)["frame"].clone();
+    rig.open("thread-2");
     let other = Rig::agent("thread-2");
     let click = json!({ "v": 1, "op": "act", "lease": grant.lease, "window": grant.window, "generation": grant.generation,
         "frame": frame, "selector": { "role": "button", "name": "Save" }, "action": "click" });
@@ -344,6 +347,7 @@ fn cursios_own_window_is_never_lent() {
         Fake::new("Something").with_pid(std::process::id() as i32),
     ] {
         let rig = Rig::over(fake);
+        rig.open("t");
         let refusal = rig.controller.grant("t", "w1", Scope::Window, Authority::View, 1_000).unwrap_err();
         assert_eq!(refusal.code, Code::OwnWindow);
     }

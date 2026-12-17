@@ -37,6 +37,15 @@
 //! (`target`). A request that arrives with a `host` key is refused as an unknown key, so the key is the host's alone. A bot prepares and never
 //! acts; a display is view only; an agent never resumes.
 //!
+//! ## The host's side (`Controller`, one for the whole app)
+//!
+//! `thread_began(thread)` and `thread_ended(thread)`: which Threads are open; only an open Thread is lent a window or heard, and the lease ends with its Thread.
+//! `grant(thread, window, scope, authority, ttl_ms)`: the person's yes, for one window (or one display, to look at), for at most half an hour; another
+//! Thread that asks while it holds is told it is busy. `resume(thread)`: the person's alone: the window is looked at again first, and the agent has to
+//! look again before it does anything. `handle(&Asker, &request)`: the door, with the Thread the host authenticated beside the agent's words.
+//! `subscribe(listener)`: typed `Event`s (lent, looked, pointed, worked, held, resumed, ended, refused), told in order with no lock held. A backend or a
+//! policy reads what it is called with by `Request::unforwarded(&call)`, which gives the request and the host beside it, or refuses a call that has no host.
+//!
 //! ## What is kept
 //!
 //! Nothing is kept on disk: a lease, an approval and a recipe live and die with the process and with the Thread they were given for. What was done
@@ -48,14 +57,21 @@ use serde_json::{Map, Value, json};
 
 mod control;
 mod lease;
+mod route;
 #[cfg(test)]
 pub mod fake;
 #[cfg(test)]
 pub mod rig;
 #[cfg(test)]
+mod lifetime_tests;
+#[cfg(test)]
+mod route_tests;
+#[cfg(test)]
 mod tests;
 
 pub use control::{Controller, Grant};
+pub use lease::{Ended, Pause};
+pub use route::{Event, Rect, Target};
 
 /// The version of the boundary, the `v` of every request and reply.
 pub const VERSION: u64 = 1;
@@ -561,6 +577,33 @@ impl Step {
 }
 
 impl Request {
+    /// A request of `op` with nothing else said: what the host itself asks of an adapter, and what the tests fill in.
+    pub fn of(op: Op) -> Request {
+        Request {
+            op,
+            thread: None,
+            lease: None,
+            window: None,
+            generation: None,
+            frame: None,
+            selector: None,
+            action: None,
+            scope: Scope::Window,
+            recipe: None,
+        }
+    }
+
+    /// What an adapter is called with, read back: the request, and the host's context that stands beside it. A call that carries no whole context was not
+    /// made by the controller, and an adapter that is given one refuses it.
+    pub fn unforwarded(value: &Value) -> Result<(Request, Host), Refusal> {
+        let host = Host::of(value).ok_or_else(|| Refusal::new(Code::NotConnected, "the controller did not vouch for this request"))?;
+        let mut bare = value.clone();
+        if let Value::Object(map) = &mut bare {
+            map.remove(HOST_KEY);
+        }
+        Request::parse(&bare).map(|request| (request, host))
+    }
+
     /// A request that has no keys but the ones of `op`; the state it is asked in is not looked at here.
     pub fn parse(value: &Value) -> Result<Request, Refusal> {
         let Value::Object(map) = value else { return Err(Refusal::bad("a request is a JSON object")) };

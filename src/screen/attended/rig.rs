@@ -2,14 +2,17 @@
 //! what the tests of the controller, and of whatever is wired to it, are made on.
 
 use super::fake::Fake;
-use super::{Asker, Authority, Caller, Controller, Grant, Response, Scope};
+use super::{Asker, Authority, Caller, Controller, Event, Grant, Response, Scope};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// What the guard does as it is asked, before it answers: the person's hand, a Thread that closes, a window that changes.
+pub type Hook = Arc<dyn Fn() + Send + Sync>;
+
 pub struct Rig {
-    pub controller: Controller,
+    pub controller: Arc<Controller>,
     pub fake: Arc<Fake>,
     pub now: Arc<AtomicU64>,
     /// What the controller wrote to the log, line by line.
@@ -18,6 +21,10 @@ pub struct Rig {
     pub asked: Arc<Mutex<Vec<Value>>>,
     /// What the guard answers.
     pub verdict: Arc<Mutex<Response>>,
+    /// What happens while the guard thinks.
+    pub during: Arc<Mutex<Option<Hook>>>,
+    /// What the controller told, in order.
+    pub events: Arc<Mutex<Vec<Event>>>,
 }
 
 impl Rig {
@@ -31,13 +38,17 @@ impl Rig {
         let log = Arc::new(Mutex::new(Vec::new()));
         let asked = Arc::new(Mutex::new(Vec::new()));
         let verdict = Arc::new(Mutex::new(Response::yes("allowed")));
+        let during: Arc<Mutex<Option<Hook>>> = Arc::new(Mutex::new(None));
         let counter = Arc::new(AtomicU32::new(0));
         let guard = {
-            let (asked, verdict) = (asked.clone(), verdict.clone());
+            let (asked, verdict, during) = (asked.clone(), verdict.clone(), during.clone());
             move |request: &Value| -> Value {
                 asked.locked().push(request.clone());
-                let said = verdict.locked().to_value();
-                said
+                let hook = during.locked().clone();
+                if let Some(hook) = hook {
+                    hook();
+                }
+                verdict.locked().to_value()
             }
         };
         let controller = Controller::new(fake.clone())
@@ -51,7 +62,12 @@ impl Rig {
                 let log = log.clone();
                 move |what| log.locked().push(what.to_string())
             });
-        Rig { controller, fake, now, log, asked, verdict }
+        let events = Arc::new(Mutex::new(Vec::new()));
+        controller.subscribe({
+            let events = events.clone();
+            move |event| events.locked().push(event.clone())
+        });
+        Rig { controller: Arc::new(controller), fake, now, log, asked, verdict, during, events }
     }
 
     /// Moves the clock.
@@ -67,9 +83,20 @@ impl Rig {
         Asker::new("", Caller::Person)
     }
 
-    /// The person's yes for the fake window `w1`.
+    /// The host's word that a Thread is open.
+    pub fn open(&self, thread: &str) {
+        self.controller.thread_began(thread).expect("a Thread of the tests has a name");
+    }
+
+    /// The person's yes for the fake window `w1`, to a Thread that is open from now on.
     pub fn grant(&self, thread: &str, authority: Authority) -> Grant {
-        self.controller.grant(thread, "w1", Scope::Window, authority, 60_000).expect("the person's yes is taken")
+        self.grant_for(thread, authority, 60_000)
+    }
+
+    /// The same, for `ttl_ms`.
+    pub fn grant_for(&self, thread: &str, authority: Authority, ttl_ms: u64) -> Grant {
+        self.open(thread);
+        self.controller.grant(thread, "w1", Scope::Window, authority, ttl_ms).expect("the person's yes is taken")
     }
 
     pub fn ask(&self, asker: &Asker, request: Value) -> Value {
@@ -94,6 +121,11 @@ impl Rig {
                 "selector": { "role": "button", "name": name }, "action": { "kind": "click" },
             }),
         )
+    }
+
+    /// What the controller has told so far.
+    pub fn told(&self) -> Vec<Event> {
+        self.events.locked().clone()
     }
 
     /// The lines the log has, as one text.

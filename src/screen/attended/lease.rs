@@ -3,7 +3,9 @@
 //! There is one screen, so there is one lease, and it is a Thread's: the person gives it (a window, looking or working, for so long), and it ends when
 //! they stop it, when the time is out, when the Thread ends or when the window goes. It is never written to disk and never given back after a restart.
 
+use super::route::Event;
 use super::{Authority, Code, LeaseFacts, Refusal, Scope};
+use std::collections::BTreeSet;
 
 /// Why a lease is held: after any of these only the person lets it go on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,9 +122,19 @@ pub(super) struct Desk {
     pub last_end: Option<(String, Ended)>,
     /// Counts every change of who holds the screen or whether it is held back, so that a request that began before the change is not carried out after it.
     pub epoch: u64,
+    /// The Threads the host says are open: a Thread that is not in it is lent nothing and heard in nothing.
+    pub threads: BTreeSet<String>,
+    /// What happened, in order, and has not been told yet: every change of the lease writes its own event here, under the same lock.
+    pub outbox: Vec<Event>,
 }
 
 impl Desk {
+    /// A Thread is over: it is not open any more, and the lease that was for it ends with it.
+    pub fn close(&mut self, thread: &str) -> Option<Lease> {
+        self.threads.remove(thread);
+        if self.lease.as_ref().is_some_and(|lease| lease.thread == thread) { self.end(Ended::ThreadEnded) } else { None }
+    }
+
     /// Ends the lease if its time is out, or if the clock was turned back to before it was given: a lease does not hold longer for that.
     pub fn expire(&mut self, now_ms: u64) {
         if self.lease.as_ref().is_some_and(|lease| now_ms >= lease.expires_ms || now_ms < lease.granted_ms) {
@@ -135,6 +147,7 @@ impl Desk {
         let lease = self.lease.take()?;
         self.last_end = Some((lease.id.clone(), why));
         self.epoch += 1;
+        self.outbox.push(Event::Ended { thread: lease.thread.clone(), why });
         Some(lease)
     }
 
@@ -144,6 +157,7 @@ impl Desk {
             Some(lease) => {
                 if lease.pause.is_none() {
                     lease.pause = Some(why);
+                    self.outbox.push(Event::Held { thread: lease.thread.clone(), why });
                 }
                 self.epoch += 1;
                 true

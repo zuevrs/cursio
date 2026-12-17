@@ -49,6 +49,7 @@ struct Inner {
     typed: Vec<(String, String)>,
     stops: u32,
     pauses: u32,
+    resumes: u32,
 }
 
 /// The fake backend: one window, a few elements, and a record of what reached it.
@@ -88,6 +89,7 @@ impl Fake {
                 typed: Vec::new(),
                 stops: 0,
                 pauses: 0,
+                resumes: 0,
             }),
         }
     }
@@ -141,6 +143,10 @@ impl Fake {
 
     pub fn pauses(&self) -> u32 {
         locked(&self.inner).pauses
+    }
+
+    pub fn resumes(&self) -> u32 {
+        locked(&self.inner).resumes
     }
 
     /// Every request that came in, in order.
@@ -305,6 +311,13 @@ impl Adapter for Fake {
             Some("stop") => {
                 me.stops += 1;
                 json!({ "v": 1, "ok": true, "reason": "queued input dropped" })
+            }
+            Some("resume") => {
+                me.resumes += 1;
+                match me.window_is(request) {
+                    Err(refusal) => refusal,
+                    Ok(()) => me.with_seen(json!({ "v": 1, "ok": true, "reason": "the window is there" })),
+                }
             }
             _ => no(Code::BadRequest, "the fake does not know that op"),
         }
