@@ -196,7 +196,7 @@ fn a_line_that_never_ends_is_ended_at_its_time_with_all_it_started_and_is_not_ru
     let (child, attempts) = (old.folder().join("child"), old.folder().join("attempts"));
     old.on_update(&format!("echo run >> \"{}\"\nsleep 120 &\necho $! > \"{}\"\nwait\n", attempts.display(), child.display()));
     let began = Instant::now();
-    assert_eq!(press(&[&old], "2.1.2", Duration::from_millis(1500)), State::NeedsTerminal(Needs::Time));
+    assert_eq!(press(&[&old], "2.1.2", crate::testkit::slack_for(Duration::from_millis(1500))), State::NeedsTerminal(Needs::Time));
     assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(30)), "the line was ended, not waited for");
     assert!(goes(number_in(&child)), "the program that the line started is still running");
     // Nothing runs the line again: not the window, and not what the line left behind.
@@ -211,7 +211,7 @@ fn a_line_that_ignores_the_hang_up_is_ended_by_force_and_does_not_hold_the_row()
     let (child, attempts) = (old.folder().join("child"), old.folder().join("attempts"));
     old.on_update(&format!("trap '' HUP\necho run >> \"{}\"\nsleep 120 &\necho $! > \"{}\"\nwait\n", attempts.display(), child.display()));
     let began = Instant::now();
-    assert_eq!(press(&[&old], "2.1.2", Duration::from_millis(1500)), State::NeedsTerminal(Needs::Time));
+    assert_eq!(press(&[&old], "2.1.2", crate::testkit::slack_for(Duration::from_millis(1500))), State::NeedsTerminal(Needs::Time));
     assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(30)), "the grace of a hang-up is a moment and not the whole wait of the line");
     assert!(goes(number_in(&child)), "the program that ignored the hang-up was ended by force");
     assert_eq!(runs(&attempts), 1);
