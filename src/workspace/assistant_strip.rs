@@ -160,12 +160,12 @@ impl Workspace {
         self.assistant_repair(id, next, &key, window, cx);
     }
 
-    /// The menu of a row: change it, or put it away. `revision` is what it was when the row was drawn: a change from somewhere else meanwhile is refused and said.
+    /// The menu of a row: change it, make another like it, or put it away. `revision` is what it was when the row was drawn: a change from somewhere else meanwhile is refused and said.
     pub(super) fn open_assistant_menu(&mut self, id: AssistantId, revision: u64, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = crate::controls::build_menu(window, cx, Some(240.0), move |menu, _, _| {
-            let (edit, put) = (this.clone(), this.clone());
-            let (edit_id, put_id) = (id.clone(), id.clone());
+            let (edit, like, put) = (this.clone(), this.clone(), this.clone());
+            let (edit_id, like_id, put_id) = (id.clone(), id.clone(), id.clone());
             menu.min_w(px(180.0))
                 .item(
                     crate::controls::menu_item(move |_, _| {
@@ -176,6 +176,19 @@ impl Workspace {
                         edit.update(cx, |this, cx| {
                             this.close_tab_menu(window, cx);
                             this.open_assistant_sheet(Some(edit_id.clone()), window, cx);
+                        })
+                        .ok();
+                    }),
+                )
+                .item(
+                    crate::controls::menu_item(move |_, _| {
+                        let look = controls::MenuLook { icon: Some(assets::PLUS), ..Default::default() };
+                        probe::named(controls::menu_line(tr!("Make another like it\u{2026}"), look, true, theme), || "assistant-menu-like".to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        like.update(cx, |this, cx| {
+                            this.close_tab_menu(window, cx);
+                            this.open_assistant_sheet_like(like_id.clone(), window, cx);
                         })
                         .ok();
                     }),

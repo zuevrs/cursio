@@ -389,6 +389,17 @@ impl ChatView {
     /// text. When the box that edits an earlier message is open, the words go to that box instead. Nothing is sent,
     /// and what is put there is not an answer to what the agent asked.
     pub fn add_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.put_text(text, true, window, cx);
+    }
+
+    /// `add_text` for words that come late, after the person went on to write in another pane (a Thread that was started for them, `Workspace::put_on_line_when_up`): they are put in the
+    /// same place and the same way, but the field is not given the keyboard, which stays where it is.
+    pub fn add_text_apart(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.put_text(text, false, window, cx);
+    }
+
+    /// `add_text` and `add_text_apart`: where `keyboard` is true the field that takes the words has the keyboard after them, as a caret put in a field gives it (`set_cursor_position`).
+    fn put_text(&mut self, text: &str, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {
             return;
         }
@@ -396,9 +407,15 @@ impl ChatView {
             let draft = field.read(cx).value().to_string();
             let more = added(&draft, text);
             field.update(cx, |input, cx| {
-                input.set_cursor_position(end_of(&draft), window, cx);
+                if keyboard {
+                    input.set_cursor_position(end_of(&draft), window, cx);
+                } else {
+                    input.set_selected_range(draft.len()..draft.len(), cx);
+                }
                 input.insert(more, window, cx);
-                input.focus(window, cx);
+                if keyboard {
+                    input.focus(window, cx);
+                }
             });
             self.sync_open_edit_draft(cx);
             self.draft_save_now(cx);
@@ -410,7 +427,11 @@ impl ChatView {
         let more = added(&draft, text);
         self.composer.update(cx, |input, cx| {
             // At the end, not where the caret is: a draft that is written is added to, not broken into.
-            input.set_cursor_position(end_of(&draft), window, cx);
+            if keyboard {
+                input.set_cursor_position(end_of(&draft), window, cx);
+            } else {
+                input.set_selected_range(draft.len()..draft.len(), cx);
+            }
             input.insert(more, window, cx);
         });
         self.empty = self.composer.read(cx).value().trim().is_empty();

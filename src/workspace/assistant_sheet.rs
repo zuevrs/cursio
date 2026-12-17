@@ -11,6 +11,7 @@
 use super::assistants::{next_words, why_words};
 use super::*;
 use crate::assistants::agent::{self, Facts, Next, Part, Standing};
+use crate::assistants::derive;
 use crate::assistants::id::AssistantId;
 use crate::assistants::lines::agent_name;
 use crate::assistants::record::Seat;
@@ -63,9 +64,32 @@ struct Offered {
     word: Option<&'static str>,
 }
 
+/// What a sheet that makes an assistant began from, where it did not begin empty: said in its head, so that a person sees where the words came from and what did not come, before anything is made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Began {
+    /// Another assistant, by its name: its role and agents are the starting words, and nothing else of it.
+    Like { name: String },
+    /// Thread messages that were picked: the role is a proposal made from them alone.
+    Messages { picked: usize },
+}
+
+/// Where a sheet begins.
+enum Start {
+    /// Empty: a new assistant.
+    Fresh,
+    /// The assistant that is changed.
+    Change(AssistantId),
+    /// A new assistant that starts as this one is (`assistants::derive::like`).
+    Like(AssistantId),
+    /// A new assistant whose role is proposed by picked messages (`assistants::derive::of_role`).
+    Messages { role: String, picked: usize },
+}
+
 /// The sheet while it is open.
 pub(super) struct Sheet {
     form: Which,
+    /// Where its words came from, for a new assistant that began from something.
+    pub(super) began: Option<Began>,
     pub(super) fields: Fields,
     /// What the assistant was when the sheet was opened: what the words of a change are made from.
     base: Rc<Snapshot>,
@@ -204,6 +228,18 @@ fn consequence_words(consequence: &Consequence) -> String {
     }
 }
 
+/// Where the words of a sheet came from, and what did not come with them.
+fn began_words(began: &Began) -> String {
+    match began {
+        Began::Like { name } => tr_f!("Starts from the role and agents of {name}. Nothing else comes along: no Threads, Projects, access or memory", name = name),
+        Began::Messages { picked } => tr_n!(
+            *picked,
+            "The role is proposed from the {n} message you picked. Change it as you like: nothing is made until you press Create",
+            "The role is proposed from the {n} messages you picked. Change it as you like: nothing is made until you press Create"
+        ),
+    }
+}
+
 /// What a refusal of the save says, in the window's words where it is a common one.
 fn fault_words(fault: &crate::assistants::Fault) -> String {
     use crate::assistants::Fault;
@@ -263,27 +299,50 @@ impl Workspace {
     /// Opens the sheet that makes an assistant (`id` none), or changes the one that `id` names. The keyboard goes to the name. A press of the plus menu's line and the palette's row come here;
     /// nothing is made until the sheet is saved.
     pub(super) fn open_assistant_sheet(&mut self, id: Option<AssistantId>, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin_assistant_sheet(id.map_or(Start::Fresh, Start::Change), window, cx);
+    }
+
+    /// `Make another like it`: the sheet of a new assistant that starts with the role and the agents of `id` and with nothing else of it (`assistants::derive::like`). It has no name and no Project of the
+    /// source's; nothing is made until the sheet is saved, and leaving it writes nothing.
+    pub(super) fn open_assistant_sheet_like(&mut self, id: AssistantId, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin_assistant_sheet(Start::Like(id), window, cx);
+    }
+
+    /// `Make an assistant` on a range of messages: the sheet of a new assistant whose role is `role`, as `picked` messages proposed it. Nothing else is chosen for the person.
+    pub(super) fn open_assistant_sheet_from_messages(&mut self, role: String, picked: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin_assistant_sheet(Start::Messages { role, picked }, window, cx);
+    }
+
+    /// The Project of the folder that the person is in, where the window lists it: they asked from there, and one that goes nowhere is the thing they would have to name first.
+    fn assistant_sheet_folder(&self, cx: &gpui_kit::App) -> Option<PathBuf> {
+        let known = self.known_projects();
+        self.memory_key_of(self.current_directory(cx).as_deref()).filter(|root| known.contains(root))
+    }
+
+    /// The assistant that a sheet was to begin from is gone or put away: said, and the list is read again.
+    fn assistant_sheet_source_gone(&mut self, cx: &mut Context<Self>) {
+        self.assistants.forget();
+        self.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
+        cx.notify();
+    }
+
+    fn begin_assistant_sheet(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() {
             self.say_here(tr!("Not available while this window shows another Computer").to_string(), true, cx);
             return;
         }
         let base = Rc::new(self.assistants.store.read());
-        let (form, fields) = match id.as_ref() {
-            None => {
-                // They asked from where they are: the Project of that folder is allowed already, where it is one that the window lists.
-                let known = self.known_projects();
-                let here = self.memory_key_of(self.current_directory(cx).as_deref()).filter(|root| known.contains(root));
-                (Which::New, Fields::empty(Reach::Personal, here))
-            }
-            Some(id) => match base.get(id).filter(|one| one.is_active()) {
-                Some(one) => (Which::Edit { id: id.clone(), seen: one.revision }, Fields::of(one)),
-                None => {
-                    self.assistants.forget();
-                    self.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
-                    cx.notify();
-                    return;
-                }
+        let (form, fields, began) = match &start {
+            Start::Fresh => (Which::New, Fields::empty(Reach::Personal, self.assistant_sheet_folder(cx)), None),
+            Start::Change(id) => match base.get(id).filter(|one| one.is_active()) {
+                Some(one) => (Which::Edit { id: id.clone(), seen: one.revision }, Fields::of(one), None),
+                None => return self.assistant_sheet_source_gone(cx),
             },
+            Start::Like(id) => match base.get(id).filter(|one| one.is_active()) {
+                Some(one) => (Which::New, derive::like(one, self.assistant_sheet_folder(cx)), Some(Began::Like { name: one.name.clone() })),
+                None => return self.assistant_sheet_source_gone(cx),
+            },
+            Start::Messages { role, picked } => (Which::New, derive::of_role(role, self.assistant_sheet_folder(cx)), Some(Began::Messages { picked: *picked })),
         };
         let theme = self.theme;
         let make = |placeholder: &'static str, text: &str, window: &mut Window, cx: &mut Context<Self>| -> Entity<Field> {
@@ -312,6 +371,7 @@ impl Workspace {
         let name_focus = name.read(cx).focus.clone();
         self.assistants.sheet = Some(Sheet {
             form,
+            began,
             fields,
             base,
             name,
@@ -771,11 +831,9 @@ impl Workspace {
             Which::Edit { id, .. } => tr_f!("Change {name}", name = sheet.base.get(id).map_or("", |one| one.name.as_str())),
             Which::New => tr!("New assistant").to_string(),
         };
-        let head = anatomy::head(
-            &theme,
-            title,
-            [anatomy::sub(theme.text_dim).child(SharedString::from(tr!("It has a Thread of its own. Nothing runs until you open it.")))],
-        );
+        let mut head_lines = vec![anatomy::sub(theme.text_dim).child(SharedString::from(tr!("It has a Thread of its own. Nothing runs until you open it.")))];
+        head_lines.extend(sheet.began.as_ref().map(|began| anatomy::sub(theme.text_dim).child(SharedString::from(began_words(began)))));
+        let head = anatomy::head(&theme, title, head_lines);
         let body = div()
             .id("assistant-sheet-body")
             .flex()

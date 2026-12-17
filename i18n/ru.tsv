@@ -11170,6 +11170,9 @@ Choose the agent it talks with	Выберите агента, с которым 
 A Project's assistant needs its Project: choose one	Ассистенту Проекта нужен его Проект: выберите его
 {name} is ready. Nothing runs until you open it	{name} готов. Ничего не запустится, пока вы его не откроете
 {name} is changed	{name} изменён
+Starts from the role and agents of {name}. Nothing else comes along: no Threads, Projects, access or memory	Начинается с роли и агентов ассистента {name}. Больше ничего не переносится: ни Тредов, ни Проектов, ни доступа, ни памяти
+Make another like it…	Создать такого же…
+The role is proposed from the {n} message you picked. Change it as you like: nothing is made until you press Create	Роль предложена по {n} выбранному сообщению. Измените её как хотите: ничего не создаётся, пока вы не нажмёте «Создать»	Роль предложена по {n} выбранным сообщениям. Измените её как хотите: ничего не создаётся, пока вы не нажмёте «Создать»	Роль предложена по {n} выбранным сообщениям. Измените её как хотите: ничего не создаётся, пока вы не нажмёте «Создать»
 No agent is installed here yet: add one in Settings, then come back	Здесь пока не установлен ни один агент: добавьте его в Настройках и возвращайтесь
 Ready here	Готов здесь
 Found here. Its sign-in is checked when its Thread starts	Найден здесь. Вход проверится при запуске его Треда
@@ -11335,6 +11338,18 @@ left out	исключено
 names only	только имена
 not at this level	не на этом уровне
 nothing to send	нечего отправлять
+A rule: it goes with every switch here, and it cannot be left out of one.	Правило: оно передаётся при каждом переключении здесь, и исключить его из одного переключения нельзя.
+From {title}	Из {title}
+Left out of this switch only. It stays kept.	Исключено только из этого переключения. Запись остаётся сохранённой.
+Open where it was said	Открыть место, где это было сказано
+Remembered	Запомнено
+Rule to keep	Правило
+What was written down for this work could not be read ({why}), so nothing is sent: it is not known what must be kept.	Записанное для этой работы прочитать не удалось ({why}), поэтому ничего не отправляется: неизвестно, что нужно соблюдать.
+What was written down for this work does not fit whole in the brief, so nothing is sent. A rule is never cut.	Записанное для этой работы целиком не помещается в сводку, поэтому ничего не отправляется. Правило никогда не обрезается.
+Where it was said is not there any more: {title}. The words still go along as they were written.	Места, где это было сказано, больше нет: {title}. Слова всё равно передаются так, как были записаны.
+You can leave it out of this switch only. It stays kept.	Исключить можно только из этого переключения: запись при этом сохраняется.
+always goes along	всегда передаётся
+goes along	передаётся
 {mode} · {letters} letters, about {tokens} tokens (an estimate)	{mode} · {letters} символов, около {tokens} токенов (оценка)
 {to} opens its own earlier session in this Thread again, as the agent itself resumes it, and is told only what it has not seen: {letters} letters. The brief below is kept in case that session does not open.	{to} снова открывает в этом Треде собственную прежнюю сессию, так, как агент возобновляет её сам, и ему сообщают только то, чего он не видел: {letters} символов. Сводка ниже сохранена на случай, если та сессия не откроется.
 {to} was in this Thread before, but a new session starts from this brief, because {why}. Nothing is sent until you switch.	{to} уже был в этом Треде, но новая сессия начнётся с этой сводки, потому что {why}. Пока вы не переключитесь, ничего не отправляется.
@@ -11388,6 +11403,7 @@ Copy range from here…	Копировать диапазон с этого со
 Copy range to here…	Копировать диапазон до этого сообщения…
 Range starts at “{words}”	Диапазон начинается с «{words}»
 Open the menu of the last message and choose Copy range to here.	Откройте меню последнего сообщения и выберите «Копировать диапазон до этого сообщения…».
+Make an assistant…	Создать ассистента…
 Copy {n} message as Markdown	Копировать {n} сообщение как Markdown	Копировать {n} сообщения как Markdown	Копировать {n} сообщений как Markdown
 Copied {n} message as Markdown	Скопировано {n} сообщение как Markdown	Скопировано {n} сообщения как Markdown	Скопировано {n} сообщений как Markdown
 A message of the range is gone	Одного из сообщений диапазона больше нет

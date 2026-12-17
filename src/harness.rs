@@ -33,6 +33,8 @@
 //! settingsfield port-here 3000   type in a field under a computer in the settings (replacing what was in it); `name` and `host` are the
 //!                     two of the form that adds a computer, `plugin` the field of the Plugins page that takes a link
 //! sshanswer hunter2   type in the card of a question that ssh asks while a computer is reached (`ssh_ask_ui`; a yes or a no has its buttons)
+//! recall /tmp/n.json  the notes that a switch of agent is told were written down for the work are the JSON list in the file (an offscreen build; `recall_file.rs` has its
+//!                     shape), read again at each look at them, so that the file may change between the card and the press; `recall off` is no notes
 //! ctl theme-1 [first] tap the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are;
 //!                     `CURSIO_PLAIN_CLICK=1` uses a plain press-release). A name that is not drawn is told on stderr, and where the harness knows
@@ -1084,6 +1086,15 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = window.update(cx, |_, window, cx| {
                         if let Some(workspace) = front(&shell, cx) {
                             workspace.update(cx, |workspace, cx| workspace.type_text(&text, window, cx));
+                        }
+                    });
+                }
+                // The notes that a switch of agent is told were written down for the work: a file of the script's own (`recall_file.rs`), or none.
+                #[cfg(feature = "offscreen")]
+                "recall" => {
+                    let _ = window.update(cx, |_, _, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, _| workspace.keep_notes_with(recall_file::keeper(rest.trim())));
                         }
                     });
                 }
@@ -4851,6 +4862,8 @@ mod controls_tests;
 mod controls_scope_tests;
 #[cfg(feature = "offscreen")]
 mod waitctl;
+#[cfg(feature = "offscreen")]
+mod recall_file;
 mod waitfile;
 mod windows_step;
 #[cfg(test)]

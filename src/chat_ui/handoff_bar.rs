@@ -71,8 +71,9 @@ impl ChatView {
         } else {
             None
         };
-        // Whether the Thread that takes the brief up has the tool that reads an earlier Thread is not the bar's to know: the window says it (`reads_threads`).
-        (mode, Extras { diff, todos, reads_threads: false, choices: self.handoff.choices.clone() })
+        // Whether the Thread that takes the brief up has the tool that reads an earlier Thread is not the bar's to know: the window says it (`reads_threads`). Nor are the notes that were written down
+        // for the work: they depend on the Project and the account that the switch goes to, so the window reads them (`recall`) where it makes the brief.
+        (mode, Extras { diff, todos, reads_threads: false, choices: self.handoff.choices.clone(), recall: Default::default() })
     }
 
     /// A level of the hand-off door was chosen: the mode is this from now on, and its changes are read where it has some.

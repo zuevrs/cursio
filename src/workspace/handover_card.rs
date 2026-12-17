@@ -215,8 +215,15 @@ impl Workspace {
             target,
             tr!("The Thread did not start, so nothing was handed over"),
             move |this, chat, window, cx| {
+                // The person may have gone on to write in another pane while the Thread came up: the words are in its field all the same, and the keyboard stays where it is, for a caret put in a
+                // field takes it.
+                let keyboard_here = this.panes.get(&target).is_some_and(|found| found.holds_keyboard(window, cx));
                 chat.update(cx, |chat, cx| {
-                    chat.add_text(&message, window, cx);
+                    if keyboard_here {
+                        chat.add_text(&message, window, cx);
+                    } else {
+                        chat.add_text_apart(&message, window, cx);
+                    }
                     chat.attach(&files, cx);
                 });
                 this.say_for(target, tr!("Handed over: look at it, then send").to_string(), false, SETTLED, cx);

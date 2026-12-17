@@ -1595,6 +1595,9 @@ pub enum ChatEvent {
     /// The chip of words that were selected in a Terminal was pressed, in the field or in a message that was sent (`view_excerpt`): the file of the quote is the one that was pressed. The window shows the
     /// lines in the Terminal that the words were taken from where that pane still has the same command and the same lines, and says why not where it does not (`Workspace::open_excerpt_source`).
     ExcerptSource(String),
+    /// `Make an assistant...` on the card of a range of messages (`range_copy`): the sheet that makes an assistant opens with `role` as the words proposed for what it is for, made from the `picked`
+    /// messages of the range and from nothing else. Nothing is made until that sheet is saved, and no model was asked for the words.
+    AssistantFromMessages { role: String, picked: usize },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

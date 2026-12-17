@@ -10,7 +10,7 @@ use crate::chat_ui::{ChatEvent, ChatView};
 use crate::running::{Left, StopState};
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
-fn chat_of(cx: &mut TestAppContext, scene: &Scene) -> Entity<ChatView> {
+pub(super) fn chat_of(cx: &mut TestAppContext, scene: &Scene) -> Entity<ChatView> {
     cx.update(|cx| {
         let ws = scene.ws.read(cx);
         ws.panes[&ws.tabs[0].focused].chat.clone().expect("the pane shows a Thread")
@@ -18,7 +18,7 @@ fn chat_of(cx: &mut TestAppContext, scene: &Scene) -> Entity<ChatView> {
 }
 
 /// What a session would tell the Thread of the window's one pane.
-fn tell(cx: &mut TestAppContext, scene: &Scene, events: &[Event]) {
+pub(super) fn tell(cx: &mut TestAppContext, scene: &Scene, events: &[Event]) {
     let terminal = cx.update(|cx| {
         let ws = scene.ws.read(cx);
         ws.panes[&ws.tabs[0].focused].terminal.clone()
@@ -29,20 +29,20 @@ fn tell(cx: &mut TestAppContext, scene: &Scene, events: &[Event]) {
     settle(cx, scene.handle);
 }
 
-fn asks(text: &str) -> Event {
+pub(super) fn asks(text: &str) -> Event {
     Event::User { text: text.to_string(), queued: false, files: Vec::new() }
 }
 
 /// A Thread of Claude Code that was asked twice, answered once and stopped at its limit on the second. `marker` is in the first message, so that what is written for another agent can be told from what
 /// other tests write (the folder of hand-offs is one for the whole run).
-fn after_two_asks(cx: &mut TestAppContext, name: &str, marker: &str) -> Scene {
+pub(super) fn after_two_asks(cx: &mut TestAppContext, name: &str, marker: &str) -> Scene {
     let scene = at_its_limit_after(cx, name, "Claude Code", &THREE, false, Some(marker));
     tell(cx, &scene, &[asks("Then the lexer, same way"), Event::Said { text: "The lexer is next.".into(), fresh: true }, Event::Started, Event::Done { how: How::Failed, words: LIMIT.into(), secs: 1 }]);
     scene
 }
 
 /// The catalogue's own id of the agent called `name`.
-fn id_of(cx: &mut TestAppContext, scene: &Scene, name: &str) -> String {
+pub(super) fn id_of(cx: &mut TestAppContext, scene: &Scene, name: &str) -> String {
     cx.update(|cx| {
         let merged = crate::catalogue::merged(&scene.ws.read(cx).config);
         merged.entries.iter().find(|entry| entry.name == name).map(|entry| entry.id.clone()).unwrap_or_else(|| panic!("{name} is in the catalogue"))
@@ -50,7 +50,7 @@ fn id_of(cx: &mut TestAppContext, scene: &Scene, name: &str) -> String {
 }
 
 /// The Thread tells the window what a press on a control of its card tells it.
-fn emit(cx: &mut TestAppContext, scene: &Scene, event: ChatEvent) {
+pub(super) fn emit(cx: &mut TestAppContext, scene: &Scene, event: ChatEvent) {
     let chat = chat_of(cx, scene);
     cx.update(|cx| chat.update(cx, |_, cx| cx.emit(event)));
     settle(cx, scene.handle);
@@ -58,18 +58,18 @@ fn emit(cx: &mut TestAppContext, scene: &Scene, event: ChatEvent) {
 }
 
 /// Shift was held on the row of the agent: the card is asked for.
-fn look_at(cx: &mut TestAppContext, scene: &Scene, name: &str) {
+pub(super) fn look_at(cx: &mut TestAppContext, scene: &Scene, name: &str) {
     let id = id_of(cx, scene, name);
     emit(cx, scene, ChatEvent::HandoffPreview { switch: Switch::asked(&id), ask: PreviewAsk::Open });
 }
 
 /// A plain choice of the agent's row.
-fn pick(cx: &mut TestAppContext, scene: &Scene, name: &str) {
+pub(super) fn pick(cx: &mut TestAppContext, scene: &Scene, name: &str) {
     let id = id_of(cx, scene, name);
     emit(cx, scene, ChatEvent::PickAgent { id, alt: false });
 }
 
-fn shown(cx: &mut TestAppContext, scene: &Scene) -> Option<String> {
+pub(super) fn shown(cx: &mut TestAppContext, scene: &Scene) -> Option<String> {
     let chat = chat_of(cx, scene);
     cx.update(|cx| chat.read(cx).handoff_card_markdown())
 }
@@ -82,12 +82,12 @@ fn mood(cx: &mut TestAppContext, scene: &Scene) -> String {
     })
 }
 
-fn stands(cx: &mut TestAppContext, scene: &Scene) -> bool {
+pub(super) fn stands(cx: &mut TestAppContext, scene: &Scene) -> bool {
     let chat = chat_of(cx, scene);
     cx.update(|cx| chat.read(cx).handoff_card_stands())
 }
 
-fn who_and_panes(cx: &mut TestAppContext, scene: &Scene) -> (String, usize) {
+pub(super) fn who_and_panes(cx: &mut TestAppContext, scene: &Scene) -> (String, usize) {
     cx.update(|cx| {
         let ws = scene.ws.read(cx);
         let pane = &ws.panes[&ws.tabs[0].focused];
@@ -96,7 +96,7 @@ fn who_and_panes(cx: &mut TestAppContext, scene: &Scene) -> (String, usize) {
 }
 
 /// The hand-off files that were written and that have `marker` in them: what another agent is told to read.
-fn written_with(marker: &str) -> Vec<String> {
+pub(super) fn written_with(marker: &str) -> Vec<String> {
     let dir = crate::config::data_dir().join("handoffs");
     let mut found: Vec<String> = std::fs::read_dir(dir)
         .map(|entries| entries.filter_map(|entry| std::fs::read_to_string(entry.ok()?.path()).ok()).filter(|text| text.contains(marker)).collect())
@@ -105,11 +105,11 @@ fn written_with(marker: &str) -> Vec<String> {
     found
 }
 
-fn continued_with(rows: &[Item], who: &str) -> bool {
+pub(super) fn continued_with(rows: &[Item], who: &str) -> bool {
     rows.iter().any(|item| matches!(item, Item::Note { text, bad: false } if text.starts_with(&format!("Continued with {who}"))))
 }
 
-fn press_go(cx: &mut TestAppContext, scene: &Scene) {
+pub(super) fn press_go(cx: &mut TestAppContext, scene: &Scene) {
     click(cx, scene.handle, "chat-handoff-preview", "chat-handoff-go");
     settle(cx, scene.handle);
     settle(cx, scene.handle);

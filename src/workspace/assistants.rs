@@ -91,11 +91,13 @@ pub(super) struct Here {
     pending: Vec<Pending>,
     /// The stops of the Tab key that the rows of the sidebar have, by the id of the assistant (and `more` for the last row): a row keeps its handle from one frame to the next, so the keyboard stays on it.
     stops: RefCell<HashMap<String, FocusHandle>>,
+    /// Whoever keeps what was written down for the work, which a hand-off asks for what applies to it (`handoff::recall`). The window keeps nothing of its own: a build whose keeper says nothing hands off as it always did.
+    pub(super) keeper: std::sync::Arc<dyn crate::handoff::recall::Keeper>,
 }
 
 impl Here {
     pub(super) fn new() -> Here {
-        Here { store: Store::here(), seen: RefCell::default(), sheet: None, handing: None, pending: Vec::new(), stops: RefCell::default() }
+        Here { store: Store::here(), seen: RefCell::default(), sheet: None, handing: None, pending: Vec::new(), stops: RefCell::default(), keeper: std::sync::Arc::new(crate::handoff::recall::Silent) }
     }
 
     /// The stop of the Tab key of the row `key`: made once and kept.

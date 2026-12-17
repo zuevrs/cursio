@@ -372,6 +372,8 @@ impl Workspace {
                 ChatEvent::ReconnectNow => this.reconnect_now(cx),
                 // An assistant was chosen in the list of `@`: the card that says what would be handed over, and to whom, comes before anything is (`handover_card.rs`).
                 ChatEvent::HandOver(handing) => this.show_handover(id, (**handing).clone(), window, cx),
+                // `Make an assistant...` on the card of a range of messages: the sheet that makes one, with the role that those messages propose and nothing else chosen for the person.
+                ChatEvent::AssistantFromMessages { role, picked } => this.open_assistant_sheet_from_messages(role.clone(), *picked, window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

@@ -1,0 +1,273 @@
+//! What a person has had written down that may go along when work is handed to another agent, and which of it goes along THIS time.
+//!
+//! Nothing is kept or written here. Whoever keeps what was decided (the person's rules, an assistant's memory) answers one read-only question through `Keeper`: which records apply to this Project and this
+//! account. A build with no keeper has `Silent`, which has nothing to say, and then a hand-off is what it always was. Two kinds are told apart all the way from the keeper to the words that the next agent
+//! reads: a CONSTRAINT is mandatory (it goes along with every hand-off that it applies to, and nothing that is pressed on the card can leave it out) and a MEMORY is optional (the person may leave it out of the
+//! one hand-off that is being made, and of no other: what was left out is forgotten when that card goes).
+//!
+//! `pick` is the one place that chooses. The card and the switch both ask it, with what the keeper said and what the person left out, so what is shown is what is sent. A record that is not for this Project and
+//! this account is never in its answer, whatever the keeper handed over: the keeper is asked and then not trusted. A record that is left out is in no word that the next agent reads, in the first try or in
+//! any later one. Where the keeper cannot be read, or says something that is no record, nothing is carried and the hand-off is not made: a constraint that cannot be told is no constraint that holds.
+//!
+//! Nothing here asks a model, a clock, a disk or a window.
+
+use crate::assistants::id::ProjectId;
+use std::collections::BTreeSet;
+
+/// The most records that go along with one hand-off, constraints and memories together. A keeper that has more that apply has said too much: nothing is dropped to make it fit, for what is dropped is
+/// a record that the person was not shown to be dropped.
+pub const MOST_RECORDS: usize = 8;
+
+/// The most letters of one record, as the next agent reads it. A longer one is not cut (a cut rule is no rule); it is a fault of the keeper.
+pub const MOST_LETTERS: usize = 400;
+
+/// The most letters of the id of a record.
+const MOST_ID: usize = 120;
+
+/// How a record binds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Kind {
+    /// Mandatory: told to every agent that is given the work where it applies, and not to be left out of one hand-off.
+    Constraint,
+    /// Optional: carried unless the person leaves it out of the hand-off that is being made.
+    Memory,
+}
+
+impl Kind {
+    /// The word of it that names controls and fills the fingerprint.
+    pub fn key(self) -> &'static str {
+        match self {
+            Kind::Constraint => "constraint",
+            Kind::Memory => "memory",
+        }
+    }
+}
+
+/// Where a record applies: to one Project or to every one of the person's, to one account or to any. A record with neither is for everywhere, and that is for the keeper to mean.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reach {
+    pub project: Option<ProjectId>,
+    /// The NAME of the account's folder, as `assistants::binding::Identity::account` says it; empty for the agent's own default account.
+    pub account: Option<String>,
+}
+
+/// Where a hand-off is going: the Project of the folder that the work goes on in, and the account that the next agent starts with.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ask {
+    /// None where the Project is not known: only a record of no Project applies then, and a Project is never guessed.
+    pub project: Option<ProjectId>,
+    /// The NAME of the account's folder, empty for the agent's own default account.
+    pub account: String,
+}
+
+impl Reach {
+    fn applies(&self, ask: &Ask) -> bool {
+        let project = self.project.as_ref().is_none_or(|own| ask.project.as_ref() == Some(own));
+        let account = self.account.as_deref().is_none_or(|own| own == ask.account);
+        project && account
+    }
+}
+
+/// Where in a Thread a record was said, by what is there and not by a number that a later reading may count another way: the same four things as `chat_ui::thread_refs::passages::Anchor`, which the window
+/// turns this into. The engine does not name the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spot {
+    pub marks: Vec<u64>,
+    pub nth: usize,
+    pub of: usize,
+    pub before: u64,
+}
+
+/// Whether the place a record came from could be found when the keeper last looked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+    Exact,
+    /// The Thread or the passage is not there as it was said. The link is not offered; a press would open nothing and nobody else's Thread.
+    Stale,
+}
+
+/// The Thread and the passage that a record came from: the agent by the key of its card and the session by the id that the agent knows it by, which is what the window finds a Thread by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    pub agent: String,
+    pub session: String,
+    /// What the Thread was called when the record was kept: words for the card, never for the brief.
+    pub title: String,
+    pub spot: Spot,
+    pub link: Link,
+}
+
+/// One thing that was written down.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Record {
+    /// What names it in the keeper, for as long as it is there.
+    pub id: String,
+    /// A number that is another one whenever the record is changed: a card that was made from an older one is not what is sent.
+    pub revision: u64,
+    pub kind: Kind,
+    pub text: String,
+    pub reach: Reach,
+    /// None where nobody said where it came from (written by hand).
+    pub origin: Option<Origin>,
+}
+
+/// Why what a keeper keeps could not be used: said to the person on the card, in plain words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    pub why: String,
+}
+
+/// Whoever keeps records, asked and never written to from here.
+pub trait Keeper: Send + Sync {
+    /// The records that apply to `ask`. A keeper that has none, or none for this place, says an empty list; one that cannot say, says why.
+    fn read(&self, ask: &Ask) -> Result<Vec<Record>, Unread>;
+}
+
+/// The keeper of a build that has none: nothing was written down, and nothing is guessed.
+pub struct Silent;
+
+impl Keeper for Silent {
+    fn read(&self, _: &Ask) -> Result<Vec<Record>, Unread> {
+        Ok(Vec::new())
+    }
+}
+
+/// A record as the card lists it and the brief carries it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    /// The record as it will be read: its words are redacted, whole and on one line.
+    pub record: Record,
+    /// Whether it goes along: always for a constraint, and for a memory unless the person left it out of this hand-off.
+    pub carried: bool,
+}
+
+/// What `pick` chose: every record that applies, constraints first and each kind by id, and which of them go along; or why none can.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Picked {
+    rows: Vec<Row>,
+    unread: Option<Unread>,
+}
+
+/// The words of a record on one line: control characters are not words, and a line break is a space, so that a record can never begin a heading of the brief or end the list that it stands in.
+fn one_line(text: &str) -> String {
+    let clean = crate::report::redact(text);
+    clean.split_whitespace().map(|word| word.chars().filter(|ch| !ch.is_control()).collect::<String>()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// What is wrong with the records that apply, in words, where something is: the keeper is held to what it promised, and nothing is mended in its place.
+fn fault_of(applying: &[Record]) -> Option<String> {
+    if applying.len() > MOST_RECORDS {
+        return Some(format!("{} records apply and at most {MOST_RECORDS} can go along", applying.len()));
+    }
+    let mut seen = BTreeSet::new();
+    for record in applying {
+        let id = record.id.trim();
+        if id.is_empty() || id.chars().count() > MOST_ID {
+            return Some("a record has no usable name".to_string());
+        }
+        if !seen.insert(id) {
+            return Some("two records have the same name".to_string());
+        }
+        if record.text.is_empty() {
+            return Some("a record has no words".to_string());
+        }
+        if record.text.chars().count() > MOST_LETTERS {
+            return Some(format!("a record is longer than {MOST_LETTERS} letters, and it is not cut"));
+        }
+    }
+    None
+}
+
+/// The records of `read` that apply to `ask`, and which of them go along when the person has left out the memories named in `left`. A constraint named in `left` is not left out: what is in `left` is a
+/// choice about optional records, and a mandatory one cannot be among them (a stale choice, or a press on a row that has none to press).
+pub fn pick(read: Result<Vec<Record>, Unread>, ask: &Ask, left: &BTreeSet<String>) -> Picked {
+    let records = match read {
+        Ok(records) => records,
+        Err(unread) => return Picked { rows: Vec::new(), unread: Some(unread) },
+    };
+    let mut applying: Vec<Record> = records
+        .into_iter()
+        .filter(|record| record.reach.applies(ask))
+        .map(|record| Record { text: one_line(&record.text), ..record })
+        .collect();
+    if let Some(why) = fault_of(&applying) {
+        return Picked { rows: Vec::new(), unread: Some(Unread { why }) };
+    }
+    applying.sort_by(|one, other| (one.kind, &one.id).cmp(&(other.kind, &other.id)));
+    let rows = applying
+        .into_iter()
+        .map(|record| {
+            let carried = record.kind == Kind::Constraint || !left.contains(&record.id);
+            Row { record, carried }
+        })
+        .collect();
+    Picked { rows, unread: None }
+}
+
+impl Picked {
+    /// Every record that applies, in the order that the card lists them.
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    /// Why nothing can be carried, where the keeper could not be read.
+    pub fn unread(&self) -> Option<&Unread> {
+        self.unread.as_ref()
+    }
+
+    /// The words that go into the brief: constraints and memories apart, each a line, and nothing of where they came from. None where nothing goes along.
+    pub fn section(&self) -> Option<String> {
+        let carried = |kind: Kind| self.rows.iter().filter(move |row| row.carried && row.record.kind == kind).map(|row| row.record.text.as_str()).collect::<Vec<_>>();
+        let (rules, notes) = (carried(Kind::Constraint), carried(Kind::Memory));
+        if rules.is_empty() && notes.is_empty() {
+            return None;
+        }
+        let mut out = String::new();
+        if !rules.is_empty() {
+            out.push_str("Rules that must be kept:\n\n");
+            for text in &rules {
+                out.push_str(&format!("- {text}\n"));
+            }
+        }
+        if !notes.is_empty() {
+            if !rules.is_empty() {
+                out.push('\n');
+            }
+            out.push_str("Decisions that were written down for this work:\n\n");
+            for text in &notes {
+                out.push_str(&format!("- {text}\n"));
+            }
+        }
+        Some(out)
+    }
+
+    /// What a later look at the records is held against: which, at which revision, of which kind, whether they go along and whether their source can be followed. The words are in the brief, which the
+    /// fingerprint covers as well.
+    pub fn key(&self) -> String {
+        if let Some(unread) = &self.unread {
+            return format!("unread:{}", unread.why);
+        }
+        let link = |record: &Record| match record.origin.as_ref().map(|origin| origin.link) {
+            None => "none",
+            Some(Link::Exact) => "exact",
+            Some(Link::Stale) => "stale",
+        };
+        self.rows
+            .iter()
+            .map(|row| format!("{}@{}:{}:{}:{}", row.record.id, row.record.revision, row.record.kind.key(), if row.carried { "in" } else { "out" }, link(&row.record)))
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+/// What a returning agent is told, with `section` added: the words that it already had, or where it has none the line that says nothing else happened. A returning agent keeps what it saw when it left, so a
+/// rule that was written down since is told to it again here, and the preview says that it is.
+pub fn add_to_delta(delta: Option<String>, section: Option<&str>) -> Option<String> {
+    match (delta, section) {
+        (delta, None) => delta,
+        (Some(delta), Some(section)) => Some(format!("{}\n\n## Decisions\n\n{section}", delta.trim_end())),
+        (None, Some(section)) => Some(format!(
+            "# Handoff brief: since you were last here\n\nNothing else happened in the work after you left it. What was written down for it is below.\n\n## Decisions\n\n{section}"
+        )),
+    }
+}

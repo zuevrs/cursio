@@ -1396,6 +1396,8 @@ mod leaving_switch_window_tests;
 // What another agent would receive, looked at before the switch: the card, and the switch that sends exactly what it showed.
 #[cfg(all(test, feature = "offscreen"))]
 mod handoff_preview_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod handoff_records_window_tests;
 // `Resume at 18:40` on the limit line goes on by itself at the reset (b2064): the window's side.
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_resume_hand_window_tests;
@@ -1536,10 +1538,14 @@ mod assistant_strip;
 mod assistants;
 #[cfg(all(test, feature = "offscreen"))]
 mod assistants_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod assistants_like_tests;
 // What would be handed to an assistant named with `@` in a Thread, shown on a card before anything is handed over.
 mod handover_card;
 #[cfg(all(test, feature = "offscreen"))]
 mod handover_card_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod handover_late_words_tests;
 // A Thread with no project works in a folder made for it, and a line of its tab's menu turns that folder into a project (`scratch_threads`).
 mod thread_scratch;
 #[cfg(all(test, feature = "offscreen"))]

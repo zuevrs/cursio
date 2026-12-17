@@ -1139,6 +1139,8 @@ impl Workspace {
         let (rows, can_go, reads_threads) = (kept.iter().map(|(item, _)| item.clone()).collect::<Vec<_>>(), going != leaving && return_trip::can_go_back(&line, &entry.name), extras.reads_threads);
         // What must be the same at the look and at the go besides the words, and what the card is told again if it is not.
         let context = self.switch_context(pane, &entry, &line, cwd.as_deref(), cx);
+        // What was written down for this work is asked for in the one place that the card and the switch both make their words (below), for this Project and this account, and held against what the person saw.
+        let (ask, keeper) = (self.recall_ask(pane, &entry, cwd.as_deref()), self.assistants.keeper.clone());
         let (approved, chosen) = (approval.as_ref().map(|approved| approved.fingerprint), extras.choices.clone());
         // A switch is begun once: a second press, or a second `Switch to ...`, while this one is being made is none (a card that only shows is not a switch).
         if then == Then::Switch && !chat.as_ref().is_none_or(|chat| chat.update(cx, |chat, _| chat.begin_handoff_switch())) {
@@ -1162,9 +1164,13 @@ impl Workspace {
                             |unseen, touched| back::delta_markdown(origin, unseen, touched, reads_threads, handoff::DEFAULT_LIMIT),
                         )
                     };
-                    // The one place that the words are made: the card shows this payload, and the switch sends it.
+                    // The one place that the words are made: the card shows this payload, and the switch sends it. What was written down is read again here, at the look and at the go, and what the person left out of this
+                    // switch is what is left out: the same selection for both, and a change in between is a different payload.
+                    let extras = handoff::Extras { recall: handoff::recall::pick(keeper.read(&ask), &ask, &extras.choices.left), ..extras };
                     let basis = handoff::payload::Basis { brief: &brief, mode, extras: &extras, limit: handoff::DEFAULT_LIMIT, to: &to_name, trip: &plan, context: &context };
                     let payload = handoff::payload::prepare(&basis);
+                    // A returning agent is told the payload's own words, which carry what was written down for the work as well as what happened since.
+                    let plan = if matches!(payload.route, handoff::payload::Route::Resume { .. }) { back::Plan { delta: payload.delta.clone(), ..plan } } else { plan };
                     // Only a switch that goes on writes anything, and it goes on only with the payload that was approved, where one was.
                     let goes = then == Then::Switch && payload.is_sendable() && approved.is_none_or(|approved| approved == payload.fingerprint);
                     let stamp = u64::try_from(now).unwrap_or(0);

@@ -76,6 +76,22 @@ impl Workspace {
         }
     }
 
+    /// Where the work that a switch hands over goes on, as the notes that were written down for it are held to it (`handoff::recall`): the Project of the pane (else the folder that the next agent
+    /// starts in) and the account that the next agent starts with. A Project that cannot be told is none, and then only what belongs to no Project is carried: it is never guessed.
+    pub(super) fn recall_ask(&self, pane: PaneId, entry: &catalogue::Entry, cwd: Option<&Path>) -> crate::handoff::recall::Ask {
+        let account = Product::named(&entry.name)
+            .and_then(|product| crate::accounts::active_env_kept(&crate::accounts::accounts_dir(), product, cwd))
+            .and_then(|(_, dir)| dir.file_name().map(|name| name.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        let root = self.panes.get(&pane).and_then(|held| held.project.as_ref().map(|found| found.root.clone())).or_else(|| cwd.map(Path::to_path_buf));
+        let host = self.machine.clone().unwrap_or_default();
+        let project = root.map(|root| {
+            let place = if host.is_empty() { crate::os_fs::canonical(&root).unwrap_or(root) } else { root };
+            crate::assistants::id::ProjectId::of(&host, &place)
+        });
+        crate::handoff::recall::Ask { project, account }
+    }
+
     /// What else must be the same between the look at a payload and the switch that is made with it, as lines of words: the agent and the line that starts it, the folder, the account that
     /// the agent would start with (by the name of its profile, never its contents), the settings of the Thread that the new agent is asked to repeat (the permission among them), the session
     /// that the brief is made from and the project the folder is in.

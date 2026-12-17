@@ -7,9 +7,13 @@
 //! Thread changed in between, the card shows the new text and says so, and the press that follows copies what was seen. Nothing is sent to the agent, the rows are not touched, and what is in the field
 //! is left as it was. A message of the range that goes (taken back, cut off, replaced by a replay) ends the range: the card says so and copies nothing. While the agent still writes a message of the
 //! range the card keeps the text that it has and Copy waits, so that what is copied is a finished message.
+//!
+//! `Make an assistant...` beside Copy takes the same range to the sheet that makes an assistant (`range_make_assistant`): the role is proposed from the picked messages alone, by no model, and the
+//! person changes it, chooses the agent and the Projects, and saves or leaves with nothing made. It waits and checks the range as Copy does.
 
 use super::foot_card::{FootCard, Sign, Way};
 use super::*;
+use crate::assistants::derive::{Said, from_messages};
 use crate::chat::range_copy::{self as run, End, Made};
 use crate::chat::RowsMark;
 use crate::design::{self, Form, Shaped};
@@ -66,6 +70,15 @@ impl Shown {
 impl Pick {
     fn start(one: End, mark: RowsMark) -> Pick {
         Pick { one, other: None, mark, shown: None, gone: false, changed: false, copied: false }
+    }
+}
+
+/// A message of the Thread as the words of a role are made from it: the person's own or the agent's. Rows that are no message (what the agent did) are none.
+fn said_of(item: &Item) -> Option<Said<'_>> {
+    match item {
+        Item::User { text, .. } => Some(Said { person: true, text }),
+        Item::Said(text) => Some(Said { person: false, text }),
+        _ => None,
     }
 }
 
@@ -144,6 +157,44 @@ impl ChatView {
             }
         }
         cx.notify();
+    }
+
+    /// `Make an assistant...`: the words that the messages of the range propose for what a new assistant is for (`assistants::derive::from_messages`) go to the window, which opens the sheet that makes
+    /// one with them. Nothing is made, sent or asked of a model here, and no message outside the range is read. As with `Copy`, what is proposed is what the card showed: where the range changed in
+    /// between, the card shows what it is now and says so, and the press that follows is the one that proposes.
+    pub(super) fn range_make_assistant(&mut self, cx: &mut Context<Self>) {
+        let Some(pick) = self.range.pick.as_mut() else { return };
+        let (Some(other), Some(shown)) = (pick.other.as_ref(), pick.shown.as_ref()) else { return };
+        if pick.copied || shown.made.writing {
+            return;
+        }
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        let now = run::made(&log.who, &log.items, &pick.one, other, log.writing_item());
+        pick.mark = log.items.mark();
+        let proposal = match now {
+            Err(run::Gone) => {
+                pick.gone = true;
+                pick.shown = None;
+                None
+            }
+            Ok(now) if now.writing => {
+                pick.shown = Some(Shown::of(now));
+                None
+            }
+            Ok(now) if now.markdown != shown.made.markdown => {
+                pick.changed = true;
+                pick.shown = Some(Shown::of(now));
+                None
+            }
+            Ok(now) => {
+                let picked: Vec<Said<'_>> = log.items[now.places.first..=now.places.last].iter().filter_map(said_of).collect();
+                Some((from_messages(&picked), picked.len()))
+            }
+        };
+        match proposal {
+            Some((role, picked)) => cx.emit(ChatEvent::AssistantFromMessages { role, picked }),
+            None => cx.notify(),
+        }
     }
 
     /// What the card shows is made again where the Thread changed under it, and not otherwise. A range whose messages are all above the first row that changed is what it was. A message of it that
@@ -249,7 +300,9 @@ impl ChatView {
                 vec![put_away("chat-range-close", tr!("Close"), cx)]
             } else {
                 let copy = Way::new("chat-range-copy", tr!("Copy"), cx.listener(|this, _: &ClickEvent, _, cx| this.range_copy(cx))).main();
-                vec![put_away("chat-range-cancel", tr!("Cancel"), cx), if shown.made.writing { copy.waiting() } else { copy }]
+                let assistant = Way::new("chat-range-assistant", tr!("Make an assistant\u{2026}"), cx.listener(|this, _: &ClickEvent, _, cx| this.range_make_assistant(cx)));
+                let waits = shown.made.writing;
+                vec![put_away("chat-range-cancel", tr!("Cancel"), cx), if waits { assistant.waiting() } else { assistant }, if waits { copy.waiting() } else { copy }]
             };
             let card = FootCard::new(theme, "chat-range-card", sign, title).note(tr_n!(shown.made.lines, "{n} line", "{n} lines")).field(self.range_text(shown.drawn.clone())).ways(ways);
             if said.is_empty() { card } else { card.said(said.join(" ")) }

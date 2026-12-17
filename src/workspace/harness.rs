@@ -35,6 +35,12 @@ impl Workspace {
         }
     }
 
+    /// The notes that a switch of agent is told were written down for the work come from another keeper: a script gives a file of its own (`recall` in `harness.rs`), and `off` is none.
+    #[cfg(feature = "offscreen")]
+    pub(crate) fn keep_notes_with(&mut self, keeper: std::sync::Arc<dyn crate::handoff::recall::Keeper>) {
+        self.assistants.keeper = keeper;
+    }
+
     /// Types as the input method would: into whatever has the keyboard.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(palette) = self.palette.clone() {

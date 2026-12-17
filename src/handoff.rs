@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 
 pub(crate) mod back;
 pub(crate) mod payload;
+pub(crate) mod recall;
 
 use payload::{Choices, Part};
 
@@ -188,6 +189,8 @@ pub struct Extras {
     pub reads_threads: bool,
     /// What the person pinned (made whole, never cut) and what they left out, part by part (`payload`).
     pub choices: Choices,
+    /// What was written down for this work, and which of it goes along (`recall`): chosen once, by the same function for the card and for the switch, and whole at every level of detail.
+    pub recall: recall::Picked,
 }
 
 /// The most of a diff that a brief keeps, in bytes: more than this is for the next agent to read with `git diff` itself.
@@ -521,7 +524,7 @@ impl Brief {
     /// The brief as Markdown, in at most `limit` characters. What does not fit is cut, the oldest and the least first, and the
     /// foot of the brief says what.
     pub fn to_markdown(&self, limit: usize) -> String {
-        fit(limit, |level| self.render(level, false, &Choices::default()))
+        fit(limit, |level| self.render(level, false, &Choices::default(), &recall::Picked::default()))
     }
 
     /// The brief for a hand-off of this `mode`: the whole of it as `to_markdown` makes it, or less of the talk and the changes themselves,
@@ -534,7 +537,7 @@ impl Brief {
     /// The same, and how it was fitted: which level of detail the rest of the brief had to be made at, and whether even the least was cut (`payload` says so to the person).
     pub(crate) fn fitted(&self, mode: HandoffMode, extras: &Extras, limit: usize) -> Fitted {
         let mut fitted = if mode == HandoffMode::Full {
-            fit_at(limit, |level| self.render(level, extras.reads_threads, &extras.choices))
+            fit_at(limit, |level| self.render(level, extras.reads_threads, &extras.choices, &extras.recall))
         } else {
             fit_at(limit, |level| self.render_lean(mode, extras, level))
         };
@@ -628,7 +631,7 @@ impl Brief {
         }
     }
 
-    fn render(&self, level: &Level, reads_threads: bool, choices: &Choices) -> String {
+    fn render(&self, level: &Level, reads_threads: bool, choices: &Choices, recall: &recall::Picked) -> String {
         let mut left: Vec<String> = Vec::new();
         let mut out = String::new();
         self.push_head(&mut out, "a brief");
@@ -659,7 +662,10 @@ impl Brief {
             }
         }
 
-        out.push_str("\n## Decisions\n\nNone recorded: nobody wrote them down, and they are not guessed here.\n");
+        match recall.section() {
+            Some(section) => out.push_str(&format!("\n## Decisions\n\n{section}")),
+            None => out.push_str("\n## Decisions\n\nNone recorded: nobody wrote them down, and they are not guessed here.\n"),
+        }
         if !choices.removed.contains(&Part::Files) {
             self.push_files(&mut out, level_for(level, Part::Files, choices), &mut left);
         }
@@ -685,6 +691,10 @@ impl Brief {
         out.push_str(&format!("- Carries: {}\n", mode.label()));
         if kept(Part::Goal) {
             self.push_goal(&mut out, level_for(level, Part::Goal, choices), &mut left);
+        }
+        // What was written down for this work goes along at every level: it is not what was said in the session, and a rule is told whatever the person chose to carry of the rest.
+        if let Some(section) = extras.recall.section() {
+            out.push_str(&format!("\n## Decisions\n\n{section}"));
         }
         if kept(Part::Plan) {
             self.push_plan(&mut out, level_for(level, Part::Plan, choices), &mut left);
@@ -2170,6 +2180,9 @@ mod tests {
 
 #[cfg(test)]
 mod cluster_cut_tests;
+
+#[cfg(test)]
+mod recall_tests;
 
 #[cfg(test)]
 mod carried_tests;

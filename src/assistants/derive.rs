@@ -1,0 +1,124 @@
+//! A new assistant that begins from something that is already there: another assistant, or the words of Thread messages that a person picked. This only FILLS THE SHEET (`sheet::Fields`) that makes an
+//! assistant: nothing is made or written here. The person sees every field, changes any of them and saves with Create (`sheet::save`, `Form::New`); Esc and a click away leave, and nothing was written.
+//!
+//! What such a sheet is filled with is a short list, and everything else is left behind because `Fields` has no place for it. From an assistant: its role, its agents and models, and the kind it is (the
+//! person's own, or one Project's). NOT its name (a name is one assistant's), not the Projects it is allowed in (that is access which a person gave to IT: the new one is allowed where the person says so,
+//! in the sheet), not its Threads and conversations (`binding`), nor the names it had, what it remembers, a yes it was given, its jobs, its schedules, or any key of its record that this build does
+//! not know (`Assistant::other`). The new one is made with an id of its own, so what is kept under another id is not its either, and a change of either one later never reaches the other.
+//!
+//! From messages: ONE line of words made of the messages that were picked and of nothing else. No model is asked, no file is read and nothing is sent: the same messages give the same words, and the
+//! person edits them in the field of the role before anything is made.
+
+use super::names;
+use super::record::Assistant;
+use super::sheet::{Fields, Reach};
+use crate::graphemes;
+use std::path::PathBuf;
+
+/// How many words a line has to have to be taken as what a person asked for; where none has, the longest line is.
+const ENOUGH_WORDS: usize = 3;
+
+/// The sheet of a new assistant that begins as `one` is: its role and agents and models, and whose it is. It has no name: a person gives it one. `folder` is the Project of the folder that the person is in
+/// now, named as the plain `New assistant` names it, and never one of the Projects of `one`.
+pub fn like(one: &Assistant, folder: Option<PathBuf>) -> Fields {
+    let works = one.works.as_ref();
+    Fields {
+        role: one.role.clone(),
+        agent: one.talks.agent.clone(),
+        model: one.talks.model.clone().unwrap_or_default(),
+        works_agent: works.map(|seat| seat.agent.clone()).unwrap_or_default(),
+        works_model: works.and_then(|seat| seat.model.clone()).unwrap_or_default(),
+        ..Fields::empty(Reach::of(&one.scope), folder)
+    }
+}
+
+/// The sheet of a new assistant whose role begins as the words `role` that picked messages proposed (`from_messages`). Nothing else is chosen for the person: no agent, no name.
+pub fn of_role(role: &str, folder: Option<PathBuf>) -> Fields {
+    Fields { role: role.to_string(), ..Fields::empty(Reach::Personal, folder) }
+}
+
+/// One message that a person picked: whether they said it themselves, and its words as they stand in the Thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Said<'a> {
+    pub person: bool,
+    pub text: &'a str,
+}
+
+/// The words that the picked messages propose for a role, or none where they have no words to go by. It is what the person asked for: the first line of their own messages (of the others', where the
+/// person said nothing among those picked), made plain. Of those lines the first with enough words is taken, or else the longest. A line that is longer than a role may be is cut at a word, and a secret
+/// in it is hidden as it is in every report. What the sheet would refuse is never proposed.
+pub fn from_messages(picked: &[Said<'_>]) -> String {
+    let lines_of = |person: bool| -> Vec<String> { picked.iter().filter(|said| said.person == person).filter_map(|said| opening(said.text)).collect() };
+    let mut lines = lines_of(true);
+    if lines.is_empty() {
+        lines = lines_of(false);
+    }
+    let words = |line: &String| line.split(' ').count();
+    // The earliest of the longest: `max_by_key` keeps the last of equals, so the lines are walked from the end.
+    let chosen = lines.iter().find(|line| words(line) >= ENOUGH_WORDS).or_else(|| lines.iter().rev().max_by_key(|line| words(line)));
+    let Some(line) = chosen else { return String::new() };
+    names::line(&shortened(&crate::report::redact(line)), "role", true).unwrap_or_default()
+}
+
+/// The first line of a message that says something, as plain words: lines of a block of code are not words, and the marks of Markdown at the start of a line (a heading, a quote, a bullet, a number) are not
+/// either. Every run of blanks and control characters is one space.
+fn opening(text: &str) -> Option<String> {
+    let mut in_code = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with("```") || line.starts_with("~~~") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            continue;
+        }
+        let plain = unmarked(line).split(|c: char| c.is_whitespace() || c.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+        if !plain.is_empty() {
+            return Some(plain);
+        }
+    }
+    None
+}
+
+/// `line` without the marks of Markdown that begin it, as many as there are: `## `, `> `, `- `, `* `, `+ ` and `12. ` or `12) `. A star or a dash that is not followed by a blank is part of a word.
+fn unmarked(line: &str) -> &str {
+    let mut rest = line.trim_start();
+    loop {
+        let hashes = rest.trim_start_matches('#');
+        let next = if let Some(after) = rest.strip_prefix('>') {
+            after
+        } else if hashes.len() < rest.len() && hashes.starts_with(' ') {
+            hashes
+        } else if let Some(after) = ['-', '*', '+'].iter().find_map(|mark| rest.strip_prefix(*mark)).filter(|after| after.starts_with(' ')) {
+            after
+        } else if let Some(after) = numbered(rest) {
+            after
+        } else {
+            return rest;
+        };
+        rest = next.trim_start();
+    }
+}
+
+/// What follows `12. ` or `12) ` at the start of `line`, where a line begins so.
+fn numbered(line: &str) -> Option<&str> {
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    let after = line.get(digits..).filter(|_| (1..=3).contains(&digits))?;
+    after.strip_prefix(['.', ')']).filter(|after| after.starts_with(' '))
+}
+
+/// `line` as a role that fits: all of it where it has no more letters than a role may, or else its first words, with `\u{2026}` where they end, so that the cut is seen.
+fn shortened(line: &str) -> String {
+    if graphemes::clusters(line).count() <= names::MOST_WORD {
+        return line.to_string();
+    }
+    let head = graphemes::head(line, names::MOST_WORD - 1);
+    // At the end of a word where there is one to end at: a cut that falls just after a word keeps it.
+    let whole = line[head.len()..].starts_with(' ');
+    let head = match head.rfind(' ') {
+        Some(at) if !whole && at > 0 => &head[..at],
+        _ => head,
+    };
+    format!("{}\u{2026}", head.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | ':' | '-')))
+}

@@ -11,7 +11,7 @@
 //! Nothing here asks a model, a clock, a disk or a window.
 
 use super::back::{self, Start, Why};
-use super::{Brief, Extras, HandoffMode, LEVELS, MOST_DIFF, clip_lines, cut, level_for};
+use super::{Brief, Extras, HandoffMode, LEVELS, MOST_DIFF, clip_lines, cut, level_for, recall};
 use std::collections::BTreeSet;
 
 /// The version of the shape of a payload and of the words that `prepare` makes of it: what a fingerprint covers, so that a payload made by another build is never taken for this one's.
@@ -109,6 +109,9 @@ pub fn carries(mode: HandoffMode, part: Part) -> bool {
 pub struct Choices {
     pub pinned: BTreeSet<Part>,
     pub removed: BTreeSet<Part>,
+    /// The optional records, by the name that their keeper gives them, that are left out of THIS hand-off (`recall`). It goes with the rest of the choices: a card that is put away, a switch that was made and
+    /// an approval that was dropped all end it, so that nothing that was left out once is left out again, and nothing is left out that was not asked for.
+    pub left: BTreeSet<String>,
 }
 
 impl Choices {
@@ -128,14 +131,25 @@ impl Choices {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.pinned.is_empty() && self.removed.is_empty()
+    /// A press on the leave-out of an optional record: it is left out of this hand-off, or comes back.
+    pub fn toggle_record(&mut self, id: &str) {
+        if !self.left.remove(id) {
+            self.left.insert(id.to_string());
+        }
     }
 
-    /// The choices as one line of words, for the fingerprint and for a script: `pin:goal,last out:files`.
+    pub fn is_empty(&self) -> bool {
+        self.pinned.is_empty() && self.removed.is_empty() && self.left.is_empty()
+    }
+
+    /// The choices as one line of words, for the fingerprint and for a script: `pin:goal,last out:files`, and ` drop:NAME,NAME` after them where records were left out.
     pub fn key(&self) -> String {
         let join = |set: &BTreeSet<Part>| set.iter().map(|part| part.key()).collect::<Vec<_>>().join(",");
-        format!("pin:{} out:{}", join(&self.pinned), join(&self.removed))
+        let mut key = format!("pin:{} out:{}", join(&self.pinned), join(&self.removed));
+        if !self.left.is_empty() {
+            key.push_str(&format!(" drop:{}", self.left.iter().map(String::as_str).collect::<Vec<_>>().join(",")));
+        }
+        key
     }
 }
 
@@ -350,6 +364,10 @@ pub enum Blocked {
     PinsTooBig { need: usize, room: usize, pinned: Vec<Part> },
     /// Everything that the level of what goes along carries was left out.
     NothingLeft,
+    /// What was written down for this work (`recall`) could not be read, so it is not known what must be kept: nothing is sent, and nothing is sent without it.
+    RecordsUnread { why: String },
+    /// What was written down for this work does not fit whole in the brief, even at its least. A rule that is cut is no rule: nothing is dropped in its place and nothing is sent.
+    RecordsCut,
 }
 
 /// What a switch sends, as `prepare` made it.
@@ -367,6 +385,8 @@ pub struct Payload {
     /// What the agent is told when it goes back to its own session: what it has not seen. None where it is not that route, or where nothing happened since it left.
     pub delta: Option<String>,
     pub rows: Vec<Row>,
+    /// What was written down for this work and which of it goes along (`recall`): the rows that the card lists under the parts, from the very choice that the words were made from.
+    pub recall: recall::Picked,
     /// How big the words are that the agent is given on this route: the brief of a new session, and what a returning agent is told.
     pub estimate: Estimate,
     /// Even the least level of detail was cut at its end: the brief did not fit in its limit.
@@ -424,14 +444,20 @@ pub fn prepare(basis: &Basis) -> Payload {
         Start::Fresh(why) => Route::BriefInstead(*why),
         Start::Back(visit) => Route::Resume { session: visit.session.clone(), at: visit.at },
     };
+    // What was written down for this work is in the brief, and a returning agent is told it again: it keeps what it saw when it left, and a rule that was written since is not in that.
+    let section = extras.recall.section();
     let delta = match route {
-        Route::Resume { .. } => trip.delta.clone(),
+        Route::Resume { .. } => recall::add_to_delta(trip.delta.clone(), section.as_deref()),
         _ => None,
     };
     let choices = &extras.choices;
     let pinned: Vec<Part> = Part::ALL.into_iter().filter(|part| carries(mode, *part) && choices.pinned.contains(part)).collect();
     let nothing_left = rows.iter().all(|row| matches!(row.standing, Standing::Removed | Standing::Nothing | Standing::NotCarried));
-    let blocked = if fitted.cut && !pinned.is_empty() {
+    let blocked = if let Some(unread) = extras.recall.unread() {
+        Some(Blocked::RecordsUnread { why: unread.why.clone() })
+    } else if section.as_deref().is_some_and(|section| !fitted.text.contains(section)) {
+        Some(Blocked::RecordsCut)
+    } else if fitted.cut && !pinned.is_empty() {
         Some(Blocked::PinsTooBig { need: fitted.least, room: limit, pinned })
     } else if nothing_left && rows.iter().any(|row| row.standing == Standing::Removed) {
         Some(Blocked::NothingLeft)
@@ -457,9 +483,10 @@ pub fn prepare(basis: &Basis) -> Payload {
         &fitted.text,
         delta.as_deref().unwrap_or_default(),
         &choices.key(),
+        &extras.recall.key(),
         &context.join("\u{1f}"),
     ]);
-    Payload { version: VERSION, route, mode, to: to.to_string(), limit, markdown: fitted.text, delta, rows, estimate, cut: fitted.cut, blocked, fingerprint }
+    Payload { version: VERSION, route, mode, to: to.to_string(), limit, markdown: fitted.text, delta, rows, recall: extras.recall.clone(), estimate, cut: fitted.cut, blocked, fingerprint }
 }
 
 /// FNV-1a of the fields, each followed by a byte that no text of ours has, so that where one field ends and the next begins is part of what is hashed.

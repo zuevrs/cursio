@@ -27,6 +27,7 @@
 //! - `snapshot`: one read of the file in memory, with every rule of what may be changed.
 //! - `store`: reads the file, and changes it under the turn that two windows take.
 //! - `sheet`: what the sheet that makes or changes an assistant holds, how it is saved (all of it or none of it) and what a change ends.
+//! - `derive`: filling that sheet for a new assistant from another assistant's role and agents, or from the words of picked messages; nothing else comes over, and nothing is made until the sheet is saved.
 //! - `lines`: the lines of the assistants in the sidebar, how each stands, and the steps of the keys among them.
 //! - `mentions`: what an `@` in the field of a Thread offers of the assistants, and why a name that was typed cannot be chosen.
 //! - `handover`: what goes from a Thread to an assistant, shown before it is sent and checked again at the press.
@@ -48,6 +49,7 @@
 pub mod agent;
 pub mod binding;
 pub mod boundary;
+pub mod derive;
 pub mod file;
 pub mod handover;
 pub mod id;
@@ -69,6 +71,8 @@ mod agent_tests;
 mod binding_tests;
 #[cfg(test)]
 mod boundary_tests;
+#[cfg(test)]
+mod derive_tests;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]
