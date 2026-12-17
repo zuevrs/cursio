@@ -1,0 +1,4 @@
+direction: right
+Agent -> Plugin : asks
+Plugin -> Thread
+Plugin -> Log : on a fault

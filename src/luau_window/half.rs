@@ -12,6 +12,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use super::blocks::Answer;
 use super::host::Host;
 use super::plan::{Wanted, plan};
 use crate::luau_host::told::Told;
@@ -42,6 +43,8 @@ pub enum Order {
     /// A question of the window to plugin `plugin`: its function `function` is called with `argument`, and what it gives back, or why it gave none, is told as `Said::Answer` with this `token`.
     /// The list at the side and the sections of the Board are asked for this way (`plugin_list`).
     Ask { token: u64, plugin: String, function: String, argument: serde_json::Value },
+    /// A block of an answer written in `lang` is to be drawn by plugin `plugin`: `source` is the text between its fences and all that the plugin is given. The answer comes back as `Said::Block` with the same `token`.
+    Block { token: u64, plugin: String, lang: String, source: String },
 }
 
 /// What the half tells the window.
@@ -60,6 +63,8 @@ pub enum Said {
     Rendered { ticket: u64, tree: Result<Tree, String> },
     /// The answer to the question with `token` that was asked of `plugin`: the value of its function, or the words and the code of why there is none (`Told`).
     Answer { token: u64, plugin: String, answer: Result<serde_json::Value, Told> },
+    /// What a plugin made of the block that was asked of it (`Order::Block`).
+    Block { token: u64, answer: Answer },
 }
 
 /// The half: its orders go to a thread that it keeps.
@@ -137,6 +142,11 @@ fn serve(inbox: &mpsc::Receiver<Order>, told: impl Fn(Said)) {
             Ok(Order::Ask { token, plugin, function, argument }) => {
                 let (answer, effects) = host.ask(&plugin, &function, argument, Instant::now());
                 told(Said::Answer { token, plugin, answer });
+                effects
+            }
+            Ok(Order::Block { token, plugin, lang, source }) => {
+                let (answer, effects) = host.block(&plugin, &lang, &source, Instant::now());
+                told(Said::Block { token, answer });
                 effects
             }
             Err(RecvTimeoutError::Timeout) => Vec::new(),

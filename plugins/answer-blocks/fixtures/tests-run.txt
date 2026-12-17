@@ -1,0 +1,4 @@
+pass | parser reads a fence | 12 ms
+pass | claims name one plugin | 3 ms
+fail | the plugin is refused | 3 ms | expected 2, got 3
+skip | slow network test

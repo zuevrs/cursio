@@ -364,6 +364,10 @@ fn enable_lines(
     for line in [plugin_host::sidebar_list::line(manifest), plugin_host::board_sections::line(manifest)].into_iter().flatten() {
         lines.push(format!("{line} ({})", plugin_host::needs::ENFORCED));
     }
+    // The next one: the blocks of an answer that the plugin's code draws, by the language that each is written in.
+    if let Some(blocks) = plugin_host::blocks::line(manifest) {
+        lines.push(format!("{blocks} ({})", plugin_host::needs::ENFORCED));
+    }
     // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508).
     if manifest.checks_turns {
         lines.push(crate::turn_check::CHECKS_TURNS_LINE.to_string());
@@ -1469,6 +1473,7 @@ mod tests {
             }],
             panels: vec![],
             fences: vec![],
+            blocks: vec![],
             settings: vec![PluginSettingSummary {
                 key: "team".into(),
                 kind: SettingKind::Text,

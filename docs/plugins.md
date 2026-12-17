@@ -2,7 +2,7 @@
 
 A plugin is a folder with a `plugin.toml` in it. Most plugins are programs that Cursio starts and talks to. A plugin of kind `luau` is a few files of Luau code instead. Cursio runs the code inside its own window, in a small sandbox, so no program is started and nothing is built.
 
-This page is for the person who writes one. It lists everything the code can use, and it ends with a plugin to copy.
+This page is for the person who writes one. It lists everything the code can use, and it ends with a plugin to copy. The blocks of an answer that a plugin draws, such as a chart, a table or a diagram, have [a page of their own](plugin-blocks.md).
 
 ## Where this stands
 
@@ -111,7 +111,7 @@ A refusal is a Lua error whose text is the name of the call, the code and the wo
 | `button`, `item`, `spinner` | `label` |
 | `icon` | `name` |
 
-The kinds are `col`, `row`, `card`, `section`, `rule`, `spacer`, `text`, `md`, `code`, `diff`, `ansi`, `kv`, `badge`, `kbd`, `icon`, `spinner`, `elapsed`, `progress`, `list`, `item`, `tabs`, `editor`, `input`, `status`, `seg`, `overlay`, `toast`, `rows`, `button`, `table`, `select`, `switch` and `image`.
+The kinds are `col`, `row`, `card`, `section`, `rule`, `spacer`, `text`, `md`, `code`, `diff`, `ansi`, `kv`, `badge`, `kbd`, `icon`, `spinner`, `elapsed`, `progress`, `list`, `item`, `tabs`, `editor`, `input`, `status`, `seg`, `overlay`, `toast`, `rows`, `button`, `table`, `select`, `switch`, `image`, `chart` and `diagram`.
 
 A node may have an `id`. One that has none is given its place in the tree (`main.1.2`), which moves when the tree does, so name the nodes that a person acts on. A mistake in a call, such as `ui.col{ 3 }`, is raised at the line of the plugin that made it. A document may have 10,000 nodes, 1 MiB of text, ids of 64 bytes and a depth of 64.
 

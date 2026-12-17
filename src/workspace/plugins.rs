@@ -804,6 +804,8 @@ pub(crate) struct State {
     pub changes: super::plugin_change::Changes,
     /// The list at the side that a plugin gives, and what the window holds of its questions (`plugin_list.rs`).
     pub lists: super::plugin_list::Lists,
+    /// How the blocks of an answer that plugins draw are asked (`plugin_blocks.rs`).
+    pub blocks: super::plugin_blocks::Blocks,
 }
 
 /// How long an ask is remembered: the server answers within five seconds.

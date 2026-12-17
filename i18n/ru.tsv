@@ -596,6 +596,7 @@ Rail	Боковая полоса
 Diagnostics	Диагностика
 macOS permissions	Разрешения macOS
 Places	Места
+Blocks	Блоки
 Accounts	Аккаунты
 New tab opens	Новая вкладка открывает
 Show app icon	Значок приложения
@@ -8077,6 +8078,12 @@ The file was not saved: {}	Файл не сохранён: {}
 No plugin draws this	Ни один плагин не рисует это
 {plugin} is drawing…	{plugin} рисует…
 {plugin} could not draw this	{plugin} не смог это нарисовать
+# src/chat_ui/visual/slot.rs
+not closed	не закрыт
+Too long to draw	Слишком велик для рисования
+{plugin} did not answer in time	{plugin} не ответил вовремя
+# src/tsp_view/plots.rs
+The rest is left out	Остальное не показано
 # src/chat_ui/visual/html.rs
 Too large to draw (over {size} KB)	Слишком велик для рисования (больше {size} КБ)
 a request for an address	запрос адреса

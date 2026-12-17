@@ -19,10 +19,12 @@ use super::plan::{LeftOut, Plan, Run};
 use crate::luau_host::runner::{Runner, Standing};
 use crate::luau_host::told::Told;
 use crate::luau_host::{Spec, api};
+use super::blocks::{self as block_answer, Answer};
+use crate::plugin_host::blocks;
 use crate::plugin_host::luau_door::EngineDoor;
 use crate::plugin_host::{ApprovalStore, Budgets, Engine, EngineEffect, messages};
 use crate::plugin_message::choice::Candidate;
-use crate::plugin_proto::{LUAU_ENTRY, PluginStatus};
+use crate::plugin_proto::{LUAU_ENTRY, PluginBlockSpec, PluginStatus};
 
 /// What a plugin was started from: the digest of its manifest and the digest of the code that was read. Another pair is another plugin, and the one that runs is stopped for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +50,8 @@ struct Live {
     said: Option<(u32, String)>,
     /// What its manifest lets it draw of the messages of a Thread, when it asked (`plugin_host::messages::grant`): the one that was read with the code it runs, so that a manifest edited later grants nothing until the plugin is started again.
     grant: Option<messages::Grant>,
+    /// The blocks of an answer that the plugin draws, as its approved manifest names them, and only when the manifest has the word that lets it (`plugin_host::blocks`): a block of another language is not given to it.
+    blocks: Vec<PluginBlockSpec>,
 }
 
 /// Every plugin that the window runs.
@@ -99,6 +103,7 @@ impl Host {
         let id = run.found.id.clone();
         let pinned = Pinned::of(&run);
         let grant = run.found.manifest.as_ref().ok().and_then(messages::grant);
+        let blocks = run.found.manifest.as_ref().ok().filter(|manifest| blocks::declares(&manifest.capabilities)).map(|manifest| manifest.blocks.clone()).unwrap_or_default();
         let mut engine = Engine::new(self.budgets.clone(), self.data_dir.clone(), None, false);
         engine.sync(vec![run.found.clone()], &HashSet::from([id.clone()]), approvals, &BTreeMap::new(), now);
         let door = Arc::new(EngineDoor::new(engine, &id, &self.data_dir.join("plugin-pictures")));
@@ -115,7 +120,7 @@ impl Host {
         };
         let mut runner = Runner::new(self.budgets.clone(), make);
         let _ = runner.enable(now);
-        let mut live = Live { pinned, runner, door, log_of: (0, 0), said: None, grant };
+        let mut live = Live { pinned, runner, door, log_of: (0, 0), said: None, grant, blocks };
         settle(&id, &mut live, now, out);
         self.live.insert(id, live);
     }
@@ -194,6 +199,31 @@ impl Host {
         };
         let answer = live.runner.call(function, argument, now);
         settle(plugin, live, now, &mut out);
+        (answer, out)
+    }
+
+    /// A block of an answer in the language `lang` is to be drawn by plugin `plugin`: the function that its manifest names for the language is called with `{ lang, source, status }` and nothing else, and what it
+    /// returns is the document to draw the block with (`block_answer`). A plugin that is not running, that did not name the language or whose manifest has not the word is not asked, and a source that is longer than
+    /// a block may be is given to nobody. What the code did in the call is given back as the effects of every other call; a failure is written to the plugin's log, in words, and costs the plugin what it costs in a
+    /// command (`runner::cost`: a script's own error nothing, a call that ran past its deadline a strike).
+    pub fn block(&mut self, plugin: &str, lang: &str, source: &str, now: Instant) -> (Answer, Vec<EngineEffect>) {
+        let mut out = Vec::new();
+        let Some(live) = self.live.get_mut(plugin) else {
+            return (Answer::Failed(format!("plugin {plugin} is not running in this window")), out);
+        };
+        let lang = blocks::lower(lang);
+        let Some(call) = live.blocks.iter().find(|spec| spec.lang == lang).map(blocks::call_of) else {
+            return (Answer::Failed(format!("plugin {plugin} does not draw `{lang}`")), out);
+        };
+        let request = match blocks::request_of(&lang, source) {
+            Ok(request) => request,
+            Err(refusal) => return (Answer::Failed(refusal.words().to_string()), out),
+        };
+        let answer = block_answer::of_call(live.runner.call(&call, request, now));
+        settle(plugin, live, now, &mut out);
+        if let Answer::Failed(words) = &answer {
+            out.push(note(plugin, &format!("a `{lang}` block was not drawn: {words}")));
+        }
         (answer, out)
     }
 

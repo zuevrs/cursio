@@ -513,6 +513,8 @@ mod plugin_catalogs_off_the_window;
 mod plugin_declares;
 // The line of the Turn on card that says the places a plugin may fill (b2702).
 mod plugin_places_card;
+// The line of the Turn on card that says the blocks of an answer a plugin may draw.
+mod plugin_blocks_card;
 mod plugin_engines;
 // A plugin that comes with Cursio: its card says so, has no Remove and asks nothing when it is turned on.
 mod plugin_included;

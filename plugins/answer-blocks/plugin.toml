@@ -1,0 +1,20 @@
+id = "answer-blocks"
+name = "Answer Blocks"
+version = "0.1.0"
+description = "Draws three kinds of fenced block in an answer: metrics (JSON) as a chart, tests as a table, and flow as boxes and arrows"
+kind = "luau"
+capabilities = ["blocks"]
+
+[engines]
+cursio = "0.1.0-alpha.15"
+
+# A block of an answer that an agent fences with one of these words is drawn by the function of the same name with `block_` before it (`block_metrics`). The block keeps its source in the answer:
+# Show original and Copy original belong to the window, and a block that a function does not answer stays as code.
+[[blocks]]
+lang = "metrics"
+
+[[blocks]]
+lang = "tests"
+
+[[blocks]]
+lang = "flow"

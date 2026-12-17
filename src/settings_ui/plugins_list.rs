@@ -227,7 +227,11 @@ impl SettingsView {
         }
         // What a plugin declares is said under its name for every plugin, so that it is known before the plugin is turned on and after, and not only on the card that asks; a plugin that comes with Cursio is turned on
         // with no card, so here is the one place that says it.
-        let mut declared = plugins_page::declared_lines(theme, plugin, [format!("plugin-declares-{id}"), format!("plugin-places-{id}"), format!("plugin-files-{id}"), format!("plugin-messages-{id}")]);
+        let mut declared = plugins_page::declared_lines(
+            theme,
+            plugin,
+            [format!("plugin-declares-{id}"), format!("plugin-places-{id}"), format!("plugin-files-{id}"), format!("plugin-messages-{id}"), format!("plugin-blocks-{id}")],
+        );
         declared.extend(plugins_page::access_line(theme, plugin, format!("plugin-access-{id}")));
         if !declared.is_empty() {
             detail = detail.child(div().flex().flex_col().gap(px(2.0)).children(declared));

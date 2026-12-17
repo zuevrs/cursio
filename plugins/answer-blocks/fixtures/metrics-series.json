@@ -1,0 +1,10 @@
+{
+  "title": "Latency by day",
+  "unit": "ms",
+  "type": "line",
+  "labels": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+  "series": [
+    { "name": "p50", "values": [12, 14, 11, 13, 12] },
+    { "name": "p95", "values": [48, 61, null, 52, 47] }
+  ]
+}

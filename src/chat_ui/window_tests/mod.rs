@@ -1192,3 +1192,5 @@ mod shared_session_draft;
 mod skill_text;
 // Lines that wait, picked to be combined into one and split apart again: the pointer and the keys, what is asked of the program by name, and what the field and the other lines keep (`queue_join.rs`).
 mod queue_join;
+// A block of an answer that a plugin draws, in a Thread: its source while it is being said or was never closed, asked once when whole, the drawing in place of the code and the code again when the plugin goes, the keyboard on Source and the exact copy (`plugin_blocks.rs`).
+mod plugin_blocks;

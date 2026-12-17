@@ -62,7 +62,8 @@ fn a_string_stands_for_the_property_that_the_kind_shows_and_only_those_kinds_tak
 fn there_is_a_builder_for_each_kind_the_window_draws_from_a_document_and_for_nothing_else() {
     let vm = start("kinds", "function names() local out = {} for key in pairs(ui) do out[#out + 1] = key end table.sort(out) return out end");
     let mut expected: Vec<&str> = KINDS.to_vec();
-    expected.push("image");
+    // Mended to the new fact: the kinds that only a plugin's document draws are a picture, bars or a line of numbers, and boxes with arrows.
+    expected.extend(["image", "chart", "diagram"]);
     expected.sort_unstable();
     assert_eq!(vm.call("names", Json::Null), Ok(json!(expected)));
     for (kind, _) in FACES {

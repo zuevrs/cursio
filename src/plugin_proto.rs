@@ -111,6 +111,9 @@ pub const LUAU_SINCE: &str = "0.1.0-alpha.6";
 /// The first Cursio that reads `[[file_viewers]]`: a manifest that has them names this build, or a newer, in `engines.cursio`, so that an older Cursio (which would ignore the table and
 /// offer no viewer) refuses the plugin at the turn-on in words that say which Cursio it needs (`plugin_host::file_viewers`).
 pub const FILE_VIEWERS_SINCE: &str = "0.1.0-alpha.15";
+/// The first Cursio that reads `[[blocks]]`, the blocks of an answer that a plugin of Luau code draws. A manifest that has them names this build, or a newer, in `engines.cursio`, so that an older Cursio (which
+/// would ignore the table and show every such block as code, with no word of why) refuses the plugin at the turn-on in words that say which Cursio it needs (`plugin_host::blocks`).
+pub const BLOCKS_SINCE: &str = "0.1.0-alpha.15";
 /// The file of a Luau plugin's own folder that starts it.
 pub const LUAU_ENTRY: &str = "init.luau";
 /// The ending of the files of a Luau plugin that an approval pins, in any case of letters (`plugin_host::luau_files`): the loader reads files with this ending and no other.
@@ -392,6 +395,16 @@ pub struct PluginMessagesSpec {
     /// The kinds of message it draws, `agent` and `user`; none said is both.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub roles: Vec<String>,
+}
+
+/// A block of an answer that a plugin of Luau code draws, declared in `[[blocks]]` of `plugin.toml`: the fenced blocks that are written in `lang` are drawn by the function `call` of the plugin's code.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginBlockSpec {
+    pub lang: String,
+    /// The function of the plugin's code that draws a block of this language. A manifest that names none gets `block_` and the language, each letter that a name cannot hold turned to `_`
+    /// (`plugin_host::blocks::call_of`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
 }
 
 /// Which panes a button in a pane's head is for (`when` of `[[pane_actions]]`): any pane, a pane that shows a chat, a pane that shows
@@ -1030,6 +1043,9 @@ pub struct PluginManifest {
     pub panels: Vec<PluginPanelSpec>,
     #[serde(default)]
     pub fences: Vec<PluginFenceSpec>,
+    /// The blocks of an answer that the plugin's Luau code draws (`[[blocks]]`): a plugin that declares the word `blocks` in `capabilities` and names `BLOCKS_SINCE` in `engines.cursio`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<PluginBlockSpec>,
     #[serde(default)]
     pub settings: Vec<PluginSettingSpec>,
     /// Buttons in a pane's head (`[[pane_actions]]`), each the plugin's command of the same id run for that pane.
@@ -1923,6 +1939,9 @@ pub struct PluginSummary {
     pub panels: Vec<PluginPanelSpec>,
     #[serde(default)]
     pub fences: Vec<PluginFenceSpec>,
+    /// The blocks of an answer that the plugin's code draws (`[[blocks]]` of its manifest).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<PluginBlockSpec>,
     #[serde(default)]
     pub settings: Vec<PluginSettingSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

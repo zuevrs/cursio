@@ -18,6 +18,7 @@ use std::fmt::Write as _;
 use crate::design::{Form, Shaped};
 
 pub(crate) mod fence;
+pub(crate) mod slot;
 mod svg_check;
 // The live page is the Mac's: no other system has a web view to put in the Thread, and a card there is its source (`card`), so none of what draws a page is built elsewhere.
 #[cfg(target_os = "macos")]
@@ -71,7 +72,7 @@ pub(super) enum Visual {
     Mermaid,
     Svg,
     Table,
-    /// A block that a plugin draws (`fence`): its language is one that a running plugin declares.
+    /// A block that a plugin draws (`fence`, and the card of it in `slot`): its language is one that exactly one running plugin declares.
     Plugin,
     /// One page of HTML that the agent drew, a chart, a mockup or a demo (` ```visual `, and only where `draw_visuals` is on): shown in a web view that has no network where the window can hold
     /// one, and as its source with the reason where it cannot.
@@ -124,8 +125,6 @@ impl Visual {
 pub(super) enum Preview {
     Figure(Arc<Figure>),
     Table(Arc<Table>),
-    /// What a plugin drew for the block (see `fence`).
-    Plugin(Arc<fence::Drawn>),
     /// A page of HTML that a web view shows in place (`inline`, the Mac's).
     #[cfg(target_os = "macos")]
     Html(Arc<inline::Card>),
@@ -149,7 +148,6 @@ impl Preview {
         match self {
             Preview::Figure(figure) => figure.about.clone(),
             Preview::Table(table) => table.about(),
-            Preview::Plugin(drawn) => tr_f!("drawn by {plugin}", plugin = drawn.plugin),
             #[cfg(target_os = "macos")]
             Preview::Html(_) => tr!("drawn here, with no network").to_string(),
             Preview::Off(why) => why.clone(),
@@ -261,7 +259,7 @@ fn make(kind: Visual, code: &str, colors: Option<&mermaid::Colors>) -> Preview {
             Err(why) => Preview::Off(why),
         },
         Visual::Table => Table::parse(code).map_or_else(|| Preview::Off(tr!("Nothing to lay out").to_string()), |table| Preview::Table(Arc::new(table))),
-        // A plugin draws these, and is asked by `fence::preview`: nothing is made here.
+        // A plugin draws these, and the card of them is the slot's (`slot::card`): nothing is made here.
         Visual::Plugin => Preview::Off(tr!("Drawn by a plugin").to_string()),
         // A page needs a web view laid over the window, which this window does not have.
         Visual::Html => Preview::Off(tr!("This window cannot show a web view").to_string()),
@@ -752,18 +750,19 @@ pub(super) fn ends_open(text: &str) -> bool {
 /// `chat-visual-copy-N` and `chat-visual-save-N` the ways to keep it, `chat-visual-picture-N` and `chat-visual-table-N` the preview.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: bool, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    // What a plugin draws has a card of its own, which has no part of this one's (`slot`).
+    if kind == Visual::Plugin {
+        return slot::chat_card(lang, code, id, writing, theme, mono, view, cx);
+    }
     let dim = dim(theme);
     let made = if writing {
         Preview::Off(tr!("writing\u{2026}").to_string())
-    } else if kind == Visual::Plugin {
-        fence::preview(lang, code, row_of_part(id), view)
     } else if kind == Visual::Html {
         html_preview(code, theme, id, view)
     } else {
         preview(kind, code, theme)
     };
-    // The word at the left of the head: the kind, or for a block that a plugin draws, its language.
-    let title = if kind == Visual::Plugin { lang.trim().to_string() } else { kind.title().to_string() };
+    let title = kind.title().to_string();
     let drawable = !matches!(made, Preview::Off(_));
     let chosen_source = view.read_with(cx, |this, _| this.is_open(&format!("visual-{id}-source"), false)).unwrap_or(false);
     let source = !drawable || chosen_source;
@@ -916,7 +915,6 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         match &made {
             Preview::Figure(figure) => figure_view(figure, kind, id, theme),
             Preview::Table(table) => table_view(table, id, theme, view, cx),
-            Preview::Plugin(drawn) => plugin_view(drawn, id, theme, mono, cx),
             #[cfg(target_os = "macos")]
             Preview::Html(page) => inline::body(page, id, theme, view),
             Preview::Off(_) => div().into_any_element(),
@@ -924,9 +922,6 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
     };
     if source || !matches!(made, Preview::Figure(_)) {
         forget_named(&format!("chat-visual-picture-{id}"));
-    }
-    if source || !matches!(made, Preview::Plugin(_)) {
-        forget_named(&format!("chat-visual-plugin-{id}"));
     }
     if source || !is_page(&made) {
         forget_named(&format!("chat-visual-page-{id}"));
@@ -964,12 +959,6 @@ fn figure_view(figure: &Figure, kind: Visual, id: usize, theme: Theme) -> AnyEle
         move || format!("chat-visual-picture-{id}"),
     ));
     code_fade::Aside::new(("visual-picture-scroll", id), scroller).into_any_element()
-}
-
-/// What a plugin drew for a block, at the width of the card: the document is drawn with the node renderers of a plugin's panel, and
-/// what is in it that answers a click does nothing here (`tsp_view::draw_static`).
-fn plugin_view(drawn: &fence::Drawn, id: usize, theme: Theme, mono: &SharedString, cx: &App) -> AnyElement {
-    named(div().w_full().child(crate::tsp_view::draw_static(&drawn.doc, theme, mono, cx)), move || format!("chat-visual-plugin-{id}")).into_any_element()
 }
 
 /// A table as rows of cells: the head first, the numbers against the right edge, a few rows and the way to more. It scrolls along when it

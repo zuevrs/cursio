@@ -263,6 +263,8 @@ pub mod needs;
 pub mod places;
 pub mod registration;
 pub mod sidebar_list;
+// The blocks of an answer that a plugin of Luau code draws: what `[[blocks]]` may say, and which plugin draws which language.
+pub mod blocks;
 pub mod remove;
 mod turn_asks;
 mod prompts;
@@ -305,6 +307,7 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "messages",
     "sidebar_lists",
     "board_sections",
+    "blocks",
 ];
 
 // ---- Budgets ----------------------------------------------------------------
@@ -592,6 +595,7 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
     messages::check(manifest, raw)?;
     sidebar_list::check(manifest, raw)?;
     board_sections::check(manifest, raw)?;
+    blocks::check(manifest, raw)?;
 
     if manifest.commands.len() > MAX_COMMANDS {
         let line = line_of(raw, "[[commands]]");
@@ -1957,6 +1961,7 @@ impl PluginSlot {
                     rail_chips: self.rail_chips.clone(),
                     panels,
                     fences: m.fences.clone(),
+                    blocks: m.blocks.clone(),
                     settings,
                     last_build: self.last_build.clone(),
                     dir: self.dir.to_string_lossy().into_owned(),
@@ -1997,6 +2002,7 @@ impl PluginSlot {
                 rail_chips: Vec::new(),
                 panels: Vec::new(),
                 fences: Vec::new(),
+                blocks: Vec::new(),
                 settings: Vec::new(),
                 last_build: self.last_build.clone(),
                 dir: self.dir.to_string_lossy().into_owned(),

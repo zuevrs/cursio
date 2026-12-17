@@ -1891,6 +1891,8 @@ mod plugin_list;
 mod plugin_list_view;
 #[cfg(all(test, feature = "offscreen", feature = "luau"))]
 mod plugin_list_window_tests;
+// The blocks of an answer that plugins draw, as the window asks for them: which plugin draws which language, and how the card of a block asks it (`plugin_host::blocks`).
+mod plugin_blocks;
 // The questions that plugins ask the person (`ui.input`, `ui.pick`, b2918): drawn in the one search, answered once for all the windows, and closed on the others.
 mod plugin_prompt;
 #[cfg(all(test, feature = "offscreen"))]

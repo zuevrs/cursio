@@ -144,29 +144,7 @@ impl Workspace {
         if self.plugin_state.panels.shown.len() != before {
             cx.notify();
         }
-        let langs: Vec<(String, String)> = self
-            .plugins
-            .iter()
-            .filter(|plugin| plugin.status == PluginStatus::Running)
-            .flat_map(|plugin| plugin.fences.iter().map(move |fence| (fence.lang.trim().to_ascii_lowercase(), plugin.id.clone())))
-            .filter(|(lang, _)| !lang.is_empty())
-            .collect();
-        let (session, weak, asyncly) = (self.session.clone(), cx.entity().downgrade(), cx.to_async());
-        crate::chat_ui::visual::fence::install(
-            langs,
-            Rc::new(move |ask: crate::chat_ui::visual::fence::Ask| {
-                let id = ask.id;
-                session.request(&Request::PluginFence { plugin: ask.plugin, lang: ask.lang, code: ask.code, id });
-                // The plugin has a little while to answer: what is not drawn by then stays what it was written as.
-                let weak = weak.clone();
-                asyncly
-                    .spawn(async move |cx| {
-                        cx.background_executor().timer(crate::chat_ui::visual::fence::WAIT).await;
-                        weak.update(cx, |this, cx| this.plugin_fence_due(id, cx)).ok();
-                    })
-                    .detach();
-            }),
-        );
+        self.plugin_blocks_follow(cx);
     }
 
     /// The remembered tab at the right is one that is not there (its plugin is off, or gone): the files are shown, quietly.
@@ -238,18 +216,6 @@ impl Workspace {
         for held in self.plugin_state.panels.shown.values() {
             held.view.update(cx, |view, cx| view.set_theme(theme, cx));
         }
-    }
-
-    /// A plugin answered a block of the chat, or could not: the cards that waited for it are drawn again.
-    pub(super) fn plugin_fence_answer(&mut self, id: u64, doc: Option<tsp::Native>, error: Option<String>, cx: &mut Context<Self>) {
-        let watching = crate::chat_ui::visual::fence::answered(id, doc, error);
-        crate::chat_ui::visual::fence::remeasure(watching, cx);
-    }
-
-    /// The little while that a plugin has to answer a block of the chat is over.
-    fn plugin_fence_due(&mut self, id: u64, cx: &mut Context<Self>) {
-        let watching = crate::chat_ui::visual::fence::expired(id);
-        crate::chat_ui::visual::fence::remeasure(watching, cx);
     }
 
     // ---- the tab -----------------------------------------------------------------------------------------------------

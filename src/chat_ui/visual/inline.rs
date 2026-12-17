@@ -184,7 +184,7 @@ fn watch(key: Key, watcher: fence::Watcher, window: Option<u64>) {
             visible: false,
             seen: Instant::now(),
         });
-        if !entry.watchers.iter().any(|(held, row)| held.entity_id() == watcher.0.entity_id() && *row == watcher.1) {
+        if !entry.watchers.iter().any(|held| held.same(&watcher)) {
             entry.watchers.push(watcher);
         }
     });
@@ -197,7 +197,7 @@ const LINE: f32 = 24.0;
 /// is the place and `chat-visual-refused-N` the line.
 pub(super) fn body(card: &Card, id: usize, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let (key, page) = (card.key, card.page.clone());
-    watch(key, (view.clone(), row_of_part(id)), None);
+    watch(key, slot::chat_watcher(view, row_of_part(id)), None);
     let live = peek(key);
     let line = html::refused_line(live.refused());
     let tip = live.last.map(|why| format!("{}: {}", tr!("Last"), why.words()));
@@ -435,9 +435,7 @@ fn hear(host: &Rc<dyn Host>, heard: Vec<(Key, Event)>, now: Instant, cx: &mut Ap
         host.close(key);
     }
     fence::remeasure(measure, cx);
-    for (view, _) in redraw {
-        view.update(cx, |_, cx| cx.notify()).ok();
-    }
+    fence::redraw(redraw, cx);
 }
 
 /// The silence of the pages that are on the screen is looked at: a page that has said nothing for as long as it may is stopped, its view is let go of and its card says so. A

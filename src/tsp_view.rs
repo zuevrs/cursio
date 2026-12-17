@@ -632,6 +632,9 @@ enum Shape {
     Switch,
     /// A picture that a plugin PROCESS sent (b2696): from its folder or as bytes, which the host checked and kept as a file of its own. It is not a kind that the hello claims.
     Image,
+    /// Bars or a line of numbers, and boxes with arrows, that a plugin's document holds (`plots`): kinds that the hello does not claim, which a program in a pane never sends.
+    Chart,
+    Diagram,
 }
 
 /// The tone of a card that stands on `on`: raised off the page or off a well, and a well when what it stands on is already raised
@@ -679,6 +682,8 @@ fn shape(kind: &str) -> Shape {
         "select" => Shape::Select,
         "switch" => Shape::Switch,
         "image" => Shape::Image,
+        "chart" => Shape::Chart,
+        "diagram" => Shape::Diagram,
         _ => Shape::Unknown,
     }
 }
@@ -777,6 +782,8 @@ impl Ctx<'_> {
             Shape::Select => self.select(id, node, on),
             Shape::Switch => self.switch(id, node),
             Shape::Image => self.image(id, node, on),
+            Shape::Chart => self.chart(id, node, on),
+            Shape::Diagram => self.diagram(id, node, on),
         };
         Some(if click_of(node).is_some() { self.pointing(id, el) } else { el })
     }
@@ -2528,6 +2535,7 @@ fn interrupts(keys: &gpui_kit::Keystroke) -> bool {
     keys.key == "c" && keys.modifiers.control && !keys.modifiers.alt
 }
 
+mod plots;
 #[cfg(test)]
 mod altgr_tests;
 #[cfg(test)]

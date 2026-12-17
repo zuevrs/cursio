@@ -19,11 +19,15 @@
 //! The server is not asked anything: it lists a plugin of this kind as running when it is on and approved (`Engine::start_slot`), the window lays what it knows over that (a plugin whose code
 //! failed stands `Failed`, with the words), and a command of the plugin (a button, a chip, a row of the one search) calls the function of the same name with `-` as `_` (`Host::command`).
 
+mod blocks;
 mod half;
 mod host;
 mod plan;
 mod viewing;
 
+pub use blocks::Answer;
+#[cfg(test)]
+pub(crate) use blocks::of_call;
 pub use half::{Half, Order, Said};
 pub use plan::Wanted;
 
@@ -43,3 +47,5 @@ mod messaging_tests;
 // The two example plugins of the list at the side and of the Board's sections, run in a real VM against their fixtures (`plugins/waiting-first`, `plugins/waiting-board`).
 #[cfg(test)]
 mod plugin_list_example_tests;
+#[cfg(test)]
+mod blocks_host_tests;

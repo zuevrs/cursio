@@ -3219,6 +3219,7 @@ mod tests {
             rail_chips: vec![],
             panels: vec![],
             fences: vec![],
+            blocks: vec![],
             settings: vec![],
             pane_actions: vec![crate::plugin_proto::PluginPaneActionSpec {
                 id: "refresh".into(),

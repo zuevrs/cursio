@@ -14,7 +14,7 @@
 
 use super::*;
 #[cfg(feature = "luau")]
-use crate::luau_window::{Half, Order, Said, Wanted};
+use crate::luau_window::{Answer, Half, Order, Said, Wanted};
 #[cfg(feature = "luau")]
 use crate::plugin_host::EngineEffect;
 use crate::plugin_proto::{PluginKind, PluginStatus, PluginSummary};
@@ -214,7 +214,22 @@ impl Workspace {
             Said::Messages(resolved) => self.plugin_messages_provider(resolved, cx),
             Said::Rendered { ticket, tree } => self.plugin_message_answer(ticket, tree, cx),
             Said::Answer { token, plugin, answer } => self.plugin_list_answered(token, &plugin, answer.map_err(|told| (told.code, told.words)), cx),
+            Said::Block { token, answer } => {
+                let drawn = match answer {
+                    Answer::Drawn(native) => Some(native),
+                    Answer::Declined | Answer::Failed(_) => None,
+                };
+                self.plugin_fence_answer(token, drawn, None, cx);
+            }
         }
+    }
+
+    /// A block of an answer is asked of plugin `plugin`, which draws it in the half. Whether it was taken: it was not when no half runs here (this window shows another Computer, or no code was ever turned on),
+    /// and nobody will answer.
+    pub(super) fn luau_block(&mut self, token: u64, plugin: &str, lang: &str, source: &str) -> bool {
+        let Some(half) = self.plugin_state.luau.half.as_ref().filter(|_| self.machine.is_none()) else { return false };
+        half.send(Order::Block { token, plugin: plugin.to_string(), lang: lang.to_string(), source: source.to_string() });
+        true
     }
 }
 
@@ -234,6 +249,10 @@ impl Workspace {
     }
 
     pub(super) fn luau_ask(&mut self, _token: u64, _plugin: &str, _function: &str, _argument: serde_json::Value) -> bool {
+        false
+    }
+
+    pub(super) fn luau_block(&mut self, _token: u64, _plugin: &str, _lang: &str, _source: &str) -> bool {
         false
     }
 }
