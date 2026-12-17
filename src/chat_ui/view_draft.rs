@@ -342,6 +342,10 @@ impl ChatView {
         if self.btw_type_text(text, window, cx) {
             return;
         }
+        // And in the field of the message that a spoken conversation puts together.
+        if self.call_field_type_text(text, window, cx) {
+            return;
+        }
         // Where the keyboard is in the field of a card that asks, the words are for it.
         if self.ask.field.read(cx).focus.is_focused(window) {
             self.ask.field.update(cx, |field, cx| field.type_text(text, window, cx));

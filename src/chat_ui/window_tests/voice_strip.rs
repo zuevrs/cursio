@@ -34,6 +34,9 @@ fn snapshot(phase: Phase) -> Snapshot {
         reply_held: false,
         cut_in: CutIn::Off,
         kept_ways: Default::default(),
+        message: None,
+        message_caret: 0,
+        message_blocked: None,
     }
 }
 

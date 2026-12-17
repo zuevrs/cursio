@@ -134,6 +134,15 @@ pub fn main_of(snapshot: &Snapshot) -> Main {
         Phase::Pending => Main::CancelPhrase,
         // The agent is at work on the message: the person may go on talking, and what is said is kept for them (`Machine::key_down`). Hands-free listens by itself when the work is over.
         Phase::Waiting if !hands_free => Main::HoldToTalk,
+        // The message is put together: the microphone is the same to hold (or to switch on and off) as before, and what it hears goes into the message.
+        Phase::Editing if hands_free => {
+            if snapshot.listening {
+                Main::StopListening
+            } else {
+                Main::Listen
+            }
+        }
+        Phase::Editing => Main::HoldToTalk,
         Phase::Finalizing | Phase::Sending | Phase::Waiting => Main::Wait,
         Phase::Speaking => Main::StopSpeaking,
         Phase::Paused(Pause::Uncertain) => Main::Wait,
@@ -205,6 +214,9 @@ mod tests {
             reply_held: false,
             cut_in: CutIn::Off,
             kept_ways: KeptWays::default(),
+            message: None,
+            message_caret: 0,
+            message_blocked: None,
         }
     }
 

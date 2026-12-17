@@ -41,6 +41,11 @@ pub enum CallPanelEvent {
     /// The words that were kept because the agent is at work: hand them over to wait behind its turn, or into it. Offered only where the session of the Thread says it takes them there.
     Queue,
     Steer,
+    /// The phrase that is being said, that waits to go, or that did not go, is taken into the person's hands as a message that nothing but they send (`Phase::Editing`); and the press that sends it.
+    Edit,
+    Send,
+    /// The message as its field holds it now: its words, where the caret stands in them (UTF-8 bytes), and whether an input method has letters marked in them.
+    Edited { text: String, caret: usize, composing: bool },
 }
 
 /// What the strip draws a conversation from.
@@ -79,6 +84,7 @@ pub fn stage_word(snapshot: &Snapshot) -> &'static str {
         Phase::Sending => tr!("Sending"),
         Phase::Waiting => tr!("Working"),
         Phase::Speaking => tr!("Speaking"),
+        Phase::Editing => tr!("Editing"),
         Phase::Paused(_) => tr!("Paused"),
         Phase::Ended(_) => tr!("Ended"),
     }
@@ -99,7 +105,7 @@ pub fn main_words(main: Main, mode: Mode) -> &'static str {
     }
 }
 
-fn refusal_words(refusal: &Refusal, agent: &str) -> String {
+pub fn refusal_words(refusal: &Refusal, agent: &str) -> String {
     match refusal {
         Refusal::Empty => tr!("Nothing was heard").to_string(),
         Refusal::Target => tr!("This is not the Thread the call is with").to_string(),
@@ -113,6 +119,14 @@ fn refusal_words(refusal: &Refusal, agent: &str) -> String {
         Refusal::FirstChoice => tr!("The Thread needs a choice first: where its work goes").to_string(),
         Refusal::Command => tr!("That would run a command, so it was not sent").to_string(),
         Refusal::Declined(why) => why.clone(),
+    }
+}
+
+/// Why a message that is put together cannot go now, said before anything was tried: the words of a refusal that was already given (`refusal_words`) say it was not sent.
+pub fn blocked_words(refusal: &Refusal, agent: &str) -> String {
+    match refusal {
+        Refusal::Command => tr!("That would run a command, so it cannot be sent").to_string(),
+        other => refusal_words(other, agent),
     }
 }
 
@@ -179,6 +193,8 @@ pub fn hint_words(snapshot: &Snapshot, agent: &str, key: &str) -> String {
         Phase::Sending => tr!("Handing the words to the Thread").to_string(),
         Phase::Waiting => tr_f!("Waiting for {agent}. Stopping the voice never stops the task", agent = agent),
         Phase::Speaking => tr!("Stopping the voice does not stop the agent's work").to_string(),
+        Phase::Editing if snapshot.listening => tr!("Say it, and it goes into the message").to_string(),
+        Phase::Editing => tr!("Nothing goes until you send it").to_string(),
         Phase::Paused(why) => pause_words(why, agent),
         Phase::Ended(End::Person) => tr!("The call ended. The words stay in the Thread").to_string(),
         Phase::Ended(End::ThreadClosed) => tr!("The Thread was closed, so the call ended").to_string(),

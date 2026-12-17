@@ -54,6 +54,8 @@ pub(super) struct Plan {
     /// The microphone's last levels, for the chart, and whether it is open.
     pub(super) levels: Vec<f32>,
     pub(super) live: bool,
+    /// The message that the person puts together is shown in a field under the head (`call_field.rs`).
+    pub(super) field: bool,
 }
 
 /// The Thread a conversation is held in, as the head says it: its name (cut where it is long), and the computer where that is not this Mac.
@@ -93,15 +95,27 @@ fn read(words: &str, width: f32) -> String {
 /// or listens is let go of by letting go of the key).
 fn pausable(snapshot: &Snapshot) -> bool {
     match snapshot.phase {
-        Phase::Paused(_) | Phase::Ended(_) => false,
+        Phase::Paused(_) | Phase::Ended(_) | Phase::Editing => false,
         Phase::Speaking | Phase::Sending | Phase::Waiting | Phase::Pending => true,
         Phase::Idle | Phase::Listening | Phase::Finalizing => snapshot.mode == Mode::HandsFree,
+    }
+}
+
+/// Whether there is something said, waiting or not sent that the person may take into their own hands as a message: the phrase that is being said (its words are shown), the one that waits to
+/// go, and words that did not go. A conversation with nothing of the kind offers nothing.
+fn editable(snapshot: &Snapshot) -> bool {
+    match snapshot.phase {
+        Phase::Pending => true,
+        Phase::Listening | Phase::Finalizing => !snapshot.words.trim().is_empty(),
+        Phase::Idle | Phase::Paused(Pause::Uncertain) => snapshot.kept.is_some(),
+        _ => false,
     }
 }
 
 /// The ways on while a conversation goes: what the stage asks for, the one that goes on, and the end last.
 fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
     let ended = matches!(snapshot.phase, Phase::Ended(_));
+    let editing = snapshot.phase == Phase::Editing;
     let way = |probe: &'static str, label: &'static str, event: CallPanelEvent| Pressing { probe, label, event: Some(event), main: false, danger: false };
     let mut ways = Vec::new();
     // Words that did not go wait for the person, and what to do with them comes before the rest: what the engine says may be done with them, and nothing it did not say (the strip decides
@@ -118,6 +132,14 @@ fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
         if kept.steer {
             ways.push(way("call-steer", tr!("Steer"), CallPanelEvent::Steer));
         }
+    }
+    // A message that is put together is the person's to throw away.
+    if editing {
+        ways.push(way("call-discard", tr!("Discard"), CallPanelEvent::Discard));
+    }
+    // What is said, what waits to go and what did not go can be taken in hand and written over before anything is sent (`Phase::Editing`).
+    if editable(snapshot) {
+        ways.push(way("call-edit", tr!("Edit"), CallPanelEvent::Edit));
     }
     // Hands-free is chosen while nothing is being said, and not while the conversation stands still.
     if snapshot.phase == Phase::Idle {
@@ -136,7 +158,8 @@ fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
     }
     let main = call::main_of(snapshot);
     let words = call_panel::main_words(main, snapshot.mode);
-    let goes_on = |event: Option<CallPanelEvent>| Pressing { probe: "call-main", label: words, event, main: true, danger: false };
+    // While a message is put together the way that goes on is the one that sends it: the microphone is a quiet way beside it.
+    let goes_on = |event: Option<CallPanelEvent>| Pressing { probe: "call-main", label: words, event, main: !editing, danger: false };
     match main {
         // The button that talks is held and not pressed: it asks nothing of its own (`Way::held`).
         Main::HoldToTalk => ways.push(goes_on(None)),
@@ -147,6 +170,10 @@ fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
         Main::Resume => ways.push(goes_on(Some(CallPanelEvent::Resume))),
         // Nothing can be asked for while the words are on their way (`Wait`), and the end of a conversation that is over is the one thing below.
         Main::Wait | Main::Close => {}
+    }
+    // Nothing is sent without this press (or Return in the field), and a message with no words has nothing to send.
+    if editing && snapshot.message.as_deref().is_some_and(|text| !text.trim().is_empty()) {
+        ways.push(Pressing { probe: "call-send", label: tr!("Send"), event: Some(CallPanelEvent::Send), main: true, danger: false });
     }
     if ended {
         ways.push(Pressing { probe: "call-end", label: tr!("Close"), event: Some(CallPanelEvent::Close), main: true, danger: false });
@@ -174,6 +201,16 @@ fn said_of(model: &Model, snapshot: &Snapshot, width: f32) -> (String, bool) {
     let hint = call_panel::hint_words(snapshot, agent, &model.key);
     if call::needs_the_screen(snapshot) && !matches!(snapshot.phase, Phase::Ended(_)) {
         return (hint, true);
+    }
+    // The message is in the field: under it, the words that are being heard (they are not part of it until they are final), or why it cannot go now.
+    if snapshot.phase == Phase::Editing {
+        if snapshot.listening && !snapshot.words.trim().is_empty() {
+            return (heard(&snapshot.words, width), false);
+        }
+        if let Some(why) = &snapshot.message_blocked {
+            return (call_panel::blocked_words(why, agent), true);
+        }
+        return if snapshot.listening { (hint, false) } else { (String::new(), false) };
     }
     if call_panel::text_is_kept(snapshot) {
         let kept = snapshot.kept.as_ref().map(|kept| kept.text.as_str()).unwrap_or_default();
@@ -254,6 +291,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                     ways: vec![Pressing { probe: "call-not-now", label: tr!("Close"), event: Some(CallPanelEvent::NotNow), main: true, danger: false }],
                     levels: Vec::new(),
                     live: false,
+                    field: false,
                 };
             }
             Plan {
@@ -268,6 +306,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 ],
                 levels: Vec::new(),
                 live: false,
+                field: false,
             }
         }
         What::Call { snapshot } => {
@@ -281,6 +320,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 ways: ways_of(snapshot),
                 levels: snapshot.levels.clone(),
                 live: snapshot.listening && !snapshot.muted,
+                field: snapshot.message.is_some(),
             }
         }
     }
@@ -335,6 +375,13 @@ impl ChatView {
         if matches!(event, CallPanelEvent::End | CallPanelEvent::Close | CallPanelEvent::NotNow) && self.focus.contains_focused(window, cx) {
             window.focus(&self.focus, cx);
         }
+        match event {
+            // The keyboard goes into the field of the message once it is there (`call_field_follow`), so that typing and pasting go on from the press.
+            CallPanelEvent::Edit => self.call_focus_pending = true,
+            // What the field holds is told before the conversation is asked to send it.
+            CallPanelEvent::Send => return self.call_field_send(window, cx),
+            _ => {}
+        }
         cx.emit(ChatEvent::Call(event));
     }
 
@@ -357,13 +404,16 @@ impl ChatView {
             "call-open-access",
             "call-begin",
             "call-not-now",
+            "call-edit",
+            "call-send",
+            "call-field",
         ] {
             crate::probe::forget_exact(name);
         }
         let model = self.call.as_ref()?;
         let theme = self.theme;
         let width = self.foot_width();
-        let Plan { sign, title, note, said, warn, ways, levels, live } = plan(model, width);
+        let Plan { sign, title, note, said, warn, ways, levels, live, field } = plan(model, width);
         let view = cx.entity().downgrade();
         let tell = |event: CallPanelEvent| {
             let view = view.clone();
@@ -404,6 +454,10 @@ impl ChatView {
         if let Some(chart) = chart {
             card = card.before(chart);
         }
+        // The message that is put together stands under the head, where the words of the head begin.
+        if field && let Some(field) = self.call_field.as_ref() {
+            card = card.field(field.element(theme, cx));
+        }
         // What has nothing to say under its head has no line there, so that a call that is ready is one row.
         if !said.trim().is_empty() {
             card = card.said(said).said_warns(warn).said_most((f32::from(crate::scale::viewport(window).height) * SAID_SHARE).max(SAID_LEAST));
@@ -414,3 +468,5 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod message_tests;

@@ -3,8 +3,8 @@
 //! The window owns one `Turns` and does five things with it:
 //!
 //! 1. calls `start` when the person asks for a conversation with the agent of a Thread, and `end` when they are done;
-//! 2. hands it the key (`key_down`, `key_up`), the person's other asks (`listen`, `cancel`, `interrupt`, `pause`, `resume`, `resend`, `discard`) and the
-//!    facts of the world (`focus`, `sleep`, `mic_taken`), as they happen;
+//! 2. hands it the key (`key_down`, `key_up`), the person's other asks (`listen`, `cancel`, `interrupt`, `pause`, `resume`, `resend`, `discard`, and the
+//!    message that they put together: `edit`, `edited`, `send`) and the facts of the world (`focus`, `sleep`, `mic_taken`), as they happen;
 //! 3. calls `observe` with what the Thread is now, at every change of it and about once a second, and `thread_event` with each event of the Thread
 //!    (`chat::Event`) as the Thread takes it;
 //! 4. calls `tick` while `wants_ticks` says so (about every 100 ms): the devices are asked what happened and time goes on;
@@ -198,6 +198,21 @@ impl Turns {
     /// Hands the words that were kept for an agent at work to the Thread to go into its turn. Only for the person to ask, and only where `Snapshot::kept_ways` offered it.
     pub fn steer(&mut self, now: Instant) -> Option<Submission> {
         self.run([Input::Steer], now)
+    }
+
+    /// The person takes the message into their own hands: what is being said, waits to go or was kept is text that they can write in, and nothing goes until `send`.
+    pub fn edit(&mut self, now: Instant) -> Option<Submission> {
+        self.run([Input::Edit], now)
+    }
+
+    /// What the field of the message holds now: its text, the caret in it (bytes) and whether letters of an input method are marked in it.
+    pub fn edited(&mut self, text: &str, caret: usize, composing: bool, now: Instant) -> Option<Submission> {
+        self.run([Input::Edited { text: text.to_string(), caret, composing }], now)
+    }
+
+    /// The person sends the message that they put together. Only for the person to ask.
+    pub fn send(&mut self, now: Instant) -> Option<Submission> {
+        self.run([Input::Send], now)
     }
 
     // The world.

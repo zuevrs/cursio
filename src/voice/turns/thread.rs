@@ -80,9 +80,15 @@ pub fn verdict_by(facts: &Facts, text: &str, delivery: Delivery) -> Result<Deliv
 }
 
 /// Words that the Thread's field would take for a command (a slash command, a shell line) and not for something said. A recognizer does not write
-/// them, so this only keeps a conversation from ever running one.
+/// them, so this only keeps a conversation from ever running one. A path is something said, and a person pastes one at the head of a message: the
+/// first word of `/Users/me/a.rs` has more in it than the name of a command has.
 pub fn is_command_like(text: &str) -> bool {
-    matches!(text.trim_start().chars().next(), Some('/' | '!'))
+    let text = text.trim_start();
+    match text.chars().next() {
+        Some('!') => true,
+        Some('/') => text[1..].split_whitespace().next().unwrap_or("").chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':')),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -114,6 +120,16 @@ mod tests {
         assert_eq!(verdict(&Facts::open(), "/compact"), Err(Refusal::Command));
         assert_eq!(verdict(&Facts::open(), "  !rm -rf build"), Err(Refusal::Command));
         assert_eq!(verdict(&Facts::open(), "what does a/b mean"), Ok(()));
+    }
+
+    #[test]
+    fn a_path_at_the_head_of_the_words_is_something_said_and_a_command_name_is_not() {
+        assert_eq!(verdict(&Facts::open(), "/Users/me/a.rs is wrong"), Ok(()));
+        assert_eq!(verdict(&Facts::open(), "  /tmp/build.log"), Ok(()));
+        assert_eq!(verdict(&Facts::open(), "/compact now"), Err(Refusal::Command));
+        assert_eq!(verdict(&Facts::open(), "/plugin:run it"), Err(Refusal::Command));
+        assert_eq!(verdict(&Facts::open(), "/"), Err(Refusal::Command));
+        assert_eq!(verdict(&Facts::open(), "!/Users/me/a.sh"), Err(Refusal::Command));
     }
 
     #[test]

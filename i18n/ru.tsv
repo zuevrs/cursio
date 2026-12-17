@@ -11309,3 +11309,7 @@ nothing to send	нечего отправлять
 {to} opens its own earlier session in this Thread again, as the agent itself resumes it, and is told only what it has not seen: {letters} letters. The brief below is kept in case that session does not open.	{to} снова открывает в этом Треде собственную прежнюю сессию, так, как агент возобновляет её сам, и ему сообщают только то, чего он не видел: {letters} символов. Сводка ниже сохранена на случай, если та сессия не откроется.
 {to} was in this Thread before, but a new session starts from this brief, because {why}. Nothing is sent until you switch.	{to} уже был в этом Треде, но новая сессия начнётся с этой сводки, потому что {why}. Пока вы не переключитесь, ничего не отправляется.
 The Thread changed, so this is what it would receive now.	Тред изменился, поэтому здесь то, что агент получил бы сейчас.
+Type your message…	Введите сообщение…
+Say it, and it goes into the message	Говорите, и это попадёт в сообщение
+Nothing goes until you send it	Ничего не уйдёт, пока вы не отправите
+That would run a command, so it cannot be sent	Это запустило бы команду, поэтому отправить нельзя

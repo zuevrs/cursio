@@ -24,6 +24,9 @@ fn snapshot(phase: Phase) -> Snapshot {
         reply_held: false,
         cut_in: CutIn::Off,
         kept_ways: Default::default(),
+        message: None,
+        message_caret: 0,
+        message_blocked: None,
     }
 }
 
@@ -121,7 +124,8 @@ fn words_that_did_not_go_are_offered_back_before_anything_else_and_are_shown() {
     paused.kept_ways = KeptWays { resend: true, ..Default::default() };
     let offered = plan(&model(paused), 780.0);
     assert_eq!(&probes(&offered)[..2], ["call-discard", "call-resend"]);
-    assert!(offered.ways.iter().all(|way| way.probe != "call-main"), "nothing but the two and the end can be asked while it is not known whether they went");
+    assert_eq!(way(&offered, "call-edit").event, Some(CallPanelEvent::Edit), "the words that may have gone can be written over, and nothing is sent by that");
+    assert!(offered.ways.iter().all(|way| way.probe != "call-main"), "nothing but the two, the edit and the end can be asked while it is not known whether they went");
     let mut idle = snapshot(Phase::Idle);
     idle.kept = Some(Kept { text: "run the tests".into(), why: KeptWhy::NotSent(Refusal::Busy) });
     idle.kept_ways = KeptWays { resend: true, ..Default::default() };

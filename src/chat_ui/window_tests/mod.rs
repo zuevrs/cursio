@@ -197,6 +197,8 @@ mod voice_call;
 mod voice_follow_up;
 // The wave beside the microphone: the way in to a conversation, in the bar and, where the room is short, in the overflow's list.
 mod voice_strip;
+// The field of the message that words, a paste and typing make together in a conversation, and the Thread's own field that it leaves as it was.
+mod call_message;
 mod voice_wave;
 // A conversation's words are handed to the session that is in front at the moment they are, and not to one that the account in use would replace.
 mod session_actions_voice;

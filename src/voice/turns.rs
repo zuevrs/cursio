@@ -11,6 +11,8 @@
 //!   on cancels it.
 //! - Only the recognizer's last words of a talk, if there are any, ever go. A partial result, a fragment that the recognizer did not finish, an
 //!   empty final and a repeated final do not. The send words of ordinary dictation have no meaning here.
+//! - What the person types and pastes while a conversation is on can be one message with what they say (`Message`): they take it into their hands
+//!   (`Input::Edit`), nothing goes until they send it, and what they say goes into it only in its last form.
 //! - The words are handed to the Thread as a message of the person by a way of their own, apart from the composer: the draft, its files, the
 //!   selection and the queue are never touched, the Thread's own checks and permission paths decide, and a message that may or may not have gone
 //!   is never sent again by itself: it is kept for the person to send again or let go.
@@ -37,6 +39,7 @@ mod echo;
 mod ids;
 mod limits;
 mod machine;
+mod message;
 mod mic;
 mod onset;
 mod ports;

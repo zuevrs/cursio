@@ -576,6 +576,7 @@ mod dictation_seat;
 mod dictation_kept;
 pub(crate) use dictation_seat::{Dictated, Wrote};
 mod call_strip;
+mod call_field;
 mod voice_call;
 pub(crate) use voice_call::voice_agent_of;
 #[cfg(test)]
@@ -1787,6 +1788,10 @@ pub struct ChatView {
     call: Option<crate::call_panel::Model>,
     /// Whether the button that talks is held, by the pointer or by a key: it outlives the frame that drew it, so that the press that went down in one frame comes up once in another.
     call_held: std::rc::Rc<std::cell::Cell<bool>>,
+    /// The field of the message that the person puts together in the conversation, while there is one (`call_field`): another field than the composer, which it never touches.
+    call_field: Option<call_field::CallField>,
+    /// The press on Edit asked for the keyboard in that field, which is there when the conversation has answered.
+    call_focus_pending: bool,
     /// When the words of the field last changed: a Backspace on the empty field that comes at once after the one that emptied it is the repeat of that held key, and does not
     /// take a chip off the row (`take_back_chip`).
     last_typed: Option<Instant>,
@@ -2717,6 +2722,8 @@ impl ChatView {
             dictation_kept: None,
             call: None,
             call_held: std::rc::Rc::new(std::cell::Cell::new(false)),
+            call_field: None,
+            call_focus_pending: false,
             last_typed: None,
             field_as_text: false,
             fold_refused: false,

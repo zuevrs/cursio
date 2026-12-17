@@ -13,11 +13,14 @@
 //! - Words that were said while the agent is at work are kept and never lost: they are never joined to the turn, and never made to wait behind
 //!   it, by themselves. Where the session of the Thread says that it takes a message there, the person is offered the place, and one press of
 //!   theirs hands the words over there, once (`Input::Queue`, `Input::Steer`).
+//! - A message that the person puts together (`Input::Edit`) by typing, pasting and speaking is theirs to send: while it is under their hands nothing goes by itself, neither at the end of a
+//!   pause, nor at the end of a talk, nor with the last words that come late (`editing`).
 
 use super::barge::{Limit, Sound};
 use super::clean;
 use super::echo;
 use super::ids::{Binding, CaptureId, Call, SpeechId, TurnId};
+use super::message::Message;
 use super::reply::Seen;
 use super::state::*;
 use super::thread::{listen_verdict, offered, verdict, verdict_by};
@@ -27,6 +30,8 @@ use std::time::{Duration, Instant};
 
 mod cut_in;
 use cut_in::Watch;
+mod editing;
+use editing::Edit;
 
 /// What the conversation is told.
 #[derive(Clone, Debug)]
@@ -88,6 +93,13 @@ pub enum Input {
     Queue,
     /// Hand the words that were kept to the Thread to go into the turn that is at work. Only the person asks for it, and only where it was offered.
     Steer,
+    // The message that the person puts together.
+    /// Put the message together by hand: what is being said, or was kept, becomes text that can be edited, and nothing goes until `Send`.
+    Edit,
+    /// What the field of the message holds now: the text, where the caret is in it (bytes), and whether an input method has letters marked in it.
+    Edited { text: String, caret: usize, composing: bool },
+    /// Send the message that was put together, once.
+    Send,
 }
 
 /// What the conversation asks for.
@@ -204,6 +216,10 @@ pub struct Machine {
     held: Option<clean::Speakable>,
     notice: Option<(Notice, Option<Instant>)>,
     kept: Option<Kept>,
+    /// The message that the person puts together, while they do (`editing`).
+    edit: Option<Edit>,
+    /// The message that was handed to the Thread and is not yet known to have been taken: given back to the person if the Thread refuses it.
+    carried: Option<(TurnId, Edit)>,
     ask_waits: bool,
     /// What callbacks were let go of for naming something that is not open, and for coming twice.
     ignored: u32,
@@ -253,6 +269,8 @@ impl Machine {
             held: None,
             notice: None,
             kept: None,
+            edit: None,
+            carried: None,
             ask_waits: false,
             ignored: 0,
             sound: Sound::default(),
@@ -296,6 +314,7 @@ impl Machine {
         match self.phase {
             Phase::Ended(_) => false,
             Phase::Idle => self.reopen_at.is_some() || notice_goes,
+            Phase::Editing => self.cap.is_some() || notice_goes,
             Phase::Paused(_) => notice_goes,
             _ => true,
         }
@@ -308,6 +327,7 @@ impl Machine {
             (None, Some(sent), _) => sent.text.clone(),
             _ => String::new(),
         };
+        let (message, message_caret, message_blocked) = self.message_view();
         Snapshot {
             call: self.call,
             binding: self.binding.clone(),
@@ -326,6 +346,9 @@ impl Machine {
             reply_held: self.held.is_some(),
             cut_in: self.cut_in(),
             kept_ways: self.kept_ways(),
+            message,
+            message_caret,
+            message_blocked,
         }
     }
 
@@ -383,6 +406,9 @@ impl Machine {
             Input::Sound(sound) => self.sounded(sound),
             Input::Queue => self.deliver(Delivery::Queue, now, &mut fx),
             Input::Steer => self.deliver(Delivery::Steer, now, &mut fx),
+            Input::Edit => self.begin_edit(now, &mut fx),
+            Input::Edited { text, caret, composing } => self.edited(&text, caret, composing),
+            Input::Send => self.send(now, &mut fx),
         }
         self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
@@ -411,6 +437,7 @@ impl Machine {
             Phase::Waiting => self.open(true, now, fx),
             // The Thread has not yet said that it took the message: nothing is said before it has.
             Phase::Sending => self.tell(Notice::Cannot(Refusal::Busy), now),
+            Phase::Editing if self.cap.is_none() => self.open(true, now, fx),
             _ => {}
         }
     }
@@ -442,13 +469,17 @@ impl Machine {
             }
             // It listens when what is going on is over.
             Phase::Sending | Phase::Waiting | Phase::Speaking => self.armed = true,
+            Phase::Editing if self.cap.is_none() => {
+                self.armed = true;
+                self.open(false, now, fx);
+            }
             _ => {}
         }
     }
 
     fn cancel(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         match self.phase {
-            Phase::Listening | Phase::Finalizing | Phase::Pending => {
+            Phase::Listening | Phase::Finalizing | Phase::Pending | Phase::Editing => {
                 self.drop_capture(fx);
                 self.armed = false;
                 self.rest(now, Duration::ZERO);
@@ -471,7 +502,7 @@ impl Machine {
 
     fn mute(&mut self, on: bool, now: Instant, fx: &mut Vec<Effect>) {
         self.muted = on;
-        if on && matches!(self.phase, Phase::Listening | Phase::Finalizing | Phase::Pending) {
+        if on && matches!(self.phase, Phase::Listening | Phase::Finalizing | Phase::Pending | Phase::Editing) {
             self.drop_capture(fx);
             self.rest(now, Duration::ZERO);
         }
@@ -489,7 +520,7 @@ impl Machine {
         self.mode = mode;
         self.armed = false;
         self.reopen_at = None;
-        if matches!(self.phase, Phase::Listening | Phase::Finalizing | Phase::Pending) {
+        if matches!(self.phase, Phase::Listening | Phase::Finalizing | Phase::Pending | Phase::Editing) {
             self.drop_capture(fx);
             self.rest(now, Duration::ZERO);
         }
@@ -521,6 +552,11 @@ impl Machine {
         if !self.focus {
             return;
         }
+        // The message that was put together is the person's still, and it is where they left it.
+        if self.edit.is_some() {
+            self.phase = Phase::Editing;
+            return;
+        }
         if let Some(held) = self.held.take() {
             self.phase = Phase::Waiting;
             self.read(held, now, fx);
@@ -549,6 +585,8 @@ impl Machine {
         }
         self.side = None;
         self.doubted = None;
+        self.edit = None;
+        self.carried = None;
         self.armed = false;
         self.reopen_at = None;
         self.held = None;
@@ -570,6 +608,9 @@ impl Machine {
     }
 
     fn discard(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.edit.is_some() {
+            return self.discard_edit(now, fx);
+        }
         if self.kept.take().is_none() {
             return;
         }
@@ -607,8 +648,11 @@ impl Machine {
                 self.pause(Pause::Target, now, fx);
                 return;
             }
-            // Words that could not be kept for the person to send are not listened for: they are told why instead. A turn at work is no such reason.
-            if let Err(why) = listen_verdict(&look.facts) {
+            // Words that could not be sent are not listened for: the person is told why instead. A message that is put together may be written while the Thread cannot take it yet: it is
+            // sent when it can.
+            if self.edit.is_none()
+                && let Err(why) = listen_verdict(&look.facts)
+            {
                 self.tell(Notice::Cannot(why), now);
                 if self.mode == Mode::HandsFree {
                     self.armed = false;
@@ -628,13 +672,14 @@ impl Machine {
         self.levels.clear();
         self.reopen_at = None;
         self.listening_since.get_or_insert(now);
-        self.phase = Phase::Listening;
+        self.listening_phase();
         id
     }
 
     fn drop_capture(&mut self, fx: &mut Vec<Effect>) {
         if let Some(cap) = self.cap.take() {
             fx.push(Effect::Cancel(cap.id));
+            self.talk_dropped();
         }
     }
 
@@ -646,9 +691,15 @@ impl Machine {
             // It has said its last already: nothing more to wait for.
             return self.finished(now, fx);
         }
+        // It was asked already, and is given the time it was promised: a second ask does not begin it again.
+        if cap.stopped.is_some() {
+            return;
+        }
         cap.stopped = Some(now);
         fx.push(Effect::Stop(cap.id));
-        self.phase = Phase::Finalizing;
+        if self.edit.is_none() {
+            self.phase = Phase::Finalizing;
+        }
     }
 
     /// The talk is over: what the recognizer finally said is what goes, if it said anything.
@@ -657,6 +708,10 @@ impl Machine {
         // A recognizer that ended by itself leaves the microphone open: it is closed. One that was asked to stop closed it.
         if cap.stopped.is_none() {
             fx.push(Effect::Cancel(cap.id));
+        }
+        // The words of a talk that is part of a message that is put together go into it, and nothing is sent by them.
+        if self.edit.is_some() {
+            return self.merged(cap.last, now, fx);
         }
         match cap.last {
             Some(text) => {
@@ -722,6 +777,9 @@ impl Machine {
             Phase::Finalizing => self.finished(now, fx),
             // The recognizer ended by itself while the key is still down: they go when the key is let go.
             Phase::Listening if self.mode == Mode::PushToTalk => {}
+            // The message is put together: the last words go into it when the key is let go, or at once where the recognizer was asked for them or ended by itself hands-free.
+            Phase::Editing if cap.stopped.is_some() || self.mode == Mode::HandsFree => self.finished(now, fx),
+            Phase::Editing => {}
             // Hands-free, by itself: the phrase waits out its grace period like any other.
             Phase::Listening => {
                 if cap.last.is_some() {
@@ -790,7 +848,7 @@ impl Machine {
 
     fn mic_taken(&mut self, taken: bool, now: Instant, fx: &mut Vec<Effect>) {
         self.mic_taken = taken;
-        if taken && matches!(self.phase, Phase::Listening | Phase::Finalizing | Phase::Pending) {
+        if taken && matches!(self.phase, Phase::Listening | Phase::Finalizing | Phase::Pending | Phase::Editing) {
             self.drop_capture(fx);
             self.tell(Notice::MicTaken, now);
             self.rest(now, Duration::ZERO);
@@ -819,7 +877,7 @@ impl Machine {
         if self.cap.is_some() {
             if self.mode == Mode::HandsFree {
                 self.pause(Pause::Inactive, now, fx);
-            } else if self.phase == Phase::Listening {
+            } else if matches!(self.phase, Phase::Listening | Phase::Editing) {
                 self.drop_capture(fx);
                 self.tell(Notice::FocusLost, now);
                 self.rest(now, Duration::ZERO);
@@ -843,11 +901,13 @@ impl Machine {
             // Never carried over: what was waited for belongs to the Thread that it was said to.
             if self.sent.take().is_some() {
                 fx.push(Effect::Disarm);
+                self.carried_back(now);
             }
             self.side = None;
             self.doubted = None;
             self.pause(Pause::Target, now, fx);
-        } else if gone {
+        } else if gone && self.edit.is_none() {
+            // A message that is put together stays under the person's hands, and says what stops it from going.
             self.pause(Pause::Link, now, fx);
         }
     }
@@ -864,10 +924,17 @@ impl Machine {
             return;
         }
         match outcome {
-            Submitted::Accepted => self.took(false, now),
+            Submitted::Accepted => {
+                self.carried = None;
+                self.took(false, now)
+            }
             Submitted::Refused(why) => {
                 let text = self.sent.take().map(|sent| sent.text).unwrap_or_default();
                 fx.push(Effect::Disarm);
+                // A message that was put together goes back under the person's hands with the reason, and is not turned into words that did not go.
+                if self.give_back(turn, &why, now) {
+                    return;
+                }
                 self.keep(text, KeptWhy::NotSent(why.clone()), Notice::NotSent(why), now);
                 self.armed = false;
                 if self.phase == Phase::Sending {
@@ -876,6 +943,8 @@ impl Machine {
             }
             Submitted::Uncertain => {
                 let text = self.sent.as_ref().map(|sent| sent.text.clone()).unwrap_or_default();
+                // It may have gone: the words are kept as they were sent, and are never brought back into a message that the person could send a second time by chance.
+                self.carried = None;
                 self.keep(text, KeptWhy::Uncertain, Notice::Uncertain, now);
                 self.pause(Pause::Uncertain, now, fx);
             }
@@ -944,6 +1013,7 @@ impl Machine {
     /// The turn that was waited for is over.
     fn over_turn(&mut self) {
         self.sent = None;
+        self.carried = None;
         self.ask_waits = false;
         if self.phase == Phase::Paused(Pause::Uncertain) {
             self.kept = None;
@@ -1018,7 +1088,8 @@ impl Machine {
 
     /// Hands words that were said to the Thread, when it takes them.
     fn commit(&mut self, text: String, now: Instant, fx: &mut Vec<Effect>) {
-        let text = squeezed(&text);
+        // The line breaks of a message that was put together are the person's: the words that were said are one line already (`words`, `said`).
+        let text = text.trim().to_string();
         if text.is_empty() {
             self.tell(Notice::HeardNothing, now);
             self.rest(now, Duration::ZERO);
@@ -1245,6 +1316,7 @@ impl Machine {
                     self.rest(now, t.after_cut);
                 }
             }
+            Phase::Editing => self.editing_tick(now, fx),
             Phase::Paused(_) | Phase::Ended(_) => {}
         }
     }
@@ -1263,6 +1335,13 @@ impl Machine {
 
     /// Where the conversation stands when nothing is going on. Hands-free listens again after `wait`, if it is on.
     fn rest(&mut self, now: Instant, wait: Duration) {
+        // A message that is put together is where the conversation stands, and nothing opens the microphone by itself.
+        if self.edit.is_some() {
+            self.phase = Phase::Editing;
+            self.listening_since = None;
+            self.reopen_at = None;
+            return;
+        }
         // A message of the conversation that the agent is still at work on is still waited for: a follow-up that was said, kept or dropped does not end that.
         self.phase = match &self.sent {
             Some(sent) if sent.accepted || sent.began => Phase::Waiting,

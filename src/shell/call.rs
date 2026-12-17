@@ -570,7 +570,7 @@ impl Shell {
         match &model.what {
             What::Intro { .. } => format!("call: {}, {}, first time\n", model.agent, model.thread),
             What::Call { snapshot } => format!(
-                "call: {}, {}, {:?}, {:?}, muted {}, approval waits {}, words {:?}, kept {}\n",
+                "call: {}, {}, {:?}, {:?}, muted {}, approval waits {}, words {:?}, kept {}, message {:?}\n",
                 model.agent,
                 model.thread,
                 snapshot.phase,
@@ -579,6 +579,7 @@ impl Shell {
                 snapshot.ask_waits,
                 snapshot.words,
                 snapshot.kept.is_some(),
+                snapshot.message,
             ),
         }
     }
@@ -617,6 +618,12 @@ impl Shell {
             CallPanelEvent::Discard => self.call_do(window, cx, |turns, now| turns.discard(now)),
             CallPanelEvent::Queue => self.call_do(window, cx, |turns, now| turns.queue(now)),
             CallPanelEvent::Steer => self.call_do(window, cx, |turns, now| turns.steer(now)),
+            CallPanelEvent::Edit => self.call_do(window, cx, |turns, now| turns.edit(now)),
+            CallPanelEvent::Send => self.call_do(window, cx, |turns, now| turns.send(now)),
+            CallPanelEvent::Edited { text, caret, composing } => {
+                let (text, caret, composing) = (text.clone(), *caret, *composing);
+                self.call_do(window, cx, move |turns, now| turns.edited(&text, caret, composing, now));
+            }
             CallPanelEvent::End | CallPanelEvent::Close => self.end_call(window, cx),
             CallPanelEvent::Begin => self.call_intro_answered(true, window, cx),
             CallPanelEvent::NotNow => self.call_intro_answered(false, window, cx),

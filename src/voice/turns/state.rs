@@ -14,7 +14,7 @@ pub enum Mode {
     HandsFree,
 }
 
-/// Where a conversation stands. Nine states, and only one at a time.
+/// Where a conversation stands. Ten states, and only one at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     /// Nothing is being said, sent or waited for.
@@ -36,6 +36,8 @@ pub enum Phase {
     Paused(Pause),
     /// Over. It cannot be resumed.
     Ended(End),
+    /// The person puts the message together themselves: what is said, typed and pasted is one text, and nothing goes until they send it.
+    Editing,
 }
 
 /// Why a conversation stands still.
@@ -404,4 +406,10 @@ pub struct Snapshot {
     pub cut_in: CutIn,
     /// Which of those the kept words may be handed over by now (none while nothing is kept).
     pub kept_ways: KeptWays,
+    /// The message that is put together, where there is one: the person's text with what was said in it.
+    pub message: Option<String>,
+    /// Where the caret is in `message`, in bytes.
+    pub message_caret: usize,
+    /// Why the message cannot go now, if it cannot (it stays in the field).
+    pub message_blocked: Option<Refusal>,
 }

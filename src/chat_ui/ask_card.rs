@@ -48,7 +48,7 @@ pub(super) const LINE_HEIGHT: f32 = 18.0;
 pub(super) const ROW_TEXT: f32 = THREAD_META;
 /// The room above and below the words of a row, and at its two sides: the band of a row is this much wider than its words at each side, and goes `BAND_SPILL` past the
 /// padding of the card, so that the tile stands under the first letter of the question.
-const ROW_PAD: f32 = 6.0;
+pub(super) const ROW_PAD: f32 = 6.0;
 /// How far the band of a row goes beyond the card's own padding at each side (the padding of a row is `ROW_PAD`, the same, so what is in the row stands where the question does).
 const BAND_SPILL: f32 = ROW_PAD;
 /// The room between the tile of a row and its words.

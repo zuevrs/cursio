@@ -264,6 +264,7 @@ pub(super) struct FootCard {
     said: Option<SharedString>,
     said_warns: bool,
     said_most: Option<f32>,
+    field: Option<AnyElement>,
     rows: Vec<Row>,
     ways: Vec<Way>,
     width: f32,
@@ -289,6 +290,7 @@ impl FootCard {
             said: None,
             said_warns: false,
             said_most: None,
+            field: None,
             rows: Vec::new(),
             ways: Vec::new(),
             width: AT_MOST,
@@ -374,6 +376,12 @@ impl FootCard {
         self
     }
 
+    /// A field to write in, under the head and before the sentence under it, where the words of the head begin (the message of a spoken conversation).
+    pub(super) fn field(mut self, field: impl IntoElement) -> Self {
+        self.field = Some(field.into_any_element());
+        self
+    }
+
     /// Rows under the head (the programs of a switch or of the tray).
     pub(super) fn rows(mut self, rows: impl IntoIterator<Item = Row>) -> Self {
         self.rows.extend(rows);
@@ -394,7 +402,7 @@ impl FootCard {
 
     /// The card, in its place: the box with the room under it that is the one gap to the field.
     pub(super) fn element(self) -> AnyElement {
-        let FootCard { theme, name, sign, title, note, before, chip, said, said_warns, said_most, rows, ways, width, one_line, quiet, frame, also, title_also, note_also } = self;
+        let FootCard { theme, name, sign, title, note, before, chip, said, said_warns, said_most, field, rows, ways, width, one_line, quiet, frame, also, title_also, note_also } = self;
         let sign = match sign {
             Sign::Dot => widgets::dot(theme.waiting, DOT).into_any_element(),
             Sign::Warn => glyph(assets::ALERT, crate::controls::ICON_SMALL, theme.warn).into_any_element(),
@@ -446,6 +454,10 @@ impl FootCard {
         let (head_ways, under_ways) = if laid.ways_under { (Vec::new(), ways) } else { (ways, Vec::new()) };
         let head = head.actions(head_ways);
         let mut card = ThreadCard::new(Seat::Field, theme).named(frame.unwrap_or(name)).head(head);
+        if let Some(field) = field {
+            // Under the title, where the words of the head begin, as the sentence under it is.
+            card = card.parts([div().w_full().min_w_0().pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP)).pr(px(thread_card::SIDE)).pb(px(S1)).child(field).into_any_element()]);
+        }
         if let Some(said) = said {
             // Under the title: where the words of the head begin (`SIDE`, the rail of the mark and the room after it).
             let ink = if said_warns { theme.warn } else { dim(theme) };

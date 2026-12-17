@@ -1410,6 +1410,8 @@ impl ChatView {
         // The words of a talk that could not go where it began stand in its place when the talk is over (`dictation_kept.rs`).
         let hearing = self.dictation_strip().or_else(|| self.dictation_kept_strip(cx)).map(clear);
         // The strip of a spoken conversation with this Thread's agent (`call_strip.rs`): whom it is with, the stage it is at, the words, and the few things to do. It stands where the listening strip does.
+        // The field of the message that the conversation puts together follows what the conversation holds, before the strip is made (`call_field.rs`).
+        self.call_field_follow(window, cx);
         let calling = self.call_strip(window, cx).map(clear);
         // What stands over the field takes its room from the list over it and none from the field. Where the field stands in the middle of the pane (an empty Thread) there is no list over it
         // that could give the room, and a card in the flow would move the field by half its height: the cards hang over the field's top edge instead, out of the flow, so that the field
