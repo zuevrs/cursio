@@ -29,6 +29,13 @@ pub(super) fn bang_line(text: &str) -> Option<&str> {
     (!first.is_whitespace() && first != '!').then_some(line.trim())
 }
 
+/// Whether `text` is a command as it stands: one line that begins with `!` and a command (`bang_line`), or with a slash and a name (`/model fast`, as `chat_offer::slash_name` reads it).
+/// Such a line is run, or told to the agent, as it was typed, so no mark, link or list is written into it by the bar or by a key: a star that a mark would add is another command.
+pub(super) fn typed_command(text: &str) -> bool {
+    let line = text.trim();
+    !line.contains('\n') && (bang_line(line).is_some() || crate::chat_offer::slash_name(line).is_some())
+}
+
 impl ChatView {
     /// Enter on a message that begins with `!` and a command: where `/shell` is the window's, it is `/shell` with that command (`run_shell`), so the agent runs it in its terminal by its own
     /// leave and the answer is a row of a command. The window runs nothing itself. omp runs such a line itself, and an agent whose screen has a `/shell` of its own, or a line of several lines,
@@ -97,6 +104,20 @@ mod tests {
         assert_eq!(bang_line("!git status  "), Some("git status"), "the blanks at the end are not part of it");
         for words in ["", "!", "! ls", "!\tls", "!!", "!!ls", "wow! ls", " !ls", "ls!", "/!ls", "Hello!"] {
             assert_eq!(bang_line(words), None, "{words:?} is words");
+        }
+    }
+
+    #[test]
+    fn a_line_is_a_command_as_it_stands_when_it_is_one_line_of_a_bang_or_of_a_slash_and_a_name() {
+        for line in ["!ls -la *.md", "!git log --oneline | head", "  !ls  ", "/model fast", "/review src/*.rs and **this**", "/compact", "\t/new\n", "!important thing"] {
+            assert!(typed_command(line), "{line:?} is a command");
+        }
+        for words in [
+            "", "!", "! ls", "!!", "wow! ls", "Hello!", "/", "/ ls", "/usr/bin/ls is missing", "//comment", "ls -la", "a **bold** word", "- item", "> quote",
+            // A message of several lines is words for the agent, whatever its first line looks like (`bang_line.rs`).
+            "!ls\nand then more", "/review\nthe branch",
+        ] {
+            assert!(!typed_command(words), "{words:?} is words");
         }
     }
 

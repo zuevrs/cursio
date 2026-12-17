@@ -865,6 +865,12 @@ mod format_bar_window;
 mod code_keys;
 // What the agent is told of a formatted draft and what the field holds while it is formatted: exact bytes, twice, Undo and Redo, chips, a long paste, a saved draft.
 mod format_exact;
+// A command that was typed (`!ls *.md`, `/model fast`) is run as it stands: no bar over it, no mark from a key, no link from a pasted address.
+mod format_literal;
+// The bar over selected words in a wide, a narrow and a low window: inside the window, and covering none of the selected words.
+mod format_bar_room;
+// Lines pasted into the draft, and a draft that came back: the same bytes, one step of undo, nothing of it taken away.
+mod format_paste_restore;
 // The draft drawn as what it says (needs the text field's `kit-styles`): the caret and the keys that go by a letter, what Backspace, Delete, Copy and Cut take, and an input method that is let alone.
 #[cfg(feature = "kit-styles")]
 mod draft_styles_keys;

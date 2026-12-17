@@ -93,6 +93,16 @@ fn marks_that_hold_each_other_give_one_run_with_every_ink() {
 }
 
 #[test]
+fn a_command_that_was_typed_keeps_every_star_it_has_and_words_that_only_begin_like_one_are_read() {
+    for command in ["!grep -rn *todo* src/*.rs", "/review src/*.rs and *that*", "!echo **x** __y__ ~~z~~"] {
+        assert_eq!(styled(command), Styled::default(), "{command:?} runs as it stands: nothing of it is left out of the drawing");
+    }
+    for words in ["! see *this*", "!! *this*", "/usr/lib is missing *this*", "!ls\nand *this*", "wow! *this*"] {
+        assert!(!styled(words).hidden.is_empty(), "{words:?} is words: its mark is read");
+    }
+}
+
+#[test]
 fn the_markdown_look_the_empty_text_and_a_long_one_are_drawn_as_written() {
     assert_eq!(Styled::of("**b**", Look::Markdown, &[]), Styled::default());
     assert_eq!(styled(""), Styled::default());

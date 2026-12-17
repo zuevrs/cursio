@@ -102,10 +102,11 @@ pub(super) struct Styled {
 }
 
 impl Styled {
-    /// What the field draws of `text` in `look`. The text of the Markdown look, a text of nothing and one that is too long are drawn as they are. `tokens` are the places that the field draws
-    /// as a piece of their own (the chips of a mention): the characters of a mark that stand in one are the piece's, so that mark is not a mark.
+    /// What the field draws of `text` in `look`. The text of the Markdown look, a text of nothing, one that is too long and a command that was typed (`!ls *.md`, `/model fast`: it runs as it
+    /// stands, with every star in it) are drawn as they are. `tokens` are the places that the field draws as a piece of their own (the chips of a mention): the characters of a mark that
+    /// stand in one are the piece's, so that mark is not a mark.
     pub(super) fn of(text: &str, look: Look, tokens: &[Range<usize>]) -> Styled {
-        if look == Look::Markdown || text.is_empty() || text.len() > MOST {
+        if look == Look::Markdown || text.is_empty() || text.len() > MOST || super::shell_line::typed_command(text) {
             return Styled::default();
         }
         let clear = |range: &Range<usize>| !tokens.iter().any(|token| token.start < range.end && range.start < token.end);

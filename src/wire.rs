@@ -3227,6 +3227,7 @@ mod tests {
                 when: crate::plugin_proto::PaneWhen::Agent,
             }],
             composer_actions: vec![crate::plugin_proto::PluginComposerActionSpec { id: "ask".into(), title: "Ask".into(), icon: String::new() }],
+            file_viewers: vec![],
             openers: vec![crate::plugin_proto::PluginOpenerSpec { id: "tables".into(), title: "Tables".into(), glob: vec!["*.sqlite".into()] }],
             last_build: None,
             unknown: vec![],

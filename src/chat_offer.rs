@@ -1296,21 +1296,24 @@ pub enum Said {
     Sheet(Sheet, String),
 }
 
+/// The name and the words of a message that is one line and begins with a slash and a name: `/model fast` is `("model", "fast")`. Words on more than one line are a message for the agent
+/// that happens to begin with a slash, and so is a path (`/usr/bin/ls`): they have no name.
+pub fn slash_name(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim();
+    let rest = text.strip_prefix('/')?;
+    if text.contains('\n') {
+        return None;
+    }
+    let (name, words) = rest.split_once(char::is_whitespace).map_or((rest, ""), |(name, words)| (name, words.trim()));
+    (!name.is_empty() && !name.contains('/')).then_some((name, words))
+}
+
 /// What `text` is, said in this thread. Whatever the agent says it has under a name is the agent's, but where the window has a command of
 /// that name that it can run (the agent's screen has no `/model` that a thread could be told).
 pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
-    let text = text.trim();
-    let Some(rest) = text.strip_prefix('/') else {
+    let Some((name, words)) = slash_name(text) else {
         return Said::Agent;
     };
-    // Words on more than one line are a message for the agent that happens to begin with a slash.
-    if text.contains('\n') {
-        return Said::Agent;
-    }
-    let (name, words) = rest.split_once(char::is_whitespace).map_or((rest, ""), |(name, words)| (name, words.trim()));
-    if name.is_empty() || name.contains('/') {
-        return Said::Agent;
-    }
     // `ask` is a word of the window's only where the agent has an ask mode to switch; for every other agent it is words, as it always was.
     let named = Builtin::named(name).filter(|which| *which != Builtin::Ask || has_ask_mode(talk)).or_else(|| alias_named(talk, name));
     if let Some(which) = named {

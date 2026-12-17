@@ -52,6 +52,10 @@ impl ChatView {
             let field = self.composer.read(cx);
             (field.value().to_string(), field.selected_range())
         };
+        // A command that was typed (`!ls *.md`, `/model fast`) is run as it stands: no mark goes into it.
+        if super::shell_line::typed_command(&text) {
+            return false;
+        }
         let edit = match (action.mark(), action.block()) {
             (Some(mark), _) => prompt_marks::toggle_mark(&text, selection, mark),
             (_, Some(block)) => prompt_marks::toggle_block(&text, selection, block),
@@ -105,13 +109,17 @@ impl ChatView {
     }
 
     /// ⌘V with only a web address or a mail address on the clipboard, over words that are selected in the field: the words become a link to it, as Cursor's field does, as ONE
-    /// step of undo with the words selected afterwards. At a caret, over words that are an address themselves, or over words that a link cannot be put on, the paste is the
-    /// field's own. Whether the key was this one's. An address that carries hidden characters (`graphemes::without_tags`) is the address without them, and a line says how many went.
+    /// step of undo with the words selected afterwards. At a caret, over words that are an address themselves, over words that a link cannot be put on, or in a command that was typed
+    /// (`shell_line::typed_command`), the paste is the field's own. Whether the key was this one's. An address that carries hidden characters (`graphemes::without_tags`) is the address without them, and a line says how many went.
     pub(super) fn paste_link(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let (text, selection) = {
             let field = self.composer.read(cx);
             (field.value().to_string(), field.selected_range())
         };
+        // An address pasted over a word of a command that was typed (`!curl -I URL`) is the address and not a link: the command runs as it stands.
+        if super::shell_line::typed_command(&text) {
+            return false;
+        }
         let copied = cx.read_from_clipboard().and_then(|item| item.text()).and_then(|copied| {
             let (clean, gone) = crate::graphemes::without_tags(&copied);
             prompt_marks::url_of(&clean).map(|address| (address, gone))
@@ -366,8 +374,8 @@ impl ChatView {
     // ---- the bar
 
     /// The words that the bar is over now, if there is to be a bar: the text of the field, the selection, and where the words stand in the window (the middle of them, and
-    /// the top and the bottom). There is one while words that are not blank, and not inside a block of code, are selected in the field and the keyboard is in the field or on
-    /// the bar, and not while a list of offers is open, a button of the pointer is down in the field, Escape has sent it away from these very words, or the field has not drawn
+    /// the top and the bottom). There is one while words that are not blank, and not inside a block of code, are selected in the field (and the field is not a command that was typed, `shell_line::typed_command`)
+    /// and the keyboard is in the field or on the bar, and not while a list of offers is open, a button of the pointer is down in the field, Escape has sent it away from these very words, or the field has not drawn
     /// them yet.
     fn format_wanted(&self, window: &Window, cx: &App) -> Option<(String, Range<usize>, Words)> {
         // Words that are being composed (an input method's) are not selected words: they are not the bar's yet.
@@ -384,7 +392,7 @@ impl ChatView {
             return None;
         }
         let text = field.value().to_string();
-        if !prompt_marks::allows(&text, selection.clone()) {
+        if super::shell_line::typed_command(&text) || !prompt_marks::allows(&text, selection.clone()) {
             return None;
         }
         // The field says where words stand by the layout of the frame before: in the frame after its words changed (a command, an undo) or it moved them, the place is the

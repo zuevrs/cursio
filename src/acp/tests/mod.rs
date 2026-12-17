@@ -1158,6 +1158,8 @@ mod codex_helper_model;
 mod paren_picture_tests;
 // The first message of a turn goes to the agent at once, and only its first ask for a tool waits for the snapshot of the turn's start (b2160).
 mod first_prompt_goes;
+// What a person typed is what the agent is sent, byte for byte, in the first message of a Thread and in every one after it.
+mod prompt_exact;
 // What a Thread does with the async tasks that the two bridges report once the card names `asyncTasks`: a roster row that goes on with the turn over, no second card (b2482).
 mod async_tasks;
 // A helper of Claude Code that goes on in the background after the turn's answer: the prompt is answered at the result, the helper's rows are rows, and the model's follow-up is a turn of its own.

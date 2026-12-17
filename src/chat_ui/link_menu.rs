@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn a_link_that_a_click_opens_has_both_lines_and_one_that_it_does_not_has_the_copy_only() {
-        let names = |url: &str| lines_of(url, &Door::new_invalid()).iter().map(|line| line.name).collect::<Vec<_>>();
+        let names = |url: &str| lines_of(url, &Door::new_invalid()).into_iter().map(|line| line.name).collect::<Vec<_>>();
         // Mended to the new fact (b3267): a web page has `Add to the Thread` between the two (a mail address has not: it has no words to give).
         assert_eq!(names("https://example.com/a?b=c#d"), ["open", "add", "copy"]);
         assert_eq!(names("mailto:a@b.c"), ["open", "copy"]);
