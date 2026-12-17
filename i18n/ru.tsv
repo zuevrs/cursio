@@ -10709,6 +10709,18 @@ Cursio may not listen. Allow it in System Settings, Privacy and Security	Cursio 
 The words may or may not have gone. Send them again or discard them	Слова могли уйти, а могли и нет. Отправьте их снова или отбросьте
 The reply can no longer be told from the rest of the Thread. It is on the screen	Ответ больше не отличить от остального Треда. Он на экране
 The microphone is gone or cannot be opened	Микрофон пропал или не открывается
+The microphone listens while the reply is read. Speak to cut in	Пока читается ответ, микрофон слушает. Заговорите, чтобы перебить
+Cutting in by voice is not built for Windows yet. Use the Stop speaking button	Перебить голосом в Windows пока нельзя. Нажмите «Остановить голос»
+Cutting in by voice is not available here. Use the Stop speaking button	Здесь перебить голосом нельзя. Нажмите «Остановить голос»
+Cutting in by voice needs hands-free. Use the Stop speaking button	Чтобы перебить голосом, нужен режим без рук. Нажмите «Остановить голос»
+This microphone cannot be listened to while the reply is read. Use the Stop speaking button	Пока читается ответ, этот микрофон нельзя слушать. Нажмите «Остановить голос»
+Cutting in by voice is off on loudspeakers, which the microphone would hear. Use headphones or the Stop speaking button	Через динамики перебить голосом нельзя: микрофон услышит голос. Наденьте наушники или нажмите «Остановить голос»
+Cutting in by voice is off: it is not known where the sound goes. Use the Stop speaking button	Перебить голосом нельзя: неизвестно, куда идёт звук. Нажмите «Остановить голос»
+Cutting in by voice is off on this output. Use the Stop speaking button	На этом выходе перебить голосом нельзя. Нажмите «Остановить голос»
+Cutting in by voice is off until it is checked on this setup. Use the Stop speaking button	Перебить голосом нельзя, пока это не проверено на таком оборудовании. Нажмите «Остановить голос»
+Cutting in by voice was shut because the microphone cannot tell the voice from other sounds. Use the Stop speaking button	Перебивать голосом больше нельзя: микрофон не отличает голос от других звуков. Нажмите «Остановить голос»
+Cutting in by voice was shut because the microphone cannot be listened to. Use the Stop speaking button	Перебивать голосом больше нельзя: микрофон не слушается. Нажмите «Остановить голос»
+Cutting in by voice was shut because a sound was taken for you. Use the Stop speaking button	Перебивать голосом больше нельзя: звук приняли за вашу речь. Нажмите «Остановить голос»
 End	Завершить
 Send again	Отправить снова
 Stop task	Остановить задачу

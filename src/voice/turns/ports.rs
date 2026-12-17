@@ -4,9 +4,11 @@
 //! conversation. What the system calls back from its own threads waits in a queue until then, so that no callback of a device ever runs
 //! conversation logic or touches the window.
 
+use super::barge::{Processing, Route};
 use super::ids::{CaptureId, SpeechId};
 use super::state::{NoVoice, Spoke};
 use crate::speech::{Access, Heard};
+use std::time::Duration;
 
 /// What the microphone's side has to tell.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +35,38 @@ pub trait Microphone {
     fn poll(&mut self) -> Vec<MicEvent>;
     /// Something is open or asked, and `poll` has to be called while it is.
     fn busy(&self) -> bool;
+    /// Whether the microphone can be opened for its level alone, with no recognizer behind it, and handed to the recognizer with what it heard just before when a person is found
+    /// in it. A port that was not built for both says no and is never asked for either. The answer is a fact about the port, not about the person's choice (`barge`).
+    fn can_watch(&self) -> bool {
+        false
+    }
+    /// What the system does to the sound of the capture that is open, read back from that capture: never what was asked of the system, and `Unknown` when nothing is open.
+    fn processing(&self) -> Processing {
+        Processing::Unknown
+    }
+    /// Opens the microphone for its level alone, for `id`: no recognizer is started and nothing it hears is kept, recognized or sent. What comes of it is `Heard::Level` for `id`
+    /// from `poll`, and `Heard::Failed` if it is lost. It is only asked for while a reply is said, after the person asked for it (`barge`), and the system's own sign of an open
+    /// microphone shows while it is open: it is the microphone, opened, and no meter that reads a device without a stream. Only a port that says `can_watch` is asked.
+    fn watch(&mut self, id: CaptureId) -> Result<(), String> {
+        let _ = id;
+        Err(String::new())
+    }
+    /// Closes a watch. One that is not open is no matter.
+    fn unwatch(&mut self, id: CaptureId) {
+        let _ = id;
+    }
+    /// Turns the watch into the talk `id`: the recognizer is given the sound from `preroll` before now, and what comes after, from the very microphone that is open, so that the first
+    /// words of a person who spoke over the voice are not lost and no second microphone is opened. What is kept of the sound before is held in memory for this alone, is never written
+    /// anywhere, and goes with the watch when it is not wanted. A port that cannot, or whose microphone went, says why, and the person is told.
+    fn adopt(&mut self, watch: CaptureId, id: CaptureId, preroll: Duration) -> Result<(), String> {
+        let _ = (watch, id, preroll);
+        Err(String::new())
+    }
+}
+
+/// What says where the voice goes. It reads the system's answer and opens nothing, so it can be asked on every beat of a conversation.
+pub trait Routes {
+    fn route(&mut self) -> Route;
 }
 
 /// What says a reply aloud.

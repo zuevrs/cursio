@@ -11,6 +11,7 @@
 //!   conversation is paused, or while the window is not in front.
 //! - A message that may or may not have gone is never sent again by itself.
 
+use super::barge::{Limit, Sound};
 use super::clean;
 use super::echo;
 use super::ids::{Binding, CaptureId, Call, SpeechId, TurnId};
@@ -20,6 +21,9 @@ use super::thread::verdict;
 use crate::speech::Heard;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+
+mod cut_in;
+use cut_in::Watch;
 
 /// What the conversation is told.
 #[derive(Clone, Debug)]
@@ -72,6 +76,10 @@ pub enum Input {
     Wake,
     Quit,
     Tick,
+
+    /// What the system says of the sound path now: where the voice goes, what is done to the sound of the capture that is open, and whether the microphone can be watched. Only a
+    /// conversation that was asked to let the person cut in by speaking takes any notice of it (`barge`).
+    Sound(Sound),
 }
 
 /// What the conversation asks for.
@@ -92,6 +100,13 @@ pub enum Effect {
     Silence(SpeechId),
     /// Stop waiting for the reply to a message.
     Disarm,
+    /// Open the microphone for its level alone, for this capture: no recognizer, nothing kept, nothing sent. It is the microphone, and the system shows that it is open.
+    Watch { id: CaptureId },
+    /// Close a microphone that was opened for its level alone.
+    Unwatch(CaptureId),
+    /// A person spoke over the voice: the microphone of this watch becomes the talk `id`, and the recognizer is given the sound from `preroll` before now so that the first words are
+    /// not lost. The voice was silenced in the same step. Where it cannot be done the port says so with `Input::OpenFailed` for `id`.
+    Adopt { watch: CaptureId, id: CaptureId, preroll: Duration },
 }
 
 /// What is known of the talk that the microphone is open for.
@@ -169,6 +184,18 @@ pub struct Machine {
     ask_waits: bool,
     /// What callbacks were let go of for naming something that is not open, and for coming twice.
     ignored: u32,
+    /// The sound path as the system last said it (`Input::Sound`).
+    sound: Sound,
+    /// Why cutting in was shut for what remains of this route, when what the watch met shut it.
+    shut: Option<Limit>,
+    /// The microphone, open for its level alone while a reply is said.
+    watch: Option<Watch>,
+    /// How many times a person was told apart from the voice while it was said.
+    onsets: u32,
+    /// The talk that was begun by a person cutting in, and when: until its words come it is not known that the guard was right.
+    adopted: Option<(CaptureId, Instant)>,
+    /// The same talk, until it ends: what it comes to says whether it was a person or the voice in the microphone.
+    cut_talk: Option<CaptureId>,
 }
 
 /// The most levels of the microphone that are kept for the live chart (`voice::LEVELS`).
@@ -203,6 +230,12 @@ impl Machine {
             kept: None,
             ask_waits: false,
             ignored: 0,
+            sound: Sound::default(),
+            shut: None,
+            watch: None,
+            onsets: 0,
+            adopted: None,
+            cut_talk: None,
         }
     }
 
@@ -266,6 +299,7 @@ impl Machine {
             kept: self.kept.clone(),
             ask_waits: self.ask_waits,
             reply_held: self.held.is_some(),
+            cut_in: self.cut_in(),
         }
     }
 
@@ -303,7 +337,9 @@ impl Machine {
             Input::Wake => {}
             Input::Quit => self.end(End::Quit, &mut fx),
             Input::Tick => self.tick(now, &mut fx),
+            Input::Sound(sound) => self.sounded(sound),
         }
+        self.sync_watch(now, &mut fx);
         fx
     }
 
@@ -522,6 +558,12 @@ impl Machine {
                 return;
             }
         }
+        let id = self.begin_capture(held, now);
+        fx.push(Effect::Open { id });
+    }
+
+    /// A talk that is listened to from now on: its number. What opens the microphone for it says so itself (`Effect::Open`, `Effect::Adopt`).
+    fn begin_capture(&mut self, held: bool, now: Instant) -> CaptureId {
         self.captures += 1;
         let id = CaptureId::new(self.call, self.captures);
         self.cap = Some(Cap { id, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None });
@@ -529,7 +571,7 @@ impl Machine {
         self.reopen_at = None;
         self.listening_since.get_or_insert(now);
         self.phase = Phase::Listening;
-        fx.push(Effect::Open { id });
+        id
     }
 
     fn drop_capture(&mut self, fx: &mut Vec<Effect>) {
@@ -559,7 +601,10 @@ impl Machine {
             fx.push(Effect::Cancel(cap.id));
         }
         match cap.last {
-            Some(text) => self.commit(text, now, fx),
+            Some(text) => {
+                self.cut_talk_ended(cap.id, &text, now);
+                self.commit(text, now, fx)
+            }
             None => {
                 self.tell(Notice::HeardNothing, now);
                 self.rest(now, Duration::ZERO);
@@ -568,6 +613,9 @@ impl Machine {
     }
 
     fn heard(&mut self, id: CaptureId, heard: Heard, now: Instant, fx: &mut Vec<Effect>) {
+        if self.is_watch(id) {
+            return self.watched(heard, now, fx);
+        }
         if self.cap.as_ref().is_none_or(|cap| cap.id != id) {
             self.ignored += 1;
             return;
@@ -630,6 +678,9 @@ impl Machine {
     }
 
     fn failed(&mut self, id: CaptureId, why: String, now: Instant, fx: &mut Vec<Effect>) {
+        if self.is_watch(id) {
+            return self.watch_lost(why, fx);
+        }
         let Some(cap) = self.cap.as_ref().filter(|cap| cap.id == id) else {
             self.ignored += 1;
             return;
@@ -637,6 +688,7 @@ impl Machine {
         // A recognizer that gave up on silence says so as a failure. Hands-free, with nothing heard in a stretch that was long enough to be a wait
         // and not a fault, that is only the quiet that it listens through: it begins again.
         let quiet = self.mode == Mode::HandsFree && cap.words.is_empty() && now.saturating_duration_since(cap.opened) >= Duration::from_secs(2);
+        self.adopted_failed(id, &why);
         self.drop_capture(fx);
         if quiet && self.phase == Phase::Listening {
             self.phase = Phase::Idle;
@@ -661,10 +713,14 @@ impl Machine {
     }
 
     fn mic_lost(&mut self, id: CaptureId, why: String, now: Instant, fx: &mut Vec<Effect>) {
+        if self.is_watch(id) {
+            return self.watch_lost(why, fx);
+        }
         if self.cap.as_ref().is_none_or(|cap| cap.id != id) {
             self.ignored += 1;
             return;
         }
+        self.adopted_failed(id, &why);
         self.drop_capture(fx);
         self.tell(Notice::Failed(why), now);
         if self.mode == Mode::HandsFree {
@@ -864,6 +920,14 @@ impl Machine {
         self.rest(now, self.cfg.timing.after_speech);
     }
 
+    /// Whether what was heard is the reply that was said, and still near enough to it to be its echo and no one's words.
+    fn is_the_replys_own(&self, text: &str, now: Instant) -> bool {
+        match &self.spoken {
+            Some(Spoken { text: spoken, until }) => until.is_none_or(|until| now <= until) && echo::is_echo(text, spoken),
+            None => false,
+        }
+    }
+
     /// The voice is stopped by the person: it stops and the microphone waits a moment less than after a reply that was said to its end.
     fn silence(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         self.silence_quietly(now, fx);
@@ -894,10 +958,7 @@ impl Machine {
             self.rest(now, Duration::ZERO);
             return;
         }
-        if let Some(Spoken { text: spoken, until }) = &self.spoken
-            && until.is_none_or(|until| now <= until)
-            && echo::is_echo(&text, spoken)
-        {
+        if self.is_the_replys_own(&text, now) {
             self.tell(Notice::Echo, now);
             self.rest(now, Duration::ZERO);
             return;
@@ -942,6 +1003,8 @@ impl Machine {
         if self.notice.as_ref().is_some_and(|(_, until)| until.is_some_and(|until| now >= until)) {
             self.notice = None;
         }
+        self.watch_starved(now, fx);
+        self.adopted_silent(now);
         match self.phase {
             Phase::Idle => {
                 if self.reopen_at.is_some_and(|at| now >= at) && self.can_listen() {

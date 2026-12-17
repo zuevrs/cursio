@@ -162,7 +162,7 @@ pub fn access_pane(standing: &crate::speech::Standing) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::super::turns::{Agent, Call, End, Notice};
+    use super::super::turns::{Agent, Call, CutIn, End, Notice};
     use super::*;
 
     #[test]
@@ -201,6 +201,7 @@ mod tests {
             kept: None,
             ask_waits: false,
             reply_held: false,
+            cut_in: CutIn::Off,
         }
     }
 

@@ -18,11 +18,16 @@
 //!   twice, nothing told again from the history. A question of the agent that waits on the screen is never answered by voice.
 //! - One thing speaks or listens at a time: the microphone is shut while a reply is said and for a moment after, and what it hears after that
 //!   is looked at for the voice's own words. Stopping the voice stops the voice and nothing else; the agent is stopped from the Thread.
+//! - The one exception is a choice of the person's, off until they make it (`Config::interrupt_by_voice`, `barge`): in hands-free, on a sound path that keeps the voice out of the
+//!   microphone and that was tried on real equipment (none was yet, so it is off in every build), the microphone is open for its level alone while a reply is said, the system's own
+//!   sign of an open microphone shows it, nothing it hears then is kept, recognized or sent until a person is heard, and it is shut again at once when it hears the voice instead.
+//!   Where that is not so, a key or the button cuts the voice short, as always, and the strip says what is missing.
 //!
 //! How a window uses it is written at `Turns` (`driver`). The order of it, which can be run with no devices and no clock, is `Machine`. The voice
 //! that reads is the Mac's own (`speak`), the microphone is the one that dictation has (`mic`), and what the system says it can and cannot do with
 //! the person's voice is `limits`.
 
+mod barge;
 mod clean;
 mod driver;
 mod echo;
@@ -30,20 +35,25 @@ mod ids;
 mod limits;
 mod machine;
 mod mic;
+mod onset;
 mod ports;
 mod reply;
+mod route;
 mod speak;
 mod state;
 mod thread;
 
+pub use barge::{CutIn, Limit, PROVEN, Platform, Processing, Proven, Route, Sound, Way, decide};
 pub use clean::{LeftOut, Speakable, speakable};
 pub use driver::{Refused, Submission, Turns};
 pub use ids::{Agent, Binding, Call, CaptureId, SpeechId, TurnId};
 pub use limits::{Limits, Place, recognition};
 pub use machine::{Effect, Input, Machine};
 pub use mic::SenseMic;
-pub use ports::{MicEvent, Microphone, Mute, Speaker};
+pub use onset::Tuning;
+pub use ports::{MicEvent, Microphone, Mute, Routes, Speaker};
 pub use reply::{Lost, ReplyTap, Seen};
+pub use route::{NoRoutes, SystemRoutes};
 pub use state::{
     Config, End, Facts, How, Kept, KeptWhy, Look, Mode, NoVoice, Notice, Pause, Phase, Refusal, Snapshot, Spoke, Submitted, Timing,
 };

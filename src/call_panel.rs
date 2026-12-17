@@ -5,7 +5,7 @@
 //! them. What it shows of the conversation is plain functions with tests (`voice::call`: the main button, the words of a notice, of a pause and of a hint); every word of it is the window's.
 
 use crate::voice::call::{Main, Unavailable};
-use crate::voice::turns::{End, How, Mode, NoVoice, Notice, Pause, Phase, Place as Where, Refusal, Snapshot};
+use crate::voice::turns::{CutIn, End, How, Limit, Mode, NoVoice, Notice, Pause, Phase, Place as Where, Platform, Refusal, Snapshot};
 
 /// What a person asks of the strip. The window does what each means; a press never does it there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,6 +183,28 @@ pub fn hint_words(snapshot: &Snapshot, agent: &str, key: &str) -> String {
     }
 }
 
+/// What is said of cutting a reply short by speaking over it, once the person has asked for it: that the microphone listens while the reply is read, or exactly why it does not. Nothing
+/// when they did not ask, which is the usual. The button that stops the voice is always the way, and the words say so.
+pub fn cut_in_words(cut_in: &CutIn) -> Option<String> {
+    let words = match cut_in {
+        CutIn::Off => return None,
+        CutIn::On(_) => tr!("The microphone listens while the reply is read. Speak to cut in"),
+        CutIn::Held(Limit::NotAsked) => return None,
+        CutIn::Held(Limit::NoPath(Platform::Windows)) => tr!("Cutting in by voice is not built for Windows yet. Use the Stop speaking button"),
+        CutIn::Held(Limit::NoPath(_)) => tr!("Cutting in by voice is not available here. Use the Stop speaking button"),
+        CutIn::Held(Limit::NotHandsFree) => tr!("Cutting in by voice needs hands-free. Use the Stop speaking button"),
+        CutIn::Held(Limit::NoWatch) => tr!("This microphone cannot be listened to while the reply is read. Use the Stop speaking button"),
+        CutIn::Held(Limit::Speakers) => tr!("Cutting in by voice is off on loudspeakers, which the microphone would hear. Use headphones or the Stop speaking button"),
+        CutIn::Held(Limit::UnknownRoute) => tr!("Cutting in by voice is off: it is not known where the sound goes. Use the Stop speaking button"),
+        CutIn::Held(Limit::OtherRoute) => tr!("Cutting in by voice is off on this output. Use the Stop speaking button"),
+        CutIn::Held(Limit::NotProven(_)) => tr!("Cutting in by voice is off until it is checked on this setup. Use the Stop speaking button"),
+        CutIn::Held(Limit::Leaks) => tr!("Cutting in by voice was shut because the microphone cannot tell the voice from other sounds. Use the Stop speaking button"),
+        CutIn::Held(Limit::Mic(_)) => tr!("Cutting in by voice was shut because the microphone cannot be listened to. Use the Stop speaking button"),
+        CutIn::Held(Limit::Mistook) => tr!("Cutting in by voice was shut because a sound was taken for you. Use the Stop speaking button"),
+    };
+    Some(words.to_string())
+}
+
 /// Why the conversation stands still, and what to do.
 pub fn pause_words(why: Pause, agent: &str) -> String {
     match why {
@@ -237,5 +259,34 @@ mod tests {
         for why in [Pause::Person, Pause::Inactive, Pause::Sleep, Pause::Target, Pause::Link, Pause::Permission, Pause::Uncertain, Pause::ReplyLost, Pause::Device] {
             assert!(!pause_words(why, agent).trim().is_empty(), "{why:?}");
         }
+    }
+
+    #[test]
+    fn cutting_in_says_nothing_unless_it_was_asked_for_and_then_says_why_it_is_not_so() {
+        use crate::voice::turns::Way;
+        assert_eq!(cut_in_words(&CutIn::Off), None);
+        assert_eq!(cut_in_words(&CutIn::Held(Limit::NotAsked)), None);
+        let held = [
+            Limit::NoPath(Platform::Windows),
+            Limit::NoPath(Platform::Other),
+            Limit::NotHandsFree,
+            Limit::NoWatch,
+            Limit::Speakers,
+            Limit::UnknownRoute,
+            Limit::OtherRoute,
+            Limit::NotProven(Way::Isolated),
+            Limit::Leaks,
+            Limit::Mic(String::new()),
+            Limit::Mistook,
+        ];
+        let mut said = std::collections::BTreeSet::new();
+        for limit in held {
+            let words = cut_in_words(&CutIn::Held(limit.clone())).unwrap_or_default();
+            assert!(!words.trim().is_empty(), "{limit:?}");
+            assert!(words.contains("Stop speaking"), "the button that stops the voice is always the way: {limit:?}");
+            said.insert(words);
+        }
+        assert_eq!(said.len(), 11, "each reason has its own words");
+        assert!(cut_in_words(&CutIn::On(Way::Isolated)).is_some());
     }
 }

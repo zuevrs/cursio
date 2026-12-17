@@ -1,0 +1,190 @@
+//! Cutting a reply short by speaking over it, as the order of a conversation holds it.
+//!
+//! What it holds to, in every state:
+//!
+//! - The microphone is open for a person while a reply is said only when all of this is so at once: the person asked for it, hands-free is on, the sound path as the system says it now
+//!   keeps the voice out and that way was tried on real equipment (`barge::decide`), a talk could be begun at this moment (`can_listen`: this Thread is in front and the one the
+//!   conversation was begun for, it is not muted, nothing else has the microphone, the Thread takes words and no question of the agent waits on the screen), and a reply is being said.
+//!   Where any of it stops being so, the microphone is shut in the very step that tells it. It is never opened for any other reason, and never while the conversation is paused.
+//! - It is a watch: the microphone is open for its level alone, with no recognizer behind it. What the port gives for it is a level, and anything else that comes with a watch's number is
+//!   let go of, unread. Words cannot be sent from a watch, because none were made. Nothing of what it hears is kept here: a level is a number that is looked at and forgotten.
+//! - What is told apart from the voice is a person who begins to speak: a stretch of level well above the room that lasts and swings as speech does (`onset`). A watch that cannot be opened,
+//!   that is lost, that gives no level, or whose room is so loud that nobody could be told from the voice (it leaks) shuts cutting in for the rest of the call or until the route
+//!   changes, and the voice goes on being said. The key and the button always cut the voice short, whatever happens to a watch.
+//! - A person who is told apart cuts the voice short in the very step that tells it, and the microphone of the watch becomes their talk (`Effect::Adopt`), with the sound from just before
+//!   the first word. The voice is silenced and nothing else is: the agent's task is not touched, nothing is approved and nothing is sent. What they say goes the way of every talk that
+//!   hands-free listens to: the phrase waits out its grace period and can be cancelled, and it is refused where the Thread cannot take words (a question of the agent on the screen)
+//!   and where it is the reply's own words. What the voice or the watch says late, by the number of what is no longer, is let go of and counted.
+//! - A cut that no words follow was made for something that is no person: cutting in is shut for the route, and the voice that was cut is not said again.
+
+use super::super::barge::{CutIn, Limit, Sound, Way, decide};
+use super::super::onset::{Onset, Sight};
+use super::*;
+
+/// The microphone, open for its level alone while a reply is said.
+pub(super) struct Watch {
+    pub(super) id: CaptureId,
+    /// What the levels come to: a person, or a room that cannot tell one.
+    onset: Onset,
+    /// When the person who was last told apart began, so that one stretch of speech is counted once.
+    person: Option<Instant>,
+}
+
+impl Machine {
+    /// The conversation wants to be told the sound path on every beat: only a person who asked to cut in by speaking has any use for it.
+    pub fn wants_sound(&self) -> bool {
+        self.cfg.interrupt_by_voice && !matches!(self.phase, Phase::Ended(_))
+    }
+
+    /// The watch that is open now, if one is.
+    pub fn watching(&self) -> Option<CaptureId> {
+        self.watch.as_ref().map(|watch| watch.id)
+    }
+
+    /// How many times a person was told apart from the voice while it was said (a test's way of seeing that speech was noticed and the voice's own leak was not).
+    pub fn onsets(&self) -> u32 {
+        self.onsets
+    }
+
+    /// What is said of cutting in: nothing unless it was asked for, and then that it is on, or exactly why it is not.
+    pub fn cut_in(&self) -> CutIn {
+        CutIn::of(&self.decision())
+    }
+
+    fn decision(&self) -> Result<Way, Limit> {
+        let way = decide(self.cfg.platform, self.cfg.interrupt_by_voice, self.mode == Mode::HandsFree, &self.sound, self.cfg.proven)?;
+        match &self.shut {
+            Some(limit) => Err(limit.clone()),
+            None => Ok(way),
+        }
+    }
+
+    /// The system says where the voice goes now. A route that is not the one that was measured gives what shut cutting in another chance.
+    pub(super) fn sounded(&mut self, sound: Sound) {
+        if sound.route != self.sound.route {
+            self.shut = None;
+        }
+        self.sound = sound;
+    }
+
+    /// The microphone is open for its level alone exactly while a person could cut in, and is shut in the very step in which any of it stops being so.
+    pub(super) fn sync_watch(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        let wanted = self.phase == Phase::Speaking && self.can_listen() && self.decision().is_ok();
+        match (self.watch.is_some(), wanted) {
+            (false, true) => {
+                self.captures += 1;
+                let id = CaptureId::new(self.call, self.captures);
+                self.watch = Some(Watch { id, onset: Onset::new(self.cfg.tuning.clone(), now), person: None });
+                fx.push(Effect::Watch { id });
+            }
+            (true, false) => {
+                if let Some(watch) = self.watch.take() {
+                    fx.push(Effect::Unwatch(watch.id));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether `id` names the watch that is open now.
+    pub(super) fn is_watch(&self, id: CaptureId) -> bool {
+        self.watch.as_ref().is_some_and(|watch| watch.id == id)
+    }
+
+    /// What the watch says. It has no recognizer: a level is all it gives, and what else it claims to say is let go of, unread.
+    pub(super) fn watched(&mut self, heard: Heard, now: Instant, fx: &mut Vec<Effect>) {
+        match heard {
+            Heard::Level(level) => self.watch_level(level, now, fx),
+            Heard::Failed(why) => self.watch_lost(why, fx),
+            Heard::Access(answer) => self.access(answer, now, fx),
+            Heard::Words(_) | Heard::Said(_) => self.ignored += 1,
+        }
+    }
+
+    /// A level of the microphone: a person who begins to speak is counted, and a voice or a room that cannot be told from one shuts the microphone.
+    fn watch_level(&mut self, level: f32, now: Instant, fx: &mut Vec<Effect>) {
+        let Some(watch) = &mut self.watch else { return };
+        match watch.onset.feed(level, now) {
+            Sight::Nothing => {}
+            Sight::Leak => self.shut_cut_in(Limit::Leaks, fx),
+            Sight::Person { began } => {
+                if watch.person != Some(began) {
+                    watch.person = Some(began);
+                    self.person_cuts_in(began, now, fx);
+                }
+            }
+        }
+    }
+
+    /// A person was told apart from the voice, over it. The voice is silenced, and the microphone that was open for its level becomes their talk, from just before they began.
+    fn person_cuts_in(&mut self, began: Instant, now: Instant, fx: &mut Vec<Effect>) {
+        let Some(watch) = self.watch.take() else { return };
+        self.onsets += 1;
+        let preroll = watch.onset.preroll(began, now);
+        self.silence_quietly(now, fx);
+        let id = self.begin_capture(false, now);
+        // The quiet that ends a hands-free listening is counted from the cut and not from a talk that was over long ago.
+        self.listening_since = Some(now);
+        self.adopted = Some((id, now));
+        self.cut_talk = Some(id);
+        fx.push(Effect::Adopt { watch: watch.id, id, preroll });
+    }
+
+    /// The talk that a cut began has had no words for as long as it may: the guard took a sound for a person, and is shut. Words that came show that it was right.
+    pub(super) fn adopted_silent(&mut self, now: Instant) {
+        let Some((id, at)) = self.adopted else { return };
+        match self.cap.as_ref().filter(|cap| cap.id == id) {
+            Some(cap) if !cap.words.is_empty() => self.adopted = None,
+            Some(_) if now.saturating_duration_since(at) >= self.cfg.tuning.words_within => {
+                self.adopted = None;
+                self.shut = Some(Limit::Mistook);
+            }
+            Some(_) => {}
+            // The talk is over, by the person's own doing or by what came of it: nothing was shown wrong.
+            None => self.adopted = None,
+        }
+    }
+
+    /// The talk that a cut began has said its last words: if they are the reply's own, what was told for a person was the voice in the microphone, and cutting in is shut for the route.
+    pub(super) fn cut_talk_ended(&mut self, id: CaptureId, text: &str, now: Instant) {
+        if self.cut_talk != Some(id) {
+            return;
+        }
+        self.cut_talk = None;
+        if self.is_the_replys_own(&squeezed(text), now) {
+            self.shut = Some(Limit::Leaks);
+        }
+    }
+
+    /// The talk that a cut began failed, or the microphone went: with no words yet, cutting in is shut for the reason that was given.
+    pub(super) fn adopted_failed(&mut self, id: CaptureId, why: &str) {
+        let Some((adopted, _)) = self.adopted else { return };
+        if adopted != id {
+            return;
+        }
+        self.adopted = None;
+        if self.cap.as_ref().is_none_or(|cap| cap.words.is_empty()) {
+            self.shut = Some(Limit::Mic(why.to_string()));
+        }
+    }
+
+    /// A microphone that has given no level for as long as it may is dead, and cannot tell anyone from the voice: it is shut. Asked on every beat.
+    pub(super) fn watch_starved(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.watch.as_ref().is_some_and(|watch| watch.onset.starved(now)) {
+            self.shut_cut_in(Limit::Mic(String::new()), fx);
+        }
+    }
+
+    /// The microphone could not be opened for the watch, or went away. Cutting in is shut until the route changes; the voice goes on.
+    pub(super) fn watch_lost(&mut self, why: String, fx: &mut Vec<Effect>) {
+        self.shut_cut_in(Limit::Mic(why), fx);
+    }
+
+    /// The watch is shut and cutting in stays shut, with its reason, until the route changes.
+    fn shut_cut_in(&mut self, limit: Limit, fx: &mut Vec<Effect>) {
+        if let Some(watch) = self.watch.take() {
+            fx.push(Effect::Unwatch(watch.id));
+        }
+        self.shut = Some(limit);
+    }
+}

@@ -3,7 +3,7 @@
 //! tests (`window_tests/voice_strip.rs`) hold what is drawn and pressed.
 
 use super::*;
-use crate::voice::turns::{Agent, Binding, Call, End, Kept, KeptWhy, Notice, Pause, Refusal};
+use crate::voice::turns::{Agent, Binding, Call, CutIn, End, Kept, KeptWhy, Notice, Pause, Refusal};
 
 fn snapshot(phase: Phase) -> Snapshot {
     Snapshot {
@@ -22,6 +22,7 @@ fn snapshot(phase: Phase) -> Snapshot {
         kept: None,
         ask_waits: false,
         reply_held: false,
+        cut_in: CutIn::Off,
     }
 }
 
@@ -164,6 +165,22 @@ fn the_words_heard_are_shown_from_their_newest_end_and_the_words_read_from_their
     speaking.saying = Some(talk.into());
     let read = plan(&model(speaking), 360.0);
     assert!(read.said.ends_with('\u{2026}') && talk.starts_with(read.said.trim_end_matches('\u{2026}')), "the voice begins at the start: {:?}", read.said);
+}
+
+#[test]
+fn a_person_who_asked_to_cut_in_by_speaking_is_told_what_holds_under_the_words_that_are_read() {
+    use crate::voice::turns::{Limit, Way};
+    let mut speaking = snapshot(Phase::Speaking);
+    speaking.saying = Some("The suite is green.".into());
+    assert_eq!(plan(&model(speaking.clone()), 780.0).said, "The suite is green.", "a conversation that did not ask for it says nothing of it");
+    speaking.cut_in = CutIn::Held(Limit::Speakers);
+    let held = plan(&model(speaking.clone()), 780.0);
+    let why = call_panel::cut_in_words(&speaking.cut_in).unwrap_or_default();
+    assert!(held.said.starts_with("The suite is green.") && held.said.ends_with(&why) && !why.is_empty(), "{:?}", held.said);
+    assert!(!held.warn, "it is not a warning: the voice goes on and the button stops it");
+    speaking.cut_in = CutIn::On(Way::Isolated);
+    let on = call_panel::cut_in_words(&speaking.cut_in).unwrap_or_default();
+    assert!(!on.is_empty() && plan(&model(speaking), 780.0).said.contains(&on));
 }
 
 #[test]

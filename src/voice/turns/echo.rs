@@ -3,6 +3,10 @@
 //! The first guard against an echo is that the microphone is never open while a reply is said (half duplex). This is the second: words heard soon
 //! after a reply that are nearly all of its words in the same order are the room giving it back, and no one's answer. It is meant to be hard to
 //! trip: a person who answers a question by saying a few of its words ("run the tests") is not an echo, and only long, nearly whole copies are.
+//!
+//! It is the last guard and not a way of cutting in. A comparison of words can drop a phrase that was heard back, after the voice was already
+//! in the recognizer; it cannot keep the voice out of the microphone, and a person who speaks over a voice that leaks gets neither. What lets a
+//! person speak over the voice is a sound path that keeps the voice out (`barge`), and this check is not counted in it.
 
 /// The fewest words that can be taken for an echo.
 const LEAST_WORDS: usize = 6;

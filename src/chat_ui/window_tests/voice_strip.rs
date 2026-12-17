@@ -10,7 +10,7 @@ use super::message_time::{Boxes, at, said, user};
 use super::*;
 use crate::call_panel::{CallPanelEvent, Model, What};
 use crate::chat::{Event, How};
-use crate::voice::turns::{Agent, Binding, Call, Mode, Notice, Pause, Phase, Snapshot};
+use crate::voice::turns::{Agent, Binding, Call, CutIn, Mode, Notice, Pause, Phase, Snapshot};
 use gpui_kit::test::TestEventExt;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -32,6 +32,7 @@ fn snapshot(phase: Phase) -> Snapshot {
         kept: None,
         ask_waits: false,
         reply_held: false,
+        cut_in: CutIn::Off,
     }
 }
 

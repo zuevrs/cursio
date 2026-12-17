@@ -1,6 +1,8 @@
 //! What a conversation can be, how it is set, and what it says of itself.
 
+use super::barge::{CutIn, PROVEN, Platform, Proven};
 use super::ids::{Binding, Call};
+use super::onset::Tuning;
 use std::time::Duration;
 
 /// How the person talks.
@@ -307,12 +309,31 @@ pub struct Config {
     pub on_device: bool,
     /// The most that is read aloud of one reply, in characters; the rest is on the screen.
     pub most_spoken: usize,
+    /// The person has asked to cut a reply short by speaking over it (`barge`). It is off unless they ask, and asking is not enough: it also needs hands-free, a sound path that
+    /// keeps the voice out of the microphone and a way that was tried on real equipment. Where any of it is missing the voice is cut by a key or the button, as always.
+    pub interrupt_by_voice: bool,
+    /// The system this conversation runs on, for what is built to listen while the voice is on.
+    pub platform: Platform,
+    /// The ways that were tried on real equipment (`PROVEN`). A test sets its own.
+    pub proven: Proven,
+    /// The numbers of the guard that tells a person who speaks from the room once cutting in is on (`onset`): a first guess, to be tuned on real equipment.
+    pub tuning: Tuning,
     pub timing: Timing,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { hands_free: false, language: String::new(), on_device: true, most_spoken: 1600, timing: Timing::default() }
+        Config {
+            hands_free: false,
+            language: String::new(),
+            on_device: true,
+            most_spoken: 1600,
+            interrupt_by_voice: false,
+            platform: Platform::here(),
+            proven: PROVEN,
+            tuning: Tuning::default(),
+            timing: Timing::default(),
+        }
     }
 }
 
@@ -343,4 +364,6 @@ pub struct Snapshot {
     pub ask_waits: bool,
     /// A reply came while the conversation was paused and is read when it is resumed.
     pub reply_held: bool,
+    /// Whether the person may cut a reply short by speaking over it: `Off` unless they asked, and then on, or exactly why it is not (`barge`).
+    pub cut_in: CutIn,
 }

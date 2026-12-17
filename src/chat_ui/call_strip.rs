@@ -166,7 +166,11 @@ fn said_of(model: &Model, snapshot: &Snapshot, width: f32) -> (String, bool) {
     }
     match snapshot.phase {
         Phase::Speaking => match snapshot.saying.as_deref().filter(|said| !said.trim().is_empty()) {
-            Some(saying) => (read(saying, width), false),
+            // A person who asked to cut in by speaking is told what holds: that the microphone listens, or exactly why it does not.
+            Some(saying) => match call_panel::cut_in_words(&snapshot.cut_in) {
+                Some(cut) => (format!("{}\n{}", read(saying, width), cut), false),
+                None => (read(saying, width), false),
+            },
             None => (hint, false),
         },
         // The phrase that is about to go is shown with what the person may do with it.

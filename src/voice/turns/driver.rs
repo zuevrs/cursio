@@ -14,9 +14,11 @@
 //!
 //! `snapshot` is what to draw. Nothing in here draws, waits or blocks.
 
+use super::barge::Sound;
 use super::ids::{Binding, Call, TurnId};
 use super::machine::{Effect, Input, Machine};
-use super::ports::{MicEvent, Microphone, Mute, Speaker};
+use super::ports::{MicEvent, Microphone, Mute, Routes, Speaker};
+use super::route::{NoRoutes, SystemRoutes};
 use super::reply::ReplyTap;
 use super::state::{Config, Look, Snapshot, Spoke, Submitted};
 use crate::chat::Event;
@@ -43,6 +45,7 @@ pub enum Refused {
 pub struct Turns {
     mic: Box<dyn Microphone>,
     speaker: Box<dyn Speaker>,
+    routes: Box<dyn Routes>,
     tap: ReplyTap,
     machine: Option<Machine>,
     language: String,
@@ -51,12 +54,24 @@ pub struct Turns {
 
 impl Turns {
     pub fn new(mic: Box<dyn Microphone>, speaker: Box<dyn Speaker>) -> Turns {
-        Turns { mic, speaker, tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true }
+        Turns { mic, speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true }
     }
 
     /// A conversation by the system's own microphone and recognizer, and, where the build has one, its voice.
     pub fn system() -> Turns {
-        Turns::new(Box::new(super::mic::SenseMic::system()), super::speak::system())
+        Turns::new(Box::new(super::mic::SenseMic::system()), super::speak::system()).with_routes(Box::new(SystemRoutes))
+    }
+
+    /// The conversation is told where the voice goes by `routes`. Without it the route is not known, which is no claim either way (`Route::Unknown`).
+    pub fn with_routes(mut self, routes: Box<dyn Routes>) -> Turns {
+        self.routes = routes;
+        self
+    }
+
+    /// The sound path now: where the voice goes, what the open capture says is done to its sound, and whether the microphone can be watched. It asks the system and
+    /// opens nothing. What it comes to is `barge::decide`'s, and the conversation is not told it unless the person asked to cut in by speaking.
+    pub fn sound(&mut self) -> Sound {
+        Sound { route: self.routes.route(), processing: self.mic.processing(), watch: self.mic.can_watch() }
     }
 
     /// A conversation with no voice: replies are shown and not read.
@@ -192,9 +207,9 @@ impl Turns {
         self.run([Input::MicTaken(taken)], now)
     }
 
-    /// The microphone was taken away from an open capture (a device was unplugged, the input changed).
+    /// The microphone was taken away from an open capture or a watch (a device was unplugged, the input changed).
     pub fn mic_lost(&mut self, why: String, now: Instant) {
-        let Some(capture) = self.machine.as_ref().and_then(Machine::open_capture) else { return };
+        let Some(capture) = self.machine.as_ref().and_then(|machine| machine.open_capture().or_else(|| machine.watching())) else { return };
         self.run([Input::MicLost { capture, why }], now);
     }
 
@@ -234,6 +249,11 @@ impl Turns {
             return None;
         }
         let mut inputs: Vec<Input> = Vec::new();
+        // The route comes first: a headset that was pulled out is known before what the microphone then heard of the voice.
+        if self.machine.as_ref().is_some_and(Machine::wants_sound) {
+            let sound = self.sound();
+            inputs.push(Input::Sound(sound));
+        }
         for event in self.mic.poll() {
             inputs.push(match event {
                 MicEvent::Heard(capture, heard) => Input::Heard { capture, heard },
@@ -252,6 +272,8 @@ impl Turns {
     fn run(&mut self, inputs: impl IntoIterator<Item = Input>, now: Instant) -> Option<Submission> {
         let mut queue: std::collections::VecDeque<Input> = inputs.into_iter().collect();
         let mut out = None;
+        // The voice could not be begun: the microphone is not opened to listen for a person over a voice that is not said.
+        let mut voiceless = false;
         while let Some(input) = queue.pop_front() {
             let Some(machine) = self.machine.as_mut() else { break };
             for effect in machine.step(input, now) {
@@ -276,12 +298,31 @@ impl Turns {
                         out = Some(Submission { turn, text });
                     }
                     Effect::Speak { id, text } => {
+                        voiceless = false;
                         if let Err(why) = self.speaker.speak(id, &text, &self.language) {
+                            voiceless = true;
                             queue.push_back(Input::Spoke { speech: id, how: Spoke::Failed(why) });
                         }
                     }
                     Effect::Silence(id) => self.speaker.stop(id),
                     Effect::Disarm => self.tap.disarm(),
+                    // A watch never asks the person: the question is for a talk that they began. Where the system was not asked yet, or said no, there is no watch.
+                    Effect::Watch { .. } if voiceless => {}
+                    Effect::Watch { id } => match self.mic.access() {
+                        Access::Ready => {
+                            if let Err(why) = self.mic.watch(id) {
+                                queue.push_back(Input::OpenFailed { capture: id, why });
+                            }
+                        }
+                        Access::Undecided => queue.push_back(Input::OpenFailed { capture: id, why: String::new() }),
+                        Access::Refused(why) => queue.push_back(Input::OpenFailed { capture: id, why }),
+                    },
+                    Effect::Unwatch(id) => self.mic.unwatch(id),
+                    Effect::Adopt { watch, id, preroll } => {
+                        if let Err(why) = self.mic.adopt(watch, id, preroll) {
+                            queue.push_back(Input::OpenFailed { capture: id, why });
+                        }
+                    }
                 }
             }
         }
