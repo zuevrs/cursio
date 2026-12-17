@@ -1,12 +1,12 @@
 //! The pictures of a message are ONE row of small square thumbnails (design14_media_row), in the field that is being written, in the message
 //! that was sent and in the box that edits it: a picture is a thumbnail and no card, a file and what an `@` mention read stay cards, the x on
 //! a thumbnail's corner takes off the picture that it stands on and none other, and the order that the attachments were put in is the order
-//! that each row has. The rules under the drawing (which is a thumbnail, how a row wraps) are `tests/media_row.rs`.
+//! that each row has. The rules under the drawing (which is a thumbnail) are `tests/media_row.rs`; where a row of them ends is `window_tests/attach_row.rs`.
 use super::*;
-use crate::chat_ui::media_row::{GAP, HANG, THUMB, rows_for};
+use crate::chat_ui::media_row::{GAP, HANG, THUMB};
 
 /// The smallest picture there is: a 1 x 1 PNG.
-const TINY_PNG: [u8; 67] = [
+pub(super) const TINY_PNG: [u8; 67] = [
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06,
     0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D,
     0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
@@ -49,45 +49,20 @@ fn a_picture_in_the_field_is_one_thumbnail_and_no_card_and_a_file_and_a_mention_
         });
         assert_eq!(view.read(cx).attached().len(), 4, "{:?}", view.read(cx).attached());
         let boxes = frames_of(window, cx);
-        // The files are [picture, file, picture, mention]: the pictures are the squares of one row, in the order that they were put in, with the
-        // file that stood between them not in the row.
-        let (first, second) = (boxes["chat-file-0"], boxes["chat-file-2"]);
+        // The files are [picture, file, picture, mention]: ONE row, in the order that they were put in (`attach_row`). The pictures are squares, the file and the mention are cards, and all four
+        // stand on one line, side by side with the gap between.
+        let (first, card, second, pill) = (boxes["chat-file-0"], boxes["chat-file-1"], boxes["chat-file-2"], boxes["chat-context-3"]);
         assert!(is_square(first) && is_square(second), "a picture is a square of {THUMB}: {first:?} {second:?}");
-        assert!((first.1 - second.1).abs() < 0.5, "one row: {first:?} {second:?}");
-        assert!((second.0 - (first.0 + THUMB + GAP)).abs() < 0.5, "side by side with the gap between: {first:?} {second:?}");
-        assert!(is_inside(first, boxes["chat-file-row"]) && is_inside(second, boxes["chat-file-row"]), "the row holds them");
-        // The file is a card, wider than a thumbnail, and so is the mention; both stand under the row.
-        let (card, pill) = (boxes["chat-file-1"], boxes["chat-context-3"]);
         assert!(card.2 > THUMB + 20.0 && pill.2 > THUMB + 20.0, "cards: {card:?} {pill:?}");
-        assert!(card.1 >= first.1 + THUMB - 0.5 && pill.1 >= first.1 + THUMB - 0.5, "the cards are under the row: {card:?} {pill:?} {first:?}");
+        let line = [first, card, second, pill];
+        assert!(line.windows(2).all(|pair| ((pair[0].1 + pair[0].3) - (pair[1].1 + pair[1].3)).abs() < 1.0), "one line: {line:?}");
+        assert!((card.0 - (first.0 + THUMB + GAP)).abs() < 0.5, "side by side with the gap between: {first:?} {card:?}");
+        assert!((second.0 - (card.0 + card.2 + GAP)).abs() < 0.5, "the second picture stands after the file that went along before it: {card:?} {second:?}");
+        assert!(line.iter().all(|one| is_inside(*one, boxes["chat-file-row"])), "the row holds them: {line:?} {:?}", boxes["chat-file-row"]);
         // A picture has no card and so no badge; the file has the badge of what it weighs.
         let names: Vec<&String> = boxes.keys().collect();
         assert!(!boxes.contains_key("chat-file-weight-0") && !boxes.contains_key("chat-file-weight-2"), "no badge on a picture: {names:?}");
         assert!(boxes.contains_key("chat-file-weight-1"), "the file's badge: {names:?}");
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn a_row_of_thumbnails_wraps_at_the_width_of_the_pane_as_the_rule_says(cx: &mut TestAppContext) {
-    let pictures: Vec<PathBuf> = (0..8).map(|n| a_picture(&format!("wrap-{n}.png"))).collect();
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![Event::Takes { image: true }]);
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, cx| view.attach(&pictures, cx));
-        assert_eq!(view.read(cx).attached().len(), 8);
-        for width in [860.0, 520.0, 420.0, 360.0, 330.0] {
-            window.resize(gpui_kit::size(px(width), px(760.0)));
-            window.bounds_changed(cx);
-            let boxes = frames_of(window, cx);
-            let row = boxes["chat-file-row"];
-            let mut ys: Vec<i32> = (0..8).map(|n| boxes[&format!("chat-file-{n}")].1.round() as i32).collect();
-            ys.dedup();
-            assert_eq!(ys.len(), rows_for(8, row.2), "at {width}: a row {} wide holds its thumbnails in {ys:?}", row.2);
-            for n in 0..8 {
-                let thumb = boxes[&format!("chat-file-{n}")];
-                assert!(is_square(thumb) && is_inside(thumb, row), "at {width}: thumbnail {n} {thumb:?} in {row:?}");
-            }
-        }
     })
     .unwrap();
 }
@@ -135,7 +110,7 @@ fn the_x_of_a_thumbnail_takes_off_that_picture_and_none_other_and_the_rest_keep_
         // The one that was after it has its place, in the row and in the list.
         let boxes = frames_of(window, cx);
         assert!(boxes.contains_key("chat-file-0") && boxes.contains_key("chat-file-2") && !boxes.contains_key("chat-file-3"), "{:?}", boxes.keys().collect::<Vec<_>>());
-        assert!((boxes["chat-file-2"].0 - (boxes["chat-file-0"].0 + THUMB + GAP)).abs() < 0.5, "the pictures that are left stand side by side");
+        assert!((boxes["chat-file-2"].0 - (boxes["chat-file-1"].0 + boxes["chat-file-1"].2 + GAP)).abs() < 0.5, "the picture that is left stands after the file that went along before it, in the same row");
         click_named(window, cx, "chat-file-0-remove");
         assert_eq!(view.read(cx).attached(), [text_of(&notes), text_of(&c)]);
     })
@@ -239,7 +214,12 @@ fn the_box_that_edits_a_message_shows_its_pictures_as_thumbnails_and_the_x_takes
         let edit = boxes["msg-edit-box-0"];
         let (first, file, second) = (boxes["msg-edit-file-0-0"], boxes["msg-edit-file-0-1"], boxes["msg-edit-file-0-2"]);
         assert!(is_square(first) && is_square(second) && is_inside(first, edit) && is_inside(second, edit), "{first:?} {second:?} in {edit:?}");
-        assert!(file.2 > THUMB + 20.0 && file.1 >= first.1 + THUMB - 0.5, "the file is a card under the row: {file:?}");
+        assert!(file.2 > THUMB + 20.0, "the file is a card: {file:?}");
+        let line = [first, file, second];
+        assert!(
+            line.windows(2).all(|pair| ((pair[0].1 + pair[0].3) - (pair[1].1 + pair[1].3)).abs() < 1.0 && pair[0].0 + pair[0].2 <= pair[1].0 + 0.5),
+            "the pictures and the file stand in one line, in the order that they went along in: {line:?}"
+        );
         assert!(boxes.contains_key("msg-edit-file-0-0-remove") && boxes.contains_key("msg-edit-file-0-2-remove"), "an x on each picture");
         // The x of the second picture takes that one off and leaves the file and the first.
         click_named(window, cx, "msg-edit-file-0-2-remove");

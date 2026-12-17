@@ -413,6 +413,30 @@ pub fn source_fitted(path: impl Into<PathBuf>, points: (f32, f32)) -> ImageSourc
     }))
 }
 
+/// Lets go of every copy that is held of the picture in the file at `path`, at whatever size it is held, and gives their textures back, so that the next frame that draws it reads the file again. It is
+/// for a file that was written since it was last read: the cache keeps a picture by the name of its file and does not look at the file again for as long as it holds it.
+pub fn forget(cx: &mut App, path: &Path) {
+    if !cx.has_global::<Pictures>() {
+        return;
+    }
+    cx.update_global::<Pictures, _>(|pictures, cx| {
+        let mut at = 0;
+        while at < pictures.held.len() {
+            if pictures.held[at].path != path {
+                at += 1;
+                continue;
+            }
+            let held = pictures.held.remove(at);
+            if let Some(Ok(image)) = held.decoded() {
+                cx.drop_image(image, None);
+            }
+            if let Some(Some(mended)) = held.mended {
+                cx.drop_image(mended, None);
+            }
+        }
+    });
+}
+
 /// The steps, in pixels, that the room of a box is rounded up to: the scale of a screen at 1.5 and at 2 are not two sizes to hold a picture at.
 const FIT_STEP: u32 = 16;
 

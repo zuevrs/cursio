@@ -205,8 +205,12 @@ mod start_card;
 use cards::*;
 // The age from which an agent's start says its seconds: the page of a session that opens counts from the same second as the line of a new Thread's start.
 pub(crate) use cards::count_from_for;
-// The pictures that go along with a message: one row of small square thumbnails, and which attachment is which.
+// The pictures that go along with a message: small square thumbnails, and which attachment is which.
 mod media_row;
+// The files that go along with a message: ONE row of them, the chip that counts what the row has no room for, and the complete list.
+mod attach_row;
+// The picture that an answer names, looked at where the pointer rests on its chip or the keyboard comes to it, without opening it.
+mod peek;
 // The words in angle brackets that are not tags (`Vec<String>`, `<your-key>`), set so that the library shows them as they were written.
 mod angles;
 // A reader a few points from the end of the Thread who opens or shuts a row stays at its end.
@@ -1176,7 +1180,11 @@ fn not_attached_words(name: &str, why: &str) -> String {
 struct PicturePreview {
     path: PathBuf,
     caption: Option<String>,
+    /// What the file is, under the caption: the size of its picture and what it weighs (`peek::facts_words`).
+    facts: Option<String>,
     gone: bool,
+    /// Whether the picture is held at the size of this box (`picture_cache::source_fitted`) and not at the size of its file: a card that is made for a picture that nobody asked to keep.
+    fitted: bool,
     theme: Theme,
 }
 
@@ -1192,7 +1200,8 @@ impl Render for PicturePreview {
         } else {
             // A file that has the name of a picture and is none (a pointer of Git LFS, a page that a download saved under that name) says so, and is not an empty box.
             let theme = self.theme;
-            img(crate::picture_cache::source(self.path.clone()))
+            let source = if self.fitted { crate::picture_cache::source_fitted(self.path.clone(), (280.0, 200.0)) } else { crate::picture_cache::source(self.path.clone()) };
+            img(source)
                 .w(px(280.0))
                 .h(px(200.0))
                 .shaped(Form::Chip)
@@ -1212,6 +1221,9 @@ impl Render for PicturePreview {
                         div().w(px(280.0)).pt(px(S1)).truncate().text_size(px(META)).text_color(dim(self.theme)).child(SharedString::from(name)),
                         || "chat-picture-name".to_string(),
                     )
+                }))
+                .children(self.facts.clone().map(|facts| {
+                    named(div().w(px(280.0)).truncate().text_size(px(META)).text_color(dim(self.theme)).child(SharedString::from(facts)), || "chat-picture-facts".to_string())
                 })),
         )
     }
@@ -1224,7 +1236,7 @@ fn picture_tip(path: PathBuf, caption: Option<String>, theme: Theme) -> impl Fn(
         // Looked at when the pointer has come to rest and the larger picture is asked for, not at each frame of the row, and asked on a thread of its own and waited for a blink (`stuck_disk`): a picture on a
         // mount that does not answer is not known to be gone, and the preview is made for it (its own reading is on another thread).
         let gone = crate::stuck_disk::exists_in("picture", &path) == Some(false);
-        cx.new(|_| PicturePreview { path, caption, gone, theme }).into()
+        cx.new(|_| PicturePreview { path, caption, facts: None, gone, fitted: false, theme }).into()
     }
 }
 
@@ -1675,6 +1687,10 @@ pub struct ChatView {
     /// When the chip of each of those was first drawn, so that one that has just come arrives (`view_offers::arriving`). None until the first frame: a draft that is
     /// restored with its files does not bring them in.
     file_seen: RefCell<Option<Vec<(String, Instant)>>>,
+    /// What the rows of files that go along keep from one frame to the next: the room each measured, where its chip `More` stood, and the list that is open (`attach_row`).
+    attach: attach_row::Kept,
+    /// The card of the picture that a chip or a link of an answer names, while the pointer rests on it or the keyboard is on it (`peek`).
+    peek: peek::Peek,
     /// The messages that were sent here, for the arrow up to bring back.
     recall: Recall,
     /// Whether the agent is on this computer, where the files are: a file is sent as where it is.
@@ -2574,6 +2590,8 @@ impl ChatView {
             ask,
             files: Vec::new(),
             file_seen: RefCell::new(None),
+            attach: attach_row::Kept::default(),
+            peek: peek::Peek::default(),
             recall: Recall::default(),
             local,
             machine: None,

@@ -1301,16 +1301,28 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let called = pasted_names(&paths, &pasted_dir());
     let pastes = paste_chip::names(&paths);
     let stand = media_row::places(files.iter().map(|path| media_row::look_of(path, false)));
+    // Each of the two rows of files holds the files that have room in it, in the order that they went along in, and ends in `More N` where it has not room for all: the chip opens the
+    // complete list of the message (`attach_row`). Only the files that stand in a row are built.
+    let (pictures_room, cards_room) = view
+        .read_with(cx, |this, _| (this.attach_room(attach_row::Kind::SentPictures), this.attach_room(attach_row::Kind::SentCards)))
+        .unwrap_or((attach_row::guess_of(attach_row::Kind::SentPictures, COLUMN), attach_row::guess_of(attach_row::Kind::SentCards, COLUMN)));
+    let more_of = |kind: attach_row::Kind, hidden: usize, cx: &mut App| {
+        let strip = attach_row::Strip { kind, ix };
+        let stop = view.read_with(cx, |this, cx| this.stop_handle(&strip.chip_name(), cx)).unwrap_or_else(|_| cx.focus_handle());
+        attach_row::more_chip(strip, hidden, stop, theme, view)
+    };
     let thumbs_row = (!stand.thumbs.is_empty()).then(|| {
-        let thumbs = stand.thumbs.iter().map(|&at| {
+        let plan = attach_row::plan(&vec![media_row::THUMB; stand.thumbs.len()], pictures_room);
+        let thumbs = stand.thumbs.iter().take(plan.shown).map(|&at| {
             let name = format!("user-file-{}", ix * 100 + at);
             let thumb = media_row::thumbnail(&files[at], called[at].as_deref(), None, ("user-file-chip", ix * 100 + at), &name, None, None, theme);
             // What the person sent has the menu of a picture at the right button and the viewer at a double click.
             let (held, unseen) = (ThreadPicture::file(PathBuf::from(&files[at]), called[at].as_deref().unwrap_or("")), std::rc::Rc::new(std::cell::Cell::new(false)));
             let thumb = picture_menu::looked_at(picture_menu::handed(thumb, held.clone(), view, &unseen), held, view, &unseen);
-            named(thumb, move || name)
+            named(thumb, move || name).into_any_element()
         });
-        named(div().w_full().flex().flex_wrap().gap(px(media_row::GAP)).children(thumbs), move || format!("user-file-row-{ix}"))
+        let more = (plan.hidden > 0).then(|| more_of(attach_row::Kind::SentPictures, plan.hidden, cx));
+        named(attach_row::line(attach_row::Kind::SentPictures, thumbs.collect(), more, false, view), move || format!("user-file-row-{ix}"))
     });
     let (words_row, alone_row) = if has_words { (thumbs_row, None) } else { (None, thumbs_row) };
     let card = has_words.then(|| {
@@ -1432,15 +1444,19 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     });
     // The files that are cards are above the words, at the same edge. What the window kept for the message (a mention, a picked element)
     // weighs what it did in the field: read once (`kept_weight`), and not at each frame, which builds this row again.
-    let cards = stand.cards.iter().map(|&at| {
+    let card_plan = attach_row::plan(&vec![attach_row::card_width(false); stand.cards.len()], cards_room);
+    let cards = stand.cards.iter().take(card_plan.shown).enumerate().map(|(place, &at)| {
         let name = format!("user-file-{}", ix * 100 + at);
         let (size, lines) = kept_weight(&files[at]);
         let card = view_passages::sent_card(&files[at], ("user-file", ix * 100 + at), theme)
-            .unwrap_or_else(|| file_card(&files[at], pastes[at].as_deref(), size, lines, ("user-file", ix * 100 + at), theme));
+            .unwrap_or_else(|| file_card(&files[at], pastes[at].as_deref(), size, lines, ("user-file", ix * 100 + at), theme))
+            .when_some(card_plan.squeeze.filter(|_| place == 0), |card, width| card.w(px(width)));
         // A quote of an earlier Thread shows that Thread at the passage when it is pressed (or taken by Tab and pressed by Return).
         let chip = view_passages::quote_door(file_chip(card, ("user-file-chip", ix * 100 + at)), &files[at], ix * 100 + at, view, cx, theme);
-        named(chip, move || name)
+        named(chip, move || name).into_any_element()
     });
+    let cards = cards.collect();
+    let cards_more = (card_plan.hidden > 0).then(|| more_of(attach_row::Kind::SentCards, card_plan.hidden, cx));
     // A picture that stands alone, with no words, is its row of thumbnails and no box (his A909a), in the room that the padding of a box gave, and nothing to
     // press (a message of words is pressed to be edited, and there are no words to edit).
     let alone = alone_row.map(|row| {
@@ -1470,7 +1486,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         .items_end()
         .gap(px(S2))
         .children(sender.as_ref().map(|sender| sender_head(ix, sender, theme, view, cx)))
-        .when(!stand.cards.is_empty(), |this| this.child(div().w_full().flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
+        .when(!stand.cards.is_empty(), |this| this.child(attach_row::line(attach_row::Kind::SentCards, cards, cards_more, true, view)))
         .children(card)
         .children(alone)
         .children(steered)
@@ -1559,22 +1575,21 @@ pub(super) fn edit_row(
     let paths: Vec<&str> = files.iter().map(String::as_str).collect();
     let called = pasted_names(&paths, &pasted_dir());
     let pastes = paste_chip::names(&paths);
-    let stand = media_row::places(files.iter().map(|path| media_row::look_of(path, false)));
-    // The pictures are one row of small squares, each with the x on its corner that takes it off; the other files are cards, each with its own x, under it.
-    let thumbs: Vec<AnyElement> = stand
-        .thumbs
-        .iter()
-        .map(|&at| {
-            let (on, name) = (view.clone(), format!("msg-edit-file-{ix}-{at}"));
-            let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("{name}-remove"), cx)).unwrap_or_else(|_| cx.focus_handle());
-            let removal = media_row::Removal::new(stop, move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                on.update(cx, |this, cx| this.edit_drop(at, cx)).ok();
-            });
-            let thumb = media_row::thumbnail(&files[at], called[at].as_deref(), None, ("msg-edit-file-chip", ix * 100 + at), &name, Some(removal), None, theme);
-            named(thumb, move || name).into_any_element()
-        })
-        .collect();
-    let chips = stand.cards.iter().map(|&at| {
+    // The files are ONE row, in the order that they went along in: the pictures are small squares, each with the x on its corner that takes it off, and the other files are cards, each with
+    // its own x. What the row has no room for is not drawn, and the chip at its end says how many (`attach_row`).
+    let looks: Vec<media_row::Shape> = files.iter().map(|path| media_row::look_of(path, false)).collect();
+    let room = view.read_with(cx, |this, _| this.attach_room(attach_row::Kind::Edit)).unwrap_or_else(|_| attach_row::guess_of(attach_row::Kind::Edit, COLUMN));
+    let plan = attach_row::plan(&attach_row::widths(&looks, true), room);
+    let thumb = |at: usize| -> AnyElement {
+        let (on, name) = (view.clone(), format!("msg-edit-file-{ix}-{at}"));
+        let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("{name}-remove"), cx)).unwrap_or_else(|_| cx.focus_handle());
+        let removal = media_row::Removal::new(stop, move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            on.update(cx, |this, cx| this.edit_drop(at, cx)).ok();
+        });
+        let thumb = media_row::thumbnail(&files[at], called[at].as_deref(), None, ("msg-edit-file-chip", ix * 100 + at), &name, Some(removal), None, theme);
+        named(thumb, move || name).into_any_element()
+    };
+    let chip = |at: usize, squeeze: Option<f32>| -> AnyElement {
         let (on, show, pasted) = (view.clone(), view.clone(), pastes[at].is_some());
         let (size, lines) = kept_weight(&files[at]);
         let chip = file_card(&files[at], pastes[at].as_deref(), size, lines, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
@@ -1592,8 +1607,21 @@ pub(super) fn edit_row(
         } else {
             chip
         };
+        let chip = chip.when_some(squeeze, |chip, width| chip.w(px(width)));
         named(file_chip(chip, ("msg-edit-file-chip", ix * 100 + at)), move || format!("msg-edit-file-{ix}-{at}")).into_any_element()
+    };
+    let shown: Vec<AnyElement> = (0..plan.shown)
+        .map(|at| match looks[at] {
+            media_row::Shape::Thumb => thumb(at),
+            media_row::Shape::Card => chip(at, plan.squeeze.filter(|_| at == 0)),
+        })
+        .collect();
+    let more = (plan.hidden > 0).then(|| {
+        let strip = attach_row::Strip { kind: attach_row::Kind::Edit, ix };
+        let stop = view.read_with(cx, |this, cx| this.stop_handle(&strip.chip_name(), cx)).unwrap_or_else(|_| cx.focus_handle());
+        attach_row::more_chip(strip, plan.hidden, stop, theme, view)
     });
+    let files_line = (!shown.is_empty()).then(|| named(attach_row::line(attach_row::Kind::Edit, shown, more, false, view), move || format!("msg-edit-file-row-{ix}")));
     // A press on a button of the box does not take the keyboard from the words, nor begin a selection.
     let keep_words = |_: &gpui_kit::MouseDownEvent, window: &mut Window, cx: &mut App| {
         window.prevent_default();
@@ -1741,7 +1769,14 @@ pub(super) fn edit_row(
         .bg(crate::design::block_fill(&theme))
         // Escape closes the box and stops there: it is not the stop of the agent.
         .capture_action(move |_: &Escape, window, cx| {
-            on_escape.update(cx, |this, cx| this.close_edit(Some(window), cx)).ok();
+            // A list of the files that is open is put away first, and the box stays.
+            on_escape
+                .update(cx, |this, cx| {
+                    if !this.close_attach_list(window, cx) {
+                        this.close_edit(Some(window), cx);
+                    }
+                })
+                .ok();
             cx.stop_propagation();
         })
         // A press away from the box leaves it where its words are as they were said, and not where they were changed (there is no Cancel): the press is noted where it begins
@@ -1749,8 +1784,9 @@ pub(super) fn edit_row(
         .capture_any_mouse_down(|_: &gpui_kit::MouseDownEvent, _, _| super::view_edit::press_began_away(false))
         .on_mouse_down_out(move |event: &gpui_kit::MouseDownEvent, _, cx| {
             if event.button == MouseButton::Left {
-                // This listener runs before the menu's own (a menu is drawn after the card): a press that finds a menu of the footer open is the one that shuts it, and is the menu's.
-                let menu = on_away.read_with(&*cx, |this, _| this.placing.menu).unwrap_or(false);
+                // This listener runs before the menu's own (a menu is drawn after the card): a press that finds a menu of the footer open is the one that shuts it, and is the menu's. The list of
+                // the files of this box is the same: it hangs over the Thread, outside the box, and a press on it is the list's.
+                let menu = on_away.read_with(&*cx, |this, _| this.placing.menu || this.attach.open.is_some()).unwrap_or(false);
                 super::view_edit::press_began_away(!menu);
             }
         })
@@ -1768,10 +1804,7 @@ pub(super) fn edit_row(
         .on_action(move |_: &crate::actions::PasteAsText, window, cx| {
             on_paste_as_text.update(cx, |this, cx| this.paste_as_text(window, cx)).ok();
         })
-        .when(!thumbs.is_empty(), |this| {
-            this.child(named(div().w_full().flex().flex_wrap().gap(px(media_row::GAP)).children(thumbs), move || format!("msg-edit-file-row-{ix}")))
-        })
-        .when(!stand.cards.is_empty(), |this| this.child(div().w_full().flex().flex_wrap().gap(px(S2)).children(chips)))
+        .children(files_line)
         // The text area keeps a padding of its own around its words (`Size::Medium`: 10 across and 8 down); it is let out over the box's padding
         // by as much, so that the words stand where they stood in the card and do not move when the box opens. Its line is the prose's, as the
         // card's was: left to itself the text area sets a line of about 20, and a message of several lines would stand a few points higher on

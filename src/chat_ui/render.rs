@@ -1799,7 +1799,10 @@ impl ChatView {
                 .children(self.table_layer(cx))
                 .children(self.context_report_layer(window, cx))
                 .children(self.subagent_view_layer(cx))
-                .children(self.link_ask_layer(cx)),
+                .children(self.link_ask_layer(cx))
+                .children(self.attach_list_layer(window, cx))
+                // The card of a picture that a chip names, over the Thread while the pointer rests on the chip or the keyboard is on it (`peek`).
+                .children(self.peek_layer(window, cx)),
             || "chat".to_string(),
         )
     }

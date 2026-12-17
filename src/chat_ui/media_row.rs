@@ -1,10 +1,9 @@
-//! The pictures that go along with a message, drawn as Cursor draws them (`design14_media_row`): ONE row of small square thumbnails, with
-//! nothing beside a picture, in the field that is being written, in the message that was sent and in the box that edits it. A file and what
-//! an `@` mention read stay cards (`cards::file_card`, `cards::context_card`); this file says which attachment is which, how a row of
-//! thumbnails wraps, and draws one thumbnail with its way to take it off.
+//! The pictures that go along with a message, drawn as Cursor draws them (`design14_media_row`): small square thumbnails, with nothing beside
+//! a picture, in the field that is being written, in the message that was sent and in the box that edits it. A file and what an `@` mention
+//! read stay cards (`cards::file_card`, `cards::context_card`); this file says which attachment is which and draws one thumbnail with its way
+//! to take it off. Where the thumbnails and the cards stand in a row, and what a row that is too narrow leaves out, is `attach_row`.
 //!
-//! What is decided is plain functions with tests (`look_of`, `places`, `caption`, and `per_row` for the wrap, which the window's own
-//! `flex_wrap` does and a window test holds to the same number); the drawing is `thumbnail`.
+//! What is decided is plain functions with tests (`look_of`, `places`, `caption`); the drawing is `thumbnail`.
 
 use super::*;
 use gpui_kit::{ObjectFit, RenderOnce, StyledImage as _, img};
@@ -62,20 +61,6 @@ pub(super) fn places(shapes: impl IntoIterator<Item = Shape>) -> Places {
         }
     }
     stand
-}
-
-/// How many thumbnails stand in a row that is `width` points wide: as many as take their side and the gap after each but the last. At
-/// least one: a row that is narrower than a thumbnail still has one in it, and is cut at the pane's edge rather than hold none. This is
-/// what the window's `flex_wrap` does, and a window test draws the thumbnails at a width and holds the rows it made to this.
-#[cfg(test)]
-pub(super) fn per_row(width: f32) -> usize {
-    (((width + GAP) / (THUMB + GAP)).floor() as usize).max(1)
-}
-
-/// How many rows `count` thumbnails take in a row that is `width` points wide.
-#[cfg(test)]
-pub(super) fn rows_for(count: usize, width: f32) -> usize {
-    count.div_ceil(per_row(width))
 }
 
 /// What a chip calls a file: the name that the window gave it where it is a pasted picture (`pasted_names`), else the name its file has, without the characters that turn a line

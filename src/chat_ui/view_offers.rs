@@ -1984,31 +1984,30 @@ impl ChatView {
         let paths: Vec<&str> = self.files.iter().map(|file| file.path.as_str()).collect();
         let called = pasted_names(&paths, &pasted_dir());
         let pastes = paste_chip::names(&paths);
-        let stand = media_row::places(self.files.iter().map(|file| media_row::look_of(&file.path, file.pill.is_some())));
-        // A picture is a thumbnail, in one row of its own with the others, and the x on its corner takes it back: a press on the picture takes
+        let looks: Vec<media_row::Shape> = self.files.iter().map(|file| media_row::look_of(&file.path, file.pill.is_some())).collect();
+        // The files go along in ONE row, in the order that they were put in: what the row has no room for is not drawn, and the chip at its end says how many (`attach_row`).
+        let plan = attach_row::plan(&attach_row::widths(&looks, true), self.attach_room(attach_row::Kind::Draft));
+        // A picture is a thumbnail, and the x on its corner takes it back: a press on the picture takes
         // nothing back, for it may be meant to look at it. The place of a thumbnail is its place among all the files, so that its x takes off
         // the file that is under it whatever stands before it in the row.
-        let thumbs: Vec<AnyElement> = stand
-            .thumbs
-            .iter()
-            .map(|&at| {
-                let file = &self.files[at];
-                let (on, name) = (view.clone(), format!("chat-file-{at}"));
-                let removal = media_row::Removal::new(self.stop_handle(&format!("{name}-remove"), cx), move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                    on.update(cx, |this, cx| this.detach(at, cx)).ok();
-                });
-                // The pencil on the corner draws on the picture before it goes: the sheet of the picture opens for that, and what is drawn takes its place here.
-                let pencil = {
-                    let (on, path) = (view.clone(), file.path.clone());
-                    media_row::Removal::new(self.stop_handle(&format!("{name}-mark"), cx), move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                        on.update(cx, |this, cx| this.mark_up(&path, cx)).ok();
-                    })
-                };
-                let thumb = media_row::thumbnail(&file.path, called[at].as_deref(), Some(file.size), ("chat-file-chip", at), &name, Some(removal), Some(pencil), theme);
-                super::motion::chip_in(arriving[at], named(thumb, move || name).into_any_element(), ("chat-file-in", at))
-            })
-            .collect();
-        let cards = stand.cards.iter().map(|&at| {
+        let thumb = |at: usize| -> AnyElement {
+            let file = &self.files[at];
+            let (on, name) = (view.clone(), format!("chat-file-{at}"));
+            let removal = media_row::Removal::new(self.stop_handle(&format!("{name}-remove"), cx), move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                on.update(cx, |this, cx| this.detach(at, cx)).ok();
+            });
+            // The pencil on the corner draws on the picture before it goes: the sheet of the picture opens for that, and what is drawn takes its place here.
+            let pencil = {
+                let (on, path) = (view.clone(), file.path.clone());
+                media_row::Removal::new(self.stop_handle(&format!("{name}-mark"), cx), move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    on.update(cx, |this, cx| this.mark_up(&path, cx)).ok();
+                })
+            };
+            let thumb = media_row::thumbnail(&file.path, called[at].as_deref(), Some(file.size), ("chat-file-chip", at), &name, Some(removal), Some(pencil), theme);
+            super::motion::chip_in(arriving[at], named(thumb, move || name).into_any_element(), ("chat-file-in", at))
+        };
+        // Every file that is no picture is a card, and so is what a mention read: a press on a card takes it back, and so does its x.
+        let card = |at: usize, squeeze: Option<f32>| -> AnyElement {
             let file = &self.files[at];
             let (view, show) = (view.clone(), view.clone());
             // Takes the file of this card off, once: the second press of a double click lands on the card that has come into the place of the
@@ -2033,7 +2032,8 @@ impl ChatView {
                 Some(pill) => {
                     let card = context_card(pill, &file.path, Some(file.size), file.lines, ("chat-context", at), theme)
                         .on_click(remove)
-                        .on_remove(x);
+                        .on_remove(x)
+                        .when_some(squeeze, |card, width| card.w(px(width)));
                     super::motion::chip_in(arriving[at], named(div().flex_none().child(card), move || format!("chat-context-{at}")).into_any_element(), ("chat-file-in", at))
                 }
                 None => {
@@ -2047,10 +2047,11 @@ impl ChatView {
                             .on_remove(x),
                         None => file_card(&file.path, None, Some(file.size), file.lines, id, theme).on_click(remove).on_remove(x),
                     };
+                    let card = card.when_some(squeeze, |card, width| card.w(px(width)));
                     super::motion::chip_in(arriving[at], named(file_chip(card, ("chat-file-chip", at)), move || format!("chat-file-{at}")).into_any_element(), ("chat-file-in", at))
                 }
             }
-        });
+        };
         // What a mention names is being read: its pill is there as a dashed outline until it is.
         let reading = self.mentions.reading.iter().enumerate().map(|(at, (kind, words))| {
             let label = tr_f!("Reading @{}\u{2026}", kind.word());
@@ -2101,9 +2102,16 @@ impl ChatView {
             )
             .into_any_element()
         });
-        // The thumbnails stand in a row of their own, and the cards, with what is being read and what is offered, in the row under it: a row
-        // that has nothing in it is not drawn, and the row of cards alone is where it always was.
-        let rest: Vec<AnyElement> = cards.chain(reading).chain(path_offers).collect();
+        let shown: Vec<AnyElement> = (0..plan.shown)
+            .map(|at| match looks[at] {
+                media_row::Shape::Thumb => thumb(at),
+                media_row::Shape::Card => card(at, plan.squeeze.filter(|_| at == 0)),
+            })
+            .collect();
+        // Where the row had no room for all of them: the count of those left out, which opens the complete list.
+        let more = (plan.hidden > 0).then(|| attach_row::more_chip(attach_row::Strip::draft(), plan.hidden, self.stop_handle("chat-file-more", cx), theme, &view));
+        // What goes along stands in ONE row (`chat-file-row`); what is being read and what is offered stand in the row under it, which is not drawn where it has nothing in it.
+        let rest: Vec<AnyElement> = reading.chain(path_offers).collect();
         Some(
             div()
                 .flex()
@@ -2111,10 +2119,8 @@ impl ChatView {
                 .gap(px(8.0))
                 .pt(px(4.0))
                 .pb(px(8.0))
-                .pr(px(6.0))
-                .when(!thumbs.is_empty(), |this| {
-                    this.child(named(div().flex().flex_wrap().gap(px(media_row::GAP)).children(thumbs), || "chat-file-row".to_string()))
-                })
+                .pr(px(attach_row::DRAFT_RIGHT))
+                .when(!shown.is_empty(), |this| this.child(named(attach_row::line(attach_row::Kind::Draft, shown, more, false, &view), || "chat-file-row".to_string())))
                 .when(!rest.is_empty(), |this| this.child(div().flex().flex_wrap().items_center().gap(px(8.0)).children(rest)))
                 .into_any_element(),
         )

@@ -263,7 +263,8 @@ fn the_x_of_a_chip_takes_away_that_chip_and_none_other_and_the_names_follow_the_
         // The first is `Pasted text`, the next `Pasted text 2`, and the file between them is no pasted text and takes no number.
         assert_eq!(under(&drawn, "chat-file-name-0-"), [slug("Pasted text")]);
         assert_eq!(under(&drawn, "chat-file-name-2-"), [slug("Pasted text 2")]);
-        assert_eq!(under(&drawn, "chat-file-name-3-"), [slug("Pasted text 3")]);
+        // Four cards do not stand in one row of the field: the first three do, and the chip at the end of the row counts the fourth (`attach_row`), which stands in the row once there is room for it.
+        assert!(under(&drawn, "chat-file-name-3-").is_empty(), "the fourth card has no room in the row: {:?}", under(&drawn, "chat-file-name-3-"));
         // The x is not shown until the card is rested on; the pointer goes there and the x of the second chip is pressed.
         let at = x_of(&drawn, "chat-file-2");
         move_to(window, cx, ((drawn["chat-file-2"].0 + 20.0), at.1 + 6.0));

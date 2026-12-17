@@ -223,11 +223,11 @@ pub(super) fn kept_roots() -> usize {
 
 /// The Markdown of a Thread's words, with the plugin of the file chips added where the Thread has a folder: `extensions` is what the chips of GitHub made (`issue_chip::extensions`), and the
 /// revision that a view is told to parse again by is theirs and the folder's, so that a Thread that moves to another folder reads its words again.
-pub(super) fn with_files(extensions: MarkdownExtensions, theme: Theme, door: &WeakEntity<ChatView>) -> MarkdownExtensions {
+pub(super) fn with_files(extensions: MarkdownExtensions, theme: Theme, door: &WeakEntity<ChatView>, at: String) -> MarkdownExtensions {
     let Some(root) = root_of(door.entity_id()) else { return extensions };
     let mut hasher = DefaultHasher::new();
     root.hash(&mut hasher);
-    extensions.parser_revision(issue_chip::generation().wrapping_add(hasher.finish())).plugin(Files { theme, door: door.clone(), root })
+    extensions.parser_revision(issue_chip::generation().wrapping_add(hasher.finish())).plugin(Files { theme, door: door.clone(), root, at })
 }
 
 /// One file that a piece of code names and that is there.
@@ -239,6 +239,8 @@ pub(super) struct Chip {
     lines: Option<String>,
     /// Where the file is, for the tip.
     path: PathBuf,
+    /// The words of the link that this chip is made of, where it is one (`[the login screen](docs/login.png)`): they stand on the chip in the place of the file's name.
+    words: Option<String>,
 }
 
 /// The chip that a piece of code is, when it names a file of the Thread's folder `root` that is there: none for any other code. The disk is asked about no path but one that lies under `root`
@@ -250,7 +252,55 @@ pub(super) fn chip_of(root: &Path, code: &str) -> Option<Chip> {
         return None;
     }
     let name = path.file_name()?.to_string_lossy().into_owned();
-    Some(Chip { said: target_of(wanted.said, wanted.lines.as_deref()), name, lines: wanted.lines, path })
+    Some(Chip { said: target_of(wanted.said, wanted.lines.as_deref()), name, lines: wanted.lines, path, words: None })
+}
+
+/// The most that the words of a link may be for the link to be a chip: longer words are a sentence, and stay the library's link.
+const MOST_LINK_WORDS: usize = 48;
+
+/// The words that a link's children say: what is typed and what is in code, with the marks of stress left out. False where there is something else among them (a picture, a break, a piece of HTML), which
+/// a chip would take away: that link stays the library's.
+fn link_words(nodes: &[markdown_ast::Node], out: &mut String) -> bool {
+    nodes.iter().all(|node| match node {
+        markdown_ast::Node::Text(text) => {
+            out.push_str(&text.value);
+            true
+        }
+        markdown_ast::Node::InlineCode(code) => {
+            out.push_str(&code.value);
+            true
+        }
+        markdown_ast::Node::Emphasis(inner) => link_words(&inner.children, out),
+        markdown_ast::Node::Strong(inner) => link_words(&inner.children, out),
+        markdown_ast::Node::Delete(inner) => link_words(&inner.children, out),
+        _ => false,
+    })
+}
+
+/// The chip that a link is, when its destination names a PICTURE of the Thread's folder that is there (`[the login screen](docs/login.png)`), so that the card of the picture can hang from it (`peek`): the
+/// chip says what the link said, where that is short, and a press does what a press on the link did (it shows the picture). None for every other link, for a link whose words are a sentence, and for one
+/// to a file that is no picture, which stay as the library sets them. The disk is asked what it is asked for a file in code (`chip_of`), and no more.
+pub(super) fn picture_link_of(root: &Path, link: &markdown_ast::Link) -> Option<Chip> {
+    let url = link.url.trim();
+    if url.starts_with('#') || crate::links::allowed(url) {
+        return None;
+    }
+    let decoded = if url.contains('%') { percent_decoded(url) } else { None };
+    let wanted = file_ref(decoded.as_deref().unwrap_or(url))?;
+    if wanted.lines.is_some() || !peek::is_worth_a_look(Path::new(wanted.said)) {
+        return None;
+    }
+    let mut said = String::new();
+    if !link_words(&link.children, &mut said) {
+        return None;
+    }
+    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    if crate::graphemes::head(&said, MOST_LINK_WORDS).len() < said.len() {
+        return None;
+    }
+    let mut chip = chip_of(root, wanted.said)?;
+    chip.words = (!said.is_empty()).then_some(said);
+    Some(chip)
 }
 
 /// Whether the file is there, as the disk says it within a blink (`stuck_disk`): a message that names many files is parsed at once, and on a folder that does not answer each of them held the window for as long as
@@ -267,6 +317,8 @@ pub(super) struct Files {
     /// The Thread's view: a press on a chip shows the file (`open_said_path`).
     door: WeakEntity<ChatView>,
     root: std::sync::Arc<PathBuf>,
+    /// Which words of the Thread these are (the kind of row and its number): the stop of a chip that the keyboard may come to is called by it and by the file, so that the same picture named in two messages is two stops.
+    at: String,
 }
 
 impl MarkdownPlugin for Files {
@@ -275,52 +327,117 @@ impl MarkdownPlugin for Files {
     }
 
     fn parse(&self, node: &markdown_ast::Node, _cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
-        let markdown_ast::Node::InlineCode(code) = node else { return None };
-        let chip = chip_of(&self.root, &code.value)?;
-        Some(MarkdownNode::new("file-chip", chip).text(code.value.clone()))
+        match node {
+            markdown_ast::Node::InlineCode(code) => {
+                let chip = chip_of(&self.root, &code.value)?;
+                Some(MarkdownNode::new("file-chip", chip).text(code.value.clone()))
+            }
+            markdown_ast::Node::Link(link) => {
+                let chip = picture_link_of(&self.root, link)?;
+                let words = chip.words.clone().unwrap_or_else(|| chip.name.clone());
+                Some(MarkdownNode::new("file-chip", chip).text(words))
+            }
+            _ => None,
+        }
     }
 
-    fn render(&self, node: &MarkdownNode, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(&self, node: &MarkdownNode, window: &mut Window, cx: &mut App) -> impl IntoElement {
         match node.data::<Chip>() {
-            Some(chip) => drawn(chip, self.theme, &self.root, &self.door),
+            Some(chip) => {
+                let at = format!("{}-{}", self.at, node.source_range().map_or(0, |range| range.start));
+                drawn(chip, self.theme, &self.root, &self.door, &at, window, cx)
+            }
             None => div().child(node.as_text().to_string()).into_any_element(),
         }
     }
 }
 
-/// The chip: the picture of the file by its name, the name, and the lines when the code said them; a press shows the file, and the pointer at rest says where it is. It is
-/// `chat-file-chip-NAME` to a script.
-fn drawn(chip: &Chip, theme: Theme, root: &Path, door: &WeakEntity<ChatView>) -> AnyElement {
+/// The chip: the picture of the file by its name, the name, and the lines when the code said them; a press shows the file. Where the file is a picture, the pointer at rest on the chip (and the keyboard
+/// on it) brings the card of the picture (`peek`); where it is not, the pointer at rest says where the file is. It is `chat-file-chip-NAME` to a script. `at` is the place of the chip among the words
+/// of the Thread, which tells two chips of one file apart.
+fn drawn(chip: &Chip, theme: Theme, root: &std::sync::Arc<PathBuf>, door: &WeakEntity<ChatView>, at: &str, window: &mut Window, cx: &mut App) -> AnyElement {
     let (said, door) = (chip.said.clone(), door.clone());
     let name = chip.name.clone();
     let (menu_door, menu_said, menu_path) = (door.clone(), chip.said.clone(), chip.path.clone());
-    let place = chip.path.strip_prefix(root).unwrap_or(&chip.path).display().to_string();
+    let target = peek::is_worth_a_look(&chip.path).then(|| peek::Target::new(&chip.path, root));
+    let looks = target.is_some();
+    let press_door = door.clone();
+    let element = div()
+        .id(SharedString::from(format!("file-chip-{at}-{}", chip.path.display())))
+        .h(px(issue_chip::CHIP_H))
+        .px(px(S2))
+        .flex()
+        .items_center()
+        .gap(px(S1))
+        .bg(design::hover(&theme, Tone::Raised))
+        .lit(&theme, Lit::Chip)
+        .cursor_pointer()
+        .text_size(px(META + 1.0))
+        .text_color(theme.text)
+        .on_click(move |_: &ClickEvent, _, cx| {
+            press_door
+                .update(cx, |this, cx| {
+                    // A card that hangs from the chip is put away by the press that opens the picture, so that it does not stand over it.
+                    if looks {
+                        this.peek_dismiss(cx);
+                    }
+                    this.open_said_path(&said, cx)
+                })
+                .ok();
+        })
+        // The right button is the menu of the file (`open_file_menu`), and the answer's own menu does not open over it (`picture_menu::handed` does the same for a picture).
+        .on_mouse_down(gpui_kit::MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_mouse_up(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseUpEvent, window, cx| {
+            cx.stop_propagation();
+            let (path, said, at) = (menu_path.clone(), menu_said.clone(), event.position);
+            menu_door.update(cx, |this, cx| this.open_file_menu(path, said, at, window, cx)).ok();
+        });
+    let element = match target {
+        // A file that is no picture says where it is when the pointer has come to rest on it.
+        None => element.tooltip(widgets::tip_of(chip.path.strip_prefix(root.as_path()).unwrap_or(&chip.path).display().to_string(), None, theme)),
+        Some(target) => {
+            // The card says where the file is, so the tip does not: two sets of the same words at once are one too many. The keyboard may come to the chip, and the card is asked for where it does.
+            let stop_name = format!("peek-{at}");
+            let stop = door.read_with(&*cx, |this, cx| this.stop_handle(&stop_name, cx)).ok();
+            let listens = door.read_with(&*cx, |this, _| this.peek.listens(&stop_name)).unwrap_or(true);
+            if let (Some(stop), false) = (&stop, listens) {
+                let (door, stop, target, stop_name) = (door.clone(), stop.clone(), target.clone(), stop_name.clone());
+                window.defer(cx, move |window, cx| {
+                    door.update(cx, |this, cx| this.peek_watch(&stop_name, &target, &stop, window, cx)).ok();
+                });
+            }
+            let element = match &stop {
+                Some(stop) => crate::controls::key_stop(element, stop, stop_name, &theme),
+                None => element,
+            };
+            let (here, moved, scrolled) = (door.clone(), door.clone(), door.clone());
+            let (inside, moving) = (target.clone(), target);
+            element
+                // A key (Escape among them) does not end the hover: a card that Escape put away stays away while the pointer is on the chip, and does not come back with the next tremor of a hand.
+                .hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent)
+                .on_hover(move |hovered: &bool, _, cx| {
+                    let hovered = *hovered;
+                    here.update(cx, |this, cx| this.peek_hover(&inside, hovered, cx)).ok();
+                })
+                .on_mouse_move(move |_, _, cx| {
+                    moved.update(cx, |this, cx| this.peek_moved(&moving, cx)).ok();
+                })
+                // A wheel over the chip moves the list under the pointer: the wait for the pointer to rest is called off, as the card is put away where it is up (`peek_layer`).
+                .on_scroll(move |_: &gpui_kit::ScrollEvent, _, cx| {
+                    scrolled
+                        .update(cx, |this, cx| {
+                            this.peek_end(cx);
+                        })
+                        .ok();
+                })
+                .child(peek::say_where(chip.path.clone(), stop, door.clone()))
+        }
+    };
+    let label = chip.words.clone().unwrap_or_else(|| chip.name.clone());
     named(
-        div()
-            .id(SharedString::from(format!("file-chip-{}", chip.path.display())))
-            .h(px(issue_chip::CHIP_H))
-            .px(px(S2))
-            .flex()
-            .items_center()
-            .gap(px(S1))
-            .bg(design::hover(&theme, Tone::Raised))
-            .lit(&theme, Lit::Chip)
-            .cursor_pointer()
-            .text_size(px(META + 1.0))
-            .text_color(theme.text)
-            .tooltip(widgets::tip_of(place, None, theme))
-            .on_click(move |_: &ClickEvent, _, cx| {
-                door.update(cx, |this, cx| this.open_said_path(&said, cx)).ok();
-            })
-            // The right button is the menu of the file (`open_file_menu`), and the answer's own menu does not open over it (`picture_menu::handed` does the same for a picture).
-            .on_mouse_down(gpui_kit::MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .on_mouse_up(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseUpEvent, window, cx| {
-                cx.stop_propagation();
-                let (path, said, at) = (menu_path.clone(), menu_said.clone(), event.position);
-                menu_door.update(cx, |this, cx| this.open_file_menu(path, said, at, window, cx)).ok();
-            })
+        element
             .child(div().flex_none().child(glyph(crate::files_list::icon_small_of(&chip.name, false), crate::controls::ICON_SMALL, dim(theme))))
-            .child(SharedString::from(chip.name.clone()))
+            .child(SharedString::from(label))
             .children(chip.lines.clone().map(|lines| div().flex_none().text_color(dim(theme)).child(SharedString::from(lines)))),
         move || format!("chat-file-chip-{name}"),
     )
@@ -346,6 +463,9 @@ impl ChatView {
         self.open_small_menu("chat-file-menu", at, lines, window, cx);
     }
 }
+
+#[cfg(test)]
+mod picture_links_tests;
 
 #[cfg(test)]
 mod tests {

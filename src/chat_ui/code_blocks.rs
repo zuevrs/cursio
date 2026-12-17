@@ -1799,6 +1799,7 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
     };
     let words = tamed.map_or(words, SharedString::from);
     let in_the_sheet = id.0 == table_big::LAYER;
+    let kind = id.0;
     let door = door.clone();
     let motion = motion.cloned();
     // `base` is where the words of the view begin in the words of the block: a table is known by its place in the block (the names of its signs, what `Expand` opens), which is the
@@ -1820,7 +1821,7 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
                 .style(style)
                 .when_some(ink, |view, ink| view.text_color(ink))
                 // The pictures it draws itself, the chips of the links that GitHub has answered for (`issue_chip`), and the chips of the files that the code names (`file_chip`).
-                .markdown_extensions(math_draw::with_math(file_chip::with_files(issue_chip::extensions(theme, &door), theme, &door)))
+                .markdown_extensions(math_draw::with_math(file_chip::with_files(issue_chip::extensions(theme, &door), theme, &door, format!("{kind}-{ix}-{base}"))))
                 // The right button on a link is the menu of the link (`link_menu`); every other press is what it was.
                 .on_link_click(move |url, event, window, cx| {
                     if !link_menu::asked(&door, url, event, window, cx) { link_ask::press(&door, url, window, cx) }

@@ -1,7 +1,7 @@
-//! Which attachments are thumbnails, how a row of them wraps, and what is said under the larger picture (design14_media_row): the rules that
+//! Which attachments are thumbnails and what is said under the larger picture (design14_media_row): the rules that
 //! the drawing of the field, of a sent message and of the box that edits it all ask. The drawing itself is `window_tests/media_row.rs`.
 use super::*;
-use crate::chat_ui::media_row::{GAP, HANG, Places, Shape, THUMB, caption, look_of, name_on_chip, per_row, places, rows_for};
+use crate::chat_ui::media_row::{GAP, HANG, Places, Shape, THUMB, caption, look_of, name_on_chip, places};
 
 #[test]
 fn a_picture_is_a_thumbnail_and_every_other_file_is_a_card() {
@@ -49,35 +49,6 @@ fn the_places_keep_the_order_of_the_attachments_in_each_row() {
     assert_eq!(places([]), Places::default());
     assert_eq!(places([Shape::Thumb; 3]).cards, Vec::<usize>::new());
     assert_eq!(places([Shape::Card; 2]).thumbs, Vec::<usize>::new());
-}
-
-#[test]
-fn a_row_holds_as_many_thumbnails_as_take_their_side_and_the_gaps() {
-    let across = |n: usize| n as f32 * THUMB + (n - 1) as f32 * GAP;
-    for n in 1..=12 {
-        assert_eq!(per_row(across(n)), n, "{n} fit in exactly their width");
-        assert_eq!(per_row(across(n) + GAP - 0.5), n, "and the gap that would come after the last is not wanted");
-        assert_eq!(per_row(across(n) - 0.5), n.saturating_sub(1).max(1), "half a point less loses one, but never the only one");
-    }
-}
-
-#[test]
-fn a_row_is_never_empty_however_narrow_it_is() {
-    for width in [0.0, 1.0, 39.0, -10.0, f32::NAN] {
-        assert_eq!(per_row(width), 1, "{width}");
-    }
-}
-
-#[test]
-fn nine_pictures_wrap_into_the_rows_the_width_allows() {
-    // The nine in one row, the width of a window that is wide, and a pane that is narrow, a column as narrow as the pane goes.
-    assert_eq!(rows_for(9, 9.0 * (THUMB + GAP) - GAP), 1);
-    assert_eq!(rows_for(9, 420.0), 2, "8 and 1");
-    assert_eq!(rows_for(9, 280.0), 2, "6 and 3");
-    assert_eq!(rows_for(9, 200.0), 3, "4, 4 and 1");
-    assert_eq!(rows_for(9, THUMB), 9, "one in a row");
-    assert_eq!(rows_for(0, 300.0), 0, "no pictures, no row");
-    assert_eq!(rows_for(1, 10.0), 1);
 }
 
 #[test]

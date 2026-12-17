@@ -350,8 +350,9 @@ pub(super) fn file_pixels(path: &Path) -> Option<(u32, u32)> {
     }
 }
 
-/// `file_pixels` as the disk answers it: the file is looked at, and its head is read only when it is not the one that was kept. It runs on the disk's own thread.
-fn read_pixels(path: &Path) -> Option<(u32, u32)> {
+/// `file_pixels` as the disk answers it: the file is looked at, and its head is read only when it is not the one that was kept. It runs on the disk's own thread, and so is what a question that is
+/// already on that thread asks (`file_pixels` would ask the same place a second time, which `stuck_disk` answers with none).
+pub(super) fn read_pixels(path: &Path) -> Option<(u32, u32)> {
     use std::io::Read as _;
     let meta = std::fs::metadata(path).ok()?;
     // A pipe or a device is not read: opening one may never return.
