@@ -60,6 +60,33 @@ pub struct StartRequest<'a> {
     pub first_message: &'a str,
 }
 
+/// A message for the Thread that a task already has.
+#[derive(Clone, Copy, Debug)]
+pub struct FollowUpRequest<'a> {
+    pub id: &'a OperationId,
+    /// What this message is known by (`OperationId::follow_key`): the door treats a second request with the same key as the first.
+    pub key: &'a str,
+    pub host: &'a str,
+    pub account: &'a str,
+    pub agent: &'a str,
+    /// The Thread that gets it: the task's own, never a new one.
+    pub native: &'a str,
+    pub message: &'a str,
+}
+
+/// The end of the work of one Thread.
+#[derive(Clone, Copy, Debug)]
+pub struct StopRequest<'a> {
+    pub id: &'a OperationId,
+    /// What this try is known by (`OperationId::stop_key`).
+    pub key: &'a str,
+    pub host: &'a str,
+    pub account: &'a str,
+    pub agent: &'a str,
+    /// The Thread whose work is stopped, and no other.
+    pub native: &'a str,
+}
+
 /// A Thread that was started.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Started {
@@ -83,6 +110,16 @@ pub trait Starter: Sync {
 
     /// Starts the Thread, once: it is made through the start door that a person's own start goes through, with `request.key` as the key that makes a repeat the same start.
     fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed>;
+
+    /// Sends a message to the Thread that exists, as its next message. A door that cannot do it refuses for certain, which is what it does until someone makes it.
+    fn follow_up(&self, _request: &FollowUpRequest<'_>) -> Result<(), Failed> {
+        Err(Failed::Nothing("this door does not send to a Thread that exists".to_string()))
+    }
+
+    /// Stops the work of one Thread: what it is doing now is cancelled, and the Thread, its history and its folder stay as they are. It never touches another Thread.
+    fn stop(&self, _request: &StopRequest<'_>) -> Result<(), Failed> {
+        Err(Failed::Nothing("this door does not stop a Thread".to_string()))
+    }
 }
 
 /// What to look a Thread up by. The key is what a start was made with and is the only way to a Thread whose id never came back; the id is what a Thread that was seen is found by.

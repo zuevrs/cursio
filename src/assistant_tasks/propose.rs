@@ -42,7 +42,7 @@ pub const MOST_PACKET: usize = 16 * 1024;
 
 /// The brief as it may be kept: something to say, no longer than `MOST_PACKET`, and nothing in it that a terminal would take for a command (a line break and a tab are text, the rest of
 /// the control characters are not).
-fn packet_ok(text: &str) -> Result<(), Fault> {
+pub(super) fn packet_ok(text: &str) -> Result<(), Fault> {
     if text.trim().is_empty() {
         return Err(Fault::Text("the brief is empty".to_string()));
     }

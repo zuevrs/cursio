@@ -8,12 +8,13 @@
 //! - A task that was started and whose Thread was never written in the assistant's own record gets that link now.
 
 use super::Fault;
+use super::book::Book;
 use super::dispatch::Dispatcher;
 use super::id::OperationId;
 use super::phase::{Phase, Reason};
 use super::ports::Found;
 use super::recover::Choice;
-use super::record::{Child, Operation};
+use super::record::{Child, FollowState, Operation};
 use super::refusal::Refused;
 
 /// What a pass over the tasks did.
@@ -27,6 +28,10 @@ pub struct Restored {
     pub gone: Vec<OperationId>,
     /// Tasks whose Thread was written in the assistant's own record by this pass.
     pub linked: Vec<OperationId>,
+    /// Tasks whose stop was proven by a look: their Thread is at rest.
+    pub stopped: Vec<OperationId>,
+    /// Tasks with a follow-up that a run that is over was sending: it cannot be told whether it arrived (`Dispatcher::settle_follow`).
+    pub unsent: Vec<OperationId>,
 }
 
 impl Dispatcher<'_> {
@@ -38,6 +43,13 @@ impl Dispatcher<'_> {
         }
         let mut done = Restored::default();
         for op in book.all() {
+            if op.follows.iter().any(|have| have.state == FollowState::Claimed && have.run != self.run) {
+                match self.tasks.change(|book, now| book.follows_cut_short(&op.id, self.run, now)) {
+                    Ok(0) | Err(Fault::Phase { .. }) => {}
+                    Ok(_) => done.unsent.push(op.id.clone()),
+                    Err(fault) => return Err(fault),
+                }
+            }
             match (op.phase, &op.start) {
                 (Phase::Waiting, Some(start)) if start.run != self.run => {
                     let found = self.finder.find(&self.lookup(op, Some(&start.key), None));
@@ -47,12 +59,8 @@ impl Dispatcher<'_> {
                     let found = self.finder.find(&self.lookup(op, Some(&start.key), None));
                     self.settle(op, found, &mut done)?;
                 }
-                (Phase::Running | Phase::NeedsAnswer, _) => {
-                    let Some(child) = &op.child else { continue };
-                    if self.finder.find(&self.lookup(op, None, Some(&child.native))) == Found::Gone && self.tasks.change(|book, now| book.lost(&op.id, now)).is_ok() {
-                        done.gone.push(op.id.clone());
-                    }
-                }
+                (Phase::Uncertain, _) if op.reason == Some(Reason::StopUnproven) => self.settle_stop(op, &mut done)?,
+                (Phase::Running | Phase::NeedsAnswer, _) => self.look_at_running(op, &mut done)?,
                 _ => {}
             }
         }
@@ -65,6 +73,45 @@ impl Dispatcher<'_> {
             }
         }
         Ok(done)
+    }
+
+    /// A task that runs: its Thread is looked for. A Thread that is not there makes it interrupted; a stop that a run that is over was making is settled where the Thread shows it: at rest is
+    /// stopped, and still working is not proven stopped.
+    fn look_at_running(&self, op: &Operation, done: &mut Restored) -> Result<(), Fault> {
+        let Some(child) = &op.child else { return Ok(()) };
+        let cut = op.stopping.as_ref().is_some_and(|mark| mark.run != self.run);
+        match self.finder.find(&self.lookup(op, None, Some(&child.native))) {
+            Found::Gone => self.change_once(op, &mut done.gone, |book, id, now| book.lost(id, now))?,
+            Found::Resting { .. } if cut => self.change_once(op, &mut done.stopped, |book, id, now| book.stopped(id, now))?,
+            Found::Live { .. } if cut => {
+                self.change_once(op, &mut done.unsure, |book, id, now| book.stop_unproven(id, "a restart cut the stop short and the Thread is still working", now))?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// A task whose stop could not be proven: a Thread at rest is stopped, one that is not there is gone, and one that is working or cannot be asked is still not sure.
+    fn settle_stop(&self, op: &Operation, done: &mut Restored) -> Result<(), Fault> {
+        let Some(child) = &op.child else { return Ok(()) };
+        match self.finder.find(&self.lookup(op, None, Some(&child.native))) {
+            Found::Resting { .. } => self.change_once(op, &mut done.stopped, |book, id, now| book.stopped(id, now)),
+            Found::Gone => self.change_once(op, &mut done.gone, |book, id, now| book.lost(id, now)),
+            Found::Live { .. } | Found::Unknown => {
+                done.unsure.push(op.id.clone());
+                Ok(())
+            }
+        }
+    }
+
+    /// Makes one change to the task `op` and lists it in `list` when it was made. A task that moved on since the look is left as it is.
+    fn change_once(&self, op: &Operation, list: &mut Vec<OperationId>, change: impl FnOnce(&mut Book, &OperationId, u64) -> Result<(), Fault>) -> Result<(), Fault> {
+        match self.tasks.change(|book, now| change(book, &op.id, now)) {
+            Ok(()) => list.push(op.id.clone()),
+            Err(Fault::Phase { .. } | Fault::NotClaimed(_)) => {}
+            Err(fault) => return Err(fault),
+        }
+        Ok(())
     }
 
     /// What a look for the Thread of a try that had no answer found: a Thread that is there is the task's; anything else leaves the task not sure.

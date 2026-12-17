@@ -67,6 +67,16 @@ impl OperationId {
     pub fn key(&self, attempt: u32) -> String {
         format!("{}-{attempt}", self.0)
     }
+
+    /// What one follow-up message to the task's Thread is known by to the door that sends it: never the key of a start, never the key of another message.
+    pub fn follow_key(&self, seq: u32) -> String {
+        format!("{}-f{seq}", self.0)
+    }
+
+    /// What one try to stop the task's Thread is known by.
+    pub fn stop_key(&self, attempt: u32) -> String {
+        format!("{}-s{attempt}", self.0)
+    }
 }
 
 /// What one run of Cursio marks its starts with: random, and new at every start of the program, so that a try that was marked by a run that is over is known for what it is. It is no id of a task.

@@ -34,6 +34,18 @@ pub enum Refused {
     Unproven(String),
     /// The brief of the task is no longer kept.
     NoBrief,
+    /// The Thread of the task is not there any more, so there is nothing to send to: a new task is asked for.
+    NoThread,
+    /// The Computer could not be asked whether the Thread of the task is there.
+    Unasked,
+    /// A message was refused at the door, for certain: nothing was sent.
+    NotSent(String),
+    /// A message may have been sent, and it cannot be told: it is not sent again for the same press until a person says what became of it.
+    SendUnproven(String),
+    /// A stop was refused at the door, for certain: the Thread is as it was.
+    NotStopped(String),
+    /// A stop may have been made, and it cannot be told.
+    StopUnproven(String),
 }
 
 impl From<Fault> for Refused {
@@ -73,6 +85,12 @@ impl fmt::Display for Refused {
             Refused::NotStarted(why) => write!(out, "nothing was started: {why}"),
             Refused::Unproven(why) => write!(out, "it cannot be told whether the task was started, so nothing is sent again until you say what became of it: {why}"),
             Refused::NoBrief => out.write_str("the brief of the task is no longer kept: take the task back and ask for it again"),
+            Refused::NoThread => out.write_str("the Thread of the task is not there any more: ask for a new task"),
+            Refused::Unasked => out.write_str("the Computer could not be asked whether the Thread of the task is there"),
+            Refused::NotSent(why) => write!(out, "nothing was sent: {why}"),
+            Refused::SendUnproven(why) => write!(out, "it cannot be told whether the message arrived, so it is not sent again for this press until you say what became of it: {why}"),
+            Refused::NotStopped(why) => write!(out, "the Thread was not stopped: {why}"),
+            Refused::StopUnproven(why) => write!(out, "it cannot be told whether the Thread was stopped: {why}"),
         }
     }
 }

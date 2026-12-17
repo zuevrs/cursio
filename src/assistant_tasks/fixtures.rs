@@ -119,6 +119,11 @@ pub(super) fn case(world: &World, press: &str) -> Case {
     }
 }
 
+/// `case`, for a task that changes files.
+pub(super) fn edits(world: &World, press: &str) -> Case {
+    Case { access: Access::Edit, ..case(world, press) }
+}
+
 /// `case`, asked as the world stands, with the standard caps.
 pub(super) fn propose(world: &World, case: &Case) -> Result<Proposed, Refused> {
     propose_with(world, case, &Limits::default())

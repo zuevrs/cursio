@@ -24,12 +24,14 @@
 //!   whoever owns the grants has put theirs in its place.
 //! - `dispatch`: saying yes and starting, in one order: every rule is asked, one try is claimed, a Worktree is made where files change, the rules are asked again, then the Thread is started.
 //! - `brief`, `recover`, `restore`: the first message of the Thread, what a person says of a start that could not be proven, and what is done with the tasks when Cursio starts again.
+//! - `follow`, `steer`: a message to the Thread that a task already has (never a second Thread), and stopping the work of one task and no other.
 //! - `refusal`: why a task was not written down or not started, in words that say what to do.
 
 pub mod book;
 mod brief;
 pub mod dispatch;
 pub mod file;
+pub mod follow;
 pub mod id;
 pub mod life;
 pub mod limits;
@@ -40,6 +42,7 @@ pub mod recover;
 pub mod record;
 pub mod refusal;
 pub mod restore;
+pub mod steer;
 pub mod store;
 
 #[cfg(test)]
@@ -51,9 +54,13 @@ mod file_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod follow_tests;
+#[cfg(test)]
 mod isolation_tests;
 #[cfg(test)]
 mod life_tests;
+#[cfg(test)]
+mod parallel_tests;
 #[cfg(test)]
 mod phase_tests;
 #[cfg(test)]
@@ -62,6 +69,8 @@ mod propose_tests;
 mod record_tests;
 #[cfg(test)]
 mod restore_tests;
+#[cfg(test)]
+mod stop_tests;
 
 use id::OperationId;
 use limits::Limit;
@@ -121,6 +130,16 @@ pub enum Fault {
     Limit(Limit),
     /// A person said what became of a task, and that is not a thing that can have become of it in the place it is in (the words say which).
     Choice(&'static str),
+    /// The result of the task's last round was not delivered yet, so the task is not taken up again.
+    Owed(OperationId),
+    /// A follow-up message is being sent right now by this run (`here`), or was when Cursio last stopped.
+    Following { here: bool },
+    /// A follow-up with this press may or may not have arrived.
+    FollowUnproven,
+    /// A stop of the task is being made right now.
+    StopBusy,
+    /// The Worktree is the Worktree of another task.
+    PlaceTaken,
 }
 
 impl std::fmt::Display for Fault {
@@ -143,6 +162,12 @@ impl std::fmt::Display for Fault {
             Fault::ChildTaken => out.write_str("that Thread is the Thread of another task"),
             Fault::Limit(limit) => std::fmt::Display::fmt(limit, out),
             Fault::Choice(words) => out.write_str(words),
+            Fault::Owed(_) => out.write_str("the result of the task's last round was not delivered yet: deliver it before the task is taken up again"),
+            Fault::Following { here: true } => out.write_str("a follow-up is being sent right now"),
+            Fault::Following { here: false } => out.write_str("a follow-up was being sent when Cursio last stopped: say what became of it before another is sent"),
+            Fault::FollowUnproven => out.write_str("it cannot be told whether the follow-up with this press arrived: say what became of it before it is sent again"),
+            Fault::StopBusy => out.write_str("the task is being stopped right now"),
+            Fault::PlaceTaken => out.write_str("that Worktree is the Worktree of another task"),
         }
     }
 }

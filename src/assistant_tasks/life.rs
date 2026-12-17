@@ -99,6 +99,10 @@ impl Book {
             asks: Vec::new(),
             report: None,
             delivery: Delivery::Owed,
+            follows: Vec::new(),
+            round: 0,
+            stops: 0,
+            stopping: None,
             made: now,
             changed: now,
             other: Map::new(),
@@ -186,7 +190,8 @@ impl Book {
         Ok(Claimed { attempt: one.attempt, key })
     }
 
-    /// Writes down the Worktree that was made for the task whose try is marked, before anything is started in it.
+    /// Writes down the Worktree that was made for the task whose try is marked, before anything is started in it. A Worktree that a task is working in (or is being started in, or may have been
+    /// started in) is never written down for another task: two Threads do not share one working tree.
     pub(super) fn placed(&mut self, id: &OperationId, place: Place, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];
@@ -195,6 +200,10 @@ impl Book {
         }
         if one.place.as_ref() == Some(&place) {
             return Ok(());
+        }
+        let held = |other: &&Operation| other.id != one.id && other.host == one.host && other.is_active() && other.place.as_ref().is_some_and(|have| have.path == place.path);
+        if self.operations.iter().any(|other| held(&other)) {
+            return Err(Fault::PlaceTaken);
         }
         let one = self.op_mut(at);
         one.place = Some(place);

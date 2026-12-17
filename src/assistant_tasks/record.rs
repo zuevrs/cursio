@@ -178,6 +178,42 @@ pub enum Delivery {
     Delivered { at: u64, receipt: String },
 }
 
+/// How far one follow-up message got.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum FollowState {
+    /// Marked before anything was sent: the run that marked it is sending it, or was cut short.
+    Claimed,
+    /// The Thread has the message.
+    Sent { at: u64 },
+    /// The door refused it, for certain: nothing was sent, and the same press may try again.
+    Refused { why: String },
+    /// It cannot be told whether the message arrived: it is not sent again for the same press until a person says what became of it.
+    Unproven { why: String },
+}
+
+/// One message that was sent to the Thread of a task after it had started, known by the press that asked for it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Follow {
+    pub press: String,
+    /// The digest of the message: the same press with another message is another request, and is refused.
+    pub digest: String,
+    /// The number of this try among the task's follow-ups, and the key it is known by to the door (`OperationId::follow_key`).
+    pub seq: u32,
+    pub key: String,
+    /// The run of Cursio that marked it.
+    pub run: String,
+    pub at: u64,
+    /// The message, kept until the Thread has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    pub state: FollowState,
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
 /// One task.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Operation {
@@ -231,6 +267,17 @@ pub struct Operation {
     pub report: Option<Report>,
     #[serde(default)]
     pub delivery: Delivery,
+    /// The messages that were sent to its Thread after it started, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub follows: Vec<Follow>,
+    /// How many times the task was taken up again after it had ended, by a follow-up.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub round: u32,
+    /// How many stops were tried, and the one that is being made now (its key is `OperationId::stop_key`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stops: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopping: Option<Start>,
     pub made: u64,
     pub changed: u64,
     /// Every key of the row that this build does not know.

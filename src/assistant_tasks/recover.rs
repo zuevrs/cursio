@@ -9,7 +9,7 @@ use super::id::OperationId;
 use super::phase::{Outcome, Phase, Reason};
 use super::record::Child;
 
-/// What a person says became of a start that could not be proven.
+/// What a person says became of something that was sent and that could not be proven.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
     /// The Thread was started, and this is it.
@@ -18,10 +18,14 @@ pub enum Choice {
     NotStarted,
     /// Stop following the task, whatever became of it: it ends, and nothing more is owed for it.
     Drop,
+    /// The stop worked: the Thread is not working any more.
+    Stopped,
+    /// The stop did not work: the Thread is still working.
+    StillRunning,
 }
 
 impl Book {
-    /// Settles a task whose start could not be proven, as a person said. The same choice again changes nothing; a choice that is not one that can be made of a task in this place is refused.
+    /// Settles a task whose start or stop could not be proven, as a person said. The same choice again changes nothing; a choice that is not one that can be made of a task in this place is refused.
     pub(super) fn reconcile(&mut self, id: &OperationId, choice: Choice, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];
@@ -29,28 +33,38 @@ impl Book {
             Choice::Adopt { native } if one.phase == Phase::Running && one.child.as_ref().is_some_and(|have| &have.native == native) => return Ok(()),
             Choice::NotStarted if one.phase == Phase::Waiting && one.start.is_none() => return Ok(()),
             Choice::Drop if one.phase == Phase::Ended && one.outcome == Some(Outcome::Dropped) => return Ok(()),
+            Choice::Stopped if one.phase == Phase::Interrupted && one.reason == Some(Reason::Stopped) => return Ok(()),
+            Choice::StillRunning if one.phase == Phase::Running && one.stopping.is_none() => return Ok(()),
             _ => {}
         }
-        if one.phase != Phase::Uncertain || one.reason != Some(Reason::StartUnproven) {
-            return Err(Fault::Choice("only a task whose start could not be proven is settled this way"));
-        }
-        match choice {
-            Choice::Adopt { native } => self.started(id, Child { native, started: now }, now),
-            Choice::NotStarted => {
+        let not_sure = (one.phase == Phase::Uncertain).then_some(one.reason).flatten();
+        match (choice, not_sure) {
+            (Choice::Adopt { native }, Some(Reason::StartUnproven)) => self.started(id, Child { native, started: now }, now),
+            (Choice::NotStarted, Some(Reason::StartUnproven)) => {
                 let one = self.go(at, Phase::Waiting, "settled", now)?;
                 one.start = None;
                 one.reason = None;
                 one.note = Some(super::one_line("a person said the start did not happen"));
                 Ok(())
             }
-            Choice::Drop => {
+            (Choice::Stopped, Some(Reason::StopUnproven)) => self.stopped(id, now),
+            (Choice::StillRunning, Some(Reason::StopUnproven)) => {
+                let one = self.go(at, Phase::Running, "settled", now)?;
+                one.stopping = None;
+                one.reason = None;
+                one.note = Some(super::one_line("a person said the stop did not work"));
+                Ok(())
+            }
+            (Choice::Drop, Some(Reason::StartUnproven | Reason::StopUnproven)) => {
                 let one = self.go(at, Phase::Ended, "settled", now)?;
                 one.outcome = Some(Outcome::Dropped);
                 one.start = None;
+                one.stopping = None;
                 one.reason = None;
                 one.packet.text = None;
                 Ok(())
             }
+            _ => Err(Fault::Choice("that is not a thing that can have become of a task in the place it is in")),
         }
     }
 
@@ -63,6 +77,7 @@ impl Book {
         }
         let one = self.go(at, Phase::Interrupted, "marked as gone", now)?;
         one.reason = Some(Reason::Gone);
+        one.stopping = None;
         Ok(())
     }
 

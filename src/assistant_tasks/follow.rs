@@ -1,0 +1,280 @@
+//! What is done to a task after it has started, as changes to a `Book`: messages sent to its Thread, and stopping its work.
+//!
+//! The order is the one of a start. A message is marked before it is sent, in the same write that checks everything about the task (`claim_follow`); what it came to is written after
+//! (`follow_sent`, `follow_refused` or `follow_unproven`). A message that cannot be proven is not sent again for the same press: a person says what became of it. A stop is marked the same way
+//! (`claim_stop`), and what it came to is `stopped`, `stop_refused` or `stop_unproven`. None of these touches another task, the Worktree of the task or what its Thread has written.
+
+use super::Fault;
+use super::book::Book;
+use super::id::OperationId;
+use super::life::Claimed;
+use super::phase::{Outcome, Phase, Reason};
+use super::propose::packet_ok;
+use super::record::{Delivery, Follow, FollowState, Start};
+
+/// The most follow-ups that are kept with a task. A new one lets go of the oldest that is settled.
+pub const MOST_FOLLOWS: usize = 8;
+
+/// A message that is to be sent: its number among the task's, and its key at the door.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sending {
+    pub seq: u32,
+    pub key: String,
+}
+
+/// What a claim for a message came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Claim {
+    /// Send it, with this key.
+    Send(Sending),
+    /// This press sent this very message already: nothing more is sent.
+    Sent { seq: u32 },
+}
+
+/// What a claim for a stop came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StopClaim {
+    /// Send the stop, with this key.
+    Send(Claimed),
+    /// The task is stopped already.
+    Already,
+}
+
+impl Book {
+    /// Marks a message for the Thread of the task `id`, known by `press`, before it is sent. The task has to have a Thread and to be running, interrupted, or over with its result delivered (a task
+    /// that is over is taken up again when the message is sent). The same press with the same message is the same follow-up: one that was sent is answered, one that is being sent or whose
+    /// fate cannot be told is refused, and one that the door refused for certain may be tried again, with a key of its own.
+    pub(super) fn claim_follow(&mut self, id: &OperationId, run: &str, press: &str, text: &str, now: u64) -> Result<Claim, Fault> {
+        let at = self.slot(id)?;
+        let press = super::line(press, "press key", false)?;
+        packet_ok(text)?;
+        let digest = crate::sha256::hex(text.as_bytes());
+        let one = &self.operations[at];
+        match one.phase {
+            Phase::Running | Phase::Interrupted if one.child.is_some() => {}
+            Phase::Ended if one.child.is_some() && matches!(one.outcome, Some(Outcome::Done | Outcome::Blocked | Outcome::Failed | Outcome::Stopped)) => {
+                if one.owes_delivery() {
+                    return Err(Fault::Owed(id.clone()));
+                }
+            }
+            phase => return Err(Fault::Phase { id: id.clone(), phase, doing: "followed up" }),
+        }
+        let known = one.follows.iter().position(|have| have.press == press);
+        if let Some(slot) = known {
+            let have = &one.follows[slot];
+            if have.digest != digest {
+                return Err(Fault::PressReused(id.clone()));
+            }
+            match &have.state {
+                FollowState::Sent { .. } => return Ok(Claim::Sent { seq: have.seq }),
+                FollowState::Claimed => return Err(Fault::Following { here: have.run == run }),
+                FollowState::Unproven { .. } => return Err(Fault::FollowUnproven),
+                FollowState::Refused { .. } => {}
+            }
+        }
+        if let Some(busy) = one.follows.iter().find(|have| have.state == FollowState::Claimed) {
+            return Err(Fault::Following { here: busy.run == run });
+        }
+        let seq = one.follows.iter().map(|have| have.seq).max().unwrap_or(0) + 1;
+        let key = id.follow_key(seq);
+        let room = one.follows.iter().position(|have| matches!(have.state, FollowState::Sent { .. } | FollowState::Refused { .. }));
+        if known.is_none() && one.follows.len() >= MOST_FOLLOWS && room.is_none() {
+            return Err(Fault::Full { what: "follow-ups of a task", most: MOST_FOLLOWS });
+        }
+        let entry = Follow { press, digest, seq, key: key.clone(), run: run.to_string(), at: now, text: Some(text.to_string()), state: FollowState::Claimed };
+        let one = self.op_mut(at);
+        match known {
+            Some(slot) => one.follows[slot] = entry,
+            None => {
+                if one.follows.len() >= MOST_FOLLOWS
+                    && let Some(old) = room
+                {
+                    one.follows.remove(old);
+                }
+                one.follows.push(entry);
+            }
+        }
+        one.changed = now;
+        Ok(Claim::Send(Sending { seq, key }))
+    }
+
+    /// The index of the follow-up known by `press` in the task at `at`.
+    fn follow_slot(&self, at: usize, press: &str) -> Result<usize, Fault> {
+        self.operations[at].follows.iter().position(|have| have.press == press).ok_or(Fault::Choice("no message was sent with that press"))
+    }
+
+    /// The Thread has the message. A task that was interrupted or over runs again. The same news again changes nothing.
+    pub(super) fn follow_sent(&mut self, id: &OperationId, press: &str, now: u64) -> Result<(), Fault> {
+        let at = self.slot(id)?;
+        let slot = self.follow_slot(at, press)?;
+        let one = &self.operations[at];
+        match &one.follows[slot].state {
+            FollowState::Sent { .. } => return Ok(()),
+            FollowState::Claimed | FollowState::Unproven { .. } => {}
+            FollowState::Refused { .. } => return Err(Fault::Choice("that message was refused at the door: nothing was sent")),
+        }
+        let phase = one.phase;
+        let taken_up = matches!(phase, Phase::Interrupted | Phase::Ended);
+        if taken_up {
+            self.go(at, Phase::Running, "followed up", now)?;
+        }
+        let one = self.op_mut(at);
+        if taken_up {
+            one.reason = None;
+            one.note = None;
+        }
+        if phase == Phase::Ended {
+            one.round += 1;
+            one.outcome = None;
+            one.report = None;
+            one.delivery = Delivery::Owed;
+        }
+        let follow = &mut one.follows[slot];
+        follow.state = FollowState::Sent { at: now };
+        follow.text = None;
+        one.changed = now;
+        Ok(())
+    }
+
+    /// The door refused the message, for certain: nothing was sent, and the same press may try again.
+    pub(super) fn follow_refused(&mut self, id: &OperationId, press: &str, why: &str, now: u64) -> Result<(), Fault> {
+        let at = self.slot(id)?;
+        let slot = self.follow_slot(at, press)?;
+        match self.operations[at].follows[slot].state {
+            FollowState::Refused { .. } => return Ok(()),
+            FollowState::Claimed | FollowState::Unproven { .. } => {}
+            FollowState::Sent { .. } => return Err(Fault::Choice("that message was sent already")),
+        }
+        let one = self.op_mut(at);
+        let follow = &mut one.follows[slot];
+        follow.state = FollowState::Refused { why: super::one_line(why) };
+        follow.text = None;
+        one.changed = now;
+        Ok(())
+    }
+
+    /// The message may have been sent and it cannot be told: it is not sent again for this press until a person says what became of it. The task stays where it is.
+    pub(super) fn follow_unproven(&mut self, id: &OperationId, press: &str, why: &str, now: u64) -> Result<(), Fault> {
+        let at = self.slot(id)?;
+        let slot = self.follow_slot(at, press)?;
+        match self.operations[at].follows[slot].state {
+            FollowState::Unproven { .. } => return Ok(()),
+            FollowState::Claimed => {}
+            FollowState::Sent { .. } | FollowState::Refused { .. } => return Err(Fault::Choice("what became of that message is known")),
+        }
+        let one = self.op_mut(at);
+        let follow = &mut one.follows[slot];
+        follow.state = FollowState::Unproven { why: super::one_line(why) };
+        follow.text = None;
+        one.changed = now;
+        Ok(())
+    }
+
+    /// A person says whether a message whose fate could not be proven arrived. The same word again changes nothing; one that is not a thing that can have become of the message is refused.
+    pub(super) fn settle_follow(&mut self, id: &OperationId, run: &str, press: &str, sent: bool, now: u64) -> Result<(), Fault> {
+        let at = self.slot(id)?;
+        let slot = self.follow_slot(at, press)?;
+        let (state, mine) = {
+            let have = &self.operations[at].follows[slot];
+            (have.state.clone(), have.run == run)
+        };
+        match (state, sent) {
+            (FollowState::Claimed, _) if mine => Err(Fault::Following { here: true }),
+            (FollowState::Claimed | FollowState::Unproven { .. } | FollowState::Sent { .. }, true) => self.follow_sent(id, press, now),
+            (FollowState::Claimed | FollowState::Unproven { .. } | FollowState::Refused { .. }, false) => self.follow_refused(id, press, "a person said it did not arrive", now),
+            _ => Err(Fault::Choice("that is not a thing that can have become of that message")),
+        }
+    }
+
+    /// The messages that a run that is over was sending have no answer: they cannot be told now. Says how many.
+    pub(super) fn follows_cut_short(&mut self, id: &OperationId, run: &str, now: u64) -> Result<usize, Fault> {
+        let at = self.slot(id)?;
+        let cut = self.operations[at].follows.iter().filter(|have| have.state == FollowState::Claimed && have.run != run).count();
+        if cut == 0 {
+            return Ok(0);
+        }
+        let one = self.op_mut(at);
+        for follow in one.follows.iter_mut().filter(|have| have.state == FollowState::Claimed && have.run != run) {
+            follow.state = FollowState::Unproven { why: "Cursio stopped while it was being sent".to_string() };
+            follow.text = None;
+        }
+        one.changed = now;
+        Ok(cut)
+    }
+
+    /// Marks a stop of the Thread of the task `id` before it is sent. The task has to be running or waiting for an answer, or be one whose stop could not be proven (a person asking again is the
+    /// way to try again: a stop that is sent twice is harmless). A task that is stopped already is answered so. A stop that this run is making now is refused; one that a run that is over was
+    /// making is taken over, and one that this run made and could not prove is tried again.
+    pub(super) fn claim_stop(&mut self, id: &OperationId, run: &str, now: u64) -> Result<StopClaim, Fault> {
+        let at = self.slot(id)?;
+        let one = &self.operations[at];
+        if one.child.is_none() {
+            return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "stopped" });
+        }
+        match (one.phase, one.reason) {
+            (Phase::Interrupted, Some(Reason::Stopped)) => return Ok(StopClaim::Already),
+            (Phase::Running | Phase::NeedsAnswer, _) | (Phase::Uncertain, Some(Reason::StopUnproven)) => {}
+            (phase, _) => return Err(Fault::Phase { id: id.clone(), phase, doing: "stopped" }),
+        }
+        if one.phase != Phase::Uncertain && one.stopping.as_ref().is_some_and(|mark| mark.run == run) {
+            return Err(Fault::StopBusy);
+        }
+        let attempt = one.stops + 1;
+        let key = id.stop_key(attempt);
+        let one = self.op_mut(at);
+        one.stops = attempt;
+        one.stopping = Some(Start { attempt, key: key.clone(), run: run.to_string(), at: now });
+        one.changed = now;
+        Ok(StopClaim::Send(Claimed { attempt, key }))
+    }
+
+    /// The Thread's work is stopped, proven: the task is interrupted, and what it did stays where it is. The same news again changes nothing.
+    pub(super) fn stopped(&mut self, id: &OperationId, now: u64) -> Result<(), Fault> {
+        let at = self.slot(id)?;
+        let one = &self.operations[at];
+        match (one.phase, one.reason) {
+            (Phase::Interrupted, Some(Reason::Stopped)) if one.stopping.is_none() => return Ok(()),
+            (Phase::Interrupted, Some(Reason::Stopped)) => {
+                self.op_mut(at).stopping = None;
+                return Ok(());
+            }
+            (Phase::Running | Phase::NeedsAnswer, _) | (Phase::Uncertain, Some(Reason::StopUnproven)) => {}
+            (phase, _) => return Err(Fault::Phase { id: id.clone(), phase, doing: "marked as stopped" }),
+        }
+        let one = self.go(at, Phase::Interrupted, "marked as stopped", now)?;
+        one.reason = Some(Reason::Stopped);
+        one.stopping = None;
+        one.note = None;
+        Ok(())
+    }
+
+    /// The door refused the stop, for certain: the Thread is as it was, and the task stays where it is with a note of why.
+    pub(super) fn stop_refused(&mut self, id: &OperationId, why: &str, now: u64) -> Result<(), Fault> {
+        let at = self.slot(id)?;
+        if self.operations[at].stopping.is_none() {
+            return Err(Fault::NotClaimed(id.clone()));
+        }
+        let one = self.op_mut(at);
+        one.stopping = None;
+        one.note = Some(super::one_line(why));
+        one.changed = now;
+        Ok(())
+    }
+
+    /// The stop may have been made and it cannot be told: the task is not sure, the mark stays, and a person says what became of it (or asks again).
+    pub(super) fn stop_unproven(&mut self, id: &OperationId, why: &str, now: u64) -> Result<(), Fault> {
+        let at = self.slot(id)?;
+        let one = &self.operations[at];
+        if one.stopping.is_none() {
+            return Err(Fault::NotClaimed(id.clone()));
+        }
+        if one.phase != Phase::Uncertain {
+            self.go(at, Phase::Uncertain, "marked as not sure", now)?;
+        }
+        let one = self.op_mut(at);
+        one.reason = Some(Reason::StopUnproven);
+        one.note = Some(super::one_line(why));
+        one.changed = now;
+        Ok(())
+    }
+}

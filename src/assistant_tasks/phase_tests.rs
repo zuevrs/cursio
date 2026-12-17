@@ -4,7 +4,7 @@ use super::phase::{Outcome, Phase, Reason};
 use Phase::*;
 
 /// Every move that is allowed, and no other: the table is written out here a second time, so that a move that is added or taken away is a change that a person meant.
-const MOVES: [(Phase, Phase); 20] = [
+const MOVES: [(Phase, Phase); 21] = [
     (Proposed, Waiting),
     (Proposed, Ended),
     (Waiting, Running),
@@ -25,6 +25,7 @@ const MOVES: [(Phase, Phase); 20] = [
     (Uncertain, Running),
     (Uncertain, Interrupted),
     (Uncertain, Ended),
+    (Ended, Running),
 ];
 
 #[test]
@@ -36,10 +37,11 @@ fn a_task_moves_only_where_the_table_says_and_never_stays_put_as_a_move() {
     }
 }
 
+// Mended to the new fact: a task that has ended may be taken up again by a follow-up (`Ended` to `Running`), and goes nowhere else.
 #[test]
-fn a_task_that_has_ended_goes_nowhere_and_nothing_goes_back_to_the_first_place() {
+fn a_task_that_has_ended_goes_only_back_to_running_and_nothing_goes_back_to_the_first_place() {
     for to in Phase::ALL {
-        assert!(!Ended.can_go(to), "ended to {to:?}");
+        assert_eq!(Ended.can_go(to), to == Running, "ended to {to:?}");
         assert!(!to.can_go(Proposed), "{to:?} back to proposed");
     }
     assert!(Ended.is_ended() && Phase::ALL.iter().filter(|one| one.is_ended()).count() == 1);
@@ -64,7 +66,7 @@ fn every_place_has_its_own_words_and_the_names_in_the_file_are_snake_case() {
         assert!(!outcome.words().is_empty());
         assert_eq!(serde_json::from_str::<Outcome>(&serde_json::to_string(&outcome).unwrap()).unwrap(), outcome);
     }
-    for reason in [Reason::Stopped, Reason::Gone, Reason::StartUnproven, Reason::StopUnproven, Reason::FollowUpUnproven] {
+    for reason in [Reason::Stopped, Reason::Gone, Reason::StartUnproven, Reason::StopUnproven] {
         assert!(!reason.words().is_empty());
     }
 }

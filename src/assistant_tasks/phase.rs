@@ -1,7 +1,7 @@
 //! Where a task stands, how it ended, and why it stopped where it did.
 //!
 //! The seven places are the whole of what a task can be, and the moves between them are a table (`Phase::can_go`) that every change asks before it is written, so that a task that has ended
-//! never runs again and one that is not sure what became of it is never started a second time by a move that nobody chose.
+//! runs again only when a follow-up takes it up (the one move out of `Ended`), and one that is not sure what became of it is never started a second time by a move that nobody chose.
 
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,7 @@ pub enum Phase {
     NeedsAnswer,
     /// Its Thread was stopped or is gone, with what it did kept: it can be gone on with.
     Interrupted,
-    /// Over; `Outcome` says how.
+    /// Over for now; `Outcome` says how. A task that was started and ended may be taken up again by a follow-up, which is the only way out of this place.
     Ended,
     /// Something was sent (a start, a stop, a follow-up) and what became of it cannot be proven. Nothing is sent again until a person says what became of it.
     Uncertain,
@@ -40,6 +40,7 @@ impl Phase {
                 | (NeedsAnswer, Running | Interrupted | Ended | Uncertain)
                 | (Interrupted, Running | Ended | Uncertain)
                 | (Uncertain, Waiting | Running | Interrupted | Ended)
+                | (Ended, Running)
         )
     }
 
@@ -105,8 +106,6 @@ pub enum Reason {
     StartUnproven,
     /// A stop was sent and what became of it cannot be proven.
     StopUnproven,
-    /// A follow-up was sent and what became of it cannot be proven.
-    FollowUpUnproven,
 }
 
 impl Reason {
@@ -116,7 +115,6 @@ impl Reason {
             Reason::Gone => "its Thread is gone",
             Reason::StartUnproven => "it was sent to start and it cannot be told whether it did",
             Reason::StopUnproven => "it was sent to stop and it cannot be told whether it did",
-            Reason::FollowUpUnproven => "it was sent more to do and it cannot be told whether it arrived",
         }
     }
 }

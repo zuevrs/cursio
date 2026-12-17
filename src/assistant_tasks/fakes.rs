@@ -2,11 +2,12 @@
 //! model is called: a "Thread" here is a line in a list that a look can find, say is at rest, or say is gone.
 
 use super::book::Book;
-use super::dispatch::{Dispatcher, Here};
+use super::dispatch::{Dispatched, Dispatcher, Here};
 use super::fixtures::{ACCOUNT, Case, World, case, propose, world};
 use super::id::OperationId;
 use super::limits::Limits;
-use super::ports::{Authority, Failed, Finder, Found, Lookup, Spend, StartRequest, Started, Starter, Verdict};
+use super::phase::{Outcome, Phase};
+use super::ports::{Authority, Failed, Finder, Found, FollowUpRequest, Lookup, Spend, StartRequest, Started, Starter, StopRequest, Verdict};
 use super::record::{Access, Operation};
 use crate::config::Config;
 use std::collections::VecDeque;
@@ -28,6 +29,14 @@ pub(super) struct Seen {
     pub access: Access,
     pub name: String,
     pub first_message: String,
+}
+
+/// One message that reached a Thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Message {
+    pub key: String,
+    pub native: String,
+    pub text: String,
 }
 
 /// What the stand-in agents answer to the next start.
@@ -65,8 +74,13 @@ struct Session {
 #[derive(Default)]
 struct State {
     script: VecDeque<Reply>,
+    follow_script: VecDeque<Reply>,
+    stop_script: VecDeque<Reply>,
     sessions: Vec<Session>,
     seen: Vec<Seen>,
+    messages: Vec<Message>,
+    stops: Vec<String>,
+    stop_keys: Vec<String>,
     blind: bool,
 }
 
@@ -96,6 +110,31 @@ impl FakeAgents {
     /// What the next starts answer, in order; once these are used every start makes its Thread.
     pub fn script(&self, replies: impl IntoIterator<Item = Reply>) {
         self.state.lock().unwrap().script.extend(replies);
+    }
+
+    /// What the next follow-up messages answer: `Thread` is "it reached the Thread".
+    pub fn script_follow(&self, replies: impl IntoIterator<Item = Reply>) {
+        self.state.lock().unwrap().follow_script.extend(replies);
+    }
+
+    /// What the next stops answer: `Thread` is "it stopped".
+    pub fn script_stop(&self, replies: impl IntoIterator<Item = Reply>) {
+        self.state.lock().unwrap().stop_script.extend(replies);
+    }
+
+    /// The messages that reached a Thread, in order.
+    pub fn messages(&self) -> Vec<Message> {
+        self.state.lock().unwrap().messages.clone()
+    }
+
+    /// The Threads that were stopped, in order.
+    pub fn stops(&self) -> Vec<String> {
+        self.state.lock().unwrap().stops.clone()
+    }
+
+    /// Where the Thread `native` stands.
+    pub fn standing(&self, native: &str) -> Option<Standing> {
+        self.state.lock().unwrap().sessions.iter().find(|session| session.native == native).map(|session| session.standing.clone())
     }
 
     pub fn seen(&self) -> Vec<Seen> {
@@ -131,6 +170,11 @@ impl FakeAgents {
     }
 }
 
+/// Whether a Thread is the one that a request names: the same Computer, agent and account, and made for the same task (a Thread that nobody told of is any task's).
+fn is_for(session: &Session, host: &str, agent: &str, account: &str, id: &OperationId) -> bool {
+    session.host == host && session.agent == agent && session.account == account && session.id.as_ref().is_none_or(|made_for| made_for == id)
+}
+
 fn make(state: &mut State, id: Option<&OperationId>, key: &str, host: &str, agent: &str, account: &str) -> String {
     let native = format!("thread-{}", state.sessions.len() + 1);
     let session = Session {
@@ -149,6 +193,30 @@ fn make(state: &mut State, id: Option<&OperationId>, key: &str, host: &str, agen
 impl Starter for FakeAgents {
     fn computer(&self) -> &str {
         &self.host
+    }
+
+    fn follow_up(&self, request: &FollowUpRequest<'_>) -> Result<(), Failed> {
+        let mut state = self.state.lock().unwrap();
+        if !state.sessions.iter().any(|session| session.native == request.native && is_for(session, request.host, request.agent, request.account, request.id)) {
+            return Err(Failed::Nothing("there is no such Thread for this task".to_string()));
+        }
+        if state.messages.iter().any(|have| have.key == request.key) {
+            return Ok(());
+        }
+        let reply = state.follow_script.pop_front().unwrap_or(Reply::Thread);
+        deliver(&mut state, reply, request)
+    }
+
+    fn stop(&self, request: &StopRequest<'_>) -> Result<(), Failed> {
+        let mut state = self.state.lock().unwrap();
+        if !state.sessions.iter().any(|session| session.native == request.native && is_for(session, request.host, request.agent, request.account, request.id)) {
+            return Err(Failed::Nothing("there is no such Thread for this task".to_string()));
+        }
+        if state.stop_keys.iter().any(|have| have == request.key) {
+            return Ok(());
+        }
+        let reply = state.stop_script.pop_front().unwrap_or(Reply::Thread);
+        halt(&mut state, reply, request)
     }
 
     fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed> {
@@ -184,6 +252,51 @@ impl Starter for FakeAgents {
     }
 }
 
+/// What a message to a Thread comes to when the answer is `reply`: it reached the Thread, which then works on it, or not.
+fn deliver(state: &mut State, reply: Reply, request: &FollowUpRequest<'_>) -> Result<(), Failed> {
+    let reach = |state: &mut State| {
+        state.messages.push(Message { key: request.key.to_string(), native: request.native.to_string(), text: request.message.to_string() });
+        for session in state.sessions.iter_mut().filter(|session| session.native == request.native) {
+            session.standing = Standing::Live;
+        }
+    };
+    match reply {
+        Reply::Thread => {
+            reach(state);
+            Ok(())
+        }
+        Reply::Nothing(why) => Err(Failed::Nothing(why.to_string())),
+        Reply::LostBefore(why) => Err(Failed::Unknown(why.to_string())),
+        Reply::LostAfter(why) => {
+            reach(state);
+            Err(Failed::Unknown(why.to_string()))
+        }
+    }
+}
+
+/// What a stop comes to when the answer is `reply`: only the Thread that was named is at rest after it.
+fn halt(state: &mut State, reply: Reply, request: &StopRequest<'_>) -> Result<(), Failed> {
+    let stop = |state: &mut State| {
+        state.stops.push(request.native.to_string());
+        state.stop_keys.push(request.key.to_string());
+        for session in state.sessions.iter_mut().filter(|session| session.native == request.native) {
+            session.standing = Standing::Resting(Some("stopped part of the way".to_string()));
+        }
+    };
+    match reply {
+        Reply::Thread => {
+            stop(state);
+            Ok(())
+        }
+        Reply::Nothing(why) => Err(Failed::Nothing(why.to_string())),
+        Reply::LostBefore(why) => Err(Failed::Unknown(why.to_string())),
+        Reply::LostAfter(why) => {
+            stop(state);
+            Err(Failed::Unknown(why.to_string()))
+        }
+    }
+}
+
 impl Finder for FakeAgents {
     fn find(&self, lookup: &Lookup<'_>) -> Found {
         let state = self.state.lock().unwrap();
@@ -191,9 +304,7 @@ impl Finder for FakeAgents {
             return Found::Unknown;
         }
         let named = |session: &&Session| lookup.key.is_some_and(|key| session.key == key) || lookup.native.is_some_and(|native| session.native == native);
-        let theirs = |session: &&Session| {
-            session.host == lookup.host && session.agent == lookup.agent && session.account == lookup.account && session.id.as_ref().is_none_or(|id| id == lookup.id)
-        };
+        let theirs = |session: &&Session| is_for(session, lookup.host, lookup.agent, lookup.account, lookup.id);
         let hit = state.sessions.iter().filter(theirs).find(named);
         match hit {
             Some(Session { native, standing: Standing::Live, .. }) => Found::Live { native: native.clone() },
@@ -321,11 +432,32 @@ impl Rig {
         id
     }
 
+    /// A read-only task for the whole project, said yes to and started: the task and the Thread it has.
+    pub fn running(&self, press: &str) -> (OperationId, String) {
+        let id = self.waiting(press);
+        match self.dispatcher("run-a").dispatch(&id, &self.here()).unwrap() {
+            Dispatched::Started { native, .. } => (id, native),
+            other => panic!("a task that waits is started now, not {other:?}"),
+        }
+    }
+
     /// `proposed_as`, and said yes to.
     pub fn waiting_as(&self, case: &Case) -> OperationId {
         let id = self.proposed_as(case);
         self.dispatcher("run-setup").approve(&id, &self.here()).unwrap();
         id
+    }
+
+    /// The task ended with `outcome`, as it will when its Thread says it is done (what makes it so is another part): where a test of what happens to a task that is over begins.
+    pub fn ended(&self, id: &OperationId, outcome: Outcome) {
+        self.world
+            .tasks
+            .change(|book, now| {
+                let at = book.slot(id)?;
+                book.go(at, Phase::Ended, "ended", now)?.outcome = Some(outcome);
+                Ok(())
+            })
+            .unwrap();
     }
 
     pub fn book(&self) -> Book {
@@ -350,4 +482,21 @@ pub(super) fn commit_repo(root: &Path) -> bool {
         && std::fs::write(root.join("README.md"), "a project\n").is_ok()
         && run(&["add", "-A"])
         && run(&["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "first"])
+}
+
+/// The names of what is in a folder, so that a test can say nothing was added to it.
+pub(super) fn names_in(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+}
+
+/// How many working trees the repository at `root` has, the main one included.
+pub(super) fn trees_of(root: &Path) -> usize {
+    let git = crate::disk::git().expect("git is here where a repository was made");
+    let mut command = std::process::Command::new(git);
+    command.current_dir(root).args(["worktree", "list", "--porcelain"]);
+    crate::testkit::git::hermetic(&mut command);
+    let out = command.output().unwrap();
+    String::from_utf8_lossy(&out.stdout).lines().filter(|line| line.starts_with("worktree ")).count()
 }
