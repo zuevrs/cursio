@@ -135,6 +135,8 @@ pub(super) struct Desk {
     pub slate: Slate,
     /// Counts of what each open Thread asked and was given; never what was on the screen.
     pub stats: BTreeMap<String, Stats>,
+    /// When the person last pressed Escape, while there was a lease: a second one soon after takes it away.
+    pub last_escape: Option<u64>,
 }
 
 impl Desk {

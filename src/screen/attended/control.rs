@@ -6,6 +6,10 @@
 //! or a lease that is not as it was when the request began, is refused. `stop` and `pause` are the exception that proves it: they only take power
 //! away, so they never wait for a request that is in the middle of the window.
 
+mod signal;
+
+pub use signal::{DOUBLE_ESC_MS, Signal};
+
 use super::approval::{self, APPROVAL_MS, Declined, Pending, Ticket};
 use super::budget::{self, Stats, Used};
 use super::lease::{Desk, Ended, Lease, Pause};

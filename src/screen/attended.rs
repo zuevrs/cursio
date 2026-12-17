@@ -60,6 +60,15 @@
 //! The host builds the one controller and hands it to `install`; the code that carries an agent's words into the app calls `door(&Asker, &request)`, which
 //! fails closed until then.
 //!
+//! ## What the person's hands and voice do
+//!
+//! The native layers and the voice call `Controller::signal(Signal)`, which holds nothing of what was said or where: `ManualInput` (a hand on the mouse or
+//! keyboard), `FocusLost` and `Question { thread }` hold the lease back and have the backend drop what it had queued; two `Escape` within `DOUBLE_ESC_MS`,
+//! `Stop` and `WindowGone` take it away; `Resume` looks at the window again first and makes the agent look again before it does anything. The monitors leave out
+//! what the backend sent itself, and what goes to Cursio's own windows: answering a question on Cursio's screen is not taking the window back. A signal that
+//! finds no lease, or one already held back, changes nothing, so a monitor may send every input it sees. The voice cannot say yes to a risky action: that is a
+//! click on the question (`approve`), never a word.
+//!
 //! ## What a risky action needs
 //!
 //! Before anything is dispatched the policy (the guard) is asked, with the host's facts of the element, and only its `ok: true` lets an `act` go on. A policy
@@ -102,11 +111,13 @@ mod lifetime_tests;
 #[cfg(test)]
 mod route_tests;
 #[cfg(test)]
+mod signal_tests;
+#[cfg(test)]
 mod tests;
 
 pub use approval::APPROVAL_MS;
 pub use budget::{MOST_IMAGE_BYTES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Stats};
-pub use control::{Controller, Grant};
+pub use control::{Controller, DOUBLE_ESC_MS, Grant, Signal};
 pub use lease::{Ended, Pause};
 pub use route::{Event, Rect, Target};
 

@@ -1,0 +1,113 @@
+//! What the native layers and the voice tell the controller: a small door with no platform type in it, no place on the screen and no word of what was said.
+//!
+//! The person's own hands and voice come first. A hand on the mouse or the keyboard, a window that lost the keyboard, a question put to the Thread, all hold the
+//! lease back and have the backend drop what it had queued; a second Escape in quick succession, the stop word or the stop button takes the lease away; going on
+//! is the person's and the window is looked at again first. None of this asks the agent anything, and none of it can be done by the agent: only the host calls it.
+//! A yes to a risky action is not here on purpose: it is a click on the screen's own question (`Controller::approve`), never a word or a key.
+
+use super::{Asker, Caller, Controller, Ended, Op, Pause, Request};
+use crate::unpoisoned::Locked as _;
+
+/// The longest between two Escapes that are one double Escape.
+pub const DOUBLE_ESC_MS: u64 = 800;
+
+/// What happened that the lease must hear of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Signal {
+    /// The person used the mouse or the keyboard. Never what the backend sent itself: it marks its own input, and the monitor that tells this leaves the marked out.
+    ManualInput,
+    /// The window under the lease lost the keyboard, or another app came in front.
+    FocusLost,
+    /// The person said something to the Thread that holds the lease: a question, or a correction. What they said is not here.
+    Question { thread: String },
+    /// An Escape of the person's. One is the app's own; two within `DOUBLE_ESC_MS` take the lease away.
+    Escape,
+    /// The stop button or the stop word: the lease is over.
+    Stop,
+    /// The go-on button or word: the window is looked at again and the agent is let look.
+    Resume,
+    /// The window under the lease is gone (closed, or another one now): the lease is over.
+    WindowGone,
+}
+
+impl Controller {
+    /// Tells the controller what happened on the person's side. It returns whether the lease was changed by it: a signal that finds no lease, or one that is
+    /// already held back, changes nothing and costs nothing, so a monitor may send every input it sees.
+    pub fn signal(&self, signal: Signal) -> bool {
+        let changed = match signal {
+            Signal::ManualInput => self.hold_for("manual input", Pause::Manual, None),
+            Signal::FocusLost => self.hold_for("focus lost", Pause::Focus, None),
+            Signal::Question { thread } => self.hold_for("a question", Pause::Question, Some(&thread)),
+            Signal::Escape => self.escape(),
+            Signal::Stop => self.take_away("stop", Ended::Stopped),
+            Signal::WindowGone => self.take_away("window gone", Ended::WindowGone),
+            Signal::Resume => self.go_on(),
+        };
+        self.flush();
+        changed
+    }
+
+    /// Holds the live lease back for `why`, if it is live and not held back already, and if `only` is given, only when it is that Thread's.
+    fn hold_for(&self, what: &str, why: Pause, only: Option<&str>) -> bool {
+        let now = self.now();
+        let thread = {
+            let mut desk = self.desk.locked();
+            desk.expire(now);
+            let Some(lease) = desk.lease.as_ref() else { return false };
+            if lease.pause.is_some() || only.is_some_and(|thread| thread != lease.thread) {
+                return false;
+            }
+            let thread = lease.thread.clone();
+            desk.hold(why);
+            thread
+        };
+        (self.log)(&format!("attended: held back ({what})"));
+        self.tell_adapter("pause", &Asker::new(thread, Caller::Person));
+        true
+    }
+
+    /// Takes the lease away: the backend is told to drop what it had queued, and what was asked of the person is not asked any more.
+    fn take_away(&self, what: &str, why: Ended) -> bool {
+        let now = self.now();
+        let ended = {
+            let mut desk = self.desk.locked();
+            desk.expire(now);
+            desk.last_escape = None;
+            desk.end(why)
+        };
+        let Some(lease) = ended else { return false };
+        (self.log)(&format!("attended: lease taken away ({what})"));
+        self.tell_adapter("stop", &Asker::new(lease.thread, Caller::Person));
+        true
+    }
+
+    /// An Escape: the second one soon enough after the first takes the lease away; the first is only remembered, and only while there is a lease.
+    fn escape(&self) -> bool {
+        let now = self.now();
+        let double = {
+            let mut desk = self.desk.locked();
+            desk.expire(now);
+            if desk.lease.is_none() {
+                desk.last_escape = None;
+                return false;
+            }
+            let double = desk.last_escape.is_some_and(|first| now >= first && now - first <= DOUBLE_ESC_MS);
+            desk.last_escape = if double { None } else { Some(now) };
+            double
+        };
+        double && self.take_away("double Escape", Ended::Stopped)
+    }
+
+    /// Lets the held lease go on, as the person's own word: the same as `resume` of the Thread that holds it.
+    fn go_on(&self) -> bool {
+        let now = self.now();
+        let held = {
+            let mut desk = self.desk.locked();
+            desk.expire(now);
+            desk.lease.as_ref().filter(|lease| lease.pause.is_some()).map(|lease| lease.thread.clone())
+        };
+        let Some(thread) = held else { return false };
+        let reply = self.resume_by(&Asker::new(thread, Caller::Person), &Request::of(Op::Resume));
+        reply.ok
+    }
+}
