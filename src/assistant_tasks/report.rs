@@ -108,7 +108,7 @@ impl Dispatcher<'_> {
             .filter(|one| one.phase == Phase::Ended && one.delivery == Delivery::Owed)
             .filter_map(|one| one.report.as_ref().map(|report| (report.at, one.id.clone(), one.caller.clone())))
             .collect();
-        owed.sort_by(|left, right| left.0.cmp(&right.0));
+        owed.sort_by_key(|left| left.0);
         let mut sweep = Sweep::default();
         let mut closed: Vec<Caller> = Vec::new();
         for (_, id, caller) in owed {
