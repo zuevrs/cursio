@@ -12,6 +12,7 @@ mod keys_tests;
 mod leaf_help_tests;
 mod open_usage_tests;
 mod os_error_tests;
+mod piped_fragments_tests;
 mod piped_text_tests;
 mod server_words_tests;
 mod windows_help_tests;

@@ -407,3 +407,7 @@ fn a_control_c_written_behind_a_paste_that_the_program_never_read_still_ends_the
     handle.kill();
     assert!(pane.ends_within(Duration::from_secs(10)));
 }
+
+// A text of many lines that reaches the pane in pieces, cut inside a letter as well as between lines.
+#[path = "typing_fragments_tests.rs"]
+mod fragments;

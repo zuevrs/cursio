@@ -4,7 +4,8 @@
 //! when first needed and the program can still start there; `probe` (and `cursio doctor`) says what is missing instead of the program failing
 //! to load.
 
-use super::{close_apart, command_line, console_size, environment_block, settle, wide, Output};
+use super::launch::launch_line;
+use super::{close_apart, console_size, environment_block, settle, wide, Output};
 use std::ffi::{c_void, OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -699,13 +700,15 @@ pub fn spawn(
     cols: u16,
     rows: u16,
 ) -> io::Result<(Process, WinPtyHandle)> {
+    // The line comes first: a word that no line can hold is an error with no console made for it.
+    let text = launch_line(program, arguments)?;
     let raw = open_console(cols, rows)?;
     let console = raw.console;
     // From here on the console belongs to `shared`: any way out of this function lets go of it, and that closes it without waiting.
     let shared = Shared::new(raw);
     let mut attributes = AttributeList::with_console(console)?;
 
-    let mut line = wide(OsStr::new(&command_line(program, arguments)));
+    let mut line = wide(OsStr::new(&text));
     line.push(0);
     let pairs: Vec<(Vec<u16>, Vec<u16>)> = environment.iter().map(|(name, value)| (wide(name), wide(value))).collect();
     let block = environment_block(&pairs);

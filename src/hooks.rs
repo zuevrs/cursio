@@ -1579,6 +1579,9 @@ mod hostile_fourth_tests;
 /// Reading a report from a pipe that cannot be polled, the way a Windows does (plain threads, so it is tried everywhere).
 #[cfg(test)]
 mod stdin_tests;
+/// A report of many lines and of every script that arrives in pieces, cut at every place, a byte at a time, and through a real pipe.
+#[cfg(test)]
+mod fragments_tests;
 /// A report whose pipe is never closed.
 #[cfg(test)]
 mod open_pipe_tests;

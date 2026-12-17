@@ -599,3 +599,8 @@ mod shim_tests;
 #[cfg(test)]
 #[path = "run_verb_words_tests.rs"]
 mod words_tests;
+
+// The words of a command that is typed for `cmd` and for Windows PowerShell, run by the real shells: a program is given each as it was written, in its place, and no word is run.
+#[cfg(all(test, windows))]
+#[path = "run_verb_args_tests.rs"]
+mod args_tests;

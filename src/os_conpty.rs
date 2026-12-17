@@ -11,6 +11,9 @@
 //! the server reads it (`Output`), how long the last of a program's output is waited for after it ends (`settle`), and the way a console is
 //! closed without the caller ever waiting for it (`close_apart`). What is in `win` is the calls themselves, and is only built on Windows.
 //!
+//! The words of a command reach a program as the line of ONE string that `CreateProcessW` takes (`launch_line`: `command_line` for a program, and for a batch file, which Windows starts through `cmd`,
+//! a spelling that `cmd` and the C runtime read the same way, so that a word is never a command of `cmd`; `launch` says why, and `args_tests` starts a stand-in that writes the words it was given).
+//!
 //! The one thing that this is built around, because every ConPTY program learns it the hard way: before Windows 11 24H2 `ClosePseudoConsole`
 //! does not return until the output pipe has been read to its end, so a console that is closed while nobody reads it (the program printed a
 //! page and its pane was closed) hangs the program that closes it, for ever (the lesson of `alacritty_terminal`'s `conpty.rs`, which says it
@@ -83,6 +86,8 @@ pub use win::{probe, probe_job, spawn, Process, WinPtyHandle};
 pub(crate) use win::{assign_to_job, job_pids, job_runs, let_go_of_job, make_job, terminate_job};
 #[cfg(any(windows, test))]
 pub(crate) mod frames;
+#[cfg(any(windows, test))]
+mod launch;
 
 #[cfg(test)]
 mod tests;
@@ -104,6 +109,9 @@ mod console_keys_tests;
 mod procinfo_tests;
 #[cfg(all(test, windows))]
 mod typing_tests;
+// What a program is given when a pane starts it: its words as arguments, the folder it works in, its code, and the starts that cannot be made.
+#[cfg(all(test, windows))]
+mod args_tests;
 #[cfg(all(test, windows))]
 mod display_tests;
 #[cfg(all(test, windows))]

@@ -4,6 +4,9 @@
 //! (the window's tests only). `steps` (the window's tests only), `small` and `term` hold what many test files had written again for themselves. `tree` says where the source tree is (`CURSIO_TREE` first, the folder of the build second), for a test that reads a file of it.
 
 pub mod agent_program;
+/// A program that says what it was started with, for the tests of how the words of a command become the line that Windows gives a program (a Windows only).
+#[cfg(windows)]
+pub mod argv_echo;
 pub mod antigravity_screen;
 pub mod alloc;
 pub mod confuse;
