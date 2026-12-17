@@ -383,6 +383,17 @@ pub struct PluginFenceSpec {
     pub lang: String,
 }
 
+/// What a plugin of Luau code says of drawing the messages of a Thread (`[messages]` in `plugin.toml`, read by `plugin_host::messages` and drawn by `plugin_message`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginMessagesSpec {
+    /// The version of the contract of the subject and the tree that the plugin was written for (`plugin_message::API`).
+    pub api: u32,
+    /// The kinds of message it draws, `agent` and `user`; none said is both.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<String>,
+}
+
 /// Which panes a button in a pane's head is for (`when` of `[[pane_actions]]`): any pane, a pane that shows a chat, a pane that shows
 /// a terminal screen, or a pane that has an agent in it (whichever form it is shown in).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1060,6 +1071,9 @@ pub struct PluginManifest {
     /// Files that a plugin of Luau code draws when the person opens one with it (`[[file_viewers]]`): `Open with TITLE` in the menu of a file of the Files panel and of a file that a Thread names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub file_viewers: Vec<PluginFileViewerSpec>,
+    /// The plugin draws the messages of a Thread (`[messages]`): only a plugin of kind `luau` that declares the word `messages`, and only for a person who turned its switch `messages` on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messages: Option<PluginMessagesSpec>,
 }
 
 fn default_protocol() -> u32 {

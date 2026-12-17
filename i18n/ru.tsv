@@ -2568,6 +2568,10 @@ These terminals left settings on this Mac. Read shows what would come along; not
 SETTINGS · APPEARANCE	НАСТРОЙКИ · ВНЕШНИЙ ВИД
 The settings file is copied first	Сначала копируется файл настроек
 Undo import	Отменить импорт
+# src/plugin_host/messages.rs
+draws what you and an agent say in a Thread, one message at a time	рисует то, что вы и агент говорите в Треде, по одному сообщению
+Draw the messages of Threads	Рисовать сообщения Тредов
+In place of Cursio's own look for them. Turn it off to go back.	Вместо привычного вида Cursio. Выключите, чтобы вернуть прежний.
 # src/plugin_host/needs.rs
 declared, enforced	объявлено и применяется
 # src/plugin_host/places.rs

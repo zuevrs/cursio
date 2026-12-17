@@ -348,6 +348,10 @@ fn enable_lines(
     if let Some(files) = plugin_host::needs::files_line(manifest) {
         lines.push(format!("{files} ({})", plugin_host::needs::ENFORCED));
     }
+    // The other word that Cursio keeps: the plugin may draw the messages of a Thread once a person turns its switch on.
+    if let Some(messages) = plugin_host::needs::messages_line(manifest) {
+        lines.push(format!("{messages} ({})", plugin_host::needs::ENFORCED));
+    }
     // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508).
     if manifest.checks_turns {
         lines.push(crate::turn_check::CHECKS_TURNS_LINE.to_string());

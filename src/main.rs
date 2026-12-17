@@ -176,6 +176,7 @@ mod plugin_cmd;
 mod plugin_host;
 mod plugin_included;
 mod plugin_install;
+mod plugin_message;
 mod plugin_proto;
 mod plugin_scaffold;
 mod plugin_scenes;

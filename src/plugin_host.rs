@@ -269,6 +269,7 @@ pub mod luau_files;
 pub mod luau_kind;
 pub mod file_viewers;
 pub mod viewer_grant;
+pub mod messages;
 // The door that the Luau code of a folder under check is given: the engine's own answer to its calls (b2709).
 #[cfg(feature = "luau")]
 pub(crate) mod luau_door;
@@ -298,6 +299,7 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "backgrounds",
     "kind",
     "file_viewers",
+    "messages",
 ];
 
 // ---- Budgets ----------------------------------------------------------------
@@ -526,6 +528,8 @@ pub fn parse_manifest(raw: &str, folder_name: &str) -> Result<PluginManifest, St
     manifest.description = crate::graphemes::head(&manifest.description, MAX_DESCRIPTION_LETTERS).to_string();
 
     validate_manifest(&manifest, raw, folder_name)?;
+    // The switch that chooses a plugin that draws messages is the host's, so it is added after the manifest was checked and is never one that the plugin wrote.
+    messages::with_switch(&mut manifest);
     Ok(manifest)
 }
 
@@ -580,6 +584,7 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
     needs::check_declared(manifest, raw)?;
     backgrounds::check(manifest, raw)?;
     file_viewers::check(manifest, raw)?;
+    messages::check(manifest, raw)?;
 
     if manifest.commands.len() > MAX_COMMANDS {
         let line = line_of(raw, "[[commands]]");
@@ -5375,6 +5380,9 @@ mod luau_slots_tests;
 // The permission `places` at the door that a call of a plugin of kind `luau` comes through: refused as a program is, let through when declared (b2708).
 #[cfg(test)]
 mod luau_places_tests;
+// The registration and the permission of a plugin that draws the messages of a Thread: what its table may say, the word that Cursio keeps, the switch that is off, and what is given only when all of it holds.
+#[cfg(test)]
+mod messages_tests;
 // The code of a Luau plugin read once, with the digest of the bytes that were read (b2711).
 #[cfg(all(test, feature = "luau"))]
 mod luau_bundle_tests;
