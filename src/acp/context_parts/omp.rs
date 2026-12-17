@@ -8,6 +8,12 @@
 //! is used, the reserve and the free room make it) and near the share it says: a report that does not is another text and is no snapshot, and the Thread says the totals only. A report that is near and
 //! is not exact is kept, and the shape marks it as two counts that disagree.
 //! The reserve is room that is not used and is not the point where omp compacts: it is a part of the free room and is shown as it is said, and it makes no `Limit`.
+//!
+//! Where omp has categories for a client at all (read in omp's own source, 88de534fc3, on 2026-12-17): its ordinary session (`omp --mode rpc`, which the Thread runs, and `omp acp`, its fallback) says TOTALS
+//! only, in `get_state.contextUsage` (`rpc-mode.ts`), `get_session_stats` and the ACP `usage_update` (`acp-agent.ts`). The breakdown by category is `getContextBreakdown` of the context that an EXTENSION of omp
+//! is given (`extensions/types.ts`; wired in `acp-agent.ts`, `runtime-init.ts` and `extension-ui-controller.ts`): it is no RPC command and no ACP method, and reaching it would take an extension installed into the
+//! person's omp, which is a download and a permission that this window does not ask for. The one place omp writes the categories out for a person is `/context` (`slash-commands/helpers/context-report.ts`),
+//! which the person presses in the tray and this module reads. So a Thread of omp has its totals until it is asked, and it is never asked by itself.
 
 use super::{amount_of, id_of};
 use crate::chat::parts::{Category, Measure, Scope, Snapshot, Source};

@@ -213,10 +213,10 @@ pub(in crate::chat_ui) enum Gap {
 }
 
 impl Gap {
-    /// The line that says it.
+    /// The line that says it. The tray draws it for every gap but `NotAsked` (`is_only_a_link`); the report has `NotAsked`'s sentence in its note.
     pub fn words(self) -> String {
         match self {
-            Gap::Totals => tr!("This agent says how much the context holds, not what it is made of.").to_string(),
+            Gap::Totals => tr!("This agent reports totals only.").to_string(),
             Gap::NotAsked => tr!("What the context is made of has not been asked for yet.").to_string(),
             Gap::Older => tr!("The breakdown is from before your last message.").to_string(),
             Gap::Asking => tr!("Asking for the breakdown\u{2026}").to_string(),
@@ -232,6 +232,12 @@ impl Gap {
             Gap::Failed => Some(tr!("Try again")),
             Gap::Totals | Gap::Asking => None,
         }
+    }
+
+    /// Whether the link is all that the tray has for it: a look that was never asked for says nothing that the link does not (`Get breakdown`, with the command it sends in its tip), so the tray has the one
+    /// action and no sentence about what is missing. Every other gap says something that a link cannot: that the agent has no more to give, that the question is out, or what became of it.
+    pub fn is_only_a_link(self) -> bool {
+        self == Gap::NotAsked
     }
 }
 
@@ -589,3 +595,5 @@ mod empty_ring_tests;
 mod limit_tests;
 #[cfg(test)]
 mod gap_tests;
+#[cfg(test)]
+mod omp_totals_tests;

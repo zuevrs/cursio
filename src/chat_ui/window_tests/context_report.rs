@@ -168,13 +168,10 @@ fn a_breakdown_from_before_the_last_message_is_not_drawn_as_current_and_one_pres
     cx.run_until_parked();
     assert_eq!(said_so(), [said_text("/context")], "the command is said once, as it would be typed");
     assert_eq!(draft_of(cx, &view), "half a message", "the draft is not what the lookup is sent from, and is not spent by it");
-    // The tray is opened again while the answer has not come: the lookup is going, and a second press has nothing to press.
-    press(cx, handle, "chat-usage");
+    // Mended to the new fact: the press leaves the tray open (it used to let it go, and the test opened it again), so the tray that is there says that the lookup is going and has nothing to press a second time.
     let open = seen(cx, handle);
-    if open.contains_key("chat-usage-parts") {
-        press(cx, handle, "chat-usage-parts");
-        cx.run_until_parked();
-    }
+    assert!(open.contains_key("chat-usage-title"), "the tray is still open: {:?}", names_with(&open, "chat-usage"));
+    assert!(!open.contains_key("chat-usage-parts"), "the lookup is going, and there is no link to press again: {:?}", names_with(&open, "chat-usage"));
     assert_eq!(said_so(), [said_text("/context")], "no second lookup while the first is out: {:?}", said_so());
 }
 
@@ -190,7 +187,7 @@ fn an_answer_that_comes_for_the_lookup_is_drawn_and_the_older_one_goes(cx: &mut 
         view.update(cx, |view, cx| view.sync(cx));
     });
     cx.run_until_parked();
-    press(cx, handle, "chat-usage");
+    // Mended to the new fact: the tray stayed open on the press, so the answer is drawn in the tray that is there (the test used to open it again).
     let open = seen(cx, handle);
     assert!(open.contains_key(format!("chat-usage-part-{}", Known::TOOLS).as_str()), "the answer is drawn: {:?}", names_with(&open, "chat-usage"));
 }
@@ -209,7 +206,7 @@ fn a_lookup_whose_turn_ends_without_a_breakdown_says_so_and_is_not_sent_again_by
         view.update(cx, |view, cx| view.sync(cx));
     });
     cx.run_until_parked();
-    press(cx, handle, "chat-usage");
+    // Mended to the new fact: the tray is still open from the press (it used to be let go and opened again here).
     let open = seen(cx, handle);
     assert!(!open.contains_key("chat-usage-parts"), "while it is out there is nothing to press: {:?}", names_with(&open, "chat-usage"));
     // It answers in a sentence with no table, and the turn is over.

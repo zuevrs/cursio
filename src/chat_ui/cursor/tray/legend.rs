@@ -274,15 +274,30 @@ pub(super) fn foot(tray: &Tray, compact: Compact, theme: Theme, doors: &Doors) -
     foot
 }
 
-/// What stands where the parts would: a line that says why there are none and, where a look can be asked for, the link that asks. `ready` is whether a press is answered now.
+/// The link that has the agent say what its context is made of, for the first time or once more: a press says `/context` to it as a person would type it (`ChatView::press_context_parts`), and the tray stays
+/// open, so that the line says it is asking and what comes back is drawn where the link was.
+fn ask_link(words: String, wait: Option<Blocker>, theme: Theme, doors: &Doors) -> Div {
+    let view = doors.view.clone();
+    link("chat-usage-parts", words, wait.is_none(), "/context", theme, move |_, cx| drop(view.update(cx, |this, cx| this.press_context_parts(cx))), doors, false)
+}
+
+/// What stands where the parts would: where a look can be asked for and has not been, the link that asks and nothing else (`Gap::is_only_a_link`); otherwise a line that says why there are none and, where a
+/// look can be asked for, the link that asks. The line as a whole is `chat-usage-gap` for a script, and its words, where it has them, `chat-usage-gap-words`.
 pub(super) fn gap_line(gap: Gap, door: Parts, theme: Theme, doors: &Doors) -> Div {
-    let words = div().flex_1().min_w_0().text_size(px(12.5)).text_color(dim(theme)).child(SharedString::from(gap.words()));
-    let mut line = div().w_full().flex().items_center().justify_between().gap(px(8.0)).child(named(words, || "chat-usage-gap".to_string()));
-    if let (Some(ask), Parts::Row { wait }) = (gap.ask(), door) {
-        let view = doors.view.clone();
-        line = line.child(link("chat-usage-parts", ask.to_string(), wait.is_none(), "/context", theme, move |_, cx| drop(view.update(cx, |this, cx| this.press_context_parts(cx))), doors, true));
-    }
-    line
+    let ask = match (gap.ask(), door) {
+        (Some(ask), Parts::Row { wait }) => Some(ask_link(ask.to_string(), wait, theme, doors)),
+        _ => None,
+    };
+    let line = div().w_full().flex().items_center().gap(px(8.0));
+    let line = match ask {
+        // The link's own padding is taken back, so that the word stands where the words of the lines above it begin.
+        Some(ask) if gap.is_only_a_link() => line.child(ask.ml(px(-6.0))),
+        ask => {
+            let words = div().flex_1().min_w_0().text_size(px(12.5)).text_color(dim(theme)).child(SharedString::from(gap.words()));
+            line.justify_between().child(named(words, || "chat-usage-gap-words".to_string())).children(ask)
+        }
+    };
+    named(line, || "chat-usage-gap".to_string())
 }
 
 /// Where the figures of the parts are from, under the legend, with the link that asks again where a look can be asked for. While the question is out it says so and has no link; a question that
@@ -296,8 +311,7 @@ pub(super) fn caption_line(caption: &str, door: Parts, look: Look, theme: Theme,
     let words = div().flex_1().min_w_0().text_size(px(11.5)).text_color(dim(theme)).child(SharedString::from(said));
     let mut line = div().w_full().flex().items_center().justify_between().gap(px(8.0)).child(named(words, || "chat-usage-source".to_string()));
     if let (Parts::Row { wait }, Some(ask)) = (door, ask) {
-        let view = doors.view.clone();
-        line = line.child(link("chat-usage-parts", ask.to_string(), wait.is_none(), "/context", theme, move |_, cx| drop(view.update(cx, |this, cx| this.press_context_parts(cx))), doors, true));
+        line = line.child(ask_link(ask.to_string(), wait, theme, doors));
     }
     line
 }

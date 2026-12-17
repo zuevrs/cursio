@@ -675,6 +675,9 @@ Accent	Акцент
 Tab icon count	Число значков вкладки
 How many pane icons a tab shows at the most	Сколько значков панелей вкладка показывает самое большее
 Tab list	Список вкладок
+Fix login	Баг входа
+Add tests	Тесты
+Notes	Заметки
 Tab details	Подробности вкладок
 Branch	Ветка
 Ports	Порты
@@ -9726,7 +9729,7 @@ Get breakdown	Запросить состав
 Asking for the breakdown…	Запрашиваем состав контекста…
 The breakdown did not come.	Состав не пришёл.
 The breakdown is from before your last message.	Этот состав получен до вашего последнего сообщения.
-This agent says how much the context holds, not what it is made of.	Агент сообщает, сколько всего в контексте, но не из чего он состоит.
+This agent reports totals only.	Агент сообщает только общий объём.
 What the context is made of has not been asked for yet.	Состав контекста ещё не запрашивали.
 System prompt	Системный промпт
 Tool definitions	Описания инструментов

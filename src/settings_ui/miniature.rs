@@ -6,10 +6,20 @@
 //! given, so a narrow page only crops it as it would crop the real window. The lengths in it are real points and not design points: the picture keeps its size while the interface size grows,
 //! and what the size changes is what the window holds, as it is in the real window. Nothing here moves, asks for a frame, opens a window or keeps a thing between two frames: it is drawn when the page
 //! is, from the config and the theme that the page already holds.
+//!
+//! The tab list or strip has three conditions (`config::TabsHide`, the row `Tab list`: `Always`, `On hover`, `Hidden`), and the picture draws each as the window has it:
+//! - `Always` (`never`): the list stands in the layout and the pane beside it (`workspace/sidebar.rs`); a strip stands in its row above or under the pane. The tabs are drawn where they stand.
+//! - `On hover` (`auto`): the tabs are out of the layout and the pane has their room; the pointer at their edge brings them OVER the pane (`workspace/sidebar_hide.rs`: the list's drawer, the same column,
+//!   with the card's line at its edge and the shadow of a floating thing, the pane cut at its edge and not moved; `workspace/strip_hide.rs`: the row of the strip on the window's ground, with the fade of
+//!   the window's scrim past it and no line or shadow). At rest the window of `On hover` is the window of `Hidden`, so the picture is the moment the pointer is at the edge, with a tab under it.
+//! - `Hidden`: the same layout at rest, and the pointer at the edge brings nothing: only a hand does (a command, F6, a swipe: `workspace/tabs_hidden.rs`). Where the list hides, a thin mark in the colour
+//!   of a waiting dot stands at its edge while a tab out of sight asks for the person (`render_hide_mark`); the strip has none.
+//! The picture's Thread is the one of the tab that asks and the window marks only tabs other than the one in front, so the mark stands for that: a tab out of sight can still ask. The word of the top
+//! bar (`chrome`), which hides the strip with the bar, is not drawn: it is a row of its own.
 
 use super::mac_only::windows_here;
 use super::*;
-use crate::config::{GlassAmount, InterfaceStyle, TabSays, TabsPlace};
+use crate::config::{GlassAmount, InterfaceStyle, TabSays, TabsHide, TabsPlace};
 use crate::design::{Form, Shaped};
 use crate::rail::Look;
 use crate::theme::{Appearance, Theme, glass_supported};
@@ -39,6 +49,18 @@ const ROW: f32 = 18.0;
 const ROW_COMPACT: f32 = 14.0;
 /// The most of the window that the list takes, whatever the size of the interface.
 const LIST_MOST: f32 = 0.45;
+/// How big the name of a tab is written at 100 per cent, and the line it stands in: small as the window is, but words, so that the tabs read as tabs of a list and not as bars.
+const NAME: f32 = 8.5;
+const NAME_LINE: f32 = 10.0;
+/// The most a tab of the strip is wide, so that three tabs are three tabs and not a bar across the window.
+const TAB_MOST: f32 = 84.0;
+/// How far the strip that comes over the pane fades out past its row, and how far the shadow of the list that comes over it reaches: the window's own scrim and shadow at the size of the picture.
+const FADE: f32 = 8.0;
+const CAST: f32 = 18.0;
+/// The mark that a hidden list has at its edge while a tab out of sight asks (`render_hide_mark`): a thin bar in the colour of a waiting dot, a little under the top of the edge.
+const MARK_W: f32 = 3.0;
+const MARK_H: f32 = 14.0;
+const MARK_TOP: f32 = 12.0;
 
 /// What the computer says about seeing through a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +94,8 @@ pub(super) struct Scene {
     pub(super) compact: bool,
     pub(super) says: TabSays,
     pub(super) windows: bool,
+    /// Whether the tabs stand in the layout, come over the pane while the pointer is at their edge, or wait for a hand (`tabs_hide`).
+    pub(super) hide: TabsHide,
     /// The rail of the window, on the picture that has it (the Rail page): where it stands on the desktop. None on the Appearance page, whose picture has no rail on it.
     pub(super) rail: Option<Edge>,
 }
@@ -94,6 +118,7 @@ impl Scene {
             compact: config.compact_layout(),
             says: TabSays::of(config),
             windows: facts.windows,
+            hide: config.tabs_hide,
             rail: None,
         }
     }
@@ -112,13 +137,14 @@ impl Scene {
             TabsPlace::Right => "right",
         };
         let mode = if self.look.appearance == Appearance::Dark { "dark" } else { "light" };
-        let mut parts = vec![
-            format!("{} ({mode})", self.look.scheme),
-            if self.glass { "glass" } else { "classic" }.to_string(),
-            line(&["tabs", place]),
-            line(&["interface", &format!("{}%", (self.scale * 100.0).round())]),
-            if self.compact { "compact" } else { "comfortable" }.to_string(),
-        ];
+        let mut parts = vec![format!("{} ({mode})", self.look.scheme), if self.glass { "glass" } else { "classic" }.to_string(), line(&["tabs", place])];
+        match self.hide {
+            TabsHide::Never => {}
+            TabsHide::Auto => parts.push(line(&["on", "hover"])),
+            TabsHide::Hidden => parts.push("hidden".to_string()),
+        }
+        parts.push(line(&["interface", &format!("{}%", (self.scale * 100.0).round())]));
+        parts.push(if self.compact { "compact" } else { "comfortable" }.to_string());
         if let Some(edge) = self.rail {
             parts.push(line(&["rail", &edge.said()]));
         }
@@ -156,6 +182,16 @@ pub(super) fn gutters(place: TabsPlace, windows: bool, gutter: f32) -> [f32; 4] 
     }
 }
 
+/// The ground round the pane for tabs in the condition `hide`: as `gutters` says where they stand in the layout; one gutter all round where they are hidden, for nothing stands beside the pane; and where
+/// they come over the pane while the pointer is at their edge, the pane is cut at their edge, so that no ground stands between them and it, on a window of Windows as on a Mac.
+pub(super) fn gutters_for(place: TabsPlace, hide: TabsHide, windows: bool, gutter: f32) -> [f32; 4] {
+    match hide {
+        TabsHide::Never => gutters(place, windows, gutter),
+        TabsHide::Auto => gutters(place, false, gutter),
+        TabsHide::Hidden => [gutter; 4],
+    }
+}
+
 /// A line of words as a bar, one colour.
 fn bar(width: f32, height: f32, colour: Hsla) -> Div {
     div().flex_none().w(px(width)).h(px(height)).rounded(px(height / 2.0)).bg(colour)
@@ -190,13 +226,25 @@ fn state_dot(look: &Theme, state: Look, side: f32) -> Option<Div> {
     (state != Look::Idle).then(|| dot(side, crate::rail_ui::tone(state, look)))
 }
 
-/// The tabs: three rows down a list, or three tabs along a strip, the first one in front. The first asks, the second works and the third is quiet, so every mark that a tab can say is there to see.
-fn tabs(scene: &Scene, vertical: bool) -> Div {
+/// What the three tabs of the picture are called: three jobs that an agent can be at, one for each state (`STATES`), short enough for a tab of the strip. They are words of the window, as the real tabs' are the
+/// names of the sessions, and say nothing of the person's own.
+fn names() -> [SharedString; 3] {
+    [SharedString::from(tr!("Fix login").to_string()), SharedString::from(tr!("Add tests").to_string()), SharedString::from(tr!("Notes").to_string())]
+}
+
+/// A line of words at the picture's size: one line in `ink`, cut with a mark where the room is short, as the real tab cuts a name.
+fn words(text: SharedString, size: f32, line: f32, ink: Hsla) -> Div {
+    div().flex_1().min_w_0().truncate().text_size(px(size)).line_height(px(line)).text_color(ink).child(text)
+}
+
+/// The tabs: three rows down a list, or three tabs along a strip, the first one in front, and the one that `hovered` names under the pointer. The first asks, the second works and the third is quiet, so every
+/// mark that a tab can say is there to see. The names are read in the ink the list's own are: the tab in front in the text colour, and the others, which are agents', in the dim one (`workspace::sidebar::title_ink`).
+fn tabs(scene: &Scene, vertical: bool, hovered: Option<usize>) -> Div {
     let (look, s) = (&scene.look, scene.scale);
     let row = if scene.compact { ROW_COMPACT } else { ROW } * s;
+    let names = names();
     let one = move |at: usize, state: Look| {
         let front = at == 0;
-        let name = bar([30.0, 24.0, 28.0][at] * s, 4.0 * s, if front { look.text_dim } else { look.text_faint });
         div()
             .flex()
             .flex_none()
@@ -207,27 +255,32 @@ fn tabs(scene: &Scene, vertical: bool) -> Div {
             .rounded(px(4.0 * s))
             .overflow_hidden()
             .when(front, |tab| tab.picked_pill(look))
+            .when(!front && hovered == Some(at), |tab| tab.bg(controls::hover_fill(look)))
             .when(vertical, |tab| tab.w_full())
-            .when(!vertical, |tab| tab.flex_1().min_w_0().max_w(px(66.0 * s)))
+            .when(!vertical, |tab| tab.flex_1().min_w_0().max_w(px(TAB_MOST * s)))
             .child(dot(6.0 * s, if front { look.text_dim } else { look.text_faint }))
-            .child(name)
-            .child(div().flex_1())
+            .child(words(names[at].clone(), NAME * s, NAME_LINE * s, if front { look.text } else { look.text_dim }))
             .when(scene.says.words() && !vertical && state != Look::Idle, |tab| tab.child(bar(11.0 * s, 3.5 * s, crate::rail_ui::word_tone(state, look))))
             .when(scene.says.mark(), |tab| tab.children(state_dot(look, state, 4.5 * s)))
     };
     let tabs = STATES.into_iter().enumerate().map(|(at, state)| one(at, state));
-    if vertical {
-        div().flex().flex_col().gap(px(2.0 * s)).p(px(5.0 * s)).children(tabs)
-    } else {
-        div().flex().items_center().gap(px(3.0 * s)).px(px(6.0 * s)).children(tabs)
-    }
+    named(
+        if vertical {
+            div().flex().flex_col().gap(px(2.0 * s)).p(px(5.0 * s)).children(tabs)
+        } else {
+            div().flex().items_center().w_full().gap(px(3.0 * s)).px(px(6.0 * s)).children(tabs)
+        },
+        || "miniature-tabs".to_string(),
+    )
 }
 
 /// The parts of the Thread at 100 per cent, in points: the ground round it and the gap between its parts, the head, the field at the foot, and the question (its ground, its line of words, the gap under the
 /// line and a row of answers). What the Thread must always show is made of these, so that the drawing and the room it asks for (`mod tests`) are the same numbers.
 const THREAD_PAD: f32 = 7.0;
 const THREAD_GAP: f32 = 5.0;
-const THREAD_HEAD: f32 = 5.0;
+const THREAD_HEAD: f32 = NAME_LINE;
+/// How big the dot is that says in the head that the agent asks.
+const HEAD_DOT: f32 = 5.0;
 const THREAD_FIELD: f32 = 15.0;
 const ASK_PAD: f32 = 4.0;
 const ASK_LINE: f32 = 4.0;
@@ -248,10 +301,11 @@ const SAID_WIDTHS: [f32; 2] = [120.0, 84.0];
 const SAID_LINE: f32 = 4.0;
 const SAID_GAP: f32 = 3.5;
 
-/// How tall the pane is, in real points, for the tabs at `place` and an interface at `scale`: the window less the strip of the tabs where it stands above or below the pane, and less the ground round it.
-fn pane_height(place: TabsPlace, windows: bool, scale: f32) -> f32 {
-    let [_, top, _, foot] = gutters(place, windows, GUTTER * scale);
-    let strip = if matches!(place, TabsPlace::Top | TabsPlace::Bottom) { STRIP * scale } else { 0.0 };
+/// How tall the pane is, in real points, for the tabs at `place` in the condition `hide` and an interface at `scale`: the window less the strip of the tabs where it stands above or below the pane (a strip that is
+/// hidden leaves its room to the pane, and one that comes over it cuts the pane at its edge), and less the ground round it.
+fn pane_height(place: TabsPlace, hide: TabsHide, windows: bool, scale: f32) -> f32 {
+    let [_, top, _, foot] = gutters_for(place, hide, windows, GUTTER * scale);
+    let strip = if matches!(place, TabsPlace::Top | TabsPlace::Bottom) && hide != TabsHide::Hidden { STRIP * scale } else { 0.0 };
     WINDOW_HEIGHT - strip - top - foot
 }
 
@@ -270,9 +324,9 @@ fn said_height(lines: usize, s: f32) -> f32 {
 
 /// How many lines of what the agent said the pane has room for, as far as the picture has lines: the room that is left once the head, the question and the field have theirs. A line that the room
 /// cuts through is a sliver at the edge of the pane and says nothing, so a line is drawn whole or not at all.
-fn said_lines(place: TabsPlace, windows: bool, scale: f32) -> usize {
+fn said_lines(place: TabsPlace, hide: TabsHide, windows: bool, scale: f32) -> usize {
     let s = thread_scale(scale);
-    let room = pane_height(place, windows, scale) - thread_needs(s);
+    let room = pane_height(place, hide, windows, scale) - thread_needs(s);
     (0..=SAID_WIDTHS.len()).rev().find(|lines| said_height(*lines, s) <= room + 0.01).unwrap_or(0)
 }
 
@@ -305,13 +359,14 @@ fn ask(look: &Theme, s: f32) -> Div {
     )
 }
 
-/// The Thread in the pane: its head with the mark of an agent that asks, what the agent said, the question it asks, and the field to write in at the foot. What does not fit is dropped from the end of
+/// The Thread in the pane: its head, which is the name of the tab in front, with the mark of an agent that asks, what the agent said, the question it asks, and the field to write in at the foot. What does not fit is dropped from the end of
 /// what the agent said, whole lines at a time (`said_lines`), and never from the question.
 fn thread(scene: &Scene) -> Div {
     let look = &scene.look;
     let s = thread_scale(scene.scale);
-    let head = div().flex_none().flex().items_center().gap(px(4.0 * s)).child(bar(44.0 * s, THREAD_HEAD * s, look.text_dim)).children(state_dot(look, Look::Waiting, THREAD_HEAD * s));
-    let lines = said_lines(scene.place, scene.windows, scene.scale);
+    let name = div().min_w_0().truncate().text_size(px(NAME * s)).line_height(px(THREAD_HEAD * s)).text_color(look.text).child(names()[0].clone());
+    let head = div().flex_none().flex().items_center().gap(px(4.0 * s)).child(name).children(state_dot(look, Look::Waiting, HEAD_DOT * s));
+    let lines = said_lines(scene.place, scene.hide, scene.windows, scene.scale);
     let said = div()
         .flex_1()
         .min_h_0()
@@ -437,26 +492,101 @@ fn rail(scene: &Scene, edge: Edge) -> Div {
     named(pill, || "miniature-rail".to_string())
 }
 
-/// The window: the tabs where the config puts them, and the pane with the Thread in it.
+/// The list as it stands while the pointer is at the edge of a window whose list hides (`On hover`): over the pane, with the card's line at the edge where the pane begins and the shadow that a floating thing casts
+/// (`workspace/sidebar_hide.rs`). It is the same column as the list in the layout, so it is the same drawing (`tabs`); the shadow is cast beside it and not under it, as the window casts it, so that the glass is
+/// not darkened under the list.
+fn drawer(scene: &Scene, hovered: Option<usize>) -> Div {
+    let (look, s) = (&scene.look, scene.scale);
+    let at_right = scene.place == TabsPlace::Right;
+    let column = div().flex_none().w(px(LIST * s)).max_w(relative(LIST_MOST)).h_full().bg(side_fill(look)).child(tabs(scene, true, hovered));
+    // Where the shadow falls, cut at the edge of the column: the box that casts it stands a hair past the edge, so that its shadow reaches into the cut.
+    let caster = div().absolute().top_0().h_full().w(px(CAST * s)).shadow(design::shadow(look, Tone::Floating));
+    let caster = if at_right { caster.left(px(CAST * s - 1.0)) } else { caster.left(px(1.0 - CAST * s)) };
+    // The line every card has, in the first point of what is beside the list; a Light look of the Glass has none (`Workspace::card_has_outline`).
+    let line = (!(scene.glass && look.appearance == Appearance::Light)).then(|| {
+        let line = div().absolute().top_0().w(px(1.0)).h_full().bg(design::card_line(look));
+        if at_right { line.left(px(CAST * s - 1.0)) } else { line.left_0() }
+    });
+    let beside = div().flex_none().relative().w(px(CAST * s)).h_full().overflow_hidden().child(caster).children(line);
+    // The column and what is beside it, in the order of the edge they stand at: the shadow is toward the pane. They stand in a row of the window's whole width, because the cap of the column
+    // is a share of that width, and a share of a width that depends on its own content collapses to nothing.
+    let row = div().absolute().top_0().bottom_0().left_0().right_0().flex().when(at_right, |row| row.justify_end());
+    named(if at_right { row.child(beside).child(column) } else { row.child(column).child(beside) }, || "miniature-drawer".to_string())
+}
+
+/// The strip as it stands while the pointer is at the edge of a window whose tabs hide (`On hover`): the row of the strip over the top (or the foot) of the pane, on the window's own ground, and the fade of the window's
+/// scrim past it (`workspace/fullscreen_host.rs`), with no line and no shadow of its own.
+fn strip_over(scene: &Scene, hovered: Option<usize>) -> Div {
+    let (look, s) = (&scene.look, scene.scale);
+    let at_foot = scene.place == TabsPlace::Bottom;
+    let ground = ground_of(look);
+    let row = div().flex_none().w_full().h(px(STRIP * s)).flex().items_center().child(tabs(scene, false, hovered));
+    let angle = if at_foot { 0.0 } else { 180.0 };
+    let fade = div().flex_none().w_full().h(px(FADE * s)).bg(linear_gradient(angle, linear_color_stop(ground, 0.0), linear_color_stop(ground.opacity(0.0), 1.0)));
+    let over = div().absolute().left_0().right_0().flex().flex_col();
+    named(if at_foot { over.bottom_0().child(fade).child(row) } else { over.top_0().child(row).child(fade) }, || "miniature-drawer".to_string())
+}
+
+/// The mark at the edge of a hidden list: a tab out of sight asks for the person, and the thin bar in the colour of a waiting dot says so (`Workspace::render_hide_mark`).
+fn hide_mark(scene: &Scene) -> Div {
+    let (look, s) = (&scene.look, scene.scale);
+    let mark = div().absolute().top(px(MARK_TOP * s)).w(px(MARK_W * s)).h(px(MARK_H * s)).rounded(px(MARK_W * s / 2.0)).bg(crate::rail_ui::tone(Look::Waiting, look));
+    named(if scene.place == TabsPlace::Right { mark.right(px(1.5 * s)) } else { mark.left(px(1.5 * s)) }, || "miniature-mark".to_string())
+}
+
+/// The window: the tabs where the config puts them, and the pane with the Thread in it. Where the tabs hide they are out of the layout and the pane has their room: what `On hover` shows is the moment that the
+/// tabs come over the pane, and what `Hidden` shows is the window at rest, with the mark of a list that has a tab asking at its edge.
 fn window(scene: &Scene) -> Div {
     let (look, s) = (&scene.look, scene.scale);
     let vertical = matches!(scene.place, TabsPlace::Left | TabsPlace::Right);
-    let tabs_part = if vertical {
-        div().flex_none().w(px(LIST * s)).max_w(relative(LIST_MOST)).h_full().bg(side_fill(look)).child(tabs(scene, true))
-    } else {
-        div().flex_none().w_full().h(px(STRIP * s)).flex().items_center().child(tabs(scene, false))
+    let (coming, hides) = (scene.hide == TabsHide::Auto, scene.hide.hides());
+    // At the moment of `On hover` the pointer is on the second tab, as it is on the one it came to.
+    let hovered = coming.then_some(1);
+    // What stands in the layout where the tabs are: the tabs themselves, or, where they come over the pane, the room they take.
+    let in_layout = |drawn: bool| {
+        if vertical {
+            div().flex_none().w(px(LIST * s)).max_w(relative(LIST_MOST)).h_full().when(drawn, |list| list.bg(side_fill(look)).child(tabs(scene, true, hovered)))
+        } else {
+            div().flex_none().w_full().h(px(STRIP * s)).when(drawn, |strip| strip.flex().items_center().child(tabs(scene, false, hovered)))
+        }
     };
-    let [left, top, right, foot] = gutters(scene.place, scene.windows, GUTTER * s);
-    let pane = div().flex_1().min_w_0().min_h_0().overflow_hidden().rounded(px(PANE_CORNER * s)).bg(look.card).child(thread(scene));
+    let [left, top, right, foot] = gutters_for(scene.place, scene.hide, scene.windows, GUTTER * s);
+    let pane = div()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .overflow_hidden()
+        .rounded(px(PANE_CORNER * s))
+        // A pane that the tabs come over is cut at their edge: it is square there.
+        .when(coming, |pane| match scene.place {
+            TabsPlace::Left => pane.rounded_l(px(0.0)),
+            TabsPlace::Right => pane.rounded_r(px(0.0)),
+            TabsPlace::Top => pane.rounded_t(px(0.0)),
+            TabsPlace::Bottom => pane.rounded_b(px(0.0)),
+        })
+        .bg(look.card)
+        .child(thread(scene));
     let room = div().flex_1().min_w_0().min_h_0().flex().pl(px(left)).pt(px(top)).pr(px(right)).pb(px(foot)).child(pane);
-    let inner = match scene.place {
-        TabsPlace::Top => div().size_full().flex().flex_col().child(tabs_part).child(room),
-        TabsPlace::Bottom => div().size_full().flex().flex_col().child(room).child(tabs_part),
-        TabsPlace::Left => div().size_full().flex().child(tabs_part).child(room),
-        TabsPlace::Right => div().size_full().flex().child(room).child(tabs_part),
+    let inner = if scene.hide == TabsHide::Hidden {
+        div().size_full().flex().child(room)
+    } else {
+        let tabs_part = in_layout(!hides);
+        match scene.place {
+            TabsPlace::Top => div().size_full().flex().flex_col().child(tabs_part).child(room),
+            TabsPlace::Bottom => div().size_full().flex().flex_col().child(room).child(tabs_part),
+            TabsPlace::Left => div().size_full().flex().child(tabs_part).child(room),
+            TabsPlace::Right => div().size_full().flex().child(room).child(tabs_part),
+        }
+    };
+    let over = match (scene.hide, vertical) {
+        (TabsHide::Auto, true) => Some(drawer(scene, hovered)),
+        (TabsHide::Auto, false) => Some(strip_over(scene, hovered)),
+        (TabsHide::Hidden, true) => Some(hide_mark(scene)),
+        _ => None,
     };
     named(
         div()
+            .relative()
             .flex_none()
             .w(relative(WINDOW_SHARE))
             .max_w(px(WINDOW_WIDEST))
@@ -466,7 +596,8 @@ fn window(scene: &Scene) -> Div {
             .bg(ground_of(look))
             .shadow(design::shadow_in(look.appearance == Appearance::Dark, Tone::Floating))
             .edged(design::edge(look, Tone::Ground))
-            .child(inner),
+            .child(inner)
+            .children(over),
         || "miniature-window".to_string(),
     )
 }
@@ -514,6 +645,7 @@ mod tests {
     use crate::config::Config;
 
     const SOLID: Facts = Facts { supported: true, reduced: false, windows: false };
+    const HIDES: [TabsHide; 3] = [TabsHide::Never, TabsHide::Auto, TabsHide::Hidden];
 
     fn dark() -> Theme {
         Theme::from_scheme(schemes::default_for(Appearance::Dark))
@@ -622,9 +754,9 @@ mod tests {
         for percent in (config::UiScale::LEAST..=config::UiScale::MOST).step_by(config::UiScale::STEP as usize) {
             let scale = percent as f32 / config::UiScale::WHOLE as f32;
             for place in TabsPlace::ALL {
-                for windows in [false, true] {
-                    let (room, needs) = (pane_height(place, windows, scale), thread_needs(thread_scale(scale)));
-                    assert!(needs <= room, "{percent}%, tabs {place:?}, windows {windows}: the Thread needs {needs} points and the pane has {room}");
+                for (hide, windows) in HIDES.into_iter().flat_map(|hide| [(hide, false), (hide, true)]) {
+                    let (room, needs) = (pane_height(place, hide, windows, scale), thread_needs(thread_scale(scale)));
+                    assert!(needs <= room, "{percent}%, tabs {place:?} {hide:?}, windows {windows}: the Thread needs {needs} points and the pane has {room}");
                 }
             }
         }
@@ -636,17 +768,17 @@ mod tests {
             let scale = percent as f32 / config::UiScale::WHOLE as f32;
             let s = thread_scale(scale);
             for place in TabsPlace::ALL {
-                for windows in [false, true] {
-                    let room = pane_height(place, windows, scale) - thread_needs(s);
-                    let lines = said_lines(place, windows, scale);
-                    assert!(said_height(lines, s) <= room + 0.01, "{percent}%, tabs {place:?}, windows {windows}: {lines} lines take {} points of the {room} that are left", said_height(lines, s));
-                    assert!(lines == SAID_WIDTHS.len() || said_height(lines + 1, s) > room + 0.01, "{percent}%, tabs {place:?}, windows {windows}: another line would have fitted in {room} points");
+                for (hide, windows) in HIDES.into_iter().flat_map(|hide| [(hide, false), (hide, true)]) {
+                    let room = pane_height(place, hide, windows, scale) - thread_needs(s);
+                    let lines = said_lines(place, hide, windows, scale);
+                    assert!(said_height(lines, s) <= room + 0.01, "{percent}%, tabs {place:?} {hide:?}, windows {windows}: {lines} lines take {} points of the {room} that are left", said_height(lines, s));
+                    assert!(lines == SAID_WIDTHS.len() || said_height(lines + 1, s) > room + 0.01, "{percent}%, tabs {place:?} {hide:?}, windows {windows}: another line would have fitted in {room} points");
                 }
             }
         }
         // A window of the size that the interface starts at has room for both lines with the tabs at the top and the foot alike.
-        assert_eq!(said_lines(TabsPlace::Top, false, 1.0), SAID_WIDTHS.len());
-        assert_eq!(said_lines(TabsPlace::Bottom, false, 1.0), SAID_WIDTHS.len());
+        assert_eq!(said_lines(TabsPlace::Top, TabsHide::Never, false, 1.0), SAID_WIDTHS.len());
+        assert_eq!(said_lines(TabsPlace::Bottom, TabsHide::Never, false, 1.0), SAID_WIDTHS.len());
     }
 
     #[test]
@@ -678,6 +810,53 @@ mod tests {
         config.rail.show = RailShow::Never;
         let beyond = Edge::of(&config, Some((RailSide::Left, 4.0)));
         assert_eq!((beyond.at, beyond.show), (1.0, RailShow::Never));
+    }
+
+    #[test]
+    fn the_dump_says_where_the_tabs_hide_and_says_nothing_where_they_do_not() {
+        for (hide, said) in [(TabsHide::Never, None), (TabsHide::Auto, Some(", on hover, ")), (TabsHide::Hidden, Some(", hidden, "))] {
+            let config = Config { tabs_hide: hide, ..Config::default() };
+            let now = Scene::of(&config, &dark(), SOLID).said();
+            assert_eq!(Scene::of(&config, &dark(), SOLID).hide, hide);
+            match said {
+                Some(said) => assert!(now.contains(&format!(", tabs top{said}interface ")), "{hide:?}: {now}"),
+                None => assert!(now.contains(", tabs top, interface ") && !now.contains("hover") && !now.contains("hidden"), "{hide:?}: {now}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_pane_has_the_room_of_tabs_that_are_not_in_the_layout_and_is_cut_where_they_come_over_it() {
+        for place in TabsPlace::ALL {
+            for windows in [false, true] {
+                let gutter = 5.0;
+                // Hidden: nothing stands beside the pane, so the ground is the same all round.
+                assert!(gutters_for(place, TabsHide::Hidden, windows, gutter).iter().all(|side| *side == gutter), "{place:?}");
+                // On hover: the pane is cut at the edge of what comes over it, with no ground between them, on a Mac and on Windows alike.
+                let cut = gutters_for(place, TabsHide::Auto, windows, gutter).iter().filter(|side| **side == 0.0).count();
+                assert_eq!(cut, 1, "{place:?} windows {windows}");
+                // Always: as the layout has it.
+                assert_eq!(gutters_for(place, TabsHide::Never, windows, gutter), gutters(place, windows, gutter), "{place:?}");
+            }
+        }
+        for place in [TabsPlace::Top, TabsPlace::Bottom] {
+            let (shown, hidden) = (pane_height(place, TabsHide::Never, false, 1.0), pane_height(place, TabsHide::Hidden, false, 1.0));
+            assert!((hidden - shown - (STRIP - GUTTER)).abs() < 0.01, "{place:?}: a strip that is hidden leaves its row to the pane, less the gutter that now stands where it was: {shown} against {hidden}");
+            assert_eq!(pane_height(place, TabsHide::Auto, false, 1.0), shown, "{place:?}: the pane is cut at the strip that comes over it and is no taller");
+        }
+    }
+
+    #[test]
+    fn the_tabs_have_three_different_names_in_each_language_and_the_words_are_the_window_s() {
+        for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Ru] {
+            let _speaking = crate::testkit::i18n::forced::speak(lang);
+            let names = names();
+            assert!(names.iter().all(|name| !name.trim().is_empty()), "{lang:?}: {names:?}");
+            assert!(names[0] != names[1] && names[1] != names[2] && names[0] != names[2], "{lang:?}: {names:?}");
+        }
+        let english = names();
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        assert!(names().iter().zip(english.iter()).all(|(russian, english)| russian != english), "every name has its Russian");
     }
 
     #[test]

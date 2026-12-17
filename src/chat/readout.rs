@@ -288,3 +288,5 @@ mod tests;
 mod limit_tests;
 #[cfg(test)]
 mod parts_tests;
+#[cfg(test)]
+mod omp_parts_tests;
