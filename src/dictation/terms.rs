@@ -12,24 +12,65 @@
 //!
 //! An entry is used only if the rule that keeps entries (`voice_terms::admit`) would keep it, so a list that was not read through `settle` cannot turn a phrase into a
 //! command either. This module reads and writes nothing: the draft, the Terminal and the file are the caller's.
-//!
-//! Built for tests until the words typed in a Thread go through it, which waits for the place of the words to be known.
 
-mod book;
+pub mod book;
 mod guard;
-mod learn;
+pub mod learn;
 
 use crate::config::VoiceTerm;
-use crate::config::voice_terms::{Admitted, admit, same_place, words_of};
+use crate::config::voice_terms::{Admitted, COMMAND_MARKS, admit, same_place, words_of};
 use guard::{Piece, pieces};
+use std::ops::Range;
 
 /// What the words are typed into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// A message of a Thread: prose that a person reads.
     Prose,
-    /// A Terminal, or a line that a program runs (a draft that begins with `/`, `!` or `#`): never changed.
+    /// A Terminal, a line that a program runs (a draft that begins with `/`, `!` or `#`), or code in a draft (a fenced block, a span between backticks): never changed.
     Command,
+}
+
+/// What the words that are written over `range` of `draft` are typed into: a message that a person reads, or what a program reads. The draft that the words make begins with a mark of a
+/// command (a draft that begins so is a command, and what is dictated into it is part of it), and words that go into a fenced block or between two backticks of their line are code.
+pub fn kind_at(draft: &str, range: Range<usize>, words: &str) -> Kind {
+    let before = draft.get(..range.start).unwrap_or(draft);
+    let after = draft.get(range.end..).unwrap_or("");
+    let first = match before.trim_start().chars().next() {
+        Some(first) => Some(first),
+        None => words.trim_start().chars().next().or_else(|| after.trim_start().chars().next()),
+    };
+    if first.is_some_and(|first| COMMAND_MARKS.contains(&first)) {
+        return Kind::Command;
+    }
+    if before.matches("```").count() % 2 == 1 {
+        return Kind::Command;
+    }
+    let line = before.rsplit('\n').next().unwrap_or("").replace("```", "");
+    if line.matches('`').count() % 2 == 1 { Kind::Command } else { Kind::Prose }
+}
+
+/// What the corrected words that are kept say, for the words of one talk and the project it was begun in: an owned copy, taken when the words come, so that what is offered after a
+/// correction is offered against what was kept when the words were typed (the window asks again before anything is saved).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Corrections {
+    /// The entries of the file, in its order.
+    pub terms: Vec<VoiceTerm>,
+    /// The spoken words that send (`voice.send_words`): a correction never reaches one.
+    pub send_words: Vec<String>,
+    /// The computer that the project's folder is on; none: this one.
+    pub machine: Option<String>,
+    /// The folder of the project of the Thread; none where it has none.
+    pub project: Option<String>,
+    /// Whether that project was taken out of the list: its entries are not used while it is.
+    pub project_removed: bool,
+}
+
+impl Corrections {
+    /// The project that the words are typed in, as the entries ask for it.
+    pub fn here(&self) -> Here<'_> {
+        Here { machine: self.machine.as_deref(), project: self.project.as_deref(), project_removed: self.project_removed }
+    }
 }
 
 /// The project that the words are typed in.
@@ -152,7 +193,9 @@ pub fn apply(terms: &[VoiceTerm], here: Here, kind: Kind, phrase: &str) -> Corre
 }
 
 /// What to type for the words that were said and whether Return follows, with the corrected words put in: what the words mean (the send word) is decided on the words as they
-/// were heard, before anything is changed, and the answer to whether Return follows is the one `dictation::typing` gave.
+/// were heard, before anything is changed, and the answer to whether Return follows is the one `dictation::typing` gave. In the window the two steps are apart (`Voice::typing` decides
+/// at the Shell, the Thread puts the words in when they come), and this is the whole of it in one place for the tests that hold the order.
+#[cfg(test)]
 pub fn typed(words: &str, send: bool, send_words: &[String], terms: &[VoiceTerm], here: Here, kind: Kind) -> (super::Typing, Vec<Swapped>) {
     let said = super::typing(words, send, send_words);
     if said.text.is_empty() {

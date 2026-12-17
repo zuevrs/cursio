@@ -29,10 +29,10 @@ pub struct Place {
 
 /// One edit between two drafts: the bytes `at..at + removed` of the old one are the `added` bytes that stand there in the new one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Edit {
-    at: usize,
-    removed: usize,
-    added: usize,
+pub(super) struct Edit {
+    pub(super) at: usize,
+    pub(super) removed: usize,
+    pub(super) added: usize,
 }
 
 impl Place {
@@ -89,15 +89,7 @@ impl Place {
 
     /// Carries the place over the edit that makes `draft` of the draft before.
     fn carry(&mut self, draft: &str) {
-        let old = self.text.as_str();
-        // Reading one: what is common at the front is kept as long as it can be, and then what is common at the end.
-        let front = common_front(old, draft);
-        let back = common_back(&old[front..], &draft[front..]);
-        let first = Edit { at: front, removed: old.len() - front - back, added: draft.len() - front - back };
-        // Reading two: the other way about, the end first. A run of equal letters is where the two readings part.
-        let back = common_back(old, draft);
-        let front = common_front(&old[..old.len() - back], &draft[..draft.len() - back]);
-        let second = Edit { at: front, removed: old.len() - front - back, added: draft.len() - front - back };
+        let (first, second) = readings(&self.text, draft);
         match (self.past(first), self.past(second)) {
             (Some(one), Some(other)) if one == other => self.at = one,
             _ => self.lost = true,
@@ -121,8 +113,20 @@ impl Place {
     }
 }
 
+/// The one edit that makes `new` of `old`, read two ways. Reading one: what is common at the front is kept as long as it can be, and then what is common at the end. Reading two: the
+/// other way about, the end first. A run of equal letters is where the two readings part.
+pub(super) fn readings(old: &str, new: &str) -> (Edit, Edit) {
+    let front = common_front(old, new);
+    let back = common_back(&old[front..], &new[front..]);
+    let first = Edit { at: front, removed: old.len() - front - back, added: new.len() - front - back };
+    let back = common_back(old, new);
+    let front = common_front(&old[..old.len() - back], &new[..new.len() - back]);
+    let second = Edit { at: front, removed: old.len() - front - back, added: new.len() - front - back };
+    (first, second)
+}
+
 /// `at` or the character boundary before it.
-fn snap(text: &str, mut at: usize) -> usize {
+pub(super) fn snap(text: &str, mut at: usize) -> usize {
     while at > 0 && !text.is_char_boundary(at) {
         at -= 1;
     }

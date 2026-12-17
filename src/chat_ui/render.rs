@@ -1414,7 +1414,8 @@ impl ChatView {
         let handing = self.card_reply_strip(asking.is_some(), cx).map(clear);
         // The listening strip while dictation is on (`dictation_bar.rs`): the chart of the microphone, the words so far and the buttons that end the talk, over the card.
         // The words of a talk that could not go where it began stand in its place when the talk is over (`dictation_kept.rs`).
-        let hearing = self.dictation_strip().or_else(|| self.dictation_kept_strip(cx)).map(clear);
+        // A correction that the person made by hand to words that were dictated, offered, takes the place when nothing else of the dictation stands (`dictation_terms.rs`).
+        let hearing = self.dictation_strip().or_else(|| self.dictation_kept_strip(cx)).or_else(|| self.term_offer_strip(cx)).map(clear);
         // The strip of a spoken conversation with this Thread's agent (`call_strip.rs`): whom it is with, the stage it is at, the words, and the few things to do. It stands where the listening strip does.
         // The field of the message that the conversation puts together follows what the conversation holds, before the strip is made (`call_field.rs`).
         self.call_field_follow(window, cx);

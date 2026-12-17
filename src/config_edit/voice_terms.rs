@@ -1,8 +1,6 @@
 //! The corrected words in the settings file (`[[voice_term]]`, `config::voice_terms`): one is added, changed or taken away, the way the other lists of the file are
 //! (`Change::VoiceTerm`). What is written is held to the rule that the reader holds (`admit`, against the entries the reader keeps and the send words of the file),
 //! so that what a window saves is what the next start reads, and one that would not be kept is refused whole, with the reason, before the file is touched.
-//!
-//! Built for tests until the Dictation page of Settings and the offer that follows a correction take it: `Change::VoiceTerm` stands behind `cfg(test)` with it.
 
 use super::*;
 pub use crate::config::voice_terms::TermEdit;

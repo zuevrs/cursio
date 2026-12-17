@@ -357,6 +357,8 @@ impl Workspace {
                 }
                 // The cross of the line of tips under the field of the empty Thread: the setting that turns them off is written, and every Thread is told (`tips.rs`).
                 ChatEvent::TipsOff => this.tips_dismissed(cx),
+                // `This project` or `All projects` on the offer to keep a word that the person put right by hand in dictated words: the entry is written if the offer still says what is kept.
+                ChatEvent::KeepTerm { offer, machine, project } => this.keep_term(id, offer, machine.clone(), project.clone(), cx),
                 // The button of the line over the field that says the folder is on another branch than the Thread: the folder goes back to the Thread's branch, with what the person chose
                 // for the changes that stand in the way (`git_bar/checkout.rs`).
                 ChatEvent::Checkout { branch, way } => this.git_checkout(id, branch.clone(), *way, cx),

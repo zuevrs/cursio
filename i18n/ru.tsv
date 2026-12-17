@@ -934,6 +934,26 @@ Language	Язык
 Words that send	Слова, которые отправляют
 Said last, one of these presses Return and is not typed	Если сказано последним, одно из них нажимает Return и не набирается
 Sends when you end with {words}; the word is not typed	Отправляет, когда вы заканчиваете словами {words}; само слово не набирается
+Corrected words	Исправленные слова
+None yet: put a dictated word right in a Thread and Cursio offers to keep it	Пока нет: поправьте надиктованное слово в Треде, и Cursio предложит его запомнить
+Find corrected words	Найти исправленные слова
+No corrected word matches	Нет подходящих слов
+Words heard	Услышанные слова
+Words to type	Слова для набора
+Both lines need words with a letter or a digit	В обеих строках нужны слова с буквой или цифрой
+Only letters, digits and marks that can be seen	Только буквы, цифры и видимые знаки
+Too long for a corrected word	Слишком длинно для исправленного слова
+The words to type cannot begin with /, ! or #	Слова для набора не могут начинаться с /, ! или #
+The words to type are the words heard	Слова для набора совпадают с услышанными
+The words heard end with a word that sends	Услышанные слова оканчиваются словом, которое отправляет
+Other words are kept for these words already	Для этих слов уже сохранены другие
+The list is full	Список заполнен
+Changed to {text} for {heard}	Теперь «{heard}» набирается как «{text}»
+Took out {text} for {heard}	Убрано: «{heard}» набиралось как «{text}»
+Always type “{text}” for “{heard}”?	Всегда набирать «{text}» вместо «{heard}»?
+This project types “{text}” for them	В этом проекте для них набирается «{text}»
+Replaces “{was}”	Заменяет «{was}»
+The corrected words changed meanwhile, so nothing was kept	Исправленные слова тем временем изменились, поэтому ничего не сохранено
 Draw a frame; the picture goes to the agent	Нарисуйте рамку: картинка уйдёт агенту
 Talk after picture	Говорить после снимка
 With Dictation on, what you say once the frame is drawn is typed after the picture	При включённой диктовке то, что вы скажете после рамки, вписывается после снимка

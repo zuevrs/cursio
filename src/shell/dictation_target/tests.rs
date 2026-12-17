@@ -261,3 +261,35 @@ fn a_press_that_the_system_does_not_allow_begins_no_talk_and_words_of_an_earlier
     assert_eq!(sent(cx, &o), before, "no byte reached any terminal");
     assert_eq!((draft_of(cx, &o, THREAD), kept_in(cx, &o, THREAD)), (String::new(), None));
 }
+
+/// The corrected words that the person keeps are these words of the settings file.
+fn kept_words(cx: &mut TestAppContext, o: &Opened, file: &str) {
+    let config = crate::config::Config::parse(file).expect("a file that reads");
+    ask(cx, o, move |shell, _, cx| shell.local().update(cx, |workspace, cx| workspace.apply_config(&config, cx)));
+}
+
+#[gpui_kit::test]
+fn spoken_russian_and_english_are_written_with_the_kept_words_put_in_and_the_screen_of_a_program_is_typed_what_was_said(cx: &mut TestAppContext) {
+    let _store = no_accounts("shell-dictation-terms");
+    let o = scene(cx);
+    kept_words(cx, &o, "[[voice_term]]\nheard = \"курсио\"\ntext = \"Cursio\"\n\n[[voice_term]]\nheard = \"open ai\"\ntext = \"OpenAI\"\n");
+    let before = sent(cx, &o);
+    // Russian, then English, into the same field: the words are what the person's entries say, and no terminal is told anything.
+    begin_a_talk(cx, &o, "открой курсио");
+    stop_listening(cx, &o);
+    hears(cx, &o, Heard::Said("открой курсио".to_string()));
+    assert_eq!(draft_of(cx, &o, THREAD), "открой Cursio ");
+    begin_a_talk(cx, &o, "ask open ai");
+    stop_listening(cx, &o);
+    hears(cx, &o, Heard::Said("ask open ai".to_string()));
+    assert_eq!(draft_of(cx, &o, THREAD), "открой Cursio ask OpenAI ");
+    assert_eq!((kept_in(cx, &o, THREAD), sent(cx, &o)), (None, before), "a word that is put in is written in the field and tells no terminal");
+    // What a program reads is what was said, with the word that sends still pressing Return.
+    go_to(cx, &o, SHELL);
+    let before = sent(cx, &o);
+    begin_a_talk(cx, &o, "ask open ai about курсио");
+    stop_listening(cx, &o);
+    hears(cx, &o, Heard::Said("ask open ai about курсио send".to_string()));
+    let typed = text_after(&before[1], &sent(cx, &o)[1]);
+    assert!(typed.contains("ask open ai about курсио") && !typed.contains("OpenAI") && !typed.contains("Cursio") && typed.ends_with('\r'), "{typed:?}");
+}

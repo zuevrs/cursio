@@ -1799,6 +1799,9 @@ mod dictate_thread_window_tests;
 // The words of a talk go to the pane it began in and to no other, whatever the keyboard did meanwhile: kept in the Thread, or let go, and never a byte into a terminal (`dictation_target`).
 #[cfg(all(test, feature = "offscreen"))]
 mod dictation_target_tests;
+// The corrected words of a person at the window's level: which entries a Thread is given by its project and computer, what a press on the offer writes, and a word kept and used again after a restart.
+#[cfg(all(test, feature = "offscreen"))]
+mod dictation_terms_tests;
 // The order that the list stands its projects in (`project_order`: by hand, the one worked in last first, or the newest folder first).
 #[cfg(all(test, feature = "offscreen"))]
 mod project_order_tests;

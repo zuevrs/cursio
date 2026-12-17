@@ -8,25 +8,26 @@ use super::mentions_and_drafts::click_on;
 use super::*;
 use crate::chat::Input;
 use crate::chat_ui::{Dictated, Wrote};
+use crate::dictation::terms::Corrections;
 use crate::sessions::Product;
 use std::ops::Range;
 
 /// The number of the talk that is going on.
-const TALK: u64 = 7;
+pub(super) const TALK: u64 = 7;
 
 /// An empty store of accounts that is the test's own: what the person has on this Mac is never read. The path is given too, for the tests that put accounts in it.
-fn own_accounts(name: &str) -> (&'static std::path::Path, impl Drop) {
+pub(super) fn own_accounts(name: &str) -> (&'static std::path::Path, impl Drop) {
     let store: &'static std::path::Path = Box::leak(crate::testkit::scratch::fresh(name).into_boxed_path());
     (store, crate::testkit::accounts::accounts_dir_for_test(store))
 }
 
 /// Words that were said, with no send word and no sending.
-fn said(words: &str) -> Dictated {
+pub(super) fn said(words: &str) -> Dictated {
     Dictated { words: words.into(), literal: words.into(), send: false }
 }
 
 /// Words that a send word ended: the words without it, the words as they were said, and Return after them.
-fn said_with_send_word(words: &str) -> Dictated {
+pub(super) fn said_with_send_word(words: &str) -> Dictated {
     Dictated { words: words.into(), literal: format!("{words} send"), send: true }
 }
 
@@ -36,7 +37,7 @@ fn said_with_the_setting(words: &str) -> Dictated {
 }
 
 /// What the window told the agent, as the words of each message.
-fn told_words() -> Vec<String> {
+pub(super) fn told_words() -> Vec<String> {
     said_so()
         .into_iter()
         .filter_map(|input| match input {
@@ -47,7 +48,7 @@ fn told_words() -> Vec<String> {
 }
 
 /// A Thread that is up and ready, with `text` in its field and `selected` selected in it and the keyboard there, and the talk `TALK` begun.
-fn begun(cx: &mut TestAppContext, text: &str, selected: Range<usize>) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>) {
+pub(super) fn begun(cx: &mut TestAppContext, text: &str, selected: Range<usize>) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>) {
     let (guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     forget_told();
     cx.update_window(handle, |_, window, cx| {
@@ -67,7 +68,7 @@ fn begun(cx: &mut TestAppContext, text: &str, selected: Range<usize>) -> (Window
 }
 
 /// What the field holds.
-fn draft(cx: &mut TestAppContext, view: &Entity<ChatView>) -> String {
+pub(super) fn draft(cx: &mut TestAppContext, view: &Entity<ChatView>) -> String {
     cx.update(|cx| view.read(cx).draft(cx))
 }
 
@@ -77,13 +78,13 @@ fn selected(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Range<usize> {
 }
 
 /// The person moves the caret, or selects words: no edit.
-fn select(cx: &mut TestAppContext, view: &Entity<ChatView>, range: Range<usize>) {
+pub(super) fn select(cx: &mut TestAppContext, view: &Entity<ChatView>, range: Range<usize>) {
     cx.update(|cx| view.read(cx).composer.clone().update(cx, |input, cx| input.set_selected_range(range, cx)));
     cx.run_until_parked();
 }
 
 /// The person types `text` where the caret is, through the input method's own door, as every key and every word that is picked arrives.
-fn type_in(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) {
+pub(super) fn type_in(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) {
     cx.update_window(handle, |_, window, cx| window.input(text, cx)).unwrap();
     cx.run_until_parked();
 }
@@ -100,13 +101,18 @@ fn paste(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatVie
 
 /// The words of the talk come. Whether the keyboard is still in the pane (the window's word) is `same_place`.
 fn arrive(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, same_place: bool, said: &Dictated) -> Wrote {
-    let wrote = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_arrives(TALK, same_place, said, window, cx))).unwrap();
+    arrive_with(cx, handle, view, same_place, said, &Corrections::default())
+}
+
+/// The same, with the corrected words that the window hands over with the words.
+pub(super) fn arrive_with(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, same_place: bool, said: &Dictated, corrections: &Corrections) -> Wrote {
+    let wrote = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_arrives(TALK, same_place, said, corrections, window, cx))).unwrap();
     cx.run_until_parked();
     wrote
 }
 
 /// The words that are kept over the field.
-fn kept(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<String> {
+pub(super) fn kept(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<String> {
     cx.update(|cx| view.read(cx).kept_dictation_for_test())
 }
 
@@ -335,7 +341,7 @@ fn the_words_of_an_older_talk_find_no_place_and_leave_the_place_of_the_newer_one
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_begins(TALK + 1, window, cx))).unwrap();
     assert_eq!(arrive(cx, handle, &view, true, &said("old words")), Wrote::Gone);
     let wrote = cx
-        .update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_arrives(TALK + 1, true, &said("new words"), window, cx)))
+        .update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_arrives(TALK + 1, true, &said("new words"), &Corrections::default(), window, cx)))
         .unwrap();
     assert_eq!(wrote, Wrote::Written);
     assert_eq!(draft(cx, &view), "one new words ");
@@ -356,7 +362,7 @@ fn an_account_that_was_switched_or_taken_away_since_the_talk_began_keeps_the_wor
     assert_eq!(kept(cx, &view).as_deref(), Some("fix the login send"));
     // A second phrase for the same Thread is added to the first, and nothing that was said is lost to the one after it.
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_begins(TALK + 1, window, cx))).unwrap();
-    let wrote = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_arrives(TALK + 1, false, &said("and the tests"), window, cx))).unwrap();
+    let wrote = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_arrives(TALK + 1, false, &said("and the tests"), &Corrections::default(), window, cx))).unwrap();
     assert_eq!(wrote, Wrote::Kept);
     assert_eq!(kept(cx, &view).as_deref(), Some("fix the login send and the tests"));
 }
@@ -385,7 +391,7 @@ fn where_another_field_of_the_thread_had_the_keyboard_the_words_are_typed_there_
     assert!(found.contains("login"), "the words are in the bar of the find: {found:?}");
     // A send word sends the message, and the bar of the find is not the message: it is typed there as a word, and nothing is sent.
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_begins(TALK + 1, window, cx))).unwrap();
-    let wrote = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_arrives(TALK + 1, true, &said_with_send_word("again"), window, cx))).unwrap();
+    let wrote = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_arrives(TALK + 1, true, &said_with_send_word("again"), &Corrections::default(), window, cx))).unwrap();
     assert_eq!(wrote, Wrote::Written);
     let found = cx.update(|cx| view.read(cx).find_field.read(cx).text().to_string());
     assert!(found.contains("again send"), "the send word is among the words that are looked for: {found:?}");
@@ -477,7 +483,7 @@ fn tab_puts_kept_words_in_and_escape_lets_them_go_and_neither_does_anything_wher
     // A second phrase is kept (the person wrote at the caret in the time between), and Escape lets it go.
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_begins(TALK + 1, window, cx))).unwrap();
     type_in(cx, handle, "x");
-    let wrote = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_arrives(TALK + 1, true, &said("and run it"), window, cx))).unwrap();
+    let wrote = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_arrives(TALK + 1, true, &said("and run it"), &Corrections::default(), window, cx))).unwrap();
     assert_eq!(wrote, Wrote::Kept);
     assert_eq!(kept(cx, &view).as_deref(), Some("and run it"));
     cx.update_window(handle, |_, window, cx| window.press("escape", cx)).unwrap();

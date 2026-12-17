@@ -162,6 +162,8 @@ mod ssh_agent_block;
 mod computer_looks_rows;
 // The Dictation page's block `Words that send` (`voice.send_words`, b3379).
 mod send_words_row;
+// The Dictation page's block `Corrected words` (`[[voice_term]]`): the list of what a person put right in dictated words, to change, take out and undo.
+mod voice_terms_page;
 // The block `Custom instructions` in the fold `More` of the Agents page: one text that every agent is told (`custom_instructions`, b2751).
 mod instructions_row;
 // The Reset of a text area of a person's own words asks first (`Sure? Reset it`).
@@ -1524,6 +1526,8 @@ pub struct SettingsView {
     keys_filter: Entity<Field>,
     _keys_filter_changes: Subscription,
     send_words: Entity<Field>,
+    /// The list of corrected words on the Dictation page (`voice_terms_page.rs`): its search, the two fields of the line that is open and the way back from the last change.
+    voice_terms: voice_terms_page::Terms,
     /// The text area of the block `Custom instructions` of the fold `More` on the Agents page (`instructions_row.rs`, the key `custom_instructions`), and what listens to it.
     instructions: Entity<gpui_kit::component::input::TextareaState>,
     _instructions_listening: Subscription,
@@ -1593,6 +1597,7 @@ impl SettingsView {
             field.preset(&crate::dictation::words_line(&config.voice.send_words), window, cx);
             field
         });
+        let voice_terms = voice_terms_page::Terms::new(theme, window, cx);
         let (instructions, instructions_listening) = instructions_row::new_field(config, window, cx);
         let asks = ask_words::Asks::new(config, window, cx);
         let library = library_page::LibraryPage::new(theme, window, cx);
@@ -1753,6 +1758,7 @@ impl SettingsView {
             keys_filter,
             _keys_filter_changes: keys_filter_changes,
             send_words,
+            voice_terms,
             instructions,
             _instructions_listening: instructions_listening,
             typed_kept: Default::default(),
@@ -2497,6 +2503,7 @@ impl SettingsView {
             out.push_str(&line);
         }
         out.push_str(&format!("  voice send words: {:?}\n", self.config.voice.send_words));
+        out.push_str(&self.voice_terms_describe(cx));
         // How long the person's instructions are in the file, never the words: a dump is read by scripts and pasted into reports.
         out.push_str(&format!("  custom instructions: {} letters\n", config::instructions_of(&self.config.custom_instructions).chars().count()));
         out.push_str(&format!("  pane style: {}\n", self.config.pane_style.word()));
@@ -3091,6 +3098,7 @@ impl SettingsView {
         let in_worktree_commands = self.worktree_commands_has_keyboard(window, cx);
         let in_keys_filter = self.keys_filter.read(cx).focus.is_focused(window);
         let in_send_words = self.send_words.read(cx).focus.is_focused(window);
+        let in_voice_terms = self.voice_terms.has_keyboard(window, cx);
         let in_instructions = self.in_custom_instructions(window, cx);
         let in_asks = self.in_ask_words(window, cx);
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
@@ -3103,6 +3111,7 @@ impl SettingsView {
         let in_schedule = self.schedule_has_keyboard(window, cx);
         let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_send_words || in_instructions || in_asks || in_root || in_fallback
             || in_keys_filter
+            || in_voice_terms
             || in_selection
             || in_fields
             || in_library
@@ -3147,7 +3156,7 @@ impl SettingsView {
                 } else if in_keys_filter && !self.keys_filter.read(cx).text().is_empty() {
                     // The filter is emptied first: the whole list is back, and the keyboard stays in the box. An empty one is as the box of the search is: Escape is the settings' own.
                     self.keys_filter.update(cx, |field, cx| field.clear(window, cx));
-                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_send_words || in_instructions || in_asks, in_fallback || in_selection || in_fields) {
+                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_send_words || in_voice_terms || in_instructions || in_asks, in_fallback || in_selection || in_fields) {
                     window.focus(&self.focus, cx);
                 } else if in_library && self.library_escape(window, cx) {
                     // The field of the library's form was emptied.
@@ -3193,6 +3202,13 @@ impl SettingsView {
             }
             "enter" if in_send_words => {
                 self.use_send_words(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_voice_terms => {
+                // The search has no use for Return; the two fields of a line that is open keep what they say.
+                if self.voice_terms.editing(window, cx) {
+                    self.use_voice_term(window, cx);
+                }
                 cx.stop_propagation();
             }
             "enter" if in_fallback => {
@@ -5105,6 +5121,7 @@ impl SettingsView {
                             Some(dictation_page::MORE_ID),
                         ),
                         (tr!(send_words_row::SEND_WORDS_TITLE), self.send_words_line(), send_words_row::SEND_WORDS_WORDS, Some(dictation_page::MORE_ID)),
+                        (tr!(voice_terms_page::TERMS_TITLE), String::new(), voice_terms_page::TERMS_WORDS, Some(dictation_page::MORE_ID)),
                     ]);
                 }
                 entries

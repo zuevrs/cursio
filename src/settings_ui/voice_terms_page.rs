@@ -1,0 +1,269 @@
+//! The list of corrected words on the Dictation page (`[[voice_term]]`, `config::voice_terms`): one line for each entry that is kept, with the words that dictation heard, the words typed in their place and where
+//! they are used, found by a search; a press on a line opens it to change the two sets of words or to take the entry out; and what was done last has `Undo` over the list, which writes what the file said
+//! before (`TermEdit::undone`) and stands until the next change. An entry is written the way every other pick of the page is (`Pick::VoiceTerm`, the shell's one door to the file), held to the rule that the
+//! reader of the file holds (`voice_terms::admit`): what the rule would refuse is said in the hint of the line and not written. Where the project of an entry is, and the computer it is on, is not changed
+//! here: an entry is moved by taking it out and keeping it again from the Thread where the words were said. The words of a person are shown, and never sent anywhere.
+
+use super::diagnostics_page::kept;
+use super::*;
+use crate::config::voice_terms::{admit, same_place, same_words, Admitted, Refusal, TermEdit, VoiceTerm};
+use crate::dictation::terms::book;
+
+/// The name of the block, and what a search finds it by.
+pub(super) const TERMS_TITLE: &str = tr_const!("Corrected words");
+pub(super) const TERMS_WORDS: &str = "dictation voice corrected words heard spelling name vocabulary replace term terms project";
+/// What stands in the block while there is no entry.
+const NONE_YET: &str = tr_const!("None yet: put a dictated word right in a Thread and Cursio offers to keep it");
+
+/// What the block keeps while the page is open.
+pub(super) struct Terms {
+    /// The search over the list.
+    pub(super) search: Entity<Field>,
+    /// The words heard and the words typed, of the line that is open.
+    pub(super) heard: Entity<Field>,
+    pub(super) text: Entity<Field>,
+    /// The entry whose line is open, as the file has it.
+    pub(super) open: Option<VoiceTerm>,
+    /// What the last change was, and the change that puts the list back.
+    pub(super) undo: Option<Undo>,
+    _listening: Vec<Subscription>,
+}
+
+/// The way back from the last change made here.
+pub(super) struct Undo {
+    said: String,
+    back: TermEdit,
+}
+
+impl Terms {
+    pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Self {
+        let search = cx.new(|cx| Field::new(tr!("Find corrected words"), theme, 13.0, window, cx));
+        let heard = cx.new(|cx| Field::new(tr!("Words heard"), theme, 13.0, window, cx));
+        let text = cx.new(|cx| Field::new(tr!("Words to type"), theme, 13.0, window, cx));
+        let listening = [&search, &heard, &text].into_iter().map(|field| cx.subscribe(field, |_, _, _: &FieldEvent, cx| cx.notify())).collect();
+        Terms { search, heard, text, open: None, undo: None, _listening: listening }
+    }
+
+    /// The fields of the block, for the colours that turn with the theme and for the keyboard to be looked for in.
+    pub(super) fn fields(&self) -> [&Entity<Field>; 3] {
+        [&self.search, &self.heard, &self.text]
+    }
+
+    /// Whether the keyboard is in one of the fields of the block.
+    pub(super) fn has_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.fields().into_iter().any(|field| field.read(cx).focus.is_focused(window))
+    }
+
+    /// Whether the keyboard is in one of the two fields of the line that is open, and not in the search.
+    pub(super) fn editing(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        [&self.heard, &self.text].into_iter().any(|field| field.read(cx).focus.is_focused(window))
+    }
+}
+
+/// What the window says of an entry that the reader of the file would not keep.
+fn refusal_words(why: Refusal) -> &'static str {
+    match why {
+        Refusal::Empty => tr!("Both lines need words with a letter or a digit"),
+        Refusal::Hidden => tr!("Only letters, digits and marks that can be seen"),
+        Refusal::TooLong => tr!("Too long for a corrected word"),
+        Refusal::Command => tr!("The words to type cannot begin with /, ! or #"),
+        Refusal::Same => tr!("The words to type are the words heard"),
+        Refusal::SendWord => tr!("The words heard end with a word that sends"),
+        Refusal::Conflict => tr!("Other words are kept for these words already"),
+        Refusal::Full => tr!("The list is full"),
+    }
+}
+
+impl SettingsView {
+    /// Where an entry is used, in the words of the page: every project, or the project by the name the window gives it, and the computer when it is not this one.
+    fn voice_term_place(&self, term: &VoiceTerm) -> String {
+        match (&term.project, &term.machine) {
+            (None, _) => tr!("All projects").to_string(),
+            (Some(folder), None) => self.config.project_label(std::path::Path::new(folder)),
+            (Some(folder), Some(machine)) => format!("{} \u{b7} {machine}", self.config.project_label(std::path::Path::new(folder))),
+        }
+    }
+
+    /// The block: the way back from the last change, the search where there is a list to search, and the list, or the line that says what it is for while there is none.
+    pub(super) fn voice_terms_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let terms = &self.config.voice_terms;
+        let mut items = Vec::new();
+        if let Some(undo) = &self.voice_terms.undo {
+            let button = named(
+                widgets::button("voice-term-undo", tr!("Undo"), Kind::Quiet, self.theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo_voice_term(cx))),
+                || "voice-term-undo".to_string(),
+            );
+            items.push(drawn(self.row_told(kept(&undo.said), None, TERMS_WORDS, button)));
+        }
+        if terms.is_empty() {
+            let line = div().w_full().px(px(controls::MD)).py(px(controls::SM)).text_size(px(13.0)).text_color(self.theme.text_dim).child(tr!(NONE_YET));
+            items.push(Item::Block { label: tr!(TERMS_TITLE), #[cfg(test)] words: TERMS_WORDS, body: named(line, || "voice-terms-none".to_string()).into_any_element() });
+            return items;
+        }
+        let query = self.voice_terms.search.read(cx).text().to_string();
+        let found = book::find(terms, &query, |term| self.voice_term_place(term));
+        let lines: Vec<calm::ListLine> = found
+            .iter()
+            .filter_map(|&at| terms.get(at).map(|term| self.voice_term_line(at, term, window, cx)))
+            .collect();
+        let search = self.text_box("voice-terms-search", &self.voice_terms.search, false, window, cx).flex_1().min_w_0();
+        let none_found = lines.is_empty().then(|| {
+            named(div().w_full().px(px(controls::XS)).text_size(px(12.5)).text_color(self.theme.text_dim).child(tr!("No corrected word matches")), || "voice-terms-no-match".to_string())
+        });
+        let head = div().w_full().flex().flex_col().gap(px(controls::XS)).child(div().w_full().flex().items_center().child(search)).children(none_found);
+        // While the list is drawn it is what a search of the page lists by the name, and the search over it has none, so that the page is not listed twice; with no line to show the block is the one listed.
+        let alone = lines.is_empty();
+        items.push(Item::Block {
+            label: if alone { tr!(TERMS_TITLE) } else { "" },
+            #[cfg(test)]
+            words: if alone { TERMS_WORDS } else { "" },
+            body: head.into_any_element(),
+        });
+        if !lines.is_empty() {
+            items.push(self.calm_list(tr!(TERMS_TITLE), TERMS_WORDS, lines));
+        }
+        items
+    }
+
+    /// One entry: the words heard and the words typed in their place, where it is used under them, and the chevron that says whether the line is open.
+    fn voice_term_line(&self, at: usize, term: &VoiceTerm, window: &Window, cx: &mut Context<Self>) -> calm::ListLine {
+        let theme = self.theme;
+        let open = self.voice_terms.open.as_ref().is_some_and(|held| same_words(held, term) && same_place(held, term));
+        let title = kept(&format!("{} \u{2192} {}", term.heard, term.text));
+        let place = self.voice_term_place(term);
+        let control = div().flex_none().flex().items_center().child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint));
+        let (this, target) = (cx.entity(), term.clone());
+        let flip: Flip = Rc::new(move |_: &ClickEvent, window: &mut Window, cx: &mut gpui_kit::App| {
+            let target = target.clone();
+            this.update(cx, |this, cx| this.toggle_voice_term(target, window, cx))
+        });
+        let row = match drawn(self.row_told(title, Some((SharedString::from(calm::cut_hint(&place)), theme.text_dim)), TERMS_WORDS, control)) {
+            Item::Row(row) => Item::Row(super::Row { calm: true, flip: Some(flip), ..row }),
+            other => other,
+        };
+        let under = open.then(|| named(self.voice_term_detail(term, window, cx), move || format!("voice-term-detail-{at}")).into_any_element());
+        calm::ListLine::new(row).probe(format!("voice-term-line-{at}")).under(under)
+    }
+
+    /// What stands under an open line: the two sets of words, with `Reset` and `Use` inside the field of the words to type, what is wrong with them as the line under the first, and `Remove`.
+    fn voice_term_detail(&self, term: &VoiceTerm, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let typed = self.voice_term_typed(term, cx);
+        let fault = self.voice_term_fault(term, &typed).err();
+        let live = fault.is_none() && (typed.heard != term.heard || typed.text != term.text);
+        let acts = vec![
+            self.form_act("voice-term-reset", tr!("Reset"), form::Act::Reset, false, Self::reset_voice_term, cx),
+            self.form_act("voice-term-use", tr!("Use"), form::Act::Use, live, Self::use_voice_term, cx),
+        ];
+        let heard_well = self.form_well("voice-term-heard", &self.voice_terms.heard, fault.is_some(), Vec::new(), window, cx);
+        let text_well = self.form_well("voice-term-text", &self.voice_terms.text, fault.is_some(), acts, window, cx);
+        let hint = fault.map(|why| (refusal_words(why).to_string(), theme.danger));
+        let remove = named(
+            widgets::button("voice-term-remove", tr!("Remove"), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.remove_voice_term(cx))),
+            || "voice-term-remove".to_string(),
+        );
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .pb(px(controls::MD))
+            .child(self.field_line("voice-term-heard-row", self.field_row(tr!("Words heard"), hint, TERMS_WORDS, heard_well)))
+            .child(self.field_line("voice-term-text-row", self.field_row(tr!("Words to type"), None, TERMS_WORDS, text_well)))
+            .child(div().px(px(controls::MD)).flex().child(remove))
+    }
+
+    /// The entry as the two fields say it now, in the place of the entry that is open.
+    fn voice_term_typed(&self, term: &VoiceTerm, cx: &gpui_kit::App) -> VoiceTerm {
+        VoiceTerm { heard: self.voice_terms.heard.read(cx).text().trim().to_string(), text: self.voice_terms.text.read(cx).text().trim().to_string(), ..term.clone() }
+    }
+
+    /// Whether the reader of the file would keep `now` in the place of `was`: the entry as it would be kept, or the reason that it is not. It is held against the other entries and not against itself.
+    fn voice_term_fault(&self, was: &VoiceTerm, now: &VoiceTerm) -> Result<VoiceTerm, Refusal> {
+        let others: Vec<VoiceTerm> = self.config.voice_terms.iter().filter(|one| !(same_words(one, was) && same_place(one, was))).cloned().collect();
+        match admit(&others, now.clone(), &self.config.voice.send_words)? {
+            Admitted::New(kept) => Ok(kept),
+            Admitted::Held => Ok(now.clone()),
+        }
+    }
+
+    /// A press on a line: it opens, with its words in the two fields, or it shuts if it was the one that was open.
+    fn toggle_voice_term(&mut self, term: VoiceTerm, window: &mut Window, cx: &mut Context<Self>) {
+        let shut = self.voice_terms.open.as_ref().is_some_and(|held| same_words(held, &term) && same_place(held, &term));
+        if shut {
+            self.voice_terms.open = None;
+        } else {
+            self.voice_terms.heard.update(cx, |field, cx| field.preset(&term.heard, window, cx));
+            self.voice_terms.text.update(cx, |field, cx| field.preset(&term.text, window, cx));
+            self.voice_terms.open = Some(term);
+        }
+        cx.notify();
+    }
+
+    /// `Reset`: the two fields say what the entry says.
+    fn reset_voice_term(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(term) = self.voice_terms.open.clone() else { return };
+        self.voice_terms.heard.update(cx, |field, cx| field.preset(&term.heard, window, cx));
+        self.voice_terms.text.update(cx, |field, cx| field.preset(&term.text, window, cx));
+        cx.notify();
+    }
+
+    /// `Use` (or Return in a field): the entry says what the two fields say, if the reader of the file would keep that. The change is the way back that `Undo` has.
+    pub(super) fn use_voice_term(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(was) = self.voice_terms.open.clone() else { return };
+        let typed = self.voice_term_typed(&was, cx);
+        if typed.heard == was.heard && typed.text == was.text {
+            return;
+        }
+        let Ok(now) = self.voice_term_fault(&was, &typed) else { return };
+        let edit = TermEdit::Replace { was, now: now.clone() };
+        self.voice_terms.undo = Some(Undo { said: tr_f!("Changed to {text} for {heard}", text = now.text, heard = now.heard), back: edit.undone() });
+        self.voice_terms.open = Some(now);
+        window.focus(&self.focus, cx);
+        self.pick(Pick::VoiceTerm(edit), cx);
+    }
+
+    /// `Remove`: the entry is taken out of the list, and `Undo` puts it back.
+    fn remove_voice_term(&mut self, cx: &mut Context<Self>) {
+        let Some(term) = self.voice_terms.open.take() else { return };
+        let edit = TermEdit::Remove(term.clone());
+        self.voice_terms.undo = Some(Undo { said: tr_f!("Took out {text} for {heard}", text = term.text, heard = term.heard), back: edit.undone() });
+        self.pick(Pick::VoiceTerm(edit), cx);
+    }
+
+    /// `Undo`: the list is as it was before the last change made here.
+    fn undo_voice_term(&mut self, cx: &mut Context<Self>) {
+        let Some(undo) = self.voice_terms.undo.take() else { return };
+        self.voice_terms.open = None;
+        self.pick(Pick::VoiceTerm(undo.back), cx);
+        cx.notify();
+    }
+
+    /// What a script reads of the block: how many entries there are, the one that is open, what is wrong with what is typed in it and what the last change says.
+    pub(super) fn voice_terms_describe(&self, cx: &gpui_kit::App) -> String {
+        let mut out = format!("  corrected words: {} kept\n", self.config.voice_terms.len());
+        if let Some(term) = &self.voice_terms.open {
+            out.push_str(&format!("    open: {:?} -> {:?} ({})\n", term.heard, term.text, self.voice_term_place(term)));
+            if let Err(why) = self.voice_term_fault(term, &self.voice_term_typed(term, cx)) {
+                out.push_str(&format!("    refused: {}\n", refusal_words(why)));
+            }
+        }
+        if let Some(undo) = &self.voice_terms.undo {
+            out.push_str(&format!("    undo: {}\n", undo.said));
+        }
+        out
+    }
+
+    /// Types into the fields of the block, each in place of what was there. Only the window tests type into them: no script step names them, so they are not built into the app (a method
+    /// nobody calls there is a fault of `clippy -D warnings`).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn type_voice_term(&mut self, search: Option<&str>, heard: Option<&str>, text: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        for (field, words) in [(&self.voice_terms.search, search), (&self.voice_terms.heard, heard), (&self.voice_terms.text, text)] {
+            if let Some(words) = words {
+                field.update(cx, |field, cx| {
+                    field.clear(window, cx);
+                    field.type_text(words, window, cx);
+                });
+            }
+        }
+    }
+}

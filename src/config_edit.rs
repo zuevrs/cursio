@@ -44,8 +44,7 @@ mod plugin_choice_tests;
 mod pick_table;
 #[cfg(test)]
 mod pick_table_tests;
-// The corrected words of dictation (`[[voice_term]]`): built for tests until the page of Settings and the offer after a correction take them.
-#[cfg(test)]
+// The corrected words of dictation (`[[voice_term]]`): the page of Settings and the offer after a correction write them.
 mod voice_terms;
 #[cfg(test)]
 mod voice_term_tests;
@@ -196,7 +195,6 @@ pub enum Change {
     /// computer sends it, so that a computer added later under the same name is not born disconnected.
     RemoveDisconnected(String),
     /// Adds, changes or takes away one entry of the corrected words of dictation, `[[voice_term]]`, held to the rule that the reader of the file holds (`voice_terms::TermEdit`).
-    #[cfg(test)]
     VoiceTerm(voice_terms::TermEdit),
 }
 
@@ -917,6 +915,9 @@ pub enum Pick {
     SpeechRate(config::SpeechRate),
     /// The recognizer that hears the person, the system's or the one on this computer (`voice.recognizer`).
     DictationRecognizer(config::VoiceRecognizer),
+    /// One change of the list of corrected words (`[[voice_term]]`): an entry kept from an offer that follows a correction, or added, changed, taken away or put back in the list on the
+    /// Dictation page. It is held to the rule that the reader of the file holds, and refused whole before the file is touched where the reader would not keep it.
+    VoiceTerm(voice_terms::TermEdit),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1547,6 +1548,7 @@ impl Pick {
             Pick::SpeechVoice(voice) => one("voice", "speech_voice", Setting::Text(voice.trim().to_string())),
             Pick::SpeechRate(rate) => one("voice", "speech_rate", Setting::Text(rate.word().to_string())),
             Pick::DictationRecognizer(kind) => one("voice", "recognizer", Setting::Text(kind.word().to_string())),
+            Pick::VoiceTerm(edit) => vec![Change::VoiceTerm(edit.clone())],
         }
     }
 
@@ -2455,7 +2457,6 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
                     }
                 }
             }
-            #[cfg(test)]
             Change::VoiceTerm(change) => voice_terms::edit(&mut doc, change)?,
         }
     }

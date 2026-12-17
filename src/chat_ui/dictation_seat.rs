@@ -11,6 +11,7 @@
 //! it and may take it out. A send that was asked for by the setting or by `Send voice input` and cannot be done is not done and says nothing: its words are written (or kept) without it.
 
 use super::*;
+use crate::dictation::terms::Corrections;
 use crate::dictation::Place;
 use std::ops::Range;
 
@@ -117,6 +118,8 @@ impl ChatView {
 
     /// The draft changed: the place of a talk that is going on is carried over the change.
     pub(super) fn dictation_follows(&mut self, cx: &mut Context<Self>) {
+        // The words that the last talk wrote are carried over the change too, so that a word put right by hand in them is found (`dictation_terms.rs`).
+        self.dictation_terms_follow(cx);
         let Some(Seat { editor: Editor::Composer(place), .. }) = self.dictation_seat.as_mut() else { return };
         place.follow(&self.composer.read(cx).value());
     }
@@ -130,8 +133,9 @@ impl ChatView {
 
     /// The words of the talk `talk` have come. `same_place` is the window's word that the keyboard is in this pane still, that it never left it (not for a moment), and that the pane shows the
     /// conversation, as it did when the talk began; where it is false nothing is written. The words are written at the place where the talk began, and sent if they are to be; or they are kept
-    /// (see the top of this file).
-    pub(crate) fn dictation_arrives(&mut self, talk: u64, same_place: bool, said: &Dictated, window: &mut Window, cx: &mut Context<Self>) -> Wrote {
+    /// (see the top of this file). The corrected words of the person (`corrections`) are put into the words that are written, never into the ones that are kept, which are what was said
+    /// (`dictation_terms.rs`).
+    pub(crate) fn dictation_arrives(&mut self, talk: u64, same_place: bool, said: &Dictated, corrections: &Corrections, window: &mut Window, cx: &mut Context<Self>) -> Wrote {
         // A talk that was given up has nothing more to say here, and a second call for words that came is no new phrase: a seat of another (a newer) talk is left as it is.
         let Some(seat) = self.dictation_seat.take_if(|seat| seat.talk == talk) else { return Wrote::Gone };
         if !same_place || !seat.who.is_still(&self.dictation_who(cx)) {
@@ -149,6 +153,8 @@ impl ChatView {
                 // that starts a Thread): in the bar of the find or a card's own field it is a word like the rest, and Return is not pressed for it.
                 let message = self.page.is_some();
                 let sends = said.send && message;
+                // The words of the message that starts a Thread are corrected as any message's are; the words of any other field are what was said.
+                let said = &if message { Self::dictation_corrected_words(said, corrections) } else { said.clone() };
                 let words = if said.ended_with_a_send_word() && !message { said.literal.clone() } else { said.words.clone() };
                 self.type_text(&if words.is_empty() || sends { words } else { format!("{words} ") }, window, cx);
                 if sends {
@@ -173,12 +179,18 @@ impl ChatView {
                     return Wrote::Kept;
                 }
                 let sends = said.send && untouched;
+                // The corrected words are put in where it is known what the words go into (a line of a command, a block of code and prose are not the same) and where they go.
+                let (typed, corrected) = Self::dictation_corrected(&draft, &range, said, corrections);
+                let at = range.start;
                 // No space after words that Return was to follow, whether or not it can.
-                self.dictation_write(range, words_with_a_space(said), window, cx);
+                self.dictation_write(range, words_with_a_space(&typed), window, cx);
                 if sends {
+                    self.dictation_insertion_goes(cx);
                     self.send_written_after(window, cx);
                     return Wrote::Sent;
                 }
+                // Where they stand is followed from now on, so that a word that the person puts right in them can be offered (`dictation_terms.rs`).
+                self.dictation_inserted(at, &said.words, corrected, corrections, cx);
                 Wrote::Written
             }
         }

@@ -324,4 +324,5 @@ pub(super) const LEFT_OUT: &[(&str, &str)] = &[
     ("ProjectLogo", "its value is a record or a pair that names an entry, a key or a cell and not one value, so a row of this table cannot write it from nothing"),
     ("ProjectRemoved", "its value is a record or a pair that names an entry, a key or a cell and not one value, so a row of this table cannot write it from nothing"),
     ("UpdateAutomation", "its value is a record or a pair that names an entry, a key or a cell and not one value, so a row of this table cannot write it from nothing"),
+    ("VoiceTerm", "its value is a record or a pair that names an entry, a key or a cell and not one value, so a row of this table cannot write it from nothing"),
 ];

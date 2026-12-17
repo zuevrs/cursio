@@ -948,6 +948,8 @@ mod queue_edit_apart;
 mod dictation_bar;
 // Where the words of a dictation go in the field: where the talk began, carried over what is written meanwhile, or kept over the field for the person to put in.
 mod dictation_seat;
+// The corrected words in a Thread: put in when the words are written, left alone in a command, code and kept words, and the offer to keep a word that the person put right by hand.
+mod dictation_terms;
 // The listening strip over the field of an empty Thread stands where the row of the folder and the place stands: it is the one owner of that place while it is up, and the row is back after.
 mod dictation_over_room;
 // The pencil on a thumbnail of the field asks for the sheet of the picture for drawing on it, and the copy takes the picture's place (b3284).

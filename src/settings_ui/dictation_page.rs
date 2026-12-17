@@ -122,7 +122,7 @@ impl SettingsView {
         rows
     }
 
-    /// What is behind `More`: how the key is held, the Return after the words, the voice that stays on the computer, and which spoken words send (a block of its own, `send_words_row.rs`). The three
+    /// What is behind `More`: how the key is held, the Return after the words, the voice that stays on the computer, and which spoken words send (a block of its own, `send_words_row.rs`) and the corrected words (`voice_terms_page.rs`). The three
     /// that only typed dictation reads are not made where the page is a PC's: a control that is not drawn leaves nothing of the Tab key behind it.
     fn dictation_more(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let voice = &self.config.voice;
@@ -146,6 +146,8 @@ impl SettingsView {
         rows.push(self.calm_row(calm::Row::new(device_title()).hint(device_about()).words(DEVICE_WORDS), voice_device));
         if typed {
             rows.push(self.send_words_row(window, cx));
+            // The words that a person put right in a Thread are kept and changed here (`voice_terms_page.rs`), where the words that send are.
+            rows.extend(self.voice_terms_items(window, cx));
         }
         rows
     }

@@ -1,6 +1,4 @@
 //! The list of corrected words as a page of Settings shows it: which of the entries a search finds.
-//!
-//! Built for tests until the Dictation page of Settings takes it.
 
 use crate::config::voice_terms::{words_of, VoiceTerm};
 

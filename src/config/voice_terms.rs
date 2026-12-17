@@ -39,7 +39,7 @@ pub const MOST_MACHINE: usize = 80;
 
 /// The marks that a Thread reads at the start of a message as a command (`/`), a shell line (`!`) or a note (`#`): the words that stand in place of
 /// what was heard never begin with one, so that no phrase turns into an order by being corrected.
-const COMMAND_MARKS: [char; 3] = ['/', '!', '#'];
+pub(crate) const COMMAND_MARKS: [char; 3] = ['/', '!', '#'];
 
 /// One `[[voice_term]]`.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -56,9 +56,6 @@ pub struct VoiceTerm {
 }
 
 /// One change of the list of corrected words, as a window or an offer asks for it; `config_edit` writes it, held to `admit`.
-///
-/// Built for tests until the Dictation page of Settings and the offer that follows a correction take it.
-#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TermEdit {
     /// A new entry, as the last of the list. The same words for the same place that are there already are no change; other words for them are a refusal.
@@ -70,7 +67,6 @@ pub enum TermEdit {
     Remove(VoiceTerm),
 }
 
-#[cfg(test)]
 impl TermEdit {
     /// The change that puts the list back as it was before this one: what was added is taken away, what was taken away is added, what was changed is changed back.
     pub fn undone(&self) -> TermEdit {

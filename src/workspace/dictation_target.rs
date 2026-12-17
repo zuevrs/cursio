@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::chat_ui::{Dictated, Wrote};
+use crate::dictation::terms::Corrections;
 use gpui_kit::EntityId;
 
 /// Where a talk began: what has to be the same when its words come for them to be written there.
@@ -97,7 +98,8 @@ impl Workspace {
             Form::Thread { chat: began_in, .. } => {
                 // The Thread that the talk began in, though the pane may not show it any more: it is the one the words are kept in.
                 let Some(chat) = chat.filter(|held| held.entity_id() == began_in) else { return Arrival::Gone };
-                match chat.update(cx, |chat, cx| chat.dictation_arrives(seat.talk, same, said, window, cx)) {
+                let corrections = self.dictation_corrections(seat.pane);
+                match chat.update(cx, |chat, cx| chat.dictation_arrives(seat.talk, same, said, &corrections, window, cx)) {
                     Wrote::Written => Arrival::Typed,
                     Wrote::Sent => Arrival::Sent,
                     Wrote::Kept => Arrival::Kept,
@@ -112,6 +114,38 @@ impl Workspace {
                 if said.send { Arrival::Sent } else { Arrival::Typed }
             }
         }
+    }
+
+    /// What the corrected words of the person say for the Thread of `pane`: the entries and the send words of the settings, and the project and the computer that the Thread is in. A copy, taken when
+    /// the words come: the offer after a correction is made against what was kept then, and asks again before anything is written (`keep_term`).
+    fn dictation_corrections(&self, pane: PaneId) -> Corrections {
+        let project = self.panes.get(&pane).and_then(|pane| pane.project.as_ref()).map(|found| found.root.clone());
+        Corrections {
+            terms: self.config.voice_terms.clone(),
+            send_words: self.config.voice.send_words.clone(),
+            machine: self.machine.clone(),
+            project_removed: project.as_deref().is_some_and(|root| self.config.project_removed(root)),
+            project: project.map(|root| root.to_string_lossy().into_owned()),
+        }
+    }
+
+    /// `This project` or `All projects` was pressed on the offer of a Thread: the entries are read again, and the entry is written only if the offer still says what is kept (the same place has
+    /// the same words, or none). An offer that was made against entries that have changed since is not saved, and the Thread says so. The write is the pick of the settings, as the page of
+    /// Settings makes it (`Pick::VoiceTerm`), so the file, the page and every Thread are told the same way.
+    pub(super) fn keep_term(&mut self, id: PaneId, offer: &crate::dictation::terms::learn::Offer, machine: Option<String>, project: Option<String>, cx: &mut Context<Self>) {
+        let here = crate::dictation::terms::Here {
+            machine: machine.as_deref(),
+            project: project.as_deref(),
+            project_removed: project.as_deref().is_some_and(|root| self.config.project_removed(std::path::Path::new(root))),
+        };
+        let (terms, send_words) = (&self.config.voice_terms, &self.config.voice.send_words);
+        let again = crate::dictation::terms::learn::offer(&offer.correction, offer.scope, terms, here, send_words);
+        if again.as_ref() != Some(offer) {
+            self.say(id, tr!("The corrected words changed meanwhile, so nothing was kept").to_string(), true, cx);
+            return;
+        }
+        let edit = offer.saving(terms, here);
+        cx.emit(WorkspaceEvent::Setting(crate::config_edit::Pick::VoiceTerm(edit)));
     }
 
     /// The strip over the field of the Thread where the talk began follows the talk (b3286), wherever the keyboard goes meanwhile: the words are for that Thread and no other, and every other

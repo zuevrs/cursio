@@ -12,16 +12,16 @@ use crate::chat_ui::Dictated;
 use crate::dictation::{Bar, Stage};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-struct Scene {
+pub(super) struct Scene {
     _guard: crate::probe::WindowGuard,
-    handle: AnyWindowHandle,
-    workspace: Entity<Workspace>,
-    shell: PaneId,
-    thread: PaneId,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) workspace: Entity<Workspace>,
+    pub(super) shell: PaneId,
+    pub(super) thread: PaneId,
 }
 
 /// One tab (`one`), a shell beside a Thread; the keyboard is in the Thread.
-fn scene(cx: &mut TestAppContext, base: PaneId) -> Scene {
+pub(super) fn scene(cx: &mut TestAppContext, base: PaneId) -> Scene {
     let (shell, thread) = (base + 1, base + 2);
     let (guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -41,7 +41,7 @@ fn scene(cx: &mut TestAppContext, base: PaneId) -> Scene {
 }
 
 /// A second tab of a Thread beside a shell, named `name`, which the keyboard is not in.
-fn another_tab(cx: &mut TestAppContext, s: &Scene, base: PaneId, name: &str) -> [PaneId; 2] {
+pub(super) fn another_tab(cx: &mut TestAppContext, s: &Scene, base: PaneId, name: &str) -> [PaneId; 2] {
     let (shell, thread) = (base + 1, base + 2);
     cx.update_window(s.handle, |_, window, cx| {
         s.workspace.update(cx, |ws, cx| tab_of(ws, &[shell, thread], name, window, cx));
@@ -55,29 +55,29 @@ fn another_tab(cx: &mut TestAppContext, s: &Scene, base: PaneId, name: &str) -> 
     [shell, thread]
 }
 
-fn say(words: &str) -> Dictated {
+pub(super) fn say(words: &str) -> Dictated {
     Dictated { words: words.into(), literal: words.into(), send: false }
 }
 
 /// Words that a send word ended: Return follows them.
-fn say_and_send(words: &str) -> Dictated {
+pub(super) fn say_and_send(words: &str) -> Dictated {
     Dictated { words: words.into(), literal: format!("{words} send"), send: true }
 }
 
 /// A talk begins with the keyboard where it is.
-fn begin(cx: &mut TestAppContext, s: &Scene, talk: u64) -> DictationSeat {
+pub(super) fn begin(cx: &mut TestAppContext, s: &Scene, talk: u64) -> DictationSeat {
     cx.update_window(s.handle, |_, window, cx| s.workspace.update(cx, |ws, cx| ws.dictation_begins(talk, window, cx))).unwrap().expect("the keyboard is in a pane")
 }
 
 /// The words come; `same_computer` is the window's word about the computer.
-fn arrive(cx: &mut TestAppContext, s: &Scene, seat: &DictationSeat, same_computer: bool, said: &Dictated) -> Arrival {
+pub(super) fn arrive(cx: &mut TestAppContext, s: &Scene, seat: &DictationSeat, same_computer: bool, said: &Dictated) -> Arrival {
     let arrival = cx.update_window(s.handle, |_, window, cx| s.workspace.update(cx, |ws, cx| ws.dictation_arrives(seat, same_computer, said, window, cx))).unwrap();
     cx.run_until_parked();
     arrival
 }
 
 /// The person takes the keyboard to `pane`, in whichever tab it is.
-fn go_to(cx: &mut TestAppContext, s: &Scene, pane: PaneId) {
+pub(super) fn go_to(cx: &mut TestAppContext, s: &Scene, pane: PaneId) {
     cx.update_window(s.handle, |_, window, cx| {
         s.workspace.update(cx, |ws, cx| {
             ws.voice_show(pane, window, cx);
@@ -88,7 +88,7 @@ fn go_to(cx: &mut TestAppContext, s: &Scene, pane: PaneId) {
 }
 
 /// What the Thread of `pane` has in its field.
-fn draft_of(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> String {
+pub(super) fn draft_of(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> String {
     cx.update(|cx| s.workspace.read(cx).panes[&pane].chat.as_ref().expect("the Thread").read(cx).draft(cx))
 }
 
@@ -98,7 +98,7 @@ fn kept_in(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> Option<String> {
 }
 
 /// Everything that was asked of the terminal of `pane` to send, one entry for each call.
-fn bytes_of(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> Vec<Vec<u8>> {
+pub(super) fn bytes_of(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> Vec<Vec<u8>> {
     cx.update(|cx| s.workspace.read(cx).panes[&pane].terminal.read(cx).written_bytes())
 }
 

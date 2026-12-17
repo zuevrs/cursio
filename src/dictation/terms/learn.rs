@@ -5,12 +5,9 @@
 //! place of whole words (or a blank and a hyphen were put in place of one another between two words of one name); words that were only added or taken away, a
 //! sentence that was written again, and words that no entry could find again (a path, an address, code) are no correction. This module reads and writes nothing:
 //! the range, the draft and the file are the caller's, and so is the question that a person answers before anything is saved.
-//!
-//! Built for tests until the words typed in a Thread go through `dictation::terms`, which waits for the place of the words to be known.
 
 use super::{apply, Corrected, Here, Kind};
-use crate::config::voice_terms::{admit, same_place, same_words, spans_of, Admitted, Refusal, VoiceTerm, MOST_HEARD_WORDS};
-use crate::testkit::config::TermEdit;
+use crate::config::voice_terms::{admit, same_place, same_words, spans_of, Admitted, Refusal, TermEdit, VoiceTerm, MOST_HEARD_WORDS};
 
 /// Some words that were put in place of others.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -578,6 +578,8 @@ mod dictation_bar;
 // The words of a talk are written where the talk began, at the place the person was at, or kept for the person to put in (`dictation_seat.rs`, `dictation_kept.rs`).
 mod dictation_seat;
 mod dictation_kept;
+// The corrected words of a person put into the words of a talk, and the offer to keep a correction made by hand to them (`dictation_terms.rs`).
+mod dictation_terms;
 pub(crate) use dictation_seat::{Dictated, Wrote};
 mod call_strip;
 mod call_field;
@@ -1585,6 +1587,10 @@ pub enum ChatEvent {
     /// A line `Open with TITLE` of a file chip's menu was pressed (`viewer_lines`): the file that the chip names, found as `Open` finds it, and the viewer of the plugin that was chosen (its id and the viewer's id
     /// in its manifest). The window checks that the viewer is still offered for this file, reads the file for it and shows what it drew in the Files panel (`Workspace::plugin_view_file`); nothing is read here.
     OpenFileWith { path: PathBuf, plugin: String, viewer: String },
+    /// `This project` or `All projects` on the card that offers to keep a correction that was made by hand to dictated words (`dictation_terms.rs`): the entry that was offered, and the
+    /// project and the computer the words were typed in. The window asks the entries again, and writes the one entry only when the offer still says what is kept
+    /// (`Workspace::keep_term`); a press is the only way an entry is written from here.
+    KeepTerm { offer: crate::dictation::terms::learn::Offer, machine: Option<String>, project: Option<String> },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1791,6 +1797,10 @@ pub struct ChatView {
     dictation_seat: Option<dictation_seat::Seat>,
     /// The words of a talk that could not go where it began, kept over the field for the person to put in or let go (`dictation_kept.rs`).
     dictation_kept: Option<String>,
+    /// The words that the last talk wrote into the field, followed while the person writes on, so that a word put right by hand in them is found (`dictation_terms.rs`).
+    dictation_insertion: Option<dictation_terms::Insertion>,
+    /// The offer to keep a correction that the person made to those words, while there is one (`dictation_terms.rs`).
+    term_offer: Option<dictation_terms::Offered>,
     /// What the strip over the card shows of the spoken conversation that is tied to this Thread, while there is one (`call_strip`).
     call: Option<crate::call_panel::Model>,
     /// Whether the button that talks is held, by the pointer or by a key: it outlives the frame that drew it, so that the press that went down in one frame comes up once in another.
@@ -2731,6 +2741,8 @@ impl ChatView {
             dictation: None,
             dictation_seat: None,
             dictation_kept: None,
+            dictation_insertion: None,
+            term_offer: None,
             call: None,
             call_held: std::rc::Rc::new(std::cell::Cell::new(false)),
             call_field: None,
