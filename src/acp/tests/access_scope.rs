@@ -454,6 +454,17 @@ fn an_access_that_the_person_picks_and_the_agent_refuses_keeps_what_waits_held()
     assert_eq!(prompts_sent(&talk), ["go"]);
 }
 
+#[test]
+fn a_side_that_only_reads_keeps_no_record_of_its_access() {
+    // A side is put in the mode that changes nothing on purpose, and is no Thread that is opened again: nothing is kept of what it says its access is.
+    let state = Scratch::new("access-side");
+    let mut talk = Talk::new(Options { side: Some(("mode".into(), "read-only".into())), ..codex_in(&std::env::temp_dir()) });
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    up_with(&mut talk, comes_back());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": said_in("read-only", &[])}));
+    assert!(!state.path().join("scopes").exists(), "nothing was kept: {:?}", std::fs::read_dir(state.path()).map(|entries| entries.flatten().map(|entry| entry.file_name()).collect::<Vec<_>>()));
+}
+
 // ---- an agent that is begun again for another account
 
 const NOW: i64 = 1_760_000_000;

@@ -90,9 +90,9 @@ fn prune(folder: &Path) {
 
 impl Engine {
     /// Whether the access of this Thread is looked after: a window is there to say what changed, and the card of the agent says what each of its modes allows. An agent whose card has no row
-    /// for its modes is left as it was: a change of its mode is not known to be wider or narrower.
+    /// for its modes is left as it was: a change of its mode is not known to be wider or narrower. A side that reads only is put in the mode that changes nothing on purpose: it is no Thread of its own.
     fn scope_tracked(&self) -> bool {
-        self.chat.on && self.vendor().is_some_and(|card| !card.power.mode_power.is_empty())
+        self.chat.on && self.opts.side.is_none() && self.vendor().is_some_and(|card| !card.power.mode_power.is_empty())
     }
 
     /// What the agent says its access is now: the value of its `mode` setting, when the setting lists it. None where there is no such setting, or it says no value that it lists.
