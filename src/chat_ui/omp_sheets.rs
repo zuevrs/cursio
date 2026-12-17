@@ -17,8 +17,8 @@ mod tree;
 mod view;
 mod windows;
 mod foot;
-/// How long the sheet of omp's sessions takes to have a title to pick, measured on made-up histories (asked for by a variable: no ordinary run makes it).
-#[cfg(test)]
+/// How long the sheet of omp's sessions takes to have a title to pick, measured on made-up histories (asked for by a variable: no ordinary run makes it; a Unix only, as the measuring kit is).
+#[cfg(all(test, unix))]
 mod resume_open_measure_tests;
 
 pub(super) use view::Open;

@@ -10,6 +10,8 @@ use crate::voice::reader::floor;
 use crate::voice::turns::Spoke;
 use std::time::Duration;
 
+mod windows_voice;
+
 const ANSWER: &str = "The build was checked first.\n\nThe tests were run again after that.\n\nThe notes are written down at the end.";
 const FIRST: &str = "The build was checked first.";
 const SECOND: &str = "The tests were run again after that.";

@@ -1,0 +1,255 @@
+//! SAPI as the engine of the adapter: the voices that Windows lists as tokens, and one `ISpVoice` that says plain text to the PC's own default output and tells when each text ended.
+//!
+//! Nothing here is a service: the voices are the ones installed on this PC and speak with no network, no microphone is opened, and no file is written. A text is given as plain text (`SPF_IS_NOT_XML`), so
+//! that words that look like markup are said as words and no tag of SAPI's own is ever read. It is all called from the room's thread, which enters COM for itself and lets go of what it made before it leaves.
+
+use super::super::Voice;
+use super::catalog::{Token, voice_of};
+use super::engine::{Ended, Engine, Fault, Output, Stream};
+use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
+use windows::Win32::Media::Speech::{
+    ISpObjectToken, ISpObjectTokenCategory, ISpVoice, SPCAT_VOICES, SPEI_END_INPUT_STREAM, SPEI_RESERVED1, SPEI_RESERVED2, SPEVENT, SPEVENTENUM, SPF_ASYNC, SPF_IS_NOT_XML, SPF_PURGEBEFORESPEAK,
+    SpObjectToken, SpObjectTokenCategory, SpVoice,
+};
+use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize};
+use windows::core::{IUnknown, PCWSTR, PWSTR, w};
+
+const fn bit(event: SPEVENTENUM) -> u64 {
+    1u64 << event.0
+}
+
+/// The events that are asked for: the two that SAPI always wants set (`SPFEI_FLAGCHECK`) and the end of a text.
+const INTEREST: u64 = bit(SPEI_RESERVED1) | bit(SPEI_RESERVED2) | bit(SPEI_END_INPUT_STREAM);
+
+const END_OF_TEXT: i32 = SPEI_END_INPUT_STREAM.0;
+
+/// A text is said as it is (never read as markup), without waiting for it, and in the place of what was queued.
+pub(super) const SAY: u32 = (SPF_ASYNC.0 | SPF_PURGEBEFORESPEAK.0 | SPF_IS_NOT_XML.0) as u32;
+
+/// What silences: nothing to say, and what is queued is purged.
+pub(super) const SILENCE: u32 = SPF_PURGEBEFORESPEAK.0 as u32;
+
+/// How many events are taken from SAPI at a time.
+const BATCH: usize = 8;
+
+/// The error that Windows gives for an endpoint that is not there (`E_NOTFOUND`).
+const NO_ENDPOINT: u32 = 0x8007_0490;
+
+/// SAPI, the engine of this PC.
+pub(super) struct Sapi;
+
+impl Engine for Sapi {
+    fn voices(&self) -> Result<Vec<Voice>, Fault> {
+        apartment();
+        // SAFETY: SAPI is used from the thread that entered COM (`apartment`), and every object made here is let go of at the end of the call.
+        unsafe { list() }.map_err(|_| Fault::Unavailable)
+    }
+
+    fn open(&self) -> Result<Box<dyn Output>, Fault> {
+        apartment();
+        // A PC with nowhere to play to says so before anything is handed to SAPI.
+        if has_output() == Some(false) {
+            return Err(Fault::Unavailable);
+        }
+        // SAFETY: as in `voices`; the output is kept by the thread that made it, and let go of there.
+        unsafe { Speech::new() }.map(|speech| Box::new(speech) as Box<dyn Output>)
+    }
+}
+
+/// The COM apartment of a thread: entered the first time that the thread asks Windows anything about speech, and left when the thread ends, which is after everything that it made is let go of.
+struct Apartment {
+    entered: bool,
+}
+
+impl Apartment {
+    fn enter() -> Apartment {
+        // SAFETY: a plain call that has no pointer to give; whether it was entered is kept, so that it is left as many times as it was entered.
+        let entered = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        Apartment { entered }
+    }
+}
+
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        if self.entered {
+            // SAFETY: paired with the call that entered it, on the same thread.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+thread_local! {
+    static APARTMENT: Apartment = Apartment::enter();
+}
+
+/// Makes sure that the thread that is asking is in a COM apartment.
+fn apartment() {
+    APARTMENT.with(|_| {});
+}
+
+/// Whether Windows has a default output to play to: `Some(false)` where it says that there is none, `None` where it could not be asked (then SAPI is let to say).
+fn has_output() -> Option<bool> {
+    // SAFETY: plain calls on an interface that was made here, from the thread that entered COM.
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None::<&IUnknown>, CLSCTX_ALL).ok()?;
+        match devices.GetDefaultAudioEndpoint(eRender, eConsole) {
+            Ok(_) => Some(true),
+            Err(error) if error.code().0 as u32 == NO_ENDPOINT => Some(false),
+            Err(_) => None,
+        }
+    }
+}
+
+/// What a failure of SAPI says, in its own words and with its code.
+fn failed(error: &windows::core::Error) -> Fault {
+    let code = error.code().0 as u32;
+    Fault::Failed(format!("{} ({code:#010x})", error.message().trim()).trim().to_string())
+}
+
+/// The voices that are installed, from their tokens.
+unsafe fn list() -> windows::core::Result<Vec<Voice>> {
+    // SAFETY: as in `Sapi::voices`; the strings that SAPI hands out are copied and freed by `take`.
+    unsafe {
+        let category: ISpObjectTokenCategory = CoCreateInstance(&SpObjectTokenCategory, None::<&IUnknown>, CLSCTX_ALL)?;
+        category.SetId(SPCAT_VOICES, false)?;
+        let default = category.GetDefaultTokenId().ok().and_then(take);
+        let tokens = category.EnumTokens(PCWSTR::null(), PCWSTR::null())?;
+        let mut count = 0u32;
+        tokens.GetCount(&mut count)?;
+        let mut found = Vec::new();
+        for at in 0..count {
+            if let Some(voice) = tokens.Item(at).ok().and_then(|token| describe(&token, default.as_deref())) {
+                found.push(voice);
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// The voice that a token is: its id, its name and the languages it says it speaks. A token that says none is no voice to offer.
+unsafe fn describe(token: &ISpObjectToken, default: Option<&str>) -> Option<Voice> {
+    // SAFETY: as in `list`.
+    unsafe {
+        let id = take(token.GetId().ok()?)?;
+        let name = token.GetStringValue(PCWSTR::null()).ok().and_then(take).unwrap_or_else(|| id.clone());
+        let languages = token.OpenKey(w!("Attributes")).ok()?.GetStringValue(w!("Language")).ok().and_then(take)?;
+        let default = default.is_some_and(|default| default.eq_ignore_ascii_case(&id));
+        voice_of(&Token { id: &id, name: &name, languages: &languages, default })
+    }
+}
+
+/// A string that SAPI allocated: copied, and given back.
+fn take(text: PWSTR) -> Option<String> {
+    if text.is_null() {
+        return None;
+    }
+    // SAFETY: SAPI allocated `text` with the COM allocator, and it ends in a zero; it is read once and freed once.
+    unsafe {
+        let owned = text.to_string().ok();
+        CoTaskMemFree(Some(text.0.cast_const().cast()));
+        owned
+    }
+}
+
+/// The token of the voice with this id.
+unsafe fn token_of(id: &str) -> windows::core::Result<ISpObjectToken> {
+    // SAFETY: the id is a zero-ended string that lives for the call.
+    unsafe {
+        let token: ISpObjectToken = CoCreateInstance(&SpObjectToken, None::<&IUnknown>, CLSCTX_ALL)?;
+        let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
+        token.SetId(PCWSTR::null(), PCWSTR(wide.as_ptr()), false)?;
+        Ok(token)
+    }
+}
+
+/// The voice of SAPI, which says to the default output of the PC.
+struct Speech {
+    voice: ISpVoice,
+    /// The voice that the PC itself uses, to go back to for a text that has no language to choose a voice by.
+    own: Option<ISpObjectToken>,
+    /// The id of the voice that was set last, none while it is the PC's own.
+    set: Option<String>,
+}
+
+impl Speech {
+    unsafe fn new() -> Result<Speech, Fault> {
+        // SAFETY: as in `Sapi::open`.
+        unsafe {
+            let voice: ISpVoice = CoCreateInstance(&SpVoice, None::<&IUnknown>, CLSCTX_ALL).map_err(|_| Fault::Unavailable)?;
+            voice.SetInterest(INTEREST, INTEREST).map_err(|error| failed(&error))?;
+            let own = voice.GetVoice().ok();
+            Ok(Speech { voice, own, set: None })
+        }
+    }
+
+    /// Makes `wanted` the voice that says the next text: the PC's own where none is named.
+    unsafe fn pick(&mut self, wanted: Option<&str>) -> Result<(), Fault> {
+        // SAFETY: plain calls on the interfaces that this value holds, from the thread that made them.
+        unsafe {
+            match wanted {
+                Some(id) if self.set.as_deref() != Some(id) => {
+                    // A voice that is listed and cannot be had is a voice that is not there.
+                    let token = token_of(id).map_err(|_| Fault::Unavailable)?;
+                    self.voice.SetVoice(&token).map_err(|error| failed(&error))?;
+                    self.set = Some(id.to_string());
+                }
+                None if self.set.is_some() => {
+                    if let Some(own) = &self.own {
+                        self.voice.SetVoice(own).map_err(|error| failed(&error))?;
+                    }
+                    self.set = None;
+                }
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+}
+
+impl Output for Speech {
+    fn say(&mut self, voice: Option<&str>, text: &str) -> Result<Stream, Fault> {
+        // SAFETY: plain calls on the interfaces that this value holds, from the thread that made them; the text is a zero-ended string that lives for the call, and `stream` is where SAPI puts one number.
+        unsafe {
+            self.pick(voice)?;
+            let wide: Vec<u16> = text.replace('\0', " ").encode_utf16().chain(std::iter::once(0)).collect();
+            let mut stream = 0u32;
+            self.voice.Speak(PCWSTR(wide.as_ptr()), SAY, Some(std::ptr::from_mut(&mut stream))).map_err(|error| failed(&error))?;
+            Ok(stream)
+        }
+    }
+
+    fn silence(&mut self) {
+        // SAFETY: a plain call on the interface that this value holds. Errors are no matter here: what is being silenced is silenced or was not being said.
+        let _ = unsafe { self.voice.Speak(PCWSTR::null(), SILENCE, None) };
+    }
+
+    fn ended(&mut self) -> Vec<(Stream, Ended)> {
+        let mut told = Vec::new();
+        let mut events = [SPEVENT::default(); BATCH];
+        loop {
+            let mut fetched = 0u32;
+            // SAFETY: `events` has room for the number that is asked, and `fetched` is where SAPI says how many it wrote. The only event asked for carries no object that is to be let go of.
+            let got = unsafe { self.voice.GetEvents(events.len() as u32, events.as_mut_ptr(), &mut fetched) };
+            let fetched = usize::try_from(fetched).unwrap_or(0).min(events.len());
+            if got.is_err() || fetched == 0 {
+                break;
+            }
+            for event in &events[..fetched] {
+                if (event._bitfield & 0xffff) == END_OF_TEXT {
+                    told.push((event.ulStreamNum, Ended::Finished));
+                }
+            }
+            if fetched < events.len() {
+                break;
+            }
+        }
+        told
+    }
+}
+
+impl Drop for Speech {
+    fn drop(&mut self) {
+        // What is being said stops with the voice, before the voice is let go of.
+        self.silence();
+    }
+}

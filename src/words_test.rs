@@ -1588,9 +1588,9 @@ mod translations {
     /// Windows consumes these identifiers verbatim. The same words in a label still count against the translation budget.
     fn speech_identifier(file: &str, line: &str, text: &str) -> bool {
         match file {
-            "src/speech/windows/tag.rs" => line.trim_start().starts_with("(0x") && matches!(text.as_bytes(),
+            "src/speech/windows/tag.rs" | "src/voice/turns/speak/windows/catalog.rs" => line.trim_start().starts_with("(0x") && matches!(text.as_bytes(),
                 [b'a'..=b'z', b'a'..=b'z', b'-', b'A'..=b'Z', b'A'..=b'Z']),
-            "src/speech/windows/sapi.rs" => line.contains("w!(") && matches!(text, "Attributes" | "Language"),
+            "src/speech/windows/sapi.rs" | "src/voice/turns/speak/windows/sapi.rs" => line.contains("w!(") && matches!(text, "Attributes" | "Language"),
             "src/speech/windows/settings.rs" => match text {
                 "HasAccepted" => line.contains("number(HKEY_CURRENT_USER, ONLINE,"),
                 "Value" => line.contains("text(root, path,"),
@@ -1608,6 +1608,13 @@ mod translations {
         assert!(speech_identifier(file, "text(root, path, \"Value\")", "Value"));
         assert!(!speech_identifier(file, "label(\"Value\")", "Value"));
         assert!(!speech_identifier("src/speech/windows/tag.rs", "(0x0419, \"Russian\")", "Russian"));
+        let catalog = "src/voice/turns/speak/windows/catalog.rs";
+        assert!(speech_identifier(catalog, "    (0x0419, \"ru-RU\"),", "ru-RU"));
+        assert!(!speech_identifier(catalog, "    (0x0419, \"Russian\"),", "Russian"));
+        assert!(!speech_identifier(catalog, "    label(\"ru-RU\"),", "ru-RU"));
+        let sapi = "src/voice/turns/speak/windows/sapi.rs";
+        assert!(speech_identifier(sapi, "token.OpenKey(w!(\"Attributes\"))", "Attributes"));
+        assert!(!speech_identifier(sapi, "label(\"Attributes\")", "Attributes"));
     }
 
     /// How many texts of a source a person reads and that are not asked for through one of the macros of the layer: a text that is prose with words in it, that is not a

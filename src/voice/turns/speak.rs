@@ -389,7 +389,7 @@ impl Relay {
     }
 }
 
-/// The voice of this build: the Mac's own where this is a Mac, and none elsewhere.
+/// The voice of this build: the Mac's own where this is a Mac, the one that Windows has where this is Windows, and none elsewhere.
 pub fn system() -> Box<dyn Speaker> {
     // A window that is drawn for a test or a scripted run says nothing aloud.
     if cfg!(feature = "offscreen") {
@@ -399,11 +399,21 @@ pub fn system() -> Box<dyn Speaker> {
     {
         Box::new(mac::MacVoice::new())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        Box::new(windows::WindowsVoice::system())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         Box::new(super::ports::Mute)
     }
 }
+
+/// The voices of Windows (SAPI). All of it but the calls of the system is built for the tests of every platform, so that it is tried on a Mac as well.
+#[cfg(any(windows, test))]
+mod windows;
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) use windows::WindowsStandIn;
 
 #[cfg(target_os = "macos")]
 mod mac {
