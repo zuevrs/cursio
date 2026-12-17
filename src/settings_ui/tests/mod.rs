@@ -17,6 +17,8 @@ mod agents_more;
 mod tools_calm;
 mod tools_every_agent;
 mod account_row;
+// What the line of an account says when the rotation passes it over, and that the order a person put the accounts in is the one the rotation takes.
+mod account_order;
 mod cursor_rows;
 mod project_choice;
 // The row `Scene` of a plugin's card: which plugins have it (A1145).

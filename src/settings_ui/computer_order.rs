@@ -12,18 +12,27 @@ pub(super) struct DraggedComputer {
     name: String,
 }
 
-/// What follows the pointer while a computer is carried: its name in a small card, to the lower right of the pointer so that it never hides the line the
-/// pointer is over, which is what has to be read.
-struct ComputerGhost {
+/// What follows the pointer while a computer (or an account, `catalogue_page/account_order.rs`) is carried: its name in a small card, to the lower right of the
+/// pointer so that it never hides the line the pointer is over, which is what has to be read.
+pub(super) struct NameGhost {
     name: SharedString,
     theme: Theme,
-    /// Where in its line the computer was taken: the card stands at the lower right of the pointer from there.
+    /// Where in its line the thing was taken: the card stands at the lower right of the pointer from there.
     grab: (f32, f32),
+    /// What a script calls the card.
+    probe: &'static str,
 }
 
-impl Render for ComputerGhost {
+impl NameGhost {
+    pub(super) fn new(name: SharedString, theme: Theme, grab: (f32, f32), probe: &'static str) -> Self {
+        Self { name, theme, grab, probe }
+    }
+}
+
+impl Render for NameGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        let probe = self.probe;
         let card = div()
             .elevated(&theme, design::POP)
             .max_w(px(220.0))
@@ -33,7 +42,7 @@ impl Render for ComputerGhost {
             .overflow_hidden()
             .whitespace_nowrap()
             .child(div().truncate().text_size(px(13.0)).text_color(theme.text).child(self.name.clone()));
-        probe::named(card, || "computer-ghost".to_string())
+        probe::named(card, move || probe.to_string())
     }
 }
 
@@ -53,7 +62,7 @@ impl SettingsView {
             })
             .on_drag(taken, move |taken, grab, _, cx| {
                 let (name, grab) = (SharedString::from(taken.name.clone()), (f32::from(grab.x), f32::from(grab.y)));
-                cx.new(|_| ComputerGhost { name, theme, grab })
+                cx.new(|_| NameGhost::new(name, theme, grab, "computer-ghost"))
             })
             // Every line hears every move of the drag: the one that has the pointer is lit and the one that had it is not.
             .on_drag_move::<DraggedComputer>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<DraggedComputer>, _, cx| {

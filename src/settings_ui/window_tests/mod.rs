@@ -806,6 +806,8 @@ mod offer_compact_row;
 mod fence_agents_row;
 // The Accounts page (b2756): each agent's accounts in the order the rotation tries them, a bar for each window an account was told, and `Sign in again` that moves nothing.
 mod accounts_page;
+// The accounts of an agent put in an order by hand or with the keys: the store keeps it and the card, `Next in line` and the rotation follow it.
+mod account_order;
 // `Sign out` beside `Sign in again` on the Accounts page: asked once, then the agent is asked over its own protocol where it says it can, and its own line or screen is typed in a new tab where it does not.
 mod accounts_sign_out;
 // The frame `Allowed` of the page of one agent: its own rules from its file where the card holds the place, `Not read yet` and the word of its own screen where not, and what Cursio allowed for the Thread in front with a `Forget` for each.

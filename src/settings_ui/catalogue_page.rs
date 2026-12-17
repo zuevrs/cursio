@@ -14,6 +14,8 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 pub(super) mod account_row;
+// The accounts of an agent put in an order by hand: a row taken and let go on another, or moved with the keys.
+pub(super) mod account_order;
 // One account for a project, the last row of the account block of an agent.
 pub(super) mod account_project;
 // The page of one agent: it reads this module's private parts, so it is one of its modules, and its file stands with the other pages.

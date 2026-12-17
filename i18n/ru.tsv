@@ -1460,6 +1460,9 @@ No limits read for this account yet	Лимиты этого аккаунта е�
 Close to its limit	Близко к лимиту
 At its limit, back in {time}	На лимите, вернётся через {time}
 At its limit	На лимите
+Close to its limit, so a ready account goes first	Близко к лимиту, поэтому первым идёт готовый аккаунт
+Drag to change the order	Перетащите, чтобы изменить порядок
+The order was not saved: {why}	Порядок не сохранён: {why}
 Guide	Руководство
 List of settings	Список настроек
 Send feedback	Отправить отзыв

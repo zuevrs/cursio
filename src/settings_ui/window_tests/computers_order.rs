@@ -47,7 +47,7 @@ fn glide(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
 }
 
 /// The button is let go where the pointer is.
-fn release(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
+pub(super) fn release(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
     cx.update_window(handle, |_, window, cx| {
         let event = gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position: at(x, y), modifiers: Default::default(), click_count: 1 };
         window.dispatch_event(event.to_platform_input(), cx);
@@ -58,7 +58,7 @@ fn release(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32))
 }
 
 /// The line named `from` is taken in the middle and carried a little way, and then to the middle of the line named `to`: the carry is on, and the pointer is over it.
-fn carry_to(cx: &mut TestAppContext, handle: AnyWindowHandle, from: &str, to: &str) -> (f32, f32) {
+pub(super) fn carry_to(cx: &mut TestAppContext, handle: AnyWindowHandle, from: &str, to: &str) -> (f32, f32) {
     let start = middle_of(cx, handle, from);
     let end = middle_of(cx, handle, to);
     down(cx, handle, start);

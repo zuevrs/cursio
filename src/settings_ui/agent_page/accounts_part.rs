@@ -10,7 +10,9 @@ use crate::accounts::standing::Place;
 use crate::controls::card_kit;
 use crate::limits;
 use crate::settings_ui::accounts_page;
+use crate::settings_ui::catalogue_page::account_order;
 use crate::settings_ui::catalogue_page::account_row::product_of;
+use std::rc::Rc;
 
 /// The words that find the part: its name, and the words of what the Accounts page was found by.
 pub(in crate::settings_ui) const FRAME_ACCOUNTS: (&str, &str) = (
@@ -104,27 +106,34 @@ impl SettingsView {
         Some(self.accounts_line(name, title, says, button))
     }
 
-    /// Every account of `product` in the order the rotation tries them, a hairline between two, and what follows them (`account_row::accounts_after`). The accounts are the store's own (so that one just made
-    /// is there at once); the order, the place and the windows each was told are what the last read brought (`accounts_page`), which is made again when a change is made and every few seconds while the card is open.
+    /// Every account of `product` in the order the person put them in, or else in the order the rotation tries them, a hairline between two, and what follows them (`account_row::accounts_after`). The accounts are
+    /// the store's own (so that one just made is there at once); the place, the reason for being passed over and the windows each was told are what the last read brought (`accounts_page`), which is made again when
+    /// a change is made and every few seconds while the card is open. With two accounts or more each row is a stop of the Tab key that moves (`account_order`).
     fn accounts_lines(&self, product: crate::sessions::Product, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let now = limits::now();
         let infos = self.account_names(product);
         let read = self.accounts_page.read.iter().flatten().find(|agent| agent.product == product);
         let rotates = crate::accounts::auto_rotate_in(&self.catalogue.accounts.base, product);
-        // In the order the rotation tries them where that was read, and the accounts the read does not have yet after them.
-        let mut order: Vec<&str> =
-            read.map(|agent| agent.rows.iter().map(|one| one.info.profile.as_str()).filter(|profile| infos.iter().any(|info| info.profile == *profile)).collect()).unwrap_or_default();
-        order.extend(infos.iter().map(|info| info.profile.as_str()).filter(|profile| !order.contains(profile)).collect::<Vec<_>>());
+        // In the order the person put them in, else the one the rotation tries them in where that was read, and the accounts the read does not have yet after them.
+        let order = self.accounts_shown(product, &infos);
         let bars = crate::settings_ui::agent_card::bars_on_accounts(infos.len());
+        // With two accounts or more a row can be moved: each is a stop of the keys (named by the account, so that the keyboard stays on a row that was moved), and the one that has the keyboard, else the first, is where Tab stops.
+        let movable = infos.len() >= 2;
+        let stops: Rc<Vec<String>> = Rc::new(order.iter().map(|name| account_order::stop_name(product, name)).collect());
+        let current = stops.iter().position(|name| self.stop(name, cx).is_focused(window)).unwrap_or(0);
         let rows: Vec<AnyElement> = order
             .iter()
-            .filter_map(|profile| {
+            .enumerate()
+            .filter_map(|(at, profile)| {
                 let info = infos.iter().find(|info| info.profile == *profile)?;
                 let standing = read.and_then(|agent| agent.rows.iter().find(|one| one.info.profile == *profile));
                 let place = standing.map_or(if info.active { Place::InUse } else { Place::Later }, |one| one.place);
                 let place = crate::settings_ui::agent_card::place_shown(place, infos.len(), rotates);
-                Some(self.account_standing(product, info, place, standing.and_then(|one| one.said.as_ref()), bars, now, cx))
+                let skip = crate::settings_ui::agent_card::skip_shown(standing.and_then(|one| one.skip), infos.len(), rotates);
+                let said = standing.and_then(|one| one.said.as_ref());
+                let line = self.account_standing(product, info, place, said, bars, accounts_page::InOrder { movable, skip }, now, cx);
+                Some(if movable { self.account_reorderable(product, profile, (stops.clone(), at == current), line, cx) } else { line })
             })
             .collect();
         let tells = limits::tells_plan_usage(product.name());

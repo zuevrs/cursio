@@ -14,8 +14,8 @@
 //! and says so.
 
 use super::*;
-use super::catalogue_page::{account_row, card};
-use crate::accounts::{self, standing::{Place, Standing}};
+use super::catalogue_page::{account_order, account_row, card};
+use crate::accounts::{self, standing::{Place, Standing}, tried::Skip};
 use crate::controls::{card_kit, limits_card};
 use crate::limits;
 use crate::sessions::Product;
@@ -42,6 +42,8 @@ pub(in crate::settings_ui) const NO_WINDOWS: &str = tr_const!("Does not tell its
 const NOTHING_READ: &str = tr_const!("No limits read for this account yet");
 /// What an account's second line says of how it stands against its limits.
 const CLOSE: &str = tr_const!("Close to its limit");
+/// What the second line of an account says where the rotation passes it over because a ready account goes first: the same fact as `CLOSE`, and what it comes to.
+const CLOSE_PASSED: &str = tr_const!("Close to its limit, so a ready account goes first");
 
 /// One agent's accounts as read: in the order the page lists them, and whether the rotation moves at a limit.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,6 +59,8 @@ pub(super) struct Seen {
     pub(super) read: Option<Vec<Agent>>,
     reading: Option<Task<()>>,
     polling: Option<Task<()>>,
+    /// A change that the read in flight may not show came after it started (the order of the accounts), so another read follows it.
+    again: bool,
     sign_outs: HashMap<PathBuf, sign_out::Step>,
 }
 
@@ -88,6 +92,22 @@ pub(super) fn status_words(status: accounts::QuotaStatus, now: i64) -> Option<(S
             Some((words, Mood::Danger))
         }
     }
+}
+
+/// The second line of an account as the rotation takes its turn (`Standing::skip`): an account that is close to its limit and is passed over for a ready one says what that comes to; every other line is
+/// `status_words`. The skip was worked out when the page was read, so a status that has moved on since (a limit that was lifted) is said as it stands now and nothing more.
+pub(super) fn status_words_in_turn(status: accounts::QuotaStatus, skip: Option<Skip>, now: i64) -> Option<(String, Mood)> {
+    match (status.effective(now), skip) {
+        (accounts::QuotaStatus::Warning, Some(Skip::Close)) => Some((tr!(CLOSE_PASSED).to_string(), Mood::Warn)),
+        _ => status_words(status, now),
+    }
+}
+
+/// What the row of an account knows of the order the accounts stand in: whether it can be moved (two accounts or more), and why the rotation passes it over, if it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct InOrder {
+    pub(super) movable: bool,
+    pub(super) skip: Option<Skip>,
 }
 
 /// The place of an account as a word, where it has one worth saying: the one in use and the one the rotation moves to next.
@@ -126,8 +146,20 @@ impl SettingsView {
                     this.accounts_page.read = Some(read);
                     cx.notify();
                 }
+                if std::mem::take(&mut this.accounts_page.again) {
+                    this.accounts_read(cx);
+                }
             });
         }));
+    }
+
+    /// Reads the accounts again for a change that the page has just made (the order): a read that is in flight began before it and may not show it, so one more follows that read.
+    pub(in crate::settings_ui) fn accounts_read_again(&mut self, cx: &mut Context<Self>) {
+        if self.accounts_page.reading.is_some() {
+            self.accounts_page.again = true;
+        } else {
+            self.accounts_read(cx);
+        }
     }
 
     /// Whether the card that stands is of an agent that has accounts: the page of the agents with one of the five agents that keep accounts picked (`agent_card`).
@@ -258,10 +290,20 @@ impl SettingsView {
                 let windows = one.said.as_ref().map_or(String::new(), |said| format!(" {}", said.brief()));
                 let step = self.accounts_page.sign_outs.get(&one.info.dir);
                 let sign_out = step.map_or(String::new(), |step| format!(" sign-out:{}", step.word()));
-                out.push_str(&format!("  account: {} {}{place} {status}{windows}{sign_out}\n", agent.product.name(), one.info.profile));
+                // Why the rotation passes the account over, as the row says it (`agent_card::skip_shown`).
+                let passed = match super::agent_card::skip_shown(one.skip, agent.rows.len(), agent.rotates) {
+                    Some(Skip::Close) => " passed-over:close",
+                    Some(Skip::Out { .. }) => " passed-over:out",
+                    None => "",
+                };
+                out.push_str(&format!("  account: {} {}{place} {status}{windows}{sign_out}{passed}\n", agent.product.name(), one.info.profile));
                 if let Some(step) = step {
                     out.push_str(&format!("  sign-out: {} {}: {}\n", agent.product.name(), one.info.profile, sign_out::words(step, agent.product.name(), &one.info.profile).0));
                 }
+            }
+            // The accounts stand in the order a person put them in, not in the order of their names.
+            if accounts::order::is_ordered_in(&self.accounts_base(), agent.product) {
+                out.push_str(&format!("  accounts-order: {} put\n", agent.product.name()));
             }
         }
         out
@@ -278,6 +320,7 @@ impl SettingsView {
         place: Place,
         said: Option<&limits::Said>,
         bars: bool,
+        order: InOrder,
         now: i64,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -336,10 +379,18 @@ impl SettingsView {
                 });
             named(if removing { button.danger() } else { button }, move || remove_name)
         };
-        let title = named(
-            div().min_w_0().truncate().text_size(px(card_kit::TITLE)).line_height(px(card_kit::TITLE_LINE)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(info.profile.clone())),
-            { let name = format!("accounts-{at}-title"); move || name },
-        );
+        // Where the rows can be moved the name says how, when it is rested on (`account_order::order_tip`).
+        let label = div()
+            .id(SharedString::from(format!("accounts-title-{at}")))
+            .min_w_0()
+            .truncate()
+            .text_size(px(card_kit::TITLE))
+            .line_height(px(card_kit::TITLE_LINE))
+            .font_weight(crate::theme::medium())
+            .text_color(theme.text)
+            .child(SharedString::from(info.profile.clone()))
+            .when(order.movable, |label| label.tooltip(account_order::order_tip(theme)));
+        let title = named(label, { let name = format!("accounts-{at}-title"); move || name });
         let place = place_words(place).map(|words| named(card_kit::tail_word(&theme, words), { let name = format!("accounts-place-{at}"); move || name }));
         // The buttons keep to the right edge where they stand beside the name and where they wrap under a name too long for the line (the auto margin takes the room that the name leaves).
         let buttons =
@@ -364,7 +415,7 @@ impl SettingsView {
         let said_line = if let Some((words, failed)) = step.map(|step| sign_out::words(step, product.name(), &info.profile)) {
             Some(note(words, if failed { theme.danger } else { theme.text_dim }, format!("accounts-sign-out-said-{at}")))
         } else {
-            status_words(info.status, now).map(|(words, mood)| note(words, if mood == Mood::Danger { theme.danger } else { theme.warn }, format!("accounts-status-{at}")))
+            status_words_in_turn(info.status, order.skip, now).map(|(words, mood)| note(words, if mood == Mood::Danger { theme.danger } else { theme.warn }, format!("accounts-status-{at}")))
         };
         let sure_line = removing.then(|| self.card_line(format!("agent-account-sure-{at}"), account_row::sure_words(&info.profile, product.name(), &info.dir), theme.text_dim, card::Fit::Wraps));
         let bars = bars.then(|| self.account_bars(said, limits::tells_plan_usage(product.name()), &at)).flatten();

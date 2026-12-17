@@ -8,6 +8,7 @@
 
 use super::Page;
 use crate::accounts::standing::Place;
+use crate::accounts::tried::Skip;
 use crate::welcome::stand::Stand;
 
 /// A part of an agent's card, in the order the card draws them.
@@ -54,6 +55,12 @@ pub(super) fn place_shown(place: Place, accounts: usize, rotates: bool) -> Place
     } else {
         place
     }
+}
+
+/// Why the rotation passes an account over, where a row says it: only with two accounts or more and the rotation on, for with one there is nothing to pass and with the rotation off nothing is moved to
+/// (`place_shown` says the same of who is next).
+pub(super) fn skip_shown(skip: Option<Skip>, accounts: usize, rotates: bool) -> Option<Skip> {
+    skip.filter(|_| accounts >= 2 && rotates)
 }
 
 /// What the plan part of an agent's card holds, from what is known of the agent's plan.
@@ -300,6 +307,16 @@ mod tests {
         assert_eq!(place_shown(Place::Next, 2, false), Place::Later, "with the rotation off nothing moves, so nobody is next");
         assert_eq!(place_shown(Place::InUse, 1, false), Place::InUse, "the account in use is in use");
         assert_eq!(place_shown(Place::Later, 3, true), Place::Later);
+    }
+
+    #[test]
+    fn nothing_is_passed_over_by_a_rotation_that_is_off_or_among_fewer_than_two_accounts() {
+        let out = Some(Skip::Out { reset_at: Some(10) });
+        assert_eq!(skip_shown(out, 2, true), out);
+        assert_eq!(skip_shown(Some(Skip::Close), 3, true), Some(Skip::Close));
+        assert_eq!(skip_shown(out, 2, false), None, "with the rotation off nothing moves, so nothing is passed over");
+        assert_eq!(skip_shown(out, 1, true), None, "a lone account has nothing to be passed over for");
+        assert_eq!(skip_shown(None, 4, true), None);
     }
 
     #[test]

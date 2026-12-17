@@ -40,6 +40,8 @@ pub(super) struct Accounts {
     pub(super) said: Option<(Product, Said)>,
     /// The project that the row of an agent's account for a project is about, once another was chosen in it (`account_project.rs`).
     pub(super) project: Option<(Product, std::path::PathBuf)>,
+    /// The account whose row the account that is carried by hand would take the place of (`account_order.rs`).
+    pub(super) over: Option<(Product, String)>,
     pub(super) name: Entity<Field>,
     /// Where the profiles are (`accounts::accounts_dir()`; a test says its own).
     pub(super) base: std::path::PathBuf,
@@ -129,7 +131,7 @@ thread_local! {
 impl Accounts {
     pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Accounts {
         let said = MADE.with(|made| made.borrow_mut().take()).map(|(product, text)| (product, Said::Made(text)));
-        Accounts { open: None, renaming: None, removing: None, switching: None, said, project: None, name: field(tr!("A name, like work"), theme, window, cx), base: accounts::accounts_dir() }
+        Accounts { open: None, renaming: None, removing: None, switching: None, said, project: None, over: None, name: field(tr!("A name, like work"), theme, window, cx), base: accounts::accounts_dir() }
     }
 }
 
@@ -183,14 +185,26 @@ impl SettingsView {
             lines.push(self.form_well("agent-account-name", &page.name, matches!(said, Some(Said::Refused(_))), acts, window, cx).w_full().into_any_element());
         } else {
             let add_name = format!("accounts-add-{slug}");
+            // Beside `Add account`, only while the accounts stand in an order that a person put them in: the way back to the order of their names (`account_order.rs`).
+            let usual = (has_switch(self.account_names(product).len()) && accounts::order::is_ordered_in(&page.base, product)).then(|| {
+                let usual_name = format!("agent-account-order-reset-{slug}");
+                named(
+                    widgets::button(SharedString::from(usual_name.clone()), tr!("Usual order"), Kind::Quiet, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.account_order_reset(product, cx))),
+                    move || usual_name,
+                )
+            });
             lines.push(
                 div()
                     .flex()
+                    .items_center()
+                    .gap(px(controls::SM))
                     .child(named(
                         widgets::button(SharedString::from(add_name.clone()), tr!("Add account"), Kind::Secondary, theme)
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.account_open_form(product, true, window, cx))),
                         move || add_name,
                     ))
+                    .children(usual)
                     .into_any_element(),
             );
         }
