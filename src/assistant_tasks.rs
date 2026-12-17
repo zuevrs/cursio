@@ -17,7 +17,7 @@
 //! - `phase`: the seven places a task can be in, the table of moves between them, how a task ended and why it stopped.
 //! - `record`: the data of a task, and `Basis`, the part of it that a yes is bound to.
 //! - `file`, `book`, `store`: where it lies, one read of it in memory with the rules of every change, and the handle that reads it and changes it under the turn.
-//! - `limits`: how deep, how many at once, and how many may wait for a yes.
+//! - `limits`: how deep, how many in an hour, how many at once, and how many may wait for a yes.
 //! - `life`: written down, said yes to, claimed for a start, and what the start came to.
 //! - `propose`: turning a request into a task, after the assistant's own rules (`assistants::permit`) have been asked.
 //! - `ports`: the five doors that a task goes through (grants, starting a Thread, looking for one, the budget, telling the parent), each with a deny-all or no-op default, so that nothing can be
@@ -29,6 +29,7 @@
 //!   task out exactly once: marked before it is told, acknowledged in the file, and kept and told again when the conversation was closed.
 //! - `ask`, `answer`: a question that a task's Thread asks is kept under the exact id of the request and shown to the conversation that handed the task out; an answer reaches that request or is
 //!   refused (late, expired, taken back, for another Thread). A request for access is never answered here: a person approves it in the Thread that asked.
+//! - `hand`: one door for work that is handed out, whoever asks (a press, or an Automation's run): the same rules for both, and it goes on by itself only where a grant covers the task already.
 //! - `refusal`: why a task was not written down or not started, in words that say what to do.
 
 pub mod answer;
@@ -39,6 +40,7 @@ pub mod deliver;
 pub mod dispatch;
 pub mod file;
 pub mod follow;
+pub mod hand;
 pub mod id;
 pub mod life;
 pub mod limits;
@@ -60,6 +62,8 @@ mod dispatch_tests;
 #[cfg(test)]
 mod fakes;
 #[cfg(test)]
+mod fanout_tests;
+#[cfg(test)]
 mod file_tests;
 #[cfg(test)]
 mod fixtures;
@@ -69,6 +73,8 @@ mod follow_tests;
 mod isolation_tests;
 #[cfg(test)]
 mod life_tests;
+#[cfg(test)]
+mod origin_tests;
 #[cfg(test)]
 mod parallel_tests;
 #[cfg(test)]

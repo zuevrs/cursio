@@ -1,7 +1,9 @@
-//! How much work may be handed out, so that a task never hands out work without end: how deep, how many at once for a Thread, for an assistant and in all, and how many may wait for a yes.
+//! How much work may be handed out, so that a task never hands out work without end: how deep, how many in an hour for a Thread, how many at once for a Thread, for an assistant and in all, and
+//! how many may wait for a yes.
 //!
-//! The caps are looked at when a task is written down (what waits for a yes, how deep it is) and again when it is claimed for a start (what runs), each time on the book as it is NOW under the
-//! turn to change the file, so that two presses at one moment cannot both take the last place.
+//! The caps are looked at when a task is written down (what waits for a yes, how deep it is, how many the Thread has handed out lately) and again when it is claimed for a start (what runs), each
+//! time on the book as it is NOW under the turn to change the file, so that two presses at one moment cannot both take the last place. A circle cannot be made: a task is deeper than the one
+//! whose Thread hands it out, and a Thread that a start made is never one that is known already (`Book::started`).
 
 use super::book::Book;
 use super::phase::Phase;
@@ -14,6 +16,9 @@ use std::fmt;
 pub struct Limits {
     /// How deep a task may be: 1 is a task that the Thread of an assistant handed out, which hands out none of its own.
     pub depth: u32,
+    /// The most tasks one Thread hands out in an hour, those that ended and those that were taken back too: a Thread that hands out one task after another without end is stopped where a person
+    /// can see it, and may go on when the hour has passed.
+    pub hourly: usize,
     /// The most tasks of one Thread that run, or are being started, at once.
     pub per_thread: usize,
     /// The most tasks of one assistant that run at once.
@@ -26,7 +31,7 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { depth: 1, per_thread: 4, per_owner: 6, active: 12, proposed: 12 }
+        Limits { depth: 1, hourly: 20, per_thread: 4, per_owner: 6, active: 12, proposed: 12 }
     }
 }
 
@@ -37,6 +42,8 @@ pub enum Limit {
     Recursion,
     /// It would be deeper than tasks may be.
     Depth { most: u32 },
+    /// The Thread has handed out as many tasks in the last hour as it may.
+    Hourly { most: usize },
     /// The assistant has as many tasks waiting for a yes as it may.
     Proposed { most: usize },
     /// The Thread has as many tasks running as it may.
@@ -52,6 +59,7 @@ impl fmt::Display for Limit {
         match self {
             Limit::Recursion => out.write_str("a task's own Thread does not hand work on to others: ask the assistant that gave it the task"),
             Limit::Depth { most } => write!(out, "work is handed on at most {most} deep"),
+            Limit::Hourly { most } => write!(out, "this Thread has already handed out {most} tasks in the last hour: wait a while before it hands out more"),
             Limit::Proposed { most } => write!(out, "this assistant already has {most} tasks waiting for a yes: answer some of them first"),
             Limit::PerThread { most } => write!(out, "this Thread already has {most} tasks running: wait for one of them to finish"),
             Limit::PerOwner { most } => write!(out, "this assistant already has {most} tasks running: wait for one of them to finish"),
@@ -59,6 +67,9 @@ impl fmt::Display for Limit {
         }
     }
 }
+
+/// The seconds in the hour that the hourly cap counts over.
+const HOUR: u64 = 3_600;
 
 fn same_thread(caller: &Caller, other: &Caller) -> bool {
     caller.host == other.host && caller.agent == other.agent && caller.thread == other.thread
@@ -75,6 +86,12 @@ impl Limits {
         } else {
             Err(Limit::Depth { most: self.depth })
         }
+    }
+
+    /// Whether the Thread `caller` may hand out one more task now: it has not handed out its share in the last hour.
+    pub(super) fn room_to_hand_out(&self, book: &Book, caller: &Caller, now: u64) -> Result<(), Limit> {
+        let lately = book.all().iter().filter(|one| same_thread(&one.caller, caller) && now.saturating_sub(one.made) < HOUR).count();
+        if lately >= self.hourly { Err(Limit::Hourly { most: self.hourly }) } else { Ok(()) }
     }
 
     /// Whether the assistant `owner` may have one more task waiting for a yes.

@@ -237,7 +237,7 @@ fn a_worktree_is_written_down_for_the_try_that_is_marked_and_the_same_one_again_
 #[test]
 fn a_book_that_is_full_lets_go_of_the_oldest_task_that_is_over_and_never_one_that_is_not() {
     let mut book = empty_book();
-    let wide = Limits { proposed: 1_000, ..Limits::default() };
+    let wide = Limits { proposed: 1_000, hourly: 1_000, ..Limits::default() };
     let ids: Vec<OperationId> = (0..MOST_OPERATIONS).map(|at| book.propose(draft(&format!("p{at}")), &wide, 1).unwrap().id).collect();
     assert_eq!(book.propose(draft("one-more"), &wide, 2), Err(Fault::Full { what: "tasks", most: MOST_OPERATIONS }), "nothing is over, so nothing is let go of");
     assert_eq!(book.all().len(), MOST_OPERATIONS);
@@ -255,7 +255,7 @@ fn a_book_that_is_full_lets_go_of_the_oldest_task_that_is_over_and_never_one_tha
 fn a_task_that_still_owes_its_parent_a_result_is_not_let_go_of_to_make_room() {
     use super::record::{Kind, Link, Report};
     let mut book = empty_book();
-    let wide = Limits { proposed: 1_000, ..Limits::default() };
+    let wide = Limits { proposed: 1_000, hourly: 1_000, ..Limits::default() };
     let ids: Vec<OperationId> = (0..MOST_OPERATIONS).map(|at| book.propose(draft(&format!("p{at}")), &wide, 1).unwrap().id).collect();
     book.withdraw(&ids[0], 10).unwrap();
     let at = book.slot(&ids[0]).unwrap();

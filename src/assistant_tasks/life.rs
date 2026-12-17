@@ -64,6 +64,7 @@ impl Book {
             return if have.digest == digest { Ok(Proposed { id: have.id.clone(), fresh: false }) } else { Err(Fault::PressReused(have.id.clone())) };
         }
         let depth = limits.depth_of(self, &caller).map_err(Fault::Limit)?;
+        limits.room_to_hand_out(self, &caller, now).map_err(Fault::Limit)?;
         limits.room_to_propose(self, &owner).map_err(Fault::Limit)?;
         if self.operations.len() >= super::MOST_OPERATIONS {
             self.make_room()?;
@@ -226,7 +227,9 @@ impl Book {
         if !matches!(one.phase, Phase::Waiting | Phase::Uncertain) {
             return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "started" });
         }
-        if native == one.caller.thread {
+        // A start makes a Thread of its own. One that the book knows already as a conversation that hands out work (the parent's, or any other above it) would close a circle.
+        let known = |other: &Operation| other.caller.thread == native && other.caller.host == one.host && other.caller.agent == one.executor.agent;
+        if native == one.caller.thread || self.operations.iter().any(known) {
             return Err(Fault::OwnThread);
         }
         let taken = self.operations.iter().any(|other| {
