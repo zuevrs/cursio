@@ -78,6 +78,7 @@ impl Workspace {
     /// the whole stack is up while the tab hops (`tab_bounce`), `number` the key's number that hangs out of the front card's corner while Cmd is held. `ground` is what the cards stand on
     /// where the row is in a capsule (`strip_capsules::disc_ground`): the tiles are mixed from it and not from the card, so each has the same step over its own ground. `asleep` is what a
     /// chip that is only a tile (a pinned tab) says of sleep, since it has no name to quiet and no room after one: the crescent at the corner of the tile, and the tile quiet unless the tab is in front.
+    /// `compact` is that chip too: what it says of a conversation that stands still in a Thread out of sight goes to the foot of the tile (`tab_call.rs`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn strip_stack(
         &self,
@@ -91,6 +92,7 @@ impl Workspace {
         menu_open: bool,
         ground: Option<Hsla>,
         asleep: Option<mark::Sleep>,
+        compact: bool,
         cx: &Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -128,7 +130,7 @@ impl Workspace {
         // The tips of the cards keep quiet while the pointer is on the stack of a tab of several panes: its tray is what a rest of the pointer shows (`tab_tray.rs`).
         let quiet = menu_open || (panes > 1 && self.tray_wants(tab_id));
         // The door of the card in front: the card itself.
-        let front_door = |place: widgets::Place, badge: &Badge, tile: gpui_kit::AnyElement, moon: Option<gpui_kit::Div>| {
+        let front_door = |place: widgets::Place, badge: &Badge, tile: gpui_kit::AnyElement, moon: Option<gpui_kit::Div>, call: Option<gpui_kit::AnyElement>| {
             let (said, bring, mark_at) = focus_on(badge.pane, badge.said.clone());
             probe::named(
                 div()
@@ -147,7 +149,8 @@ impl Workspace {
                     .when(panes > 1, |door| self.files_target(door, tab_draft::Aim::card(tab_id, badge.pane), cx))
                     // The tile that is quiet is dimmed from outside it: the swap that wraps it (`swap_in`) sets the opacity of its own.
                     .child(div().flex_none().when(quiet_tile, |wrap| wrap.opacity(mark::SLEEP_TILE)).child(tile))
-                    .children(moon),
+                    .children(moon)
+                    .children(call),
                 move || format!("tab-disc-{ix}-0"),
             )
             .into_any_element()
@@ -163,7 +166,9 @@ impl Workspace {
                     .when_some(ring_at(0), |tile, ring| tile.child(ring));
                 // The corner is where the dot of what nobody has seen stands: that news keeps it, and the quiet tile is what says the rest.
                 let moon = asleep.filter(|_| status.is_none()).map(|sleep| super::tab_rest::corner_moon(sleep, format!("tab-moon-{ix}"), theme));
-                front_door(slot.place, badge, swap_in(tab_id, badge.pane, self.sidebar.bounces.front_swaps(tab_id, badge.pane), tile), moon)
+                // A conversation that stands still in a Thread of the tab out of sight is said at the foot of the tile, where nothing else of the chip stands.
+                let call = compact.then(|| self.corner_call(ix, ("tab-call", tab_id), format!("tab-call-{ix}"), cx)).flatten();
+                front_door(slot.place, badge, swap_in(tab_id, badge.pane, self.sidebar.bounces.front_swaps(tab_id, badge.pane), tile), moon, call)
             }
             // A card behind is only the picture of its pane: the strip at its right is what is pressed (below).
             Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colours[slot.depth], tiles)

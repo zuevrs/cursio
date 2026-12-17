@@ -68,6 +68,13 @@ pub struct Model {
     pub what: What,
 }
 
+impl Model {
+    /// Whether the conversation stands still until the person goes on (`Phase::Paused`, whatever the reason): its tab says so while its Thread is out of sight (`workspace/tab_call.rs`).
+    pub fn is_paused(&self) -> bool {
+        matches!(&self.what, What::Call { snapshot } if matches!(snapshot.phase, Phase::Paused(_)))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
     /// Before a conversation: what is said before the microphone is asked for (the first one ever), and how the conversation will be held (`hands_free`). Where the system is read before the

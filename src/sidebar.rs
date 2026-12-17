@@ -215,6 +215,9 @@ pub struct Row {
     /// Whether the tab sleeps (`workspace/tab_rest.rs`): the crescent after the name, the name set quieter and the word on the second line. None for an awake tab and for the rows of
     /// another window's list, which cannot be asked.
     pub sleep: Option<crate::mark::Sleep>,
+    /// A spoken conversation stands still in a Thread of the tab that is out of sight (`workspace/tab_call.rs`): the row says so after its name, and a fold of its project keeps it listed as it keeps a tab
+    /// that asks (`waits`). False for the rows of another window's list, which cannot be asked.
+    pub called: bool,
 }
 
 /// One pane of a tab as the fan of its row draws it: its card, how the pane stands, and the words that say what it is. A press on the card brings that pane to the keyboard (`fan`).
@@ -652,9 +655,10 @@ pub fn project_order(mut sections: Vec<Section>, rank: impl Fn(&std::path::Path)
 }
 
 /// Whether a row is what a fold leaves in the list: the tab in front, and a tab that waits for the person (an agent that asks, that failed, or that ended
-/// while the person was away: what `activity::Stand::wants_a_look` says). A fold puts away what is quiet and never what is asking.
+/// while the person was away: what `activity::Stand::wants_a_look` says, or a conversation that stands still in its Thread, which the person has to come back to). A fold puts away what is quiet and
+/// never what is asking.
 pub fn waits(row: &Row) -> bool {
-    row.front || stand(row).wants_a_look()
+    row.front || row.called || stand(row).wants_a_look()
 }
 
 /// How a row stands for the purpose of order: what its leading pane says, and a program that ended in a tab with no agent and has not been looked at is a
@@ -739,6 +743,7 @@ pub fn as_far(mut row: Row) -> Row {
     row.facts = Default::default();
     row.each = Vec::new();
     row.kept.updated = None;
+    row.called = false;
     row
 }
 
@@ -927,6 +932,7 @@ mod tests {
             model: None,
             kept: Default::default(),
             sleep: None,
+            called: false,
         }
     }
 

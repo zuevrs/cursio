@@ -34,6 +34,7 @@ pub(super) fn row(tab: u64, machine: Option<&str>, idle: Idle) -> Row {
         model: None,
         kept: Default::default(),
         sleep: None,
+        called: false,
     }
 }
 

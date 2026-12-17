@@ -188,9 +188,10 @@ impl Workspace {
     /// The end of the group of the Manager whose tab is `head`, which stands last in it (`tabs::Item::Helpers`): the chip that says how many helpers are folded behind it (`folded`, as `+3`) when there
     /// is one (`chip`), in the pill of a helper, the Manager's chip less the room of its group's plate (`strip_capsules::helper_pill`). It has no tooltip: the words on it are all there is to say (his A1146c:
     /// a tip that says the chip again is a thing drawn twice), and the list under it says each helper once. A press opens the list of all the helpers under the chip; a right press is the Manager's
-    /// tab's own menu. `run` is the family it stands in, whose plate takes in the room kept past the end (`group_end`).
-    pub(super) fn helpers_chip(&self, head: usize, folded: usize, chip: bool, chip_h: f32, run: Option<usize>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// tab's own menu. `behind` are the tabs of the helpers that are folded behind it, and `run` is the family it stands in, whose plate takes in the room kept past the end (`group_end`).
+    pub(super) fn helpers_chip(&self, head: usize, behind: &[usize], chip: bool, chip_h: f32, run: Option<usize>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let folded = behind.len();
         let Some(id) = self.tabs.get(head).map(|tab| tab.id) else {
             return div().into_any_element();
         };
@@ -222,6 +223,8 @@ impl Workspace {
                     .absolute()
                     .size_full(),
                 )
+                // A conversation that stands still in the Thread of a helper that is folded behind the chip, which the chip would hide: a press on its mark goes back to that Thread (`tab_call.rs`).
+                .children(self.folded_call(behind, ("strip-helpers-call", id), format!("strip-helpers-call-{head}"), cx))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     // Under the chip's left edge (what the canvas saw is in real points) and where every menu of the bar begins (`bar_menu_y`), not at the chip's foot, which is on the capsule's last rows.
                     let at = seen.get().map_or_else(|| event.position(), |(x, _)| gpui_kit::point(gpui_kit::px(x), this.bar_menu_y(window)));

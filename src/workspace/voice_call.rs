@@ -63,17 +63,20 @@ impl Workspace {
         self.panes.contains_key(&pane)
     }
 
-    /// Whether the Thread of the pane is in front: its tab is the one shown, no other pane of the tab is zoomed over it, and what the pane shows is the Thread and not the Terminal beside it. The strip
-    /// of a conversation stands in that Thread, so a Thread that is not in front has a strip that nobody can see or press, and the conversation stands still then (`Shell::call_focus`).
+    /// Whether the Thread of the pane is in front: its tab is the one shown, no other pane of the tab is zoomed over it, it is not a float that is put away, and what the pane shows is the Thread and
+    /// not the Terminal beside it. The strip of a conversation stands in that Thread, so a Thread that is not in front has a strip that nobody can see or press, and the conversation stands still
+    /// then (`Shell::call_focus`) and its tab says so (`tab_call.rs`).
     pub(crate) fn voice_pane_in_front(&self, pane: PaneId) -> bool {
         let in_the_tab_shown = self.tab_of_pane(pane) == Some(self.active);
         let not_behind_a_zoomed_pane = self.tabs.get(self.active).is_some_and(|tab| tab.zoomed.is_none_or(|zoomed| zoomed == pane));
-        in_the_tab_shown && not_behind_a_zoomed_pane && self.panes.get(&pane).is_some_and(|found| found.shows_chat())
+        let not_put_away = self.tabs.get(self.active).is_some_and(|tab| !self.float.is_minimized(tab.id, pane));
+        in_the_tab_shown && not_behind_a_zoomed_pane && not_put_away && self.panes.get(&pane).is_some_and(|found| found.shows_chat())
     }
 
     /// The strip of the conversation is shown in the Thread of `pane`, as `model` says, and in no other Thread (`ChatView::set_call`): a conversation is held in one Thread, and every other Thread is
     /// told nothing, so a strip that was in a Thread that the conversation has left does not stay behind. `None` puts it away.
     pub(crate) fn voice_set_bar(&mut self, pane: PaneId, model: Option<crate::call_panel::Model>, cx: &mut Context<Self>) {
+        self.hold_call(pane, model.as_ref(), cx);
         let threads: Vec<(PaneId, Entity<ChatView>)> = self.panes.iter().filter_map(|(id, found)| found.chat.clone().map(|chat| (*id, chat))).collect();
         for (id, chat) in threads {
             let here = model.clone().filter(|_| id == pane);

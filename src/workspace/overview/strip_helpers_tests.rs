@@ -26,7 +26,7 @@ fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 }
 
 /// A window of 1440 by 900 with a Manager in tab 0, in front, and a tab behind it for each of `states`, in the panes after the Manager's, each a helper of it that stands as its state says.
-fn strip_with(cx: &mut TestAppContext, manager: PaneId, states: &[AgentState], layout: TabsLayout) -> Opened {
+pub(super) fn strip_with(cx: &mut TestAppContext, manager: PaneId, states: &[AgentState], layout: TabsLayout) -> Opened {
     strip_of(cx, manager, states.iter().copied().map(Some).collect(), layout)
 }
 

@@ -41,6 +41,7 @@ fn tabs(count: usize) -> Vec<Row> {
             model: None,
             kept: Default::default(),
             sleep: None,
+            called: false,
         })
         .collect()
 }

@@ -229,6 +229,7 @@ impl Workspace {
             arrived: None,
             landing: None,
             announcing: Default::default(),
+            call_held: None,
             closed: if persist { state.closed_tabs.iter().take(tabs::CLOSED_KEPT).cloned().collect() } else { Vec::new() },
             closing_pinned: Default::default(),
             asked_in: None,

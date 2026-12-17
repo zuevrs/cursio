@@ -1711,6 +1711,7 @@ impl Workspace {
                     model: None,
                     kept: self.row_kept(tab.id, &leaves, look == rail::Look::Working, held, cx),
                     sleep,
+                    called: self.call_away_at(ix).is_some(),
                     title,
                 }
             })
@@ -1895,6 +1896,8 @@ impl Workspace {
         });
         // A tab that sleeps says so with a crescent after its title, the one mark every list that shows tabs has for it (`tab_rest.rs`).
         let moon = row.sleep.filter(|_| !renaming).map(|sleep| super::tab_rest::moon_mark(sleep, ("side-moon", id), format!("side-moon-{ix}"), !menu_open, theme));
+        // A conversation that stands still in a Thread of the tab that is out of sight says so beside it, and a press on the mark goes back to the Thread (`tab_call.rs`).
+        let call = (row.called && !renaming).then(|| self.tab_call_mark(ix, ("side-call", id), format!("side-call-{ix}"), !menu_open, cx)).flatten();
         // The eye's second line is the one that `parts` says stands under the name: in the frames after the eye is turned off, or after the lines of the busy panes have taken the
         // tab's room, it is still drawn, going.
         let state_line = parts.detail == Detail::State && !renaming;
@@ -1959,6 +1962,7 @@ impl Workspace {
                     .children(pin)
                     .children(mute)
                     .children(moon)
+                    .children(call)
                     .children(more)
                     .children(pr)
                     .children(unfurl)

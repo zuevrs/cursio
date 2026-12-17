@@ -11572,3 +11572,5 @@ Turn a filter off, or press Reset	Выключите фильтр или наж�
 No Thread says these words with these filters	С такими фильтрами ни один Тред не содержит этих слов
 That Thread is not there any more.	Этого Треда больше нет.
 That Thread is not in a place that this window looks through any more.	Этот Тред лежит не там, где это окно теперь ищет.
+# src/workspace/tab_call.rs
+Paused. Press to go back to it. The microphone stays off until you resume	Пауза. Нажмите, чтобы вернуться к ней. Микрофон остаётся выключенным, пока вы не продолжите

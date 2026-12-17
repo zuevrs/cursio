@@ -64,6 +64,9 @@ mod hjkl_tests;
 mod roster_card_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_helpers_tests;
+/// A conversation that stands still in the Thread of a helper that is folded behind the chip of its Manager's group is said on the chip.
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_helpers_call_tests;
 /// Where a card lies once the pull request of its branch is one of the facts: the one function that says it (`classify_tab` is its first step).
 mod placing;
 /// The filter of the first lane to what one Automation made: the choice as data, and the chips in the header row.

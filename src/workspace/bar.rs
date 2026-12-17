@@ -440,6 +440,8 @@ impl Workspace {
             )
             .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(members.len().to_string())))
             .children(status.map(|status| mark::alone(status, theme, ("tab-folded-busy", id))))
+            // A conversation that stands still in a Thread of one of the tabs, which the chip would hide: a press goes back to it (`tab_call.rs`).
+            .children(self.folded_call(members, ("tab-folded-call", id), format!("tab-folded-call-{first}"), cx))
             .children(divider);
         probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
     }
@@ -715,7 +717,7 @@ impl Workspace {
                         return self.folded_chip(root, members, cell, divider_at(at), cx);
                     }
                     tabs::Item::Helpers { head, tabs: behind, chip, .. } => {
-                        return self.helpers_chip(*head, behind.len(), *chip, chip_h, run_of(at), cx);
+                        return self.helpers_chip(*head, behind, *chip, chip_h, run_of(at), cx);
                     }
                 };
                 let tab = &self.tabs[ix];
@@ -801,7 +803,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(controls::XS))
-                        .child(self.strip_stack(ix, tab.id, &badges, status, lift, number, press, menu_open, ground, sleep.filter(|_| compact), cx))
+                        .child(self.strip_stack(ix, tab.id, &badges, status, lift, number, press, menu_open, ground, sleep.filter(|_| compact), compact, cx))
                         .when_some(more, |this, more| this.child(more_label(more)))
                 });
                 // The line in the gap before the chip, where `divider_at` says there is one.
@@ -814,6 +816,9 @@ impl Workspace {
                 // A tab that sleeps wears a crescent after its title, in the group at the end of the row, and its title is the quietest of the strip (`tab_rest.rs`); a compact chip has no room for
                 // it and wears the crescent at the corner of its tile instead (`strip_stack`).
                 let moon = sleep.filter(|_| !compact).map(|sleep| super::tab_rest::moon_mark(sleep, ("tab-moon", tab.id), format!("tab-moon-{ix}"), !menu_open, theme));
+                // A conversation that stands still in a Thread of the tab that is out of sight is said in the same group, and a press on it goes back to the Thread (`tab_call.rs`): a compact chip
+                // wears it at the corner of its tile instead (`strip_stack`).
+                let call = (!compact && !renaming).then(|| self.tab_call_mark(ix, ("tab-call", tab.id), format!("tab-call-{ix}"), !menu_open, cx)).flatten();
                 // The close shows on the tab that is pointed at, in the room that it keeps after the title; a pinned tab has none.
                 let close = (!renaming && !tab.pinned).then(|| {
                     // The picked pill is lit one step above the capsule or the bar and the one under the pointer is lit already: the close's own states are the wash and the press laid over whichever is under
@@ -1071,7 +1076,7 @@ impl Workspace {
                             // The x is in a box of its own: the button has a negative margin all round (its hit box is wider than its face), and a
                             // negative margin straight in the row makes the row measure the x as nothing, so the tab was as narrow as its least
                             // width and the title was cut for the x.
-                            .children(if moon.is_none() && capsule.is_none() {
+                            .children(if moon.is_none() && call.is_none() && capsule.is_none() {
                                 close.map(|close| div().flex_none().child(close).into_any_element())
                             } else {
                                 // The crescent, the word and the x are one group at the end of the row, one `CLOSE_GAP` apart.
@@ -1082,6 +1087,7 @@ impl Workspace {
                                         .items_center()
                                         .gap(px(CLOSE_GAP))
                                         .children(moon)
+                                        .children(call)
                                         .children(capsule)
                                         .children(close.map(|close| div().flex_none().child(close)))
                                         .into_any_element(),

@@ -679,6 +679,9 @@ mod tab_list_hide_tests;
 // A click on the tab of a Thread that was left comes back to it, whether it has begun or not, with the window leased while the Thread is told it is in front.
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_return_tests;
+// The mark of a conversation that stands still in a Thread out of sight: on its tab, on the chip of a folded project and in the list, and the press that goes back to the Thread.
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_call_tests;
 // The tabs have one way to be put away and one to bring back wherever they stand: the bar's button, the pin, the key and the two commands (his A1212c).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_control_tests;
@@ -2189,6 +2192,8 @@ mod palette_close_tabs_tests;
 mod held_keys_tests;
 // Whether a tab is asleep, asked once for every list that shows tabs (b5420).
 mod tab_rest;
+// The mark of a spoken conversation that stands still in a Thread that is out of sight, on its tab, and the press on it that goes back to the Thread.
+mod tab_call;
 // `Move floating pane to the next corner`: one corner clockwise for the float that has the keyboard, a swap with the float that stood there.
 #[cfg(all(test, feature = "offscreen"))]
 mod float_next_corner_tests;
@@ -3453,6 +3458,9 @@ pub struct Workspace {
     landing: Option<strip_landing::Landing>,
     /// The lines that tabs behind say in the place of their titles while their agents wait for the person, and what was said lately (`tab_announce.rs`): in memory, never saved.
     announcing: tab_announce::Announcing,
+    /// The spoken conversation of this window that stands still, and the Thread it is held in (`tab_call.rs`): taken from the strip that the Thread is given, so that the tab of a Thread out of
+    /// sight can say that it waits. In memory, never saved.
+    call_held: Option<tab_call::Held>,
     /// The tabs that were closed lately, the latest first (see `tabs::remember`): "Reopen Closed Tab" brings one back.
     closed: Vec<crate::config::ClosedTab>,
     /// A pinned tab that was asked to be closed, and when: asking again soon enough closes it.
