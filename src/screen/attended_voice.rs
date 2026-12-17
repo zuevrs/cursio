@@ -17,11 +17,12 @@
 //!
 //! What the voice can ask for is this and no more: to look, to point at the error, to point at the step that waits (never to do it: the person's yes is a hand on the screen),
 //! to go on after being held back, and to stop. It asks for no action and for no repeat: the controller refuses a word that works a window, so a repeat is the agent's, under its own
-//! lease. What it does for the rest is to say what the words are. A person who speaks over the agent at work holds it back at once: the first partial words that cannot become a
-//! command are answered `pass` (words for the agent), and the controller holds a lease back for words that are for the agent, as it does for the whole of them. «Повтори сам»
-//! and a repeat in a build made after a fix ask for the authority to work one window first (asked for in the answer and never taken from it; the words wait for it), and then
-//! the window is looked at and the words go on to the agent, which finds each step's element again by what it is: an `ask` of a look with `consume: false`, and not a `pass`,
-//! which would hold the lease back from the very agent the words are said to. After a fix the old lease ended with the old window, and nothing of that window is carried over.
+//! lease. What it does for the rest is to say what the words are. Words that are no word for the screen are talk to the agent (`not_for_the_screen`), and the controller holds a
+//! lease back for talk and for nothing else: the answers that send the agent on or to work, or that have nothing to do with the window (`repeat`, `repeat_fresh`, `nothing_to_repeat`,
+//! `not_held`, `nothing_pending`, `no_error_seen`, `not_shared` and `nothing_to_stop`), leave it as it is, and it knows them by these tokens, which never change. A person who speaks
+//! over the agent at work holds it back at once: the first partial words that cannot become a command are answered `pass` as `talking_over`. «Повтори сам» and a repeat in a build
+//! made after a fix ask for the authority to work one window first (waited for on the screen and never taken from the answer), and then the words are the agent's, which finds each
+//! step's element again by what it is. After a fix the old lease ended with the old window, and nothing of that window is carried over.
 //!
 //! The controller calls `handle` through `Controller::hear`, and carries out what it asks as far as a word goes. Until the window's speech calls `hear` no word reaches the screen,
 //! and the voice that is there already (the conversation in `voice`, which sends final words to the Thread) is not touched: a screen that nothing is wired to listens to nobody.
