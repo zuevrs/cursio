@@ -143,6 +143,8 @@ pub(super) fn dispatch_then_read<R>(cx: &mut TestAppContext, handle: AnyWindowHa
 mod composer_and_bar;
 // The line that a plugin puts under the field of a Thread (`composer.line`, b2607).
 mod plugin_line;
+// The lines that plugins add to the menus of a message, of selected words and of the field, and what they make (`plugin_acts.rs`).
+mod plugin_acts;
 mod permit_card;
 mod always_says_what_it_covers;
 // The kinds of call that a Thread allowed for its session, as the page of its agent lists them and forgets one.

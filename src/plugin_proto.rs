@@ -114,6 +114,9 @@ pub const FILE_VIEWERS_SINCE: &str = "0.1.0-alpha.15";
 /// The first Cursio that reads `[[blocks]]`, the blocks of an answer that a plugin of Luau code draws. A manifest that has them names this build, or a newer, in `engines.cursio`, so that an older Cursio (which
 /// would ignore the table and show every such block as code, with no word of why) refuses the plugin at the turn-on in words that say which Cursio it needs (`plugin_host::blocks`).
 pub const BLOCKS_SINCE: &str = "0.1.0-alpha.15";
+/// The first Cursio that reads `[[message_actions]]` and `[[draft_transforms]]`: a manifest that has either names this build, or a newer, in `engines.cursio`, so that an older Cursio (which would ignore the
+/// tables and offer no line) refuses the plugin at the turn-on in words that say which Cursio it needs (`plugin_host::actions`).
+pub const ACTIONS_SINCE: &str = "0.1.0-alpha.15";
 /// The file of a Luau plugin's own folder that starts it.
 pub const LUAU_ENTRY: &str = "init.luau";
 /// The ending of the files of a Luau plugin that an approval pins, in any case of letters (`plugin_host::luau_files`): the loader reads files with this ending and no other.
@@ -492,6 +495,34 @@ pub struct PluginFileViewerSpec {
     pub extensions: Vec<String>,
     #[serde(default)]
     pub filenames: Vec<String>,
+}
+
+/// A line that a plugin of Luau code adds to the menu of the words that a person selected in a message of a Thread, and to the menu of a message (`[[message_actions]]`). It is DATA in the manifest and CODE in
+/// the plugin: the manifest says what the line is called, what it may be run on and where its result may go, and the plugin's function `act_ID` makes the result from the one excerpt or the one message that the
+/// person chose it for (`plugin_host::actions`, `plugin_action`). `on` is `selection` and `message`, none said is both; `roles` is `agent` and `user`, none said is both; `to` is where the words that it makes go, and
+/// only after the person has seen them and said yes: `draft` (the field of this Thread, which is the one that nothing is sent from), `new_thread` (the field of a new Thread, unsent) or `clipboard`; none said is `draft`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginMessageActionSpec {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub to: String,
+}
+
+/// A way that a plugin of Luau code rewrites the draft in the field of a Thread, when the person asks for it by name (`[[draft_transforms]]`): the plugin's function `transform_ID` is given the words of the draft
+/// or of what is selected in it, and makes the words that may take their place after the person has seen the change (`plugin_host::actions`, `plugin_action`). `on` is `draft` and `selection`, none said is both.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginDraftTransformSpec {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on: Vec<String>,
 }
 
 /// Whether a file's path is one that a glob names. `*` stands for any run of letters but `/`, `**` for any run, `**/` for any number of
@@ -1096,6 +1127,12 @@ pub struct PluginManifest {
     /// Sections that the plugin offers to add to the Board (`[[board_sections]]`): a choice of the person, and beside the Board's own (`plugin_host::board_sections`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub board_sections: Vec<crate::plugin_host::board_sections::Spec>,
+    /// Lines that a plugin of Luau code adds to the menu of selected words and of a message of a Thread (`[[message_actions]]`): the plugin is given that excerpt or that one message when the person picks one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub message_actions: Vec<PluginMessageActionSpec>,
+    /// Rewrites of the draft that a plugin of Luau code offers by name (`[[draft_transforms]]`): the plugin is given the draft, or what is selected in it, when the person picks one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub draft_transforms: Vec<PluginDraftTransformSpec>,
 }
 
 fn default_protocol() -> u32 {
@@ -2010,6 +2047,12 @@ pub struct PluginSummary {
     /// The sections for the Board that the plugin offers, when it declares the word for them (`plugin_host::board_sections::offered`). Empty for a plugin that has none, and for a server that does not say.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub board_sections: Vec<crate::plugin_host::board_sections::Spec>,
+    /// The lines that the plugin adds to the menu of selected words and of a message (`[[message_actions]]` of its manifest). Empty for a plugin that has none, and for a server that does not say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub message_actions: Vec<PluginMessageActionSpec>,
+    /// The rewrites of the draft that the plugin offers by name (`[[draft_transforms]]` of its manifest). Empty for a plugin that has none, and for a server that does not say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub draft_transforms: Vec<PluginDraftTransformSpec>,
 }
 
 /// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.

@@ -126,6 +126,13 @@ impl Marks {
         (height > 0.0).then_some(top + height)
     }
 
+    /// Where the pane's top was in the last frame, in real points from the top of the window; none until a frame has drawn the pane. What a card that hangs over the field of an empty Thread keeps
+    /// its height to (`plugin_acts`).
+    pub(super) fn pane_top(&self) -> Option<f32> {
+        let (top, height) = self.pane.get();
+        (height > 0.0).then_some(top)
+    }
+
     /// How tall the pane was in the last frame, in real points; none until a frame has drawn the pane. What the most rows of the field are worked out from (`field::most_rows`).
     pub(super) fn pane_height(&self) -> Option<f32> {
         let (_, height) = self.pane.get();

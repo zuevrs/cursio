@@ -29,6 +29,9 @@ pub(super) enum BarAction {
     Copy,
     /// Read the answer aloud from the paragraph that the words begin in, to its end (`ChatView::read_from_selection`). Only an answer of the agent has it.
     Read,
+    /// The lines that plugins add for the words of one message (`plugin_acts`), in a small menu where the pointer was let go. It is on the bar only while a plugin that runs offers a line for these words,
+    /// and is never among `bar_actions`: the Thread adds it (`look_at_selection`).
+    More,
 }
 
 impl BarAction {
@@ -38,6 +41,7 @@ impl BarAction {
             BarAction::Quote => "chat-selection-quote",
             BarAction::Copy => "chat-selection-copy",
             BarAction::Read => "chat-selection-read",
+            BarAction::More => "chat-selection-more",
         }
     }
 
@@ -47,6 +51,7 @@ impl BarAction {
             BarAction::Quote => tr!("Quote"),
             BarAction::Copy => tr!("Copy"),
             BarAction::Read => tr!("Read from here"),
+            BarAction::More => tr!("More"),
         }
     }
 
@@ -56,7 +61,7 @@ impl BarAction {
         match self {
             BarAction::Quote => quote_keys(),
             BarAction::Copy => Some(copy_keys()),
-            BarAction::Read => None,
+            BarAction::Read | BarAction::More => None,
         }
     }
 }

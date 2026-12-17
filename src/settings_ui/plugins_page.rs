@@ -153,6 +153,8 @@ pub(super) const LEAD: &str =
 /// the names that a script clicks or reads them by.
 pub(super) fn declared_lines(theme: Theme, plugin: &PluginSummary, ids: [String; 5]) -> Vec<AnyElement> {
     let [declares_id, places_id, files_id, messages_id, blocks_id] = ids;
+    // The name of the line of `actions` is the first one's with its word changed (`plugin-declares-ID`, `plugin-confirm-declares`): a script reads the same names that the two cards had before it.
+    let actions_id = declares_id.replacen("declares", "actions", 1);
     let mut lines = Vec::new();
     let unkept = crate::plugin_host::needs::not_enforced(&plugin.capabilities);
     if !unkept.is_empty() {
@@ -230,6 +232,21 @@ pub(super) fn declared_lines(theme: Theme, plugin: &PluginSummary, ids: [String;
                     .child(div().min_w_0().child(SharedString::from(format!("{}: {langs}", tr!("Blocks")))))
                     .child(div().text_color(theme.text_faint).child(SharedString::from(tr!(crate::plugin_host::needs::ENFORCED)))),
                 move || blocks_id,
+            )
+            .into_any_element(),
+        );
+    }
+    if crate::plugin_host::needs::declares_actions(&plugin.capabilities) {
+        // The other word that Cursio keeps: the lines that the plugin adds to the menus of a message and of the draft, the only words it is given, and that what it makes is shown first.
+        lines.push(
+            named(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.0))
+                    .child(div().min_w_0().child(SharedString::from(format!("{}: {}", tr!("Actions"), tr!(crate::plugin_host::actions::WHAT)))))
+                    .child(div().text_color(theme.text_faint).child(SharedString::from(tr!(crate::plugin_host::needs::ENFORCED)))),
+                move || actions_id,
             )
             .into_any_element(),
         );
@@ -493,6 +510,9 @@ impl SettingsView {
             if crate::plugin_host::blocks::declares(&plugin.capabilities) && !plugin.blocks.is_empty() {
                 out.push_str(&format!("  plugin {} blocks: {} ({})\n", plugin.id, plugin.blocks.iter().map(|spec| spec.lang.as_str()).collect::<Vec<_>>().join(", "), crate::plugin_host::needs::ENFORCED));
             }
+            if crate::plugin_host::needs::declares_actions(&plugin.capabilities) {
+                out.push_str(&format!("  plugin {} actions: {} ({})\n", plugin.id, crate::plugin_host::actions::WHAT, crate::plugin_host::needs::ENFORCED));
+            }
             if !matches!(plugin.status, PluginStatus::Invalid(_)) {
                 let access = plugins_review::Access::of(plugin);
                 if let (Some(line), Some(aside)) = (access.bare(), access.aside()) {
@@ -546,6 +566,9 @@ impl SettingsView {
                 }
                 if crate::plugin_host::blocks::declares(&plugin.capabilities) && !plugin.blocks.is_empty() {
                     out.push_str(&format!("  plugins asking blocks: {} ({})\n", plugin.blocks.iter().map(|spec| spec.lang.as_str()).collect::<Vec<_>>().join(", "), crate::plugin_host::needs::ENFORCED));
+                }
+                if crate::plugin_host::needs::declares_actions(&plugin.capabilities) {
+                    out.push_str(&format!("  plugins asking actions: {} ({})\n", crate::plugin_host::actions::WHAT, crate::plugin_host::needs::ENFORCED));
                 }
                 if plugin.checks_turns {
                     out.push_str(&format!("  plugins asking checks: {}\n", crate::turn_check::CHECKS_TURNS_LINE));

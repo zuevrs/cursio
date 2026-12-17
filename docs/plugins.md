@@ -262,6 +262,61 @@ A plugin has 400 ms to answer for a message. 6 asks are out at once, 64 wait, an
 
 `cursio plugin check DIR --call render_message --with JSON` runs the function once on a message that you make up (the `subject` above, as JSON), as the window would, and reads the tree it gives as the window does: a line `tree` says that it is taken, or the check fails and says which node is wrong. The plugin `plugins/thread-layouts` is a layout to copy: it sets an answer under a name line and a rule, block by block, with the headings of a long answer in one line, and it sets what a person said under a small label with the names of the files that went along.
 
+## Rewrite the draft or run a line on a message
+
+A plugin of kind `luau` can add a line to three menus of a Thread, and only when a person picks it: the button `More` on the bar that comes up over the words selected in ONE message, the menu of a message (the right button on it), and the menu of the field (the right button in it). A line has no button of its own and nothing runs by itself: no key, no timer and no change in the Thread asks a plugin anything. A plugin that was not turned on, or that was turned off while a menu stood open, is offered nowhere, and a person who never turns one on sees nothing of it.
+
+A line is registered in `plugin.toml`. The plugin says the word `actions` in `capabilities` (Cursio keeps the word and says it on the turn-on card), names the build that first reads the tables in `engines.cursio` (a plugin that has a table and does not is refused), and lists up to eight lines in each table:
+
+```toml
+capabilities = ["actions"]
+
+[engines]
+cursio = "0.1.0-alpha.15"
+
+[[message_actions]]
+id = "task"
+title = "Task draft from this plan"
+on = ["selection", "message"]
+roles = ["agent"]
+to = "new_thread"
+
+[[draft_transforms]]
+id = "report"
+title = "Bug report from notes"
+on = ["draft", "selection"]
+```
+
+- `id` is the line's name for good: a letter and then letters, digits and `_`, up to 32 bytes. With the plugin's own id it is the line's identity, which a title, an order or another line never changes. Its code is the function `act_ID` for a line of a message (`act_task`) and `transform_ID` for a rewrite of the draft (`transform_report`).
+- `title` is what the line says (40 letters at most). Where two lines of one menu carry one title, the plugin's name follows it.
+- `on` says what the line is for. For a message it is `selection` (the words selected in one message) and `message` (the whole of one message); for the draft it is `draft` (all of it) and `selection` (the words selected in the field). None said is all of them. `roles` is `agent` and `user`, the message that the line is offered on; none said is both.
+- `to` is where the words that the line makes may go, and the host holds it: `draft` (the field of this Thread, after what is written), `new_thread` (the field of a new Thread of the same agent and folder, which nothing is sent from) or `clipboard`; none said is `draft`. A rewrite of the draft always takes the place of the words that it was given. A plugin cannot name another place, and its answer has no key for one.
+- Where several lines are offered they come in a fixed order, by the plugin's id and the line's id. Twelve lines are shown in a menu at most.
+
+The function is called with ONE table, made by Cursio from the words that the person chose and nothing else of the Thread:
+
+```lua
+function act_task(input)
+  -- input = { api = 1, action = "task", on = "message", role = "agent", text = "...", cut = false }
+  return { text = "Task: ...", note = "3 steps" }
+end
+
+function transform_report(input)
+  -- input = { api = 1, transform = "report", on = "draft", text = "...", cut = false,
+  --           anchors = { { mark = "...", kind = "file", label = "trace.txt" } } }
+  return "the new words"
+end
+```
+
+- It is given the selected words, or the one message, or the draft, and nothing near them: no earlier or later message, no thought, no tool call, no file and no path. A whole message of the agent is its Markdown as it wrote it, the words selected in one message are the plain words that the window shows, and a person's are as they typed them. Up to 24 KiB go: a longer stretch is not given and not cut, and the Thread says so in a line.
+- The chips of a draft (a file, a picture, pasted text, a quoted passage) are not in `text`: each stands there as ONE mark, a character of its own, and `anchors` lists the marks with the kind of chip and the name that it shows, never a path. The words that come back must hold every mark exactly once, and Cursio puts each chip back where its mark stands. An answer that drops a mark, says one twice or makes one up is refused whole.
+- The answer is a string (the words), or a table with `text` and `note` (one short line, which the card says as the plugin's own: `NAME says: ...`), or nothing (`nil`, a table with only a `note`) where there is nothing to make. A table with any other key is refused: there is no key for a place, a file, a program or a message to send. Up to 64 KiB come back, and a longer answer is refused and not cut. A character that shows nothing (a joiner that joins nothing, a mark that turns the text round, a hidden tag) or that is a control is left out, and the card says how many.
+- A card stands over the field first with the words, where they would go, what the plugin was given and a button `Cancel`, and with the main button that puts them there. Nothing is changed, copied or sent until that button is pressed, and Esc gives it up. A rewrite of the draft shows the words that it replaces. Once it is written in, a card says `Draft changed by NAME` with `Undo`, which puts the draft back as it stood, once, while the draft is as the rewrite left it; the next Undo is the field's own, and a letter typed takes that card away.
+- The card is for ONE Thread, one start of its agent, the account that the agent is on, the words that were chosen and the selection that was made. If any of them has changed when the answer comes, or the plugin no longer offers the line, or the Thread was closed or another stands in its pane, the answer is dropped with a line and nothing is written, copied or sent, and the draft keeps what the person wrote meanwhile. A function that fails, is not there, does not answer in two seconds (the limits above) or answers with something that is not words is told in the host's own words and changes nothing. A Thread waits six seconds for an answer in all.
+- Nothing here sends a message. A line that goes to a new Thread leaves its words in the field of that Thread, for the person to read and send, or not. A window that shows another Computer offers no line, for what is given is words of a Thread of this Mac.
+
+`cursio plugin check DIR --call transform_report --with JSON` runs the function once on data that you make up (the `input` above, as JSON). The plugins `plugins/bug-report` (turns the rough notes of a draft into a bug report, keeping its chips and its blocks of code) and `plugins/plan-to-task` (turns a plan, or the selected part of it, into a task draft with a checklist, for a new Thread) are lines to copy: notes and plans in any language, and nothing is sent.
+
 ## An example to copy
 
 The folder [`plugins/project-grounds`](../plugins/project-grounds/plugin.toml) is a plugin of this repository to copy from; the app does not carry it (the scenes that come with the app are those of Open Scenes). It gives the Threads a choice of grounds: twelve painted scenes, each in three layers (a sky, a far layer and a near one) that move a little with the pointer, and the far and the near one also drift slowly on their own. The row `Scene parallax`, under the background in Settings, Appearance, says how far (Off, Subtle, Normal or Deep): it is the choice `parallax` in the plugin's own `[[settings]]`, and the step that a person picks is kept in `[plugin.project-grounds]`. It also has a few lines of Luau that choose a ground for a project. A project that is named in `grounds.luau` gets the scene that is written there, and any other gets one by the letters of its folder's name, so a project keeps its ground from one day to the next.

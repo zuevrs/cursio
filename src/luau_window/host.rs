@@ -179,7 +179,13 @@ impl Host {
             .collect()
     }
 
-    /// The function `function` of a plugin that runs, called with `argument`: what a command and a viewer have in common.
+    /// A line of plugin `plugin` that acts on the words a person chose (`plugin_action`): its function `function` is called with `argument`, the words and nothing else. The answer is the function's own, to be read
+    /// as words by whoever asked, or the words of why it was not given; what the code did meanwhile comes out in the effects, as for a command.
+    pub fn act(&mut self, plugin: &str, function: &str, argument: Json, now: Instant) -> (Result<Json, Told>, Vec<EngineEffect>) {
+        self.call(plugin, function, argument, now)
+    }
+
+    /// The function `function` of a plugin that runs, called with `argument`: what a command, a viewer and a line that acts have in common.
     fn call(&mut self, plugin: &str, function: &str, argument: Json, now: Instant) -> (Result<Json, Told>, Vec<EngineEffect>) {
         let mut out = Vec::new();
         let Some(live) = self.live.get_mut(plugin) else {

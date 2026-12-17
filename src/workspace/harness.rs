@@ -201,6 +201,13 @@ impl Workspace {
         }
     }
 
+    /// The conversation in front, for a step that must press into it from outside the window's own update (`plugindraft`): the press asks the window which plugins offer a line, and that cannot be read while
+    /// the window is being updated.
+    #[cfg(feature = "offscreen")]
+    pub fn chat_in_front(&self) -> Option<Entity<ChatView>> {
+        self.focused_pane().and_then(|pane| pane.chat.clone())
+    }
+
     /// Types into the Find bar of the conversation in front, as the input method would.
     pub fn chat_find_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(chat) = self.focused_pane().and_then(|pane| pane.chat.clone()) {

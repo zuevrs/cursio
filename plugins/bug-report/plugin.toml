@@ -1,0 +1,16 @@
+id = "bug-report"
+name = "Bug Report"
+version = "0.1.0"
+description = "Turn the rough notes in your draft into a bug report: a summary, the steps, what you expected and what happened"
+kind = "luau"
+capabilities = ["actions"]
+
+[engines]
+cursio = "0.1.0-alpha.15"
+
+# One rewrite of the draft. It is a line `Bug report from notes` in the menu of the field (the right button), for the whole draft or for the words that are selected in it. Its code is the function
+# `transform_report` in init.luau, which is given those words and nothing else of the Thread, and returns the words that may take their place. Cursio shows the change first; nothing is written until you say yes.
+[[draft_transforms]]
+id = "report"
+title = "Bug report from notes"
+on = ["draft", "selection"]

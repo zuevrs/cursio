@@ -171,7 +171,7 @@ fn the_fields_menu_builder_reads_the_field_when_it_is_asked(cx: &mut TestAppCont
     engine::ask_stand_in(WORDS);
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     holds(cx, handle, &view, "I recieve teh files", 11..11);
-    let build = cx.update(|cx| spelling::menu_of(view.read(cx).composer.downgrade()));
+    let build = cx.update(|cx| spelling::menu_of(view.read(cx).composer.downgrade(), None));
     let menu = cx.update_window(handle, |_, window, cx| build(NativeMenu::new(), window, cx)).expect("the window is open");
     assert!(!menu.is_empty());
     assert!(spelling::native(Vec::new()).is_empty(), "no lines, no menu");
@@ -185,7 +185,7 @@ fn the_fields_menu_builder_does_not_keep_the_field_alive(cx: &mut TestAppContext
     use gpui_kit::AppContext as _;
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, Vec::new());
     let field = cx.update_window(handle, |_, window, cx| cx.new(|cx| gpui_kit::component::input::TextareaState::new(window, cx))).expect("the window is open");
-    let build = spelling::menu_of(field.downgrade());
+    let build = spelling::menu_of(field.downgrade(), None);
     let weak = field.downgrade();
     drop(field);
     cx.run_until_parked();

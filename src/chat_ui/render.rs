@@ -1104,7 +1104,7 @@ impl ChatView {
                     return;
                 }
                 // The card that shows a run of messages that was picked to be copied is up: Escape puts it away, and does not stop the agent.
-                if this.cancel_range_copy(window, cx) || this.delegate_escape(cx) {
+                if this.cancel_range_copy(window, cx) || this.delegate_escape(cx) || this.cancel_plugin_act(window, cx) {
                     cx.stop_propagation();
                     return;
                 }
@@ -1188,8 +1188,9 @@ impl ChatView {
             }))
             // Undo takes away the chip that a long paste made, where nothing has been done to the draft since (`take_pasted_chip`); else it puts back the chip that was taken off a moment ago, where
             // no letter has been typed since (`put_back_chip`); else it is the field's own.
-            .capture_action(cx.listener(|this, _: &Undo, _, cx| {
-                if this.take_pasted_chip(cx) || this.put_back_chip(cx) {
+            // The rewrite that a plugin made of the draft, which a yes put in, is the last thing that was done to it while no letter was typed since: Undo takes it back, once (`undo_plugin_change`).
+            .capture_action(cx.listener(|this, _: &Undo, window, cx| {
+                if this.undo_plugin_change(window, cx) || this.take_pasted_chip(cx) || this.put_back_chip(cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -1210,6 +1211,8 @@ impl ChatView {
                 window.dispatch_action(Box::new(gpui_kit::component::input::SelectAll), cx);
             }))
             .on_action(cx.listener(|this, action: &spelling::Respell, window, cx| this.respell(action, window, cx)))
+            // A line that a plugin added to the menu of the field: a rewrite of the draft that the person asked for by name.
+            .on_action(cx.listener(|this, action: &spelling::RunDraftTransform, _, cx| this.run_draft_transform(action, cx)))
             // Backspace, Delete, Left and Right take a whole letter where it is made of several chars (a family of emoji, a flag): `whole_letters`.
             .whole_letters_of(&self.composer)
             // The smallest size is the one that has nothing above and below the text; the line is `field::LINE`, not the kit's 20 points.
@@ -1224,7 +1227,7 @@ impl ChatView {
                     // What was chosen from the list of an `@` is one piece of the words, drawn as a chip (`view_chips`).
                     .token(view_chips::chip_drawer(self.theme, cx.entity().downgrade(), self.field_chips.tips()))
                     // The menu of the right button: the guesses of the spell checker for the word at the cursor over the field's own lines (`spelling`).
-                    .context_menu(spelling::menu_of(self.composer.downgrade())),
+                    .context_menu(spelling::menu_of(self.composer.downgrade(), self.draft_act_source())),
             )
             // The quiet `Tab` key at the end of the first line while a prediction of the agent stands in the empty field (`suggest.rs`).
             .relative()
@@ -1411,6 +1414,7 @@ impl ChatView {
                 over_order::Over::Preview => self.handoff_preview_strip(taken, cx),
                 over_order::Over::Range => self.range_strip(taken, cx),
                 over_order::Over::Delegate => self.delegate_strip(taken, cx),
+                over_order::Over::PluginAct => self.plugin_act_strip(taken, middle, cx),
                 over_order::Over::Budget => self.budget_strip(taken, cx),
                 over_order::Over::Unsent => self.unsent_strip(taken, cx),
                 over_order::Over::Continuing => self.continue_strip(taken, cx),
@@ -1692,7 +1696,7 @@ impl ChatView {
                         return;
                     }
                     // Escape closes the range preview before deferring a handoff, in the same order as the cards.
-                    if keys.key == "escape" && plain && (this.cancel_range_copy(window, cx) || this.delegate_escape(cx)) {
+                    if keys.key == "escape" && plain && (this.cancel_range_copy(window, cx) || this.delegate_escape(cx) || this.cancel_plugin_act(window, cx)) {
                         cx.stop_propagation();
                         return;
                     }
@@ -1824,7 +1828,13 @@ impl ChatView {
                                 // The whole of it, the rows with the rail and the sticky stand, is faded as ONE thing while a loaded Thread comes in (`list_in`; never a row at a time).
                                 named(div().flex_1().min_h_0().relative().when(list_in < 1.0, |this| this.opacity(list_in)), || "chat-transcript".to_string())
                                     // A press anywhere in the Thread lets go of the lines that were selected in a block of code; the press in a line of a block begins its own after it (`code_pick`).
-                                    .capture_any_mouse_down(cx.listener(|this, _: &gpui_kit::MouseDownEvent, _, cx| this.let_go_of_code_pick(cx)))
+                                    .capture_any_mouse_down(cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                                        // Which message a drag over its words began in: a line of a plugin is offered for words of ONE message only (`look_at_selection`).
+                                        if event.button == gpui_kit::MouseButton::Left {
+                                            this.spans.borrow_mut().note_down(event.position);
+                                        }
+                                        this.let_go_of_code_pick(cx)
+                                    }))
                                     // Where the pointer was last let go here is where a selection that the keyboard makes puts its bar (`select_by_key`), noted before anything inside can take the release.
                                     .capture_any_mouse_up(cx.listener(|this, event: &gpui_kit::MouseUpEvent, _, _| {
                                         if event.button == gpui_kit::MouseButton::Left {

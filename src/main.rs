@@ -169,6 +169,9 @@ mod luau_host;
 // What the window runs of it: the code of this computer's own folders, read once and approved here, on a thread of its own (b2711).
 #[cfg(feature = "luau")]
 mod luau_window;
+// A plugin that acts on the words that a person chose in a Thread: a line of the menu of selected words or of a message, a rewrite of the draft, and the preview that stands before either is done.
+#[cfg(feature = "gui")]
+mod plugin_action;
 mod plugin_build;
 mod plugin_check;
 mod plugin_cmd;

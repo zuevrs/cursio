@@ -10,14 +10,15 @@ fn rank(kind: Over) -> usize {
         Over::Preview => 1,
         Over::Range => 2,
         Over::Delegate => 3,
-        Over::Budget => 4,
-        Over::Unsent => 5,
-        Over::Continuing => 6,
-        Over::Compact => 7,
-        Over::Lost => 8,
-        Over::Notice => 9,
-        Over::Ahead => 10,
-        Over::Later => 11,
+        Over::PluginAct => 4,
+        Over::Budget => 5,
+        Over::Unsent => 6,
+        Over::Continuing => 7,
+        Over::Compact => 8,
+        Over::Lost => 9,
+        Over::Notice => 10,
+        Over::Ahead => 11,
+        Over::Later => 12,
     }
 }
 
@@ -34,6 +35,9 @@ fn the_order_names_every_kind_once_and_puts_what_stops_the_person_before_what_of
     assert!(rank(Over::Preview) < rank(Over::Range) && rank(Over::Range) < rank(Over::Budget));
     // MENDED to the new fact: work that the assistant would hand to another agent asks for a yes, so it stands after the card that a person asked for and before every other offer.
     assert!(rank(Over::Range) < rank(Over::Delegate) && rank(Over::Delegate) < rank(Over::Budget));
+    // MENDED to the new fact: what a plugin made of words that the person chose (a card that was asked for, as the one of the hand-off is) stands right after it, before the budget and every offer, so that a
+    // card that was asked for is never covered by an offer.
+    assert!(rank(Over::Preview) < rank(Over::PluginAct) && rank(Over::PluginAct) < rank(Over::Budget));
     assert!(rank(Over::Budget) < rank(Over::Continuing));
     // A switch that waits and a budget that holds every send come before the offers; the offers before what only gives back or tells.
     // (Mended to the new fact: the person's own message that the agent may not have stands after the budget and before every offer to go on, for a `Continue` would go on from a turn that

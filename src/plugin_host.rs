@@ -275,6 +275,7 @@ pub mod luau_kind;
 pub mod file_viewers;
 pub mod viewer_grant;
 pub mod messages;
+pub mod actions;
 // The door that the Luau code of a folder under check is given: the engine's own answer to its calls (b2709).
 #[cfg(feature = "luau")]
 pub(crate) mod luau_door;
@@ -308,6 +309,8 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "sidebar_lists",
     "board_sections",
     "blocks",
+    "message_actions",
+    "draft_transforms",
 ];
 
 // ---- Budgets ----------------------------------------------------------------
@@ -596,6 +599,7 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
     sidebar_list::check(manifest, raw)?;
     board_sections::check(manifest, raw)?;
     blocks::check(manifest, raw)?;
+    actions::check(manifest, raw)?;
 
     if manifest.commands.len() > MAX_COMMANDS {
         let line = line_of(raw, "[[commands]]");
@@ -1988,6 +1992,8 @@ impl PluginSlot {
                     file_viewers: m.file_viewers.clone(),
                     sidebar_lists: sidebar_list::offered(m),
                     board_sections: board_sections::offered(m),
+                    message_actions: m.message_actions.clone(),
+                    draft_transforms: m.draft_transforms.clone(),
                 }
             }
             Err(reason) => PluginSummary {
@@ -2027,6 +2033,8 @@ impl PluginSlot {
                 file_viewers: Vec::new(),
                 sidebar_lists: Vec::new(),
                 board_sections: Vec::new(),
+                message_actions: Vec::new(),
+                draft_transforms: Vec::new(),
             },
         }
     }
@@ -5403,6 +5411,9 @@ mod luau_places_tests;
 // The registration and the permission of a plugin that draws the messages of a Thread: what its table may say, the word that Cursio keeps, the switch that is off, and what is given only when all of it holds.
 #[cfg(test)]
 mod messages_tests;
+// The registration of the lines that a plugin adds to the menus of a message and of the draft: what the tables may say, the word that Cursio keeps, and which lines are offered for which words.
+#[cfg(test)]
+mod actions_tests;
 // The code of a Luau plugin read once, with the digest of the bytes that were read (b2711).
 #[cfg(all(test, feature = "luau"))]
 mod luau_bundle_tests;

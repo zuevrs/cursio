@@ -342,6 +342,9 @@ mod plugin_line;
 pub use plugin_line::PluginLine;
 mod viewer_lines;
 pub use viewer_lines::{ViewerLine, ViewerSource};
+// The lines that plugins add to the menus of selected words, of a message and of the draft, and the card that shows what they made before anything is done with it (`plugin_action`).
+mod plugin_acts;
+pub use plugin_acts::{ActAsk, ActLine, ActWhat};
 // The one quiet line after the last row of a Thread at work, which says what the agent does now (`design18_thread_alive`).
 mod live_line;
 pub(crate) use live_line::line_stands;
@@ -1638,6 +1641,9 @@ pub enum ChatEvent {
     /// `Make an automation…` in the menu of a message that the person typed (`automate.rs`): the words of that message. The window reads what this Thread is (its folder, agent and Computer), and the settings open
     /// on the form of a new Automation with the draft that the words make (`Workspace::automate_from_message`); nothing is saved until the form is.
     Automate(String),
+    /// A line that a plugin added to a menu of words was picked (`plugin_acts`): the line, what it was picked for, the ticket its answer comes back under, and the words that the plugin is given and nothing
+    /// else of the Thread. The window checks that the plugin still offers the line, runs its code and gives the answer back (`ChatView::plugin_act_heard`); nothing is changed or sent from here.
+    PluginAct(Box<ActAsk>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -2059,6 +2065,8 @@ pub struct ChatView {
     plugin_lines: Vec<PluginLine>,
     /// How to ask the window which file viewers of plugins offer to draw a file that a chip names (`set_viewer_source`, `viewer_lines`).
     viewer_source: Option<ViewerSource>,
+    /// The lines that plugins add to the menus of words that a person chose, the asking that waits for a plugin, the card of what it made and the rewrite of the draft that can be taken back (`plugin_acts`).
+    acts: plugin_acts::Acts,
     /// The end of the list, which glides while the reader follows it (see `glide`).
     glide: glide::State,
     /// The room under the end of the list while a turn is at work (see `rest`).
@@ -2906,6 +2914,7 @@ impl ChatView {
             plugin_actions: Vec::new(),
             plugin_lines: Vec::new(),
             viewer_source: None,
+            acts: plugin_acts::Acts::default(),
             glide: glide::State::default(),
             rest: rest::State::default(),
             placing: newroom::Placing::default(),

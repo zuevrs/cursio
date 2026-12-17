@@ -49,3 +49,5 @@ mod messaging_tests;
 mod plugin_list_example_tests;
 #[cfg(test)]
 mod blocks_host_tests;
+#[cfg(test)]
+mod acting_tests;

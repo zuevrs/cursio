@@ -1,0 +1,18 @@
+id = "plan-to-task"
+name = "Plan to Task"
+version = "0.1.0"
+description = "Turn a plan, or the part of it that you select, into a task draft with a checklist, in a new Thread that nothing is sent from"
+kind = "luau"
+capabilities = ["actions"]
+
+[engines]
+cursio = "0.1.0-alpha.15"
+
+# One line, `Task draft from this plan`, in the menu of a message of the agent and in the menu of the words selected in one. Its code is the function `act_task` in init.luau. It is given those words and nothing
+# else of the Thread. Where its words go is said here and held by Cursio: the field of a NEW Thread, unsent, and only after you have seen them and said yes.
+[[message_actions]]
+id = "task"
+title = "Task draft from this plan"
+on = ["selection", "message"]
+roles = ["agent"]
+to = "new_thread"

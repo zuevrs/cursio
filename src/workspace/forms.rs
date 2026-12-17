@@ -95,6 +95,8 @@ impl Workspace {
             let cut = workspace.clone();
             // The viewers of plugins that offer to draw a file that a chip names, for the lines of the chip's menu (`chat_ui::viewer_lines`).
             let viewers = workspace.clone();
+            // The lines that plugins add for the words of a Thread (`workspace/plugin_actions.rs`), asked for when a menu is drawn and not kept.
+            let acting = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_hold_source(std::rc::Rc::new(move |cx: &gpui_kit::App| held.upgrade()?.read(cx).turn_hold_of(id)));
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
@@ -156,6 +158,9 @@ impl Workspace {
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
                 chat.set_plugin_lines(self.composer_lines(), cx);
                 chat.set_viewer_source(std::rc::Rc::new(move |cx: &gpui_kit::App, path: &Path| viewers.upgrade().map(|workspace| workspace.read(cx).viewer_lines_for(path)).unwrap_or_default()));
+                chat.set_action_source(std::rc::Rc::new(move |cx: &gpui_kit::App, what: crate::chat_ui::ActWhat| {
+                    acting.upgrade().map(|workspace| workspace.read(cx).act_lines_for(what)).unwrap_or_default()
+                }));
             });
             let focused = cx.subscribe_in(&chat, window, move |this, _, event: &ChatEvent, window, cx| match event {
                 ChatEvent::Focused => this.note_focus(id, cx),
@@ -389,6 +394,8 @@ impl Workspace {
                 ChatEvent::Delegate(act) => this.delegate_event(id, act.clone(), window, cx),
                 // `Make an automation…` in the menu of the person's own message: the settings open on the form of a new Automation drafted from it (`automate.rs`); nothing is saved there until the person saves.
                 ChatEvent::Automate(words) => this.automate_from_message(id, words, cx),
+                // A line that a plugin added to a menu of words, pressed: the line is checked once more and the plugin is asked (`plugin_actions.rs`); what it answers is shown in the Thread before anything is done.
+                ChatEvent::PluginAct(ask) => this.plugin_act_asked(id, ask, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

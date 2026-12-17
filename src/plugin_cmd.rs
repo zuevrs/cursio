@@ -368,6 +368,10 @@ fn enable_lines(
     if let Some(blocks) = plugin_host::blocks::line(manifest) {
         lines.push(format!("{blocks} ({})", plugin_host::needs::ENFORCED));
     }
+    // The word that lets it add lines to the menus of a message and of the draft: the only words it is given are the ones that the person chose, and what it makes is shown first.
+    if let Some(actions) = plugin_host::needs::actions_line(manifest) {
+        lines.push(format!("{actions} ({})", plugin_host::needs::ENFORCED));
+    }
     // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508).
     if manifest.checks_turns {
         lines.push(crate::turn_check::CHECKS_TURNS_LINE.to_string());

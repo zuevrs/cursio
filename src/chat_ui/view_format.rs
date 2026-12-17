@@ -375,11 +375,15 @@ impl ChatView {
 
     /// The words that the bar is over now, if there is to be a bar: the text of the field, the selection, and where the words stand in the window (the middle of them, and
     /// the top and the bottom). There is one while words that are not blank, and not inside a block of code, are selected in the field (and the field is not a command that was typed, `shell_line::typed_command`)
-    /// and the keyboard is in the field or on the bar, and not while a list of offers is open, a button of the pointer is down in the field, Escape has sent it away from these very words, or the field has not drawn
-    /// them yet.
+    /// and the keyboard is in the field or on the bar, and not while a list of offers is open, the card of a plugin's line stands, a button of the pointer is down in the field, Escape has sent it away from these
+    /// very words, or the field has not drawn them yet.
     fn format_wanted(&self, window: &Window, cx: &App) -> Option<(String, Range<usize>, Words)> {
         // Words that are being composed (an input method's) are not selected words: they are not the bar's yet.
         if self.offering.is_some() || self.format.pressing || self.composing.get() {
+            return None;
+        }
+        // The card of a plugin's line stands on the field's top edge, where the bar does, and is about the very words that are selected: the bar waits until the card is done with.
+        if self.plugin_card_stands() {
             return None;
         }
         // The menu of the rest has the keyboard while it is open, and the bar stays over the words that it is about.

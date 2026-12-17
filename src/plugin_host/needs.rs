@@ -1,10 +1,11 @@
 //! What a plugin says about itself that a turn-on reads: the words it declares for what it uses (`capabilities`), the lowest Cursio it runs on
 //! (`engines.cursio`) and the SDK it was made with (the stamp on the first line of its copy of the SDK: `src/cursio_plugin.rs`, `.py` or `.mjs`, the one that its language has).
 //!
-//! A declared word is shown to the person who turns the plugin on, and SIX of them are promises that Cursio keeps: `places` (`places::PERMISSION`, b2702), which a plugin must have
+//! A declared word is shown to the person who turns the plugin on, and SEVEN of them are promises that Cursio keeps: `places` (`places::PERMISSION`, b2702), which a plugin must have
 //! declared to fill any place of the window, `files` (`file_viewers::PERMISSION`), which it must have declared to be given the file that a person opens with it, `messages`
-//! (`messages::PERMISSION`), which it must have declared to draw the messages of a Thread, `blocks` (`blocks::PERMISSION`), which it must have declared to draw the blocks of an answer, and `sidebar.list` and `board.sections` (`sidebar_list::PERMISSION`, `board_sections::PERMISSION`),
-//! which it must have declared to give a list of Threads for the side or a section of the Board; the card says of each that it is enforced. Every other word is not enforced: the plugin runs as the
+//! (`messages::PERMISSION`), which it must have declared to draw the messages of a Thread, `blocks` (`blocks::PERMISSION`), which it must have declared to draw the blocks of an answer, `sidebar.list` and `board.sections` (`sidebar_list::PERMISSION`, `board_sections::PERMISSION`),
+//! which it must have declared to give a list of Threads for the side or a section of the Board, and `actions` (`actions::PERMISSION`), which it must have declared to add lines to the menus of a
+//! message and of the draft and to be given the words that a person chose one of them for; the card says of each that it is enforced. Every other word is not enforced: the plugin runs as the
 //! person either way, and the card says so. The other two keys only tell whether THIS Cursio is new enough, so a plugin that needs a newer one is refused at the turn-on in words that say which, and not at its
 //! first call to something that is not there. A manifest that says none of these, and a plugin with no copy of the SDK, are as they always were.
 
@@ -21,13 +22,14 @@ pub const NOT_ENFORCED: &str = tr_const!("declared, not enforced");
 pub const ENFORCED: &str = tr_const!("declared, enforced");
 
 /// The words of `capabilities` that Cursio keeps and does not only show. A word that is not here is only declared.
-pub const ENFORCED_WORDS: [&str; 6] = [
+pub const ENFORCED_WORDS: [&str; 7] = [
     places::PERMISSION,
     file_viewers::PERMISSION,
     messages::PERMISSION,
     sidebar_list::PERMISSION,
     board_sections::PERMISSION,
     blocks::PERMISSION,
+    actions::PERMISSION,
 ];
 
 /// Where a plugin keeps its copy of the SDK, by the language it is written in: Rust, Python and Node (`plugin_scaffold::Language::sdk_file` writes them).
@@ -106,6 +108,16 @@ pub fn declares_messages(words: &[String]) -> bool {
 /// The line of the turn-on that says what a plugin may do with the word `messages`, or none when it did not declare it: `Messages: draws what you and an agent say ...`.
 pub fn messages_line(manifest: &PluginManifest) -> Option<String> {
     messages::line(manifest)
+}
+
+/// Whether the words that a plugin declares have the one that lets it add lines to the menus of a message and of the draft (`actions::PERMISSION`).
+pub fn declares_actions(words: &[String]) -> bool {
+    actions::declares(words)
+}
+
+/// The line of the turn-on that says what a plugin may do with the word `actions`, or none when it did not declare it: `Actions: the words that you select, ...`.
+pub fn actions_line(manifest: &PluginManifest) -> Option<String> {
+    actions::line(manifest)
 }
 
 /// What `validate_manifest` asks of the two keys: no more than `CAPABILITIES_MOST` words, each of them plain, and a lowest Cursio that is a version.

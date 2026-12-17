@@ -119,6 +119,8 @@ impl ChatView {
         if self.msg_menu.is_none() {
             self.msg_menu_return_focus = window.focused(cx);
         }
+        // The lines that running plugins add for the whole of this message (`plugin_acts`): none for a thought, a call, a message that is still being written, or a Thread of another computer.
+        let plugin_lines = self.message_act_lines(ix, cx);
         let (theme, view) = (self.theme, cx.entity().downgrade());
         let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(196.0));
@@ -303,6 +305,25 @@ impl ChatView {
                         ));
                     }
                 }
+            }
+            // What a plugin adds stands with the lines that carry the message on (a fork, a review), after them, and takes the place of none.
+            for line in plugin_lines {
+                let (on, label) = (view.clone(), line.label.clone());
+                let name = format!("msg-menu-plugin-{}-{}-{ix}", line.offer.provider.plugin, line.offer.provider.id);
+                lines.push((
+                    MSG_MENU_ON,
+                    crate::controls::menu_item(move |_, _| {
+                        let name = name.clone();
+                        named(crate::controls::menu_line(label.clone(), crate::controls::MenuLook::default(), true, theme), move || name)
+                    })
+                    .on_click(move |_, window, cx| {
+                        on.update(cx, |this, cx| {
+                            this.close_msg_menu(window, cx);
+                            this.begin_message_act(&line, ix, None, cx);
+                        })
+                        .ok();
+                    }),
+                ));
             }
             crate::controls::grouped(menu, lines)
         });

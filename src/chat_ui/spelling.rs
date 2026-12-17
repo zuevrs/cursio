@@ -11,6 +11,8 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, Context, SharedString, WeakEntity, Window};
 use std::ops::Range;
 
+use super::plugin_acts::{ActLine, ActSource, ActWhat, draft_lines};
+use crate::plugin_host::actions::OnDraft;
 use super::ChatView;
 use super::view_spell::chips_of;
 use crate::spelling::{self as engine, Dictionary};
@@ -31,6 +33,16 @@ pub(super) struct Respell {
     pub to: usize,
     pub was: String,
     pub with: String,
+}
+
+/// A press on a line that a plugin adds to the menu of the field (`plugin_acts`): whose line it is, and whether it is for the words that are selected in the field (`selection`) or for all of it. The line is
+/// looked for again among those that plugins offer now when it is pressed.
+#[derive(Clone, Debug, Default, PartialEq, Action)]
+#[action(namespace = cursio, no_json)]
+pub(super) struct RunDraftTransform {
+    pub plugin: String,
+    pub line: String,
+    pub selection: bool,
 }
 
 /// One line of the menu of the field, as a plain value that a test can read (`native` makes the menu of it).
@@ -93,18 +105,50 @@ pub(super) fn native(lines: Vec<Line>) -> NativeMenu {
     })
 }
 
+/// The menu with the lines that plugins add for the draft after the field's own, a line between: each is a rewrite that a person asks for by name, and does nothing until it is pressed.
+pub(super) fn native_with(lines: Vec<Line>, transforms: Vec<ActLine>) -> NativeMenu {
+    let menu = native(lines);
+    if transforms.is_empty() {
+        return menu;
+    }
+    transforms.into_iter().fold(menu.separator(), |menu, line| {
+        let selection = matches!(line.what, ActWhat::Draft(OnDraft::Selection));
+        let press = RunDraftTransform { plugin: line.offer.provider.plugin.clone(), line: line.offer.provider.id.clone(), selection };
+        menu.menu(SharedString::from(line.label), Box::new(press))
+    })
+}
+
 /// What the field's right-click asks for its menu: the field is read when the menu is asked for, because the cursor has been put at the click by then. The field is held weakly: the kit keeps
 /// this builder inside the field's own state, so a strong handle here would be the field holding itself, and a Thread that was closed would leave its field, with the timers in it, behind for good.
-/// A field that is gone has nothing to say, and the menu is given back as it came.
-pub(super) fn menu_of(composer: WeakEntity<TextareaState>) -> impl Fn(NativeMenu, &mut Window, &mut App) -> NativeMenu + 'static {
+/// A field that is gone has nothing to say, and the menu is given back as it came. `acts` is how the window is asked for the lines of plugins (none where the Thread has none).
+pub(super) fn menu_of(composer: WeakEntity<TextareaState>, acts: Option<ActSource>) -> impl Fn(NativeMenu, &mut Window, &mut App) -> NativeMenu + 'static {
     move |menu, _, cx| {
         let Some(composer) = composer.upgrade() else { return menu };
         let dictionary = engine::dictionary();
-        native(lines(composer.read(cx), dictionary.as_deref()))
+        let field = composer.read(cx);
+        let transforms = acts.as_ref().map(|source| draft_lines(source, !field.selected_range().is_empty(), cx)).unwrap_or_default();
+        native_with(lines(field, dictionary.as_deref()), transforms)
     }
 }
 
 impl ChatView {
+    /// A press on a line that a plugin added to the menu of the field: the line is looked for among those that plugins offer now for those words, and where it is not there any more (the plugin was turned off
+    /// while the menu stood open) nothing is asked and one quiet line says so.
+    pub(super) fn run_draft_transform(&mut self, press: &RunDraftTransform, cx: &mut Context<Self>) {
+        let on = if press.selection { OnDraft::Selection } else { OnDraft::Draft };
+        let line = self.act_lines(ActWhat::Draft(on), cx).into_iter().find(|line| line.offer.provider.plugin == press.plugin && line.offer.provider.id == press.line);
+        match line {
+            Some(line) => self.begin_draft_act(&line, cx),
+            None => self.quiet_once(&crate::plugin_action::bind::Stale::Plugin.words(), cx),
+        }
+    }
+
+    /// The same press for a script (`plugindraft`): the menu of the field is the system's, so no script can press a line of it.
+    #[cfg(feature = "offscreen")]
+    pub fn press_draft_transform(&mut self, plugin: &str, line: &str, selection: bool, cx: &mut Context<Self>) {
+        self.run_draft_transform(&RunDraftTransform { plugin: plugin.to_string(), line: line.to_string(), selection }, cx);
+    }
+
     /// A press on a guess of the menu: the word is written over, if it still stands where the menu saw it.
     pub(super) fn respell(&mut self, respell: &Respell, window: &mut Window, cx: &mut Context<Self>) {
         if respell.with.is_empty() {

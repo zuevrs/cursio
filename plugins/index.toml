@@ -87,3 +87,25 @@ license = "MIT"
 capabilities = ["board.sections"]
 tags = ["board", "threads", "waiting"]
 source = "plugins/waiting-board"
+
+[[plugin]]
+id = "bug-report"
+name = "Bug Report"
+version = "0.1.0"
+description = "Turn the rough notes in your draft into a bug report: a summary, the steps, what you expected and what happened"
+author = "Cursio"
+license = "MIT"
+capabilities = ["actions"]
+tags = ["bug", "report", "draft", "notes"]
+source = "plugins/bug-report"
+
+[[plugin]]
+id = "plan-to-task"
+name = "Plan to Task"
+version = "0.1.0"
+description = "Turn a plan, or the part of it that you select, into a task draft with a checklist, in a new Thread that nothing is sent from"
+author = "Cursio"
+license = "MIT"
+capabilities = ["actions"]
+tags = ["plan", "task", "checklist", "thread"]
+source = "plugins/plan-to-task"

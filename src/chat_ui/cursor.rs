@@ -153,6 +153,9 @@ pub(super) struct Spans {
     laid: Vec<(usize, f32)>,
     /// Where the pointer was last let go over the list (`note_up`).
     up: Option<Point<Pixels>>,
+    /// The item that the last press over the list was on, as the rows stood when it was pressed (`note_down`): a drag over words began there, and what it selected is of one message only where it ends in the
+    /// same one (`look_at_selection`).
+    down: Option<usize>,
 }
 
 /// How much of a card that is out of sight must be over the list for it to come into sight: this many points, or all of it where it is lower.
@@ -408,6 +411,16 @@ impl Spans {
     /// Where the pointer was last let go over the list, if it was.
     pub(super) fn last_up(&self) -> Option<Point<Pixels>> {
         self.up
+    }
+
+    /// The pointer was pressed over the list at `at`: the item whose row it is on, as the rows stand now, is where a drag begins.
+    pub(super) fn note_down(&mut self, at: Point<Pixels>) {
+        self.down = self.row_at(f32::from(at.y));
+    }
+
+    /// The item that the last press was on, once: a selection that the keyboard makes comes after no press of its own, and finds none.
+    pub(super) fn take_down(&mut self) -> Option<usize> {
+        self.down.take()
     }
 
     /// Where the left and the right of the list were drawn the last time, in the window's points: none before it has been drawn.
@@ -872,13 +885,17 @@ pub(super) struct Picked {
     pub pressed: bool,
     pub row: Option<(usize, f32)>,
     pub actions: Vec<selection::BarAction>,
+    /// The item and whose message it is, where what was selected lies in ONE message (the drag began and ended in it): the only words that the lines of a plugin are offered for (`plugin_acts`).
+    pub one: Option<(usize, crate::plugin_message::Role)>,
+    /// The words that `selection_lies_in` was last asked of, and what it said: the bar asks again only when the selected words change.
+    pub more_checked: Option<(String, bool)>,
 }
 
 impl Picked {
     /// The bar over `text` at `at`, as it is when the pointer is let go: with the two buttons that every bar has (the row it was let go in
     /// gives the rest, `selection::bar_actions`), in no row yet (the first frame that draws it says which), and not seen to be held.
     pub(super) fn new(text: impl Into<String>, at: Point<Pixels>) -> Self {
-        Picked { text: text.into(), at, seen: false, pressed: false, row: None, actions: vec![selection::BarAction::Quote, selection::BarAction::Copy] }
+        Picked { text: text.into(), at, seen: false, pressed: false, row: None, actions: vec![selection::BarAction::Quote, selection::BarAction::Copy], one: None, more_checked: None }
     }
 }
 
@@ -949,6 +966,7 @@ impl ChatView {
     /// once the text has had its say in the matter.
     pub(super) fn look_at_selection(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.spans.borrow_mut().note_up(at);
+        let began_in = self.spans.borrow_mut().take_down();
         let view = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
             view.update(cx, |this, cx| {
@@ -956,9 +974,26 @@ impl ChatView {
                 // Whatever the drag took, the window's selection that is there is made here: the list is held for it (`selection_holds_the_list`).
                 this.selection_holds = gpui_kit::base::TextSelection::has_selection(window, cx);
                 let row = this.spans.borrow().row_at(f32::from(at.y));
-                let actions = row
+                let mut actions = row
                     .and_then(|ix| this.terminal.read(cx).chat().and_then(|log| log.items.get(ix).filter(|item| selection::bar_for(item)).map(selection::bar_actions)))
                     .unwrap_or_default();
+                // What the lines of a plugin are given is the words of ONE message that a person selected: a drag that began in the row where it ends, over a message that is complete. The bar has the one
+                // button `More` for them only where a plugin that runs offers a line for those words.
+                let one = row.filter(|ix| began_in == Some(*ix)).and_then(|ix| {
+                    let log = this.terminal.read(cx).chat()?;
+                    if chat_msgs::in_flight(log, ix) {
+                        return None;
+                    }
+                    match log.items.get(ix)? {
+                        Item::Said(_) => Some((ix, crate::plugin_message::Role::Agent)),
+                        Item::User { queued: false, .. } => Some((ix, crate::plugin_message::Role::User)),
+                        _ => None,
+                    }
+                });
+                let one = one.filter(|(_, role)| !actions.is_empty() && !this.act_lines(plugin_acts::ActWhat::Message(crate::plugin_host::actions::OnMessage::Selection, *role), cx).is_empty());
+                if one.is_some() {
+                    actions.push(selection::BarAction::More);
+                }
                 // What the window selects is an answer's; his words are selected by themselves (`selection::HisWords`), and the one that is
                 // newer has the bar: a window's selection that is there has been made after the press that let go of his. Its words are
                 // read by the frames (`Picked`): the kit has not painted the end of the drag yet.
@@ -973,7 +1008,7 @@ impl ChatView {
                 };
                 this.picked = selected.then(|| {
                     let top = row.and_then(|ix| this.spans.borrow().top_of(ix).map(|top| (ix, top)));
-                    Picked { actions, row: top, ..Picked::new("", at) }
+                    Picked { actions, row: top, one, ..Picked::new("", at) }
                 });
                 cx.notify();
             })
@@ -1038,6 +1073,7 @@ impl ChatView {
             }
             selection::BarAction::Copy => cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text)),
             selection::BarAction::Read => self.read_from_selection(&text, cx),
+            selection::BarAction::More => self.open_selection_acts(text, window, cx),
         }
     }
 
@@ -1140,12 +1176,28 @@ impl ChatView {
         if moved {
             self.picked = None;
         }
+        // The button for the lines of plugins is on the bar only while the words that are selected lie, all of them, in the one message that the drag was in: a selection that reaches into the rows next to it
+        // (a shift-click, select-all) is words of more than one message, and a plugin is given the words of one.
+        let more_ok = match self.picked.as_ref().map(|picked| (picked.one, picked.text.clone(), picked.more_checked.clone())) {
+            Some((Some((ix, _)), text, checked)) if !text.is_empty() => match checked {
+                Some((words, ok)) if words == text => ok,
+                _ => {
+                    let ok = self.selection_lies_in(ix, &text, cx);
+                    if let Some(picked) = self.picked.as_mut() {
+                        picked.more_checked = Some((text, ok));
+                    }
+                    ok
+                }
+            },
+            _ => false,
+        };
         let Some(Picked { text, at, actions, .. }) = self.picked.as_ref().filter(|picked| !picked.text.is_empty()) else {
             // A script that is told the controls is told what was drawn last, and a bar that is gone is not where it was.
             crate::probe::forget_named("chat-selection-");
             return None;
         };
-        let (text, at, actions) = (text.clone(), *at, actions.clone());
+        let (text, at) = (text.clone(), *at);
+        let actions: Vec<selection::BarAction> = actions.iter().copied().filter(|action| *action != selection::BarAction::More || more_ok).collect();
         let theme = self.theme;
         let view = cx.entity().downgrade();
         // The pane that the words are in gives the bar its room: it keeps `S2` from the pane's edges and is never wider than the pane, and
@@ -1192,7 +1244,10 @@ impl ChatView {
                         let text = text.clone();
                         view.update(cx, |this, cx| {
                             this.run_bar_action(action, text, window, cx);
-                            this.let_go_of_selection(window, cx);
+                            // `More` opens a menu that has the keyboard and lets go of the selection itself: the step back to the field would take the keyboard from the menu.
+                            if action != selection::BarAction::More {
+                                this.let_go_of_selection(window, cx);
+                            }
                         })
                         .ok();
                     })

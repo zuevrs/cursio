@@ -2644,6 +2644,60 @@ These terminals left settings on this Mac. Read shows what would come along; not
 SETTINGS · APPEARANCE	НАСТРОЙКИ · ВНЕШНИЙ ВИД
 The settings file is copied first	Сначала копируется файл настроек
 Undo import	Отменить импорт
+# src/plugin_host/actions.rs, src/settings_ui/plugins_page.rs: the word `actions` on the turn-on card of a plugin that adds lines to the menus of a message and of the draft
+Actions	Действия
+the words that you select, one message or your draft, only when you pick its line; what it makes is shown to you first, and nothing is changed, copied or sent until you say yes	слова, которые вы выделяете, одно сообщение или ваш черновик — только когда вы выбираете его пункт; то, что получилось, сначала показывается вам, и ничего не меняется, не копируется и не отправляется, пока вы не согласитесь
+# src/workspace/plugin_actions.rs and src/plugin_action/material.rs: two lines of one menu that carry one title are told apart by the plugin's name; the size of what a plugin was given and what it is of
+{} · {}	{} · {}
+# src/chat_ui/plugin_acts.rs: the card over the field for what a plugin made of the words that were chosen, and the quiet lines when it did not
+{} (whole draft)	{} (весь черновик)
+{} took too long, so nothing was done	Плагин {} не успел ответить, поэтому ничего не сделано
+{} has no code for that line, so nothing was done	У плагина {} нет кода для этого пункта, поэтому ничего не сделано
+{} is not running, so nothing was done	Плагин {} не запущен, поэтому ничего не сделано
+{} could not do that, so nothing was done	Плагин {} не смог это сделать, поэтому ничего не сделано
+Select some words of the draft first	Сначала выделите слова в черновике
+{}: {}	{}: {}
+{} had nothing to make	Плагину {} нечего было предложить
+{} made nothing: {}	Плагин {} ничего не предложил: {}
+{} made no change	Плагин {} ничего не изменил
+Asking {}...	Запрос к плагину {}...
+Given to the plugin: {}	Передано плагину: {}
+{} says: {}	{} пишет: {}
+{} made this	Результат плагина {}
+Draft changed by {}	Черновик изменён плагином {}
+{n} hidden character left out	{n} скрытый символ убран	{n} скрытых символа убрано	{n} скрытых символов убрано
+# src/plugin_action/anchors.rs: why the chips of a draft cannot go to a plugin and come back
+The draft changed, so it was not sent to the plugin	Черновик изменился, поэтому плагину он не передан
+A chip of the draft is half selected: select all of it or none of it	Метка в черновике выделена не целиком: выделите её полностью или совсем не выделяйте
+The draft has too many chips for a plugin: select a part of it	В черновике слишком много меток для плагина: выделите его часть
+The words hold a character that is kept for chips	В тексте есть символ, зарезервированный для меток
+It did not keep the chips of the draft as they were	Плагин не сохранил метки черновика как были
+# src/plugin_action/bind.rs: why a plugin's answer was dropped
+The Thread changed, so the plugin's answer was dropped	Тред изменился, поэтому ответ плагина отброшен
+The account changed, so the plugin's answer was dropped	Аккаунт изменился, поэтому ответ плагина отброшен
+The words changed, so the plugin's answer was dropped	Текст изменился, поэтому ответ плагина отброшен
+The selection changed, so the plugin's answer was dropped	Выделение изменилось, поэтому ответ плагина отброшен
+The plugin is not on any more, so its answer was dropped	Плагин больше не включён, поэтому его ответ отброшен
+The plugin took too long, so nothing was done	Плагин не успел ответить, поэтому ничего не сделано
+# src/plugin_action/material.rs: what a plugin was given
+Nothing is chosen to give to the plugin	Для плагина ничего не выбрано
+The draft is too long for a plugin ({} KiB at most): select a part of it	Черновик слишком длинный для плагина (не больше {} КиБ): выделите его часть
+the selected words of a message	выделенные слова сообщения
+one message	одно сообщение
+your draft	ваш черновик
+the selected words of your draft	выделенные слова вашего черновика
+{n} character	{n} символ	{n} символа	{n} символов
+# src/plugin_action/outcome.rs: what a plugin answered that is not words
+It answered with something that is not words	Плагин ответил не текстом
+It answered with more than words	Плагин ответил не только текстом
+It made more than {} KiB, which is too long	Плагин выдал больше {} КиБ: это слишком много
+# src/plugin_action/preview.rs: where the words that a plugin made would go
+In place of your whole draft	На месте всего вашего черновика
+In place of the selected words of your draft	На месте выделенных слов вашего черновика
+Into your draft	В ваш черновик
+In a new Thread, not sent	В новом Треде, не отправлено
+On the clipboard	В буфер обмена
+Put in draft	Вставить в черновик
 # src/plugin_host/messages.rs
 draws what you and an agent say in a Thread, one message at a time	рисует то, что вы и агент говорите в Треде, по одному сообщению
 Draw the messages of Threads	Рисовать сообщения Тредов

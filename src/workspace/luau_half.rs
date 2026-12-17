@@ -190,6 +190,15 @@ impl Workspace {
         true
     }
 
+    /// A line that a plugin added to a menu of words is run when the plugin is code that runs in this window: the half calls its function with the words that were chosen and says what it answered
+    /// (`Said::Acted`). Whether it was asked.
+    pub(super) fn luau_act(&mut self, plugin: &str, function: &str, ticket: u64, argument: serde_json::Value) -> bool {
+        let code = self.plugins.iter().any(|known| known.id == plugin && known.kind == PluginKind::Luau);
+        let Some(half) = self.plugin_state.luau.half.as_ref().filter(|_| code && self.machine.is_none()) else { return false };
+        half.send(Order::Act { plugin: plugin.to_string(), function: function.to_string(), ticket, argument });
+        true
+    }
+
     /// What the half said: what the code drew is drawn as what a program drew is, and how the plugins stand is laid over the list.
     fn luau_said(&mut self, said: Said, window: &mut Window, cx: &mut Context<Self>) {
         match said {
@@ -221,6 +230,7 @@ impl Workspace {
                 };
                 self.plugin_fence_answer(token, drawn, None, cx);
             }
+            Said::Acted { ticket, answer } => self.plugin_act_answer(ticket, answer, cx),
         }
     }
 
@@ -253,6 +263,10 @@ impl Workspace {
     }
 
     pub(super) fn luau_block(&mut self, _token: u64, _plugin: &str, _lang: &str, _source: &str) -> bool {
+        false
+    }
+
+    pub(super) fn luau_act(&mut self, _plugin: &str, _function: &str, _ticket: u64, _argument: serde_json::Value) -> bool {
         false
     }
 }

@@ -45,6 +45,9 @@ pub enum Order {
     Ask { token: u64, plugin: String, function: String, argument: serde_json::Value },
     /// A block of an answer written in `lang` is to be drawn by plugin `plugin`: `source` is the text between its fences and all that the plugin is given. The answer comes back as `Said::Block` with the same `token`.
     Block { token: u64, plugin: String, lang: String, source: String },
+    /// A line of plugin `plugin` that acts on words that a person chose (`plugin_action`): its function `function` is called with `argument`, which holds those words and nothing else of the Thread. `ticket`
+    /// is the Thread's own number for the asking, given back with the answer.
+    Act { plugin: String, function: String, ticket: u64, argument: serde_json::Value },
 }
 
 /// What the half tells the window.
@@ -65,6 +68,9 @@ pub enum Said {
     Answer { token: u64, plugin: String, answer: Result<serde_json::Value, Told> },
     /// What a plugin made of the block that was asked of it (`Order::Block`).
     Block { token: u64, answer: Answer },
+    /// What a plugin's function answered for asking `ticket`: the answer as the code gave it, or why there is none (`code: words`). It is read as words by the Thread (`plugin_action::outcome`),
+    /// which is where the Thread it was asked for is known.
+    Acted { ticket: u64, answer: Result<serde_json::Value, String> },
 }
 
 /// The half: its orders go to a thread that it keeps.
@@ -147,6 +153,11 @@ fn serve(inbox: &mpsc::Receiver<Order>, told: impl Fn(Said)) {
             Ok(Order::Block { token, plugin, lang, source }) => {
                 let (answer, effects) = host.block(&plugin, &lang, &source, Instant::now());
                 told(Said::Block { token, answer });
+                effects
+            }
+            Ok(Order::Act { plugin, function, ticket, argument }) => {
+                let (answer, effects) = host.act(&plugin, &function, argument, Instant::now());
+                told(Said::Acted { ticket, answer: answer.map_err(|refusal| refusal.to_string()) });
                 effects
             }
             Err(RecvTimeoutError::Timeout) => Vec::new(),

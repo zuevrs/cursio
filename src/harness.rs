@@ -207,6 +207,9 @@
 //! chatstart CMD       start a chat as the window does: a new pane, in the place of the one in front, whose shell is given CMD
 //!                     (`cursio acp ... -- agent`). The pane has a key of its own, which the conversation is heard by; a
 //!                     `cursio acp` that `type` puts into a plain pane has none and is no chat
+//! plugindraft ID LINE [selection]   the line LINE of the plugin ID in the menu of the field of the Thread in front, pressed as a person presses it (an offscreen build; the menu is
+//!                     the system's and no script can press a line of it); `selection` is for the words that are selected in the field, else it is for all of the draft. The line is looked
+//!                     for among those that plugins offer now, so a plugin that is not on, or has no such line, is told as one quiet line in the Thread
 //! startpage [split [down]]   a new tab that is the page of tiles, as the plus makes it where a new tab is a Thread (a scripted run's new tab is a Terminal
 //!                     unless the config says `new_tab = "thread"`, so a script that wants the page for the first frame says this instead); with
 //!                     `split` the Thread in front is split to the right and the new pane is the page, as Split right does where a new tab is a Thread,
@@ -1154,6 +1157,19 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = window.update(cx, |_, _, cx| {
                         if let Some(workspace) = front(&shell, cx) {
                             workspace.update(cx, |workspace, cx| workspace.attach_files(&paths, cx));
+                        }
+                    });
+                }
+                // A line that a plugin added to the menu of the field, pressed by name: the field's menu is the system's, which no script can press a line of.
+                #[cfg(feature = "offscreen")]
+                "plugindraft" => {
+                    let words = split_words(rest);
+                    let _ = window.update(cx, |_, _, cx| {
+                        // The Thread is pressed outside the window's own update: the press asks the window which plugins offer a line.
+                        let chat = front(&shell, cx).and_then(|workspace| workspace.read(cx).chat_in_front());
+                        if let (Some(chat), Some(plugin), Some(line)) = (chat, words.first(), words.get(1)) {
+                            let selection = words.get(2).is_some_and(|word| word == "selection");
+                            chat.update(cx, |chat, cx| chat.press_draft_transform(plugin, line, selection, cx));
                         }
                     });
                 }

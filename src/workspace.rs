@@ -146,6 +146,7 @@ mod roster_card;
 #[cfg(test)]
 mod roster_logic_tests;
 pub(crate) mod plugins;
+mod plugin_actions;
 mod plugin_viewers;
 #[cfg(feature = "luau")]
 mod plugin_messages;

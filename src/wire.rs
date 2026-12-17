@@ -3230,6 +3230,8 @@ mod tests {
             composer_actions: vec![crate::plugin_proto::PluginComposerActionSpec { id: "ask".into(), title: "Ask".into(), icon: String::new() }],
             file_viewers: vec![],
             openers: vec![crate::plugin_proto::PluginOpenerSpec { id: "tables".into(), title: "Tables".into(), glob: vec!["*.sqlite".into()] }],
+            message_actions: vec![],
+            draft_transforms: vec![],
             last_build: None,
             unknown: vec![],
             ignored_note: None,
