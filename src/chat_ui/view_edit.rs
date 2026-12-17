@@ -95,6 +95,10 @@ impl ChatView {
             }
             return;
         }
+        // Refused before anything is changed where the Thread cannot be taken back: the files are not put back, the list is not cut and the field keeps its words (`back_refused`).
+        if self.back_refused(ix, cx) {
+            return;
+        }
         // What he said is read before anything is changed: the cut takes it from the list.
         let user_restore = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix));
         self.revert_files_then(ix, force_overwrite, window, cx, move |this, keep, files_stay, window, cx| {
@@ -300,13 +304,19 @@ impl ChatView {
     /// (`revert_bar`): nothing is taken back until it is confirmed. Where nothing was kept, there is nothing to tell, and the conversation is
     /// taken back at once, as it always was.
     pub(crate) fn begin_revert(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // A question about files is no use where the Thread cannot go back at all.
+        if self.back_refused(ix, cx) {
+            return;
+        }
+        // Nor where it is at work: the arrow under a message is not offered then, but the pinned card's is drawn, and what it gets is the window's answer at once (`revert_to_here`).
+        let at_work = self.terminal.read(cx).chat().is_some_and(|log| !log.over && (log.working.is_some() || log.asked().is_some()));
         let turns = self
             .terminal
             .read(cx)
             .chat()
             .map(|log| crate::chat_checkpoint::turns_to_undo(&log.items, Self::turn_keep_for_revert(&log.items, ix)))
             .unwrap_or_default();
-        if !self.local || turns.is_empty() {
+        if !self.local || turns.is_empty() || at_work {
             self.revert_to_here(ix, false, window, cx);
             return;
         }
@@ -653,8 +663,21 @@ impl ChatView {
             .filter(|log| log.items.get(ix).is_some_and(|item| edit_box::editable(item, &chat_msgs::Now::of(log))))
             .map(|log| edit_box::edit_plan(&log.items, ix, self.local));
         let Some(plan) = plan else {
-            // The message is not there to be said again any more (a turn began, or the list changed under the box).
+            // The message is not there to be said again any more (a turn began, the Thread went down, or the list changed under the box). The Thread says which of the first two it is,
+            // and the words stay as that message's edit draft for when the box is opened again (`close_edit`).
+            let why = self.terminal.read(cx).chat().map(crate::chat_branch::Session::of).and_then(|now| {
+                if !now.open {
+                    Some(Reason::BackNeedsOpenThread)
+                } else if now.busy {
+                    Some(Reason::EditNeedsIdleAgent)
+                } else {
+                    None
+                }
+            });
             self.close_edit(Some(window), cx);
+            if let Some(why) = why {
+                self.terminal.update(cx, |terminal, cx| terminal.note(why.at(Spot::Note), cx));
+            }
             return;
         };
         if plan.files_at_stake.is_empty() {
@@ -685,6 +708,10 @@ impl ChatView {
         let say = chat::Input::Say { text: words.clone(), files: files.clone() };
         if chat::too_long_to_say(&say) {
             self.terminal.update(cx, |terminal, cx| terminal.note(Reason::NotSentTooLong.at(Spot::Note), cx));
+            return false;
+        }
+        // Where the Thread cannot go back (the window has no program to start the agent again), nothing is cut and the box stays as it is: the words are the person's.
+        if self.back_refused(ix, cx) {
             return false;
         }
         if put_back {

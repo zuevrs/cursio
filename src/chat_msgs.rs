@@ -69,6 +69,21 @@ impl Action {
             Action::AddToThread => None,
         }
     }
+
+    /// The line for the tip as the session of this Thread would do the move: a branch or a way back that is made from a summary says so before it is pressed
+    /// (`chat_branch::Way`), and the agent's own ways say what `about` always said. Where the window has no way to tell (a view with no window round it), `about`.
+    pub fn about_in(self, ways: Option<&crate::chat_branch::Ways>) -> Option<&'static str> {
+        use crate::chat_branch::Way;
+        let Some(ways) = ways else { return self.about() };
+        match self {
+            Action::Fork => match ways.fork {
+                Ok(way @ Way::Summary) => way.fork_note(),
+                _ => self.about(),
+            },
+            Action::Revert => ways.back.ok().and_then(Way::back_note),
+            _ => self.about(),
+        }
+    }
 }
 
 /// The state of the conversation, as far as what is offered goes.
@@ -84,8 +99,9 @@ pub struct Now {
 
 impl Now {
     pub fn of(log: &ChatLog) -> Now {
-        // A fork is of a session that is known by its id: the agent says which once it has one.
-        Now { open: log.ready && !log.over, busy: log.working.is_some() || log.asked().is_some(), can_fork: log.can_fork && log.session.is_some() }
+        // A fork is of a session that is known by its id: the agent says which once it has one. What it said it can do counts while its session is up (`chat_branch::Session::of`).
+        let session = crate::chat_branch::Session::of(log);
+        Now { open: session.open, busy: session.busy, can_fork: session.forks && session.named }
     }
 }
 
@@ -127,7 +143,9 @@ pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
         }
         Item::Said(text) if !text.trim().is_empty() => {
             out.push(Action::Copy);
-            if !in_flight && now.open && now.can_fork {
+            // A branch is not made while a turn goes on, whichever answer it is under: the window answers that press with "is at work" (`fork_pane_from`), so it is not offered then,
+            // as the arrow back is not (above).
+            if !in_flight && now.open && !now.busy && now.can_fork {
                 out.push(Action::Fork);
             }
         }
@@ -1175,6 +1193,16 @@ mod tests {
         assert!(!actions(&said("hello"), false, forking).contains(&Revert));
         assert_eq!(actions(&said("hello"), false, IDLE), [Copy]);
         assert_eq!(actions(&said("hello"), false, forking), [Copy, Fork]);
+    }
+
+    #[test]
+    fn a_fork_is_not_offered_under_any_answer_while_a_turn_goes_on() {
+        use Action::*;
+        // An answer of an earlier turn is no exception: the window answers a press on it with "is at work" (`fork_pane_from`), so it is not offered under it while the agent works.
+        assert_eq!(actions(&said("hello"), false, Now { can_fork: true, ..BUSY }), [Copy]);
+        // The answer of the turn that goes on has none either (`in_flight`), and the same answer at rest has it again.
+        assert_eq!(actions(&said("hello"), true, Now { can_fork: true, ..IDLE }), [Copy]);
+        assert_eq!(actions(&said("hello"), false, Now { can_fork: true, ..IDLE }), [Copy, Fork]);
     }
 
     #[test]

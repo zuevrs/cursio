@@ -316,6 +316,8 @@ mod chat_checkpoint;
 #[cfg(feature = "gui")]
 mod chat_offer;
 #[cfg(feature = "gui")]
+mod chat_branch;
+#[cfg(feature = "gui")]
 mod chat_msgs;
 #[cfg(feature = "gui")]
 mod chat_states;

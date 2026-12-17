@@ -635,8 +635,16 @@ impl Workspace {
             carry: if kind == PaneMenuKind::Screen {
                 Vec::new()
             } else {
-                let mut carry: Vec<MenuLine> =
-                    self.carry_lines(id, cx).into_iter().map(|(label, key, what)| MenuLine::new(label, key, "", LineDo::Carry(what))).collect();
+                // A fork that the agent has no way to make itself begins a new session from a summary of the Thread: the line says so before it is pressed.
+                let by_summary = self.carry_forks_by_summary(id, cx);
+                let mut carry: Vec<MenuLine> = self
+                    .carry_lines(id, cx)
+                    .into_iter()
+                    .map(|(label, key, what)| {
+                        let note = if by_summary && matches!(what, Carry::Fork) { tr!("from a summary") } else { "" };
+                        MenuLine { note, ..MenuLine::new(label, key, "", LineDo::Carry(what)) }
+                    })
+                    .collect();
                 // A side is asked of a Thread, whichever way its agent forks, so its line is not one of the carries: it is added here, under
                 // them, for a Thread that may have a side (or has its card open).
                 if self.side_thread_in(id, cx).is_some() {

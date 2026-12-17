@@ -77,6 +77,8 @@ mod access;
 // source for each (`set_where_source`, `set_branch_source`).
 mod branch_chip;
 pub use branch_chip::{BranchChip, BranchTone, WhereNow, branch_dot};
+// What the Thread's session can do from a message (`Fork from here`, `Go back to here`), as the window says it: what the strip offers and explains, and the refusal of the arrow before anything is changed.
+mod branch_ways;
 // The line over the field that says the folder is on another branch than the Thread.
 mod branch_notice;
 pub use branch_notice::{CheckoutAnswer, CheckoutWay};
@@ -1664,6 +1666,8 @@ pub struct ChatView {
     card_reply: Option<card_reply::Waiting>,
     /// The offer to compact a quiet Thread (`compact_offer.rs`): where the window says whether it offers, and the quiet that was answered.
     compact: compact_offer::Memory,
+    /// What the window says the session can do from a message, for the strip under it and the arrow's refusals (`branch_ways.rs`).
+    branch_ways: branch_ways::Memory,
     /// What a Task may cost and what this Thread's Task has cost (`budget_guard.rs`): the window pushes the number, and the Thread looks at the cost at each program news.
     budget: budget_guard::Memory,
     /// What the window says of the go-on by hand of the stop at a row, asked while the limit line draws (`resume_at.rs`): none where nothing gave it, which offers nothing.
@@ -2587,6 +2591,7 @@ impl ChatView {
             leaving: None,
             card_reply: None,
             compact: compact_offer::Memory::default(),
+            branch_ways: branch_ways::Memory::default(),
             budget: budget_guard::Memory::of(config_of_the_thread().task_budget()),
             resume_source: None,
             started_source: None,

@@ -69,6 +69,11 @@ table! {
     EditNeedsIdleAgent: [Note] tr_const!("The agent is at work: wait or stop it first");
     /// Shift-Command-I where no message of the person can be taken back: none was said yet, or the agent is not up.
     NothingToEdit: [Note] tr_const!("There is no message of yours to edit here");
+    /// `Go back to here`, or Send in the box that edits a message, over a Thread that the window has no program to start again (a Thread that was restored without its line, an agent that was taken away): going back
+    /// would end the session that the Thread has and begin none, so nothing is cut and the field keeps what it holds (`chat_branch::Refusal::NoProgram`).
+    NoWayBack: [Note] tr_const!("This agent cannot be started again here, so nothing was taken back");
+    /// The same where the Thread is not up: its program is starting or has ended, and it says what it can do only when it is up (`chat_branch::Refusal::NotUp`).
+    BackNeedsOpenThread: [Note] tr_const!("The Thread is not up yet: go back to a message once it is ready");
     /// A message of more than half of what the program takes as one command (`chat::too_long_to_say`), from the field, the box of an edit, a held first message or the card's answer: it stays in the field.
     NotSentTooLong: [Note, Card] tr_const!("Not sent: too long for one message, cut it or attach it as a file");
     /// A press on a link of a Thread whose address is of a kind that Cursio does not start (an application's own scheme such as `shortcuts://` or `smb://`): it opens nothing.

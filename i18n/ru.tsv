@@ -6527,6 +6527,10 @@ Fork from here	Ответвить отсюда
 Send now	Отправить сейчас
 Ask an agent to review…	Попросить агента сделать ревью…
 Branch a new Thread seeded up to this turn	Ответвить новый Тред, заполненный до этого хода
+The new Thread starts from a summary of this one up to this turn: the agent does not remember it word for word	Новый Тред начнётся со сводки этого Треда до этого хода: агент не помнит его дословно
+The agent keeps what was said before this message and forgets what came after it	Агент сохранит всё, что было сказано до этого сообщения, и забудет всё, что было после него
+This agent cannot go back in its own session: it starts again here from a summary of what was said before this message	Этот агент не умеет возвращаться в своей сессии: он начнёт заново здесь со сводки того, что было сказано до этого сообщения
+from a summary	по сводке
 Ask the agent to stop, and say this first. The others stay queued	Попросить агента остановиться и сначала сказать это. Остальные остаются в очереди
 Another agent reads this turn, and only reads	Другой агент читает этот ход, и только читает
 > (and {n} more line, not quoted)	> (и ещё {n} строка, не процитирована)	> (и ещё {n} строки, не процитированы)	> (и ещё {n} строк, не процитированы)
@@ -10465,6 +10469,8 @@ Last turn: {said}	Последний ход: {said}
 {tokens} not cached	{tokens} без кэша
 This agent has no other thinking level to go to	У этого агента нет другого уровня размышлений
 There is no message of yours to edit here	Здесь нет вашего сообщения, которое можно править
+This agent cannot be started again here, so nothing was taken back	Этого агента нельзя здесь запустить заново, поэтому ничего не возвращено
+The Thread is not up yet: go back to a message once it is ready	Тред ещё не запущен: вернитесь к сообщению, когда он будет готов
 A window that the page opened by itself was blocked	Окно, которое страница открыла сама, заблокировано
 Not sent: too long for one message, cut it or attach it as a file	Не отправлено: слишком длинное для одного сообщения, сократите его или приложите файлом
 That link was not opened: Cursio opens web, mail and file links only	Ссылка не открыта: Cursio открывает только веб-ссылки, почту и файлы

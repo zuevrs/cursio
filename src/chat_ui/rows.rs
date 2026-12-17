@@ -1273,7 +1273,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     }
     let facts = strip_facts(ix, item, view, cx).filter(|facts| !facts.actions.is_empty());
     let can_edit = facts.as_ref().is_some_and(|facts| facts.can_edit);
-    let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, theme, view));
+    let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, facts.back_note, theme, view));
     let corner = facts.as_ref().map(|facts| message_corner(ix, facts, questions.is_some(), theme, view, cx));
     // Files alone have no card to hold the corner: it is under their cards, at the right.
     let has_words = !text.trim().is_empty();
@@ -1571,7 +1571,7 @@ pub(super) fn edit_row(
 ) -> AnyElement {
     let (field, files, keyed, has_words) = editing;
     let facts = strip_facts(ix, item, view, cx);
-    let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, theme, view));
+    let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, facts.back_note, theme, view));
     let paths: Vec<&str> = files.iter().map(String::as_str).collect();
     let called = pasted_names(&paths, &pasted_dir());
     let pastes = paste_chip::names(&paths);

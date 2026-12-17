@@ -202,6 +202,8 @@ mod silent_start;
 mod undo_all_remote;
 // Going back to a message in a Thread whose files are on another computer: the conversation goes back and the person is told that no file was.
 mod revert_on_a_computer;
+// `Fork from here` and `Go back to here` follow what the session of the Thread can do from a message (`chat_branch`): offered, explained and refused by it.
+mod branch_ways;
 mod undo_scopes;
 mod undo_turns;
 // An undo of a turn tells the agent which files are back as they were, once, and only the ones that were put back (`undo_tells_agent.rs`).

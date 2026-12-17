@@ -80,7 +80,7 @@ const CORE: &[&str] = &[
 /// side, and the disk-image installer that `install_from_image` was is gone.
 const WINDOW: &[&str] = &[
     "access", "acp_registry", "actions", "agent_page", "agent_row", "agent_update_run", "alt_click", "app", "assets",
-    "backdrop", "blocks", "call_panel", "caption", "cede", "chat_checkpoint", "chat_msgs", "chat_states", "chat_ui", "code_look",
+    "backdrop", "blocks", "call_panel", "caption", "cede", "chat_branch", "chat_checkpoint", "chat_msgs", "chat_states", "chat_ui", "code_look",
     "compose", "computer_looks", "controls", "copy_flash", "copy_mode", "cursor_kit", "design", "diag_live", "diary",
     "dictation", "dock_icon", "dock_menu", "draft_editor", "echo_ahead", "editor", "element", "empty_steps", "family", "farwatch", "field",
     "file_icon_colour", "files", "files_list", "find_kit", "findbar", "font_smoothing", "forced_palette", "forward",

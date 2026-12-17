@@ -82,6 +82,8 @@ impl Workspace {
             let resume = workspace.clone();
             // Whether a quiet Thread that holds a lot offers to compact (`offer_compact`, `chat_ui/compact_offer.rs`).
             let compact = workspace.clone();
+            // What only the window knows of the session of this Thread for `Fork from here` and `Go back to here` (`chat_ui::branch_ways`): a program to start the agent again, a fork at a message.
+            let branching = workspace.clone();
             // What started the run that began this pane, when an Automation did: the one muted line at the head of the strip under the field (`chat_ui::started_by`).
             let started = workspace.clone();
             // Whether the tab list at the side says the plans itself in this frame: then the Thread leaves out its own line under the field (`chat_ui::limits_strip`).
@@ -107,6 +109,7 @@ impl Workspace {
                 chat.set_age_source(std::rc::Rc::new(move |cx: &gpui_kit::App, session: &str| quiet_for.upgrade()?.read(cx).session_age_of(session)), cx);
                 chat.set_compact_source(std::rc::Rc::new(move |cx: &gpui_kit::App| compact.upgrade().is_some_and(|workspace| workspace.read(cx).config.offer_compact)));
                 chat.set_started_source(std::rc::Rc::new(move |cx: &gpui_kit::App| started.upgrade()?.read(cx).started_by_of(id)));
+                chat.set_branch_ways_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branching.upgrade()?.read(cx).branch_facts(id, cx)));
                 chat.set_list_limits_source(std::rc::Rc::new(move |who: &str, cx: &gpui_kit::App| {
                     list_limits.upgrade().map(|workspace| workspace.read(cx).limits_here(who)).unwrap_or_default()
                 }));

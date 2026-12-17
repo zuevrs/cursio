@@ -641,6 +641,7 @@ impl ChatView {
         let back = view.clone();
         let go = view.clone();
         let flip = view.clone();
+        let ways = self.ways_at(at, cx);
         let revert = named(
             div()
                 .id("chat-sticky-revert-button")
@@ -652,7 +653,7 @@ impl ChatView {
                 .shaped(Form::Press)
                 .cursor_pointer()
                 .map(|arrow| crate::controls::fade_fill(arrow, pointed))
-                .tooltip(widgets::tip(Action::Revert.label(), Action::Revert.about(), None, theme))
+                .tooltip(widgets::tip(Action::Revert.label(), Action::Revert.about_in(ways.as_ref()), None, theme))
                 .on_click(move |_: &ClickEvent, window, cx| {
                     // The arrow lies over the card, which goes to its message on a press: a press on the arrow is the arrow's alone.
                     cx.stop_propagation();

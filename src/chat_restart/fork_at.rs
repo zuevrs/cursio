@@ -18,14 +18,23 @@ pub fn fingerprint(words: &str) -> String {
 pub fn point(log: &ChatLog, keep: usize) -> Option<ForkPoint> {
     let rows = &log.items[..keep.min(log.items.len())];
     let own = log.who.trim();
-    let at = rows.iter().rposition(|item| matches!(item, Item::Said(_)))?;
-    let Item::Said(words) = &rows[at] else { return None };
-    if words.trim().is_empty() || log.author_of(at).trim() != own {
-        return None;
-    }
+    let (_, words) = last_own_answer(log, keep)?;
     // The bridge counts the equal messages of the branch up to the message and with it, from the first: so does this, over the agent's own words only.
     let occurrence = rows.iter().enumerate().filter(|(ix, item)| matches!(item, Item::Said(other) if other == words) && log.author_of(*ix).trim() == own).count();
     Some(ForkPoint { fingerprint: fingerprint(words), occurrence })
+}
+
+/// The last answer before the cut that a fork at a message can be made at: the agent's own, and not blank (`point` has the rest of what it says of when there is none).
+fn last_own_answer(log: &ChatLog, keep: usize) -> Option<(usize, &String)> {
+    let rows = &log.items[..keep.min(log.items.len())];
+    let at = rows.iter().rposition(|item| matches!(item, Item::Said(_)))?;
+    let Item::Said(words) = &rows[at] else { return None };
+    (!words.trim().is_empty() && log.author_of(at).trim() == log.who.trim()).then_some((at, words))
+}
+
+/// Whether `point` would name a message at the cut `keep`: the same asking without the hash, for the strip under every message that is drawn.
+pub fn has_point(log: &ChatLog, keep: usize) -> bool {
+    last_own_answer(log, keep).is_some()
 }
 
 /// The line that runs a Thread, `command`, changed to fork the session `id` at `point` (`--fork ID --fork-point HASH:N`) in place of whatever it did with a session before it (go back to one with

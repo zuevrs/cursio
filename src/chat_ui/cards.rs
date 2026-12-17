@@ -2463,6 +2463,11 @@ pub(super) struct StripFacts {
     /// What the eye of `Ask an agent to review…` says while a review of this turn goes (`Reviewing with Codex`): the eye carries the mark that tells work and these words as its tip. None where
     /// no review of the turn goes.
     pub(super) reviewing: Option<String>,
+    /// What the session can do from this message, as the window says it (`branch_ways`): the tips of `Fork from here` and `Go back to here` say before the press when it is a summary. None where
+    /// no window says.
+    pub(super) ways: Option<crate::chat_branch::Ways>,
+    /// What the question under the message says of how the Thread is taken back, where that is not the agent's own rewind: the line under the files that would change.
+    pub(super) back_note: Option<&'static str>,
 }
 
 /// What the conversation says of the message at `ix` for its buttons; None where there is no conversation to read.
@@ -2476,6 +2481,16 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         // `workspace/forms.rs`): a button under a side's answer would do nothing, so a side has none (b2676). What it offers an answer is Copy and `Add to the Thread`.
         if this.thread_beside().is_some() {
             actions.retain(|action| *action != Action::Fork);
+        }
+        // What the session cannot do from here is not offered (`chat_branch`): a branch the window could not make, and an arrow that it would have to refuse after the rows were cut.
+        let ways = this.ways_at(ix, cx);
+        if let Some(ways) = &ways {
+            if ways.fork.is_err() {
+                actions.retain(|action| *action != Action::Fork);
+            }
+            if ways.back.is_err() {
+                actions.retain(|action| *action != Action::Revert);
+            }
         }
         let copied = says_copied(this.copied, ix, widgets::now());
         let focus = this.strips.borrow_mut().entry(ix).or_insert_with(|| cx.focus_handle()).clone();
@@ -2514,12 +2529,14 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
             None if this.editing.as_ref().is_some_and(|edit| edit.ix == ix) => Then::Send,
             None => Then::Revert,
         };
-        let can_edit = by_user && edit_box::editable(actual, &chat_msgs::Now::of(log));
+        // The pencil is a way back as well (what is said again goes to the session as a new turn after the cut), so it is offered where the arrow is.
+        let can_edit = by_user && edit_box::editable(actual, &chat_msgs::Now::of(log)) && ways.as_ref().is_none_or(|ways| ways.back.is_ok());
         let over = !by_user && this.slots.get(ix).is_some_and(|slot| slot.over);
         let lineless = over && super::list_slots::work_follows(&log.items, log.history, &this.slots, ix);
         let running = by_user && chat_msgs::turn_runs(log, ix);
         let reviewing = if actions.contains(&Action::Review) { this.review_going_at(ix, cx) } else { None };
-        Some(StripFacts { actions, copied, lineless, focus, confirm, stamp, stamped_at, worked, asking, then, can_edit, running, reviewing })
+        let back_note = ways.and_then(|ways| ways.back.ok()).and_then(crate::chat_branch::Way::back_note);
+        Some(StripFacts { actions, copied, lineless, focus, confirm, stamp, stamped_at, worked, asking, then, can_edit, running, reviewing, ways, back_note })
     })
     .ok()
     .flatten()
@@ -2687,7 +2704,7 @@ pub(super) fn pointer_here(ix: usize, view: &WeakEntity<ChatView>) -> AnyElement
 /// the time that its turn ended is quiet, right after the last button (one cluster at the left, not a column away at the other edge). What the user
 /// said has its buttons in the corner of its box instead (`user_row`).
 pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
-    let StripFacts { actions, copied, lineless, focus, confirm, stamped_at, worked, asking, then, reviewing, .. } = strip_facts(ix, item, view, cx)?;
+    let StripFacts { actions, copied, lineless, focus, confirm, stamped_at, worked, asking, then, reviewing, ways, back_note, .. } = strip_facts(ix, item, view, cx)?;
     // The sentence that the agent went on from to work has no line of buttons under it (`list_slots::work_follows`).
     if actions.is_empty() || lineless {
         return None;
@@ -2696,7 +2713,7 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
         .into_iter()
         .enumerate()
         .map(|(n, action)| {
-            let (name, label, about) = (action.name(), action.label(), action.about());
+            let (name, label, about) = (action.name(), action.label(), action.about_in(ways.as_ref()));
             let on = view.clone();
             // While a review of the turn goes, the eye carries the mark that tells work in the place of its picture, and says what goes on where it said `Ask an agent to review…`.
             let going = if action == Action::Review { reviewing.clone() } else { None };
@@ -2723,7 +2740,7 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
     // It says how long ago the answer was said, and its card says the date and how long the turn took (`Ago`).
     let time = stamped_at.map(|at| Ago { ix, at, worked, theme }.into_any_element());
     // While a question is under the message, its buttons stay in sight.
-    let questions = revert_questions(ix, confirm, asking, then, theme, view);
+    let questions = revert_questions(ix, confirm, asking, then, back_note, theme, view);
     // The line is a row of the answer's own, under its last line and always in the flow, so that the room for it is there whether the pointer is on the answer or not and no
     // row that comes after the answer takes it away or lies over it: the row after an answer is a step from this room, as it is from any row (`STRIP_HANG` is how far under the
     // answer's bottom edge the foot of the line stands).
@@ -2867,7 +2884,7 @@ pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool,
     let theme = user_box::corner_theme(theme);
     let pointed = user_box::pointed(&theme);
     let buttons = facts.actions.iter().copied().enumerate().map(|(n, action)| {
-        let (name, label, about) = (action.name(), action.label(), action.about());
+        let (name, label, about) = (action.name(), action.label(), action.about_in(facts.ways.as_ref()));
         let on = view.clone();
         let mut button = corner_button(("msg-action", ix * 8 + n), action_icon(action, facts.copied), theme, cx).key_context(crate::controls::stop_context(format!("msg-{name}-{ix}"))).on_click(move |event: &ClickEvent, window, cx| {
             cx.stop_propagation();
@@ -2914,8 +2931,8 @@ pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool,
 
 /// What stands under a message while taking it back is asked about or is in the way: what git says that putting the files back would
 /// change (`revert_bar`) and, where dirty files would be overwritten, the pill that asks whether to go on. None when nothing is asked.
-pub(super) fn revert_questions(ix: usize, confirm: Option<Vec<String>>, asking: Option<Preview>, then: Then, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
-    let bar = asking.map(|preview| revert_bar(ix, &preview, then, theme, view));
+pub(super) fn revert_questions(ix: usize, confirm: Option<Vec<String>>, asking: Option<Preview>, then: Then, note: Option<&'static str>, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
+    let bar = asking.map(|preview| revert_bar(ix, &preview, then, note, theme, view));
     let pill = confirm.map(|conflicts| revert_pill(ix, &conflicts, then, theme, view));
     (bar.is_some() || pill.is_some()).then(|| div().w_full().flex().flex_col().children(bar).children(pill).into_any_element())
 }
@@ -3023,7 +3040,7 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
 /// (`then` is `Then::Send`) it has a button between the two, which says the words and leaves the files (`msg-revert-keep-N`), and the way on
 /// says what it does in its words: "Undo files and send". The way on is "Undo" under a message that is only taken back: the card has the
 /// words of the one that ends a turn (`Undo all`), for the same thing, putting the files back (T3-10); the message's own arrow says "Go back to here".
-pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, note: Option<&'static str>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let (words, tone, files, ready) = match preview {
         Preview::Reading => (tr!("Checking what would change\u{2026}").to_string(), dim(theme), &[][..], false),
         Preview::Ready(files) if files.is_empty() => (crate::chat_checkpoint::preview_words(files), dim(theme), &[][..], true),
@@ -3114,7 +3131,9 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
                         .child(button("msg-revert-cancel", tr!("Cancel"), theme.pill_hover, crate::design::press(&theme), theme.text_dim, true)),
                 ),
         )
-        .children(list);
+        .children(list)
+        // Where the agent cannot take its own session back, the way on starts a new one from a summary: it is said here, before the way on is pressed.
+        .children(note.map(|words| named(div().w_full().min_w_0().text_color(dim(theme)).child(words), move || format!("msg-revert-note-{ix}"))));
     named(bar, move || format!("msg-revert-confirm-{ix}")).into_any_element()
 }
 

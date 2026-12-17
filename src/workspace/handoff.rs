@@ -86,8 +86,40 @@ impl Workspace {
     /// How the agent in a pane forks its session, when it does: what a chat knows is what its agent said it can do.
     fn pane_fork_route(&self, id: PaneId, source: &Source, cx: &gpui_kit::App) -> Option<Route> {
         let session = source.session.as_deref()?;
-        let chat = self.panes.get(&id)?.terminal.read(cx).chat().map(|log| Capabilities { fork: log.can_fork });
+        // What the agent said it can do counts while its session is up: a Thread whose program begins again has the words of the one before it until the new one says its own.
+        let chat = self.panes.get(&id)?.terminal.read(cx).chat().map(|log| Capabilities { fork: crate::chat_branch::Session::of(log).forks });
         handoff::fork_route_on(source.product, chat, session, self.program_kind_for(source.product.spec()))
+    }
+
+    /// What only the window knows of the session in a pane, for the strip under the messages of its Thread (`chat_branch`): whether the agent forks at a message, whether there is a program to
+    /// start it again with, and what goes along where the person chose nothing. None for a pane with no agent in it.
+    pub(super) fn branch_facts(&self, id: PaneId, cx: &gpui_kit::App) -> Option<crate::chat_branch::WindowFacts> {
+        let source = self.source_of_pane(id, cx)?;
+        Some(crate::chat_branch::WindowFacts {
+            at_a_message: self.can_fork_at(id, &source, cx),
+            starts: self.restart_command(id, &source, cx).is_some(),
+            default_mode: self.switch_default(),
+        })
+    }
+
+    /// The line that starts the agent of a Thread again in its pane's place (`restart_pane_from`, which says "cannot be started again here" where there is none): the one the Thread was started
+    /// with, else the agent's own line for a chat, else the line of an agent of its kind that this window can start as a chat.
+    fn restart_line(&self, started_with: Option<String>, source: Option<&Source>) -> Option<String> {
+        started_with.or_else(|| {
+            let source = source?;
+            source.product.chat(None).or_else(|| self.hand_off_targets(None).into_iter().find(|target| target.product == source.product && target.chat).map(|target| target.command))
+        })
+    }
+
+    /// `restart_line` for what a pane runs now.
+    fn restart_command(&self, id: PaneId, source: &Source, cx: &gpui_kit::App) -> Option<String> {
+        let started_with = self.panes.get(&id)?.terminal.read(cx).chat_command().map(str::to_string);
+        self.restart_line(started_with, Some(source))
+    }
+
+    /// Whether the line `Fork this session` of the menu of a pane makes a new session from a summary of its Thread, and not from the agent's own session (`fork_pane`).
+    pub(super) fn carry_forks_by_summary(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.source_of_pane(id, cx).is_some_and(|source| self.pane_fork_route(id, &source, cx).is_none())
     }
 
     /// The lines that a menu of a pane has for carrying its session on: a fork where the agent has a way, or where a brief of the session can be read to begin one (the hand-off
@@ -392,15 +424,7 @@ impl Workspace {
         }) else {
             return;
         };
-        let command = term_cmd.or_else(|| {
-            let source = source.as_ref()?;
-            source.product.chat(None).or_else(|| {
-                self.hand_off_targets(None)
-                    .into_iter()
-                    .find(|t| t.product == source.product && t.chat)
-                    .map(|t| t.command)
-            })
-        });
+        let command = self.restart_line(term_cmd, source.as_ref());
         let who_name = source
             .as_ref()
             .map(|s| s.product.name().to_string())
@@ -960,7 +984,8 @@ fn rewind_in_place_inputs(
     keep: usize,
     say: &Option<(String, Vec<String>)>,
 ) -> Option<Vec<chat::Input>> {
-    if log.over || !log.can_rewind {
+    // What the agent said it can do counts while its session is up (`chat_branch::Session::of`): a program that has not come up has not said it can take its session back.
+    if !crate::chat_branch::Session::of(log).rewinds {
         return None;
     }
     let mut inputs = vec![chat::Input::Truncate { keep }];
@@ -1073,6 +1098,9 @@ mod tests {
         );
 
         log.apply(chat::Event::Rewindable { can: true });
+        // The new fact (`chat_branch::Session::of`): what the agent said it can do counts while its session is up, so a program that has not come up has not said it can take its session back.
+        assert_eq!(rewind_in_place_inputs(&log, 2, &None), None, "a session that is not up is not rewound in place: it is started again");
+        log.apply(chat::Event::Hello { who: "omp".into(), cwd: "/p".into(), ready: true, session: Some("s1".into()) });
         assert_eq!(
             rewind_in_place_inputs(&log, 2, &None),
             Some(vec![chat::Input::Truncate { keep: 2 }]),
@@ -1096,3 +1124,6 @@ mod tests {
     }
 }
 
+// What the window says a session can do from a message: a full, a partial and an unavailable session, a switch of the agent and a program that begins again (`chat_branch`).
+#[cfg(all(test, feature = "offscreen"))]
+mod branch_capability_window_tests;
