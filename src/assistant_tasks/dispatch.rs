@@ -29,6 +29,7 @@ use crate::assistants::store::Store as People;
 use crate::config::Config;
 use crate::helper_worktree::{self, Called, Caller, Repo, Why};
 use crate::vendors::power::Level;
+use crate::worktree::Project;
 use std::path::{Path, PathBuf};
 
 /// What a start is made in: what is in hand about the agent now, the account it is signed in as on this Computer, and the settings.
@@ -190,6 +191,13 @@ impl Dispatcher<'_> {
         Ok(())
     }
 
+    /// Takes back a task that was not started: it ends as withdrawn and its brief is let go of. A task that works is not taken back (it is stopped, which leaves what it wrote), and one that
+    /// was taken back already stays so.
+    pub fn withdraw(&self, id: &OperationId) -> Result<(), Refused> {
+        self.tasks.change(|book, now| book.withdraw(id, now))?;
+        Ok(())
+    }
+
     /// Starts the task that was said yes to, once. A task that is running already answers with its Thread; a try that is being made answers that it is; one that a restart interrupted is looked
     /// for by its key and found or left for a person to say what became of it (`Book::reconcile`); anything else that is not waiting is refused.
     pub fn dispatch(&self, id: &OperationId, here: &Here<'_>) -> Result<Dispatched, Refused> {
@@ -348,8 +356,11 @@ impl Dispatcher<'_> {
             }
         };
         let Some(project) = looked.project.as_ref() else { return Err(Refused::Isolation("the project could not be looked at".to_string())) };
+        // The Worktree is made from the commit alone. What the project keeps out of git for itself (a `.env`, a login for a package registry, caches that were cloned) is not copied into the folder
+        // of an agent that is not the person: the brief is the only material that was previewed.
+        let bare = Project { carry: Vec::new(), caches: Vec::new(), include_folders: Vec::new(), ..project.clone() };
         let called = Called { name: None, task: Some(&op.title), tab: None, agent: Some(&op.executor.agent) };
-        let made = helper_worktree::make(project, &ready, &gated.cleared.folder, &called, here.config).map_err(|why| Refused::Isolation(super::one_line(&why)))?;
+        let made = helper_worktree::make(&bare, &ready, &gated.cleared.folder, &called, here.config).map_err(|why| Refused::Isolation(super::one_line(&why)))?;
         let place = Place {
             name: made.name,
             branch: made.branch,

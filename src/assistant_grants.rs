@@ -21,17 +21,51 @@
 //! - `scope`: the only words of what may be allowed. There is none for merging, publishing, pushing, answering the task's own permission questions, another account or another Project.
 //! - `confine`: whether an agent can be held to what a task was given; no until a starter says so, and never for an agent whose card cannot say how.
 //! - `packet`: the preview, everything a person is shown before they say yes, made once, sealed, and carrying nothing that it does not show. `refs`: the files it names, looked at again at the start.
+//! - `record`, `id`, `refusal`, `file`, `book`, `ledger`: one yes for one task (and its state), a standing rule, the log of ids and codes, the file they are kept in, the rules of every change, and the
+//!   handle that reads it and changes it under one turn so that a yes is used once.
+//! - `rule`: what a yes and a rule are held to while they stand (the assistant as it was, the project, the tie), and when they end.
+//! - `authority`: the door that the tasks ask, answered from the yes of that very task. `guard`: the one place a task leaves from, which takes the yes and checks what is sent against what was shown.
+//! - `handoffs`: the narrow door for a Thread and the window: offer, approve, decline, revoke, start, stop; and a person's opt-in rules.
+//!
+//! ## What is not enforced here, and is said so
+//!
+//! The guard refuses a message to a Thread that exists and an answer to its question: those are new words that no preview showed. Cursio does not put the child in a sandbox of its own: it is held by the
+//! agent's own mode, and only a starter that begins Threads in that mode may say so (`confine::Confinement`); until one does, nothing is handed over.
 
+pub mod authority;
+pub mod book;
 pub mod confine;
+pub mod file;
+pub mod guard;
+pub mod handoffs;
+pub mod id;
+pub mod ledger;
 pub mod packet;
+pub mod record;
 pub mod refs;
+pub mod refusal;
+pub mod rule;
 pub mod scope;
 
 #[cfg(test)]
+mod book_tests;
+#[cfg(test)]
 mod confine_tests;
+#[cfg(test)]
+mod file_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod handoffs_tests;
+#[cfg(test)]
+mod isolation_tests;
+#[cfg(test)]
+mod policy_tests;
+#[cfg(test)]
 mod refs_tests;
+#[cfg(test)]
+mod rig;
+#[cfg(test)]
+mod rules_tests;
 #[cfg(test)]
 mod scope_tests;

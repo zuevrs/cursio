@@ -164,6 +164,10 @@ impl Book {
         if one.start.is_some() {
             return Err(Fault::Starting { here: false });
         }
+        // The table of moves lets a task whose Thread was started end, and that is for a stop and for a result: such a task is never called "not started".
+        if !matches!(one.phase, Phase::Proposed | Phase::Waiting) {
+            return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "taken back" });
+        }
         let one = self.go(at, Phase::Ended, "taken back", now)?;
         one.outcome = Some(Outcome::Withdrawn);
         one.packet.text = None;

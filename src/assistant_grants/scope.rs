@@ -37,9 +37,6 @@ impl Action {
     }
 }
 
-/// What no grant and no rule ever allows, in the words that a preview says it in.
-pub const NEVER: &str = "merge, publish or push anything, answer the task's own permission questions, use another account or reach another Project";
-
 /// A set of actions: the most that a grant or a rule allows, or all that a request needs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(from = "Vec<Action>", into = "Vec<Action>")]
