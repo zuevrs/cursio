@@ -1,20 +1,28 @@
 //! The person's words, heard by the spoken front and carried to the controller as the person's own.
 //!
-//! The front (the voice's door) reads what was said and decides: the words are not for the screen (`pass`), mean nothing now (`ignore`), are refused, or ask something of the
-//! controller (`ask`), and then it hands back a request of the boundary. It asks and never does. Here it is asked as the person, with the facts of the lease that only the
-//! controller holds, and what it asks is carried out only as far as a word may go: to look, to point, to hold back, to go on and to stop. A word never works a window, whatever the
-//! front says, and what it asks is checked as an agent's request would be: the Thread, the lease and the frame against what the host holds. Words that are for the agent hold the
-//! lease back, since the person is talking to it while it works.
+//! The front (the voice's door) reads what was said and decides: the words are not for the screen (`pass`), mean nothing now (`ignore`), are refused, ask something of the
+//! controller (`ask`, with a request of the boundary), or wait for something that only the person gives, on the screen and by hand (`ask` with no request, only the authority to
+//! work a window or the yes to one step). It asks and never does. Here it is asked as the person, with the facts of the lease that only the controller holds, and what it asks
+//! is carried out only as far as a word goes: to look, to point, to hold back, to go on and to stop. A word never works a window and never repeats steps, whatever the front says,
+//! and what it asks is checked as an agent's request would be: the Thread, the lease and the frame against what the host holds. Words that are talk to the agent hold the lease
+//! back, since the person is talking to it while it works; words that tell it to go on or to work leave the lease as it is.
 
-use super::{Adapter, Asker, Caller, Code, Controller, Host, Signal};
+use super::{Adapter, Asker, Caller, Code, Controller, Host, Signal, Target};
 use crate::unpoisoned::Locked as _;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// What a word may ask for: to look, to point, to hold back, to go on and to stop. Never to work (`act`) and never to do it all again (`replay`).
 const WORDS_MAY: [&str; 5] = ["preview", "show", "pause", "resume", "stop"];
 
-/// The front is asked once for the words and once more when it had to have the window looked at first.
+/// What the front says (`why`) of words that are the agent's but are no talk to it: they tell it to go on or to work, or have nothing to do with the window, so the lease is left
+/// as it is. Holding it back for them would stop the agent at the very word that sent it on. Any other word that is the agent's, and any `why` that is not known, is talk.
+const NOT_TALK: [&str; 8] = ["repeat", "repeat_fresh", "nothing_to_repeat", "not_held", "nothing_pending", "no_error_seen", "not_shared", "nothing_to_stop"];
+
+/// The front is asked once for the words and once more when something had to be done first (a look at the window).
 const ROUNDS: usize = 2;
+
+/// The most of a word of an element that is told to the front: a name is the window's own and may be any length, and a selector of the boundary is bounded.
+const MOST_PENDING_WORD: usize = 100;
 
 /// The microphone's own facts, which only the host knows: the opening that is listened to now, and the place of the newest partial it has given.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -26,11 +34,15 @@ pub struct Mic {
 /// What the person's words came to.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Heard {
-    /// Not for the screen: the words go on where they would have gone, to the agent or into the field. A lease that the Thread holds is held back by them.
+    /// Not for the screen: the words go on where they would have gone, to the agent or into the field (the host does not send partial words on). Where they are talk to the
+    /// agent, a lease that the Thread holds is held back by them; where they tell it to go on or to work, it is left as it is.
     Pass,
-    /// Nothing was done and the words mean nothing now: a partial, or words that are old.
+    /// Nothing is done for the screen and the words mean nothing to it now: a partial, or words that are old. They go on as they would have.
     Ignore,
-    /// The words asked something of the controller as the person's own, and this is its answer. With `consume` the words were that request and are not also a message to the agent.
+    /// The words asked something of the controller as the person's own, and this is its answer. With `consume` the words were that request and are not also a message to the
+    /// agent. Where the words wait for something that only the person gives, nothing was done, and the answer says what is waited for in `reply.evidence.needs`: `authority`
+    /// (`{scope, level}`: to work one window) and `approval` (`{kind}`: the yes to one step), each `given: "on_screen"`, and `within_ms`, how long the words may be heard again
+    /// after it was given. The host shows the person what is asked on the screen and, once they have given it, hears the same words again.
     Asked { consume: bool, reply: Value },
     /// Not allowed, and why: the code and the words of the boundary. Nothing was done.
     Refused { code: String, reason: String },
@@ -39,31 +51,31 @@ pub enum Heard {
 impl Controller {
     /// What the person said to `thread`, put to `front` and carried out as far as a word may go. `utterance` is the words as the recognizer or the keyboard gave them (the
     /// front reads nothing of them but their letters); `mic` is the microphone's own facts, when it is a voice. A front that does not answer as it should, or panics, is no word
-    /// for the screen: the words are the agent's.
+    /// for the screen: the words are the agent's, and talk.
     pub fn hear(&self, front: &dyn Adapter, thread: &str, utterance: &Value, mic: Option<&Mic>) -> Heard {
         let person = Asker::new(thread, Caller::Person);
         let mut looked: Option<Value> = None;
         for round in 0..ROUNDS {
-            let Some(said) = self.ask_front(front, thread, utterance, mic, looked.take()) else { return self.the_agents_words(thread) };
+            let Some(said) = self.ask_front(front, thread, utterance, mic, looked.as_ref()) else { return self.talk(thread) };
             let ok = said["ok"].as_bool() == Some(true);
             match (said["route"].as_str().unwrap_or_default(), ok) {
                 ("ignore", true) => return Heard::Ignore,
-                ("refuse", false) => {
-                    let text = |key: &str, otherwise: &str| said[key].as_str().unwrap_or(otherwise).to_string();
-                    return Heard::Refused { code: text("code", Code::Failed.word()), reason: text("reason", "the words were not taken") };
-                }
+                ("refuse", false) => return refused(&said),
+                ("pass", true) if NOT_TALK.contains(&said["why"].as_str().unwrap_or_default()) => return Heard::Pass,
                 ("ask", true) => {}
-                _ => return self.the_agents_words(thread),
+                _ => return self.talk(thread),
             }
-            let Some(request) = said.get("request").filter(|request| request.is_object()) else { return Heard::Ignore };
+            let Some(request) = said.get("request").filter(|request| request.is_object()) else { return needs(&said) };
             if !WORDS_MAY.contains(&request["op"].as_str().unwrap_or_default()) {
                 let reason = "a word looks, points, holds back, goes on or stops: it does not work a window";
                 return Heard::Refused { code: Code::Denied.word().to_string(), reason: reason.to_string() };
             }
             let reply = self.handle(&person, request);
-            let again = said["next"].as_str() == Some("ask_again") && round + 1 < ROUNDS && reply["ok"] == true;
-            if again && let (Some(frame), Some(tree)) = (reply.get("frame"), reply.get("tree").filter(|tree| tree.is_object())) {
-                looked = Some(json!({ "frame": frame, "tree": tree }));
+            if said["next"].as_str() == Some("ask_again") && round + 1 < ROUNDS && reply["ok"] == true {
+                // What was done had to come first: what it showed is what the words are found in, when it showed a tree.
+                if let (Some(frame), Some(tree)) = (reply.get("frame"), reply.get("tree").filter(|tree| tree.is_object())) {
+                    looked = Some(json!({ "frame": frame, "tree": tree }));
+                }
                 continue;
             }
             return Heard::Asked { consume: said["consume"].as_bool() == Some(true), reply };
@@ -72,32 +84,90 @@ impl Controller {
     }
 
     /// The front's answer to the words, with the facts that only the host has beside them: the Thread, the person, the clock, the lease the controller holds for the Thread, the
-    /// microphone, and the last tree the agent was given (or the one that was just looked at for these words).
-    fn ask_front(&self, front: &dyn Adapter, thread: &str, utterance: &Value, mic: Option<&Mic>, looked: Option<Value>) -> Option<Value> {
+    /// microphone, whether steps are kept to be repeated, the one step that waits for the person's yes, and the last tree the agent was given (or the one that was just looked at
+    /// for these words). A front that refuses these facts as no good is asked once more with the plain ones, so that a word of the person's, a stop above all, is never lost to
+    /// a fact that is only a help.
+    fn ask_front(&self, front: &dyn Adapter, thread: &str, utterance: &Value, mic: Option<&Mic>, looked: Option<&Value>) -> Option<Value> {
         let now = self.now();
-        let (lease, seen) = {
+        let (full, plain) = {
             let mut desk = self.desk.locked();
             desk.expire(now);
-            match desk.lease.as_ref().filter(|lease| lease.thread == thread) {
-                Some(lease) => (Some(lease.facts(now)), lease.seen.clone()),
-                None => (None, None),
+            let kept = desk.recipes.get(thread).is_some_and(|recipe| !recipe.broken && !recipe.steps.is_empty());
+            let lease = desk.lease.as_ref().filter(|lease| lease.thread == thread);
+            let host = Host { thread: thread.to_string(), caller: Caller::Person, now_ms: now, lease: lease.map(|lease| lease.facts(now)), target: None };
+            let mut plain = host.to_value();
+            let mut voice = Map::new();
+            if let Some(mic) = mic {
+                voice.insert("capture".to_string(), json!(mic.capture));
+                voice.insert("latest".to_string(), json!(mic.latest));
+                plain["voice"] = Value::Object(voice.clone());
             }
+            voice.insert("can_replay".to_string(), json!(kept));
+            let mut full = plain.clone();
+            if let Some(lease) = lease {
+                let asking = desk.slate.pending.as_ref().filter(|pending| pending.lease == lease.id && pending.expires_ms > now);
+                if let Some((pending, selector)) = asking.and_then(|pending| Some((pending, pending_selector(&pending.asking.target)?))) {
+                    // The question is on the screen, with its element shown beside it: nothing is left to be pointed at first.
+                    voice.insert("pending".to_string(), json!({ "selector": selector, "action": pending.asking.kind, "previewed": true }));
+                }
+                if let Some(seen) = looked.cloned().or_else(|| lease.seen.as_ref().map(|seen| json!({ "frame": seen.frame, "tree": seen.tree }))) {
+                    full["seen"] = seen;
+                }
+            }
+            full["voice"] = Value::Object(voice);
+            (full, plain)
         };
         self.flush();
-        let mut host = Host { thread: thread.to_string(), caller: Caller::Person, now_ms: now, lease, target: None }.to_value();
-        if let Some(mic) = mic {
-            host["voice"] = json!({ "capture": mic.capture, "latest": mic.latest });
+        let said = self.try_front(front, utterance, full)?;
+        if said["ok"].as_bool() == Some(false) && said["code"].as_str() == Some(Code::BadRequest.word()) {
+            return self.try_front(front, utterance, plain);
         }
-        if let Some(seen) = looked.or_else(|| seen.map(|seen| json!({ "frame": seen.frame, "tree": seen.tree }))) {
-            host["seen"] = seen;
-        }
+        Some(said)
+    }
+
+    /// One asking of the front. A front that panics has no answer.
+    fn try_front(&self, front: &dyn Adapter, utterance: &Value, host: Value) -> Option<Value> {
         let request = json!({ "v": 1, "utterance": utterance, "host": host });
         crate::window_log::catch_quietly(std::panic::AssertUnwindSafe(|| front.handle(&request))).ok()
     }
 
-    /// Words for the agent: the person is talking to it while it works the window, so the lease is held back until they say to go on.
-    fn the_agents_words(&self, thread: &str) -> Heard {
+    /// Words that are talk to the agent: the person is talking to it while it works the window, so the lease is held back until they say to go on.
+    fn talk(&self, thread: &str) -> Heard {
         self.signal(Signal::Question { thread: thread.to_string() });
         Heard::Pass
     }
+}
+
+/// An element as the front is told of the one that waits for a yes: by what it is, with its words cut.
+fn pending_selector(target: &Target) -> Option<Value> {
+    let mut selector = Map::new();
+    for (key, word) in [("role", &target.role), ("name", &target.name)] {
+        if !word.is_empty() {
+            selector.insert(key.to_string(), json!(crate::graphemes::head(word, MOST_PENDING_WORD)));
+        }
+    }
+    (!selector.is_empty()).then_some(Value::Object(selector))
+}
+
+/// What the front refused, as it said it.
+fn refused(said: &Value) -> Heard {
+    let text = |key: &str, otherwise: &str| said[key].as_str().unwrap_or(otherwise).to_string();
+    Heard::Refused { code: text("code", Code::Failed.word()), reason: text("reason", "the words were not taken") }
+}
+
+/// What the words wait for when they ask nothing of the controller: the answer says so in `evidence.needs`, as the front said it, and nothing was done. With nothing waited for,
+/// the words are no word for the screen.
+fn needs(said: &Value) -> Heard {
+    let mut needs = Map::new();
+    for key in ["authority", "approval", "within_ms"] {
+        if let Some(value) = said.get(key).filter(|value| !value.is_null()) {
+            needs.insert(key.to_string(), value.clone());
+        }
+    }
+    if !needs.contains_key("authority") && !needs.contains_key("approval") {
+        return Heard::Ignore;
+    }
+    let reason = said["reason"].as_str().unwrap_or("the person gives this on the screen");
+    let reply = json!({ "v": 1, "ok": true, "reason": reason, "evidence": { "needs": needs } });
+    Heard::Asked { consume: said["consume"].as_bool() == Some(true), reply }
 }

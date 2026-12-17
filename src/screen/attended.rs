@@ -85,10 +85,26 @@
 //! click on the question (`approve`), never a word.
 //!
 //! What the person says to a Thread goes to the spoken front (`attended_voice::handle`) through `Controller::hear(front, thread, utterance, mic)`. The controller gives
-//! the front the facts that only it holds (the Thread, the person, the clock, the lease, the last tree the agent was given) and carries out what the front asks as the
-//! person's own, but only as far as a word goes: `preview`, `show`, `pause`, `resume` and `stop`, never `act` or `replay`. The answer is `Heard`: `Pass` (not for the
-//! screen: the words go to the agent, and a lease the Thread holds is held back, since the person is talking to it), `Ignore` (a partial, or old), `Asked` (what the
-//! controller answered; `consume` says the words are not also a message to the agent) or `Refused`. A front that fails or answers oddly is no word for the screen.
+//! the front the facts that only it holds (the Thread, the person, the clock, the lease, whether steps are kept to be repeated, the one step that waits for a yes, the last
+//! tree the agent was given) and carries out what the front asks as the person's own, but only as far as a word goes: `preview`, `show`, `pause`, `resume` and `stop`, never
+//! `act` or `replay`. The answer is `Heard`: `Pass` (not for the screen: the words go to the agent; where they are talk to it a lease the Thread holds is held back, since
+//! the person is talking to it, and where they tell it to go on or to work it is left as it is), `Ignore` (a partial, or old), `Asked` (what the controller answered;
+//! `consume` says the words are not also a message to the agent; where the words wait for the person's hand, the authority to work one window or the yes to one step,
+//! nothing was done and `reply.evidence.needs` says what to ask on the screen, and the host hears the same words again once it was given) or `Refused`. A front that fails or
+//! answers oddly is no word for the screen, and talk. A word is never the yes: it is told where the yes is said.
+//!
+//! ## How the parts are joined
+//!
+//! The host builds one `Controller` for the whole app: `Controller::new(backend)`, where the backend is the adapter of the Mac or of Windows (any
+//! `Fn(&Value) -> Value + Send + Sync` is one), `with_guard(policy)` for the risk decision, and `install(controller)` for the agent's door. A part that is not joined
+//! fails closed: no backend is `not_connected`, and no guard asks for the person's yes before anything that works a window. Each part speaks to the controller and to nothing
+//! else, and none calls another:
+//!
+//! - the agent's door: `door(&Asker::new(thread, Caller::Agent), &request)`, with the Thread the host authenticated; a bot's is the same with `Caller::Bot`;
+//! - the person's words: `hear(front, thread, utterance, mic)`; the front only asks;
+//! - the person's hands: `signal(Signal)` from the monitors of the native layers; `grant`, `resume`, `approve` and `decline` from the strip, which are the person's alone;
+//! - the strip: `subscribe(listener)` for `Event`s, `state(thread)` for what to draw when it opens, and `State::apply` to keep it up to date;
+//! - the Threads: `thread_began` and `thread_ended`, from the window that owns them.
 //!
 //! ## What a risky action needs
 //!
