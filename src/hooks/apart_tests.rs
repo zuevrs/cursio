@@ -250,6 +250,33 @@ fn what_says_nothing_is_not_even_looked_for_and_a_session_that_opens_tells_the_p
     assert!(place.status(1).is_none(), "a session that opens is no state");
 }
 
+#[test]
+fn servers_that_number_their_panes_alike_are_told_apart_by_the_screen_and_the_session_and_never_by_the_number() {
+    // A window that is gone and the standard server may both run a Hermes in their pane 1 (each server numbers its panes from 1): the report goes to the server whose screen shows the
+    // banner, the later ones (no banner) to the pane that THAT server keeps the session of, and the other server's pane 1, which is another session's, is told nothing.
+    let (Some(first), Some(second)) = (serve("apart_alike_first"), serve("apart_alike_second")) else { return };
+    first.pane(1, "hermes", None, &banner(OTHER));
+    second.pane(1, "hermes", None, &banner(SESSION));
+    let both = vec![first.socket.clone(), second.socket.clone()];
+    let hook = |report: &str| through_the_pool(|| Ok(hook_apart_at("hermes", &HOOKS, report, &both))).unwrap();
+
+    assert_eq!(hook(&begins(Some("cli"), SESSION)), 0);
+    assert!(first.status(1).is_none(), "the server that is looked at first has a pane 1 that shows another session: it is not told for its number");
+    let told = second.status(1).expect("the pane that shows the banner is told, whatever number it has on the server that was looked at first");
+    assert_eq!((told.state, told.session.as_deref()), (AgentState::Working, Some(SESSION)));
+
+    // A report with no banner to look for finds the pane by the session that the second server keeps, and the first server's pane 1 is still left alone.
+    let tool = report("pre_tool_call", None, SESSION, Some(("read_file", json!({ "path": "notes.txt" }))), json!({ "tool_call_id": "call_1" }));
+    hook(&tool);
+    assert_eq!(second.status(1).and_then(|status| status.activity), Some("Read notes.txt".to_string()));
+    assert!(first.status(1).is_none(), "the number is the same, the session is not");
+
+    // And the session of the first server's pane is found there, with the second one's pane left as it was.
+    hook(&begins(Some("cli"), OTHER));
+    assert_eq!(first.status(1).and_then(|status| status.session), Some(OTHER.to_string()));
+    assert_eq!(second.status(1).and_then(|status| status.session), Some(SESSION.to_string()), "told only to the pane of the session that was reported");
+}
+
 // ---- the choice of the pane, with no server -----------------------------------------------------------------------------------
 
 fn pane(id: u32, process: &str) -> PaneInfo {

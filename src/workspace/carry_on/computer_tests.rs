@@ -34,6 +34,9 @@ mod words_on_return;
 /// The words half written in the prompt bars of its shells are in the bars of the panes that take their places.
 mod bar_on_return;
 
+/// Hermes Agent comes back to its session on a Computer whose server is new (its hooks run apart from its pane).
+mod hermes_return;
+
 /// A far end in this process for the Computer `name`, which says that these are the programs on it.
 fn computer_that_has(name: &str, programs: &[String]) -> Arc<Far> {
     let found: HashSet<String> = programs.iter().cloned().collect();
