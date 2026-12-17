@@ -217,3 +217,38 @@ fn the_report_says_when_its_figures_were_measured_and_totals_say_none() {
     let totals = report_of(None, Some(&usage(90_000, 400_000)), "Codex", Parts::No, Look::Idle);
     assert_eq!((totals.at, moment_words(totals.at, later(0))), (None, None), "an agent's totals carry no moment, and none is made up for them");
 }
+
+#[test]
+fn a_report_has_one_place_to_ask_the_agent_again_and_a_report_of_totals_has_it_in_its_note() {
+    let totals = usage(14_500, 1_048_576);
+    // (what the Thread holds, how the last question stands) -> whether the header has the button that asks again.
+    for (given, look, buttons) in [
+        (None, Look::Idle, false),
+        (None, Look::Asking, false),
+        (None, Look::Failed, false),
+        (Some(held(study(), Fresh::Current)), Look::Idle, true),
+        (Some(held(study(), Fresh::Current)), Look::Asking, true),
+        (Some(held(study(), Fresh::Older)), Look::Idle, false),
+        (Some(held(study(), Fresh::Current)), Look::Failed, false),
+    ] {
+        let report = report_of(given.as_ref(), Some(&totals), "omp", ASKABLE, look);
+        assert_eq!(report.refreshes(), buttons, "{:?} {look:?}", report.banners);
+        // The note and the button are never both the link that asks.
+        assert!(!(report.refreshes() && report.banners.iter().any(|banner| banner.asks())), "{:?}", report.banners);
+    }
+    let said = report_of(None, Some(&totals), "omp", ASKABLE, Look::Idle);
+    assert!(said.banners.iter().any(|banner| banner.asks()), "a report of totals that can be asked asks in its note: {:?}", said.banners);
+    assert!(!report_of(None, Some(&totals), "Codex", Parts::No, Look::Idle).refreshes(), "an agent that cannot be asked has no button either");
+}
+
+#[test]
+fn a_free_figure_that_reads_as_the_window_is_not_a_line_of_the_report() {
+    // 14.5k of 1,048,576 with the parts that the agent gave: the free room is 1.03M, which is `1M` as the window is.
+    let mut snapshot = Snapshot { window: Some(1_048_576), total: Some(14_500), free: Some(1_034_076), source: Source::ClaudeContext, at: 5, ..Snapshot::default() };
+    snapshot.categories.push(category(Known::CONVERSATION, "Messages", Some(14_500)));
+    let report = report_of(Some(&held(snapshot, Fresh::Current)), None, "omp", ASKABLE, Look::Idle);
+    assert_eq!(report.shape.free_apart(), Some(1_034_076), "the count is the agent's own and stays in the figures");
+    assert_eq!(report.free_words(), None);
+    let report = report_of(Some(&held(study(), Fresh::Current)), Some(&usage(253_200, 300_000)), "Claude Code", ASKABLE, Look::Idle);
+    assert_eq!(report.free_words().as_deref(), Some("46.8k"));
+}

@@ -1299,6 +1299,13 @@ pub(crate) fn compact(count: u64) -> String {
     }
 }
 
+/// What is left of a window, written as `compact` writes a count, and none where it would read as the whole window: `1M` left of a window of `1M` (fourteen thousand tokens used) says that nothing is
+/// used. The count and the window are said beside it, so a rest that rounds to the window says less than they do.
+pub(crate) fn left_of_window(left: u64, window: u64) -> Option<String> {
+    let said = compact(left);
+    (said != compact(window)).then_some(said)
+}
+
 impl Cost {
     /// `$0.31`, or `1.50 CAD` where the sign of the currency is not known, and `$1,284` from a hundred on, as the Usage page says it (`figures::money_words`); nothing where there was no cost to speak of.
     pub fn words(&self) -> Option<String> {

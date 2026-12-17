@@ -426,13 +426,15 @@ impl SettingsView {
 
     /// The runs that are to come, as the scheduler will arm them (`schedule_form/preview.rs`): up to three times, each with the offset of its clock, under the name of that clock; or, where there
     /// are none, why. It keeps the height of the most that its kind of time can say (an event says one line, a moment one more), so that the form does not jump as one types and leaves no hole
-    /// where a time can have no more than that.
+    /// where a time can have no more than that. Words of a time that cannot be read have nothing to list and no room: the line under the time says what is wrong, and the room comes back with the
+    /// runs once the time is put right.
     fn schedule_next_runs(&self, card: &preview::Card, kind: WhenKind) -> impl IntoElement {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
-        let lines = match kind {
-            WhenKind::FileChange => 1,
-            WhenKind::Once => 2,
+        let lines = match (card.why, kind) {
+            (preview::Why::Unread, _) => 0,
+            (_, WhenKind::FileChange) => 1,
+            (_, WhenKind::Once) => 2,
             _ => 1 + preview::MOST,
         };
         named(
@@ -443,7 +445,7 @@ impl SettingsView {
                 .flex()
                 .flex_col()
                 .gap(px(1.0))
-                .min_h(px(lines as f32 * (NOTE_HEIGHT + 1.0) - 1.0))
+                .min_h(px((lines as f32 * (NOTE_HEIGHT + 1.0) - 1.0).max(0.0)))
                 .text_size(px(12.0))
                 .line_height(px(NOTE_HEIGHT))
                 .when(!card.head.is_empty(), |next| {

@@ -120,6 +120,7 @@ mod appearance_folds;
 // The rows of the Terminal page behind its first card, in folds that each have a name and a count (`Pasting and links (6)`), and the rule of which of them open by themselves.
 mod terminal_folds;
 mod terminal_tabs;
+mod tab_strip;
 mod page_words;
 // One sentence for each page, under its title and in the search (`design51`).
 mod page_leads;

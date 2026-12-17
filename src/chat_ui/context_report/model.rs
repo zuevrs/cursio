@@ -11,7 +11,7 @@ use crate::chat::parts::{
     figures::{Shape, Slice},
     local::{Estimate, Piece, Turn},
 };
-use crate::chat_ui::cursor::tray::{Look, Parts, caption_of, counted_by, tenths_words, words_of};
+use crate::chat_ui::cursor::tray::{Gap, Look, Parts, caption_of, counted_by, tenths_words, words_of};
 
 /// How many items of a part the report draws: the rest are counted and said (`Part::hidden`), so that a part that lists hundreds of files is a screen and not a wall.
 pub(in crate::chat_ui) const MOST_LINES: usize = 40;
@@ -78,14 +78,14 @@ pub(in crate::chat_ui) enum Banner {
 }
 
 impl Banner {
-    /// The sentence, with the name of the agent where it speaks of it.
+    /// The sentence, with the name of the agent where it speaks of it. The notes that ask say what is so in the words of the tray's own line (`Gap::words`), and the link beside them says what it does.
     pub fn words(self, who: &str) -> String {
         match self {
             Banner::Totals => tr_f!("{agent} says how much its context holds, not what it is made of. Below is an estimate from this Thread's own messages.", agent = who),
-            Banner::NotAsked => tr!("What the context is made of has not been asked for yet. Get breakdown asks the agent with /context.").to_string(),
-            Banner::Older => tr!("These figures are from before your last message. Update asks the agent again.").to_string(),
+            Banner::NotAsked => Gap::NotAsked.words(),
+            Banner::Older => Gap::Older.words(),
             Banner::Asking => tr_f!("Asking {agent} for the breakdown\u{2026}", agent = who),
-            Banner::Failed => tr!("The breakdown did not come. Try again, or ask with /context in the Thread.").to_string(),
+            Banner::Failed => Gap::Failed.words(),
             Banner::Conflict => tr!("The agent's own counts disagree a little, so the parts may not add up exactly.").to_string(),
             Banner::Partial => tr!("The agent listed only some of what is in the context.").to_string(),
             Banner::Over => tr!("The context is past its window.").to_string(),
@@ -96,6 +96,11 @@ impl Banner {
     /// Whether it asks for care (a warning) and not only says what is so.
     pub fn warns(self) -> bool {
         matches!(self, Banner::Failed | Banner::Conflict | Banner::Over)
+    }
+
+    /// Whether the agent is asked again from the note itself (`Get breakdown`, `Update`, `Try again`), where it can be asked: the link of the tray's own line for the same three.
+    pub fn asks(self) -> bool {
+        matches!(self, Banner::NotAsked | Banner::Older | Banner::Failed)
     }
 }
 
@@ -127,6 +132,23 @@ pub(in crate::chat_ui) struct Report {
     pub parts_known: bool,
     /// When the snapshot was made, in the wall clock's milliseconds: none for totals.
     pub at: Option<u64>,
+}
+
+impl Report {
+    /// What is free of the window, written for a line of the report: none where the agent said none, or where it would read as the window itself (`chat::left_of_window`).
+    pub fn free_words(&self) -> Option<String> {
+        let free = self.shape.free_apart()?;
+        match self.shape.window {
+            Some(window) => chat::left_of_window(free, window),
+            None => Some(chat::compact(free)),
+        }
+    }
+
+    /// Whether the header has the button that asks the agent again: where there are parts, and no note carries the link that asks. The sheet has one place to ask and not two, and a report of totals has
+    /// its note for it.
+    pub fn refreshes(&self) -> bool {
+        self.parts_known && !self.banners.iter().any(|banner| banner.asks())
+    }
 }
 
 /// When the figures were measured, as the header of the report says it beside where they are from (`just now`, `5m ago`, `2h ago`): `at` is `Report::at` and `now` the clock of the window. None for

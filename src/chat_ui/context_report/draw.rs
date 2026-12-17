@@ -96,7 +96,8 @@ pub(super) fn sheet(f: &Frame<'_>, window: &mut Window) -> AnyElement {
     let lit = state.pointed.clone().or(focused_part).or_else(|| donut_stop.is_focused(window).then(|| ids.first().cloned()).flatten());
 
     let mut body: Vec<AnyElement> = Vec::new();
-    body.push(summary(f, &colours, lit.as_deref(), &ids, &donut_stop).into_any_element());
+    // A ring is the parts that the agent named; where it named none the figures are a line and a bar, as the tray has them.
+    body.push(if f.said.parts_known { summary(f, &colours, lit.as_deref(), &ids, &donut_stop) } else { totals_summary(f) }.into_any_element());
     for banner in &f.said.banners {
         body.push(banner_row(*banner, f).into_any_element());
     }
@@ -190,8 +191,9 @@ fn header(f: &Frame<'_>) -> Div {
         .child(named(div().text_size(px(15.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(tr!("Context report"))), || "chat-report-title".to_string()))
         .child(named(div().truncate().text_size(px(12.0)).text_color(dim(theme)).child(SharedString::from(source)), || "chat-report-source".to_string()));
     let mut row = div().flex_none().w_full().flex().items_center().gap(px(S2)).px(px(S3)).pt(px(S3)).pb(px(S2)).child(back).child(title);
-    // Refresh asks the agent again, as the tray's links do, and only where the agent can be asked and nothing stands in the way.
-    if let Parts::Row { wait } = f.door {
+    // Refresh asks the agent again, as the tray's links do, and only where the agent can be asked and nothing stands in the way. A note that carries the same link (`Banner::asks`) is the one place to ask,
+    // and a report of totals has its note: the button is for a report that has parts.
+    if let (Parts::Row { wait }, true) = (f.door, f.said.refreshes()) {
         let asking = f.look == Look::Asking;
         let view = f.view.clone();
         let button = widgets::button("chat-report-refresh", if asking { tr!("Asking\u{2026}") } else { tr!("Refresh") }, widgets::Kind::Quiet, theme)
@@ -212,17 +214,48 @@ fn header(f: &Frame<'_>) -> Div {
     row.child(close)
 }
 
-/// The ring and the figures beside it.
+/// What a report of totals says in its summary: the count against the window as the one line that the tray has over its bar, the share at its right, and that bar. There is no ring and no row of what is
+/// free: a ring of one piece that is nearly all window would say what the line says, and a rest that is the window less the count is said by the bar. Where the agent compacts by itself the bar has the
+/// hairline of the tray's and a row says where.
+fn totals_summary(f: &Frame<'_>) -> Div {
+    let theme = f.theme;
+    let report = f.said;
+    let shape = &report.shape;
+    let tone = shape.percent().map_or(RingTone::Calm, ring_tone);
+    let (used, full) = model::summary_words(report);
+    let figures = div()
+        .w_full()
+        .flex()
+        .flex_wrap()
+        .items_baseline()
+        .justify_between()
+        .gap_x(px(S3))
+        .child(named(
+            div().font_features(crate::chat_ui::motion::tabular()).text_size(px(20.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(used)),
+            || "chat-report-used".to_string(),
+        ))
+        .when_some(full, |this, full| {
+            this.child(named(div().font_features(crate::chat_ui::motion::tabular()).text_size(px(13.0)).text_color(dim(theme)).child(SharedString::from(full)), || "chat-report-full".to_string()))
+        });
+    let mut block = div().w_full().flex().flex_col().gap(px(S2)).child(figures);
+    if let Some(window) = shape.window {
+        let share = |tokens: u64| (tokens as f64 / window as f64).clamp(0.0, 1.0) as f32;
+        let tick = f.point.filter(|at| *at > 0 && *at < window).map(share);
+        block = block.child(named(crate::chat_ui::cursor::tray::bar(share(shape.total), tick, ring_ink(tone, theme), theme), || "chat-report-bar".to_string()));
+    }
+    if let Some(at) = f.point {
+        block = block.child(fact("chat-report-compacts-at", None, tr!("Auto-compacts at").to_string(), crate::chat::compact(at), theme));
+    }
+    block.child(named(div().pt(px(S1)).text_size(px(12.0)).text_color(dim(theme)).child(SharedString::from(report.scope.clone())), || "chat-report-scope".to_string()))
+}
+
+/// The ring and the figures beside it, for a report that has the parts that the agent named.
 fn summary(f: &Frame<'_>, colours: &[Hsla], lit: Option<&str>, ids: &[String], stop: &gpui_kit::FocusHandle) -> Div {
     let theme = f.theme;
     let report = f.said;
     let shape = &report.shape;
     let (spans, rest) = donut::pieces_of(shape);
-    let tone = shape.percent().map_or(RingTone::Calm, ring_tone);
-    let mut slices: Vec<(String, Hsla)> = report.parts.iter().zip(colours).map(|(part, colour)| (part.id.clone(), *colour)).collect();
-    if !report.parts_known {
-        slices.push((model::USED.to_string(), ring_ink(tone, theme)));
-    }
+    let slices: Vec<(String, Hsla)> = report.parts.iter().zip(colours).map(|(part, colour)| (part.id.clone(), *colour)).collect();
     let inks = Inks { slices, free: theme.pill_hover, reserve: theme.text_faint.opacity(0.35), pointed: lit.map(str::to_string) };
     let bounds = f.state.donut.clone();
     let paint_spans = spans.clone();
@@ -317,8 +350,8 @@ fn summary(f: &Frame<'_>, colours: &[Hsla], lit: Option<&str>, ids: &[String], s
         facts = facts.child(named(div().text_size(px(13.0)).text_color(dim(theme)).child(SharedString::from(full)), || "chat-report-full".to_string()));
     }
     facts = facts.child(div().h(px(S2)));
-    if let Some(free) = shape.free_apart() {
-        facts = facts.child(fact("chat-report-free", Some(theme.pill_hover), tr!("Free space").to_string(), crate::chat::compact(free), theme));
+    if let Some(free) = report.free_words() {
+        facts = facts.child(fact("chat-report-free", Some(theme.pill_hover), tr!("Free space").to_string(), free, theme));
     }
     if let Some(buffer) = shape.buffer {
         facts = facts.child(fact("chat-report-reserve", Some(theme.text_faint.opacity(0.35)), tr!("Kept for compacting").to_string(), crate::chat::compact(buffer), theme));
@@ -349,28 +382,27 @@ fn banner_row(banner: Banner, f: &Frame<'_>) -> Div {
     };
     let mut row = row;
     // The notes that can be answered by asking again carry the link that asks, where the agent can be asked.
-    if let (Banner::NotAsked | Banner::Older | Banner::Failed, Parts::Row { wait }) = (banner, f.door) {
+    if let (true, Parts::Row { wait }) = (banner.asks(), f.door) {
         let view = f.view.clone();
         let words = match banner {
             Banner::NotAsked => tr!("Get breakdown"),
             Banner::Older => tr!("Update"),
             _ => tr!("Try again"),
         };
-        row = row.child(
-            widgets::button("chat-report-ask", words, widgets::Kind::Quiet, theme)
-                .h(px(24.0))
-                .px(px(8.0))
-                .text_size(px(12.5))
-                .text_color(legible_on(theme.accent, pane(theme), theme))
-                .disabled(wait.is_some())
-                .when(wait.is_none(), |this| this.tooltip("/context"))
-                .on_click(move |_, _, cx| {
-                    view.update(cx, |this, cx| {
-                        this.press_context_parts(cx);
-                    })
-                    .ok();
-                }),
-        );
+        let ask = widgets::button("chat-report-ask", words, widgets::Kind::Quiet, theme)
+            .h(px(24.0))
+            .px(px(8.0))
+            .text_size(px(12.5))
+            .text_color(legible_on(theme.accent, pane(theme), theme))
+            .disabled(wait.is_some())
+            .when(wait.is_none(), |this| this.tooltip("/context"))
+            .on_click(move |_, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.press_context_parts(cx);
+                })
+                .ok();
+            });
+        row = row.child(named(div().flex_none().child(ask), || "chat-report-ask".to_string()));
     }
     named(row, move || format!("chat-report-banner-{name}"))
 }
@@ -481,8 +513,8 @@ fn room_rows(f: &Frame<'_>) -> Vec<AnyElement> {
     let theme = f.theme;
     let shape = &f.said.shape;
     let mut rows = Vec::new();
-    if let Some(free) = shape.free_apart() {
-        rows.push(fact("chat-report-room-free", Some(theme.pill_hover), tr!("Free space").to_string(), crate::chat::compact(free), theme).px(px(S2)).into_any_element());
+    if let Some(free) = f.said.free_words() {
+        rows.push(fact("chat-report-room-free", Some(theme.pill_hover), tr!("Free space").to_string(), free, theme).px(px(S2)).into_any_element());
     }
     if let Some(buffer) = shape.buffer {
         rows.push(fact("chat-report-room-reserve", Some(theme.text_faint.opacity(0.35)), tr!("Kept for compacting").to_string(), crate::chat::compact(buffer), theme).px(px(S2)).into_any_element());

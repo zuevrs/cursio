@@ -9743,9 +9743,6 @@ The context is past its window.	Контекст вышел за пределы 
 The agent has not said how big its window is: shares are of what was counted.	Агент не сообщил размер окна: доли считаются от того, что посчитано.
 The agent listed only some of what is in the context.	Агент перечислил лишь часть того, что есть в контексте.
 The agent's own counts disagree a little, so the parts may not add up exactly.	Подсчёты самого агента немного расходятся, поэтому части могут не сойтись точно.
-The breakdown did not come. Try again, or ask with /context in the Thread.	Состав не пришёл. Повторите или спросите командой /context в Треде.
-These figures are from before your last message. Update asks the agent again.	Эти цифры получены до вашего последнего сообщения. Кнопка «Обновить» спросит агента снова.
-What the context is made of has not been asked for yet. Get breakdown asks the agent with /context.	Состав контекста ещё не запрашивали. Кнопка «Запросить состав» спросит агента командой /context.
 What the total holds and no part names: the agent did not break it down.	Что входит в общий объём, но не названо ни одной частью: агент не расписал это.
 {agent} says how much its context holds, not what it is made of. Below is an estimate from this Thread's own messages.	{agent} сообщает, сколько всего в контексте, но не из чего он состоит. Ниже — оценка по сообщениям самого Треда.
 Asking {agent} for the breakdown…	Спрашиваем {agent} о составе контекста…

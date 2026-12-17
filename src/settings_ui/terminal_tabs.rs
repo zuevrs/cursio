@@ -7,8 +7,8 @@
 //! the first group of each tab is open when the page is entered (`TABS`, `open_first_groups`) while the others stay as the person left them.
 
 use super::terminal_folds::{COLORS_ID, CODE_ID, COMMANDS_ID, CURSOR_ID, DISPLAY_ID, FONT_ID, HISTORY_ID, KEYS_ID, PANES_ID, PASTING_ID, SCROLLING_ID};
+use super::tab_strip::{Strip, StripTab};
 use super::*;
-use crate::design::{Form, Shaped as _};
 
 /// The tabs, in the order of the strip.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -143,59 +143,26 @@ impl SettingsView {
         format!("  terminal tab: {}\n", self.terminal_tabs.active.info().word)
     }
 
-    /// The strip of the tabs, as the first thing on the page: the words in a line, the open one dark and underlined, and the line under them all. It is ONE stop of the Tab key; Left and Right (and Home and End)
-    /// walk over the tabs as they do over any row of choices, and the tab that is walked to opens at once. Where the window is too narrow for the words they go on to a second line.
+    /// The strip of the tabs, as the first thing on the page (`tab_strip`, which the Tools and Agents pages draw as well). It is ONE stop of the Tab key; Left and Right (and Home and End) walk over the
+    /// tabs as they do over any row of choices, and the tab that is walked to opens at once.
     pub(super) fn terminal_tab_strip(&self, cx: &mut Context<Self>) -> Item {
-        let theme = self.theme;
-        let active = self.terminal_tabs.active;
-        let tabs = TABS.iter().map(|info| {
-            let (tab, chosen) = (info.tab, info.tab == active);
-            let title = SharedString::from(tr!(info.title));
-            let el = div()
-                .id(SharedString::from(format!("terminal-tab-{}", info.word)))
-                .relative()
-                .flex_none()
-                .h(px(TAB_HEIGHT))
-                .px(px(TAB_SIDE))
-                .flex()
-                .items_center()
-                .cursor_pointer()
-                .shaped(Form::Control)
-                .when(!chosen, |tab| tab.lit_shaped(&theme, Lit::Tab))
-                .text_size(px(13.0))
-                .font_weight(if chosen { crate::theme::medium() } else { gpui_kit::FontWeight::NORMAL })
-                .text_color(controls::ink(if chosen { controls::State::Active } else { controls::State::Rest }, &theme))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    let stop = this.stop("terminal-tabs", cx);
-                    window.focus(&stop, cx);
-                    this.show_terminal_tab(tab, cx);
-                }))
-                .child(title.clone())
-                .when(chosen, |tab| tab.child(div().absolute().left(px(TAB_SIDE)).right(px(TAB_SIDE)).bottom_0().h(px(2.0)).rounded_t(px(1.0)).bg(theme.text)));
-            let el = el.role(gpui_kit::Role::Tab).aria_label(title).aria_selected(chosen).aria_position_in_set(info.tab.at() + 1).aria_size_of_set(TABS.len());
-            probe::named(el, move || format!("terminal-tab-{}", info.word))
-        });
-        let line = div().absolute().left_0().right_0().bottom_0().h(px(1.0)).bg(design::line(&theme, Tone::Card));
-        let strip = div().id("terminal-tab-list").w_full().relative().flex().flex_wrap().items_center().gap_x(px(controls::XS)).pb(px(1.0)).children(tabs).child(line).role(gpui_kit::Role::TabList);
-        let stop = self.stop_of(
-            "terminal-tabs",
-            Form::Control.corner(),
+        let tabs = TABS.iter().map(|info| StripTab { title: SharedString::from(tr!(info.title)), probe: format!("terminal-tab-{}", info.word) }).collect();
+        let strip = Strip { list: "terminal-tab-list", stop: "terminal-tabs", tabs, open: self.terminal_tabs.active.at() };
+        let stop = self.tab_strip(
+            strip,
+            None,
+            |this, at, _, cx| this.show_terminal_tab(Tab::ALL[at], cx),
             move |this, event, _, cx| {
                 let Some(to) = walked(event.keystroke.key.as_str(), this.terminal_tabs.active, event.is_held) else { return false };
                 this.show_terminal_tab(to, cx);
                 true
             },
-            strip,
             cx,
         );
         let body = named(div().w_full().child(stop.w_full()), || "terminal-tabs".to_string()).into_any_element();
         Item::Block { label: "", #[cfg(test)] words: "", body }
     }
 }
-
-/// How tall a tab of the strip is, and the room at each side of its word, in points.
-pub(super) const TAB_HEIGHT: f32 = 34.0;
-pub(super) const TAB_SIDE: f32 = 12.0;
 
 #[cfg(test)]
 mod tests {

@@ -345,7 +345,10 @@ pub(in crate::chat_ui) fn tray_with(usage: &chat::Usage, turn: Option<&Request>,
     let mut rows = Vec::new();
     if size > 0 && counted {
         let left = parts.as_ref().and_then(|parts| parts.free).unwrap_or_else(|| size.saturating_sub(used));
-        rows.push(Row { name: tr!("Left in the window").to_string(), value: chat::compact(left), tokens: Some(left), probe: "chat-usage-left" });
+        // A rest that rounds to the window (`1M` of `1M`) is not said: the figures over the bar already put the count against the window, and it would read as an empty context.
+        if let Some(value) = chat::left_of_window(left, size) {
+            rows.push(Row { name: tr!("Left in the window").to_string(), value, tokens: Some(left), probe: "chat-usage-left" });
+        }
     }
     let point = point.filter(|at| *at > 0 && *at < size);
     if let Some(at) = point {
@@ -395,8 +398,8 @@ fn digits() -> gpui_kit::FontFeatures {
 
 /// The bar of the totals: a groove, `BAR` high, with the used part of the window filled in the ring's own colour. Both ends of the fill are round, so it ends calmly where the count ends; a count that is
 /// something is never narrower than a dot, so that the bar does not read as nothing. Where the agent compacts by itself (`tick`, a share of the window) a hairline crosses the groove there: a
-/// shape that no colour has to tell, so that it reads in either theme, and the line under the bar says its number.
-fn bar(filled: f32, tick: Option<f32>, ink: gpui_kit::Hsla, theme: Theme) -> Div {
+/// shape that no colour has to tell, so that it reads in either theme, and the line under the bar says its number. The report of an agent that said only totals draws the same bar.
+pub(in crate::chat_ui) fn bar(filled: f32, tick: Option<f32>, ink: gpui_kit::Hsla, theme: Theme) -> Div {
     let track = div().relative().w_full().h(px(BAR)).flex().shaped(Form::Round).bg(theme.pill_hover);
     let fill = div().h_full().shaped(Form::Round).bg(ink).w(relative(filled)).when(filled > 0.0, |this| this.min_w(px(BAR)));
     let mut track = track.child(named(fill, || "chat-usage-used".to_string()));

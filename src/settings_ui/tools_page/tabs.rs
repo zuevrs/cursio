@@ -5,6 +5,7 @@
 //! page to that tab (`tools_tab_for_row`, the way the Agents page takes the page of the agent that has a row), so that a row that is found is on the page that is on show.
 
 use super::*;
+use crate::settings_ui::tab_strip::{Strip, StripTab};
 use catalogue_page::agent_page::allowed::Own;
 use std::collections::BTreeMap;
 
@@ -86,45 +87,16 @@ pub(super) fn tab_of(title: &str, browser_titles: &[&str]) -> Tab {
 }
 
 impl SettingsView {
-    /// The strip of the two tabs, drawn as the Terminal page draws its own (`terminal_tabs`): the words in a line, the open one dark and underlined, and the line under them both. It is one stop of the
-    /// Tab key whose arrows choose inside it, and a block that a search does not list (the tabs are not settings). Where the window is too narrow for the words they go on to a second line.
+    /// The strip of the two tabs, drawn as the Terminal page draws its own (`tab_strip`). It is one stop of the Tab key whose arrows choose inside it, and a block that a search does not list (the tabs
+    /// are not settings).
     pub(super) fn tools_tab_strip(&self, cx: &mut Context<Self>) -> Item {
-        let theme = self.theme;
-        let current = self.tools_memory.tab;
-        let at = Tab::ALL.iter().position(|tab| *tab == current).unwrap_or(0);
-        let (height, side) = (terminal_tabs::TAB_HEIGHT, terminal_tabs::TAB_SIDE);
-        let tabs = Tab::ALL.iter().enumerate().map(|(place, &tab)| {
-            let chosen = tab == current;
-            let title = SharedString::from(tab.title());
-            let el = div()
-                .id(SharedString::from(tab.probe()))
-                .relative()
-                .flex_none()
-                .h(px(height))
-                .px(px(side))
-                .flex()
-                .items_center()
-                .cursor_pointer()
-                .shaped(Form::Control)
-                .when(!chosen, |el| el.lit_shaped(&theme, Lit::Tab))
-                .text_size(px(13.0))
-                .font_weight(if chosen { crate::theme::medium() } else { gpui_kit::FontWeight::NORMAL })
-                .text_color(controls::ink(if chosen { controls::State::Active } else { controls::State::Rest }, &theme))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    let stop = this.stop("tools-tabs", cx);
-                    window.focus(&stop, cx);
-                    this.tools_show_tab(tab, cx);
-                }))
-                .child(title.clone())
-                .when(chosen, |el| el.child(div().absolute().left(px(side)).right(px(side)).bottom_0().h(px(2.0)).rounded_t(px(1.0)).bg(theme.text)));
-            let el = el.role(gpui_kit::Role::Tab).aria_label(title).aria_selected(chosen).aria_position_in_set(place + 1).aria_size_of_set(Tab::ALL.len());
-            probe::named(el, move || tab.probe().to_string())
-        });
-        let line = div().absolute().left_0().right_0().bottom_0().h(px(1.0)).bg(design::line(&theme, Tone::Card));
-        let strip = div().id("tools-tab-list").w_full().relative().flex().flex_wrap().items_center().gap_x(px(controls::XS)).pb(px(1.0)).children(tabs).child(line).role(gpui_kit::Role::TabList);
-        let stop = self.stop_of(
-            "tools-tabs",
-            Form::Control.corner(),
+        let at = Tab::ALL.iter().position(|tab| *tab == self.tools_memory.tab).unwrap_or(0);
+        let tabs = Tab::ALL.iter().map(|tab| StripTab { title: SharedString::from(tab.title()), probe: tab.probe().to_string() }).collect();
+        let strip = Strip { list: "tools-tab-list", stop: "tools-tabs", tabs, open: at };
+        let stop = self.tab_strip(
+            strip,
+            None,
+            |this, place, _, cx| this.tools_show_tab(Tab::ALL[place], cx),
             move |this, event, _, cx| {
                 let Some(to) = keys::choice_key(event.keystroke.key.as_str(), at, Tab::ALL.len(), event.is_held) else { return false };
                 if to != at {
@@ -132,7 +104,6 @@ impl SettingsView {
                 }
                 true
             },
-            strip,
             cx,
         );
         Item::Block { label: "", #[cfg(test)] words: "", body: div().w_full().child(stop.w_full()).into_any_element() }

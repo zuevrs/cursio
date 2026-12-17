@@ -54,3 +54,14 @@ fn a_count_is_never_said_in_a_unit_that_it_is_a_thousand_of() {
         assert!(!said.starts_with("1000k") && !said.contains(".0"), "{count} is said as {said:?}");
     }
 }
+
+#[test]
+fn what_is_left_of_a_window_is_not_said_where_it_reads_as_the_window_itself() {
+    // 14.5k used of a window of 1,048,576 leaves 1,034,076, which is `1M` as the window is: said, it would read as an empty context.
+    assert_eq!(left_of_window(1_034_076, 1_048_576), None);
+    assert_eq!(left_of_window(199_960, 200_000), None, "40 tokens used of 200k leave 199,960, which is `200k`");
+    // A rest that is not the window's own figure is a figure of its own, in the one way a count is written.
+    assert_eq!(left_of_window(985_500, 1_000_000).as_deref(), Some("986k"));
+    assert_eq!(left_of_window(46_800, 300_000).as_deref(), Some("46.8k"));
+    assert_eq!(left_of_window(0, 300_000).as_deref(), Some("0"), "a window that is used up has nothing left, which is said");
+}

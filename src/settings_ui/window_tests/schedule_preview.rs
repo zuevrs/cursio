@@ -56,13 +56,17 @@ fn the_form_tells_three_runs_under_when_and_what_would_start_before_anything_is_
     assert!(next.y >= check.bottom() - 1.0, "under the line of the time: {check:?} {next:?}");
     assert!(effective.y >= project.bottom() - 1.0, "under the folder that is typed: {project:?} {effective:?}");
     assert!(next.bottom() <= open.at("schedule-form-label-where").y + 1.0, "and over Where: {next:?}");
-    // Words that cannot be read have no times; the line under the time says why, the card says nothing, and keeps its height so that the form does not jump.
+    // Words that cannot be read have no times; the line under the time says why and the card says nothing.
+    // Mended to the NEW fact, not loosened: the card keeps no room while there is nothing to list, so that no empty lines stand over Where; it has its height again once the time is put right.
     type_schedule(cx, handle, &view, "when", "sometimes");
     let unread = drawn(cx, handle);
     let told = said(cx, &view);
     assert_eq!(block_after(&told, "    next runs: "), ["    next runs: -"], "{told}");
     assert!(told.contains("    when is wrong: "), "the line under the time says what is wrong: {told}");
-    assert!(same(unread.at("schedule-form-next").h, next.h), "the card keeps its height: {:?} {next:?}", unread.at("schedule-form-next"));
+    assert!(unread.at("schedule-form-next").h < 1.0, "the card keeps no room for what it does not say: {:?}", unread.at("schedule-form-next"));
+    type_schedule(cx, handle, &view, "when", "every 30m");
+    let mended = drawn(cx, handle);
+    assert!(same(mended.at("schedule-form-next").h, next.h), "and has its height again with the three runs: {:?} {next:?}", mended.at("schedule-form-next"));
     assert!(picked.borrow().is_empty(), "nothing is saved for a preview: {:?}", picked.borrow());
 }
 

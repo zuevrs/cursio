@@ -256,3 +256,32 @@ fn every_link_and_row_of_the_tray_is_inside_it_where_a_pointer_can_reach_it(cx: 
         assert!(said_so().is_empty(), "looking at the tray asks the agent nothing: {:?}", said_so());
     }
 }
+
+/// The report of an agent that gave only totals has no ring (there is no part to draw one of) and the figures of the tray: a line and one bar. Where the agent can be asked the report has ONE place that
+/// asks: the note under the figures where there are no parts or they are from before, and the header's button only where there are parts and nothing says otherwise.
+#[gpui_kit::test]
+fn a_report_of_totals_has_no_ring_and_the_question_is_asked_in_one_place(cx: &mut TestAppContext) {
+    // (who, what it advertises, what the Thread holds of the parts) -> where the sheet asks: the note's link, the header's button, or nowhere.
+    let table: [(&str, &[&str], Given, Option<&str>); 4] = [
+        ("Claude Code", &["compact", "context"], Given::Nothing, Some("chat-report-ask")),
+        ("Claude Code", &["compact", "context"], Given::Older, Some("chat-report-ask")),
+        ("Claude Code", &["compact", "context"], Given::Current, Some("chat-report-refresh")),
+        ("Codex", &["compact"], Given::Nothing, None),
+    ];
+    for (who, advertised, given, asks_in) in table {
+        let (_guard, handle, _terminal, view) = thread(cx, who, advertised, given);
+        forget_told();
+        press(cx, handle, "chat-usage");
+        press(cx, handle, "chat-usage-report");
+        assert!(report_is_up(cx, &view), "{who} {given:?}: the report is up");
+        let shown = seen(cx, handle);
+        assert!(shown.contains_key("chat-report-title"), "{who} {given:?}: {:?}", names_with(&shown, "chat-report"));
+        // A ring is the parts that the agent named: with none there is the line of the figures and the bar of the tray.
+        assert_eq!(shown.contains_key("chat-report-donut"), given != Given::Nothing, "{who} {given:?}: {:?}", names_with(&shown, "chat-report"));
+        assert_eq!(shown.contains_key("chat-report-bar"), given == Given::Nothing, "{who} {given:?}: {:?}", names_with(&shown, "chat-report"));
+        assert!(shown.contains_key("chat-report-used"), "{who} {given:?}: the count is said once, over the bar or beside the ring");
+        let asking: Vec<&str> = ["chat-report-ask", "chat-report-refresh"].into_iter().filter(|name| shown.contains_key(*name)).collect();
+        assert_eq!(asking, asks_in.into_iter().collect::<Vec<_>>(), "{who} {given:?}: one place to ask, or none where the agent cannot be asked");
+        assert!(said_so().is_empty(), "{who} {given:?}: showing the report asks the agent nothing: {:?}", said_so());
+    }
+}

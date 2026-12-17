@@ -243,6 +243,39 @@ fn thread_scale(scale: f32) -> f32 {
     scale.min(THREAD_MOST)
 }
 
+/// The lines of what the agent said, at 100 per cent: how wide each is, how tall, and the gap between them. A line is drawn whole or not at all (`said_lines`).
+const SAID_WIDTHS: [f32; 2] = [120.0, 84.0];
+const SAID_LINE: f32 = 4.0;
+const SAID_GAP: f32 = 3.5;
+
+/// How tall the pane is, in real points, for the tabs at `place` and an interface at `scale`: the window less the strip of the tabs where it stands above or below the pane, and less the ground round it.
+fn pane_height(place: TabsPlace, windows: bool, scale: f32) -> f32 {
+    let [_, top, _, foot] = gutters(place, windows, GUTTER * scale);
+    let strip = if matches!(place, TabsPlace::Top | TabsPlace::Bottom) { STRIP * scale } else { 0.0 };
+    WINDOW_HEIGHT - strip - top - foot
+}
+
+/// The room the Thread needs at `s` for what it must always show: its ground, its head, its question, the field at the foot and the three gaps between them. What the agent said takes what is left.
+fn thread_needs(s: f32) -> f32 {
+    (2.0 * THREAD_PAD + THREAD_HEAD + 2.0 * ASK_PAD + ASK_LINE + ASK_GAP + ASK_ANSWER + THREAD_FIELD + 3.0 * THREAD_GAP) * s
+}
+
+/// How tall `lines` lines of what the agent said are at `s`, with the gaps between them.
+fn said_height(lines: usize, s: f32) -> f32 {
+    match lines {
+        0 => 0.0,
+        n => (n as f32 * SAID_LINE + (n - 1) as f32 * SAID_GAP) * s,
+    }
+}
+
+/// How many lines of what the agent said the pane has room for, as far as the picture has lines: the room that is left once the head, the question and the field have theirs. A line that the room
+/// cuts through is a sliver at the edge of the pane and says nothing, so a line is drawn whole or not at all.
+fn said_lines(place: TabsPlace, windows: bool, scale: f32) -> usize {
+    let s = thread_scale(scale);
+    let room = pane_height(place, windows, scale) - thread_needs(s);
+    (0..=SAID_WIDTHS.len()).rev().find(|lines| said_height(*lines, s) <= room + 0.01).unwrap_or(0)
+}
+
 /// The question that an agent that waits has put to the person, as the Thread shows it: a card with the line of the question and two answers, the first of them filled as the primary button of the window
 /// is. The card is a box of the Thread (`Tone::Card`, with its edge), so it is seen on a window of every look, which a bubble of the panel's tone was not.
 fn ask(look: &Theme, s: f32) -> Div {
@@ -272,13 +305,21 @@ fn ask(look: &Theme, s: f32) -> Div {
     )
 }
 
-/// The Thread in the pane: its head with the mark of an agent that asks, what the agent said, the question it asks, and the field to write in at the foot. What does not fit is cut off at the bottom of
-/// what the agent said, and never of the question.
+/// The Thread in the pane: its head with the mark of an agent that asks, what the agent said, the question it asks, and the field to write in at the foot. What does not fit is dropped from the end of
+/// what the agent said, whole lines at a time (`said_lines`), and never from the question.
 fn thread(scene: &Scene) -> Div {
     let look = &scene.look;
     let s = thread_scale(scene.scale);
     let head = div().flex_none().flex().items_center().gap(px(4.0 * s)).child(bar(44.0 * s, THREAD_HEAD * s, look.text_dim)).children(state_dot(look, Look::Waiting, THREAD_HEAD * s));
-    let said = div().flex_1().min_h_0().overflow_hidden().flex().flex_col().gap(px(3.5 * s)).child(bar(120.0 * s, 4.0 * s, look.text_faint)).child(bar(84.0 * s, 4.0 * s, look.text_faint));
+    let lines = said_lines(scene.place, scene.windows, scene.scale);
+    let said = div()
+        .flex_1()
+        .min_h_0()
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .gap(px(SAID_GAP * s))
+        .children(SAID_WIDTHS.iter().take(lines).map(|wide| bar(wide * s, SAID_LINE * s, look.text_faint)));
     let field = div()
         .flex_none()
         .w_full()
@@ -576,18 +617,6 @@ mod tests {
         assert!(STATES.contains(&Look::Idle), "and one is quiet, so that the two are seen side by side");
     }
 
-    /// How tall the pane is, in real points, for the tabs at `place` and an interface at `scale`: the window less the strip of the tabs where it stands above or below the pane, and less the ground round it.
-    fn pane_height(place: TabsPlace, windows: bool, scale: f32) -> f32 {
-        let [_, top, _, foot] = gutters(place, windows, GUTTER * scale);
-        let strip = if matches!(place, TabsPlace::Top | TabsPlace::Bottom) { STRIP * scale } else { 0.0 };
-        WINDOW_HEIGHT - strip - top - foot
-    }
-
-    /// The room the Thread needs at `s` for what it must always show: its ground, its head, its question, the field at the foot and the three gaps between them. What the agent said takes what is left.
-    fn thread_needs(s: f32) -> f32 {
-        (2.0 * THREAD_PAD + THREAD_HEAD + 2.0 * ASK_PAD + ASK_LINE + ASK_GAP + ASK_ANSWER + THREAD_FIELD + 3.0 * THREAD_GAP) * s
-    }
-
     #[test]
     fn the_question_of_the_thread_has_room_in_the_pane_at_every_size_of_the_interface_and_every_place_of_the_tabs() {
         for percent in (config::UiScale::LEAST..=config::UiScale::MOST).step_by(config::UiScale::STEP as usize) {
@@ -599,6 +628,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn what_the_agent_said_is_drawn_in_whole_lines_and_every_line_that_fits_is_drawn() {
+        for percent in (config::UiScale::LEAST..=config::UiScale::MOST).step_by(config::UiScale::STEP as usize) {
+            let scale = percent as f32 / config::UiScale::WHOLE as f32;
+            let s = thread_scale(scale);
+            for place in TabsPlace::ALL {
+                for windows in [false, true] {
+                    let room = pane_height(place, windows, scale) - thread_needs(s);
+                    let lines = said_lines(place, windows, scale);
+                    assert!(said_height(lines, s) <= room + 0.01, "{percent}%, tabs {place:?}, windows {windows}: {lines} lines take {} points of the {room} that are left", said_height(lines, s));
+                    assert!(lines == SAID_WIDTHS.len() || said_height(lines + 1, s) > room + 0.01, "{percent}%, tabs {place:?}, windows {windows}: another line would have fitted in {room} points");
+                }
+            }
+        }
+        // A window of the size that the interface starts at has room for both lines with the tabs at the top and the foot alike.
+        assert_eq!(said_lines(TabsPlace::Top, false, 1.0), SAID_WIDTHS.len());
+        assert_eq!(said_lines(TabsPlace::Bottom, false, 1.0), SAID_WIDTHS.len());
     }
 
     #[test]

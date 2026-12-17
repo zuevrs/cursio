@@ -113,3 +113,16 @@ fn a_window_the_parts_do_not_say_is_the_rings_and_where_neither_says_it_the_coun
     assert_eq!(alone.count, Some(tr_f!("{approx}{used} tokens", approx = "~", used = chat::compact(253_200))));
     assert!(row_of(&alone, "chat-usage-left").is_none(), "no window, nothing is left of it");
 }
+
+#[test]
+fn a_rest_that_reads_as_the_window_is_not_a_row_of_the_tray_and_any_other_is() {
+    let left = |used: u64, size: u64| tray_of(&usage(used, size), None).rows.iter().find(|row| row.probe == "chat-usage-left").map(|row| (row.tokens, row.value.clone()));
+    // The owner's omp: 14.5k of 1,048,576 leaves 1,034,076, and `1M left` under `14.5k / 1M tokens` says that nothing is used.
+    assert_eq!(left(14_500, 1_048_576), None);
+    // Codex's 253.2k of 300k leaves a rest that is its own figure, and the same row is said as before.
+    assert_eq!(left(253_200, 300_000), Some((Some(46_800), chat::compact(46_800))));
+    assert_eq!(left(14_500, 1_000_000), Some((Some(985_500), chat::compact(985_500))), "the window of a million has a rest of its own");
+    // What the tray draws besides the row is as it was: the figures and the bar still put the count against the window.
+    let said = tray_of(&usage(14_500, 1_048_576), None);
+    assert_eq!((said.full.is_some(), said.count.is_some(), said.filled.is_some()), (true, true, true));
+}

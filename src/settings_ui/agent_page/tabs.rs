@@ -10,6 +10,7 @@
 use super::super::more as page_more;
 use super::*;
 use crate::settings_ui::agent_card::{self, Connection, Look, Tab};
+use crate::settings_ui::tab_strip::{Strip, StripTab};
 
 /// The groups of the tab Thread, and the groups of the tab Workers & access.
 const COMPOSER: &str = tr_const!("Composer");
@@ -127,44 +128,35 @@ impl SettingsView {
         div().flex_none().px(px(controls::XL + extra)).child(bar).into_any_element()
     }
 
-    /// The row of tabs over every tab: one track of four words, one stop of the Tab key (the arrows go round, Home and End go to the ends, `keys::choice_key`), and on the tab of an agent the choice of the agent
-    /// beside it, so that another is reached without going back to the list. Where the column is narrow the choice goes under the tabs.
+    /// The row of tabs over every tab: the strip of underlined tabs that the Terminal and Tools pages have (`tab_strip`), one stop of the Tab key (the arrows go round, Home and End go to the ends,
+    /// `keys::choice_key`), and on the tab of an agent the choice of the agent beside it, so that another is reached without going back to the list. Where the column is narrow the choice goes under
+    /// the tabs.
     fn agents_tab_bar(&self, shown: Tab, lines: &[Listed<'_>], cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
         let chosen = Tab::ALL.iter().position(|tab| *tab == shown).unwrap_or(0);
-        let words = Tab::ALL.iter().map(|tab| controls::Word { label: SharedString::from(tab.title()), probe: format!("agents-tab-{}", tab.word()), tip: None }).collect();
-        let this = cx.entity();
-        let track = controls::words_track("agents-tabs", words, Some(chosen), theme, move |at, window, cx| {
-            let Some(tab) = Tab::ALL.get(at).copied() else { return };
-            this.update(cx, |this, cx| this.agent_page_show(tab, None, window, cx));
-        });
-        let stop = self.stop_of(
-            "agents-tabs",
-            Form::Control.corner(),
+        let tabs = Tab::ALL.iter().map(|tab| StripTab { title: SharedString::from(tab.title()), probe: format!("agents-tab-{}", tab.word()) }).collect();
+        let strip = Strip { list: "agents-tab-list", stop: "agents-tabs", tabs, open: chosen };
+        let which = (shown == Tab::Agent).then(|| self.agent_page_at(lines)).flatten().map(|at| self.agent_switch(lines, at, cx));
+        let stop = self.tab_strip(
+            strip,
+            which,
+            |this, at, window, cx| {
+                let Some(tab) = Tab::ALL.get(at).copied() else { return };
+                this.agent_page_show(tab, None, window, cx);
+            },
             move |this, event, window, cx| {
+                // The choice of the agent stands in the strip's row: a key that is its own (it is a stop of its own) is not the strip's.
+                if !this.stop("agents-tabs", cx).is_focused(window) {
+                    return false;
+                }
                 let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen, Tab::ALL.len(), event.is_held) else { return false };
                 if let Some(to) = Tab::ALL.get(to).copied().filter(|to| *to != shown) {
                     this.agent_page_show(to, None, window, cx);
                 }
                 true
             },
-            track,
             cx,
         );
-        let which = (shown == Tab::Agent).then(|| self.agent_page_at(lines)).flatten().map(|at| self.agent_switch(lines, at, cx));
-        let body = div()
-            .w_full()
-            .max_w(px(COLUMN_MOST))
-            .flex_none()
-            .pb(px(controls::MD))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_x(px(controls::MD))
-            .gap_y(px(controls::SM))
-            .child(div().flex_none().child(stop))
-            .children(which);
+        let body = div().w_full().max_w(px(COLUMN_MOST)).flex_none().pb(px(controls::MD)).child(stop.w_full());
         named(body, || "agents-tab-bar".to_string()).into_any_element()
     }
 
