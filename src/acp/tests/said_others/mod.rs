@@ -2,12 +2,13 @@
 //!
 //! Claude Code, Codex and omp have tests of their own (`said.rs`, `vendors/session_actions/tests`). The rest of the registry is Pi, Cursor, OpenCode, Gemini, Grok, dsh, Droid, Hermes,
 //! Antigravity and Devin. Each file here asks one thing of all ten: what a start says (`starts`), what the view of a session comes to and what it leaves unknown (`record`), going back to a
-//! session and branching from it (`sessions`).
+//! session and branching from it (`sessions`), and what the engine sends for the way that the view names (`turns`).
 //! Recordings and the stand-ins of Cursio's two bridges only: no agent is started and nothing that costs is sent.
 
 mod record;
 mod sessions;
 mod starts;
+mod turns;
 
 use super::*;
 use crate::acp::dsh_sdk::DshSdkBridge;
