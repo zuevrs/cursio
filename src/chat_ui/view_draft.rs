@@ -1555,7 +1555,6 @@ impl ChatView {
                 if !said {
                     self.let_go_of_request(attempt, cx);
                 }
-                followed = said.then_some(attempt);
                 if said && let Some((at, text)) = steered {
                     self.tell(&chat::Input::SendNow { at, text }, cx);
                 }
