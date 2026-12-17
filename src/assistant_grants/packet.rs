@@ -108,6 +108,18 @@ pub struct Omitted {
     pub why: Left,
 }
 
+impl Omitted {
+    /// How a passage that was left out is named: its place in the list (the first is 1) and where it is from.
+    pub fn passage(place: usize, source: &str) -> String {
+        format!("passage {place} from {source}")
+    }
+
+    /// How a file that was left out is named: the path that was asked for, on one line.
+    pub fn file(raw: &str) -> String {
+        format!("file {}", crate::assistant_tasks::one_line(raw))
+    }
+}
+
 /// Why a preview could not be made at all.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unfit {
@@ -260,7 +272,7 @@ impl Preview {
             let source = one_line("source of a passage", one.source)?;
             text_ok("passage", one.text, MOST_PASSAGE)?;
             if looks_secret(one.text) || looks_secret(&source) {
-                omitted.push(Omitted { what: format!("passage {} from {source}", at + 1), why: Left::Secret });
+                omitted.push(Omitted { what: Omitted::passage(at + 1, &source), why: Left::Secret });
                 continue;
             }
             passages.push(Shown { source, text: one.text.to_string() });
@@ -270,7 +282,7 @@ impl Preview {
             match refs::resolve(basics.folder, raw) {
                 Ok(found) if files.iter().any(|have| have.real == found.real) => {}
                 Ok(found) => files.push(found),
-                Err(why) => omitted.push(Omitted { what: format!("file {}", crate::assistant_tasks::one_line(raw)), why: Left::Path { why } }),
+                Err(why) => omitted.push(Omitted { what: Omitted::file(raw), why: Left::Path { why } }),
             }
         }
         let statement = content.statement.trim().to_string();
@@ -389,6 +401,7 @@ impl Preview {
         Ok(())
     }
 
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn recipient(&self) -> &AssistantId {
         &self.recipient
     }
@@ -407,6 +420,7 @@ impl Preview {
     pub fn account(&self) -> &str {
         &self.account
     }
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn project(&self) -> &ProjectId {
         &self.project
     }
@@ -440,6 +454,7 @@ impl Preview {
     pub fn held(&self) -> &str {
         &self.held
     }
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn isolation(&self) -> &str {
         &self.isolation
     }

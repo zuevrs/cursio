@@ -774,6 +774,12 @@ impl Shell {
         cx.notify();
     }
 
+    /// Whether a spoken conversation is going on with the Thread of `pane` on this Mac: work that its assistant hands out while one is on may have been asked for in speech, so it is shown to be
+    /// pressed on, and the words of a conversation are never taken for the yes (`Workspace::hand_asked`).
+    pub(super) fn call_is_on(&self, pane: PaneId) -> bool {
+        self.talk.seat.as_ref().is_some_and(|seat| seat.pane == pane && seat.workspace == self.local())
+    }
+
     /// The conversation as it stands, for a test.
     #[cfg(test)]
     pub(super) fn call_snapshot(&self) -> Option<Snapshot> {

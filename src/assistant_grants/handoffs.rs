@@ -22,7 +22,11 @@ use super::guard::{self, GuardedStarter};
 use super::id::{GrantId, RuleId};
 use super::ledger::Grants;
 use super::packet::{Basics, Content, Preview};
-use super::record::{By, Grant, Rule, State, Why};
+use super::record::{By, State, Why};
+#[cfg(any(test, not(feature = "gui")))]
+use super::record::Rule;
+#[cfg(any(test, not(feature = "gui")))]
+use super::record::Grant;
 use super::refusal::Refused;
 use super::rule;
 use super::scope::Class;
@@ -67,10 +71,12 @@ pub struct Handoff<'a> {
 #[derive(Clone, Debug)]
 pub struct Offer {
     pub operation: OperationId,
+    #[cfg(any(test, not(feature = "gui")))]
     pub grant: GrantId,
     /// False where this very handoff was offered already (a duplicate press): the same yes is answered and nothing is added.
     pub fresh: bool,
     /// What a person is shown, and says yes to by its digest. None where the Thread is there already and the preview was let go of.
+    #[cfg(any(test, not(feature = "gui")))]
     pub preview: Option<Preview>,
     /// The rule that gave the yes, where one did. None means that a person is asked.
     pub by_rule: Option<RuleId>,
@@ -78,6 +84,7 @@ pub struct Offer {
 
 /// What taking a yes back came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(any(test, not(feature = "gui")))]
 pub struct Revoked {
     pub operation: OperationId,
     /// Whether the task that was waiting for its start was taken back with it. A task that works already is not: stopping it is another thing.
@@ -221,8 +228,17 @@ impl Handoffs<'_> {
             // The yes of a rule is carried into the task the way a person's is. It starts nothing: the start is asked for apart.
             self.with_dispatcher(|dispatcher| dispatcher.approve(&task.id, here))?;
         }
+        #[cfg(any(test, not(feature = "gui")))]
         let shown = current.and_then(|grant| grant.shown);
-        Ok(Offer { operation: task.id, grant: offered.id, fresh: offered.fresh, preview: shown, by_rule })
+        Ok(Offer {
+            operation: task.id,
+            #[cfg(any(test, not(feature = "gui")))]
+            grant: offered.id,
+            fresh: offered.fresh,
+            #[cfg(any(test, not(feature = "gui")))]
+            preview: shown,
+            by_rule,
+        })
     }
 
     /// Gives the yes of a standing rule to the offered task, where one covers it and everything that a person's yes is checked against holds too. Where none does, nothing is changed: a person is
@@ -275,6 +291,7 @@ impl Handoffs<'_> {
 
     /// Takes a yes back: nothing is started under it, and nothing more is handed to its Thread. A task that waits for its start is taken back with it. A Thread that works already is left to
     /// finish or be stopped (`stop`); what it changed is never taken away.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn revoke(&self, grant: &GrantId) -> Result<Revoked, Refused> {
         let operation = self.grants.read().grant(grant).map(|one| one.operation.clone()).ok_or(Refused::NoGrant)?;
         self.grants.change(|book, now| book.revoke(grant, Why::Person, now))?;
@@ -287,9 +304,16 @@ impl Handoffs<'_> {
         Ok(self.with_dispatcher(|dispatcher| dispatcher.dispatch(operation, here))?)
     }
 
-    /// Stops the work of the Thread of one task, and of no other. What it wrote and its Worktree stay as they are.
+    /// Stops the work of the Thread of one task, and of no other, as `by` asks: a person, or the Thread that handed the task out (a task is not stopped by another Thread). What it wrote and its Worktree
+    /// stay as they are.
+    pub fn stop_as(&self, operation: &OperationId, by: Actor<'_>) -> Result<Stopped, Refused> {
+        Ok(self.with_dispatcher(|dispatcher| dispatcher.stop(operation, by))?)
+    }
+
+    /// The same as a person asks it.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn stop(&self, operation: &OperationId) -> Result<Stopped, Refused> {
-        Ok(self.with_dispatcher(|dispatcher| dispatcher.stop(operation, Actor::Person))?)
+        self.stop_as(operation, Actor::Person)
     }
 
     /// What was marked by a run of Cursio that was cut short is settled from what became of the Threads: where the task has its Thread the start was made, and where it has none it cannot be
@@ -352,12 +376,14 @@ impl Handoffs<'_> {
     }
 
     /// The previews that wait for a person's yes, oldest first.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn pending(&self) -> Vec<Grant> {
         self.refresh();
         self.grants.read().pending().cloned().collect()
     }
 
     /// The yes of one task: the live one, else the newest that ended.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn grant_of(&self, operation: &OperationId) -> Option<Grant> {
         self.grants.read().of_operation(operation).cloned()
     }
@@ -374,6 +400,7 @@ impl Handoffs<'_> {
     }
 
     /// Every rule that was made, the ones in use first, after those that no longer hold were ended.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn rules(&self) -> Vec<Rule> {
         self.refresh();
         let mut rules = self.grants.read().rules().to_vec();
@@ -382,6 +409,7 @@ impl Handoffs<'_> {
     }
 
     /// One rule, as it stands now.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn inspect(&self, rule: &RuleId) -> Option<Rule> {
         self.refresh();
         self.grants.read().rule(rule).cloned()

@@ -284,6 +284,7 @@ impl ChatView {
     /// that this Thread started and that is still open), how many of them are at work, whether one asks or failed, and whether a start was refused by the caps.
     fn agents_facts(&self, family: &super::family_bar::FamilyCounts, cx: &App) -> foot_row::AgentsFacts {
         let list = self.sub_listing(cx);
+        let (offers, rules) = self.delegate_standing(cx);
         foot_row::AgentsFacts {
             started: list.total() + family.open,
             running: list.working() + family.running,
@@ -293,6 +294,8 @@ impl ChatView {
             refused: family.refused,
             run: family.run,
             run_waits: family.run_waits,
+            offers,
+            rules,
         }
     }
 
@@ -470,9 +473,11 @@ impl ChatView {
             Some(Slot::Chip(Kind::Agents)) => {
                 // The list of the helpers that work and worked (`subagent_list`) is a card of its own; the panes that the Thread started stand under it in the ground of a tray (`chrome`).
                 let listing = self.sub_listing(cx);
+                // The work that the assistant of the Thread would hand over, and the rules that stand, come first: what waits for the person is what the card is opened for.
+                let handoffs = self.delegate_tray(cx).map(|rows| self.chrome(rows));
                 let plate = self.subagents_plate(&listing, cx);
                 let panes = self.family_bar(window, cx).map(|rows| self.chrome(div().w_full().min_w_0().flex().flex_col().gap(px(S1)).child(rows).into_any_element()));
-                let parts: Vec<AnyElement> = plate.into_iter().chain(panes).collect();
+                let parts: Vec<AnyElement> = handoffs.into_iter().chain(plate).chain(panes).collect();
                 (!parts.is_empty()).then_some(parts)
             }
             Some(Slot::Chip(Kind::Queue)) => self.queued_strip(cx).map(|strip| vec![strip]),

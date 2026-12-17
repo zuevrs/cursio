@@ -6,10 +6,13 @@
 use super::Fault;
 use super::book::Book;
 use super::id::OperationId;
+#[cfg(any(test, not(feature = "gui")))]
 use super::phase::{Outcome, Phase, Reason};
+#[cfg(any(test, not(feature = "gui")))]
 use super::record::Child;
 
 /// What a person says became of something that was sent and that could not be proven.
+#[cfg(any(test, not(feature = "gui")))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
     /// The Thread was started, and this is it.
@@ -26,6 +29,7 @@ pub enum Choice {
 
 impl Book {
     /// Settles a task whose start or stop could not be proven, as a person said. The same choice again changes nothing; a choice that is not one that can be made of a task in this place is refused.
+    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn reconcile(&mut self, id: &OperationId, choice: Choice, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];
@@ -70,6 +74,7 @@ impl Book {
     }
 
     /// The Thread of a task that was running is not there any more, on a look that could ask: the task is interrupted, and what it had done stays where it was. The same news again changes nothing.
+    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn lost(&mut self, id: &OperationId, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];

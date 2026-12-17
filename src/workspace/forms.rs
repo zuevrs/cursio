@@ -90,6 +90,7 @@ impl Workspace {
             let list_limits = workspace.clone();
             // The assistants that a message can be handed to from this Thread, for the list of `@` (`chat_ui::hand_over`).
             let assistants_here = workspace.clone();
+            let delegation_here = workspace.clone();
             // How many Threads a restart cut and that are offered to go on: with two or more the strip of each says `Continue all 3` (`chat_ui::continue_where`).
             let cut = workspace.clone();
             // The viewers of plugins that offer to draw a file that a chip names, for the lines of the chip's menu (`chat_ui::viewer_lines`).
@@ -116,6 +117,7 @@ impl Workspace {
                 chat.set_assistants_source(std::rc::Rc::new(move |typed: &str, cx: &gpui_kit::App| {
                     assistants_here.upgrade().map(|workspace| workspace.read(cx).assistant_mentions(id, typed, cx)).unwrap_or_default()
                 }));
+                chat.set_delegate_source(std::rc::Rc::new(move |cx: &gpui_kit::App| delegation_here.upgrade().map(|workspace| workspace.read(cx).delegation_of(id, cx)).unwrap_or_default()));
                 chat.set_branch_ways_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branching.upgrade()?.read(cx).branch_facts(id, cx)));
                 chat.set_list_limits_source(std::rc::Rc::new(move |who: &str, cx: &gpui_kit::App| {
                     list_limits.upgrade().map(|workspace| workspace.read(cx).limits_here(who)).unwrap_or_default()
@@ -268,7 +270,12 @@ impl Workspace {
                 ChatEvent::FamilyOpen(pane) => {
                     this.reveal(*pane, window, cx);
                 }
-                ChatEvent::FamilyStop(pane) => this.interrupt_pane(*pane, cx),
+                ChatEvent::FamilyStop(pane) => {
+                    // The row of a Thread that was begun for work an assistant handed over is stopped through the task, which says that it was stopped.
+                    if !this.delegate_stop(id, *pane, window, cx) {
+                        this.interrupt_pane(*pane, cx);
+                    }
+                }
                 // The door of a row: the helper brought beside this Thread, or taken out of its tab.
                 ChatEvent::FamilyBeside(pane) => this.bring_beside(*pane, window, cx),
                 ChatEvent::FamilyToTab(pane) => this.break_pane_out(*pane, window, cx),
@@ -374,6 +381,8 @@ impl Workspace {
                 ChatEvent::HandOver(handing) => this.show_handover(id, (**handing).clone(), window, cx),
                 // `Make an assistant...` on the card of a range of messages: the sheet that makes one, with the role that those messages propose and nothing else chosen for the person.
                 ChatEvent::AssistantFromMessages { role, picked } => this.open_assistant_sheet_from_messages(role.clone(), *picked, window, cx),
+                // A press on the card of work that the assistant of this Thread would hand to another agent: the yes, the no, a part left out, a rule kept (`delegate.rs`).
+                ChatEvent::Delegate(act) => this.delegate_event(id, act.clone(), window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

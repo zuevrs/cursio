@@ -184,6 +184,13 @@ pub const VERBS: &[Verb] = &[
         More::Nothing,
     ),
     verb(
+        "assistant",
+        "what an assistant's tools ask of the window: work to hand to another agent, and where a task stands",
+        &["hand", "status"],
+        &["--title", "--statement", "--access", "--folder", "--file", "--passage", "--press", "--json", "--help"],
+        More::Nothing,
+    ),
+    verb(
         "library",
         "one library of prompts, skills and MCP servers for every agent",
         &["list", "show", "add", "remove", "install", "uninstall", "import"],

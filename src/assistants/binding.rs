@@ -28,13 +28,10 @@ use serde::{Deserialize, Serialize};
 /// The most bindings that one assistant keeps: one in use for each part of each Project it may be used in, and a few that ended. When there is no room the oldest that ended is let go of; none that is in use is.
 pub const MOST_BINDINGS: usize = 2 * MOST_ALLOWED + 8;
 /// The most tasks that a binding remembers: the newest. The tasks themselves are kept by whoever hands them out.
-#[cfg(test)]
 pub const MOST_TASKS: usize = 12;
 /// The longest names, in bytes, of an agent's conversation, of a task and of a task in the agent's own words.
 const MOST_CONVERSATION: usize = 200;
-#[cfg(test)]
 const MOST_TASK: usize = 64;
-#[cfg(test)]
 const MOST_NATIVE: usize = 100;
 /// The longest name of an account's folder that is kept, in bytes.
 const MOST_ACCOUNT: usize = 256;
@@ -320,7 +317,6 @@ impl Snapshot {
 
     /// Records that the task `task` (and what the agent calls it, where it says) was given in the binding `binding`. The newest `MOST_TASKS` are kept. A task is given in one binding: the same task
     /// again in the same one changes nothing, and in another is refused.
-    #[cfg(test)]
     pub fn attach_task(&mut self, id: &AssistantId, binding: &BindingId, task: &str, native: Option<&str>, now: u64) -> Result<(), Fault> {
         let task = plain(task, "task", MOST_TASK)?;
         let native = native.map(|native| plain(native, "agent's name for the task", MOST_NATIVE)).transpose()?;
@@ -367,7 +363,6 @@ impl Snapshot {
     }
 
     /// The assistant and the binding that have the conversation `conversation` of `agent` on the Computer `host`, one that ended too (`Binding::retired` says). None where no binding has it.
-    #[cfg(test)]
     pub fn owner_of_conversation(&self, host: &str, agent: &str, conversation: &str) -> Option<(&Assistant, &Binding)> {
         self.assistants.iter().find_map(|one| {
             one.bindings.iter().find(|have| have.who.host == host && have.who.agent == agent && have.conversation.as_deref() == Some(conversation)).map(|have| (one, have))

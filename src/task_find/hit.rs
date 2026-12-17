@@ -19,18 +19,6 @@ pub enum Part {
     Reply,
 }
 
-impl Part {
-    /// What the part is called in scripts and in the names of rows.
-    pub fn slug(self) -> &'static str {
-        match self {
-            Part::Assignment => "assignment",
-            Part::Question => "question",
-            Part::Answer => "answer",
-            Part::Reply => "reply",
-        }
-    }
-}
-
 /// The assistant that is answerable for a task, as a row says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Owner {
@@ -120,6 +108,7 @@ pub struct Skipped {
 }
 
 impl Skipped {
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.elsewhere.is_empty() && self.not_kept == 0 && self.not_read == 0
     }

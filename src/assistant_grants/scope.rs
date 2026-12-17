@@ -121,6 +121,7 @@ impl Class {
         }
     }
 
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn words(&self) -> String {
         match self {
             Class::Asked => "when it is asked for".to_string(),

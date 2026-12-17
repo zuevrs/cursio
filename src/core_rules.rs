@@ -45,7 +45,7 @@ mod unwrapped_locks_tests;
 /// is made of (`disk_seen`: a lock and a map; its file stands in the folder of `recent_paths`) and the folders that a person moved their agents' files to with a variable of their shell (`moved_homes`: asked of the login shell once). Their gates in `main.rs` are the window's to lift when the engine is a package of its own.
 const CORE: &[&str] = &[
     "accounts", "acp", "action_list", "activity", "adapters", "agent_sense", "agent_sheet", "agents", "agents_health",
-    "answer_files", "appearance", "ask", "asked", "assistant_find", "assistant_grants", "assistant_tasks", "assistant_triggers", "assistants", "atomic_file", "briefing", "browser", "build_stamp", "catalogue",
+    "answer_files", "appearance", "ask", "asked", "assistant_cmd", "assistant_find", "assistant_grants", "assistant_hand", "assistant_tasks", "assistant_triggers", "assistants", "atomic_file", "briefing", "browser", "build_stamp", "catalogue",
     "chat", "chat_kept", "chat_offer", "chat_options", "chat_restart", "chat_tools", "checkpoint", "chrome_buttons",
     "cited", "cli_hooks", "closed_pipe", "cmdblocks", "code_fence", "codex_bridge", "codex_hooks", "command_link", "complete", "completions",
     "config", "config_edit", "control", "crash_file", "cursor_store", "customize", "deed_voice", "deeplink", "diff", "disk", "disk_seen", "doctor",
@@ -142,13 +142,37 @@ const WINDOW_ASKS: &str = "only the window asks for it, so a build with no windo
 const CLOCK: &str = "the scripted app has a fixed clock (`widgets::deterministic_clock`), which is read where a time is said";
 const MEMORY: &str = "the verdict of the Mac's memory (`memory::pressure`) is read by the window and by the tests only, so it is built for them";
 const SCRIPTED_HOME: &str = "the layout of the folders of the agents in a home of its own (`Folders::under`) is asked for by the tests and by the scripted app (built with `offscreen`), which gives Settings, Agents such a home, and never by the app that is shipped";
-const TASK_SEARCH: &str = "the words of one Thread, asked by the tasks of assistants (`assistant_find`), are built for the tests and the session server only, until the window asks for them";
+const TASK_DOORS: &str = "what an assistant may do with work that it handed out, beyond the start and the look at it (more words to a Thread that exists, an answer to its question, the reading back of the book), is asked for by the tests and the session server's commands only, until the window offers it";
 
 /// What the engine still says about the window: the file, the kind, how many times, and what takes it out. The table only gets shorter.
 const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/acp.rs",                     Kind::Gate,       4, ACP_FOR_THE_WINDOW),
     ("src/acp/auth.rs",                Kind::Gate,       1, WINDOW_ASKS),
     ("src/acp/engine.rs",              Kind::Macro,      1, MACROS),
+    // NEW rows, the fact of a deliberate change: the tasks and grants of assistants are built into the app (the window starts handed-over work and shows it), and the parts that the window does not ask for yet stay behind the gate that the build with no window has.
+    ("src/assistant_grants/book.rs",   Kind::Gate,       3, TASK_DOORS),
+    ("src/assistant_grants/confine.rs", Kind::Gate,       3, TASK_DOORS),
+    ("src/assistant_grants/guard.rs",  Kind::Gate,       3, TASK_DOORS),
+    ("src/assistant_grants/handoffs.rs", Kind::Gate,      14, TASK_DOORS),
+    ("src/assistant_grants/packet.rs", Kind::Gate,       3, TASK_DOORS),
+    ("src/assistant_grants/record.rs", Kind::Gate,       2, TASK_DOORS),
+    ("src/assistant_grants/scope.rs",  Kind::Gate,       1, TASK_DOORS),
+    ("src/assistant_tasks.rs",         Kind::Gate,      20, TASK_DOORS),
+    ("src/assistant_tasks/answer.rs",  Kind::Gate,       9, TASK_DOORS),
+    ("src/assistant_tasks/ask.rs",     Kind::Gate,      11, TASK_DOORS),
+    ("src/assistant_tasks/book.rs",    Kind::Gate,       2, TASK_DOORS),
+    ("src/assistant_tasks/deliver.rs", Kind::Gate,       3, TASK_DOORS),
+    ("src/assistant_tasks/follow.rs",  Kind::Gate,      12, TASK_DOORS),
+    ("src/assistant_tasks/phase.rs",   Kind::Gate,       3, TASK_DOORS),
+    ("src/assistant_tasks/ports.rs",   Kind::Gate,       7, TASK_DOORS),
+    ("src/assistant_tasks/record.rs",  Kind::Gate,       1, TASK_DOORS),
+    ("src/assistant_tasks/recover.rs", Kind::Gate,       5, TASK_DOORS),
+    ("src/assistant_tasks/refusal.rs", Kind::Gate,      12, TASK_DOORS),
+    ("src/assistant_tasks/report.rs",  Kind::Gate,       4, TASK_DOORS),
+    ("src/assistant_tasks/restore.rs", Kind::Gate,       6, TASK_DOORS),
+    ("src/assistant_tasks/steer.rs",   Kind::Gate,      10, TASK_DOORS),
+    ("src/assistants/boundary.rs",     Kind::Gate,       3, TASK_DOORS),
+    ("src/assistants/store.rs",        Kind::Gate,       3, TASK_DOORS),
     ("src/browser.rs",                 Kind::Gate,       1, NATIVE),
     ("src/browser/native/macos.rs",    Kind::Gpui,       3, NATIVE),
     ("src/browser/native/mod.rs",      Kind::Gpui,       2, NATIVE),
@@ -172,8 +196,6 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/limits.rs",                  Kind::Window,     1, CLOCK),
     ("src/limits.rs",                  Kind::Gate,       1, CLOCK),
     ("src/memory/pressure.rs",         Kind::Gate,      19, MEMORY), // six more since the verdict for Linux and Windows came (idle tabs sleep sooner); the window-side items of that file would need ONE gate on a module to leave the table again
-    // A NEW row, the fact of a deliberate change: the part of the words of the Threads that one Thread is asked by (`within`) stands behind one gate, which goes when the palette's `=` is given the tasks.
-    ("src/session_index.rs",          Kind::Gate,       1, TASK_SEARCH),
     ("src/small_jobs.rs",             Kind::Gate,       2, WINDOW_ASKS), // MENDED to the new fact (a new Thread starts at the level a person picked last): `picked` and the two names it gives are asked for by the window only, and the row goes when that module moves to the window's side
     ("src/vendors/mod.rs",            Kind::Gate,       1, WINDOW_ASKS), // the table of what each vendor calls its servers (`vendors::service`), read by the words of a failed connection (`thread_states::reach`), which a build with a window and the tests hold
     ("src/welcome/choice.rs",         Kind::Window,     1, WINDOW_ASKS), // what Continue would change for the chosen agent is read from the dry run of Settings, Agents, which the first screen says it by

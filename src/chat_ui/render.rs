@@ -1085,7 +1085,7 @@ impl ChatView {
                     return;
                 }
                 // The card that shows a run of messages that was picked to be copied is up: Escape puts it away, and does not stop the agent.
-                if this.cancel_range_copy(window, cx) {
+                if this.cancel_range_copy(window, cx) || this.delegate_escape(cx) {
                     cx.stop_propagation();
                     return;
                 }
@@ -1391,6 +1391,7 @@ impl ChatView {
                 over_order::Over::Leaving => self.leaving_strip(taken, cx),
                 over_order::Over::Preview => self.handoff_preview_strip(taken, cx),
                 over_order::Over::Range => self.range_strip(taken, cx),
+                over_order::Over::Delegate => self.delegate_strip(taken, cx),
                 over_order::Over::Budget => self.budget_strip(taken, cx),
                 over_order::Over::Unsent => self.unsent_strip(taken, cx),
                 over_order::Over::Continuing => self.continue_strip(taken, cx),
@@ -1666,8 +1667,8 @@ impl ChatView {
                         cx.stop_propagation();
                         return;
                     }
-                    // The card that shows a run of messages that was picked to be copied is up: Escape puts it away wherever the keyboard is in the chat, and stops there.
-                    if keys.key == "escape" && plain && this.cancel_range_copy(window, cx) {
+                    // Escape closes the range preview before deferring a handoff, in the same order as the cards.
+                    if keys.key == "escape" && plain && (this.cancel_range_copy(window, cx) || this.delegate_escape(cx)) {
                         cx.stop_propagation();
                         return;
                     }

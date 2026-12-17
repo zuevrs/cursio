@@ -158,18 +158,11 @@ pub enum Narrow {
     /// files are looked through where they are, on this computer or on the Computer the pane is on, when the words rest for a moment.
     Text,
     /// `=`: the tasks that assistants gave to other agents, and what the Threads of those tasks said back (`task_find`): by their words, and by `@assistant` and `#project` typed with them, and nothing else.
-    /// Built for the tests until the window is given a door to the tasks (`Sources::tasks`).
-    #[cfg(test)] // task seam
     Tasks,
 }
 
 impl Narrow {
-    /// The ones that are typed before words, in the order the help lists them.
-    #[cfg(not(test))] // task seam
-    pub const PREFIXED: [Narrow; 7] =
-        [Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History, Narrow::Words, Narrow::Text];
     /// The ones that are typed before words, in the order the help lists them; the tasks of assistants (`=`) come last.
-    #[cfg(test)] // task seam
     pub const PREFIXED: [Narrow; 8] =
         [Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History, Narrow::Words, Narrow::Text, Narrow::Tasks];
 
@@ -189,7 +182,6 @@ impl Narrow {
     /// Whether the prefix has a chip under the field before anything is typed. The words of the Threads and the text of the files have none:
     /// nothing of them is shown before a person types, a chip more would not fit the narrowest card, and the help (`?`) says the prefix.
     pub fn has_chip(self) -> bool {
-        #[cfg(test)] // task seam
         if self == Narrow::Tasks {
             return false;
         }
@@ -210,7 +202,6 @@ impl Narrow {
             Narrow::History => Some('!'),
             Narrow::Words => Some('"'),
             Narrow::Text => Some('%'),
-            #[cfg(test)] // task seam
             Narrow::Tasks => Some('='),
             Narrow::All | Narrow::Help | Narrow::Settings => None,
         }
@@ -236,7 +227,6 @@ impl Narrow {
             Narrow::History => tr!("History"),
             Narrow::Words => tr!("Words in Threads"),
             Narrow::Text => tr!("Text in files"),
-            #[cfg(test)] // task seam
             Narrow::Tasks => crate::task_find::words::name(),
             Narrow::Settings => tr!("Settings"),
             Narrow::Help => tr!("Prefixes"),
@@ -254,7 +244,6 @@ impl Narrow {
             Narrow::History => "history",
             Narrow::Words => "words",
             Narrow::Text => "text",
-            #[cfg(test)] // task seam
             Narrow::Tasks => "tasks",
             Narrow::Settings => "settings",
             Narrow::Help => "help",
@@ -271,7 +260,6 @@ impl Narrow {
             Narrow::History => tr!("commands you ran"),
             Narrow::Words => tr!("words said in Threads"),
             Narrow::Text => tr!("lines in this project's files"),
-            #[cfg(test)] // task seam
             Narrow::Tasks => crate::task_find::words::about(),
             Narrow::Settings => tr!("settings to turn on or off"),
             Narrow::All | Narrow::Help => "",
@@ -295,7 +283,6 @@ pub fn split(query: &str) -> (Narrow, &str) {
         Some('!') => Narrow::History,
         Some('"') => Narrow::Words,
         Some('%') => Narrow::Text,
-        #[cfg(test)] // task seam
         Some('=') => Narrow::Tasks,
         Some('?') if chars.as_str().trim().is_empty() => return (Narrow::Help, ""),
         _ => return (Narrow::All, query),

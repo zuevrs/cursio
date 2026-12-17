@@ -1,0 +1,1370 @@
+//! The window's side of work that an assistant hands to another agent (`crate::assistant_grants`, `crate::assistant_tasks`): the preview that a person says yes to, the Thread that the work is
+//! begun in, and what is told back to the Thread that handed it out.
+//!
+//! WHAT A PERSON SEES is the card over the field of the assistant's Thread (`chat_ui::delegate`: who does the work, what it may do, each thing that goes along with the way to leave it out) and,
+//! once the work is begun, the Thread of the work among the helpers of the assistant's Thread (`chat_family`: its row, its question, its Stop and its Open are the ones every helper has). The
+//! result comes back as one row in the assistant's Thread (`Item::Report`), once.
+//!
+//! WHAT IS KEPT is in the records of the grants and the tasks, never in the window: the window holds only what it needs to draw a card and to make it again after a part was left out (`Extra`), and
+//! a Thread that it looks after (`Live`). A card that was open when the window closed is made again from its record.
+//!
+//! WHO STARTS WHAT. Nothing is started except by a press on a card (or by a rule that a person made, for a request that was not spoken): the press says yes to the digest of the preview that was
+//! shown, the start is made through the guarded door of the grants, and the Thread is begun as any Thread is, behind the tab in front, in the mode that holds it to what the card promised. The
+//! start waits for the Thread to say its conversation; the window never waits on a worker and a worker never touches the window: they talk through `Bridge`.
+
+use super::*;
+use crate::agents_health::Health;
+use crate::catalogue;
+use crate::chat;
+use crate::assistant_grants::book::Bounds;
+use crate::assistant_grants::confine::Cards;
+use crate::assistant_grants::handoffs::{Handoff, Handoffs};
+use crate::assistant_grants::id::{GrantId, RuleId};
+use crate::assistant_grants::ledger::Grants;
+use crate::assistant_grants::packet::{Content, Omitted, Passage};
+use crate::assistant_grants::record::{Grant, Rule, State as GrantState};
+use crate::assistant_grants::refusal::Refused;
+use crate::assistant_tasks::ask::Question;
+use crate::assistant_tasks::deliver::Ending;
+use crate::assistant_tasks::dispatch::{Dispatched, Dispatcher, Here as TaskHere};
+use crate::assistant_tasks::id::OperationId;
+use crate::assistant_tasks::limits::Limits;
+use crate::assistant_tasks::phase::Phase;
+use crate::assistant_tasks::ports::{Failed, Finder, Found, Lookup, Notice, Parent, Spend, StartRequest, Started, Starter, StopRequest};
+use crate::assistant_tasks::record::{AskKind, Access, Caller, Delivery, Kind as ReportKind, Link, Origin};
+use crate::assistant_tasks::report::End;
+use crate::assistant_tasks::steer::Actor;
+use crate::assistant_tasks::store::Tasks;
+use crate::assistants::agent::{Facts, Part};
+use crate::assistants::id::{AssistantId, ProjectId};
+use crate::assistants::store::Store as People;
+use crate::chat_ui::{DelegateAct, DelegateKeep, DelegateKind, DelegateOffer, DelegatePiece, DelegateRule, Delegation};
+use crate::open_door::Said;
+use futures::StreamExt;
+use futures::channel::mpsc::{UnboundedSender, unbounded};
+use std::cell::RefCell;
+use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+/// How long a worker waits for the Thread of a start to say its conversation before it says that it cannot tell what became of the start.
+const START_WAIT: Duration = Duration::from_secs(120);
+
+/// How long a worker waits for the window to do one thing for it (look, stop or tell).
+const WINDOW_WAIT: Duration = Duration::from_secs(10);
+
+/// How often the Threads that were begun are looked at while any is there.
+const WATCH_EVERY: Duration = Duration::from_millis(700);
+
+/// What a rule that is offered would hold: how many times, and for how many days. It is the person's to take back at any time, and it is never longer than a rule may be.
+const KEEP_USES: u32 = 5;
+const KEEP_DAYS: u32 = 7;
+
+/// How long what the Thread of a task said last is kept for the row that comes back: a result is the Thread's own words, bounded.
+const MOST_WORDS: usize = 4000;
+
+/// The most lines of a passage or of the words of a task that a card carries to be read; the rest is in the task itself.
+const MOST_LINES: usize = 24;
+
+fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
+    held.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The handles on what is kept of the handoffs: the assistants, their tasks and the yes's. Each holds only a path, so a worker takes a copy.
+#[derive(Clone)]
+pub(super) struct Stores {
+    pub(super) people: People,
+    pub(super) tasks: Tasks,
+    pub(super) grants: Grants,
+}
+
+impl Stores {
+    fn here(people: People) -> Stores {
+        Stores { people, tasks: Tasks::here(), grants: Grants::here() }
+    }
+}
+
+/// What one start is told, owned so that it can cross to the window.
+struct StartJob {
+    id: OperationId,
+    key: String,
+    agent: String,
+    model: Option<String>,
+    folder: PathBuf,
+    access: Access,
+    name: String,
+    first_message: String,
+}
+
+/// What a stop is told.
+struct StopJob {
+    id: OperationId,
+    /// What this try is known by: the same key again is the same stop.
+    key: String,
+    host: String,
+    account: String,
+    agent: String,
+    native: String,
+}
+
+/// What the Thread that handed a task out is told, owned.
+struct TellJob {
+    to: Caller,
+    task: OperationId,
+    title: String,
+    /// What the notice is known by: a second one with the same key is the first.
+    key: String,
+    kind: ReportKind,
+    text: String,
+    /// Whether there was more of it than the bound let through.
+    cut: bool,
+    link: Link,
+}
+
+/// What a look for a Thread is told, owned.
+struct FindJob {
+    id: OperationId,
+    key: Option<String>,
+    native: Option<String>,
+    host: String,
+    agent: String,
+    account: String,
+}
+
+/// What a worker asks of the window, with the way back to it.
+enum Job {
+    Start(StartJob, SyncSender<Result<Started, Failed>>),
+    Stop(StopJob, SyncSender<Result<(), Failed>>),
+    Tell(TellJob, SyncSender<Result<String, Failed>>),
+    Find(FindJob, SyncSender<Found>),
+}
+
+/// The doors that a worker goes through: the window's (`Bridge`), or, where nothing is to be started, ones that refuse.
+pub(super) trait Doors: Starter + Parent + Finder + Spend + std::marker::Send + Sync {}
+
+impl<T: Starter + Parent + Finder + Spend + std::marker::Send + Sync> Doors for T {}
+
+/// The way from a worker to the window: a job is put in a queue that the window serves, and the worker waits for the answer. A window that is gone answers nothing, and what that came to is said as
+/// it is: nothing was started, for certain, where it never got the job, and that it cannot be told where it did.
+struct Bridge {
+    jobs: Mutex<UnboundedSender<Job>>,
+}
+
+impl Bridge {
+    fn ask<T>(&self, wait: Duration, make: impl FnOnce(SyncSender<T>) -> Job) -> Option<Result<T, ()>> {
+        let (back, answer) = sync_channel(1);
+        if lock(&self.jobs).unbounded_send(make(back)).is_err() {
+            return None;
+        }
+        Some(answer.recv_timeout(wait).map_err(|_| ()))
+    }
+}
+
+impl Starter for Bridge {
+    fn computer(&self) -> &str {
+        ""
+    }
+
+    fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed> {
+        let job = StartJob {
+            id: request.id.clone(),
+            key: request.key.to_string(),
+            agent: request.agent.to_string(),
+            model: request.model.map(str::to_string),
+            folder: request.folder.to_path_buf(),
+            access: request.access,
+            name: request.name.to_string(),
+            first_message: request.first_message.to_string(),
+        };
+        match self.ask(START_WAIT + WINDOW_WAIT, |back| Job::Start(job, back)) {
+            None => Err(Failed::Nothing(tr!("The window is closed").to_string())),
+            Some(Ok(done)) => done,
+            Some(Err(())) => Err(Failed::Unknown(tr!("The window did not say that the Thread was there").to_string())),
+        }
+    }
+
+    fn stop(&self, request: &StopRequest<'_>) -> Result<(), Failed> {
+        let job = StopJob {
+            id: request.id.clone(),
+            key: request.key.to_string(),
+            host: request.host.to_string(),
+            account: request.account.to_string(),
+            agent: request.agent.to_string(),
+            native: request.native.to_string(),
+        };
+        match self.ask(WINDOW_WAIT, |back| Job::Stop(job, back)) {
+            None => Err(Failed::Nothing(tr!("The window is closed").to_string())),
+            Some(Ok(done)) => done,
+            Some(Err(())) => Err(Failed::Unknown(tr!("The window did not say that the Thread was stopped").to_string())),
+        }
+    }
+}
+
+impl Parent for Bridge {
+    fn tell(&self, notice: &Notice<'_>) -> Result<String, Failed> {
+        let job = TellJob {
+            to: notice.to.clone(),
+            task: notice.task.clone(),
+            title: notice.title.to_string(),
+            key: notice.key.to_string(),
+            kind: notice.kind,
+            text: notice.text.to_string(),
+            cut: notice.cut,
+            link: notice.link.clone(),
+        };
+        match self.ask(WINDOW_WAIT, |back| Job::Tell(job, back)) {
+            None => Err(Failed::Nothing(tr!("The window is closed").to_string())),
+            Some(Ok(done)) => done,
+            Some(Err(())) => Err(Failed::Unknown(tr!("The window did not say that it showed the result").to_string())),
+        }
+    }
+}
+
+impl Finder for Bridge {
+    fn find(&self, lookup: &Lookup<'_>) -> Found {
+        let job = FindJob {
+            id: lookup.id.clone(),
+            key: lookup.key.map(str::to_string),
+            native: lookup.native.map(str::to_string),
+            host: lookup.host.to_string(),
+            agent: lookup.agent.to_string(),
+            account: lookup.account.to_string(),
+        };
+        match self.ask(WINDOW_WAIT, |back| Job::Find(job, back)) {
+            Some(Ok(found)) => found,
+            _ => Found::Unknown,
+        }
+    }
+}
+
+impl Spend for Bridge {
+    /// There is no budget of a folder to look at.
+    fn over(&self, _folder: &Path) -> Option<String> {
+        None
+    }
+}
+
+/// The doors for what is done in the window itself (a preview, a yes, a no): nothing is started, found or told through them.
+struct Idle;
+
+impl Starter for Idle {
+    fn computer(&self) -> &str {
+        ""
+    }
+
+    fn start(&self, _request: &StartRequest<'_>) -> Result<Started, Failed> {
+        Err(Failed::Nothing(tr!("A Thread is not started from here").to_string()))
+    }
+}
+
+impl Parent for Idle {
+    fn tell(&self, _notice: &Notice<'_>) -> Result<String, Failed> {
+        Err(Failed::Nothing(tr!("A result is not told from here").to_string()))
+    }
+}
+
+impl Finder for Idle {
+    fn find(&self, _lookup: &Lookup<'_>) -> Found {
+        Found::Unknown
+    }
+}
+
+impl Spend for Idle {
+    fn over(&self, _folder: &Path) -> Option<String> {
+        None
+    }
+}
+
+/// What a start is made in, owned: the agent that does the work as it stands now, the account and the settings.
+#[derive(Clone)]
+struct Where {
+    health: Option<(Health, bool)>,
+    account: String,
+    config: crate::config::Config,
+}
+
+impl Where {
+    fn here(&self) -> TaskHere<'_> {
+        let facts = match &self.health {
+            Some((health, off)) => Facts { health: Some(health), switched_off: *off, ..Facts::default() },
+            None => Facts::default(),
+        };
+        TaskHere { facts, account: &self.account, config: &self.config }
+    }
+}
+
+/// The doors of the grants, made for one call.
+fn with_handoffs<T>(stores: &Stores, run: &str, doors: &dyn Doors, act: impl FnOnce(&Handoffs<'_>) -> T) -> T {
+    let confinement = Cards;
+    let handoffs = Handoffs {
+        tasks: &stores.tasks,
+        people: &stores.people,
+        grants: &stores.grants,
+        confinement: &confinement,
+        starter: doors,
+        finder: doors,
+        spend: doors,
+        limits: Limits::default(),
+        run,
+    };
+    act(&handoffs)
+}
+
+/// One thing that goes along with a task, as it was asked for: the window keeps all of them, those that were left out too, so that a part can be put back.
+#[derive(Clone, Debug)]
+struct Piece {
+    id: String,
+    kind: DelegateKind,
+    /// Where a passage is from, or the path of a file.
+    label: String,
+    /// The text of a passage; empty for a file.
+    text: String,
+    out: bool,
+}
+
+/// What the window knows of an offer that the records do not: which card it is, what was asked for as a whole, and what the person changed on it.
+#[derive(Clone, Debug)]
+struct Extra {
+    /// What the card is known by while the person decides: it holds from one preview to the next one that is made after a part was left out.
+    key: String,
+    /// What the request is known by (a press, or the id of what the assistant said), and how many times the preview was made again after it.
+    base: String,
+    version: u32,
+    owner: AssistantId,
+    caller: Caller,
+    folder: PathBuf,
+    host: String,
+    access: Access,
+    title: String,
+    statement: String,
+    items: Vec<Piece>,
+    /// Said by a person's voice: only a press on the card hands it over.
+    spoken: bool,
+    notice: Option<String>,
+}
+
+/// What an assistant asks to hand over, as the door brings it.
+#[derive(Clone, Debug)]
+pub(super) struct Proposal {
+    pub(super) title: String,
+    pub(super) statement: String,
+    /// The passages that were picked out: where each is from, and its text.
+    pub(super) passages: Vec<(String, String)>,
+    /// The paths of the files to read, in the project.
+    pub(super) files: Vec<String>,
+    pub(super) access: Access,
+    /// The folder of the project; the folder of the Thread that asks where none is said.
+    pub(super) folder: Option<PathBuf>,
+    /// What this very request is known by, so that a second one is the same one.
+    pub(super) press: Option<String>,
+    pub(super) spoken: bool,
+}
+
+/// What an offer made of a request: the task it is, whether a rule that a person made gave the yes, and whether this very request was offered before (then nothing was added).
+struct Made {
+    operation: String,
+    by_rule: bool,
+    fresh: bool,
+}
+
+/// What a proposal came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Proposed {
+    /// The card stands over the field of the assistant's Thread and waits for a person.
+    Asked { op: String },
+    /// A rule that a person made covers it: it is begun, and the person sees the Thread of the work.
+    Begun { op: String },
+}
+
+/// A start that waits for the Thread to say its conversation.
+struct Starting {
+    id: OperationId,
+    /// What the start was made with: a start again with it is this one.
+    key: String,
+    agent: String,
+    pane: PaneId,
+    back: SyncSender<Result<Started, Failed>>,
+    since: Instant,
+}
+
+/// A Thread that was begun for a task and is looked after: asked of when it asks, told of when it ends.
+#[derive(Clone, Debug)]
+struct Live {
+    op: OperationId,
+    pane: PaneId,
+    link: Link,
+    /// It has been at work: a Thread that is at rest at the start is not yet at its end.
+    worked: bool,
+    /// The question that was told of, by the id the agent gave it.
+    asked: Option<String>,
+    ended: bool,
+}
+
+/// A Thread that was begun in this run, by what the start was made with: a start again with the same key is this Thread, and a look for it by the key finds it.
+struct Begun {
+    id: OperationId,
+    key: String,
+    agent: String,
+    native: String,
+}
+
+/// A look at the records, kept for a second: a draw asks at every frame.
+#[derive(Default)]
+struct Seen {
+    at: Option<Instant>,
+    by_pane: HashMap<PaneId, Rc<Delegation>>,
+}
+
+/// What the window keeps of the handoffs of its assistants.
+pub(super) struct Delegate {
+    pub(super) stores: Stores,
+    run: String,
+    extras: HashMap<String, Extra>,
+    seen: RefCell<Seen>,
+    /// A yes that was given by a person just now and could become a rule, by the Thread of the assistant.
+    keeps: Vec<(PaneId, GrantId)>,
+    /// The tasks that a start is being made for, so that a card that was pressed does not stand again while it is made.
+    beginning: Vec<String>,
+    starting: Vec<Starting>,
+    begun: Vec<Begun>,
+    live: Vec<Live>,
+    watching: bool,
+    /// The results that were shown in a Thread, by the key of the notice and what it was told that it was shown as: a notice that comes again is the same row.
+    shown: HashMap<String, String>,
+    /// The conversations that were looked at once for results that they are owed and for children that they handed work to: a look is made when a Thread first says its conversation.
+    told: HashSet<String>,
+    /// The stops that were made, by the key of each: a stop that comes again is that one, and cancels nothing a second time.
+    stopped: HashSet<String>,
+    /// Whether the tasks were looked at once since this window began, as they are when Cursio starts again.
+    restored: bool,
+    bridge: Option<Arc<Bridge>>,
+    /// What a test puts in the place of the window's own doors.
+    #[cfg(test)]
+    pub(super) doors: Option<Arc<dyn Doors>>,
+    /// How a test says that the agent that does the work stands (nothing is looked at on the computer).
+    #[cfg(test)]
+    pub(super) health: Option<Health>,
+}
+
+impl Delegate {
+    pub(super) fn new(people: People) -> Delegate {
+        Delegate {
+            stores: Stores::here(people),
+            run: crate::assistant_tasks::id::run_token(),
+            extras: HashMap::new(),
+            seen: RefCell::default(),
+            keeps: Vec::new(),
+            beginning: Vec::new(),
+            starting: Vec::new(),
+            begun: Vec::new(),
+            live: Vec::new(),
+            watching: false,
+            shown: HashMap::new(),
+            told: HashSet::new(),
+            stopped: HashSet::new(),
+            restored: false,
+            bridge: None,
+            #[cfg(test)]
+            doors: None,
+            #[cfg(test)]
+            health: None,
+        }
+    }
+
+    /// The next look reads the records again: this window changed them.
+    pub(super) fn forget(&self) {
+        *self.seen.borrow_mut() = Seen::default();
+    }
+}
+
+/// The first lines of a text, as many as a card carries.
+fn lines_of(text: &str) -> Vec<String> {
+    text.lines().take(MOST_LINES).map(str::to_string).collect()
+}
+
+/// The words that a refusal says, in a sentence of the window.
+fn refused_words(refused: &Refused) -> String {
+    refused.to_string()
+}
+
+impl Workspace {
+    /// The doors that a worker goes through to begin a Thread and to tell a result: the window's own, or what a test put in their place.
+    fn delegate_doors(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Arc<dyn Doors> {
+        #[cfg(test)]
+        if let Some(doors) = &self.delegate.doors {
+            return doors.clone();
+        }
+        if self.delegate.bridge.is_none() {
+            let (jobs, mut queue) = unbounded::<Job>();
+            self.delegate.bridge = Some(Arc::new(Bridge { jobs: Mutex::new(jobs) }));
+            cx.spawn_in(window, async move |this, cx| {
+                while let Some(job) = queue.next().await {
+                    if this.update_in(cx, |this, window, cx| this.delegate_serve(job, window, cx)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        match &self.delegate.bridge {
+            Some(bridge) => bridge.clone(),
+            None => Arc::new(Idle),
+        }
+    }
+
+    /// The agent that does the work of the assistant `owner`, as it stands now, with the account and the settings: what a preview and a start are made in.
+    fn delegate_where(&self, owner: &AssistantId) -> Where {
+        #[cfg(test)]
+        if let Some(health) = &self.delegate.health {
+            return Where { health: Some((health.clone(), false)), account: String::new(), config: self.config.clone() };
+        }
+        let snapshot = self.delegate.stores.people.read();
+        let key = snapshot.get(owner).map(|one| one.seat_for(Part::Works).agent.clone());
+        let health = key.and_then(|key| self.assistant_health_of(&key));
+        Where { health, account: String::new(), config: self.config.clone() }
+    }
+
+    /// The assistant whose Thread this pane is, and the conversation that results are owed to. None where the pane is none of an assistant's, or its agent has not said its conversation yet.
+    fn delegate_caller(&self, pane: PaneId, cx: &gpui_kit::App) -> Result<(AssistantId, Caller), String> {
+        let terminal = self.panes.get(&pane).map(|pane| pane.terminal.clone()).ok_or_else(|| tr!("That Thread is not here any more").to_string())?;
+        let session = terminal.read(cx).session().map(str::to_string).ok_or_else(|| tr!("This Thread has not begun yet, so nothing can be handed over from it").to_string())?;
+        let snapshot = self.delegate.stores.people.read();
+        let tie = snapshot.active().find_map(|one| {
+            one.bindings.iter().find(|binding| binding.is_active() && binding.conversation.as_deref() == Some(session.as_str())).map(|binding| (one.id.clone(), binding.who.clone(), binding.id.clone()))
+        });
+        let (owner, who, binding) = tie.ok_or_else(|| tr!("This Thread is not an assistant's, so it hands nothing over").to_string())?;
+        Ok((owner, Caller { host: who.host, agent: who.agent, thread: session, binding: Some(binding) }))
+    }
+
+    /// The assistant whose Thread has the conversation `session`, as the records tie it.
+    fn delegate_owner_of(&self, session: &str) -> Option<AssistantId> {
+        let snapshot = self.delegate.stores.people.read();
+        snapshot.active().find(|one| one.bindings.iter().any(|binding| binding.is_active() && binding.conversation.as_deref() == Some(session))).map(|one| one.id.clone())
+    }
+
+    /// The pane that holds the conversation `thread` of an assistant, if one is here.
+    fn delegate_pane_of(&self, thread: &str, cx: &gpui_kit::App) -> Option<PaneId> {
+        self.panes.iter().find(|(_, pane)| pane.terminal.read(cx).session() == Some(thread)).map(|(id, _)| *id)
+    }
+
+    /// What the Thread in `pane` is told of the work that its assistant would hand over, as a copy: made again from the records once a second and at once after a change.
+    pub(super) fn delegation_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Rc<Delegation> {
+        let fresh = {
+            let seen = self.delegate.seen.borrow();
+            seen.at.is_some_and(|at| at.elapsed() < Duration::from_secs(1))
+        };
+        if !fresh {
+            let look = self.delegate_look(cx);
+            *self.delegate.seen.borrow_mut() = Seen { at: Some(Instant::now()), by_pane: look };
+        }
+        self.delegate.seen.borrow().by_pane.get(&pane).cloned().unwrap_or_default()
+    }
+
+    /// The offers and the yes that may become a rule, for every Thread that has any.
+    fn delegate_look(&self, cx: &gpui_kit::App) -> HashMap<PaneId, Rc<Delegation>> {
+        let grants = self.delegate.stores.grants.read();
+        let tasks = self.delegate.stores.tasks.read();
+        let mut made: HashMap<PaneId, Delegation> = HashMap::new();
+        for grant in grants.grants() {
+            if !matches!(grant.state, GrantState::Offered | GrantState::Given) || self.delegate.beginning.contains(&grant.operation.to_string()) {
+                continue;
+            }
+            let Some(task) = tasks.get(&grant.operation) else { continue };
+            if !matches!(task.phase, Phase::Proposed | Phase::Waiting) || task.is_active() {
+                continue;
+            }
+            let Some(pane) = self.delegate_pane_of(&task.caller.thread, cx) else { continue };
+            let Some(offer) = self.delegate_offer_of(grant, task.note.clone()) else { continue };
+            made.entry(pane).or_default().offers.push(offer);
+        }
+        for (pane, id) in &self.delegate.keeps {
+            if let Some(keep) = self.delegate_keep_of(&grants, id) {
+                made.entry(*pane).or_default().keep = Some(keep);
+            }
+        }
+        // The rules that stand are the assistant's, whichever of its Threads is open.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        if grants.rules().iter().any(Rule::is_active) {
+            for (pane, held) in &self.panes {
+                let Some(owner) = held.terminal.read(cx).session().and_then(|session| self.delegate_owner_of(session)) else { continue };
+                let mine: Vec<DelegateRule> = grants.rules().iter().filter(|rule| rule.is_active() && rule.owner == owner).filter_map(|rule| self.delegate_rule_of(&grants, rule, now)).collect();
+                if !mine.is_empty() {
+                    made.entry(*pane).or_default().rules = mine;
+                }
+            }
+        }
+        made.into_iter().map(|(pane, one)| (pane, Rc::new(one))).collect()
+    }
+
+    /// One offer as the Thread draws it, from the yes that waits and what the window knows of it.
+    fn delegate_offer_of(&self, grant: &Grant, note: Option<String>) -> Option<DelegateOffer> {
+        let preview = grant.shown.as_ref()?;
+        let op = grant.operation.to_string();
+        let extra = self.delegate.extras.get(&op);
+        let pieces = match extra {
+            Some(extra) => {
+                // What the preview left out is told in the rows of what was not sent, and is no part that goes along; what the person left out stays, as left out.
+                let omitted: Vec<&str> = preview.omitted().iter().map(|one| one.what.as_str()).collect();
+                let mut asked = 0;
+                extra
+                    .items
+                    .iter()
+                    .filter(|item| {
+                        if item.out {
+                            return true;
+                        }
+                        let label = match item.kind {
+                            DelegateKind::Passage => {
+                                asked += 1;
+                                Omitted::passage(asked, &item.label)
+                            }
+                            DelegateKind::File => Omitted::file(&item.label),
+                        };
+                        !omitted.contains(&label.as_str())
+                    })
+                    .map(delegate_piece)
+                    .collect()
+            }
+            None => preview
+                .passages()
+                .iter()
+                .enumerate()
+                .map(|(at, one)| DelegatePiece { id: format!("p{at}"), kind: DelegateKind::Passage, label: one.source.clone(), lines: lines_of(&one.text), out: false })
+                .chain(preview.files().iter().enumerate().map(|(at, one)| DelegatePiece { id: format!("f{at}"), kind: DelegateKind::File, label: one.path.clone(), lines: Vec::new(), out: false }))
+                .collect(),
+        };
+        let folder = Path::new(preview.folder()).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| preview.folder().to_string());
+        let mode = Cards::mode_for(&preview.executor().agent, preview.access()).ok().map(|mode| mode.name.to_string());
+        let notice = extra.and_then(|extra| extra.notice.clone()).or(note.map(|note| tr_f!("The last try came to nothing: {why}", why = note)));
+        Some(DelegateOffer {
+            key: extra.map_or_else(|| op.clone(), |extra| extra.key.clone()),
+            op,
+            digest: preview.digest().to_string(),
+            title: preview.title().to_string(),
+            recipient: preview.recipient_name().to_string(),
+            agent: preview.agent_name().to_string(),
+            model: preview.executor().model.clone(),
+            computer: (!preview.host().is_empty()).then(|| preview.host().to_string()),
+            project: folder,
+            edits: preview.access() == Access::Edit,
+            mode,
+            statement: lines_of(preview.statement()),
+            pieces,
+            left_out: preview.omitted().iter().map(|one| (one.what.clone(), one.why.words())).collect(),
+            notice,
+            spoken: extra.is_some_and(|extra| extra.spoken),
+        })
+    }
+
+    /// The card that asks whether a yes may become a rule.
+    fn delegate_keep_of(&self, grants: &crate::assistant_grants::book::Book, id: &GrantId) -> Option<DelegateKeep> {
+        let grant = grants.grant(id)?;
+        let name = self.delegate.stores.people.read().get(&grant.owner).map(|one| one.name.clone())?;
+        let agent = crate::vendors::by_key(&grant.executor.agent).map_or_else(|| grant.executor.agent.clone(), |card| card.spec().display_name.to_string());
+        let project = self.delegate_project_name(&grant.owner, &grant.project, grant.shown.as_ref().map(|preview| preview.folder()));
+        Some(DelegateKeep { grant: id.to_string(), recipient: name, agent, project, edits: grant.access == Access::Edit, uses: KEEP_USES, days: KEEP_DAYS })
+    }
+
+    /// The name of the folder of a Project that the assistant `owner` was allowed in. The preview of a yes is let go of once the Thread is there, so a yes that was given and the rule made of it
+    /// are named by the folder that the assistant was allowed in; the folder of a preview that is still held is the second choice.
+    fn delegate_project_name(&self, owner: &AssistantId, project: &ProjectId, shown: Option<&str>) -> String {
+        let named = |folder: &str| Path::new(folder).file_name().map(|name| name.to_string_lossy().into_owned()).filter(|name| !name.is_empty());
+        let people = self.delegate.stores.people.read();
+        people
+            .get(owner)
+            .and_then(|one| one.allowed.iter().find(|allowed| allowed.project == *project))
+            .and_then(|allowed| named(&allowed.root))
+            .or_else(|| shown.and_then(named))
+            .unwrap_or_default()
+    }
+
+    /// One standing rule as the card of the agents lists it: who may hand what to whom, and how much of it is left.
+    fn delegate_rule_of(&self, grants: &crate::assistant_grants::book::Book, rule: &Rule, now: u64) -> Option<DelegateRule> {
+        let name = self.delegate.stores.people.read().get(&rule.owner).map(|one| one.name.clone())?;
+        let agent = crate::vendors::by_key(&rule.executor.agent).map_or_else(|| rule.executor.agent.clone(), |card| card.spec().display_name.to_string());
+        let from = grants.grant(&rule.from);
+        let project = self.delegate_project_name(&rule.owner, &rule.project, from.and_then(|grant| grant.shown.as_ref()).map(|preview| preview.folder()));
+        let edits = from.is_some_and(|grant| grant.access == Access::Edit);
+        let what = if edits { tr!("May change files in a Worktree of its own") } else { tr!("Reads only") };
+        let counts = tr_f!("{left} of {of} left \u{b7} {span}", left = rule.uses.saturating_sub(rule.used), of = rule.uses, span = crate::elapsed::span(rule.until.saturating_sub(now)));
+        Some(DelegateRule { id: rule.id.to_string(), name: format!("{name} \u{b7} {agent} \u{b7} {project}"), left: format!("{what} \u{b7} {counts}") })
+    }
+
+    /// `Take back` on a rule of the card of the agents: what it gave is taken back, and work that runs is left alone.
+    fn delegate_revoke(&mut self, rule: &str, cx: &mut Context<Self>) {
+        let Some(id) = RuleId::parse(rule) else { return };
+        let said = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.revoke_rule(&id));
+        self.delegate.forget();
+        match said {
+            Ok(()) => self.say_plain_here(tr!("Taken back: nothing is handed over without asking now").to_string(), cx),
+            Err(refused) => self.say_here(refused_words(&refused), true, cx),
+        }
+        cx.notify();
+    }
+
+    /// What an assistant's tool asked over the door (`cursio assistant hand`): the request is read from its file, once, and made a proposal. The answer is the task that the card stands for.
+    pub(crate) fn hand_asked(&mut self, pane: PaneId, key: &str, spoken: bool, window: &mut Window, cx: &mut Context<Self>) -> Said {
+        let request = match crate::assistant_hand::take(key) {
+            Ok(request) => request,
+            Err(why) => return Said::Refused(why),
+        };
+        let access = match request.access.as_str() {
+            "read" => Access::Read,
+            "edit" => Access::Edit,
+            _ => return Said::Refused(tr!("A task may read or edit, and nothing else").to_string()),
+        };
+        let proposal = Proposal {
+            title: request.title,
+            statement: request.statement,
+            passages: request.passages.into_iter().map(|one| (one.source, one.text)).collect(),
+            files: request.files,
+            access,
+            folder: request.folder.map(PathBuf::from),
+            press: request.press,
+            spoken,
+        };
+        match self.delegate_propose(pane, proposal, window, cx) {
+            Ok(Proposed::Asked { op }) => Said::Offered(op),
+            Ok(Proposed::Begun { op }) => Said::Begun(op),
+            Err(why) => Said::Refused(why),
+        }
+    }
+
+    /// An assistant asks to hand work over: the preview is made, the task is written down with exactly what the preview says, and the card stands over the field of the assistant's Thread. Nothing is
+    /// started. Where a rule that a person made covers a request that was not spoken, the work begins and the person sees its Thread.
+    pub(super) fn delegate_propose(&mut self, pane: PaneId, proposal: Proposal, window: &mut Window, cx: &mut Context<Self>) -> Result<Proposed, String> {
+        let (owner, caller) = self.delegate_caller(pane, cx)?;
+        let folder = match proposal.folder.clone() {
+            Some(folder) => folder,
+            None => self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).cwd.clone()).ok_or_else(|| tr!("This Thread has no folder, so there is no Project to hand work over in").to_string())?,
+        };
+        let base = proposal.press.clone().unwrap_or_else(|| format!("hand-{}", crate::assistant_tasks::id::run_token()));
+        let mut items = Vec::new();
+        for (at, (source, text)) in proposal.passages.iter().enumerate() {
+            items.push(Piece { id: format!("p{at}"), kind: DelegateKind::Passage, label: source.clone(), text: text.clone(), out: false });
+        }
+        for (at, path) in proposal.files.iter().enumerate() {
+            items.push(Piece { id: format!("f{at}"), kind: DelegateKind::File, label: path.clone(), text: String::new(), out: false });
+        }
+        let extra = Extra {
+            key: base.clone(),
+            base,
+            version: 0,
+            owner,
+            caller,
+            folder,
+            host: String::new(),
+            access: proposal.access,
+            title: proposal.title,
+            statement: proposal.statement,
+            items,
+            spoken: proposal.spoken,
+            notice: None,
+        };
+        let made = self.delegate_offer(&extra).map_err(|refused| refused_words(&refused))?;
+        let op = made.operation.clone();
+        if !made.fresh {
+            // The same request again (a repeated press or event): the card that stands is its card, with what the person left out of it, and nothing is begun twice.
+            self.delegate.forget();
+            cx.notify();
+            let waiting = OperationId::try_from(op.clone()).ok().and_then(|id| self.delegate.stores.tasks.read().get(&id).map(|task| matches!(task.phase, Phase::Proposed | Phase::Waiting))).unwrap_or(true);
+            return Ok(if waiting { Proposed::Asked { op } } else { Proposed::Begun { op } });
+        }
+        self.delegate.extras.insert(op.clone(), extra);
+        self.delegate.forget();
+        cx.notify();
+        if made.by_rule && !proposal.spoken {
+            self.delegate_begin(&op, window, cx);
+            return Ok(Proposed::Begun { op });
+        }
+        Ok(Proposed::Asked { op })
+    }
+
+    /// Makes the preview of `extra` as it stands (the parts that are not left out) and writes the task down. Says the task and whether a rule gave the yes.
+    fn delegate_offer(&self, extra: &Extra) -> Result<Made, Refused> {
+        let passages: Vec<Passage<'_>> = extra.items.iter().filter(|one| !one.out && one.kind == DelegateKind::Passage).map(|one| Passage { source: &one.label, text: &one.text }).collect();
+        let files: Vec<&str> = extra.items.iter().filter(|one| !one.out && one.kind == DelegateKind::File).map(|one| one.label.as_str()).collect();
+        let content = Content { title: &extra.title, statement: &extra.statement, passages: &passages, files: &files };
+        let press = if extra.version == 0 { extra.base.clone() } else { format!("{}~{}", extra.base, extra.version) };
+        let origin = Origin::OnDemand;
+        let ask = Handoff { owner: &extra.owner, caller: &extra.caller, origin: &origin, press: Some(&press), host: &extra.host, folder: &extra.folder, access: extra.access, content };
+        let place = self.delegate_where(&extra.owner);
+        let offered = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.offer(&ask, &place.here()))?;
+        Ok(Made { operation: offered.operation.to_string(), by_rule: offered.by_rule.is_some(), fresh: offered.fresh })
+    }
+
+    /// A press on the card of the Thread in `pane`.
+    pub(super) fn delegate_event(&mut self, pane: PaneId, act: DelegateAct, window: &mut Window, cx: &mut Context<Self>) {
+        match act {
+            DelegateAct::Approve { op, digest, .. } => self.delegate_approve(pane, &op, &digest, window, cx),
+            DelegateAct::Decline { op, .. } => self.delegate_decline(&op, cx),
+            DelegateAct::Choose { key, piece, out } => self.delegate_choose(&key, &piece, out, cx),
+            DelegateAct::Keep { grant } => self.delegate_keep(&grant, cx),
+            DelegateAct::Revoke { rule } => self.delegate_revoke(&rule, cx),
+        }
+    }
+
+    fn delegate_approve(&mut self, pane: PaneId, op: &str, digest: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Ok(id) = OperationId::try_from(op.to_string()) else { return };
+        let Some(owner) = self.delegate.stores.tasks.read().get(&id).map(|task| task.owner.clone()) else { return };
+        let place = self.delegate_where(&owner);
+        let said = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.approve(&id, digest, &place.here()));
+        match said {
+            Ok(approved) => {
+                // The person's own yes may become a rule, asked of apart and never together with the yes.
+                let by_person = self.delegate.stores.grants.read().grant(&approved.id).is_some_and(|grant| grant.by == Some(crate::assistant_grants::record::By::Person));
+                if by_person && approved.fresh && !self.delegate.keeps.iter().any(|(_, kept)| *kept == approved.id) {
+                    self.delegate.keeps.push((pane, approved.id));
+                }
+                self.delegate_begin(op, window, cx);
+            }
+            // A press again on work that was begun, is being begun, or may have been: it is the same start, and nothing is made of it.
+            Err(Refused::NotWaiting(_) | Refused::Used | Refused::Starting | Refused::Uncertain) => {}
+            Err(refused) => self.delegate_stale(&id, &refused, cx),
+        }
+    }
+
+    /// The yes was refused: what the person said yes to is not what stands now. Nothing is started; the preview is made again from what is true now, with the reason said on it, and a person looks again.
+    fn delegate_stale(&mut self, id: &OperationId, refused: &Refused, cx: &mut Context<Self>) {
+        let notice = tr_f!("It changed since you looked, so nothing was handed over: {why}", why = refused_words(refused));
+        let key = id.to_string();
+        match self.delegate.extras.get(&key).cloned().or_else(|| self.delegate_extra_from_records(&key)) {
+            Some(extra) => self.delegate_again(&key, extra, Some(notice), cx),
+            None => {
+                self.delegate.forget();
+                self.say_here(notice, true, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The card of a request that was asked before this window began, made again from what the records hold of it, so that what a person leaves out of it is made again from there too.
+    fn delegate_extra_from_records(&self, op: &str) -> Option<Extra> {
+        let id = OperationId::try_from(op.to_string()).ok()?;
+        let task = self.delegate.stores.tasks.read().get(&id).cloned()?;
+        let grants = self.delegate.stores.grants.read();
+        let preview = grants.grants().iter().find(|grant| grant.operation == id)?.shown.as_ref()?;
+        let mut items = Vec::new();
+        for (at, one) in preview.passages().iter().enumerate() {
+            items.push(Piece { id: format!("p{at}"), kind: DelegateKind::Passage, label: one.source.clone(), text: one.text.clone(), out: false });
+        }
+        for (at, one) in preview.files().iter().enumerate() {
+            items.push(Piece { id: format!("f{at}"), kind: DelegateKind::File, label: one.path.clone(), text: String::new(), out: false });
+        }
+        Some(Extra {
+            key: op.to_string(),
+            base: op.to_string(),
+            version: 0,
+            owner: task.owner.clone(),
+            caller: task.caller.clone(),
+            folder: PathBuf::from(preview.folder()),
+            host: task.host.clone(),
+            access: preview.access(),
+            title: preview.title().to_string(),
+            statement: preview.statement().to_string(),
+            items,
+            spoken: false,
+            notice: None,
+        })
+    }
+
+    /// The task `old` is taken back and made again from `extra`, with the notice on it where there is one.
+    fn delegate_again(&mut self, old: &str, mut extra: Extra, notice: Option<String>, cx: &mut Context<Self>) {
+        extra.version += 1;
+        extra.notice = notice;
+        if let Ok(id) = OperationId::try_from(old.to_string()) {
+            let _ = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.decline(&id));
+        }
+        match self.delegate_offer(&extra) {
+            Ok(made) => {
+                self.delegate.extras.remove(old);
+                self.delegate.extras.insert(made.operation, extra);
+            }
+            Err(refused) => {
+                self.delegate.extras.remove(old);
+                self.say_here(tr_f!("Nothing is handed over: {why}", why = refused_words(&refused)), true, cx);
+            }
+        }
+        self.delegate.forget();
+    }
+
+    fn delegate_decline(&mut self, op: &str, cx: &mut Context<Self>) {
+        let Ok(id) = OperationId::try_from(op.to_string()) else { return };
+        let said = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.decline(&id));
+        self.delegate.extras.remove(op);
+        self.delegate.forget();
+        if let Err(refused) = said {
+            self.say_here(refused_words(&refused), true, cx);
+        }
+        cx.notify();
+    }
+
+    /// A part was left out, or put back: the task is made again without it (and with it), and the card stands as it did, with the other card of the same key in its place.
+    fn delegate_choose(&mut self, key: &str, piece: &str, out: bool, cx: &mut Context<Self>) {
+        let held = self.delegate.extras.iter().find(|(_, extra)| extra.key == key).map(|(op, extra)| (op.clone(), extra.clone()));
+        let Some((op, mut extra)) = held.or_else(|| self.delegate_extra_from_records(key).map(|extra| (key.to_string(), extra))) else { return };
+        let Some(item) = extra.items.iter_mut().find(|item| item.id == piece) else { return };
+        item.out = out;
+        self.delegate_again(&op, extra, None, cx);
+        cx.notify();
+    }
+
+    fn delegate_keep(&mut self, grant: &str, cx: &mut Context<Self>) {
+        let Some(id) = GrantId::parse(grant) else { return };
+        let bounds = Bounds { uses: KEEP_USES, seconds: u64::from(KEEP_DAYS) * 24 * 60 * 60 };
+        let said = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.remember(&id, bounds));
+        self.delegate.keeps.retain(|(_, kept)| *kept != id);
+        self.delegate.forget();
+        match said {
+            Ok(_) => self.say_plain_here(tr!("Kept as a rule: you can take it back in the list of agents").to_string(), cx),
+            Err(refused) => self.say_here(refused_words(&refused), true, cx),
+        }
+        cx.notify();
+    }
+
+    /// The task has its yes: it is begun by a worker, through the guarded door, and the window hears what came of it. A press again while it is begun is the same start.
+    pub(super) fn delegate_begin(&mut self, op: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Ok(id) = OperationId::try_from(op.to_string()) else { return };
+        if self.delegate.beginning.iter().any(|one| one == op) {
+            return;
+        }
+        let Some(owner) = self.delegate.stores.tasks.read().get(&id).map(|task| task.owner.clone()) else { return };
+        self.delegate.beginning.push(op.to_string());
+        self.delegate.forget();
+        let place = self.delegate_where(&owner);
+        let doors = self.delegate_doors(window, cx);
+        let (stores, run) = (self.delegate.stores.clone(), self.delegate.run.clone());
+        let work = cx.background_executor().spawn(async move { with_handoffs(&stores, &run, &*doors, |handoffs| handoffs.start(&id, &place.here())).map(|done| (id, done)) });
+        let op = op.to_string();
+        cx.spawn_in(window, async move |this, cx| {
+            let done = work.await;
+            this.update_in(cx, |this, window, cx| this.delegate_begun(&op, done, window, cx)).ok();
+        })
+        .detach();
+    }
+
+    /// What a start came to.
+    fn delegate_begun(&mut self, op: &str, done: Result<(OperationId, Dispatched), Refused>, window: &mut Window, cx: &mut Context<Self>) {
+        self.delegate.beginning.retain(|one| one != op);
+        self.delegate.forget();
+        match done {
+            Ok((id, Dispatched::Started { native, .. } | Dispatched::Already { native })) => {
+                self.delegate_note_started(&id, &native, window, cx);
+            }
+            Err(refused) => self.say_here(tr_f!("The work was not begun: {why}", why = refused_words(&refused)), true, cx),
+        }
+        cx.notify();
+    }
+
+    /// The Thread of a task is there: it is looked after from now on, among the helpers of the assistant's Thread.
+    fn delegate_note_started(&mut self, id: &OperationId, native: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(task) = self.delegate.stores.tasks.read().get(id).cloned() else { return };
+        let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: native.to_string() };
+        if self.delegate.live.iter().any(|one| one.op == *id) {
+            return;
+        }
+        let Some(pane) = self.delegate_pane_of(native, cx) else { return };
+        if let Some(parent) = self.delegate_pane_of(&task.caller.thread, cx) {
+            self.session.note_parent_pane(pane, parent);
+        }
+        self.delegate.live.push(Live { op: id.clone(), pane, link, worked: false, asked: None, ended: false });
+        // The look that waited for the Thread to say its name may have ended with that: the Thread is looked after from here on.
+        self.delegate_watch(window, cx);
+    }
+
+    /// `Stop` on the row of a Thread that was begun for a task, pressed in the bar over the field of `parent`: the task is stopped through the records, which cancel the work of that Thread and no other,
+    /// and what it wrote stays where it is. Where the bar is the one of the Thread that handed the task out the stop is that Thread's, and else it is the person's. False where the pane is no task's,
+    /// so that its Stop is the one that every helper has.
+    pub(super) fn delegate_stop(&mut self, parent: PaneId, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let by = self.delegate_caller(parent, cx).ok().map(|(_, caller)| caller);
+        let Some(one) = self.delegate.live.iter_mut().find(|one| one.pane == pane && !one.ended) else { return false };
+        // What the Thread says of itself from here on is not the end of the task: a person ended it.
+        one.ended = true;
+        let id = one.op.clone();
+        let doors = self.delegate_doors(window, cx);
+        let (stores, run) = (self.delegate.stores.clone(), self.delegate.run.clone());
+        let work = cx.background_executor().spawn(async move {
+            with_handoffs(&stores, &run, &*doors, |handoffs| match &by {
+                Some(caller) => handoffs.stop_as(&id, Actor::Parent(caller)),
+                None => handoffs.stop_as(&id, Actor::Person),
+            })
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let done = work.await;
+            this.update_in(cx, |this, _, cx| {
+                this.delegate.forget();
+                if let Err(refused) = done {
+                    // The records did not stop it: the person's Stop is still done, as it is for every helper.
+                    this.say_here(refused_words(&refused), true, cx);
+                    this.interrupt_pane(pane, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        true
+    }
+
+    /// What a worker asked of the window.
+    fn delegate_serve(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
+        match job {
+            Job::Start(job, back) => self.delegate_start_here(job, back, window, cx),
+            Job::Stop(job, back) => {
+                let done = self.delegate_stop_here(&job, cx);
+                let _ = back.send(done);
+            }
+            Job::Tell(job, back) => {
+                let done = self.delegate_tell_here(&job, cx);
+                let _ = back.send(done);
+            }
+            Job::Find(job, back) => {
+                let _ = back.send(self.delegate_find_here(&job, cx));
+            }
+        }
+    }
+
+    /// Begins the Thread of a task behind the tab in front, in the mode that holds it to what the card promised, and waits for it to say its conversation (`delegate_look_after`).
+    fn delegate_start_here(&mut self, job: StartJob, back: SyncSender<Result<Started, Failed>>, window: &mut Window, cx: &mut Context<Self>) {
+        let nothing = |words: String| Failed::Nothing(words);
+        // A start with the key of one that was made is that one: nothing is opened a second time.
+        if let Some(have) = self.delegate.begun.iter().find(|one| one.key == job.key) {
+            let _ = back.send(Ok(Started { native: have.native.clone() }));
+            return;
+        }
+        if self.delegate.starting.iter().any(|one| one.key == job.key) {
+            let _ = back.send(Err(Failed::Unknown(tr!("This start is being made already").to_string())));
+            return;
+        }
+        let Some(entry) = self.assistant_entry(&job.agent) else {
+            let _ = back.send(Err(nothing(tr_f!("{agent} cannot be started as a Thread here", agent = job.agent))));
+            return;
+        };
+        let Some(card) = crate::vendors::by_key(&job.agent) else {
+            let _ = back.send(Err(nothing(tr_f!("{agent} is not an agent that Cursio knows", agent = job.agent))));
+            return;
+        };
+        let mode = match Cards::mode_for(&job.agent, job.access) {
+            Ok(mode) => mode.id,
+            Err(why) => {
+                let _ = back.send(Err(nothing(why)));
+                return;
+            }
+        };
+        let start = crate::agents::StartLine::Thread(entry.start_line());
+        let line = match crate::profiles::line_with(start, card, job.model.as_deref(), None, Some(mode)) {
+            Ok((line, _)) => line,
+            Err(why) => {
+                let _ = back.send(Err(nothing(why)));
+                return;
+            }
+        };
+        let parent = self.delegate.stores.tasks.read().get(&job.id).and_then(|task| self.delegate_pane_of(&task.caller.thread, cx));
+        let Some(pane) = self.start_thread_behind(Some(job.folder.clone()), &job.name, &entry, line, window, cx) else {
+            let _ = back.send(Err(nothing(tr!("The Thread could not be opened").to_string())));
+            return;
+        };
+        // The Thread of the work is one of the helpers of the Thread that handed it out: the roster over its field lists it, with its question, its Open and its Stop.
+        if let Some(parent) = parent {
+            self.session.note_parent_pane(pane, parent);
+        }
+        let unsent = job.first_message.clone();
+        self.say_when_up(pane, job.first_message, unsent, window, cx);
+        self.delegate.starting.push(Starting { id: job.id, key: job.key, agent: job.agent, pane, back, since: Instant::now() });
+        self.delegate_watch(window, cx);
+        cx.notify();
+    }
+
+    /// A Thread in a tab behind the one in front, for work that was handed over: begun as `start_thread_in` begins one, and called by what the work is.
+    fn start_thread_behind(&mut self, cwd: Option<PathBuf>, name: &str, entry: &catalogue::Entry, line: String, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
+        let pane = self.open_input_tab(cwd, name, format!("{line}\r"), window, cx);
+        if let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) {
+            terminal.update(cx, |terminal, cx| terminal.seed_chat_meta(entry.name.clone(), folder, cx));
+        }
+        self.chat_changed(pane, window, cx);
+        self.ask_the_last_level(pane, &entry.name, &line, window, cx);
+        Some(pane)
+    }
+
+    /// Stops the work of the Thread with this conversation, and no other: what it is doing is cancelled, and the Thread and its folder stay. Only a Thread of this Computer, run as this window's own
+    /// account, is stopped from here, and only the one that the task began with the agent that it was begun with; the same key again is the same stop.
+    fn delegate_stop_here(&mut self, job: &StopJob, cx: &mut Context<Self>) -> Result<(), Failed> {
+        if !job.host.is_empty() || !job.account.is_empty() {
+            return Err(Failed::Nothing(tr!("That Thread is not on this Computer").to_string()));
+        }
+        if self.delegate.stopped.contains(&job.key) {
+            return Ok(());
+        }
+        if self.delegate.live.iter().any(|one| one.op == job.id && (one.link.thread != job.native || one.link.agent != job.agent)) {
+            return Err(Failed::Nothing(tr!("That is not the Thread that the task began").to_string()));
+        }
+        let Some(pane) = self.delegate_pane_of(&job.native, cx) else {
+            return Err(Failed::Nothing(tr!("That Thread is not open here").to_string()));
+        };
+        let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else {
+            return Err(Failed::Nothing(tr!("That Thread is not open here").to_string()));
+        };
+        terminal.update(cx, |terminal, _| terminal.send_chat(&chat::Input::Cancel));
+        self.delegate.stopped.insert(job.key.clone());
+        Ok(())
+    }
+
+    /// What the Thread that handed a task out is told: one row in it, in the place where the helpers' reports stand. A conversation that is not open here cannot be told, for certain.
+    fn delegate_tell_here(&mut self, job: &TellJob, cx: &mut Context<Self>) -> Result<String, Failed> {
+        // A notice that comes again with the key of one that was shown is that one: the row is there already.
+        if let Some(receipt) = self.delegate.shown.get(&job.key) {
+            return Ok(receipt.clone());
+        }
+        let Some(parent) = self.delegate_pane_of(&job.to.thread, cx) else {
+            return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
+        };
+        let child = self.delegate.live.iter().find(|one| one.op == job.task).map(|one| one.pane).or_else(|| self.delegate_pane_of(&job.link.thread, cx)).unwrap_or_default();
+        let state = match job.kind {
+            ReportKind::Result => crate::wire::AgentState::Done,
+            ReportKind::Blocker => crate::wire::AgentState::Waiting,
+        };
+        let Some(terminal) = self.panes.get(&parent).map(|pane| pane.terminal.clone()) else {
+            return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
+        };
+        let said = crate::report::redact(&job.text);
+        // What the Thread said was cut to a bound before it came here: the row ends in the mark that there is more of it in the Thread.
+        let said = if job.cut { format!("{said}\u{2026}") } else { said };
+        terminal.update(cx, |terminal, cx| terminal.chat_put(chat::Item::Report { pane: child, name: job.title.clone(), state, said }, cx));
+        let receipt = format!("row-{parent}-{}", job.key);
+        self.delegate.shown.insert(job.key.clone(), receipt.clone());
+        cx.notify();
+        Ok(receipt)
+    }
+
+    /// What the window can say of a Thread that was begun: it is there and at work, or at rest, or it is not one that this window holds (which proves nothing).
+    fn delegate_find_here(&self, job: &FindJob, cx: &mut Context<Self>) -> Found {
+        // Only a Thread of this Computer, run as this window's own account, can be looked at from here.
+        if !job.host.is_empty() || !job.account.is_empty() {
+            return Found::Unknown;
+        }
+        // The Thread of a start that never said its conversation is the one that began with the key of that start, for that task and that agent.
+        let native = match (&job.native, &job.key) {
+            (Some(native), _) => native.clone(),
+            (None, Some(key)) => match self.delegate.begun.iter().find(|one| one.key == *key && one.id == job.id && one.agent == job.agent) {
+                Some(one) => one.native.clone(),
+                None => return Found::Unknown,
+            },
+            (None, None) => return Found::Unknown,
+        };
+        let Some(pane) = self.delegate_pane_of(&native, cx) else { return Found::Unknown };
+        let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else { return Found::Unknown };
+        let working = terminal.read(cx).chat().is_some_and(|log| log.working.is_some());
+        if working { Found::Live { native } } else { Found::Resting { native, last: None } }
+    }
+
+    /// Looks at the Threads that were begun, now and while any is there: a start that waits is answered when the Thread says its conversation, a question is told when it opens, and the end is told once.
+    fn delegate_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.delegate.watching {
+            return;
+        }
+        self.delegate.watching = true;
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(WATCH_EVERY).await;
+                let more = this.update_in(cx, |this, window, cx| this.delegate_look_after(window, cx));
+                if !more.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// One look at the Threads that were begun. True while there is any left to look after.
+    fn delegate_look_after(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let waiting = std::mem::take(&mut self.delegate.starting);
+        for start in waiting {
+            let named = self.panes.get(&start.pane).map(|pane| pane.terminal.read(cx)).map(|terminal| (terminal.session().map(str::to_string), terminal.chat().is_some_and(|log| log.over)));
+            match named {
+                Some((Some(native), _)) => {
+                    self.delegate.begun.push(Begun { id: start.id, key: start.key, agent: start.agent, native: native.clone() });
+                    let _ = start.back.send(Ok(Started { native }));
+                }
+                Some((None, true)) | None => {
+                    let _ = start.back.send(Err(Failed::Nothing(tr!("The agent ended before it said that the Thread was there").to_string())));
+                }
+                Some((None, false)) if start.since.elapsed() > START_WAIT => {
+                    let _ = start.back.send(Err(Failed::Unknown(tr!("The Thread did not say that it was there in time").to_string())));
+                }
+                Some((None, false)) => self.delegate.starting.push(start),
+            }
+        }
+        let mut events: Vec<(Link, DelegateEvent)> = Vec::new();
+        for one in self.delegate.live.iter_mut().filter(|one| !one.ended) {
+            let Some(terminal) = self.panes.get(&one.pane).map(|pane| pane.terminal.clone()) else {
+                one.ended = true;
+                events.push((one.link.clone(), DelegateEvent::Ended { how: Ending::Failed, words: tr!("The Thread was closed before it finished").to_string() }));
+                continue;
+            };
+            let terminal = terminal.read(cx);
+            let Some(log) = terminal.chat() else { continue };
+            // The last turn that was lived in the Thread, as its footer says how it came out: a turn that was too short to be seen at work is seen by it.
+            let last = log.items.iter().rev().find_map(|item| if let chat::Item::Footer { how, .. } = item { Some(*how) } else { None });
+            if log.working.is_some() || last.is_some() {
+                one.worked = true;
+            }
+            let asking = log.asked().map(|ask| (ask.id.to_string(), ask.title.clone()));
+            match (&one.asked, asking) {
+                (None, Some((request, words))) => {
+                    one.asked = Some(request.clone());
+                    events.push((one.link.clone(), DelegateEvent::Asked { request, words }));
+                }
+                (Some(request), None) => {
+                    events.push((one.link.clone(), DelegateEvent::Closed { request: request.clone() }));
+                    one.asked = None;
+                }
+                _ => {}
+            }
+            // How it ended: a turn that came out well is done, one that failed failed, one that was stopped could not go on, and a Thread that is over with no turn lived said nothing of its work.
+            let how = match last {
+                Some(chat::How::Fine) => Some(Ending::Done),
+                Some(chat::How::Failed) => Some(Ending::Failed),
+                Some(chat::How::Stopped) => Some(Ending::Blocked),
+                None => None,
+            };
+            let said = log.items.last_said();
+            if log.over {
+                one.ended = true;
+                match how {
+                    Some(how) => events.push((one.link.clone(), DelegateEvent::Ended { how, words: said.unwrap_or_default() })),
+                    None => events.push((one.link.clone(), DelegateEvent::Ended { how: Ending::Failed, words: said.unwrap_or_else(|| tr!("The Thread ended before it finished a turn").to_string()) })),
+                }
+            } else if let Some(how) = how.filter(|_| one.worked && log.working.is_none() && log.asked().is_none() && log.ready) {
+                one.ended = true;
+                events.push((one.link.clone(), DelegateEvent::Ended { how, words: said.unwrap_or_default() }));
+            }
+        }
+        if !events.is_empty() {
+            self.delegate_report(events, window, cx);
+        }
+        let more = !self.delegate.starting.is_empty() || self.delegate.live.iter().any(|one| !one.ended);
+        if !more {
+            self.delegate.watching = false;
+        }
+        more
+    }
+
+    /// What the Threads said of themselves is told to the records by a worker, which also tells the Thread that handed the work out.
+    fn delegate_report(&mut self, events: Vec<(Link, DelegateEvent)>, window: &mut Window, cx: &mut Context<Self>) {
+        let doors = self.delegate_doors(window, cx);
+        let (stores, run) = (self.delegate.stores.clone(), self.delegate.run.clone());
+        let work = cx.background_executor().spawn(async move {
+            let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &*doors, &*doors, &run).reporting_to(&*doors);
+            for (link, event) in events {
+                match event {
+                    DelegateEvent::Asked { request, words } => {
+                        let _ = dispatcher.asked(&link, &Question { request: &request, text: &words, kind: AskKind::Question, until: None });
+                    }
+                    DelegateEvent::Closed { request } => {
+                        let _ = dispatcher.question_closed(&link, &request);
+                    }
+                    DelegateEvent::Ended { how, words } => {
+                        let words: String = crate::graphemes::head(&words, MOST_WORDS).to_string();
+                        let _ = dispatcher.finished(&link, &End { how, words: &words });
+                    }
+                }
+            }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            work.await;
+            this.update_in(cx, |this, _, cx| {
+                this.delegate.forget();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// A Thread said its conversation for the first time in this window: the children that it handed work to are tied to it again (a restart left the window knowing none of it), the first look at the
+    /// tasks of this window is made, and a result that was owed to this conversation, because it was not open when the work ended, is told now that it is.
+    pub(super) fn delegate_thread_told(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else { return };
+        let session = match terminal.read(cx).session() {
+            Some(session) if !self.delegate.told.contains(session) => session.to_string(),
+            _ => return,
+        };
+        self.delegate.told.insert(session.clone());
+        if self.delegate_relink(&session, pane, cx) {
+            self.delegate_watch(window, cx);
+        }
+        let first = !std::mem::replace(&mut self.delegate.restored, true);
+        let owed = self.delegate.stores.tasks.read().all().iter().any(|task| task.phase == Phase::Ended && task.delivery == Delivery::Owed && task.caller.thread == session);
+        if !first && !owed {
+            return;
+        }
+        let doors = self.delegate_doors(window, cx);
+        let (stores, run) = (self.delegate.stores.clone(), self.delegate.run.clone());
+        let work = cx.background_executor().spawn(async move {
+            let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &*doors, &*doors, &run).reporting_to(&*doors);
+            if first {
+                // What a run that was cut short left marked is settled from what became of the Threads (the tasks first, which adopt the Thread of a start that had no answer), and the yes's and the rules
+                // that no longer hold are taken back.
+                dispatcher.restore().ok();
+                with_handoffs(&stores, &run, &*doors, |handoffs| {
+                    handoffs.restore();
+                    handoffs.refresh();
+                });
+            }
+            dispatcher.deliver_owed().ok();
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            work.await;
+            this.update_in(cx, |this, _, cx| {
+                this.delegate.forget();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The Threads of the tasks that the conversation `session` handed out, as far as they are open here, are the helpers of the Thread in `parent` again, and those that were at work are looked after
+    /// again. Says whether there are any to look after.
+    fn delegate_relink(&mut self, session: &str, parent: PaneId, cx: &mut Context<Self>) -> bool {
+        let mine: Vec<(OperationId, Link, bool)> = self
+            .delegate
+            .stores
+            .tasks
+            .read()
+            .all()
+            .iter()
+            .filter(|task| task.caller.thread == session)
+            .filter_map(|task| {
+                let child = task.child.as_ref()?;
+                let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };
+                Some((task.id.clone(), link, matches!(task.phase, Phase::Running | Phase::NeedsAnswer)))
+            })
+            .collect();
+        let mut watch = false;
+        for (id, link, live) in mine {
+            let Some(pane) = self.delegate_pane_of(&link.thread, cx) else { continue };
+            self.session.note_parent_pane(pane, parent);
+            if live && !self.delegate.live.iter().any(|one| one.op == id) {
+                self.delegate.live.push(Live { op: id, pane, link, worked: false, asked: None, ended: false });
+                watch = true;
+            }
+        }
+        watch
+    }
+}
+
+/// What a Thread that was begun said of itself.
+enum DelegateEvent {
+    Asked { request: String, words: String },
+    Closed { request: String },
+    Ended { how: Ending, words: String },
+}
+
+/// A thing that goes along, as the Thread draws it.
+fn delegate_piece(item: &Piece) -> DelegatePiece {
+    DelegatePiece { id: item.id.clone(), kind: item.kind, label: item.label.clone(), lines: lines_of(&item.text), out: item.out }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+mod tests;

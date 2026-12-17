@@ -13,8 +13,6 @@ pub(crate) struct Looking {
 
 /// One message of a Thread that says all the words.
 pub(crate) struct Match<'a> {
-    /// Its place among the messages of the Thread, from 0.
-    pub message: usize,
     pub who: Who,
     pub text: &'a str,
     /// How many of the words are the very words of the query and not only words that begin with them: what ranks a message above another.
@@ -71,7 +69,7 @@ impl Index {
         let (exact, message) = best_until_all_themselves(tokens, first, &looking.spans, looked)?;
         let nth = (0..message).filter(|&earlier| looking.spans.iter().all(|span| holds(&tokens[earlier], span).is_some())).count();
         let said = &record.messages[message];
-        Some(Match { message, who: said.who, text: &said.text, exact, nth })
+        Some(Match { who: said.who, text: &said.text, exact, nth })
     }
 }
 

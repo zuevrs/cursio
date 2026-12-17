@@ -140,7 +140,8 @@ fn a_task_that_a_conversation_handed_out_is_shown_only_while_that_conversation_h
     let app = world.folder("app");
     let mira = world.personal("Mira", &[&app]);
     let binding = world.people().bind(&mira, Part::Talks, &app.project, &who("claude", "work")).unwrap();
-    let task = world.add(Spec::new(&mira, &app).binding(&binding));
+    // Codex does the work, so that what moves with the account of Claude's conversation is the conversation and not the agent that works.
+    let task = world.add(Spec::new(&mira, &app).agent("codex").binding(&binding));
     assert!(gate(&world).why_hidden(&task).is_none());
 
     // The Thread that handed it out is on another account now.

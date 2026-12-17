@@ -1538,6 +1538,7 @@ fn collect_packed_refs(packed_path: &Path, out: &mut Vec<Candidate>) {
 const CURSIO_SUBCOMMANDS: &[(&str, &str)] = &[
     ("account", "manage multi-account agent profiles"),
     ("acp", "run an Agent Client Protocol bridge"),
+    ("assistant", "hand work to another agent, or ask where a task stands"),
     ("checkpoint", "save, list, or undo turn file checkpoints"),
     ("completions", "print shell completion scripts"),
     ("doctor", "inspect shell integration and environment health"),
@@ -1619,6 +1620,11 @@ fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<
             ("clear-build", "clear the build output of a task worktree"),
             ("--json", "output structured JSON"),
             ("--machine", "run on remote SSH machine"),
+        ],
+        "assistant" => &[
+            ("hand", "ask the window to show work that would be handed to another agent"),
+            ("status", "say where a task stands"),
+            ("--json", "output structured JSON"),
         ],
         "checkpoint" => &[
             ("save", "save a checkpoint of the files now"),

@@ -1,0 +1,226 @@
+//! What an assistant asks to hand to another agent, as it is left for the window to read (`cursio assistant hand`). The window listens on one line (`open_door`), and a task can be longer than a
+//! line takes (the words of it, the passages it picked out), so the command leaves the request in a file of the data folder, under a key of its own, and puts only the key on the line. The window
+//! reads the file and takes it away. Nothing in it is a secret that the command made: it is what the assistant wrote, and the window looks at it (and at what looks like a key) before it shows
+//! it to anyone. The file is the person's alone (0600) and is never kept: it is taken away when it is read, and one that no window read is swept by the next request that is put.
+//!
+//! The same module reads what became of a task for the command that asks (`status_of`), from the file of the tasks, so that it needs no window to be asked.
+
+use crate::assistant_tasks::id::OperationId;
+use crate::assistant_tasks::phase::{Outcome, Phase};
+use crate::assistant_tasks::store::Tasks;
+use crate::atomic_file;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// The most bytes of a request: the words of a task and its passages are bounded by the packet (`assistant_grants::packet`), and this is what a file of one is allowed to be.
+pub const MOST_REQUEST: usize = 128 * 1024;
+
+/// How long a request that no window read is kept, in seconds.
+const STALE: u64 = 10 * 60;
+
+/// One passage that the assistant picked out of its Thread.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Passage {
+    pub source: String,
+    pub text: String,
+}
+
+/// What is asked.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Request {
+    pub title: String,
+    pub statement: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passages: Vec<Passage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    /// `read` or `edit`.
+    pub access: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// What this very request is known by: a second one with the same key is the same request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub press: Option<String>,
+}
+
+fn folder() -> PathBuf {
+    crate::config::data_dir().join("assistant_hand")
+}
+
+/// Whether `key` is one that `put` gives: letters, digits and dashes, and no longer than they are.
+pub fn is_key(key: &str) -> bool {
+    !key.is_empty() && key.len() <= 48 && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+/// Leaves the request for the window, under a key of its own, and says the key.
+pub fn put(request: &Request) -> Result<String, String> {
+    let bytes = serde_json::to_vec(request).map_err(|error| error.to_string())?;
+    if bytes.len() > MOST_REQUEST {
+        return Err(format!("the request is longer than {MOST_REQUEST} bytes: give the task less to go on"));
+    }
+    let dir = folder();
+    atomic_file::make_private_folders(&dir).map_err(|error| crate::io_words::why(&error))?;
+    sweep(&dir);
+    let token = crate::assistant_tasks::id::run_token();
+    let key = format!("hand-{}", token.trim_start_matches("run-"));
+    atomic_file::write(&dir.join(format!("{key}.json")), &bytes, atomic_file::PRIVATE).map_err(|error| crate::io_words::why(&error))?;
+    Ok(key)
+}
+
+/// Takes away what no window read and is old.
+fn sweep(dir: &std::path::Path) {
+    let Ok(listing) = std::fs::read_dir(dir) else { return };
+    for entry in listing.flatten() {
+        let old = entry.metadata().and_then(|meta| meta.modified()).ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age.as_secs() > STALE);
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Reads the request under `key` and takes the file away, so that it is read once.
+pub fn take(key: &str) -> Result<Request, String> {
+    if !is_key(key) {
+        return Err("that is not the key of a request".to_string());
+    }
+    let path = folder().join(format!("{key}.json"));
+    let bytes = std::fs::read(&path).map_err(|error| crate::io_words::why(&error))?;
+    let _ = std::fs::remove_file(&path);
+    if bytes.len() > MOST_REQUEST {
+        return Err("the request is too long".to_string());
+    }
+    serde_json::from_slice(&bytes).map_err(|error| format!("the request cannot be read: {error}"))
+}
+
+/// Where a task stands, in one word that a program can tell apart: `blocked` and `uncertain` are never `running`, and nothing is `complete` that did not say so itself.
+pub fn standing(phase: Phase, outcome: Option<Outcome>) -> &'static str {
+    match (phase, outcome) {
+        (Phase::Ended, Some(Outcome::Done)) => "complete",
+        (Phase::Ended, Some(Outcome::Blocked)) => "blocked",
+        (Phase::Ended, Some(Outcome::Failed)) => "failed",
+        (Phase::Ended, Some(Outcome::Stopped)) => "stopped",
+        (Phase::Ended, Some(Outcome::Withdrawn)) => "withdrawn",
+        (Phase::Ended, Some(Outcome::Dropped)) => "dropped",
+        (Phase::Ended, None) => "ended",
+        (Phase::Proposed, _) => "asked",
+        (Phase::Waiting, _) => "waiting",
+        (Phase::Running, _) => "running",
+        (Phase::NeedsAnswer, _) => "blocked",
+        (Phase::Interrupted, _) => "stopped",
+        (Phase::Uncertain, _) => "uncertain",
+    }
+}
+
+/// What the file of the tasks says of one task: plain words that a program reads, and never more than the file holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Status {
+    pub task: String,
+    pub title: String,
+    pub state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// What its Thread asks and waits for, one line each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<String>,
+    /// What it said when it ended: its own last words, as they were kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+}
+
+impl Status {
+    /// The lines of `key: value` that the command prints.
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = vec![format!("task: {}", self.task), format!("title: {}", self.title), format!("state: {}", self.state)];
+        lines.extend(self.note.iter().map(|note| format!("note: {note}")));
+        lines.extend(self.asks.iter().map(|ask| format!("asks: {ask}")));
+        lines.extend(self.result.iter().map(|result| format!("result: {result}")));
+        lines
+    }
+}
+
+/// What the file of the tasks says of the task `id`, or why it cannot be said.
+pub fn status_of(tasks: &Tasks, id: &str) -> Result<Status, String> {
+    let id = OperationId::try_from(id.to_string()).map_err(|_| "that is not the id of a task".to_string())?;
+    let book = tasks.read();
+    let task = book.get(&id).ok_or_else(|| "no task has that id".to_string())?;
+    Ok(Status {
+        task: id.to_string(),
+        title: one_line(&task.title),
+        state: standing(task.phase, task.outcome),
+        note: task.note.as_deref().map(one_line),
+        asks: task.asks.iter().filter(|ask| ask.is_live()).map(|ask| one_line(&ask.text)).collect(),
+        result: task.report.as_ref().map(|report| one_line(&report.text)),
+    })
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request() -> Request {
+        Request {
+            title: "Check the first launch".to_string(),
+            statement: "Run it twice and say what differs.".to_string(),
+            passages: vec![Passage { source: "the log".to_string(), text: "two lines\nof it".to_string() }],
+            files: vec!["README.md".to_string()],
+            access: "read".to_string(),
+            folder: None,
+            press: Some("press-1".to_string()),
+        }
+    }
+
+    #[test]
+    fn a_request_is_read_once_and_is_whole() {
+        let key = put(&request()).unwrap();
+        assert!(is_key(&key), "{key}");
+        assert_eq!(take(&key).unwrap(), request());
+        assert!(take(&key).is_err(), "the file was taken away when it was read");
+    }
+
+    #[test]
+    fn a_key_that_is_a_path_is_no_key() {
+        for word in ["", "../x", "a/b", "a.b", &"k".repeat(49)] {
+            assert!(!is_key(word), "{word:?}");
+            assert!(take(word).is_err(), "{word:?}");
+        }
+    }
+
+    #[test]
+    fn a_task_that_is_blocked_or_unsure_is_never_said_to_run_and_only_one_that_said_so_is_complete() {
+        assert_eq!(standing(Phase::Running, None), "running");
+        assert_eq!(standing(Phase::NeedsAnswer, None), "blocked");
+        assert_eq!(standing(Phase::Uncertain, None), "uncertain");
+        assert_eq!(standing(Phase::Interrupted, None), "stopped");
+        assert_eq!(standing(Phase::Proposed, None), "asked");
+        assert_eq!(standing(Phase::Waiting, None), "waiting");
+        assert_eq!(standing(Phase::Ended, Some(Outcome::Done)), "complete");
+        assert_eq!(standing(Phase::Ended, Some(Outcome::Blocked)), "blocked");
+        assert_eq!(standing(Phase::Ended, Some(Outcome::Failed)), "failed");
+        assert_eq!(standing(Phase::Ended, None), "ended");
+        for phase in [Phase::Proposed, Phase::Waiting, Phase::Running, Phase::NeedsAnswer, Phase::Interrupted, Phase::Uncertain] {
+            assert_ne!(standing(phase, Some(Outcome::Done)), "complete", "{phase:?} is not an end");
+        }
+        for outcome in [Outcome::Blocked, Outcome::Failed, Outcome::Stopped, Outcome::Withdrawn, Outcome::Dropped] {
+            assert_ne!(standing(Phase::Ended, Some(outcome)), "complete", "{outcome:?} did not say it was done");
+        }
+    }
+
+    #[test]
+    fn what_is_asked_of_a_task_that_is_not_there_is_an_answer_and_not_a_guess() {
+        let tasks = Tasks::at(crate::testkit::scratch::fresh("assistant-hand-status").join("tasks.json"));
+        assert!(status_of(&tasks, "not a task id").is_err());
+        let unknown = crate::assistant_tasks::id::OperationId::fresh(|_| false).expect("an id is made").to_string();
+        assert_eq!(status_of(&tasks, &unknown), Err("no task has that id".to_string()));
+    }
+
+    #[test]
+    fn a_request_that_is_too_long_is_not_left() {
+        let mut long = request();
+        long.statement = "x".repeat(MOST_REQUEST);
+        assert!(put(&long).is_err());
+    }
+}

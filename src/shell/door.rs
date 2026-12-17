@@ -18,6 +18,7 @@ impl Shell {
             Some(Asked::Show) => self.show_asked(window, cx).line(),
             Some(Asked::Link(link)) => self.link_asked(&link, window, cx).line(),
             Some(Asked::Dock(number)) => self.dock_asked(number, window, cx).line(),
+            Some(Asked::Hand { pane, key }) => self.hand_asked(pane, &key, window, cx).line(),
             None => self.rail_answer(question),
         }
     }
@@ -86,6 +87,14 @@ impl Shell {
             settings.show_link(link, window, cx);
             settings.take_keyboard(window, cx);
         });
+    }
+
+    /// An assistant's tool asks that its person be shown work that it would hand to another agent (`cursio assistant hand`). It is an agent's call and not a person's: the window does not come
+    /// forward, and the card stands over the field of that Thread, whichever tab is in front. Whether a spoken conversation is going on with that Thread is told to the card, because work that was
+    /// asked for in speech is begun by a press on it and by nothing else.
+    pub fn hand_asked(&mut self, pane: u32, key: &str, window: &mut Window, cx: &mut Context<Self>) -> Said {
+        let spoken = self.call_is_on(pane);
+        self.local().update(cx, |workspace, cx| workspace.hand_asked(pane, key, spoken, window, cx))
     }
 
     /// The tab that has the pane to the front, in this Mac's window.

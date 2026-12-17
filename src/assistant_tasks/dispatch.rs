@@ -236,6 +236,8 @@ impl Dispatcher<'_> {
                 Some(child) => Ok(Dispatched::Already { native: child.native.clone() }),
                 None => Err(fault.into()),
             },
+            // The other press has marked its try and is making the Thread: a try that is being made answers that it is.
+            Ok(op) if op.phase == Phase::Waiting && op.start.as_ref().is_some_and(|start| start.run == self.run) => Err(Fault::Starting { here: true }.into()),
             _ => Err(fault.into()),
         }
     }
@@ -251,7 +253,8 @@ impl Dispatcher<'_> {
                 self.record(op, &native)?;
                 Ok(Dispatched::Already { native })
             }
-            Found::Gone | Found::Unknown => {
+            // Not found, or not asked: nothing can be proven, and the task is left for a person to settle.
+            _ => {
                 self.tasks.change(|book, now| book.start_unproven(&op.id, "a restart cut the start short and no Thread of it could be found", now))?;
                 Err(Fault::Phase { id: op.id.clone(), phase: Phase::Uncertain, doing: "started" }.into())
             }

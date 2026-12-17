@@ -11481,3 +11481,61 @@ Snoozed until {when}	Отложено до {when}
 Snoozed until it needs you	Отложено, пока не понадобитесь
 Back from snooze: {title}	Вернулся из отложенных: {title}
 {n} snoozed Thread is back	Вернулся {n} отложенный Тред	Вернулись {n} отложенных Треда	Вернулись {n} отложенных Тредов
+
+# Work that an assistant hands to another agent: the card over the Thread's field and what the window says of it (src/chat_ui/delegate.rs, src/workspace/delegate.rs)
+“{title}”	“{title}”
+You asked for it by voice, so only this press hands it over.	Вы попросили голосом, поэтому передаст только это нажатие.
+Handing to {name}…	Передаём агенту {name}…
+Hand to {name}	Передать: {name}
+Less	Меньше
+What will it get?	Что он получит?
+Don't hand over	Не передавать
+Hand this to {name}?	Передать это агенту {name}?
+{assistant} asks: “{title}”.	{assistant} просит: “{title}”.
+Task	Задача
+Passage · {from}	Отрывок · {from}
+File · {path}	Файл · {path}
+{agent} on {computer}, in {project}	{agent} на компьютере {computer}, в проекте {project}
+{agent} on this Computer, in {project}	{agent} на этом компьютере, в проекте {project}
+Does the work	Выполняет
+Not sent · {what}	Не передаётся · {what}
+{name} may hand work to {agent} in {project} without asking: up to {uses} times, for {span}, and always in a Worktree of its own. Nothing is merged or published. You can take it back in the list of agents.	{name} сможет передавать работу агенту {agent} в проекте {project} без вопросов: до {uses} раз, на {span}, всегда в собственном рабочем дереве. Ничего не сливается и не публикуется. Правило можно отозвать в списке агентов.
+{name} may hand reading work to {agent} in {project} without asking: up to {uses} times, for {span}. You can take it back in the list of agents.	{name} сможет передавать агенту {agent} в проекте {project} работу только на чтение без вопросов: до {uses} раз, на {span}. Правило можно отозвать в списке агентов.
+Hand work like this over without asking next time?	Передавать такую работу без вопросов в следующий раз?
+{agent} may change files in a Worktree of its own and starts in its {mode} mode. Nothing is merged or published.	{agent} может менять файлы в собственном рабочем дереве и стартует в режиме {mode}. Ничего не сливается и не публикуется.
+{agent} may change files in a Worktree of its own. Nothing is merged or published.	{agent} может менять файлы в собственном рабочем дереве. Ничего не сливается и не публикуется.
+{agent} reads the project's files and changes nothing; it starts in its {mode} mode.	{agent} читает файлы проекта и ничего не меняет; стартует в режиме {mode}.
+{agent} reads the project's files and changes nothing.	{agent} читает файлы проекта и ничего не меняет.
+That Thread is not here any more	Этого Треда здесь больше нет
+This Thread has not begun yet, so nothing can be handed over from it	Этот Тред ещё не начат, поэтому из него ничего нельзя передать
+This Thread is not an assistant's, so it hands nothing over	Этот Тред не принадлежит ассистенту, поэтому ничего не передаёт
+The last try came to nothing: {why}	Прошлая попытка ничем не кончилась: {why}
+A task may read or edit, and nothing else	Задача может только читать или править, и ничего больше
+This Thread has no folder, so there is no Project to hand work over in	У этого Треда нет папки, поэтому нет Проекта, в котором можно передать работу
+It changed since you looked, so nothing was handed over: {why}	Пока вы смотрели, всё изменилось, поэтому ничего не передано: {why}
+Nothing is handed over: {why}	Ничего не передано: {why}
+Kept as a rule: you can take it back in the list of agents	Сохранено как правило: его можно отозвать в списке агентов
+The work was not begun: {why}	Работа не начата: {why}
+{agent} cannot be started as a Thread here	{agent} нельзя запустить здесь как Тред
+{agent} is not an agent that Cursio knows	{agent} — не агент, известный Cursio
+That Thread is not open here	Этот Тред здесь не открыт
+The Thread that handed it over is not open here	Тред, который передал работу, здесь не открыт
+The agent ended before it said that the Thread was there	Агент завершился раньше, чем сообщил, что Тред создан
+The Thread did not say that it was there in time	Тред не сообщил вовремя, что он создан
+The Thread was closed before it finished	Тред закрыли до того, как он закончил
+The window is closed	Окно закрыто
+The window did not say that the Thread was there	Окно не сообщило, что Тред создан
+The window did not say that the Thread was stopped	Окно не сообщило, что Тред остановлен
+The window did not say that it showed the result	Окно не сообщило, что показало результат
+A Thread is not started from here	Отсюда Тред не запускается
+A result is not told from here	Отсюда результат не сообщается
+Waiting for your yes	Ждёт вашего согласия
+May hand over without asking	Может передавать без вопросов
+May change files in a Worktree of its own	Может менять файлы в собственном рабочем дереве
+Reads only	Только читает
+{left} of {of} left · {span}	Осталось {left} из {of} · {span}
+Taken back: nothing is handed over without asking now	Отозвано: теперь без вашего согласия ничего не передаётся
+The Thread ended before it finished a turn	Тред закончился, не завершив ни одного хода
+This start is being made already	Этот запуск уже идёт
+That Thread is not on this Computer	Этот Тред не на этом компьютере
+That is not the Thread that the task began	Это не тот Тред, что был запущен для задачи

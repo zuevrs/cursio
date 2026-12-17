@@ -508,7 +508,7 @@ impl Workspace {
     }
 
     /// The catalogue's entry for the agent with this card key, that a Thread can be started with.
-    fn assistant_entry(&self, key: &str) -> Option<catalogue::Entry> {
+    pub(super) fn assistant_entry(&self, key: &str) -> Option<catalogue::Entry> {
         let vendor = vendors::by_key(key).filter(|id| id.spec().key == key)?;
         let merged = catalogue::merged(&self.config);
         merged.entries.iter().find(|entry| entry.kind == EntryKind::Acp && vendors::by_name(&entry.name) == Some(vendor) && self.standing_in_window(entry).can_start()).cloned()

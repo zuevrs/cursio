@@ -10,7 +10,7 @@ use crate::testkit::small::{strings as words};
 /// matrix on a real binary, one `--help` for each leaf). A new verb has to be put in this list or in `HELP_FROM_USAGE`.
 const OWN_HELP: &[&str] = &[
     "open", "-e", "completions", "uninstall", "doctor", "report", "import", "adapters", "acp", "browser", "mcp", "screen", "git", "project", "checkpoint",
-    "schedule", "library", "worktree", "sessions", "account", "rail", "plugin", "omp-config",
+    "schedule", "library", "assistant", "worktree", "sessions", "account", "rail", "plugin", "omp-config",
 ];
 
 #[test]

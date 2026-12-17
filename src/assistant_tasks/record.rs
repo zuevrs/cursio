@@ -349,6 +349,7 @@ impl Operation {
     }
 
     /// What a yes to this task is bound to.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn basis(&self) -> Basis<'_> {
         Basis {
             owner: &self.owner,

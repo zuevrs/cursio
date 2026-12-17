@@ -33,6 +33,10 @@ pub enum Asked {
     /// The line of the menu on the app's icon that has this number among the tasks (`dock_menu::tasks`): what a task of the Jump List of Windows asks of the window that runs when it starts the program with
     /// `--dock-action N`.
     Dock(usize),
+    /// An assistant's tool asks that the person of the Thread in this pane be shown work that it would hand to another agent (`cursio assistant hand`): the request is the file `key` of the data folder
+    /// (`assistant_hand`). It comes from an agent and not from a person, so the window does not come forward for it, and nothing is begun by it: a card stands over the field of that Thread, and a
+    /// press of the person on the card is the only yes.
+    Hand { pane: u32, key: String },
 }
 
 /// What came of putting a question to the window.
@@ -270,6 +274,7 @@ pub fn question(asked: &Asked) -> String {
         Asked::Show => "show".to_string(),
         Asked::Link(link) => format!("link {}", encode_link(link)),
         Asked::Dock(number) => format!("dock {number}"),
+        Asked::Hand { pane, key } => format!("hand {pane} {key}"),
     }
 }
 
@@ -307,6 +312,11 @@ pub fn parse(line: &str) -> Option<Asked> {
         "go" => rest.parse().ok().map(Asked::Go),
         "link" if !rest.is_empty() => String::from_utf8(unescape(rest)?).ok().map(Asked::Link),
         "dock" => rest.parse().ok().map(Asked::Dock),
+        "hand" => {
+            let (pane, key) = rest.split_once(' ')?;
+            let key = key.trim();
+            crate::assistant_hand::is_key(key).then(|| pane.parse().ok().map(|pane| Asked::Hand { pane, key: key.to_string() })).flatten()
+        }
         _ => None,
     }
 }
@@ -375,6 +385,10 @@ pub enum Said {
     NotYet,
     /// It was refused, in these words.
     Refused(String),
+    /// The card stands over the field of the Thread, and waits for a person: this is the task that it is for (`Asked::Hand`).
+    Offered(String),
+    /// A rule that the person made covers the work, and it was begun: this is the task (`Asked::Hand`).
+    Begun(String),
 }
 
 impl Said {
@@ -387,6 +401,8 @@ impl Said {
             Said::Forward => "forward\n".to_string(),
             Said::NotYet => "not yet\n".to_string(),
             Said::Refused(words) => format!("cursio: {}\n", words.split_whitespace().collect::<Vec<_>>().join(" ")),
+            Said::Offered(task) => format!("offered {task}\n"),
+            Said::Begun(task) => format!("begun {task}\n"),
         }
     }
 
@@ -399,7 +415,11 @@ impl Said {
             "went" => Said::Went,
             "forward" => Said::Forward,
             "not yet" => Said::NotYet,
-            other => Said::Refused(other.strip_prefix("cursio: ").unwrap_or(other).to_string()),
+            other => match (other.strip_prefix("offered "), other.strip_prefix("begun ")) {
+                (Some(task), _) => Said::Offered(task.trim().to_string()),
+                (_, Some(task)) => Said::Begun(task.trim().to_string()),
+                _ => Said::Refused(other.strip_prefix("cursio: ").unwrap_or(other).to_string()),
+            },
         }
     }
 }
@@ -412,6 +432,8 @@ mod url_tests;
 mod answer_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod hand_tests;
 #[cfg(test)]
 mod dock_tests;
 #[cfg(all(test, windows))]

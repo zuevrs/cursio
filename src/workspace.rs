@@ -1540,6 +1540,8 @@ mod assistants;
 mod assistants_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod assistants_like_tests;
+// The work that an assistant hands to another agent: the preview a person says yes to, the Thread it is begun in and the result that comes back (`delegate.rs`).
+mod delegate;
 // What would be handed to an assistant named with `@` in a Thread, shown on a card before anything is handed over.
 mod handover_card;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3722,6 +3724,8 @@ pub struct Workspace {
     key_run: key_run::Here,
     /// The assistants that the person keeps, the sheet that makes one and the Threads that were begun for one (`assistants.rs`).
     assistants: assistants::Here,
+    /// The work that the assistants hand to other agents, and what the window knows of it (`delegate.rs`).
+    delegate: delegate::Delegate,
     /// What each new Thread's chip says of where its work will run, and what git said of the folders it looked at (`isolation.rs`).
     isolation: isolation::State,
     /// The editor that a door to the editor started last (`editor_door.rs`): what Auto takes first. Kept in the layout file (`State::last_editor`),

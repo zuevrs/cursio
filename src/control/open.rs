@@ -416,6 +416,8 @@ fn answered(said: Said) -> Done {
         Said::Opened | Said::Shown | Said::Went | Said::Forward => Ok(0),
         Said::NotYet => Err("the window does not know that yet: try again".to_string()),
         Said::Refused(words) => Err(words),
+        // Only a request to hand work over is answered so, and that is not asked of a command that opens things: it is not a thing that a window did for this one.
+        Said::Offered(_) | Said::Begun(_) => Err("the window answered something else than what was asked".to_string()),
     }
 }
 

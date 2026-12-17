@@ -1,0 +1,587 @@
+//! Work that the assistant of this Thread would hand to another agent, shown over the field before anything is started. The card is the one of a switch to another agent
+//! (`handoff_preview`) in its parts: who does the work and where, what it may do, and one row for each thing that goes along (the words of the task, each passage, each file), with the way to
+//! leave one out. Nothing goes until the person presses `Hand to ...`; `Later` puts the card away and the offer stays asked for, and `Don't hand over` takes it back.
+//!
+//! The window tells the Thread what is offered (`Delegation`, a copy: it is made again from the records at each look) and hears what was pressed (`ChatEvent::Delegate`). The Thread holds nothing
+//! of the work itself, only which card is open and which were put away. A yes that was just given asks, on a card of its own and never together with the yes, whether the same kind of handoff
+//! may be made again without asking (`Keep`). What was put away with `Later` and the rules that stand are listed in the card of the agents (`delegate_tray`), each with its way back.
+
+use super::family_bar::word_button;
+use super::foot_card::{FootCard, Sign, Way};
+use super::thread_card::{self, Row, Seat};
+use super::*;
+use crate::agent_row;
+use crate::controls;
+use crate::design::card as anatomy;
+use crate::mark::Status;
+use crate::rail::Look;
+use gpui_kit::RenderOnce;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+/// How many lines of a part are shown under its row where the row is open.
+const OPEN_LINES: usize = 6;
+
+/// How wide the excerpt of a part may be in its row before it is cut with an ellipsis.
+const EXCERPT_MOST: f32 = 240.0;
+
+/// What a row of the card keeps for its name and its margins before the figures take the rest, and the least that the figures keep.
+const NAME_ROOM: f32 = 190.0;
+const MIN_FIGURE: f32 = 70.0;
+
+/// How the Thread asks the window what its assistant has offered to hand over from here: nothing where nothing was given.
+pub type Source = Rc<dyn Fn(&App) -> Rc<Delegation>>;
+
+/// What the window tells a Thread of the handoffs of its assistant.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Delegation {
+    /// What waits for a person's yes, oldest first.
+    pub offers: Vec<Offer>,
+    /// A yes that was just given and may be kept as a standing rule, if the person wants it to be.
+    pub keep: Option<Keep>,
+    /// The standing rules of this Thread's assistant that hold now, each of which the person can take back.
+    pub rules: Vec<Rule>,
+}
+
+/// What kind of thing goes along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A passage of the Thread that the assistant picked out.
+    Passage,
+    /// A file or a folder of the project that is to be read.
+    File,
+}
+
+/// One thing that goes along with the words of the task, and that the person may leave out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Piece {
+    /// What the window knows it by: it does not change while the offer is made again after a part was left out.
+    pub id: String,
+    pub kind: Kind,
+    /// Where it is from (a passage) or what it is called (a file).
+    pub label: String,
+    /// The first words of it, and the rest of its lines for where the row is open.
+    pub lines: Vec<String>,
+    /// Whether it is left out now.
+    pub out: bool,
+}
+
+/// One preview that waits for a yes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    /// What the card is known by while the person decides: it holds from one preview of a handoff to the next one that is made after something was left out.
+    pub key: String,
+    /// The task and the digest of the preview, which `Hand to ...` says yes to.
+    pub op: String,
+    pub digest: String,
+    pub title: String,
+    /// The assistant that is answerable for the work, and the agent that does it with its model.
+    pub recipient: String,
+    pub agent: String,
+    pub model: Option<String>,
+    /// The Computer it runs on, where that is not this one.
+    pub computer: Option<String>,
+    pub project: String,
+    /// Whether the work may change files (in a Worktree of its own) and not only read.
+    pub edits: bool,
+    /// The agent's own name for how it is held to that (its mode).
+    pub mode: Option<String>,
+    /// The words of the task, one line each.
+    pub statement: Vec<String>,
+    pub pieces: Vec<Piece>,
+    /// What was asked to go along and cannot: what it was, and why.
+    pub left_out: Vec<(String, String)>,
+    /// Why the card says other things than the one that was pressed: something changed in between.
+    pub notice: Option<String>,
+    /// Whether the request was spoken: only this card's press hands it over, whatever a rule says.
+    pub spoken: bool,
+}
+
+/// A yes that was given, and the rule that it could become.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Keep {
+    pub grant: String,
+    pub recipient: String,
+    pub agent: String,
+    pub project: String,
+    pub edits: bool,
+    /// How many times, and for how many days, the rule would hold.
+    pub uses: u32,
+    pub days: u32,
+}
+
+/// A standing rule as the card of the agents lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rule {
+    pub id: String,
+    /// Who may hand work to whom, and where.
+    pub name: String,
+    /// What it still holds: the uses that are left, and for how long.
+    pub left: String,
+}
+
+/// What a press on the card asks of the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// `Hand to ...` on the preview of the task `op` whose digest is `digest`.
+    Approve { key: String, op: String, digest: String },
+    /// `Don't hand over`: the preview is said no to and the task is taken back.
+    Decline { key: String, op: String },
+    /// A part was left out (`out`) or put back: the window makes the preview again from what is chosen.
+    Choose { key: String, piece: String, out: bool },
+    /// `Allow` on the card of a standing rule, for the yes with this id.
+    Keep { grant: String },
+    /// `Take back` on a standing rule that is listed in the card of the agents.
+    Revoke { rule: String },
+}
+
+/// Which card stands over the field now, as the last frame drew it: what Escape puts away.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Up {
+    Offer(String),
+    Keep(String),
+}
+
+/// What the Thread holds of the cards: which are open, which were put away and which were pressed and wait for the window.
+#[derive(Default)]
+pub(super) struct State {
+    source: Option<Source>,
+    /// The cards whose parts are shown.
+    wide: BTreeSet<String>,
+    /// The parts that are open under their rows.
+    read: BTreeSet<String>,
+    /// The cards that were put away with `Later`.
+    later: BTreeSet<String>,
+    /// The cards that were pressed and whose answer is waited for.
+    busy: BTreeSet<String>,
+    /// The cards of a standing rule that were said no to or yes to.
+    kept: BTreeSet<String>,
+    /// The card that the last frame drew over the field.
+    up: Option<Up>,
+}
+
+impl ChatView {
+    /// Gives the Thread the window's answer to what its assistant offers to hand over.
+    pub fn set_delegate_source(&mut self, source: Source) {
+        self.delegate.source = Some(source);
+    }
+
+    /// What is offered now, as the window tells it.
+    fn delegation(&self, cx: &App) -> Rc<Delegation> {
+        self.delegate.source.as_ref().map(|source| source(cx)).unwrap_or_default()
+    }
+
+    /// The card over the field, or none where none stands (a question of the agent's has the place, or one of the kinds that come first in `over_order` does).
+    pub(super) fn delegate_strip(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        forget_named("chat-delegate");
+        self.delegate.up = None;
+        if asking {
+            return None;
+        }
+        let view = self.delegation(cx);
+        // What was answered is no longer waited for once the window says other things than before (a new preview, or none).
+        self.delegate.busy.retain(|key| view.offers.iter().any(|offer| &offer.key == key));
+        if let Some(offer) = view.offers.iter().find(|offer| !self.delegate.later.contains(&offer.key)) {
+            self.delegate.up = Some(Up::Offer(offer.key.clone()));
+            return Some(self.offer_card(offer, cx));
+        }
+        let keep = view.keep.as_ref().filter(|keep| !self.delegate.kept.contains(&keep.grant))?;
+        self.delegate.up = Some(Up::Keep(keep.grant.clone()));
+        Some(self.keep_card(keep, cx))
+    }
+
+    /// Escape, with a card up: an offer is put away and stays asked for (the card of the agents lists it), and the question of a rule is let go. False where none is up.
+    pub(crate) fn delegate_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.delegate.up.take() {
+            Some(Up::Offer(key)) => {
+                self.delegate.later.insert(key);
+            }
+            Some(Up::Keep(grant)) => {
+                self.delegate.kept.insert(grant);
+            }
+            None => return false,
+        }
+        cx.notify();
+        true
+    }
+
+    /// The cards that were put away come back: asked for by the person (`Show` in the card of the agents).
+    fn delegate_review(&mut self, cx: &mut Context<Self>) {
+        self.delegate.later.clear();
+        cx.notify();
+    }
+
+    fn delegate_toggle(&mut self, key: &str, cx: &mut Context<Self>) {
+        if !self.delegate.wide.remove(key) {
+            self.delegate.wide.insert(key.to_string());
+        }
+        forget_named("chat-delegate");
+        cx.notify();
+    }
+
+    fn delegate_toggle_part(&mut self, piece: &str, cx: &mut Context<Self>) {
+        if !self.delegate.read.remove(piece) {
+            self.delegate.read.insert(piece.to_string());
+        }
+        cx.notify();
+    }
+
+    fn delegate_act(&mut self, act: Act, cx: &mut Context<Self>) {
+        match &act {
+            Act::Approve { key, .. } | Act::Decline { key, .. } => {
+                self.delegate.busy.insert(key.clone());
+            }
+            Act::Keep { grant } => {
+                self.delegate.kept.insert(grant.clone());
+            }
+            Act::Choose { .. } | Act::Revoke { .. } => {}
+        }
+        cx.emit(ChatEvent::Delegate(act));
+        cx.notify();
+    }
+
+    /// The card of a standing rule is said no to.
+    fn delegate_keep_no(&mut self, grant: &str, cx: &mut Context<Self>) {
+        self.delegate.kept.insert(grant.to_string());
+        cx.notify();
+    }
+
+    fn offer_card(&mut self, offer: &Offer, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let wide = self.delegate.wide.contains(&offer.key);
+        let busy = self.delegate.busy.contains(&offer.key);
+        // The one that does the work is named in the head and on the button; the assistant that asks is named in the words under it.
+        let name = offer.agent.clone();
+        let mut said = Vec::new();
+        if let Some(notice) = &offer.notice {
+            said.push(notice.clone());
+        }
+        said.push(tr_f!("{assistant} asks: \u{201c}{title}\u{201d}.", assistant = offer.recipient, title = offer.title));
+        said.push(rights_words(offer));
+        if offer.spoken {
+            said.push(tr!("You asked for it by voice, so only this press hands it over.").to_string());
+        }
+        // Where it runs and with which model, in names only.
+        let note = [Some(offer.project.clone()), offer.computer.clone(), offer.model.clone()].into_iter().flatten().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
+        let sign = if offer.notice.is_some() { Sign::Warn } else { Sign::Dot };
+        let (key, op, digest) = (offer.key.clone(), offer.op.clone(), offer.digest.clone());
+        let go = {
+            let way = Way::new(
+                "chat-delegate-go",
+                if busy { tr_f!("Handing to {name}\u{2026}", name = name) } else { tr_f!("Hand to {name}", name = name) },
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.delegate_act(Act::Approve { key: key.clone(), op: op.clone(), digest: digest.clone() }, cx)),
+            )
+            .main();
+            if busy { way.waiting() } else { way }
+        };
+        let details = {
+            let key = offer.key.clone();
+            Way::new(
+                "chat-delegate-details",
+                if wide { tr!("Less") } else { tr!("What will it get?") },
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.delegate_toggle(&key, cx)),
+            )
+        };
+        let later = {
+            let key = offer.key.clone();
+            Way::new(
+                "chat-delegate-later",
+                tr!("Later"),
+                cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.delegate.later.insert(key.clone());
+                    cx.notify();
+                }),
+            )
+        };
+        let no = {
+            let (key, op) = (offer.key.clone(), offer.op.clone());
+            Way::new("chat-delegate-no", tr!("Don't hand over"), cx.listener(move |this, _: &ClickEvent, _, cx| this.delegate_act(Act::Decline { key: key.clone(), op: op.clone() }, cx)))
+        };
+        let ways: Vec<Way> = if wide { vec![no, details, go] } else { vec![later, details, go] };
+        let mut card = FootCard::new(theme, "chat-delegate", sign, tr_f!("Hand this to {name}?", name = name)).said(said.join(" ")).said_warns(offer.notice.is_some());
+        if !note.is_empty() {
+            card = card.note(note);
+        }
+        if wide {
+            let rows = self.offer_rows(offer, theme, cx);
+            card = card.rows(rows);
+        }
+        card.ways(ways).width(self.foot_width()).element()
+    }
+
+    /// What goes, one row for each thing: the words of the task, each passage and file with the way to leave it out, where it runs, and what could not go along.
+    fn offer_rows(&self, offer: &Offer, theme: Theme, cx: &mut Context<Self>) -> Vec<Row> {
+        // What a row's figures may take: what the card has over the longest name and its margins, so that in a narrow card the name is not the part that is cut.
+        let room = (self.foot_width() - NAME_ROOM).clamp(MIN_FIGURE, EXCERPT_MOST);
+        let mut rows = Vec::new();
+        let words_id = format!("{}-words", offer.key);
+        let open = self.delegate.read.contains(&words_id);
+        rows.push(self.delegate_row(0, tr!("Task"), offer.statement.first().cloned().unwrap_or_default(), &offer.statement, false, open, &words_id, "chat-delegate-part-task", room, theme, cx));
+        for (at, piece) in offer.pieces.iter().enumerate() {
+            let name = match piece.kind {
+                Kind::Passage => tr_f!("Passage \u{b7} {from}", from = piece.label),
+                Kind::File => tr_f!("File \u{b7} {path}", path = piece.label),
+            };
+            let open = self.delegate.read.contains(&piece.id);
+            let probe = format!("chat-delegate-part-{}", piece.id);
+            let mut row = self.delegate_row(at + 1, name, piece.lines.first().cloned().unwrap_or_default(), &piece.lines, piece.out, open, &piece.id, &probe, room, theme, cx);
+            let ways = PieceWays {
+                n: at + 1,
+                group: SharedString::from(format!("delegate-part-{}-row", at + 1)),
+                row_stop: self.stop_handle(&probe, cx),
+                key: offer.key.clone(),
+                piece: piece.id.clone(),
+                out: piece.out,
+                theme,
+                view: cx.entity().downgrade(),
+            };
+            row = row.over([ways.into_any_element()]);
+            rows.push(row);
+        }
+        let first = offer.pieces.len() + 1;
+        let place = match &offer.computer {
+            Some(computer) => tr_f!("{agent} on {computer}, in {project}", agent = offer.agent, computer = computer, project = offer.project),
+            None => tr_f!("{agent} on this Computer, in {project}", agent = offer.agent, project = offer.project),
+        };
+        rows.push(Row::new(("delegate-part", first)).name(tr!("Does the work")).figures(figure_words(place, theme, room)).quiet().mark("chat-delegate-part-where").name_mark("chat-delegate-name-where"));
+        for (at, (what, why)) in offer.left_out.iter().enumerate() {
+            let line = Row::new(("delegate-part", first + 1 + at))
+                .name(tr_f!("Not sent \u{b7} {what}", what = what))
+                .figures(figure_words(why.clone(), theme, room))
+                .quiet()
+                .mark(format!("chat-delegate-part-left-{at}"));
+            rows.push(line);
+        }
+        rows
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn delegate_row(&self, n: usize, name: impl Into<SharedString>, excerpt: String, lines: &[String], out: bool, open: bool, id: &str, probe: &str, room: f32, theme: Theme, cx: &mut Context<Self>) -> Row {
+        let ink = if out { theme.text_faint } else { theme.text_dim };
+        let words = if out { tr!("Left out").to_string() } else { String::new() };
+        let figures = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .child(div().min_w_0().max_w(px(room)).truncate().text_size(px(thread_card::FIGURE)).text_color(theme.text_faint).child(SharedString::from(excerpt)))
+            .child(div().flex_none().text_size(px(thread_card::FIGURE)).text_color(ink).child(SharedString::from(words)));
+        let stop_name = probe.to_string();
+        let part = id.to_string();
+        let mut row = Row::new(("delegate-part", n))
+            .name(name)
+            .figures(figures)
+            .lit(open)
+            .press(cx.listener(move |this, _: &ClickEvent, _, cx| this.delegate_toggle_part(&part, cx)))
+            .stop(self.stop_handle(&stop_name, cx), stop_name.clone())
+            .mark(stop_name);
+        if out {
+            row = row.quiet();
+        }
+        if open {
+            let mut body = div().w_full().min_w_0().flex().flex_col().gap(px(2.0)).pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP)).pr(px(thread_card::SIDE)).pb(px(S1));
+            for text in lines.iter().take(OPEN_LINES) {
+                body = body.child(div().w_full().min_w_0().text_size(px(thread_card::FIGURE)).text_color(theme.text_dim).child(SharedString::from(text.clone())));
+            }
+            let lines_name = format!("{probe}-lines");
+            row = row.under(named(body, move || lines_name));
+        }
+        row
+    }
+
+    /// The card that asks whether the handoff that was just given may be made again without asking.
+    fn keep_card(&mut self, keep: &Keep, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let said = if keep.edits {
+            tr_f!(
+                "{name} may hand work to {agent} in {project} without asking: up to {uses} times, for {span}, and always in a Worktree of its own. Nothing is merged or published. You can take it back in the list of agents.",
+                name = keep.recipient,
+                agent = keep.agent,
+                project = keep.project,
+                uses = keep.uses,
+                span = crate::elapsed::span(u64::from(keep.days) * 86_400)
+            )
+        } else {
+            tr_f!(
+                "{name} may hand reading work to {agent} in {project} without asking: up to {uses} times, for {span}. You can take it back in the list of agents.",
+                name = keep.recipient,
+                agent = keep.agent,
+                project = keep.project,
+                uses = keep.uses,
+                span = crate::elapsed::span(u64::from(keep.days) * 86_400)
+            )
+        };
+        let grant = keep.grant.clone();
+        let yes = Way::new("chat-delegate-keep-yes", tr!("Allow"), cx.listener(move |this, _: &ClickEvent, _, cx| this.delegate_act(Act::Keep { grant: grant.clone() }, cx))).main();
+        let grant = keep.grant.clone();
+        let no = Way::new("chat-delegate-keep-no", tr!("Not now"), cx.listener(move |this, _: &ClickEvent, _, cx| this.delegate_keep_no(&grant, cx)));
+        FootCard::new(theme, "chat-delegate-keep", Sign::Info, tr!("Hand work like this over without asking next time?")).said(said).ways([no, yes]).width(self.foot_width()).element()
+    }
+
+    /// How many handoffs were put away and wait for a yes, and how many standing rules there are: what the chip of the agents counts of them.
+    pub(super) fn delegate_standing(&self, cx: &App) -> (usize, usize) {
+        let view = self.delegation(cx);
+        (view.offers.iter().filter(|offer| self.delegate.later.contains(&offer.key)).count(), view.rules.len())
+    }
+
+    /// What the card of the agents says of the handoffs of this Thread's assistant: each that was put away and waits for a yes, with the way back to its card, and each standing rule, with the
+    /// way to take it back. The rows are the ones of the helpers under it (`agent_row`).
+    pub(super) fn delegate_tray(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        forget_named("chat-delegate-tray");
+        let view = self.delegation(cx);
+        let waiting: Vec<&Offer> = view.offers.iter().filter(|offer| self.delegate.later.contains(&offer.key)).collect();
+        if waiting.is_empty() && view.rules.is_empty() {
+            return None;
+        }
+        let theme = self.theme;
+        let room = self.foot_width() - 2.0 * anatomy::PAD;
+        let me = cx.entity().downgrade();
+        let mark = |icon: &'static str| div().w(px(agent_row::MARK)).flex_none().flex().items_center().justify_center().child(glyph(icon, controls::ICON, dim(theme)));
+        let mut parts: Vec<AnyElement> = Vec::new();
+        if !waiting.is_empty() {
+            parts.push(tray_head(tr!("Waiting for your yes").to_string(), theme));
+            let mut rows = Vec::new();
+            for (at, offer) in waiting.iter().enumerate() {
+                let look = Look::Waiting;
+                let mut row = agent_row::Row::standing(tr_f!("\u{201c}{title}\u{201d}", title = offer.title), look, false);
+                row.says = Some(format!("{} \u{b7} {}", offer.agent, offer.project));
+                row.status = Status::of(look, false);
+                row.dot = true;
+                let view = me.clone();
+                let show = word_button("chat-delegate-show", at as u32, tr!("Show"), theme.text, theme, move |_, cx| {
+                    view.update(cx, |this, cx| {
+                        this.delegate_review(cx);
+                        this.foot_close(cx);
+                    })
+                    .ok();
+                });
+                rows.push(tray_row(&row, room, mark(assets::SEND), vec![show], ("chat-delegate-tray-line", at), format!("chat-delegate-tray-{at}"), theme));
+            }
+            parts.push(tray_list(rows));
+        }
+        if !view.rules.is_empty() {
+            parts.push(tray_head(tr!("May hand over without asking").to_string(), theme));
+            let mut rows = Vec::new();
+            for (at, rule) in view.rules.iter().enumerate() {
+                let row = agent_row::Row { name: rule.name.clone(), says: Some(rule.left.clone()), ..agent_row::Row::default() };
+                let (view, id) = (me.clone(), rule.id.clone());
+                let take_back = word_button("chat-delegate-take-back", at as u32, tr!("Take back"), legible(theme.danger, theme), theme, move |_, cx| {
+                    view.update(cx, |this, cx| this.delegate_act(Act::Revoke { rule: id.clone() }, cx)).ok();
+                });
+                rows.push(tray_row(&row, room, mark(assets::SHIELD), vec![take_back], ("chat-delegate-rule-line", at), format!("chat-delegate-rule-{at}"), theme));
+            }
+            parts.push(tray_list(rows));
+        }
+        Some(named(div(), || "chat-delegate-tray".to_string()).w_full().min_w_0().flex().flex_col().child(div().w_full().flex().flex_col().children(parts)).into_any_element())
+    }
+}
+
+/// What the word of a row's one button takes of the room at its end, for the words of the row to be fitted to what is left.
+const WORD_ROOM: f32 = 3.0 * agent_row::BUTTON;
+
+/// The head of a part of the tray: the card's own recipe for a name, in the plain ink.
+fn tray_head(words: String, theme: Theme) -> AnyElement {
+    div()
+        .w_full()
+        .min_w_0()
+        .px(px(anatomy::PAD))
+        .py(px(anatomy::GAP))
+        .truncate()
+        .text_size(px(anatomy::HEAD))
+        .line_height(px(anatomy::HEAD_LINE))
+        .font_weight(crate::theme::medium())
+        .text_color(theme.text)
+        .child(SharedString::from(words))
+        .into_any_element()
+}
+
+/// The rows of a part of the tray, as the list of helpers has its own: the card's padding at the sides and its gap under.
+fn tray_list(rows: Vec<AnyElement>) -> AnyElement {
+    div().w_full().min_w_0().flex().flex_col().gap(px(anatomy::ROW_GAP)).px(px(anatomy::PAD)).pb(px(anatomy::GAP)).children(rows).into_any_element()
+}
+
+/// One row of the tray: a mark, the words of `row`, and its one button at the end.
+fn tray_row(row: &agent_row::Row, room: f32, mark: Div, actions: Vec<AnyElement>, id: (&'static str, usize), name: String, theme: Theme) -> AnyElement {
+    let words_room = room - agent_row::MARK - 2.0 * anatomy::GAP - WORD_ROOM - agent_row::DOT_ROOM;
+    let says = format!("{name}-says");
+    let line = agent_row::draw(row, words_room, theme, agent_row::Parts { mark: mark.into_any_element(), tail: None, actions, names: agent_row::Names { word: None, age: None, says: Some(says), place: None } })
+        .id(id)
+        .w_full();
+    named(line, move || name).into_any_element()
+}
+
+/// What the work may do, in words.
+fn rights_words(offer: &Offer) -> String {
+    match (&offer.mode, offer.edits) {
+        (Some(mode), true) => tr_f!("{agent} may change files in a Worktree of its own and starts in its {mode} mode. Nothing is merged or published.", agent = offer.agent, mode = mode),
+        (None, true) => tr_f!("{agent} may change files in a Worktree of its own. Nothing is merged or published.", agent = offer.agent),
+        (Some(mode), false) => tr_f!("{agent} reads the project's files and changes nothing; it starts in its {mode} mode.", agent = offer.agent, mode = mode),
+        (None, false) => tr_f!("{agent} reads the project's files and changes nothing.", agent = offer.agent),
+    }
+}
+
+/// A piece of words in the quiet ink of a row's figures.
+fn figure_words(words: String, theme: Theme, room: f32) -> AnyElement {
+    div().min_w_0().max_w(px(room)).truncate().text_size(px(thread_card::FIGURE)).text_color(theme.text_faint).child(SharedString::from(words)).into_any_element()
+}
+
+/// The button of a part that comes over the end of its name with the pointer on its row or the keyboard on it: leave it out (or put it back). It keeps its box and its place in the Tab order
+/// all the time and only its picture waits (`code_blocks::come_with`), as the buttons of a changed file do.
+#[derive(IntoElement)]
+struct PieceWays {
+    n: usize,
+    group: SharedString,
+    row_stop: FocusHandle,
+    key: String,
+    piece: String,
+    out: bool,
+    theme: Theme,
+    view: WeakEntity<ChatView>,
+}
+
+impl RenderOnce for PieceWays {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let PieceWays { n, group, row_stop, key, piece, out, theme, view } = self;
+        let out_name = format!("chat-delegate-leave-{piece}");
+        let out_stop = view.read_with(cx, |this, cx| this.stop_handle(&out_name, cx)).unwrap_or_else(|_| cx.focus_handle());
+        let shown = code_blocks::come_with(&group, &[&row_stop, &out_stop], out, window);
+        let leave = {
+            let (asked, name) = (view.clone(), out_name.clone());
+            controls::icon_button(("chat-delegate-leave", n), if out { assets::EYE } else { assets::CLOSE }, theme)
+                .tip(if out { tr!("Put back") } else { tr!("Leave out") }, None)
+                .shown_with(shown.clone())
+                .track_focus(&out_stop)
+                .tab_stop(true)
+                .key_context(controls::stop_context(name))
+                .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    // The press is the button's own: it does not open or shut the part under the row.
+                    cx.stop_propagation();
+                    asked.update(cx, |this, cx| this.delegate_act(Act::Choose { key: key.clone(), piece: piece.clone(), out: !out }, cx)).ok();
+                })
+        };
+        // The row's own wash stands under the button, so that the end of the name is not read through it.
+        let wash = design::hover_over(&theme, Seat::Field.ground(theme));
+        let wash_now = shown.as_ref() == controls::NO_GROUP;
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .pl(px(S1))
+            .shaped(Form::Chip)
+            .when(wash_now, move |this| this.bg(wash))
+            .when(!wash_now, move |this| this.group_hover(group, move |style| style.bg(wash)))
+            .child(named(div().flex_none().child(leave), move || out_name))
+    }
+}
+
+/// What a window test reads of the cards.
+#[cfg(test)]
+impl ChatView {
+    /// The offer that the card shows, by its key, as the window told it.
+    pub(crate) fn delegate_shown(&self, cx: &App) -> Option<Offer> {
+        let view = self.delegation(cx);
+        view.offers.iter().find(|offer| !self.delegate.later.contains(&offer.key)).cloned()
+    }
+}

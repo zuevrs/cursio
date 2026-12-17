@@ -9,13 +9,23 @@
 //! out, a budget that is spent or an account that changed, because stopping is how those are made to matter.
 
 use super::Fault;
-use super::dispatch::{Dispatcher, Here};
-use super::follow::{Claim, StopClaim};
+use super::dispatch::Dispatcher;
+#[cfg(any(test, not(feature = "gui")))]
+use super::dispatch::Here;
+use super::follow::StopClaim;
+#[cfg(any(test, not(feature = "gui")))]
+use super::follow::Claim;
 use super::id::OperationId;
+#[cfg(any(test, not(feature = "gui")))]
 use super::phase::Phase;
-use super::ports::{Failed, Found, FollowUpRequest, StopRequest};
-use super::record::{Caller, FollowState, Operation};
+use super::ports::{Failed, StopRequest};
+#[cfg(any(test, not(feature = "gui")))]
+use super::ports::{Found, FollowUpRequest};
+use super::record::{Caller, Operation};
+#[cfg(any(test, not(feature = "gui")))]
+use super::record::FollowState;
 use super::refusal::Refused;
+#[cfg(any(test, not(feature = "gui")))]
 use std::path::Path;
 
 /// Who asks for a follow-up or a stop.
@@ -38,6 +48,7 @@ impl Actor<'_> {
 
 /// A message for the Thread of a task.
 #[derive(Clone, Copy, Debug)]
+#[cfg(any(test, not(feature = "gui")))]
 pub struct FollowUp<'a> {
     pub id: &'a OperationId,
     pub by: Actor<'a>,
@@ -48,6 +59,7 @@ pub struct FollowUp<'a> {
 
 /// What a follow-up came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(any(test, not(feature = "gui")))]
 pub enum Followed {
     /// The Thread has the message, now.
     Sent { seq: u32 },
@@ -67,6 +79,7 @@ pub enum Stopped {
 impl Dispatcher<'_> {
     /// Sends `ask.text` to the Thread that the task already has, once per press. A task that is running gets the message as its next; one that is interrupted or over is taken up again when the
     /// Thread has it. Where the Thread cannot be shown to be there, or the folder it works in is not, nothing is sent.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn follow_up(&self, ask: &FollowUp<'_>, here: &Here<'_>) -> Result<Followed, Refused> {
         let op = self.task(ask.id)?;
         if !ask.by.may_steer(&op) {
@@ -117,6 +130,7 @@ impl Dispatcher<'_> {
     }
 
     /// A person says whether a message whose fate could not be proven arrived: it is then settled as said, and the task is taken up again where it was sent.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn settle_follow(&self, id: &OperationId, press: &str, sent: bool) -> Result<(), Refused> {
         self.tasks.change(|book, now| book.settle_follow(id, self.run, press, sent, now))?;
         Ok(())

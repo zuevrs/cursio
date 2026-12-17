@@ -8,15 +8,24 @@
 //!   approval path that Thread already has, so that nothing in the tasks ever stands in for that yes.
 
 use super::Fault;
-use super::ask::{AnswerClaim, Question, Raise, Route, answer_ok};
-use super::dispatch::{Dispatcher, Here};
+use super::ask::{Question, Raise, Route};
+#[cfg(any(test, not(feature = "gui")))]
+use super::ask::{AnswerClaim, answer_ok};
+use super::dispatch::Dispatcher;
+#[cfg(any(test, not(feature = "gui")))]
+use super::dispatch::Here;
 use super::id::OperationId;
+#[cfg(any(test, not(feature = "gui")))]
 use super::ports::{AnswerRequest, Failed};
-use super::record::{AskKind, AskState, Link};
+use super::record::{AskState, Link};
+#[cfg(any(test, not(feature = "gui")))]
+use super::record::AskKind;
 use super::refusal::Refused;
+#[cfg(any(test, not(feature = "gui")))]
 use super::steer::Actor;
 
 /// An answer to a question of the Thread of a task.
+#[cfg(any(test, not(feature = "gui")))]
 #[derive(Clone, Copy, Debug)]
 pub struct Reply<'a> {
     pub id: &'a OperationId,
@@ -37,6 +46,7 @@ pub enum Raised {
 }
 
 /// What an answer came to.
+#[cfg(any(test, not(feature = "gui")))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answered {
     /// The Thread has it, now.
@@ -74,6 +84,7 @@ impl Dispatcher<'_> {
 
     /// Gives `reply.text` to the request of the Thread that asked, once. Every rule of a start is asked again first (a grant that was taken back stops it too), except for a request for access,
     /// which is refused whatever else is true.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn answer(&self, reply: &Reply<'_>, here: &Here<'_>) -> Result<Answered, Refused> {
         let op = self.task(reply.id)?;
         if !reply.by.may_steer(&op) {
@@ -117,6 +128,7 @@ impl Dispatcher<'_> {
     }
 
     /// A person says whether an answer whose fate could not be proven arrived: the question is then settled as said (answered, or open again).
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn settle_answer(&self, id: &OperationId, request: &str, seq: u32, arrived: bool) -> Result<(), Refused> {
         self.tasks.change(|book, now| book.settle_answer(id, self.run, request, seq, arrived, now))?;
         Ok(())

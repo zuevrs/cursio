@@ -41,6 +41,7 @@ impl<T: Ord> Only<T> {
     }
 
     /// Whether a filter was typed.
+    #[cfg(test)]
     pub fn is_set(&self) -> bool {
         matches!(self, Only::Of(_))
     }
@@ -194,6 +195,7 @@ impl Query {
     }
 
     /// Whether there is anything to look by: words or a filter. Without either the newest tasks are listed.
+    #[cfg(test)]
     pub fn is_open(&self) -> bool {
         self.words.is_none() && !self.assistants.is_set() && !self.projects.is_set()
     }

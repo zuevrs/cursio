@@ -82,7 +82,6 @@ pub(super) struct Goto {
     /// buttons of that card for as long as the search is open and for the pick that ends it (`overview/acts_by_name.rs`).
     pub(super) board: Option<super::overview::Doors>,
     /// The one door by which the tasks of assistants are looked through and gone to (`=`): the rights of each task are judged again at every call of it (`task_find`). The window has none of its own yet.
-    #[cfg(test)] // task seam
     tasks: Option<Arc<dyn crate::task_find::port::Tasks>>,
 }
 
@@ -119,7 +118,10 @@ impl Goto {
             standings: None,
             pages: Vec::new(),
             board: None,
-            #[cfg(test)] // task seam
+            // A window looks through the tasks of this Mac's assistants (`assistant_find`); a test looks through the stand-in that it puts in the place of the door (`set_test_tasks`).
+            #[cfg(not(test))]
+            tasks: Some(Arc::new(crate::assistant_find::library::Library::here())),
+            #[cfg(test)]
             tasks: None,
         }
     }
@@ -198,7 +200,7 @@ impl Goto {
     }
 
     /// The door that the tasks of assistants are looked through by, as if the window had been given it.
-    #[cfg(test)] // task seam
+    #[cfg(test)]
     pub(super) fn set_test_tasks(&mut self, door: Option<Arc<dyn crate::task_find::port::Tasks>>) {
         self.tasks = door;
     }
@@ -286,8 +288,8 @@ impl Workspace {
             labels,
             carried,
             reading,
-            #[cfg(test)] // task seam
-            tasks: self.goto.tasks.clone(),
+            // The assistants and their tasks are this Mac's: a window that shows another Computer looks through none.
+            tasks: if self.machine.is_some() { None } else { self.goto.tasks.clone() },
         }
     }
 
@@ -671,7 +673,6 @@ impl Workspace {
     /// Goes to what a task of an assistant points to, that the one search found (`=`): the Thread that did the task, at the message that said the words where the index of the words knows which it is.
     /// The door that found the task judges it again first (`Tasks::open`): a task that may not be looked at now is said so in a line, and no other Thread is opened in its place. The Thread is then
     /// opened as a found message is (`open_found_words`): a pane that has it comes to the front as it is, and what stands in the field of any pane is left alone.
-    #[cfg(test)] // task seam
     pub(super) fn open_found_task(&mut self, hit: &crate::task_find::hit::Hit, own_screen: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(door) = self.goto.tasks.clone() else {
             cx.emit(WorkspaceEvent::Tell(crate::task_find::words::no_door().to_string()));
@@ -686,7 +687,6 @@ impl Workspace {
     }
 
     /// The door has judged the task again: the Thread opens where it says, or a line says why not.
-    #[cfg(test)] // task seam
     fn task_opened(&mut self, opened: Result<crate::task_find::hit::Source, crate::task_find::hit::Gone>, own_screen: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
         use crate::task_find::hit::{Gone, Source};
         let gone = match opened {

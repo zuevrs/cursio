@@ -35,8 +35,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod rank;
 use rank::{Span, best_message, holds, passes, standing};
 
-// What one Thread says of some words, for the tasks of assistants (`assistant_find`), which name the Thread they mean. Only the session server and the tests build it until the window asks for it.
-#[cfg(any(test, not(feature = "gui")))]
+// What one Thread says of some words, for the tasks of assistants (`assistant_find`), which name the Thread they mean.
 pub(crate) mod within;
 
 #[cfg(test)]

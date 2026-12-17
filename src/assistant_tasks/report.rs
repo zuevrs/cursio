@@ -14,6 +14,7 @@ use super::phase::Phase;
 use super::ports::{Failed, Notice};
 use super::record::{Caller, Delivery, Link};
 use super::refusal::Refused;
+#[cfg(any(test, not(feature = "gui")))]
 use super::steer::Actor;
 
 /// How a Thread ended, in its own words.
@@ -133,18 +134,21 @@ impl Dispatcher<'_> {
     }
 
     /// A person says whether a result whose delivery could not be proven arrived: it is then delivered as said, or owed again and told under the same key.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn settle_delivery(&self, id: &OperationId, arrived: bool) -> Result<(), Refused> {
         self.tasks.change(|book, now| book.settle_delivery(id, self.run, arrived, now))?;
         Ok(())
     }
 
     /// A person says that nobody needs the result any more: nothing is owed for it.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn drop_delivery(&self, id: &OperationId) -> Result<(), Refused> {
         self.tasks.change(|book, now| book.drop_delivery(id, now))?;
         Ok(())
     }
 
     /// A person (or the conversation that handed the task out) lets go of a task whose Thread was stopped or is gone and that will not be gone on with: it ends, and what it did stays where it is.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn give_up(&self, id: &OperationId, by: Actor<'_>) -> Result<(), Refused> {
         let op = self.task(id)?;
         if !by.may_steer(&op) {

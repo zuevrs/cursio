@@ -99,6 +99,11 @@ pub(super) struct AgentsFacts {
     pub run: bool,
     /// Whether that run is cut by a restart and waits to be taken up again (`Continue` on its row): the dot of the chip waits with it, as it does for a helper that asks.
     pub run_waits: bool,
+    /// How many handoffs of the Thread's assistant were put away with `Later` and wait for a yes: the card behind the chip has a row for each, with the way back to its card, so the chip stays
+    /// where no helper was started, and its dot waits with them.
+    pub offers: usize,
+    /// How many standing rules of the Thread's assistant hold: the card behind the chip lists them, each with the way to take it back.
+    pub rules: usize,
 }
 
 /// The ONE dot of the chip of the agents: the state of the helper that most wants a look. What asks comes first (it is what the card opens by itself for, and
@@ -109,7 +114,7 @@ pub(super) fn agents_dot(agents: &AgentsFacts) -> Option<Dot> {
         Some(Dot::Waiting)
     } else if agents.failed || agents.refused {
         Some(Dot::Danger)
-    } else if agents.run_waits {
+    } else if agents.run_waits || agents.offers > 0 {
         Some(Dot::Waiting)
     } else if agents.running > 0 || agents.run {
         Some(Dot::Working)
@@ -271,7 +276,7 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     } else if facts.goal {
         put(Kind::Plan, tr!("Goal").to_string(), None, false);
     }
-    if facts.agents.started > 0 || facts.agents.refused || facts.agents.run {
+    if facts.agents.started > 0 || facts.agents.refused || facts.agents.run || facts.agents.offers > 0 || facts.agents.rules > 0 {
         // The count is every helper that was started, the ones that are over too, and the dot is the state of the one that most wants a look (`agents_dot`). With none started the
         // chip is the refusal's (`Agents`) or the run's (`Workflow`): the card behind it is the same.
         // What is at work in the Thread's own list says so (`2 working`: Cursor's pill, a count of what works and nothing else); the pill that holds only what ended, or only panes, says how many there are (`Agents 3`).
@@ -279,7 +284,7 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
             tr_f!("{n} working", n = facts.agents.running)
         } else if facts.agents.started > 0 {
             tr_f!("Agents {}", facts.agents.started)
-        } else if facts.agents.run && !facts.agents.refused {
+        } else if facts.agents.run && !facts.agents.refused && facts.agents.offers == 0 && facts.agents.rules == 0 {
             tr!("Workflow").to_string()
         } else {
             tr!("Agents").to_string()

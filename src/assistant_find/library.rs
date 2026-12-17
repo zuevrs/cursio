@@ -29,6 +29,8 @@ impl Library {
         Library { people, tasks, ground, limits: Limits::default() }
     }
 
+    /// A library that stops looking sooner, for the tests of the limits.
+    #[cfg(test)]
     pub fn limited(mut self, limits: Limits) -> Library {
         self.limits = limits;
         self

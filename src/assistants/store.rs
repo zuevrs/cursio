@@ -7,8 +7,10 @@
 
 use super::agent::Part;
 use super::binding::Identity;
+#[cfg(any(test, not(feature = "gui")))]
+use super::boundary::{Cleared, Denied};
 #[cfg(test)]
-use super::boundary::{self, Cleared, Denied};
+use super::boundary;
 use super::file;
 use super::id::{AssistantId, BindingId, ProjectId};
 #[cfg(test)]
@@ -17,7 +19,7 @@ use super::lifecycle::Edit;
 use super::record::{Allowed, Draft};
 use super::snapshot::Snapshot;
 use super::Fault;
-#[cfg(test)]
+#[cfg(any(test, not(feature = "gui")))]
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -112,7 +114,7 @@ impl Store {
     }
 
     /// Whether the assistant `id` may be used in `folder` of the Computer `host` now: the file is read again, and so is the disk (`boundary`).
-    #[cfg(test)]
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn clear(&self, id: &AssistantId, host: &str, folder: &Path) -> Result<Cleared, Denied> {
         self.read().clear(id, host, folder)
     }
@@ -128,7 +130,6 @@ impl Store {
     }
 
     /// Records a task that was given in a binding, and what the agent calls it where it says.
-    #[cfg(test)]
     pub fn attach_task(&self, id: &AssistantId, binding: &BindingId, task: &str, native: Option<&str>) -> Result<(), Fault> {
         self.change(|snapshot, now| snapshot.attach_task(id, binding, task, native, now))
     }

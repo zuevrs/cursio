@@ -31,20 +31,15 @@ mod agents;
 mod agents_health;
 mod ask;
 mod asked;
-// The search of the tasks that assistants gave to other agents (`assistant_find.rs`). It looks through the two files below, so the window's own build leaves it out for the same reason, until
-// the palette's prefix `=` is given a way to it. What it finds and the door it is looked through by (`task_find.rs`) are plain data, and are built with it. The palette and the window have their
-// side of it already, built for the tests and marked `// task seam`: what is left to do is to take those marks and the gates off, and to give `Sources::tasks` the door of `assistant_find`.
-#[cfg(any(test, not(feature = "gui")))]
+// The search of the tasks that assistants gave to other agents (`assistant_find.rs`), which the palette's prefix `=` looks through, and what it finds and the door it is looked through by (`task_find.rs`).
 mod assistant_find;
-#[cfg(any(test, not(feature = "gui")))]
 mod task_find;
-// What an assistant may hand to another agent: the preview a person says yes to, the rights they give and the rules they keep (`assistant_grants.rs`). Nothing in the window asks for it yet, so the
-// window's own build leaves it out; the session server and the tests build it, and whatever asks for it first in the window removes the condition.
-#[cfg(any(test, not(feature = "gui")))]
+// The command that an assistant's own tools run to ask for work to be handed to another agent, and the file it leaves for the window to read (`assistant_cmd.rs`, `assistant_hand.rs`).
+mod assistant_cmd;
+mod assistant_hand;
+// What an assistant may hand to another agent: the preview a person says yes to, the rights they give and the rules they keep (`assistant_grants.rs`).
 mod assistant_grants;
-// The work that an assistant hands to another agent, and the file it is kept in (`assistant_tasks.rs`). Nothing in the window asks for it yet, so the window's own build leaves it out; the session
-// server and the tests build it, and what asks for it first in the window takes the gate off.
-#[cfg(any(test, not(feature = "gui")))]
+// The work that an assistant hands to another agent, and the file it is kept in (`assistant_tasks.rs`).
 mod assistant_tasks;
 // What wakes an assistant to work in the background, and the file that the wakes are kept in (`assistant_triggers.rs`). Nothing in the window asks for it yet, so the window's own build leaves it out; the
 // session server and the tests build it, and what asks for it first in the window takes the gate off.
@@ -868,6 +863,12 @@ usage: cursio                 open the window
                               what an agent already has and takes in only what you pick;
                               --dry-run says which files it would write and writes none
                               (cursio library --help)
+       cursio assistant hand --title TEXT [--statement TEXT|-] [--access read|edit] [--folder DIR] [--file PATH]... [--passage SOURCE=TEXT]... [--press KEY] [--json]
+       cursio assistant status TASK [--json]
+                              what an assistant's own tools ask of the window: hand shows
+                              its person work that it would hand to another agent, for a
+                              yes on a card (the command starts nothing); status says
+                              where a task stands (cursio assistant --help)
        cursio sessions [--root DIR] [--product NAME] [--within DAYS] [--limit N] [--json] [--machine NAME]
        cursio sessions --all [--archived] [--within DAYS] [--limit N] [--json] [--machine NAME]
        cursio sessions --find WORDS [--product NAME] [--within DAYS] [--limit N] [--json] [--machine NAME]
@@ -1123,6 +1124,7 @@ fn main() {
         #[cfg(feature = "gui")]
         Some("rail") => std::process::exit(railstatus::run(&rest())),
         Some("library") => std::process::exit(library_cmd::command(&rest())),
+        Some("assistant") => std::process::exit(assistant_cmd::command(&rest())),
         Some("completions") => std::process::exit(completions::command(&rest())),
         Some("uninstall") => std::process::exit(uninstall::command(&rest())),
         Some("report") => std::process::exit(report::command(&rest())),

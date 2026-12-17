@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Denied {
     /// No assistant has this id.
-    #[cfg(test)]
+    #[cfg(any(test, not(feature = "gui")))]
     NoSuchAssistant,
     /// The assistant is archived: it is brought back before it is used.
     Archived,
@@ -47,7 +47,7 @@ pub enum Denied {
 impl std::fmt::Display for Denied {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            #[cfg(test)]
+            #[cfg(any(test, not(feature = "gui")))]
             Denied::NoSuchAssistant => out.write_str("there is no such assistant"),
             Denied::Archived => out.write_str("the assistant is archived: bring it back first"),
             Denied::OtherComputer => out.write_str("the assistant belongs to another Computer"),
@@ -196,7 +196,7 @@ impl Assistant {
 
 impl Snapshot {
     /// Whether the assistant `id` may be used in `folder` of the Computer `host` now (`Assistant::check_use`).
-    #[cfg(test)]
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn clear(&self, id: &AssistantId, host: &str, folder: &Path) -> Result<Cleared, Denied> {
         self.get(id).ok_or(Denied::NoSuchAssistant)?.check_use(host, folder)
     }

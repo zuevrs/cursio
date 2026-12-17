@@ -15,6 +15,7 @@ use super::dispatch::Dispatcher;
 use super::id::OperationId;
 use super::phase::{Phase, Reason};
 use super::ports::{Found, Shown};
+#[cfg(any(test, not(feature = "gui")))]
 use super::recover::Choice;
 use super::record::{AskState, Child, Delivery, FollowState, Operation};
 use super::refusal::Refused;
@@ -110,12 +111,15 @@ impl Dispatcher<'_> {
                 continue;
             }
             match self.parent.shown(&op.caller, &op.id.report_key(op.round)) {
+                #[cfg(any(test, not(feature = "gui")))]
                 Shown::Has { receipt } => match self.tasks.change(|book, now| book.delivered(&op.id, &receipt, now)) {
                     Ok(()) => done.delivered.push(op.id.clone()),
                     Err(Fault::Phase { .. } | Fault::NotClaimed(_)) => {}
                     Err(fault) => return Err(fault),
                 },
-                Shown::Hasnt | Shown::Unknown => done.undelivered.push(op.id.clone()),
+                #[cfg(any(test, not(feature = "gui")))]
+                Shown::Hasnt => done.undelivered.push(op.id.clone()),
+                Shown::Unknown => done.undelivered.push(op.id.clone()),
             }
         }
         Ok(())
@@ -127,6 +131,7 @@ impl Dispatcher<'_> {
         let Some(child) = &op.child else { return Ok(()) };
         let cut = op.stopping.as_ref().is_some_and(|mark| mark.run != self.run);
         match self.finder.find(&self.lookup(op, None, Some(&child.native))) {
+            #[cfg(any(test, not(feature = "gui")))]
             Found::Gone => self.change_once(op, &mut done.gone, |book, id, now| book.lost(id, now))?,
             Found::Resting { .. } if cut => self.change_once(op, &mut done.stopped, |book, id, now| book.stopped(id, now))?,
             Found::Live { .. } if cut => {
@@ -142,6 +147,7 @@ impl Dispatcher<'_> {
         let Some(child) = &op.child else { return Ok(()) };
         match self.finder.find(&self.lookup(op, None, Some(&child.native))) {
             Found::Resting { .. } => self.change_once(op, &mut done.stopped, |book, id, now| book.stopped(id, now)),
+            #[cfg(any(test, not(feature = "gui")))]
             Found::Gone => self.change_once(op, &mut done.gone, |book, id, now| book.lost(id, now)),
             Found::Live { .. } | Found::Unknown => {
                 done.unsure.push(op.id.clone());
@@ -169,7 +175,8 @@ impl Dispatcher<'_> {
                 Err(Refused::Fault(fault)) => return Err(fault),
                 Err(_) => done.unsure.push(op.id.clone()),
             },
-            Found::Gone | Found::Unknown => {
+            // A Thread that is not found, or cannot be asked after (a door that never says `Gone` is one that cannot tell it), leaves the task not sure.
+            _ => {
                 if op.phase == Phase::Waiting {
                     let word = "a restart cut the start short and no Thread of it could be found";
                     if let Err(fault) = self.tasks.change(|book, now| book.start_unproven(&op.id, word, now))
@@ -185,6 +192,7 @@ impl Dispatcher<'_> {
     }
 
     /// Settles a task whose start could not be proven, as a person said what became of it. A Thread that a person says was started is linked like any other.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn reconcile(&self, id: &OperationId, choice: Choice) -> Result<(), Refused> {
         let adopted = matches!(choice, Choice::Adopt { .. });
         self.tasks.change(|book, now| book.reconcile(id, choice, now))?;
