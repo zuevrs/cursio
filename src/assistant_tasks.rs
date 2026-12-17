@@ -1,0 +1,128 @@
+//! The work that an assistant hands to another agent, kept as a task of its own: what it is, who handed it out, which Thread it was handed out from, which Thread does it, and where it stands.
+//!
+//! A task is a row of data and a few rules. It does not run anything itself: the Thread that does the work is started by whatever is given as the `Starter` (`ports`), through the same door that
+//! every Thread is started by, with the brief as the first message and a key that makes a start that is made twice one Thread; nothing is typed into a terminal and no model is asked for a word
+//! (`dispatch`). What is here decides what a task IS and what may be done to it; the window, the grants that say yes, the Automations that hand work out and the assistant's own Thread ask this
+//! module and decide none of that themselves.
+//!
+//! ## What is kept, and what never is
+//!
+//! One file for the person (`file`), versioned, bounded and written whole or not at all, and every change is made under the one turn that two windows take (`store`). It holds the brief, who
+//! is answerable, where the task runs and as which account, the id of the Thread that does it, the questions it asked and the few words that the parent was told. It holds no token, no login and no
+//! history of a Thread: the Thread keeps its own.
+//!
+//! ## The shape of it
+//!
+//! - `id`: the id of a task, random and never made of what the task says.
+//! - `phase`: the seven places a task can be in, the table of moves between them, how a task ended and why it stopped.
+//! - `record`: the data of a task, and `Basis`, the part of it that a yes is bound to.
+//! - `file`, `book`, `store`: where it lies, one read of it in memory with the rules of every change, and the handle that reads it and changes it under the turn.
+//! - `limits`: how deep, how many at once, and how many may wait for a yes.
+//! - `life`: written down, said yes to, claimed for a start, and what the start came to.
+//! - `propose`: turning a request into a task, after the assistant's own rules (`assistants::permit`) have been asked.
+//! - `refusal`: why a task was not written down or not started, in words that say what to do.
+
+pub mod book;
+pub mod file;
+pub mod id;
+pub mod life;
+pub mod limits;
+pub mod phase;
+pub mod propose;
+pub mod record;
+pub mod refusal;
+pub mod store;
+
+#[cfg(test)]
+mod file_tests;
+#[cfg(test)]
+mod fixtures;
+#[cfg(test)]
+mod life_tests;
+#[cfg(test)]
+mod phase_tests;
+#[cfg(test)]
+mod propose_tests;
+#[cfg(test)]
+mod record_tests;
+
+use id::OperationId;
+use limits::Limit;
+use phase::Phase;
+
+/// The most tasks in the file, ended ones too. A new one lets go of the oldest task that is over and has nothing more owed for it; where there is none, it is not written (`Fault::Full`).
+pub const MOST_OPERATIONS: usize = 160;
+/// The most rows that could not be read that are kept as they were found.
+pub const MOST_UNREAD: usize = 32;
+/// The most bytes of a note that is kept with a task.
+pub const MOST_NOTE: usize = 300;
+
+/// Words that are one line and of the size of a name or a role, or why they cannot be kept (`assistants::names::line`).
+pub(crate) fn line(raw: &str, what: &'static str, may_be_empty: bool) -> Result<String, Fault> {
+    crate::assistants::names::line(raw, what, may_be_empty).map_err(|fault| Fault::Text(fault.to_string()))
+}
+
+/// Words made into one line of single spaces, no longer than `MOST_NOTE` bytes. A note is never a reason to refuse, so this cuts and does not fail.
+pub(crate) fn one_line(words: &str) -> String {
+    let plain: String = words.chars().map(|one| if one.is_control() { ' ' } else { one }).collect();
+    let joined = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    crate::graphemes::head_bytes(&joined, MOST_NOTE).to_string()
+}
+
+/// Why a change was not made, or what could not be read. It says plainly what to do where there is something to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// The disk said no: the words of `io_words::why`.
+    Disk(String),
+    /// What would be written is longer than this build reads back.
+    TooBig,
+    /// A newer build wrote the file (this is its version): it is left as it is until that build is back.
+    Newer(u64),
+    /// The file could not be read and could not be kept beside itself either (the words say why): nothing is written over it.
+    Unreadable(String),
+    /// Words that cannot be kept; the sentence says which and why.
+    Text(String),
+    /// There are as many of these as are kept.
+    Full { what: &'static str, most: usize },
+    /// The system's generator of random numbers gave only ids that are taken: nothing can be made on it.
+    NoId,
+    /// No task has this id: it was let go of, or the id is of another file.
+    Unknown(OperationId),
+    /// The key of a press that made a task came again with another task: nothing is added, and it is the first one's id.
+    PressReused(OperationId),
+    /// The task is in a place where this cannot be done.
+    Phase { id: OperationId, phase: Phase, doing: &'static str },
+    /// A try to start the task is marked already: `here` says whether this run of Cursio is the one making it.
+    Starting { here: bool },
+    /// What the change is about has to follow a claim for a start, and there was none.
+    NotClaimed(OperationId),
+    /// The Thread that was said to be the task's is the very Thread that handed the task out.
+    OwnThread,
+    /// The Thread that was said to be the task's is another task's.
+    ChildTaken,
+    /// A cap on what may be handed out.
+    Limit(Limit),
+}
+
+impl std::fmt::Display for Fault {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Fault::Disk(why) => write!(out, "the tasks could not be saved: {why}"),
+            Fault::TooBig => out.write_str("the tasks hold more than Cursio keeps: let some that are over go first"),
+            Fault::Newer(version) => write!(out, "the tasks were saved by a newer Cursio (file version {version}); they are left as they are until that Cursio is back"),
+            Fault::Unreadable(why) => write!(out, "the file of the tasks could not be read: {why}"),
+            Fault::Text(words) => out.write_str(words),
+            Fault::Full { what, most } => write!(out, "there are as many {what} as Cursio keeps ({most}): wait for some to end"),
+            Fault::NoId => out.write_str("a new task could not be told from the others on this computer"),
+            Fault::Unknown(_) => out.write_str("there is no such task: it may have been let go of"),
+            Fault::PressReused(_) => out.write_str("that press already made another task: press again for this one"),
+            Fault::Phase { phase, doing, .. } => write!(out, "the task is {}: it cannot be {doing} now", phase.words()),
+            Fault::Starting { here: true } => out.write_str("the task is being started right now"),
+            Fault::Starting { here: false } => out.write_str("the task was being started when Cursio last stopped: say what became of it before anything is started again"),
+            Fault::NotClaimed(_) => out.write_str("the task has not been claimed for a start"),
+            Fault::OwnThread => out.write_str("the task cannot be done in the Thread that handed it out"),
+            Fault::ChildTaken => out.write_str("that Thread is the Thread of another task"),
+            Fault::Limit(limit) => std::fmt::Display::fmt(limit, out),
+        }
+    }
+}

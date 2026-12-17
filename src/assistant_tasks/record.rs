@@ -1,0 +1,325 @@
+//! What is kept of one task: plain data, with no behaviour that touches a disk, an agent or the network.
+//!
+//! A task holds the brief that it was given and who it is for, never a secret and never what an agent keeps of its own: no token, no login and no history of a Thread. The Thread that does
+//! the work keeps its own history; the task keeps the id of that Thread (`Child::native`) and what the parent was told.
+
+use super::id::OperationId;
+use super::phase::{Outcome, Phase, Reason};
+use crate::assistants::id::{AssistantId, BindingId, ProjectId};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// What the work may do to the project's files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    /// It reads and answers; it changes nothing, so it may work where the project is.
+    Read,
+    /// It changes files, so it works in a Worktree of its own and never in the project's folder.
+    Edit,
+}
+
+impl Access {
+    pub fn words(self) -> &'static str {
+        match self {
+            Access::Read => "read only",
+            Access::Edit => "may change files, in a Worktree of its own",
+        }
+    }
+}
+
+/// What made the task.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Origin {
+    /// A person asked, or an assistant on a person's turn: the press of the button that made it is what it is known by.
+    OnDemand,
+    /// An Automation's run made it: the Automation and the run are what it is known by, so that a run that is delivered twice is one task.
+    Scheduled { automation: String, run: String },
+}
+
+impl Origin {
+    /// What a scheduled run is known by; none for a task that a person asked for, which is known by its press.
+    pub fn scheduled_key(&self) -> Option<String> {
+        match self {
+            Origin::OnDemand => None,
+            Origin::Scheduled { automation, run } => Some(format!("scheduled:{automation}:{run}")),
+        }
+    }
+}
+
+/// The Thread that the task was handed out from, and the one that its result is owed to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Caller {
+    /// The Computer that Thread runs on (empty for this one).
+    pub host: String,
+    /// The agent of that Thread, by the key of its card.
+    pub agent: String,
+    /// The agent's own name for the conversation: the one thing of a Thread that is the same after a restart.
+    pub thread: String,
+    /// The binding of an assistant that the Thread is the conversation of, where it is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<BindingId>,
+}
+
+/// Who does the work: the agent and model that were set up for the assistant's working part, as they were when the person said yes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Executor {
+    pub agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+/// The brief that the Thread is given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Packet {
+    /// The brief exactly as it was previewed. It is kept until the Thread has started, so that a start that is asked for again sends what the person saw and no other, and let go of then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The digest of the brief: what a yes is bound to, and what is left of it when the text is let go of.
+    pub digest: String,
+    pub bytes: u64,
+}
+
+/// The Worktree that was made for a task that changes files.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    pub name: String,
+    pub branch: String,
+    /// The Worktree's folder, and the folder inside it that the work starts in.
+    pub path: String,
+    pub cwd: String,
+    /// What it was made from: the branch, and the commit.
+    pub from: String,
+    pub commit: String,
+}
+
+/// The Thread that does the work.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Child {
+    /// The agent's own name for the conversation: how it is found again, and what its link says.
+    pub native: String,
+    pub started: u64,
+}
+
+/// A try to start that was written down before it was made. It is cleared when what became of it is proven.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Start {
+    pub attempt: u32,
+    /// What this try is known by (`OperationId::key`).
+    pub key: String,
+    /// The run of Cursio that made it: a mark from another run is one that nobody here is still making.
+    pub run: String,
+    pub at: u64,
+}
+
+/// What became of a question.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum AskState {
+    #[default]
+    Open,
+    Answered { at: u64, by: String },
+    Expired { at: u64 },
+    Withdrawn { at: u64 },
+}
+
+/// A question that the Thread of a task asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asked {
+    /// The id the agent gave the request: the one thing that an answer is matched on.
+    pub request: String,
+    /// How many questions the task had before this one, so that an id that an agent uses again is a new question.
+    pub seq: u32,
+    pub text: String,
+    pub at: u64,
+    /// When the question is no longer open, where it has a time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
+    #[serde(default)]
+    pub state: AskState,
+}
+
+/// What a result is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// What the Thread did.
+    Result,
+    /// What stops it, and what it needs.
+    Blocker,
+}
+
+/// Where the whole of the work is: the Thread of the task, which keeps its logs and its history.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    pub host: String,
+    pub agent: String,
+    pub thread: String,
+}
+
+/// What the parent is told when the task is over: a few words, and the way to the rest.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    pub kind: Kind,
+    pub text: String,
+    pub at: u64,
+    pub link: Link,
+}
+
+/// Whether the parent has been told.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Delivery {
+    /// Not yet: it is owed, and stays owed through a restart and a parent that is closed.
+    #[default]
+    Owed,
+    /// The parent has it, once: the moment, and what the parent's side said to acknowledge it.
+    Delivered { at: u64, receipt: String },
+}
+
+/// One task.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Operation {
+    pub id: OperationId,
+    /// What one press, one event or one scheduled run is known by: a second one that comes with the same key is the same task.
+    pub press: String,
+    pub origin: Origin,
+    /// The assistant that is answerable for the task.
+    pub owner: AssistantId,
+    pub caller: Caller,
+    pub executor: Executor,
+    /// The Computer it runs on (empty for this one), and the account of the executor's agent that it was approved for.
+    pub host: String,
+    pub account: String,
+    pub project: ProjectId,
+    /// The folder of the project that the work is about, as the system says it.
+    pub folder: String,
+    pub access: Access,
+    pub title: String,
+    pub packet: Packet,
+    /// What a yes is bound to (`Basis::digest`).
+    pub digest: String,
+    /// 1 for a task that a Thread of an assistant handed out; one more for a task that a task's own Thread handed out.
+    pub depth: u32,
+    pub phase: Phase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<Outcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
+    /// One line, for a person: why a try was refused, or what is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// How many tries to start were made: each had its own key.
+    #[serde(default)]
+    pub attempt: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Start>,
+    /// The grant or rule that covered the task when it was last asked, by its id only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child: Option<Child>,
+    /// Whether the assistant's binding has the task written in it.
+    #[serde(default)]
+    pub linked: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<Asked>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<Report>,
+    #[serde(default)]
+    pub delivery: Delivery,
+    pub made: u64,
+    pub changed: u64,
+    /// Every key of the row that this build does not know.
+    #[serde(flatten)]
+    pub other: Map<String, Value>,
+}
+
+impl Operation {
+    /// Whether the task is using a place: it is running, waiting for an answer, not sure what became of it, or being started now. Only these count against the caps.
+    pub fn is_active(&self) -> bool {
+        matches!(self.phase, Phase::Running | Phase::NeedsAnswer | Phase::Uncertain) || (self.phase == Phase::Waiting && self.start.is_some())
+    }
+
+    /// Whether the parent is still to be told what became of it.
+    pub fn owes_delivery(&self) -> bool {
+        self.report.is_some() && self.delivery == Delivery::Owed
+    }
+
+    /// Whether nothing is left to do for it: it has ended and the parent has what it was owed. Only such a task is ever let go of to make room.
+    pub fn is_settled(&self) -> bool {
+        self.phase.is_ended() && !self.owes_delivery()
+    }
+
+    /// What a yes to this task is bound to.
+    pub fn basis(&self) -> Basis<'_> {
+        Basis {
+            owner: &self.owner,
+            caller: &self.caller,
+            executor: &self.executor,
+            host: &self.host,
+            account: &self.account,
+            project: &self.project,
+            folder: &self.folder,
+            access: self.access,
+            title: &self.title,
+            packet: &self.packet.digest,
+        }
+    }
+
+    /// The question with this request id that is open now, where there is one.
+    pub fn open_ask(&self, request: &str) -> Option<&Asked> {
+        self.asks.iter().find(|ask| ask.request == request && ask.state == AskState::Open)
+    }
+}
+
+/// Everything that a person is shown before they say yes, and that a yes is therefore about: who is answerable, where it was handed out from, who does it and as which account, on which
+/// Computer, in which folder of which project, with what access, under what title and with which brief. Anything of this that is different at the time of a start is another task.
+#[derive(Clone, Copy, Debug)]
+pub struct Basis<'a> {
+    pub owner: &'a AssistantId,
+    pub caller: &'a Caller,
+    pub executor: &'a Executor,
+    pub host: &'a str,
+    pub account: &'a str,
+    pub project: &'a ProjectId,
+    pub folder: &'a str,
+    pub access: Access,
+    pub title: &'a str,
+    /// The digest of the brief.
+    pub packet: &'a str,
+}
+
+impl Basis<'_> {
+    /// One digest of all of it. Each part is followed by a character that no part holds, so that two parts cannot be moved against each other to make the same text.
+    pub fn digest(&self) -> String {
+        let mut text = String::from("assistant-task\0");
+        let access = match self.access {
+            Access::Read => "read",
+            Access::Edit => "edit",
+        };
+        let parts = [
+            self.owner.as_str(),
+            &self.caller.host,
+            &self.caller.agent,
+            &self.caller.thread,
+            &self.executor.agent,
+            self.executor.model.as_deref().unwrap_or(""),
+            self.host,
+            self.account,
+            self.project.as_str(),
+            self.folder,
+            access,
+            self.title,
+            self.packet,
+        ];
+        for part in parts {
+            text.push_str(part);
+            text.push('\0');
+        }
+        crate::sha256::hex(text.as_bytes())
+    }
+}
