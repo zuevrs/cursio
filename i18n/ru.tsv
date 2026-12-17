@@ -11888,3 +11888,63 @@ Started without plugins or your saved tabs. Quit and open Cursio again to get th
 the earlier version can no longer be checked	прежнюю версию больше нельзя проверить
 the earlier version could not be made current: {why}	прежняя версия не стала текущей: {why}
 {words}. The earlier version was not started	{words}. Прежняя версия не запущена
+# src/reply_group.rs, src/chat_ui/reply_say.rs, src/workspace/reply_sheet.rs, src/workspace/tab_group.rs, src/workspace/managers.rs (one reply, written once, for several Threads)
+Reply to {n} Thread	Ответить {n} Треду	Ответить {n} Тредам	Ответить {n} Тредам
+Reply to {n} Thread…	Ответить {n} Треду…	Ответить {n} Тредам…	Ответить {n} Тредам…
+Reply to {n} helper…	Ответить {n} помощнику…	Ответить {n} помощникам…	Ответить {n} помощникам…
+Send to {n} Thread	Отправить {n} Треду	Отправить {n} Тредам	Отправить {n} Тредам
+Send again to {n} Thread	Отправить снова {n} Треду	Отправить снова {n} Тредам	Отправить снова {n} Тредам
+Reply sent	Ответ отправлен
+Write a reply for these Threads…	Напишите ответ для этих Тредов…
+Add files…	Добавить файлы…
+Each Thread gets only these words and files, as a message of its own. Nothing else of any Thread goes with them.	Каждый Тред получит только эти слова и файлы отдельным сообщением. Больше ничего из Тредов с ними не уходит.
+{n} chosen tab shows a Thread that is listed already	{n} выбранная вкладка показывает Тред, который уже в списке	{n} выбранные вкладки показывают Треды, которые уже в списке	{n} выбранных вкладок показывают Треды, которые уже в списке
+{n} more is no Thread here and is left out	Ещё {n} — не Тред, поэтому он пропущен	Ещё {n} — не Треды, поэтому они пропущены	Ещё {n} — не Треды, поэтому они пропущены
+There is no Thread there to write to	Там нет Треда, в который можно написать
+Write the reply first	Сначала напишите ответ
+Choose at least one Thread	Выберите хотя бы один Тред
+Pick the Threads to send it to again	Выберите Треды, которым отправить это снова
+It was sent already	Уже отправлено
+Still sending	Ещё отправляется
+Hidden characters were taken out of the words: look at them, then send	Из текста убраны скрытые символы: посмотрите на него и отправьте
+Some of these Threads cannot take the files: take the files off, or leave those Threads out	Некоторые из этих Тредов не принимают файлы: уберите файлы или исключите эти Треды
+A line that begins with /, ! or # is a command of the agent's own screen, not a reply	Строка, которая начинается с /, ! или #, — это команда экрана самого агента, а не ответ
+Free	Свободен
+At work: goes into the turn	В работе: попадёт в текущий ход
+At work: waits for its turn to end	В работе: дождётся конца хода
+It asks you something	Он спрашивает вас
+Not ready yet	Ещё не готов
+Asleep: open it to wake it	Спит: откройте его, чтобы разбудить
+Its agent has ended	Его агент завершил работу
+Its computer is not reached	Его компьютер недоступен
+Its budget stops it	Его останавливает бюджет
+It waits for your first choice	Он ждёт вашего первого выбора
+It starts again with its own brief	Он начнёт заново со своего задания
+Words of yours wait in it	В нём ждут ваши слова
+It cannot take a message while it works	Он не принимает сообщений, пока работает
+Not a Thread	Не Тред
+It was closed	Он закрыт
+Cannot take the files	Не принимает файлы
+Files cannot go to another computer	Файлы нельзя отправить на другой компьютер
+Its agent takes no pictures: {name}	Его агент не принимает картинки: {name}
+A file changed or is gone: {name}	Файл изменён или удалён: {name}
+It is on another computer now	Теперь он на другом компьютере
+It works in another folder now	Теперь он работает в другой папке
+It is another agent now	Теперь это другой агент
+It is on another account now	Теперь он на другом аккаунте
+It is another conversation now	Теперь это другой разговор
+It did not leave: the connection broke first	Не ушло: сначала оборвалась связь
+Received	Получено
+May not have arrived	Возможно, не дошло
+Look in its Thread before sending this again	Посмотрите в его Треде, прежде чем отправлять это снова
+{n} received	{n} получено
+{n} queued	{n} в очереди
+{n} sending	{n} отправляется
+{n} not sent	{n} не отправлено
+{n} may not have arrived	{n}: возможно, не дошло
+{n} left out	{n} исключено
+it is a folder	это папка
+it is a kind of picture that has to be made first	это картинка такого вида, которую сначала нужно подготовить
+{first}; and one more was not added	{first}; ещё один не добавлен
+{first}; and {more} more were not added	{first}; ещё {more} не добавлены
+{most} files are the most that go with one message	С одним сообщением уходит не больше {most} файлов

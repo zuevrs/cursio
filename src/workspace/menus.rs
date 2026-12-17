@@ -481,6 +481,7 @@ fn manager_icon(what: ManagerDo) -> &'static str {
         ManagerDo::Adopt => assets::CROWN,
         ManagerDo::Brief => assets::SEND,
         ManagerDo::Unmake => assets::CHEVRONS_DOWN,
+        ManagerDo::Reply => assets::SQUARE_PEN,
     }
 }
 

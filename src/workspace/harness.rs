@@ -55,6 +55,10 @@ impl Workspace {
         if self.assistant_sheet_type(text, window, cx) {
             return;
         }
+        // The sheet that writes one reply for several Threads, when the keyboard is in its text area.
+        if self.reply_type(text, window, cx) {
+            return;
+        }
         // The page of the window with no tab has the keyboard: the words start the conversation of the tab that it opens (`start_tab`). The page asks this window for its tiles, and
         // the window is being updated now, so the words are given to the page when that update is over.
         if self.is_empty_window()

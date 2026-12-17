@@ -105,7 +105,7 @@ impl Workspace {
 
     /// Whether the account that the agent of `pane` runs on is no longer the one in use for it, so that its next turn would begin it again in a new session (`acp::engine::account`). The
     /// accounts are the ones of this computer: what runs on another is told by that computer, and its folders are not looked at from here. A program that told nothing of its account says no.
-    fn account_moved(&self, pane: PaneId, cx: &App) -> bool {
+    pub(super) fn account_moved(&self, pane: PaneId, cx: &App) -> bool {
         if self.machine.is_some() {
             return false;
         }

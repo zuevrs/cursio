@@ -193,6 +193,8 @@ mod code_buttons;
 mod mic_in_place;
 // What a spoken conversation hands to a Thread and what it leaves alone: the field, its files, the held words, a question that waits.
 mod voice_call;
+// What one reply that was written for several Threads asks of one Thread: its words alone, the book and card of every message, and the reasons it is refused (`reply_say.rs`).
+mod reply_door;
 // Where words that were said while the agent works may go beside its turn, and that only a press sends them there.
 mod voice_follow_up;
 // The wave beside the microphone: the way in to a conversation, in the bar and, where the room is short, in the overflow's list.

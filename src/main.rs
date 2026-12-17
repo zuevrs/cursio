@@ -551,6 +551,8 @@ mod region;
 #[cfg(feature = "gui")]
 mod region_ui;
 #[cfg(feature = "gui")]
+mod reply_group;
+#[cfg(feature = "gui")]
 mod resize_settle;
 #[cfg(feature = "gui")]
 mod runs_inbox;

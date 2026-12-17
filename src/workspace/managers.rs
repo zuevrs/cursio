@@ -51,6 +51,8 @@ pub(super) enum ManagerDo {
     Brief,
     /// A list of the managers opens, and the pane goes under the one that is picked.
     Adopt,
+    /// The sheet that writes one reply for the helpers of this Manager opens (`reply_sheet.rs`): a line only a Manager that has a helper with a Thread has.
+    Reply,
 }
 
 /// A line of the menu of a pane about its being a manager.
@@ -82,6 +84,16 @@ pub(super) fn manager_menu(served: bool, is_manager: bool, has_agent: bool, mana
         lines.push(line(tr!("Add to manager\u{2026}"), "manager-adopt", ManagerDo::Adopt));
     }
     lines
+}
+
+/// The line of the menu of a Manager's pane that writes one reply for the Threads of its helpers: there when at least one helper holds a Thread, and it says how many that is.
+pub(super) fn reply_line(helpers: usize) -> Option<ManagerLine> {
+    (helpers > 0).then(|| ManagerLine {
+        label: tr_n!(helpers, "Reply to {n} helper\u{2026}", "Reply to {n} helpers\u{2026}"),
+        key: "manager-reply",
+        what: ManagerDo::Reply,
+        why_not: None,
+    })
 }
 
 /// For a command that starts a Thread (`cursio acp ... -- ...`), whether its `--tools` flag gives the agent the `panes`
@@ -252,12 +264,14 @@ impl Workspace {
     /// What the menu of a pane offers about its being a manager: the brief and the taking away of the mark, for a manager; and, for an agent
     /// when there is a manager it is not under, the way to put it under one.
     pub(super) fn manager_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<ManagerLine> {
-        manager_menu(
+        let mut lines = manager_menu(
             self.session.serves_managers(),
             self.session.is_manager(id),
             self.has_agent(id, cx),
             !self.managers_for(id, cx).is_empty(),
-        )
+        );
+        lines.extend(reply_line(self.reply_helper_count(id, cx)));
+        lines
     }
 
     /// Does what was picked in the menu of a pane about its being a manager, and closes the menu.
@@ -268,6 +282,7 @@ impl Workspace {
             ManagerDo::Unmake => self.mark_manager(id, false, cx),
             ManagerDo::Brief => self.brief_manager(id, window, cx),
             ManagerDo::Adopt => self.pick_manager_for(id, window, cx),
+            ManagerDo::Reply => self.open_reply_for_helpers(id, window, cx),
         }
         cx.notify();
     }

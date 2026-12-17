@@ -235,6 +235,8 @@ pub(super) enum TabDo {
     /// Go on with the Thread of the tab in a project that exists, in the folder of that project and with what was said in it, picked from the page that opens (`thread_attach.rs`): a line only a
     /// Thread that has no project and has been spoken in has. `Move to project...` only puts the tab among the tabs of a project; this line is the one that moves the agent's work.
     ContinueInProject,
+    /// Write one reply for the Threads of the chosen tabs and send it to each of them as a message of its own (`reply_sheet.rs`): a line only the menu of several chosen tabs has, where two or more hold a Thread.
+    Reply,
 }
 
 /// What the window keeps of the sidebar.
@@ -576,6 +578,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::MoveToWindow => super::menus::picture::TO_WINDOW,
         TabDo::MarkUnread => assets::BELL_DOT,
         TabDo::MarkRead => assets::BELL,
+        TabDo::Reply => assets::SQUARE_PEN,
     }
 }
 
@@ -729,7 +732,7 @@ pub(super) fn tab_menu_group(what: TabDo) -> u8 {
     match what {
         TabDo::Beside => 0,
         TabDo::Rename | TabDo::Mark | TabDo::Hook => 1,
-        TabDo::Pin | TabDo::Unpin | TabDo::Mute | TabDo::Unmute | TabDo::MarkUnread | TabDo::MarkRead | TabDo::TurnIntoProject => 2,
+        TabDo::Pin | TabDo::Unpin | TabDo::Mute | TabDo::Unmute | TabDo::MarkUnread | TabDo::MarkRead | TabDo::TurnIntoProject | TabDo::Reply => 2,
         TabDo::MoveBack | TabDo::MoveForward | TabDo::MergeIntoFront | TabDo::MoveToWindow => 3,
         TabDo::ContinueInProject | TabDo::MoveToProject | TabDo::LetGo | TabDo::Fold => 4,
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter | TabDo::CloseDone => TAB_MENU_CLOSE,
@@ -4179,6 +4182,8 @@ impl Workspace {
             TabDo::MarkRead => self.mark_tab_read(ix, cx),
             TabDo::MoveToProject => self.open_move_to_project(tab, window, cx),
             TabDo::ContinueInProject => self.begin_continue_in_project(tab, window, cx),
+            // A line of the menu of several chosen tabs only (`tab_group.rs`): the menu of one tab never offers it.
+            TabDo::Reply => {}
         }
         cx.notify();
     }

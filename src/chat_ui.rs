@@ -591,6 +591,9 @@ mod call_strip;
 mod call_field;
 mod voice_call;
 pub(crate) use voice_call::voice_agent_of;
+// What one reply that was written for several Threads asks of this Thread, and the one way it is handed over (`reply_group`, `workspace/reply_sheet.rs`).
+mod reply_say;
+pub(crate) use reply_say::{reply_file, Handover as ReplyHandover};
 #[cfg(test)]
 pub(crate) use voice_call::{forget_spoken, spoken};
 // The quiet line of tips under the field of the empty Thread, and the cross that sends it away (b3395).

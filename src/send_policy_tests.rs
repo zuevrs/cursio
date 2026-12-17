@@ -91,7 +91,7 @@ fn what_a_window_that_ended_leaves_open_is_unknown_and_what_was_certain_stays() 
 #[test]
 fn one_policy_answers_for_every_road_and_offers_only_where_the_person_may_have_lost_something() {
     use Standing::*;
-    let roads = [Origin::Typed, Origin::Spoken, Origin::Assistant];
+    let roads = [Origin::Typed, Origin::Spoken, Origin::Assistant, Origin::Reply];
     for standing in [Sending, NotSent, Accepted, Taken, Finished, Unknown] {
         let answers: Vec<Option<Offer>> = roads.iter().map(|road| offer(*road, standing)).collect();
         assert!(answers.windows(2).all(|pair| pair[0] == pair[1]), "{standing:?}: the road changes nothing of what is offered: {answers:?}");
@@ -102,7 +102,7 @@ fn one_policy_answers_for_every_road_and_offers_only_where_the_person_may_have_l
         assert_eq!(offer(Origin::Typed, standing), None, "{standing:?}: nothing is lost that is on its way, read, or taken up");
     }
     // The one thing that a road does decide: whether the Up arrow of the field finds it.
-    assert!(Origin::Typed.is_in_the_arrow() && !Origin::Spoken.is_in_the_arrow() && !Origin::Assistant.is_in_the_arrow());
+    assert!(Origin::Typed.is_in_the_arrow() && !Origin::Spoken.is_in_the_arrow() && !Origin::Assistant.is_in_the_arrow() && !Origin::Reply.is_in_the_arrow());
 }
 
 #[test]
@@ -213,6 +213,7 @@ fn an_attempt_is_named_by_an_id_that_no_words_make_and_no_other_attempt_has() {
 fn a_standing_and_an_origin_are_written_in_plain_words_that_a_later_build_reads() {
     assert_eq!(serde_json::to_string(&Standing::NotSent).unwrap(), "\"not_sent\"");
     assert_eq!(serde_json::to_string(&Origin::Assistant).unwrap(), "\"assistant\"");
+    assert_eq!(serde_json::to_string(&Origin::Reply).unwrap(), "\"reply\"");
     assert_eq!(serde_json::from_str::<Standing>("\"unknown\"").unwrap(), Standing::Unknown);
     // A Who written before the conversation was named has no session at all.
     let old: Who = serde_json::from_str(r#"{"host":"","project":"/p","agent":"a","account":""}"#).unwrap();

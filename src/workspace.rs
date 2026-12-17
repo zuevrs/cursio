@@ -1563,6 +1563,10 @@ mod handover_card;
 mod handover_card_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod handover_late_words_tests;
+// One reply that is written once and sent to several Threads that stay apart: the sheet, from the menu of the chosen tabs and the menu of a Manager's pane.
+mod reply_sheet;
+#[cfg(all(test, feature = "offscreen"))]
+mod reply_sheet_window_tests;
 // A Thread with no project works in a folder made for it, and a line of its tab's menu turns that folder into a project (`scratch_threads`).
 mod thread_scratch;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3752,6 +3756,8 @@ pub struct Workspace {
     assistants: assistants::Here,
     /// The work that the assistants hand to other agents, and what the window knows of it (`delegate.rs`).
     delegate: delegate::Delegate,
+    /// The sheet that writes one reply for several Threads, while it is open (`reply_sheet.rs`).
+    reply: Option<reply_sheet::Sheet>,
     /// What each new Thread's chip says of where its work will run, and what git said of the folders it looked at (`isolation.rs`).
     isolation: isolation::State,
     /// The editor that a door to the editor started last (`editor_door.rs`): what Auto takes first. Kept in the layout file (`State::last_editor`),
@@ -4732,6 +4738,10 @@ impl Render for Workspace {
         // The card of what would be handed to an assistant named with `@` (`handover_card.rs`): over the panes, under the menus.
         if let Some(card) = self.render_handover_card((f32::from(viewport.width), f32::from(viewport.height)), cx) {
             root = root.child(card);
+        }
+        // The sheet that writes one reply for several Threads (`reply_sheet.rs`): over the panes, under the menus.
+        if let Some(sheet) = self.render_reply_sheet((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
+            root = root.child(sheet);
         }
         // The question that closing a tab or a pane with a busy agent asks (`close_ask.rs`): over the panes, under the menus.
         if let Some(ask) = self.render_close_ask((f32::from(viewport.width), f32::from(viewport.height)), cx) {

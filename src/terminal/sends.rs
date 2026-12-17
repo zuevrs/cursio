@@ -346,6 +346,13 @@ impl Sends {
         changed
     }
 
+    /// Where the message of `attempt` stands now and the id of its record, for a window that says what became of a message it handed over by a road of its own (a reply to several
+    /// Threads). None where the book holds nothing of it: the Thread showed it as a row of the person's and it left the book, or the line refused it and it was let go of.
+    pub(crate) fn standing_of(&self, attempt: Attempt) -> Option<(Standing, String)> {
+        let found = self.kept.iter().chain(self.accepted.iter()).find(|sent| sent.attempt == attempt)?;
+        Some((found.trace.standing, found.trace.id.clone()))
+    }
+
     /// What is open, as the file keeps it, in the order that it was handed over in.
     pub(crate) fn records(&self) -> Vec<Kept> {
         let mut all: Vec<&Sent> = self.kept.iter().chain(self.accepted.iter()).collect();
@@ -491,6 +498,28 @@ mod tests {
         assert_eq!(book.attempts(), vec![one], "the first is still followed, with its own file");
         assert_eq!(book.settle(one, Outcome::Unsure), Some(Doubt::Unsure));
         assert_eq!(book.take_lost().map(|sent| sent.files), Some(vec!["/work/a.png".to_string()]));
+    }
+
+    #[test]
+    fn where_a_message_stands_is_read_from_the_book_by_its_attempt_and_a_message_it_does_not_hold_has_no_place() {
+        let mut book = Sends::default();
+        let (one, two, three) = (Attempt::next(), Attempt::next(), Attempt::next());
+        for attempt in [one, two, three] {
+            book.follow(sent(attempt, "same words", &[]));
+        }
+        assert_eq!(book.standing_of(one).map(|(standing, _)| standing), Some(Standing::Sending));
+        assert_eq!(book.settle(one, Outcome::Heard), None);
+        assert_eq!(book.settle(two, Outcome::NotSent), Some(Doubt::NotSent));
+        assert_eq!(book.settle(three, Outcome::Unsure), Some(Doubt::Unsure));
+        assert_eq!(book.standing_of(one).map(|(standing, _)| standing), Some(Standing::Accepted), "read by the server, not yet shown by the Thread");
+        assert_eq!(book.standing_of(two).map(|(standing, _)| standing), Some(Standing::NotSent));
+        assert_eq!(book.standing_of(three).map(|(standing, _)| standing), Some(Standing::Unknown));
+        let ids: Vec<String> = [one, two, three].iter().filter_map(|attempt| book.standing_of(*attempt)).map(|(_, id)| id).collect();
+        assert_eq!(ids.len(), 3);
+        assert!(ids[0] != ids[1] && ids[1] != ids[2], "each message has an id of its own, whatever its words");
+        assert_eq!(book.standing_of(Attempt::next()), None, "a message of another Thread is not here");
+        assert!(book.withdraw(two));
+        assert_eq!(book.standing_of(two), None, "a message that the line refused leaves nothing");
     }
 
     #[test]

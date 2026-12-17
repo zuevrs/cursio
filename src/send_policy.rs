@@ -31,6 +31,9 @@ pub enum Origin {
     Spoken,
     /// Made by an assistant for the person (`assistants`). No road makes one yet; it is here so that the day one does, it stands under the same policy and the same file.
     Assistant,
+    /// One follow-up that the person wrote once for several Threads (`reply_group`): written in a sheet of its own, never in a Thread's field, and handed to each Thread by the road
+    /// a spoken message takes. It stands under the same policy, so a Thread that does not know whether it has it offers the same card for it, and the Up arrow does not bring it back.
+    Reply,
 }
 
 impl Origin {

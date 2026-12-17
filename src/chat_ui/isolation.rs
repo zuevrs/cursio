@@ -369,6 +369,12 @@ impl ChatView {
         source(cx)
     }
 
+    /// Whether the first message of this Thread waits for a choice of where its work goes, from what the window read of it (`held`, `Workspace::isolation_for`): the answer of `isolation_now`
+    /// for a caller that is the window itself, which cannot be read by the Thread from inside its own update.
+    pub(crate) fn first_choice_of(&self, held: Option<Isolation>, cx: &App) -> bool {
+        self.isolation_room(cx) && held.is_some_and(|isolation| isolation.worktree || isolation.making.is_some())
+    }
+
     /// The room is on screen: the window is asked, once for this Thread, to look at the folder, so that the chip can say whether there is a choice. Nothing
     /// looks at a folder before this, so a Thread that is not in its room (every one that was restored with its history) costs no git.
     pub(super) fn isolation_ask(&self, cx: &mut Context<Self>) {

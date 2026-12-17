@@ -2195,6 +2195,13 @@ impl Session {
         self.adopt(pane, parent);
     }
 
+    /// A pane that is a Manager here, as the server's welcome would say it: a stand-in session never gets one.
+    #[cfg(test)]
+    pub fn set_manager_for_test(&self, pane: u32, on: bool) {
+        let mut managers = lock(&self.shared.managers);
+        if on { managers.insert(pane) } else { managers.remove(&pane) };
+    }
+
     #[cfg(test)]
     pub fn set_parent_for_test(&self, pane: u32, parent: Option<u32>) {
         let mut map = lock(&self.shared.parent_panes);

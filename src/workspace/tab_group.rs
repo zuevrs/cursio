@@ -58,6 +58,12 @@ pub(super) fn group_lines(group: &GroupMenu, by_list: bool) -> Vec<Line> {
     lines
 }
 
+/// The line of that menu that writes one reply for the Threads that the chosen tabs hold, as the sheet of `reply_sheet.rs` does: only where two or more Threads are among them (one is the Thread's
+/// own field), and it stands over the line that closes them. It says how many Threads it is for, not how many tabs: a tab with a Thread beside a Browser is one Thread, and a tab that shows two is two.
+pub(super) fn reply_line(threads: usize) -> Option<Line> {
+    (threads >= 2).then(|| (tr_n!(threads, "Reply to {n} Thread\u{2026}", "Reply to {n} Threads\u{2026}"), "reply", TabDo::Reply, true))
+}
+
 /// The order that `chosen` (a flag for each place) stands in once its tabs go a place, as one block that keeps the order its tabs had: the old place of each, in the new order
 /// (`tabs::block_order`). Going back (`step` below 0) the block begins one other tab earlier than its first tab did, going forward it ends one other tab later than its last tab
 /// did; tabs that stood apart come together there. The order that nothing was chosen in is the one they have, and so is a block that stands at the end it goes to.
@@ -161,7 +167,11 @@ impl Workspace {
             into_front: ids.iter().filter(|id| Some(**id) != front).count(),
             to_project: self.can_move_to_a_project(tab),
         };
-        let lines = group_lines(&group, by_list);
+        let mut lines = group_lines(&group, by_list);
+        if let Some(reply) = reply_line(self.reply_thread_count(&ids, cx)) {
+            let before_close = lines.iter().position(|(_, _, what, _)| *what == TabDo::Close).unwrap_or(lines.len());
+            lines.insert(before_close, reply);
+        }
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0));
@@ -205,6 +215,7 @@ impl Workspace {
             TabDo::MoveForward => self.move_chosen(&ids, 1, by_list, cx),
             TabDo::MergeIntoFront => self.merge_tabs_into_front(&ids, window, cx),
             TabDo::MoveToProject => self.open_move_to_project(tab, window, cx),
+            TabDo::Reply => self.open_reply_for_tabs(&ids, window, cx),
             TabDo::Close => self.request_close_chosen(false, window, cx),
             _ => {}
         }

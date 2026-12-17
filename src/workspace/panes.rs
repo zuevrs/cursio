@@ -394,6 +394,7 @@ impl Workspace {
             key_run: key_run::Here::from_state(&state.key_runs_allowed),
             assistants: assistants::Here::new(),
             delegate: delegate::Delegate::new(crate::assistants::store::Store::here()),
+            reply: None,
             isolation: isolation::State::from_state(state.task_worktree_told),
             last_editor: state.last_editor.as_deref().and_then(crate::editor::Editor::from_word),
             strip_scope: strip_scope::restored(state.strip_scope.clone(), persist, this_mac, still_there),
@@ -1374,6 +1375,8 @@ impl Workspace {
                 Letting::Kept => {}
             }
         }
+        // A reply that is written or followed for several Threads is told that this one is gone (`reply_sheet.rs`).
+        self.reply_refresh(cx);
         if let Some(folder) = scratch {
             self.tidy_scratch_after(folder, cx);
         }

@@ -1,0 +1,670 @@
+//! One reply, written once and sent to several Threads that stay apart.
+//!
+//! A person who chose some tabs, or the helpers of one Manager, writes one follow-up and sends it to each of them. What is shared is only what the person put in the sheet: the words and
+//! the files they added there. Nothing of one Thread (its history, its draft, its queue, what it was told) goes into another, and nothing is added that the sheet does not show.
+//!
+//! This file is the rule as plain data, with no window and no disk: who is on the list (`gather`: one row for each conversation, never one for each tab that shows it), how each Thread
+//! stands as one to be written to (`Stand`), what happened to each (`Delivery`), and what may be tried again (`Group::again`). The Thread's own send book says what became of a message
+//! (`send_policy::Standing`); this file only reads it into the four words that the sheet says (`delivery_of`). The window's side is `workspace/reply_sheet.rs` and
+//! `chat_ui/reply_say.rs`; neither holds any of these rules itself.
+//!
+//! What it never does: it sends nothing, it makes no second way to say a message again (a row that did not leave is tried again by a press of the person on that row, through the same
+//! road as the first try, and a row that may have arrived is never offered one), and it never lets text stand for an answer (a Thread that is asked something is not written to).
+
+use crate::send_policy::{Moved, Standing, Who};
+use crate::session::Attempt;
+
+/// How the Thread takes a message that is said by a road other than its own field: as a turn of its own, behind the turn that is at work, or into it. It is what Return in that Thread's own
+/// field would do now, by its own setting and by what its agent takes (`chat_ui::send_ways`); a reply never picks a way that the Thread would not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Turn,
+    Queue,
+    Steer,
+}
+
+/// Why a Thread cannot be written to now. Each is a fact of that Thread that the window reads from the Thread itself, and reads again at the last moment before anything is said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Block {
+    /// A question or an approval of the agent waits for the person: a message is no answer to it, so none is said.
+    Asking,
+    /// The agent is not up yet, is being signed in or is loading its earlier rows.
+    Starting,
+    /// The agent was let go of and wakes only when its own Thread is opened: a reply does not wake it.
+    Asleep,
+    /// The agent's program has ended.
+    Ended,
+    /// The line to the computer it runs on is down, or being mended.
+    Offline,
+    /// The spent budget of its Task stands over its field.
+    Budget,
+    /// It waits for a first choice of the person's (where its work is to be made).
+    Choosing,
+    /// Its agent is to be briefed with its own earlier words before the next message; a reply would go without them, or take them along: both are the Thread's to say.
+    Brief,
+    /// Words of the person's own wait in it for the agent, and a reply does not go before them.
+    Waiting,
+    /// A turn is at work and the Thread has no way to take a message beside it now.
+    Busy,
+    /// It is a Thread that takes no text (an agent in a terminal, or none).
+    NotThread,
+    /// The Thread is not there any more.
+    Gone,
+}
+
+impl Block {
+    /// What the sheet says of it, in a few words.
+    pub fn words(self) -> &'static str {
+        match self {
+            Block::Asking => tr!("It asks you something"),
+            Block::Starting => tr!("Not ready yet"),
+            Block::Asleep => tr!("Asleep: open it to wake it"),
+            Block::Ended => tr!("Its agent has ended"),
+            Block::Offline => tr!("Its computer is not reached"),
+            Block::Budget => tr!("Its budget stops it"),
+            Block::Choosing => tr!("It waits for your first choice"),
+            Block::Brief => tr!("It starts again with its own brief"),
+            Block::Waiting => tr!("Words of yours wait in it"),
+            Block::Busy => tr!("It cannot take a message while it works"),
+            Block::NotThread => tr!("Not a Thread"),
+            Block::Gone => tr!("It was closed"),
+        }
+    }
+}
+
+/// How a Thread stands as one to write to, as the Thread says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stand {
+    /// It is idle: a reply is a turn of its own.
+    Free,
+    /// A turn is at work: the reply goes the way that Return in its own field would (`Way`).
+    AtWork(Way),
+    /// It cannot take a reply now.
+    Blocked(Block),
+}
+
+impl Stand {
+    /// Whether a reply may be tried in it.
+    pub fn is_open(self) -> bool {
+        !matches!(self, Stand::Blocked(_))
+    }
+
+    /// The way that a reply would go, where it can.
+    pub fn way(self) -> Option<Way> {
+        match self {
+            Stand::Free => Some(Way::Turn),
+            Stand::AtWork(way) => Some(way),
+            Stand::Blocked(_) => None,
+        }
+    }
+
+    /// What the sheet says of the Thread: that it is free, or what it would do with the reply, or why it cannot take it.
+    pub fn words(self) -> &'static str {
+        match self {
+            Stand::Free => tr!("Free"),
+            Stand::AtWork(Way::Steer) => tr!("At work: goes into the turn"),
+            Stand::AtWork(_) => tr!("At work: waits for its turn to end"),
+            Stand::Blocked(block) => block.words(),
+        }
+    }
+}
+
+/// What a Thread takes besides words, for the files that the person added to the reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Takes {
+    /// The Thread is on this computer, where the files are.
+    pub here: bool,
+    /// Its agent takes pictures.
+    pub pictures: bool,
+}
+
+/// A file that the person added to the reply: what is needed to tell whether a Thread takes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Added {
+    pub name: String,
+    pub picture: bool,
+}
+
+/// Why a Thread cannot take the files of the reply. The Thread is left out of the send, with this said, and never gets the words without them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// The Thread is on another computer, and the file is on this one.
+    OtherComputer,
+    /// Its agent takes no pictures, and this file is one.
+    NoPictures(String),
+    /// The file is not what it was when it was added (gone, or changed).
+    Changed(String),
+}
+
+impl Trouble {
+    pub fn words(&self) -> String {
+        match self {
+            Trouble::OtherComputer => tr!("Files cannot go to another computer").to_string(),
+            Trouble::NoPictures(name) => tr_f!("Its agent takes no pictures: {name}", name = name),
+            Trouble::Changed(name) => tr_f!("A file changed or is gone: {name}", name = name),
+        }
+    }
+}
+
+/// The first reason that `takes` cannot be given `files`, or none.
+pub fn trouble(takes: Takes, files: &[Added]) -> Option<Trouble> {
+    if files.is_empty() {
+        return None;
+    }
+    if !takes.here {
+        return Some(Trouble::OtherComputer);
+    }
+    files.iter().find(|file| file.picture && !takes.pictures).map(|file| Trouble::NoPictures(file.name.clone()))
+}
+
+/// Why a message of the reply did not leave, or was not tried.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// The Thread cannot take a reply (`Block`), as it said at the last moment.
+    Block(Block),
+    /// It is not the Thread that was listed: its computer, folder, agent, account or conversation is another since (`Who::moved_to`). Nothing is said into it.
+    Moved(Moved),
+    /// The files cannot go to this Thread.
+    Files(Trouble),
+    /// The line did not take it, or it never left the window: the agent cannot have it.
+    NeverLeft,
+    /// The words are not for a reply (`Problem`).
+    Text(Problem),
+}
+
+impl Why {
+    /// What the sheet says.
+    pub fn words(&self) -> String {
+        match self {
+            Why::Block(block) => block.words().to_string(),
+            Why::Moved(Moved::Computer) => tr!("It is on another computer now").to_string(),
+            Why::Moved(Moved::Folder) => tr!("It works in another folder now").to_string(),
+            Why::Moved(Moved::Agent) => tr!("It is another agent now").to_string(),
+            Why::Moved(Moved::Account) => tr!("It is on another account now").to_string(),
+            Why::Moved(Moved::Conversation) => tr!("It is another conversation now").to_string(),
+            Why::Files(trouble) => trouble.words(),
+            Why::NeverLeft => tr!("It did not leave: the connection broke first").to_string(),
+            Why::Text(problem) => problem.words().to_string(),
+        }
+    }
+
+    /// Whether a press of the person's on this row may try again with the same words. A Thread that is another one now is not tried again from a list that named the old one, and one
+    /// that was closed has no one to try; the rest were certain not to have arrived, and the person decides.
+    pub fn may_try_again(&self) -> bool {
+        !matches!(self, Why::Moved(_) | Why::Block(Block::Gone | Block::NotThread) | Why::Text(_))
+    }
+}
+
+/// What became of the reply in one Thread: the four things the sheet tells apart, and the one before any of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    /// Not tried: the sheet is still being written, or this row was left out.
+    Waiting,
+    /// Handed to the line; nothing has been said of it yet.
+    Sending,
+    /// The Thread has it and it waits for the turn that is at work to end.
+    Queued,
+    /// The Thread has it as a turn of its own (or as a word into the turn that is at work).
+    Acknowledged,
+    /// Known not to have arrived, and why.
+    Refused(Why),
+    /// It may have arrived and may not: the line ended before it was known. Never tried again from here.
+    Unknown,
+}
+
+impl Delivery {
+    /// The word of the row once the reply is sent. A row that was never tried was left out by the person.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Delivery::Waiting => tr!("Left out"),
+            Delivery::Sending => tr!("Sending"),
+            Delivery::Queued => tr!("Queued"),
+            Delivery::Acknowledged => tr!("Received"),
+            Delivery::Refused(_) => tr!("Not sent"),
+            Delivery::Unknown => tr!("May not have arrived"),
+        }
+    }
+}
+
+/// What a message of `way` that the book has at `standing` is, as the sheet says it. The server's word (`Accepted`) is all that is known of a message that waits behind a turn, and it is
+/// `Queued` until the Thread shows the message as a row of the person's, which is when the book lets go of it (`None`): from then on the agent has it as a turn.
+pub fn delivery_of(way: Way, standing: Option<Standing>) -> Delivery {
+    match standing {
+        Some(Standing::Sending) => Delivery::Sending,
+        Some(Standing::NotSent) => Delivery::Refused(Why::NeverLeft),
+        Some(Standing::Unknown) => Delivery::Unknown,
+        Some(Standing::Accepted) if way == Way::Queue => Delivery::Queued,
+        Some(Standing::Accepted | Standing::Taken | Standing::Finished) | None => Delivery::Acknowledged,
+    }
+}
+
+/// A Thread offered as an addressee, as the window read it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub pane: u32,
+    /// What the Thread is, as a message is bound to it: it is read again at the last moment, and a Thread that is not this one any more is not written to.
+    pub who: Who,
+    /// What the tab is called.
+    pub tab: String,
+    /// The folder, by its name.
+    pub folder: String,
+    /// The computer: `This Mac`, or the name of a far one.
+    pub computer: String,
+    /// The agent, by its name.
+    pub agent: String,
+    /// What it runs on in the agent's own words, where the Thread knows it (`Sonnet 5.5 \u{b7} high`). Shown, never changed: the reply says nothing of it.
+    pub how: String,
+    pub stand: Stand,
+    pub takes: Takes,
+}
+
+/// Whether two candidates are one conversation: on the same computer and the same pane, or the same conversation of the same agent on the same account. Two tabs that carry one
+/// name, or two Threads of one agent in one folder, are two. A Thread that has not yet named its conversation is told by its pane alone.
+pub fn same_thread(one: &Candidate, other: &Candidate) -> bool {
+    if one.who.host != other.who.host {
+        return false;
+    }
+    if one.pane == other.pane {
+        return true;
+    }
+    match (&one.who.session, &other.who.session) {
+        (Some(left), Some(right)) => {
+            left == right && one.who.agent == other.who.agent && (one.who.account.is_empty() || other.who.account.is_empty() || one.who.account == other.who.account)
+        }
+        _ => false,
+    }
+}
+
+/// The names of the rows told apart where two carry one name: first by their folders, then also by their computers, and at last by their panes. A name that is alone stays as it is.
+pub fn told_apart(rows: &[&Candidate]) -> Vec<String> {
+    let names: Vec<String> = rows
+        .iter()
+        .map(|one| {
+            let name = one.tab.trim();
+            if name.is_empty() { one.agent.clone() } else { name.to_string() }
+        })
+        .collect();
+    (0..rows.len())
+        .map(|at| {
+            let twins: Vec<usize> = (0..rows.len()).filter(|other| *other != at && names[*other].eq_ignore_ascii_case(&names[at])).collect();
+            if twins.is_empty() {
+                return names[at].clone();
+            }
+            let me = rows[at];
+            let apart = |same: &dyn Fn(&Candidate, &Candidate) -> bool| twins.iter().all(|other| !same(me, rows[*other]));
+            if !me.folder.is_empty() && apart(&|one, other| one.folder == other.folder) {
+                format!("{} \u{b7} {}", names[at], me.folder)
+            } else if apart(&|one, other| one.folder == other.folder && one.computer == other.computer) {
+                format!("{} \u{b7} {} \u{b7} {}", names[at], me.folder, me.computer)
+            } else {
+                format!("{} \u{b7} {} \u{b7} {} \u{b7} #{}", names[at], me.folder, me.computer, me.pane)
+            }
+        })
+        .collect()
+}
+
+/// What is wrong with the words of a reply, as a reply is not the place for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// Nothing is written.
+    Empty,
+    /// It begins as a command of the agent's own screen (`/compact`, `!ls`, `# note`): the agent would run it and not read it, and it may show no row to say so.
+    Command,
+    /// More than one message can carry.
+    TooLong,
+}
+
+impl Problem {
+    pub fn words(self) -> &'static str {
+        match self {
+            Problem::Empty => tr!("Write the reply first"),
+            Problem::Command => tr!("A line that begins with /, ! or # is a command of the agent's own screen, not a reply"),
+            Problem::TooLong => tr!("The words are too long to be sent as one message"),
+        }
+    }
+}
+
+/// What is wrong with `text` as a reply, or none. A path that begins the words is something said (`/Users/me/a.rs is wrong`), as it is for a spoken message.
+pub fn problem(text: &str) -> Option<Problem> {
+    let words = text.trim();
+    if words.is_empty() {
+        return Some(Problem::Empty);
+    }
+    if words.starts_with(['!', '#']) || crate::voice::turns::is_command_like(words) {
+        return Some(Problem::Command);
+    }
+    None
+}
+
+/// A row of the sheet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub cand: Candidate,
+    /// What the row is called: the tab's name, told apart from another of the same name.
+    pub label: String,
+    /// The person's choice: this Thread gets the reply. A Thread that cannot take it is listed all the same, and a press that tries it says why it did not go.
+    pub ticked: bool,
+    pub delivery: Delivery,
+    /// The try that the line follows for it, and the way it went.
+    pub attempt: Option<Attempt>,
+    pub way: Option<Way>,
+    /// Picked for another try, by the person, on a row that is known not to have arrived.
+    pub again: bool,
+    /// How many times a message was handed over for this row.
+    pub tries: u8,
+}
+
+/// How a word of the sheet is inked: the sheet maps these to its own colours, and nothing here knows one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ink {
+    Dim,
+    Good,
+    Warn,
+    Faint,
+}
+
+/// What a row says of itself: the word at its right, and under its name the line that says more (what is wrong, or what to do). The row stays one thing in both parts of the sheet: before
+/// the reply is sent the word is how the Thread stands (and whether it can take the files), and once it is sent it is what became of the reply there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Says {
+    pub word: String,
+    pub ink: Ink,
+    pub detail: Option<(String, Ink)>,
+}
+
+impl Row {
+    /// Whether another try may be picked for this row: its message is known not to have arrived, and the Thread is still there to be told.
+    pub fn may_try_again(&self) -> bool {
+        matches!(&self.delivery, Delivery::Refused(why) if why.may_try_again()) && self.cand.stand != Stand::Blocked(Block::Gone)
+    }
+
+    /// What the row says, for the part of the sheet that is on and the files that the reply carries.
+    pub fn says(&self, phase: Phase, files: &[Added]) -> Says {
+        if phase == Phase::Writing {
+            if let Some(trouble) = trouble(self.cand.takes, files) {
+                return Says { word: tr!("Cannot take the files").to_string(), ink: Ink::Warn, detail: Some((trouble.words(), Ink::Warn)) };
+            }
+            let ink = if self.cand.stand.is_open() { Ink::Dim } else { Ink::Warn };
+            return Says { word: self.cand.stand.words().to_string(), ink, detail: None };
+        }
+        let word = self.delivery.word().to_string();
+        match &self.delivery {
+            Delivery::Waiting => Says { word, ink: Ink::Faint, detail: None },
+            Delivery::Sending => Says { word, ink: Ink::Dim, detail: None },
+            Delivery::Queued | Delivery::Acknowledged => Says { word, ink: Ink::Good, detail: None },
+            Delivery::Refused(why) => Says { word, ink: Ink::Warn, detail: Some((why.words(), Ink::Warn)) },
+            Delivery::Unknown => Says { word, ink: Ink::Warn, detail: Some((tr!("Look in its Thread before sending this again").to_string(), Ink::Warn)) },
+        }
+    }
+}
+
+/// Which part of the sheet is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// The words are being written and the list is being edited.
+    Writing,
+    /// The reply was sent (or tried): the list says what became of it, and nothing but a pick of the person's tries any again.
+    Sent,
+}
+
+/// Why a press is not carried out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Declined {
+    /// No Thread is ticked, or none is picked for another try.
+    Nobody,
+    /// It was sent already: a second press of the same key finds nothing to send.
+    Sent,
+    /// A try is still on its way: the next waits for it.
+    Going,
+}
+
+impl Declined {
+    pub fn words(self) -> &'static str {
+        match self {
+            Declined::Nobody => tr!("Choose at least one Thread"),
+            Declined::Sent => tr!("It was sent already"),
+            Declined::Going => tr!("Still sending"),
+        }
+    }
+}
+
+/// How many rows are in each place, for the line that sums the sheet up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub queued: usize,
+    pub received: usize,
+    pub refused: usize,
+    pub unknown: usize,
+    pub left_out: usize,
+    pub sending: usize,
+}
+
+/// The reply as the sheet holds it: the list and what became of each.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    rows: Vec<Row>,
+    /// How many candidates were the same conversation as another and are not listed twice.
+    merged: usize,
+    phase: Phase,
+}
+
+impl Group {
+    /// The list for these candidates, in the order given: one row for each conversation (`same_thread`), the first of its kind kept. A Thread that can take a reply is ticked, and one that
+    /// cannot is listed, unticked, with its reason.
+    pub fn gather(candidates: Vec<Candidate>) -> Group {
+        let mut kept: Vec<Candidate> = Vec::new();
+        let mut merged = 0;
+        for candidate in candidates {
+            if kept.iter().any(|have| same_thread(have, &candidate)) {
+                merged += 1;
+            } else {
+                kept.push(candidate);
+            }
+        }
+        let labels = told_apart(&kept.iter().collect::<Vec<_>>());
+        let rows = kept
+            .into_iter()
+            .zip(labels)
+            .map(|(cand, label)| Row { ticked: cand.stand.is_open(), cand, label, delivery: Delivery::Waiting, attempt: None, way: None, again: false, tries: 0 })
+            .collect();
+        Group { rows, merged, phase: Phase::Writing }
+    }
+
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    pub fn row(&self, at: usize) -> Option<&Row> {
+        self.rows.get(at)
+    }
+
+    pub fn merged(&self) -> usize {
+        self.merged
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    /// How many rows are ticked.
+    pub fn ticked(&self) -> usize {
+        self.rows.iter().filter(|row| row.ticked).count()
+    }
+
+    /// The person's tick on a row, before the reply is sent. A Thread that cannot take a reply is not ticked by a press: the row says why, and it is ticked again when it can.
+    pub fn toggle(&mut self, at: usize) -> bool {
+        if self.phase != Phase::Writing {
+            return false;
+        }
+        let Some(row) = self.rows.get_mut(at) else { return false };
+        if !row.ticked && !row.cand.stand.is_open() {
+            return false;
+        }
+        row.ticked = !row.ticked;
+        true
+    }
+
+    /// How a Thread stands now, as it says it: the sheet shows it as it is, and what a press does is asked of the Thread again. Whether anything changed.
+    pub fn stands(&mut self, at: usize, stand: Stand) -> bool {
+        match self.rows.get_mut(at) {
+            Some(row) if row.cand.stand != stand => {
+                row.cand.stand = stand;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The Thread of row `at` is not there any more. A message that was handed to it and not yet told of is one whose fate is not known now (the line that was to say it has gone with the
+    /// Thread), and is never said to have arrived; one that the Thread had told of stays as it was. Whether anything changed.
+    pub fn closed(&mut self, at: usize) -> bool {
+        let Some(row) = self.rows.get_mut(at) else { return false };
+        let was = (row.cand.stand, row.delivery.clone());
+        row.cand.stand = Stand::Blocked(Block::Gone);
+        if row.delivery == Delivery::Sending {
+            row.delivery = Delivery::Unknown;
+        }
+        was != (row.cand.stand, row.delivery.clone())
+    }
+
+    /// The reply is sent: the rows that are ticked are the ones to try, in the order of the list, and the others are left out. Once only: a second call (a key held down, a double click)
+    /// finds the reply sent and tries nothing.
+    pub fn begin(&mut self) -> Result<Vec<usize>, Declined> {
+        if self.phase != Phase::Writing {
+            return Err(Declined::Sent);
+        }
+        let ticked: Vec<usize> = (0..self.rows.len()).filter(|at| self.rows[*at].ticked).collect();
+        if ticked.is_empty() {
+            return Err(Declined::Nobody);
+        }
+        self.phase = Phase::Sent;
+        Ok(ticked)
+    }
+
+    /// A message was handed to the line for row `at`: it is followed from now on as `attempt`, and it goes the way `way`.
+    pub fn handed(&mut self, at: usize, attempt: Attempt, way: Way) {
+        if let Some(row) = self.rows.get_mut(at) {
+            row.attempt = Some(attempt);
+            row.way = Some(way);
+            row.tries = row.tries.saturating_add(1);
+            row.again = false;
+            row.delivery = Delivery::Sending;
+        }
+    }
+
+    /// Row `at` was not tried, or the line refused it: known not to have arrived.
+    pub fn refused(&mut self, at: usize, why: Why) {
+        if let Some(row) = self.rows.get_mut(at) {
+            row.attempt = None;
+            row.again = false;
+            row.delivery = Delivery::Refused(why);
+        }
+    }
+
+    /// What the book of the Thread says now of the message of row `at` (`None` for a message that it has let go of). Only a row that was handed over moves, and one that is refused or is
+    /// unknown for good does not move back. Whether anything changed.
+    pub fn standing(&mut self, at: usize, standing: Option<Standing>) -> bool {
+        let Some(row) = self.rows.get_mut(at) else { return false };
+        let (Some(way), true) = (row.way, row.attempt.is_some()) else { return false };
+        if matches!(row.delivery, Delivery::Waiting | Delivery::Refused(_)) {
+            return false;
+        }
+        // A message that may not have arrived stays that way when its Thread lets go of the record: the person may have put the card away without looking, and nothing here may say
+        // `Received` for that. The server's own word later, or the end of a turn that the record names, would be a fact; the end of the record is not.
+        if row.delivery == Delivery::Unknown && standing.is_none() {
+            return false;
+        }
+        let now = delivery_of(way, standing);
+        if now == row.delivery {
+            return false;
+        }
+        row.delivery = now;
+        true
+    }
+
+    /// The person picks a row that is known not to have arrived for another try, or lets it go.
+    pub fn pick_again(&mut self, at: usize, on: bool) -> bool {
+        let Some(row) = self.rows.get_mut(at) else { return false };
+        if !row.may_try_again() {
+            return false;
+        }
+        row.again = on;
+        true
+    }
+
+    /// The rows to try again: the ones that the person picked, each one known not to have arrived. Nothing else is ever in it, whatever its place: a row that may have arrived, or that
+    /// has it, is not.
+    pub fn again(&mut self) -> Result<Vec<usize>, Declined> {
+        if self.rows.iter().any(|row| row.delivery == Delivery::Sending) {
+            return Err(Declined::Going);
+        }
+        let picked: Vec<usize> = (0..self.rows.len()).filter(|at| self.rows[*at].again && self.rows[*at].may_try_again()).collect();
+        if picked.is_empty() {
+            return Err(Declined::Nobody);
+        }
+        Ok(picked)
+    }
+
+    /// How many rows the person has picked for another try.
+    pub fn picked(&self) -> usize {
+        self.rows.iter().filter(|row| row.again).count()
+    }
+
+    /// Whether any row stands where another try may be picked.
+    pub fn has_refused(&self) -> bool {
+        self.rows.iter().any(Row::may_try_again)
+    }
+
+    /// Whether every row that was tried has been told what became of it: nothing is on its way (for the tests).
+    #[cfg(test)]
+    pub fn is_settled(&self) -> bool {
+        !self.rows.iter().any(|row| row.delivery == Delivery::Sending)
+    }
+
+    /// How many rows are in each place. A row that was not ticked is left out once the reply is sent.
+    pub fn counts(&self) -> Counts {
+        let mut counts = Counts::default();
+        for row in &self.rows {
+            match (&row.delivery, row.ticked) {
+                (Delivery::Queued, _) => counts.queued += 1,
+                (Delivery::Acknowledged, _) => counts.received += 1,
+                (Delivery::Refused(_), _) => counts.refused += 1,
+                (Delivery::Unknown, _) => counts.unknown += 1,
+                (Delivery::Sending, _) => counts.sending += 1,
+                (Delivery::Waiting, false) if self.phase == Phase::Sent => counts.left_out += 1,
+                (Delivery::Waiting, _) => {}
+            }
+        }
+        counts
+    }
+}
+
+impl Counts {
+    /// What the line over the list says once the reply is sent: each place that has a row, in the order of how good it is, and none that has not.
+    pub fn words(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if self.received > 0 {
+            parts.push(tr_f!("{n} received", n = self.received));
+        }
+        if self.queued > 0 {
+            parts.push(tr_f!("{n} queued", n = self.queued));
+        }
+        if self.sending > 0 {
+            parts.push(tr_f!("{n} sending", n = self.sending));
+        }
+        if self.refused > 0 {
+            parts.push(tr_f!("{n} not sent", n = self.refused));
+        }
+        if self.unknown > 0 {
+            parts.push(tr_f!("{n} may not have arrived", n = self.unknown));
+        }
+        if self.left_out > 0 {
+            parts.push(tr_f!("{n} left out", n = self.left_out));
+        }
+        parts.join(" \u{b7} ")
+    }
+}
+
+#[cfg(test)]
+#[path = "reply_group_tests.rs"]
+mod tests;

@@ -48,6 +48,12 @@ impl ChatView {
     /// What the Thread is, as a conversation asks (`Facts`): every reason that the typed way would stop a message is one of them, so that words that cannot go are kept for the
     /// person at once and are never queued, steered in or put to the composer.
     pub(crate) fn voice_facts(&self, cx: &App) -> Facts {
+        self.facts_with(self.isolation_now(cx).is_some_and(|isolation| isolation.worktree || isolation.making.is_some()), cx)
+    }
+
+    /// `voice_facts` for a caller that has read already whether the first message of this Thread waits for a choice of where its work goes (`first_choice`). A window that asks many Threads
+    /// from inside one of its own updates cannot have each of them read it again: `isolation_now` reads the window.
+    pub(crate) fn facts_with(&self, first_choice: bool, cx: &App) -> Facts {
         let terminal = self.terminal.read(cx);
         let Some(log) = terminal.chat().filter(|log| !log.agentless) else {
             return Facts { takes_text: false, ..Facts::open() };
@@ -65,7 +71,7 @@ impl ChatView {
             // The card of the question and the line of the log say the same, and either is enough: what is said does not answer it.
             ask_waits: log.asked().is_some() || self.ask_now(cx).is_some(),
             budget_stops: self.words_wait(),
-            first_choice: self.isolation_now(cx).is_some_and(|isolation| isolation.worktree || isolation.making.is_some()),
+            first_choice,
             // Where a message may go beside the turn, as the session says it (only asked while a turn is at work: there is nothing to be beside before).
             at_work: if working { self.voice_at_work(false, cx) } else { Default::default() },
         }
