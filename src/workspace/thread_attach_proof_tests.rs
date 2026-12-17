@@ -7,6 +7,7 @@
 use super::*;
 use crate::chat::{AskKind, Event, Input};
 use crate::chat_ui::ChatView;
+use crate::testkit::steps::with;
 use crate::wire::Request;
 use crate::workspace::thread_attach_kit_tests::MARKER;
 use std::collections::BTreeMap;
@@ -611,4 +612,209 @@ fn after_the_move_the_tab_stands_with_its_project_and_the_ordinary_ways_with_the
     assert_eq!(std::fs::read_to_string(scene.folder.join("idea.md")).unwrap(), "idea 3", "what the agent wrote before the move stays where it was written");
     assert_eq!(std::fs::read_to_string(scene.project.join(PLAN)).unwrap(), "ALPHA plan", "and the project is as it was");
     assert!(!panes_of(cx, &scene.workspace).contains(&begun), "the Thread's pane went with its tab");
+}
+
+/// The panes of `workspace` that were asked of the server to work in `folder`, in the order of their numbers.
+fn panes_in(cx: &mut TestAppContext, workspace: &Entity<Workspace>, folder: &Path) -> Vec<PaneId> {
+    workspace.read_with(cx, |ws, cx| {
+        let mut found: Vec<PaneId> = ws.panes.iter().filter(|(_, pane)| pane.terminal.read(cx).asked_in.as_deref() == Some(folder)).map(|(id, _)| *id).collect();
+        found.sort_unstable();
+        found
+    })
+}
+
+/// The person presses Send in the Thread whose field is `chat`: what is written there is said to the agent, as Return says it.
+fn press_send(cx: &mut TestAppContext, scene: &Scene, chat: &Entity<ChatView>) {
+    cx.update_window(scene.handle, |_, window, cx| chat.update(cx, |chat, cx| chat.send_written(window, cx))).expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// The messages among what was said to a program, each as its words and the number of files that went along with it.
+fn messages_of(said: &[Input]) -> Vec<(String, usize)> {
+    said.iter().filter_map(|input| if let Input::Say { text, files } = input { Some((text.clone(), files.len())) } else { None }).collect()
+}
+
+/// What the layout `state` says of the agent that stood in the pane `pane`: its record, and the words of the tab that holds it.
+fn record_in(state: &serde_json::Value, pane: PaneId) -> Option<(serde_json::Value, String)> {
+    let tab = state["tabs"].as_array()?.iter().find(|tab| tab["agents"].get(pane.to_string()).is_some())?;
+    Some((tab["agents"][pane.to_string()].clone(), tab.to_string()))
+}
+
+#[gpui_kit::test]
+fn what_is_in_the_field_is_said_to_the_agent_once_when_it_is_sent_after_a_move_that_failed_and_after_one_that_went_on(cx: &mut TestAppContext) {
+    for goes_on in [false, true] {
+        let name = if goes_on { "attach-said-on" } else { "attach-said-off" };
+        let _drafts = crate::testkit::scrollsave::use_test_draft_dir(name);
+        // No server is there to take what a Thread says: the link is counted as up, so that what the person sends is sent (`Terminal::send_chat`) and leaves the field.
+        let _link = crate::terminal::pretend_link_up();
+        let scene = scene(cx, name, "Codex");
+        let sheet = Scratch::new("attach-said-sheet");
+        let file = sheet.create().join("Отчёт за декабрь.csv");
+        std::fs::write(&file, "a,b\n1,2\n").unwrap();
+        let file_text = file.to_string_lossy().into_owned();
+        let old = terminal_of(cx, &scene.workspace, scene.pane);
+        let chat = chat_of(cx, &scene.workspace, scene.pane);
+        cx.update_window(scene.handle, |_, window, cx| {
+            chat.update(cx, |chat, cx| {
+                chat.type_text(WORDS, window, cx);
+                chat.attach(std::slice::from_ref(&file), cx);
+            })
+        })
+        .expect("the window is open");
+
+        let (begun, terminal) = pick(cx, &scene, &scene.project).expect("a program was begun");
+        let way = if goes_on { Way::Follows } else { Way::Ends };
+        scene.stand_in.comes_up_in(cx, &terminal, begun, &way);
+        look(cx, 4);
+        // The Thread that is in front now is the one that the person sends from; the program that is not its own is the one that must hear nothing.
+        let here = if goes_on { begun } else { scene.pane };
+        assert_eq!(front_of(cx, &scene.workspace, scene.tab), here, "{name}");
+        let (program, other) = if goes_on { (terminal_of(cx, &scene.workspace, begun), old.clone()) } else { (old.clone(), terminal.clone()) };
+        let field = chat_of(cx, &scene.workspace, here);
+        assert_eq!(field_of(cx, &field), (WORDS.to_string(), vec![file_text.clone()]), "{name}: the words and the file are in the field, to be sent");
+        assert!(spoken_to(cx, &program).is_empty() && spoken_to(cx, &other).is_empty(), "{name}: the move said nothing to either program");
+
+        press_send(cx, &scene, &field);
+        assert_eq!(messages_of(&spoken_to(cx, &program)), vec![(WORDS.to_string(), 1)], "{name}: the message went to the agent of the Thread once, with its file");
+        assert!(spoken_to(cx, &other).is_empty(), "{name}: and to no other program");
+        assert_eq!(field_of(cx, &field), (String::new(), Vec::new()), "{name}: the field is empty once the message is sent");
+        // A second press has nothing in the field to send.
+        press_send(cx, &scene, &field);
+        assert_eq!(spoken_to(cx, &program).len(), 1, "{name}: a second press said nothing more: {:?}", spoken_to(cx, &program));
+        assert!(spoken_to(cx, &other).is_empty(), "{name}");
+        assert!(file.is_file(), "{name}: the file that went along is where it was");
+    }
+}
+
+#[gpui_kit::test]
+fn a_window_that_restores_the_moved_thread_with_its_agent_found_begins_it_in_the_project_at_its_session_and_the_talk_and_the_message_after_the_move_are_there_once(cx: &mut TestAppContext) {
+    let scene = scene(cx, "attach-restore-known", "Codex");
+    let sheet = Scratch::new("attach-restore-sheet");
+    let file = sheet.create().join("Таблица за декабрь.csv");
+    std::fs::write(&file, "a,b\n1,2\n").unwrap();
+    let file_text = file.to_string_lossy().into_owned();
+    scene.stand_in.talks_with(cx, &scene.workspace, scene.pane, "Look at the sheet", "It has two columns.", std::slice::from_ref(&file_text));
+    std::fs::write(scene.folder.join("idea.md"), "idea 3").unwrap();
+    let rows = user_rows(cx, &scene.workspace, scene.pane);
+    let (begun, session) = gone_on(cx, &scene);
+    scene.stand_in.receives(begun, NEXT).expect("the stand-in is up");
+    cx.run_until_parked();
+    let mut state = layout_of(cx, &scene.workspace);
+    state["server_id"] = serde_json::json!(4_000_000_042_u64);
+    let state: State = serde_json::from_value(state).expect("a layout this build reads");
+    let Scene { _no_path, _guard, workspace: _, project, folder, stand_in, .. } = scene;
+    // The window that is restored takes the window lock of its own: the first window's is given back before.
+    drop(_guard);
+    let (_guard2, _handle2, restored_window) = restored_with(cx, state, &["codex", "npx"]);
+    cx.run_until_parked();
+
+    let panes = panes_in(cx, &restored_window, &project);
+    assert_eq!(panes.len(), 1, "one pane of the restored window was started in the project: {panes:?}");
+    assert!(panes_in(cx, &restored_window, &folder).is_empty(), "and none in the first folder");
+    let pane = panes[0];
+    let launch = stand_in.launch_of(cx, &restored_window, pane);
+    assert_eq!(launch.folder, Some(project.clone()), "it is begun in the project");
+    assert_eq!(launch.resumes.as_deref(), Some(session.as_str()), "and its line asks for the session of the Thread: {}", launch.line);
+    assert!(!launch.line.contains("--held"), "with no hold in it: {}", launch.line);
+
+    // The agent comes up in the project and tells the session again, as one does that has the session on its disk.
+    stand_in.comes_up(cx, &restored_window, pane, &Way::Follows).expect("the stand-in came up in the restored pane");
+    look(cx, 3);
+    let mut told = rows.clone();
+    told.push((NEXT.to_string(), Vec::new()));
+    assert_eq!(user_rows(cx, &restored_window, pane), told, "the talk is back as it stood, with the files that went with its messages, and the message that was sent after the move is in it once");
+    let program = terminal_of(cx, &restored_window, pane);
+    assert!(spoken_to(cx, &program).is_empty(), "the window said nothing to the agent by itself");
+    assert_eq!(StandIn::marked_in(&project).len(), 1, "the project holds the one line that the message after the move left, and no other");
+    assert!(StandIn::marked_in(&folder).is_empty(), "and the first folder none");
+    assert_eq!(std::fs::read_to_string(folder.join("idea.md")).unwrap(), "idea 3", "what the agent wrote in the first folder is where it was written");
+    assert!(file.is_file(), "and so is the file that went along with a message");
+
+    // The layout that this window writes in its turn names the project and the session, with no hold in the line, and not the first folder.
+    let state = layout_of(cx, &restored_window);
+    let (agent, text) = record_in(&state, pane).unwrap_or_else(|| panic!("the layout has the record of the Thread: {state}"));
+    assert_eq!(agent["session"], session.as_str(), "{agent}");
+    assert_eq!(agent["chat"], true, "{agent}");
+    assert!(!agent["command"].as_str().unwrap_or_default().contains("--held"), "{agent}");
+    assert!(text.contains(&in_layout(&project)), "the project is the folder of the tab: {text}");
+    assert!(!text.contains(&in_layout(&folder)), "and the first folder is named nowhere in it: {text}");
+}
+
+#[gpui_kit::test]
+fn a_window_that_restores_the_moved_thread_with_its_agent_missing_starts_no_program_and_keeps_the_record_in_the_project(cx: &mut TestAppContext) {
+    let scene = scene(cx, "attach-restore-missing", "Codex");
+    std::fs::write(scene.folder.join("idea.md"), "idea 3").unwrap();
+    let (_begun, session) = gone_on(cx, &scene);
+    cx.run_until_parked();
+    let mut state = layout_of(cx, &scene.workspace);
+    state["server_id"] = serde_json::json!(4_000_000_043_u64);
+    let state: State = serde_json::from_value(state).expect("a layout this build reads");
+    let Scene { _no_path, _guard, workspace: _, project, folder, .. } = scene;
+    drop(_guard);
+    // Nothing of the agent is on the computer that restores the layout: the lookups of this test look in a folder of their own that is empty (`programs_first::alone`), and the window has heard
+    // of no program, whatever the computer under the test has.
+    let _alone = crate::testkit::programs_first::alone();
+    let (_guard2, _handle2, restored_window) = restored_with(cx, state, &[]);
+    cx.run_until_parked();
+
+    let panes = panes_in(cx, &restored_window, &project);
+    assert_eq!(panes.len(), 1, "one pane of the restored window was made in the project: {panes:?}");
+    assert!(panes_in(cx, &restored_window, &folder).is_empty(), "and none in the first folder");
+    let pane = panes[0];
+    let program = terminal_of(cx, &restored_window, pane);
+    let (line, ended_unopened) = cx.update(|cx| {
+        let terminal = program.read(cx);
+        (terminal.initial_command().map(str::to_string), terminal.chat().is_some_and(|log| log.over && !log.ready))
+    });
+    assert_eq!(line, None, "no program was begun for it: the agent is not there to be run");
+    assert!(ended_unopened, "the Thread stands as the one of an agent that could not be opened");
+    assert!(spoken_to(cx, &program).is_empty(), "nothing was said to any program");
+    assert_eq!(std::fs::read_to_string(folder.join("idea.md")).unwrap(), "idea 3", "the first folder is as the agent left it");
+    assert!(StandIn::marked_in(&project).is_empty() && StandIn::marked_in(&folder).is_empty(), "and nothing was done in either folder");
+
+    // The card keeps the record, so that the next layout still says what stood here until the person answers it: the project and the session, and not the first folder.
+    let state = layout_of(cx, &restored_window);
+    let (agent, text) = record_in(&state, pane).unwrap_or_else(|| panic!("the layout still has the record of the Thread: {state}"));
+    assert_eq!(agent["session"], session.as_str(), "{agent}");
+    assert_eq!(agent["chat"], true, "{agent}");
+    assert!(text.contains(&in_layout(&project)), "the project is the folder of the tab: {text}");
+    assert!(!text.contains(&in_layout(&folder)), "and the first folder is named nowhere in it: {text}");
+}
+
+#[gpui_kit::test]
+fn a_thread_that_went_back_to_an_agent_is_begun_again_by_a_window_that_restores_it_at_its_session_and_with_no_hold(cx: &mut TestAppContext) {
+    let scene = scene(cx, "attach-restore-returned", "Codex");
+    let session = scene.workspace.read_with(cx, |ws, cx| ws.thread_standing(scene.tab, cx)).unwrap().session.expect("the agent said its session");
+    // The Thread goes back to the agent that was in it, as a switch back to that agent does it: the pane that takes the place of the old one is begun by the line that says the hold.
+    let (old, first) = (scene.pane, scene.folder.clone());
+    let back = with(cx, scene.handle, &scene.workspace, |ws, window, cx| {
+        let (kept, base) = {
+            let terminal = ws.panes[&old].terminal.read(cx);
+            let rows: Vec<(chat::Item, String)> = terminal.chat().map(|log| log.items.iter().map(|item| (item.clone(), "Codex".to_string())).collect()).unwrap_or_default();
+            (rows, terminal.chat_command().expect("the Thread was begun as a Thread").to_string())
+        };
+        let go = super::super::return_trip::line_back(&base, "Codex", &session).expect("a line that goes back to the session");
+        let new = ws.replace_chat_in_pane(old, &go, Some(first), "Codex".to_string(), &kept, String::new(), None, None, window, cx).expect("the pane is replaced");
+        ws.panes[&new].terminal.update(cx, |terminal, _| terminal.goes_back_to(&session));
+        new
+    });
+    let up = scene.stand_in.comes_up(cx, &scene.workspace, back, &Way::Silent).expect("the agent came up");
+    assert_eq!(up.session, session, "in the session that it was asked to go back to");
+    scene.stand_in.talks(cx, &scene.workspace, back, "Go with idea 3 after all", "Decided.");
+    let begun_with = terminal_of(cx, &scene.workspace, back).read_with(cx, |terminal, _| terminal.initial_command().map(str::to_string));
+    assert!(begun_with.as_deref().is_some_and(|line| line.contains("--held")), "the pane of the return was begun by the line that says the hold: {begun_with:?}");
+    cx.run_until_parked();
+    let mut state = layout_of(cx, &scene.workspace);
+    state["server_id"] = serde_json::json!(4_000_000_044_u64);
+    let state: State = serde_json::from_value(state).expect("a layout this build reads");
+    let Scene { _no_path, _guard, workspace: _, folder, stand_in, .. } = scene;
+    drop(_guard);
+    let (_guard2, _handle2, restored_window) = restored_with(cx, state, &["codex", "npx"]);
+    cx.run_until_parked();
+
+    let panes = panes_in(cx, &restored_window, &folder);
+    assert_eq!(panes.len(), 1, "one pane of the restored window was started where the Thread was: {panes:?}");
+    let launch = stand_in.launch_of(cx, &restored_window, panes[0]);
+    assert_eq!(launch.resumes.as_deref(), Some(session.as_str()), "its line asks for the session of the Thread: {}", launch.line);
+    assert!(!launch.line.contains("--held"), "and no later start is given the hold: {}", launch.line);
 }

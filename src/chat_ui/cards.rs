@@ -1119,10 +1119,12 @@ fn named_files(log: &chat::ChatLog, is_file: &mut dyn FnMut(&str) -> bool) -> Ve
         }
         is_file(candidate)
     };
+    // One file may be named by its whole path and by the end of it (`src/a.rs`, with the slash that an agent writes on any system). The end is told by the folders and the name, not by the letters of the
+    // words, so that it is the end of the path where the system's slash is the other one (`Path::ends_with`).
     let same_file = |a: &str, b: &str| {
         a == b
             || (Path::new(a).file_name() == Path::new(b).file_name()
-                && (a.ends_with(b) || b.ends_with(a)))
+                && (a.ends_with(b) || b.ends_with(a) || Path::new(a).ends_with(b) || Path::new(b).ends_with(a)))
     };
     let mut files: Vec<String> = Vec::new();
     for item in log.items.iter().rev() {

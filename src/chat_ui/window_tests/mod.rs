@@ -817,6 +817,8 @@ mod find_follows_rows;
 mod find_long_thread;
 // The find of a Thread that is read while the agent's words arrive in pieces: what it counts is what a plain search of the rows counts, whether the words are typed, taken back, told again or the bar is shut in between (`find_update`).
 mod find_arrivals;
+// The draft that Control-S puts aside and the find of the Thread each keep to their own: the walk over a long Thread, the slot, the field with its selection and its files, and a restart (`find_and_draft_aside`).
+mod find_and_draft_aside;
 // A Thread's rows lie in a file while it is out of sight and unread, and come back whole where it is read: the same look, a scroll up to a filed row, the find of a word that only a filed row has (`chat::Rows`).
 mod rows_filed;
 // What the window made for the rows that are above the ones it builds (the blocks of their answers, their stops) is let go of when the built rows move on, and made again where those rows are asked for.
@@ -1064,6 +1066,8 @@ mod bad_day_cards;
 mod paste_picture_weighed;
 // A file that is there and cannot be opened is told with why and does not go along.
 mod attach_unopenable;
+// One file is one file however its path is written (the case of its letters, `\` or `/`, the `\\?\` in front), and the chip of the words that an agent wrote for it attaches it once.
+mod attach_spellings;
 // The files that `@` names: the list is read again when it is old, and it is what the ignore files and the package folders leave in.
 mod at_list_refresh;
 // What a Thread looks at on the disk to draw itself and to make its `@` list is asked away from the thread that draws (`stuck_disk`), and the files of a folder are read once for all the Threads in it (`shared_index`).

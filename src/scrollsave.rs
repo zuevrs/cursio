@@ -1046,19 +1046,15 @@ mod tests {
         let _ = fs::remove_dir_all(&state);
     }
 
-    #[cfg(unix)]
     #[test]
-    fn composer_drafts_and_chat_queues_round_trip_with_private_modes_and_caps() {
-        #[cfg(unix)]
-        use std::os::unix::fs::PermissionsExt as _;
+    fn composer_drafts_and_chat_queues_round_trip_and_are_capped() {
         let state = folder_for("drafts-queues");
         let keys = vec!["chat-session::s-1".to_string(), "chat-cwd::Claude:~/proj".to_string()];
 
-        // 1. Draft round-trip and mode 0600.
+        // 1. Draft round-trip.
         write_draft_in(&state, &keys, "half-typed prompt\nsecond line").unwrap();
         let file = draft_path(&state, &keys[0]);
-        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(fs::metadata(drafts_folder(&state)).unwrap().permissions().mode() & 0o777, 0o700);
+        assert!(file.exists());
         assert_eq!(read_draft_in(&state, &[keys[1].clone()]).as_deref(), Some("half-typed prompt\nsecond line"));
 
         // 2. Empty/whitespace draft removes the files.
@@ -1074,7 +1070,7 @@ mod tests {
         clear_draft_in(&state, &keys);
         assert_eq!(read_draft_in(&state, &keys), None);
 
-        // 4. Persisted queue round-trip, mode 0600, and clear on empty.
+        // 4. Persisted queue round-trip and clear on empty.
         let qkeys = vec!["queue-session:s-1".to_string(), "queue-cwd:Claude:/tmp/proj".to_string()];
         let items = vec![
             QueuedLine { text: "first queued".into(), files: vec!["/tmp/a.rs".into()], ..QueuedLine::default() },
@@ -1082,12 +1078,50 @@ mod tests {
         ];
         write_queue_in(&state, &qkeys, &items).unwrap();
         let qfile = queue_path(&state, &qkeys[0]);
-        assert_eq!(fs::metadata(&qfile).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(qfile.exists());
         assert_eq!(read_queue_in(&state, &[qkeys[1].clone()]), items);
         write_queue_in(&state, &qkeys, &[]).unwrap();
         assert!(!qfile.exists());
         assert!(read_queue_in(&state, &qkeys).is_empty());
 
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn composer_drafts_and_chat_queues_are_written_private() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let state = folder_for("drafts-queues-private");
+        let keys = vec!["chat-session::s-1".to_string(), "chat-cwd::Claude:~/proj".to_string()];
+        write_draft_in(&state, &keys, "half-typed prompt\nsecond line").unwrap();
+        assert_eq!(fs::metadata(draft_path(&state, &keys[0])).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(drafts_folder(&state)).unwrap().permissions().mode() & 0o777, 0o700);
+        let qkeys = vec!["queue-session:s-1".to_string(), "queue-cwd:Claude:/tmp/proj".to_string()];
+        write_queue_in(&state, &qkeys, &[QueuedLine { text: "first queued".into(), ..Default::default() }]).unwrap();
+        assert_eq!(fs::metadata(queue_path(&state, &qkeys[0])).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    /// The files of a draft, of an edit that was open and of a message that waits, spelled as a person on Windows has them (a drive, a share, backslashes, a user folder with a space, brackets, Cyrillic letters),
+    /// are read back as they were written, on whatever machine they are read.
+    #[test]
+    fn files_that_are_spelled_as_a_windows_user_has_them_come_back_as_written_in_a_draft_an_edit_and_a_queue() {
+        let state = folder_for("windows-spellings");
+        let files = [r"C:\Users\Иван Петров\Мой проект (2)\черновик (1).txt".to_string(), r"\\server\share\отчет 2026.pdf".to_string()];
+        let keys = vec!["chat-session::s-2".to_string()];
+        let draft = ChatDraft {
+            text: "see the files".into(),
+            files: files.to_vec(),
+            edits: vec![SavedEdit { ix: 3, text: "changed".into(), files: files[1..].to_vec() }],
+            open_edit: Some(3),
+            ..Default::default()
+        };
+        write_chat_draft_in(&state, &keys, &draft).unwrap();
+        assert_eq!(read_chat_draft_in(&state, &keys), Some(draft));
+        let qkeys = vec!["queue-session:s-2".to_string()];
+        let items = vec![QueuedLine { text: "first queued".into(), files: files.to_vec(), ..Default::default() }, QueuedLine { text: "second queued".into(), ..Default::default() }];
+        write_queue_in(&state, &qkeys, &items).unwrap();
+        assert_eq!(read_queue_in(&state, &qkeys), items);
         let _ = fs::remove_dir_all(&state);
     }
 }

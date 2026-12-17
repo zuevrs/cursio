@@ -133,3 +133,22 @@ fn derive_suggestions_expands_tilde_cwd_for_relative_tool_paths() {
     );
 }
 
+/// A call that read a file names it twice: by its whole path, in its details, and by the end of it, in the words that its row says (`src/a.rs`, with the slash that an agent writes on whatever
+/// system it is). It is one file, offered once and by the path that is whole, where the slashes of the system are not those of the words.
+#[test]
+fn a_file_that_a_call_names_by_its_whole_path_and_by_its_end_in_its_row_is_offered_once() {
+    let dir = crate::testkit::scratch::fresh_project("suggest-twice");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let whole = dir.join("src").join("отчёт.rs");
+    std::fs::write(&whole, "pub fn december() {}\n").unwrap();
+    let whole = whole.to_string_lossy().into_owned();
+
+    let mut log = chat::ChatLog { cwd: dir.to_string_lossy().into_owned(), ..Default::default() };
+    let title = "Read src/отчёт.rs";
+    log.apply(chat::Event::ToolBegan { id: "t1".into(), title: title.into(), kind: "read".into(), parent: None, agent: None, args: None });
+    log.apply(chat::Event::ToolEnded { id: "t1".into(), title: title.into(), ok: true, details: vec![Detail::File(whole.clone())], stopped: false });
+
+    let (files, _) = derive_suggestions(&log);
+    assert_eq!(files, vec![whole], "one chip for the one file, by the path that is whole");
+}
+

@@ -1554,7 +1554,7 @@ impl ChatView {
                 }
                 continue;
             }
-            if self.files.iter().any(|file| file.path == text) {
+            if self.goes_along(text) {
                 taken.already += 1;
                 continue;
             }
@@ -1573,7 +1573,7 @@ impl ChatView {
             // A picture that no agent takes as it is goes along as what is made of it, which is told of when it is done: what is here is only kept apart for that. No more are made than a message has room
             // for, so that a folder of photos dropped at once is not read, one after the other, for the files that would have no room in any case.
             if let Some(kind) = kind.filter(|kind| picture_files::must_be_made(path, *kind)) {
-                if to_make.iter().any(|(held, _)| held == path) {
+                if to_make.iter().any(|(held, _)| held == path || crate::os_fs::same_place(held, path)) {
                     taken.already += 1;
                     continue;
                 }
@@ -1721,6 +1721,12 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Whether the file at `path` goes along already. A file is one file by where it is, as the system tells places apart (`os_fs::same_place`): on Windows the case of its letters, a `/` for a `\` between its folders
+    /// and the `\\?\` that a program puts in front of a path that it made whole name no other file, so a file dropped twice, or dropped and then offered as a chip, goes along once.
+    fn goes_along(&self, path: &str) -> bool {
+        self.files.iter().any(|file| file.path == path || crate::os_fs::same_place(Path::new(&file.path), Path::new(path)))
+    }
+
     /// What goes along, for a test to read.
     pub fn attached(&self) -> Vec<String> {
         self.files.iter().map(|file| file.path.clone()).collect()
@@ -1810,10 +1816,12 @@ impl ChatView {
             if !exists {
                 continue;
             }
+            // The chip is no offer where pressing it would attach nothing new: the file that it names, read as the press reads it (`accept_suggested_file`), is among the files already, whichever way the
+            // agent and the system write its path.
             let already_attached = self.files.iter().any(|f| {
                 f.path == trimmed
                     || Path::new(&f.path).file_name() == Path::new(trimmed).file_name() && f.path.ends_with(trimmed)
-            });
+            }) || cards::file_named(trimmed, base.as_deref()).is_some_and(|whole| whole.to_str().is_some_and(|whole| self.goes_along(whole)));
             if already_attached || files.iter().any(|existing: &String| existing == trimmed) {
                 continue;
             }

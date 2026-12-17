@@ -135,3 +135,18 @@ fn a_folder_that_cannot_be_opened_leaves_the_terminal_and_says_so_in_one_line(cx
     assert!(matches!(told.as_slice(), [one] if one.ends_with("is not there any more.")), "{told:?}");
     gone(&notes);
 }
+
+#[gpui_kit::test]
+fn a_folder_with_a_space_brackets_and_cyrillic_letters_in_its_name_opens_as_it_was_given_and_the_terminal_that_nobody_used_goes(cx: &mut TestAppContext) {
+    // A user folder and a project folder as a person on Windows has them, in a folder of the test's own that is taken away whole.
+    let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
+    let outer = base.join(format!("cursio-start-in-folder-{}-odd", std::process::id()));
+    let folder = outer.join("Иван Петров").join("Мой проект (2)").join("app 1");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let ((_guard, handle, workspace), told) = scene(cx, folder.parent().expect("a parent"), Some("zsh"), Cwd::Home, 0);
+    start(cx, handle, &workspace, &folder);
+    assert_eq!(tabs(&workspace, cx), 1, "the folder is the only tab, and the Terminal in the home folder is gone");
+    assert_eq!(front(&workspace, cx), Some(folder.clone()), "the folder is the one that was given, byte for byte");
+    assert!(told.borrow().is_empty(), "{:?}", told.borrow());
+    let _ = std::fs::remove_dir_all(&outer);
+}

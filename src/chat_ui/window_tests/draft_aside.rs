@@ -390,6 +390,106 @@ fn more_files_aside_than_a_message_holds_come_back_up_to_the_most_and_the_rest_i
     );
 }
 
+// ---- one file past the most that a message carries ------------------------------------------------------------------------------------------------------------
+
+/// `count` files, `file-0.txt`, `file-1.txt` and so on, in a folder of one test.
+fn numbered_files(label: &str, count: usize) -> Vec<PathBuf> {
+    let dir = crate::testkit::scratch::fresh(label);
+    let names: Vec<String> = (0..count).map(|n| format!("file-{n}.txt")).collect();
+    files_in(&dir, &names.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// A draft of `put_aside` files is put aside, and one file more is written after it. First the newer draft is sent as the reply, with its file alone: the older draft is back whole, and every file of it has
+/// room, for the reply took its own away. Then the newer draft is put aside with the older one, the slot has `put_aside + 1` files, the older draft's first, and a short reply is sent: the files come back
+/// up to the most that a message carries, in the order of the slot, and the one that has no room is told, as attaching it would tell it.
+fn one_file_more_than_was_put_aside(cx: &mut TestAppContext, put_aside: usize, label: &str) {
+    let files = numbered_files(label, put_aside + 1);
+    let all: Vec<&PathBuf> = files.iter().collect();
+    let (older, newer) = files.split_at(put_aside);
+    let (_guard, handle, terminal, view) = on_a_link(cx, "Codex", true);
+    attach(cx, handle, &view, older);
+    write(cx, handle, &view, "the older draft");
+    key(cx, handle, "ctrl-s");
+    attach(cx, handle, &view, newer);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| write_and_send(&view, "the newer draft", window, cx)).unwrap();
+    cx.run_until_parked();
+    assert_eq!(said_so(), [say("the newer draft", &[&files[put_aside]])], "the reply goes with its own file and none of the older draft's");
+    assert_eq!(attached(cx, &view), paths(&all[..put_aside]), "every file of the older draft is back, in its order");
+    assert_eq!(field(cx, &view), "the older draft", "with its words");
+    assert!(all_notes(&terminal, cx).is_empty(), "nothing is told: {:?}", all_notes(&terminal, cx));
+    key(cx, handle, "ctrl-s");
+    attach(cx, handle, &view, newer);
+    write(cx, handle, &view, "the newer draft");
+    key(cx, handle, "ctrl-s");
+    assert_eq!(aside_files(cx, &view), paths(&all), "the slot keeps every file, the older draft's first");
+    forget_told();
+    cx.update_window(handle, |_, window, cx| write_and_send(&view, "a short reply", window, cx)).unwrap();
+    cx.run_until_parked();
+    assert_eq!(said_so(), [say("a short reply", &[])], "the reply goes with no file of either draft");
+    let room = all.len().min(MOST_FILES);
+    assert_eq!(attached(cx, &view), paths(&all[..room]), "the files come back up to the most that a message holds, in the order of the slot");
+    let told = if all.len() > room { vec![format!("1 file was not attached: a message can carry up to {MOST_FILES} files")] } else { Vec::new() };
+    assert_eq!(all_notes(&terminal, cx), told, "the file that has no room is told, once, and no other");
+    assert_eq!(field(cx, &view), "the older draft\n\nthe newer draft", "the words of both come back, the older first");
+    assert_eq!(aside(cx, &view), None, "the slot is empty");
+}
+
+/// The older draft is aside with `put_aside` files and the newer one, with a file more, is in the field when the window ends. The window that comes after it reads the saved draft (`with_stash`: the slot first,
+/// then the field, the files of both, the slot's first) into a field that is new: the words of both are in it, and the files up to the most that a message carries, in the order that they were saved in.
+/// A file that has no room is left out of the field; unlike the slot that brings its files back, the saved draft is read without a word of it (`draft_restore`).
+fn one_file_more_than_was_put_aside_at_a_restart(cx: &mut TestAppContext, put_aside: usize, label: &str) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir(label);
+    let files = numbered_files(label, put_aside + 1);
+    let all: Vec<&PathBuf> = files.iter().collect();
+    let (older, newer) = files.split_at(put_aside);
+    let (_guard, handle, terminal, view) = on_a_link(cx, "Codex", true);
+    attach(cx, handle, &view, older);
+    write(cx, handle, &view, "the older draft");
+    key(cx, handle, "ctrl-s");
+    attach(cx, handle, &view, newer);
+    write(cx, handle, &view, "the newer draft");
+    cx.update(|cx| view.read(cx).draft_save_now(cx));
+    // The window that comes after this one: its field is new, and the slot is not saved, only the draft is.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.stash = None;
+            view.files.clear();
+            view.composer.update(cx, |input, cx| input.set_value("", window, cx));
+            view.draft_keys.clear();
+            view.draft_edited = false;
+            view.empty = true;
+            view.draft_restore(window, cx);
+        })
+    })
+    .unwrap();
+    assert_eq!(field(cx, &view), "the older draft\n\nthe newer draft", "the words of both, the older first, each once");
+    let room = all.len().min(MOST_FILES);
+    assert_eq!(attached(cx, &view), paths(&all[..room]), "the files up to the most that a message holds, in the order that they were saved in");
+    assert_eq!(aside(cx, &view), None, "the slot is empty: nothing is in the field and in the slot at once");
+    assert!(all_notes(&terminal, cx).is_empty(), "the saved draft is read without a note: {:?}", all_notes(&terminal, cx));
+}
+
+#[gpui_kit::test]
+fn eight_files_aside_and_one_written_after_them_come_back_as_eight_and_the_ninth_is_told(cx: &mut TestAppContext) {
+    one_file_more_than_was_put_aside(cx, MOST_FILES, "draft-aside-nine");
+}
+
+#[gpui_kit::test]
+fn seven_files_aside_and_one_written_after_them_come_back_as_eight_and_nothing_is_told(cx: &mut TestAppContext) {
+    one_file_more_than_was_put_aside(cx, MOST_FILES - 1, "draft-aside-eight");
+}
+
+#[gpui_kit::test]
+fn eight_files_aside_and_one_in_the_field_are_eight_in_the_field_after_a_restart_and_the_ninth_is_left_out(cx: &mut TestAppContext) {
+    one_file_more_than_was_put_aside_at_a_restart(cx, MOST_FILES, "draft-aside-nine-restart");
+}
+
+#[gpui_kit::test]
+fn seven_files_aside_and_one_in_the_field_are_all_eight_in_the_field_after_a_restart(cx: &mut TestAppContext) {
+    one_file_more_than_was_put_aside_at_a_restart(cx, MOST_FILES - 1, "draft-aside-eight-restart");
+}
+
 #[gpui_kit::test]
 fn a_picture_that_the_agent_takes_only_as_a_path_is_an_offer_of_the_draft_and_not_of_the_reply(cx: &mut TestAppContext) {
     let dir = crate::testkit::scratch::fresh("draft-aside-offers");
@@ -595,4 +695,52 @@ fn a_command_that_a_person_gave_the_key_in_the_thread_keeps_it_and_one_in_a_plac
     write(cx, handle, &view, "more words");
     key(cx, handle, "ctrl-s");
     assert_eq!((field(cx, &view).as_str(), aside(cx, &view), ran.get()), ("more words", None, 1), "the person's command ran, once, and the draft was not put aside by it");
+}
+
+// ---- files with the names a person on Windows has ----------------------------------------------------------------------------------------------------------
+
+/// A space, brackets, Cyrillic letters, an em dash, a letter with its accent and a name of the far east: names that a Windows user folder holds and that no shortcut over the bytes of a path survives.
+const NAMES_OF_WINDOWS: [&str; 3] = ["Мой отчет (финал) 1.txt", "plan with spaces \u{2014} v2.txt", "Ünïcödé 日本語.txt"];
+
+#[gpui_kit::test]
+fn files_of_odd_names_go_aside_and_come_back_after_a_reply_and_after_each_restart_in_their_order_once(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("draft-aside-odd-names");
+    let dir = crate::testkit::scratch::fresh("draft-aside-odd-names-files");
+    let files = files_in(&dir, &NAMES_OF_WINDOWS);
+    let reply_file = files_in(&dir, &["ответ (1).txt"]).remove(0);
+    let (_guard, handle, view) = in_the_field(cx, "Codex");
+    attach(cx, handle, &view, &files[..2]);
+    write_selecting(cx, handle, &view, ODD, the_word());
+    key(cx, handle, "ctrl-s");
+    assert_eq!((aside(cx, &view).as_deref(), aside_files(cx, &view)), (Some(ODD), paths(&[&files[0], &files[1]])), "the draft is in the slot with its two files, named as they are");
+    // A reply with a file of its own goes alone, and the draft is in the field again with both files in their order and the word selected that was.
+    attach(cx, handle, &view, std::slice::from_ref(&reply_file));
+    cx.update_window(handle, |_, window, cx| write_and_send(&view, "first this", window, cx)).unwrap();
+    cx.run_until_parked();
+    assert_eq!(said_so(), [say("first this", &[&reply_file])], "the reply goes with its own file and none of the draft's");
+    assert_eq!((field(cx, &view).as_str(), attached(cx, &view)), (ODD, paths(&[&files[0], &files[1]])), "the draft is back with its files");
+    assert_eq!(selected(cx, &view), the_word(), "with what was selected, selected");
+    // The draft goes aside once more, and a third file is attached to the words that follow it: a restart finds both, and a second restart finds what the first one left, each once.
+    key(cx, handle, "ctrl-s");
+    attach(cx, handle, &view, &files[2..]);
+    write(cx, handle, &view, "half a reply");
+    let all = paths(&[&files[0], &files[1], &files[2]]);
+    for restart in 1..=2 {
+        cx.update(|cx| view.read(cx).draft_save_now(cx));
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                view.stash = None;
+                view.files.clear();
+                view.composer.update(cx, |input, cx| input.set_value("", window, cx));
+                view.draft_keys.clear();
+                view.draft_edited = false;
+                view.empty = true;
+                view.draft_restore(window, cx);
+            })
+        })
+        .unwrap();
+        assert_eq!(field(cx, &view), format!("{ODD}\n\nhalf a reply"), "restart {restart}: the words of both, the draft first, each once");
+        assert_eq!(attached(cx, &view), all, "restart {restart}: the files of both, in their order, each once, named as they are");
+        assert_eq!(aside(cx, &view), None, "restart {restart}: nothing is in the field and in the slot at once");
+    }
 }

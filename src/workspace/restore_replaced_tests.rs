@@ -43,7 +43,12 @@ fn running(pane: u32, replaced: &[u32]) -> PaneInfo {
 
 /// A window that restores `state` over the server that runs `live`, as a window does when it starts.
 fn comes_back(cx: &mut TestAppContext, tabs: Vec<TabState>, live: Vec<PaneInfo>) -> Scene {
-    let state = State { server_id: SERVER, active: 0, tabs, ..State::default() };
+    comes_back_in_front(cx, tabs, live, 0)
+}
+
+/// `comes_back`, where the tab that stood in front when the window went away was the `front`th of the layout.
+fn comes_back_in_front(cx: &mut TestAppContext, tabs: Vec<TabState>, live: Vec<PaneInfo>, front: usize) -> Scene {
+    let state = State { server_id: SERVER, active: front, tabs, ..State::default() };
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.builtin_agents = Some(false);
@@ -69,6 +74,20 @@ fn first_tab(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<PaneId> {
 /// How many panes of the window carry the line that says a layout was mended.
 fn told(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
     cx.update(|cx| view.read(cx).panes.values().filter(|pane| pane.note.as_ref().is_some_and(|note| note.text == mend::LINE)).count())
+}
+
+#[gpui_kit::test]
+fn the_tab_that_was_in_front_is_in_front_again_when_a_tab_before_it_is_gone(cx: &mut TestAppContext) {
+    // The layout names 10, 11 and 12 and the second tab was in front. The server has ended 10 while the window was away, so the first tab is left out and the second is the first of the row.
+    let tabs = vec![saved(10, "one"), saved(11, "two"), saved(12, "three")];
+    let live = vec![running(11, &[]), running(12, &[])];
+    let (_guard, _handle, view) = comes_back_in_front(cx, tabs, live, 1);
+    assert_eq!(row(cx, &view), [(11, Some("two".to_string())), (12, Some("three".to_string()))]);
+    let front = cx.update(|cx| {
+        let ws = view.read(cx);
+        ws.tabs[ws.active].name.clone()
+    });
+    assert_eq!(front.as_deref(), Some("two"), "the tab that was in front is in front, and not the one that took its place in the row");
 }
 
 #[gpui_kit::test]

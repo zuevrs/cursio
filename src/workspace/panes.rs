@@ -457,19 +457,23 @@ impl Workspace {
         } else {
             HashMap::new()
         };
+        // Where each tab that is kept stood in the saved row (a card of the pile stood in none): a tab that is left out moves the ones after it up, so the tab that was in front is found by the place that it had.
+        let mut kept_at: Vec<usize> = Vec::new();
         let put_right: Vec<(TabState, bool)> = if self.persist {
             state
                 .tabs
                 .iter()
                 .map(|tab| (tab, false))
                 .chain(state.parked.iter().map(|card| (card, true)))
-                .filter_map(|(tab, parked)| {
+                .enumerate()
+                .filter_map(|(at, (tab, parked))| {
                     let (tab, changed) = crate::config::mend::tab(
                         tab,
                         &|pane| !same_server || live.contains_key(&pane) || replaced_by.contains_key(&pane) || (remake_agents && tab.agents.contains_key(&pane)) || unstarted.contains(&pane),
                         &mut used,
                     )?;
                     mended.add(changed);
+                    kept_at.push(if parked { usize::MAX } else { at });
                     Some((tab, parked))
                 })
                 .collect()
@@ -492,7 +496,8 @@ impl Workspace {
             HashMap::new()
         };
         let mut all_mapped: HashMap<u32, PaneId> = HashMap::new();
-        for (tab, parked) in saved {
+        let mut front_tab = None;
+        for (put, (tab, parked)) in saved.into_iter().enumerate() {
             // What the user marked the panes with goes to the panes they are now.
             let mut marked: Vec<(PaneId, Mark)> = Vec::new();
             // Which pane each saved one became: a new server has new panes for them.
@@ -731,6 +736,9 @@ impl Workspace {
                 pinned: tab.pinned,
                 zoomed,
             });
+            if !parked && kept_at.get(put) == Some(&state.active) {
+                front_tab = Some(id);
+            }
             // What the panel at the right was for this tab comes back with it (`panel_memory`); a card of the pile has no panel.
             if !parked && let Some(saved) = &tab.panel {
                 self.files.memory.restore(id, saved);
@@ -758,7 +766,8 @@ impl Workspace {
         // The pages that the Browser had open wait for its web view, which opens them (`browser_view::native_pane::sleep`).
         self.browser_pages_restored(state.browser_pages.as_ref());
         // The pinned tabs stand first. A layout written by hand, or by a version that had none, may not have them so.
-        let front = self.tabs.get(state.active.min(self.tabs.len().saturating_sub(1))).map(|tab| tab.id);
+        // The tab that was in front is the one that stood at `state.active` in the saved row. Where that tab is left out (its panes are gone) the place is read in the row that is made, as it always was.
+        let front = front_tab.or_else(|| self.tabs.get(state.active.min(self.tabs.len().saturating_sub(1))).map(|tab| tab.id));
         let flags: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
         let order = tabs::pinned_first(&flags);
         if order.iter().enumerate().any(|(now, was)| now != *was) {

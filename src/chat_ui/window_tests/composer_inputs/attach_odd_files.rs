@@ -1,7 +1,7 @@
 //! Files of every odd name and kind that a disk has, dropped or picked for the field (`attach`): each goes along with the message or is refused in a line that names it, none goes without a word,
 //! and none goes twice. A folder is no file: dropped, it is its path in the words of the message, quoted as any path with a space or a quote in it is.
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use super::*;
 
 #[cfg(unix)]
@@ -78,4 +78,64 @@ fn a_file_of_any_odd_name_or_kind_goes_along_or_is_refused_in_a_line_that_names_
     })
     .unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+}
+
+/// What a disk of Windows has, dropped or picked for the field as the test above does for a Unix (`attach`): the names that a person's disk has (a space, brackets, a percent sign, Cyrillic letters, a family of
+/// emoji, the marks of a shell, a name that begins with a dot), a file with nothing in it, a file that is not there, a file over the most that a message holds and a file that another program holds shut. Each goes
+/// along or is refused in a line that names it and says why, none goes without a word, and none goes twice.
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_file_of_any_name_or_state_that_a_disk_of_windows_has_goes_along_or_is_refused_in_a_line_that_names_it(cx: &mut TestAppContext) {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![Event::Takes { image: true }]);
+    let dir = crate::testkit::scratch::fresh("attach-odd-windows");
+    let file = |name: &str, body: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, body).unwrap();
+        path
+    };
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+
+    let goes = [
+        file("a name with spaces (2) [x] 100%.txt", "words"),
+        file("Привет, мир.txt", "слова"),
+        file("👨\u{200d}👩\u{200d}👧\u{200d}👦 семья.txt", "words"),
+        file(".dot & $money ^caret !bang 'quote'.txt", "words"),
+        file("empty.txt", ""),
+    ];
+    let huge = dir.join("huge.bin");
+    std::fs::File::create(&huge).unwrap().set_len(crate::chat::MOST_FILE + 1).unwrap();
+    let shut = file("shut.txt", "words");
+    // Another program has it open and lets no one read it for as long as it does.
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&shut).unwrap();
+    let refused = vec![("missing.txt".to_string(), dir.join("missing.txt")), ("huge.bin".to_string(), huge.clone()), ("shut.txt".to_string(), shut)];
+
+    cx.update_window(handle, |_, window, cx| {
+        for path in goes.iter().chain(refused.iter().map(|(_, path)| path)) {
+            view.update(cx, |view, cx| view.attach(std::slice::from_ref(path), cx));
+        }
+        // The same files once more are the same files.
+        view.update(cx, |view, cx| view.attach(&goes[..2], cx));
+        let expected: Vec<String> = goes.iter().map(|path| text(path)).collect();
+        assert_eq!(view.read(cx).attached(), expected);
+
+        let said = notes(&terminal, cx);
+        let refusals: Vec<&String> = said.iter().filter(|note| note.contains("not attached")).collect();
+        for (name, _) in &refused {
+            assert!(refusals.iter().any(|note| note.contains(name.as_str())), "no line names {name}: {said:?}");
+        }
+        assert_eq!(refusals.len(), refused.len(), "one line for each refusal and none for a file that went along: {said:?}");
+        assert!(refusals.iter().any(|note| note.contains("another program is using it")), "the file that is held shut says why: {said:?}");
+
+        // A folder is its path in the words, quoted as a path with a space in it is, and what goes along with the message is untouched by it.
+        let folder = dir.join("a folder (x) y");
+        std::fs::create_dir(&folder).unwrap();
+        view.update(cx, |view, cx| view.drop_paths(std::slice::from_ref(&folder), window, cx));
+        assert_eq!(view.read(cx).draft(cx), path_words(std::slice::from_ref(&folder)));
+        assert_eq!(view.read(cx).attached().len(), expected.len());
+    })
+    .unwrap();
+    drop(held);
+    let _ = std::fs::remove_file(&huge);
 }

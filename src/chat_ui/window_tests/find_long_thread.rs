@@ -14,7 +14,7 @@ fn answer(turn: usize) -> String {
 }
 
 /// `turns` turns: a message, an answer and the end of the turn each, so three items for each turn.
-fn told(turns: usize) -> Vec<Event> {
+pub(super) fn told(turns: usize) -> Vec<Event> {
     let mut said = Vec::with_capacity(turns * 3);
     for turn in 0..turns {
         said.push(Event::User { text: format!("Ход {turn}: слияние веток {turn} and the merge of its folds"), queued: false, files: Vec::new() });
@@ -39,12 +39,12 @@ fn told_with_a_call_at_work(turns: usize) -> Vec<Event> {
 }
 
 /// The items of the conversation as it stands.
-fn items_of(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<Item> {
+pub(super) fn items_of(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<Item> {
     cx.update(|cx| terminal.read(cx).chat().expect("a conversation").items.to_vec())
 }
 
 /// What the bar says: how many rows say the words, how many places they say them in, its count and the row that is looked at.
-fn bar(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (usize, usize, String, Option<usize>) {
+pub(super) fn bar(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (usize, usize, String, Option<usize>) {
     cx.update(|cx| {
         let find = &view.read(cx).find;
         (find.count(), find.places(), find.label(), find.item())
@@ -53,7 +53,7 @@ fn bar(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (usize, usize, Strin
 
 /// The turns of the find that the window goes on with between its frames, one for each moment that passes (a moment of one millisecond is the time between two turns), until every row
 /// is read: how many moments it took.
-fn read_through(cx: &mut TestAppContext, view: &Entity<ChatView>) -> usize {
+pub(super) fn read_through(cx: &mut TestAppContext, view: &Entity<ChatView>) -> usize {
     let mut moments = 0;
     while cx.update(|cx| view.read(cx).find.is_pending()) {
         moment(cx, 1);
@@ -92,7 +92,7 @@ fn state(cx: &mut TestAppContext, terminal: &Entity<Terminal>, view: &Entity<Cha
 }
 
 /// `words` are typed in the bar, as the input method does, and the bar is told as the field tells it.
-fn type_in_the_bar(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, words: &str) {
+pub(super) fn type_in_the_bar(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, words: &str) {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             view.find_type(words, window, cx);
@@ -103,12 +103,12 @@ fn type_in_the_bar(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
 }
 
 /// What is in the field of the Thread and which files go along with it.
-fn field(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (String, Vec<String>) {
+pub(super) fn field(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (String, Vec<String>) {
     cx.update(|cx| (view.read(cx).draft(cx), view.read(cx).attached()))
 }
 
 /// Where the Thread is read (the message at the top of the list, none at its end) and whether the list goes with its end.
-fn reading(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (Option<usize>, bool) {
+pub(super) fn reading(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (Option<usize>, bool) {
     cx.update(|cx| (view.read(cx).reading_place(cx), view.read(cx).list.read(cx).is_following_tail()))
 }
 

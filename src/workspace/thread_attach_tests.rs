@@ -499,9 +499,17 @@ fn in_layout(path: &Path) -> String {
 
 /// A window that restores `state` as one does that a new server's layout is restored into (`Workspace::restore`): its panes are stand-ins and nothing is spawned.
 fn restored(cx: &mut TestAppContext, state: State) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    restored_with(cx, state, &[])
+}
+
+/// The same, on a computer that has the programs `found` (as the window has heard of them): an agent that is among them is begun again where it was, and one that is not stands as the card of an
+/// agent that is not there.
+fn restored_with(cx: &mut TestAppContext, state: State, found: &[&str]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    let found: Vec<String> = found.iter().map(|program| program.to_string()).collect();
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.builtin_agents = Some(false);
+        ws.found = found.into_iter().collect();
         ws.persist = true;
         ws.restore(&state, window, cx);
         ws.save_task = None;

@@ -550,3 +550,96 @@ fn the_draft_that_is_saved_while_a_message_is_changed_holds_the_draft_and_the_me
     })
     .unwrap();
 }
+
+// ---- a window that ends in the middle of a change, at the most that a message carries -----------------------------------------------------------------------
+
+/// A window that ends while a message is changed, and the window that comes after it. The draft that stood in the field when the message was taken back had `held` files, and the message has one: what is
+/// saved has the words and the files of both, the draft's first (`with_apart`), and the field of the new window is given them up to the most that a message carries, in that order. A file that has no room
+/// is left out without a word (`draft_restore`), and it is the message's, which is last.
+fn a_window_that_ends_in_the_middle_of_a_change(cx: &mut TestAppContext, held: usize, label: &str) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir(label);
+    let draft: Vec<PathBuf> = (0..held).map(|n| a_file(&format!("{label}-{n}.txt"))).collect();
+    let draft_files: Vec<&PathBuf> = draft.iter().collect();
+    let b = a_file(&format!("{label}-b.txt"));
+    let (_guard, handle, terminal, view) = changing_two(cx, true, &[&b], "half a thought", 4, &draft_files);
+    cx.update(|cx| view.read(cx).draft_save_now(cx));
+    // The window that comes after this one: its field is new, and nothing is being changed in it.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.edit_session = None;
+            view.files.clear();
+            view.composer.update(cx, |input, cx| input.set_value("", window, cx));
+            view.draft_keys.clear();
+            view.draft_edited = false;
+            view.empty = true;
+            view.draft_restore(window, cx);
+        })
+    })
+    .unwrap();
+    let saved: Vec<&PathBuf> = draft.iter().chain(std::iter::once(&b)).collect();
+    let room = saved.len().min(MOST_FILES);
+    cx.update_window(handle, |_, _, cx| {
+        assert_eq!(view.read(cx).draft(cx), "half a thought\n\ntwo", "the words of both, the draft first");
+        assert_eq!(view.read(cx).attached(), names(&saved[..room]), "the files up to the most that a message holds, the draft's first");
+        let told: Vec<String> = terminal
+            .read(cx)
+            .chat()
+            .expect("a conversation")
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Note { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(told.is_empty(), "the saved draft is read without a note: {told:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn eight_files_of_the_draft_and_the_file_of_the_message_are_eight_in_the_field_after_a_restart_and_the_file_of_the_message_is_left_out(cx: &mut TestAppContext) {
+    a_window_that_ends_in_the_middle_of_a_change(cx, MOST_FILES, "apart-restart-nine");
+}
+
+#[gpui_kit::test]
+fn seven_files_of_the_draft_and_the_file_of_the_message_are_all_eight_in_the_field_after_a_restart(cx: &mut TestAppContext) {
+    a_window_that_ends_in_the_middle_of_a_change(cx, MOST_FILES - 1, "apart-restart-eight");
+}
+
+// ---- names of files as a person on Windows has them ----------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn files_with_a_space_brackets_and_cyrillic_letters_in_their_names_stay_with_their_own_message_and_draft_when_a_change_did_not_go_and_goes_once_on_the_next_press(cx: &mut TestAppContext) {
+    let (a, b) = (a_file("черновик (1).txt"), a_file("сообщение \u{2014} два.txt"));
+    let (link, _link) = link_you_can_break();
+    let (_guard, handle, terminal, view) = changing_two(cx, false, &[&b], "half a thought", 4, &[&a]);
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(view.read(cx).attached(), names(&[&b]), "the field has the file of the message, named as it is, and not the file of the draft");
+        rewrite(window, cx, &view, "two, changed");
+        link.set(false);
+    })
+    .unwrap();
+    press_in_the_field(cx, handle, &view, "enter");
+    assert_eq!(said_so(), vec![said("two, changed", &[&b])], "told with the file of the message, and it did not go");
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.read(cx).editing_what_was_said(), "the session stands");
+        assert_eq!(view.read(cx).attached(), names(&[&b]), "with the file of the message alone");
+        assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING], "and the Thread says that it did not go");
+        let _ = drawn_at(window, cx, 900.0);
+    })
+    .unwrap();
+    forget_told();
+    link.set(true);
+    cx.run_until_parked();
+    assert!(said_so().is_empty(), "nothing is sent again by itself: {:?}", said_so());
+    press_in_the_field(cx, handle, &view, "enter");
+    assert_eq!(said_so(), vec![said("two, changed", &[&b]), back_to_second()], "the press tells it once, with its own file, and puts it where it stood");
+    cx.update_window(handle, |_, _, cx| {
+        assert!(!view.read(cx).editing_what_was_said());
+        assert_eq!(view.read(cx).draft(cx), "half a thought");
+        assert_eq!(view.read(cx).attached(), names(&[&a]), "the draft has its own file, named as it is");
+        assert_eq!(caret(&view, cx), 4, "and its caret");
+    })
+    .unwrap();
+}
