@@ -513,7 +513,16 @@ impl Workspace {
             pane,
             tr!("The Thread did not start: select the text and ask again"),
             move |this, chat, window, cx| {
-                chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
+                // The person may have gone on to write in another pane while the Thread started (or opened a menu there): the words are in the field of the Thread all the same, and the keyboard
+                // stays where it is, for a caret put in a field takes it.
+                let keyboard_here = this.panes.get(&pane).is_some_and(|found| found.holds_keyboard(window, cx));
+                chat.update(cx, |chat, cx| {
+                    if keyboard_here {
+                        chat.add_text(&text, window, cx);
+                    } else {
+                        chat.add_text_apart(&text, window, cx);
+                    }
+                });
                 this.say_for(pane, Send::Ask(String::new()).said().to_string(), false, SETTLED, cx);
             },
             window,
