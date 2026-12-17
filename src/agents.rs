@@ -1626,6 +1626,9 @@ mod explicit_way_tests;
 // What npm leaves for an agent on a PC (the script with no ending, `.cmd` and `.ps1`) in the folders of an account with names in Cyrillic: which of the files is the program, in what order, and what a gone entry is.
 #[cfg(test)]
 mod npm_places_tests;
+// What `cmd` and Windows PowerShell run for a bare name, against the file that `find` picks for it: the order of the folders and of the endings, the shims of npm, the folder that a shell is in, and the copy that is told once.
+#[cfg(all(test, windows))]
+mod shell_search_tests;
 
 #[cfg(test)]
 mod tests {

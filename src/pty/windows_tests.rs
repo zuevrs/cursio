@@ -163,3 +163,51 @@ fn a_shell_that_is_not_there_is_told_in_words_and_no_pane_starts() {
     assert_eq!(error.to_string(), format!("cannot start {shell}: it is not there"));
     assert_eq!(error.kind(), io::ErrorKind::NotFound);
 }
+
+/// An agent that a Thread finds in a folder that the PATH of the process lacks (a folder that an installer made after this program began, or one that no PATH names, like `npm` under the roaming folder) is typed by its bare name in
+/// a pane, which has the PATH that `path_on_windows` gives: the folder of the agent is behind what the PATH of the process has. The same line in a pane that has the PATH of the process alone finds nothing, which is what the folder
+/// makes the difference of. `cmd` is typed the name, and Windows PowerShell the line that Cursio types for a shim of npm (`cmd /c NAME`).
+#[test]
+fn a_pane_finds_by_its_name_the_agent_that_a_thread_starts_from_a_folder_that_the_path_of_the_process_lacks() {
+    let work = crate::testkit::scratch::Scratch::new("pane-agent-folder");
+    let root = crate::os_fs::canonical(work.create()).expect("the folder of the test is there");
+    let bin = root.join("Ann Lee").join("AppData").join("npm");
+    std::fs::create_dir_all(&bin).unwrap();
+    crate::testkit::stage_windows::shell_script(&bin.join("agentx.cmd"), "@echo off\r\necho THE-AGENT-RAN-FROM-%~dp0\r\n");
+    // What a Thread starts: the file that Cursio finds for the name in the folders that it looks in, of which this is one.
+    let started = crate::agents::find("agentx", std::slice::from_ref(&bin)).expect("Cursio finds the shim by its name");
+    assert_eq!(started, bin.join("agentx.cmd"));
+    // The PATH of a process that began before the folder was on any PATH: the folders of the system and no more.
+    let windows = system32("cmd.exe").parent().and_then(|folder| folder.parent()).expect("the folders of the system").to_path_buf();
+    let system = format!("{};{}", windows.join("System32").display(), windows.display());
+    let folder = bin.to_string_lossy().into_owned();
+    let pane = crate::command_link::panes::path_on_windows(r"C:\Fake Apps\Cursio\cursio.exe", &system, std::slice::from_ref(&folder)).expect("the folder of the agent is put behind the PATH");
+    assert_eq!(pane, format!(r"C:\Fake Apps\Cursio;{system};{folder}"));
+    let marker = "THE-AGENT-RAN-FROM-";
+    let said_by = |shell: &std::path::Path, args: &[&str], path: &str| -> String {
+        let plan = Plan { env: vec![("PATH".to_string(), path.to_string())], args: args.iter().map(|word| word.to_string()).collect(), ..Plan::default() };
+        let spawned = spawn_shell(&shell.to_string_lossy(), None, size(), &[], false, &plan).unwrap_or_else(|error| panic!("{} did not start: {error}", shell.display()));
+        let (seen, ended) = read_to_the_end(&spawned.master);
+        assert!(ended, "{seen:?}");
+        seen
+    };
+    let ran_from_the_folder = |seen: &str| seen.contains(marker) && seen.to_lowercase().contains(&format!("{}\\", folder.to_lowercase()));
+    let cmd = system32("cmd.exe");
+    let args = ["/d", "/c", "agentx"];
+    let without = said_by(&cmd, &args, &system);
+    assert!(!without.contains(marker), "a pane that has the PATH of the process alone does not find the agent: {without:?}");
+    let with = said_by(&cmd, &args, &pane);
+    assert!(ran_from_the_folder(&with), "a pane that has the folder behind its PATH runs the shim that a Thread starts: {with:?}");
+    let powershell = system32(r"WindowsPowerShell\v1.0\powershell.exe");
+    if !powershell.is_file() {
+        println!("SKIPPED: Windows PowerShell is not at {}", powershell.display());
+        return;
+    }
+    let typed = crate::os_shell::start_line_for(&powershell, "agentx", |name| crate::agents::find(name, std::slice::from_ref(&bin)));
+    assert_eq!(typed, "cmd /c agentx", "a shim of npm is typed to PowerShell through cmd, which runs the shim and not a script beside it");
+    let args = ["-NoLogo", "-NoProfile", "-Command", typed.as_str()];
+    let without = said_by(&powershell, &args, &system);
+    assert!(!without.contains(marker), "PowerShell with the PATH of the process alone does not find the agent: {without:?}");
+    let with = said_by(&powershell, &args, &pane);
+    assert!(ran_from_the_folder(&with), "PowerShell with the folder behind its PATH runs the shim that a Thread starts: {with:?}");
+}

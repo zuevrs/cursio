@@ -424,6 +424,53 @@ fn a_pane_on_windows_has_the_folder_of_cursio_exe_first_on_its_path_once_and_no_
     assert_eq!(exe_folder_in_front(r"\\server\share\Cursio\cursio.exe", "C:\\a").as_deref(), Some(r"\\server\share\Cursio;C:\a"));
 }
 
+/// The folders where Cursio found the programs of its agents, put behind a PATH that lacks them (`agent_folders_behind`), as text like the test above: each once, after what the PATH has, so that no program of the PATH is
+/// shadowed and a Terminal finds by its bare name the program that a Thread of the same agent starts.
+#[test]
+fn the_folders_of_the_agents_that_a_path_lacks_stand_behind_it_each_once_and_what_it_has_is_not_put_again() {
+    let path = r"C:\Windows\system32;C:\Windows;C:\Program Files\Git\cmd";
+    let (local, npm) = (r"C:\Users\Ann Lee\.local\bin", r"C:\Users\Ann Lee\AppData\Roaming\npm");
+    let behind = |path: &str, folders: &[&str]| agent_folders_behind(path, &folders.iter().map(|folder| folder.to_string()).collect::<Vec<_>>());
+    assert_eq!(behind(path, &[local, npm, local]), Some(format!("{path};{local};{npm}")), "in the order that they were found, each once");
+    // Windows does not tell `C:\X` from `c:\x\`, from `"C:\X"` or from `C:/X`: a folder that the PATH has in any of them is not put again, and one that it lacks is.
+    for have in [local.to_string(), local.to_lowercase() + r"\", format!("\"{local}\""), local.replace('\\', "/")] {
+        assert_eq!(behind(&format!("{path};{have}"), &[local]), None, "{have}");
+        assert_eq!(behind(&format!("{path};{have}"), &[local, npm]), Some(format!("{path};{have};{npm}")), "{have}");
+    }
+    assert_eq!(behind(&format!("{path};"), &[npm]), Some(format!("{path};{npm}")), "a PATH that ends with a semicolon gets no empty entry");
+    // Nothing to give, or a PATH that is not there, changes nothing: a shell with no PATH finds its own.
+    assert_eq!(behind(path, &[]), None);
+    assert_eq!(behind("", &[npm]), None);
+    assert_eq!(behind("  ", &[npm]), None);
+    // A folder that no PATH can hold is not put on one: no whole place (a name, a way from nowhere, a drive with no root), or two entries in one (a semicolon), or a quote in it.
+    for not_a_place in ["", "npm", r"relative\npm", r"C:npm", r"C:\a;b", r#"C:\a"b"#] {
+        assert_eq!(behind(path, &[not_a_place]), None, "{not_a_place:?}");
+    }
+    assert_eq!(behind(path, &[r"\\server\tools\bin"]), Some(format!(r"{path};\\server\tools\bin")), "a share is a place");
+    // A PATH that the change would make longer than a process may have is left as it is, and what it has is not cut.
+    let long = format!(r"C:\{}", "a".repeat(31_990));
+    assert_eq!(behind(&long, &[npm]), None);
+}
+
+/// The PATH of a pane on Windows as a whole (`path_on_windows`): the folder of `cursio.exe` in front, the folders of the agents behind, and nothing where neither changes it.
+#[test]
+fn a_pane_on_windows_has_the_folder_of_cursio_in_front_of_its_path_and_the_folders_of_its_agents_behind_it() {
+    let exe = r"C:\Users\me\AppData\Local\Programs\Cursio\cursio.exe";
+    let folder = r"C:\Users\me\AppData\Local\Programs\Cursio";
+    let path = r"C:\Windows\system32;C:\Windows";
+    let agents = [r"C:\Users\me\.local\bin".to_string()];
+    let last = &agents[0];
+    let not_cursio = r"C:\Windows\System32\cmd.exe";
+    assert_eq!(path_on_windows(exe, path, &agents), Some(format!("{folder};{path};{last}")), "both");
+    assert_eq!(path_on_windows(not_cursio, path, &agents), Some(format!("{path};{last}")), "what is not cursio.exe puts nothing in front");
+    assert_eq!(path_on_windows(exe, path, &[]), Some(format!("{folder};{path}")), "in front alone");
+    assert_eq!(path_on_windows(exe, &format!("{folder};{path};{last}"), &agents), None, "both are there already");
+    assert_eq!(path_on_windows(not_cursio, path, &[]), None, "neither");
+    assert_eq!(path_on_windows(exe, "", &agents), None, "a shell with no PATH finds its own");
+    // A folder that stands in front already is not put behind as well.
+    assert_eq!(path_on_windows(exe, path, &[folder.to_string()]), Some(format!("{folder};{path}")));
+}
+
 /// What the shell `shell`, started as a login shell that runs `line`, says: the PATH it has, and where it finds `cursio`.
 #[cfg(unix)]
 fn asked_of(shell: &str, path: &str, line: &str) -> (Vec<PathBuf>, Option<String>) {

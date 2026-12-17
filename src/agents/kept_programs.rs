@@ -198,6 +198,21 @@ pub fn kept_there(name: &str) -> bool {
     matches!(kept_find(name), Seen::At(_))
 }
 
+/// The folders that the programs of the agents were last heard to be in (`kept_find` of the program of each card), each once and in the order of the cards: from memory, never from a disk. A pane of
+/// a PC has the ones that its PATH lacks behind it (`command_link::panes::path_on_windows`), so that the Terminal finds the program that a Thread of the same agent starts.
+pub fn kept_agent_folders() -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for id in crate::vendors::all() {
+        if let Seen::At(program) = kept_find(id.spec().tui_binary)
+            && let Some(folder) = program.parent()
+            && !folders.iter().any(|known| known == folder)
+        {
+            folders.push(folder.to_path_buf());
+        }
+    }
+    folders
+}
+
 /// `kept_find` for a place that judges from the answer for good (a layout that is put back, with the agents that were in it): a program that nobody has asked about is asked for now, with the folders
 /// asked together, and waited for for a moment at the most (`os_exec::Kept::read_or_first`), once, so that the first look is not "not yet" where the folders are well. One that is still not known
 /// after that is `NotKnownYet`, which nobody takes for "not installed". What has an answer is read from memory.

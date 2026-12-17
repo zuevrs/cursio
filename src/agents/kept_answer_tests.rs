@@ -175,3 +175,33 @@ fn an_agents_standing_is_read_with_no_wait_and_what_nobody_has_looked_for_stands
     assert_eq!(cold, State::NotFound, "nobody has looked, and the person's shell found nothing");
     assert_eq!(told, State::Found, "what the person's shell found is there whatever the folders say");
 }
+
+/// The folders that a pane of a PC has behind its PATH (`kept_agent_folders`): where the programs of the cards were last heard to be, each folder once and in the order of the cards, and none for a program that
+/// is not known to be anywhere. A test keeps no table, so each ask is a look at the folders that the test gives (`programs_first`), which is how `kept_find` answers there.
+#[cfg(windows)]
+#[test]
+fn the_folders_of_the_programs_of_the_cards_are_told_each_once_in_the_order_of_the_cards_and_none_where_nothing_is_known() {
+    use super::kept_programs::kept_agent_folders;
+    use crate::testkit::programs_first;
+    let _alone = programs_first::alone();
+    assert!(kept_agent_folders().is_empty(), "no program of a card is in the folders of the test");
+    let mut names: Vec<&str> = Vec::new();
+    for id in crate::vendors::all() {
+        if !names.contains(&id.spec().tui_binary) {
+            names.push(id.spec().tui_binary);
+        }
+    }
+    // The first and the third card have their programs in one folder, the second in another that is made later, so that it is looked in first.
+    let together = programs_first::with(&[names[0], names[2]]);
+    let apart = programs_first::with(&[names[1]]);
+    assert_eq!(kept_agent_folders(), [together.folder().to_path_buf(), apart.folder().to_path_buf()]);
+    drop(together);
+    assert_eq!(kept_agent_folders(), [apart.folder().to_path_buf()], "a folder that holds no program of a card is not told");
+    // From memory, as every reader in the window: where the folders hold a question nothing is waited for, and what is not known yet adds no folder.
+    drop(apart);
+    let _dead = DeadFolder::in_path();
+    let began = Instant::now();
+    assert!(kept_agent_folders().is_empty());
+    let took = began.elapsed();
+    assert!(took < slack_below(Duration::from_secs(1), HELD_FOR), "the folders were waited for: {took:?}");
+}

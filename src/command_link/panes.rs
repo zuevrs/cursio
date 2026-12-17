@@ -173,6 +173,45 @@ fn as_folder(entry: &str) -> String {
     entry.trim().trim_matches('"').trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase()
 }
 
+/// The longest value that a variable of the environment of a program may have on Windows (`32,767` letters, with the end): a PATH that would be longer is left as it is.
+const MOST_PATH: usize = 32_000;
+
+/// What a pane of Windows has behind its PATH: the folders where Cursio found the programs of its agents (`agents::kept_programs::kept_agent_folders`) and the PATH has not. A Thread starts an agent by
+/// the way that Cursio found for it, in a folder that an installer made after this program began (a program reads its PATH once, when it starts) or that no PATH ever named, and the same agent typed
+/// by its name into a pane was not found there: the page said that it was installed and its Terminal could not run it. They stand BEHIND the PATH, so that no program that a person's own PATH has is put
+/// aside by one of them. None where nothing is to change: no PATH to put them behind (a shell with none finds its own), every folder is on it already (Windows does not tell `C:\X` from `c:\x\` or from
+/// `"C:\X"`), or the folders cannot stand on a PATH (a relative one, or one with a `;` or a `"` in it), or the PATH would be longer than Windows takes.
+pub fn agent_folders_behind(path: &str, folders: &[String]) -> Option<String> {
+    if path.trim().is_empty() {
+        return None;
+    }
+    let mut known: Vec<String> = path.split(';').map(as_folder).collect();
+    let mut behind = String::new();
+    for folder in folders {
+        if folder.contains([';', '"']) || !crate::marks::is_a_whole_place(folder) {
+            continue;
+        }
+        let key = as_folder(folder);
+        if known.contains(&key) {
+            continue;
+        }
+        known.push(key);
+        behind.push(';');
+        behind.push_str(folder);
+    }
+    if behind.is_empty() {
+        return None;
+    }
+    let whole = format!("{}{behind}", path.trim_end_matches(';'));
+    (whole.len() <= MOST_PATH).then_some(whole)
+}
+
+/// The PATH of a pane on Windows: the folder of `cursio.exe` in front (`exe_folder_in_front`) and the folders of the agents that Cursio found behind (`agent_folders_behind`). None where neither changes it.
+pub fn path_on_windows(exe: &str, path: &str, agent_folders: &[String]) -> Option<String> {
+    let front = exe_folder_in_front(exe, path);
+    agent_folders_behind(front.as_deref().unwrap_or(path), agent_folders).or(front)
+}
+
 /// The PATH a pane is to be started with, for a program `exe` and the folder `bin`: the link is made (or found as it should be), and then, only
 /// if `bin/cursio` goes to this program, the folder is put in front of `path`.
 pub fn path_for(bin: &Path, exe: &Path, disk: &dyn Disk, path: Option<&OsStr>) -> Option<String> {
@@ -188,9 +227,10 @@ pub fn path_of_panes() -> Option<String> {
     }
     let exe = std::env::current_exe().ok()?;
     // Windows makes no link (it needs a privilege there): the folder of the program itself goes in front of the PATH, which is what a pane on a
-    // Mac has by the link.
+    // Mac has by the link. The folders of the agents that Cursio found and the PATH lacks go behind it.
     if cfg!(windows) {
-        return exe_folder_in_front(exe.to_str()?, &std::env::var("PATH").ok()?);
+        let folders: Vec<String> = crate::agents::kept_programs::kept_agent_folders().iter().filter_map(|folder| folder.to_str().map(str::to_string)).collect();
+        return path_on_windows(exe.to_str().unwrap_or_default(), &std::env::var("PATH").ok()?, &folders);
     }
     let bin = bin_in(std::env::var_os("CURSIO_HOME").as_deref(), crate::procinfo::home().as_deref())?;
     path_for(&bin, &exe, &super::RealDisk, std::env::var_os("PATH").as_deref())
