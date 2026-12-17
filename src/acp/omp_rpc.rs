@@ -49,6 +49,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use super::omp_logout::{LogoutRead, SigningOut, logout_done_update};
+use super::context_parts::omp_status;
 
 // omp's background commands: the `/jobs` that the bridge asks for after a turn that left the session unsettled, and the `/jobs kill` of a Stop (`omp_jobs` reads the words).
 mod jobs;
@@ -2769,6 +2770,8 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 json!({"sessionUpdate": "set_editor_text", "text": text}),
             )],
             ExtensionUiRequest::Cancel { .. } => Vec::new(),
+            // The status line that an extension writes for the window's own reading of the context is data (`omp_status`): it is told by the bridge as a fact bound to the session, and is no line of the Thread.
+            ExtensionUiRequest::SetStatus { status_key, .. } if status_key == omp_status::KEY => Vec::new(),
             // What an extension tells goes on as a notice WITH its level (`info` where it gave none), and not as a thought of the line: the
             // Thread reds an error alone, as it does for a notice of any other agent (b745).
             ExtensionUiRequest::Notify { message, notify_type, .. } => vec![session_update_notice(
@@ -3189,6 +3192,7 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                 text: message.clone(),
                 bad: notify_type.as_deref() == Some("error"),
             }],
+            ExtensionUiRequest::SetStatus { status_key, .. } if status_key == omp_status::KEY => Vec::new(),
             ExtensionUiRequest::SetStatus { status_key, status_text, .. } => match status_text.as_deref().filter(|s| !s.is_empty()) {
                 Some(text) => vec![chat::Event::Note { text: format!("{status_key}: {text}"), bad: false }],
                 None => Vec::new(),
@@ -4388,6 +4392,10 @@ pub struct OmpRpcBridge {
     tool_servers_told: std::collections::HashSet<String>,
     /// How long a tool server of a session's list is given to answer (`WAITS`; a test gives a short one).
     tool_waits: Waits,
+    /// Whether the start of the program lets an extension run, so that the status line of one is read (`omp_status::armed`).
+    context_channel: bool,
+    /// The session, the model and the generation of the last reading of an extension that was kept: one that comes with a lower generation for the same session and model is a reply that came late.
+    context_seen: Option<(String, String, u64)>,
 }
 
 impl Default for OmpRpcBridge {
@@ -4408,7 +4416,27 @@ impl OmpRpcBridge {
         }
         let has = |flag: &str| command.iter().any(|word| word == flag);
         bridge.cannot_change = has("--no-tools") && has("--no-extensions");
+        bridge.context_channel = omp_status::armed(command);
         bridge
+    }
+
+    /// The fact that the status line of an extension makes for the engine (`omp_status`), or none: where the start of the program shut extensions out, where the text is not the line, where it is of another
+    /// session or another model than the one omp is in (a reply that came after a switch), and where a reading of the same session and model was kept with a higher generation (a reply that came after a
+    /// compaction). Where the session or the model is not known yet nothing is bound, so nothing is kept: the extension says again at the end of the next turn.
+    fn context_status(&mut self, text: Option<&str>) -> Option<Value> {
+        if !self.context_channel || self.session_id.is_empty() || self.model.is_empty() {
+            return None;
+        }
+        let reading = omp_status::read(text?)?;
+        if reading.session != self.session_id || reading.model != self.model {
+            return None;
+        }
+        let late = self.context_seen.as_ref().is_some_and(|(session, model, generation)| *session == reading.session && *model == reading.model && *generation > reading.generation);
+        if late {
+            return None;
+        }
+        self.context_seen = Some((reading.session.clone(), reading.model.clone(), reading.generation));
+        Some(omp_status::update_of(&reading))
     }
 
     /// Why a request to go to `target`, from a Thread in the folder `cwd`, is not made at all, or `None` when it is made (or needs nothing). omp's
@@ -4578,6 +4606,8 @@ impl OmpRpcBridge {
             helper_reads: HashMap::new(),
             tool_servers_told: std::collections::HashSet::new(),
             tool_waits: WAITS,
+            context_channel: true,
+            context_seen: None,
         }
     }
 
@@ -5708,6 +5738,14 @@ impl OmpRpcBridge {
                         }
                     }
                     RpcEvent::AvailableCommandsUpdate { commands } => self.jobs_commands_said(commands),
+                    // What an extension of the person's says the context is made of (`omp_status`): kept where it is for the session and the model that omp is in and is not a late reply, and told to the
+                    // engine as a fact. The line is data and never a note of the Thread, whether it is kept or not.
+                    RpcEvent::ExtensionUiRequest(ExtensionUiRequest::SetStatus { status_key, status_text, .. }) if status_key == omp_status::KEY => {
+                        if let Some(update) = self.context_status(status_text.as_deref()) {
+                            to_engine.push(session_update_notice(&self.session_id, update));
+                        }
+                        return (to_rpc, to_engine, None);
+                    }
                     // The reply to a `/jobs` that the bridge asked for is read for the commands that run and is no card of the Thread (`jobs.rs`).
                     RpcEvent::CommandOutput { command, text } if self.jobs_output(command.as_deref(), text, &mut to_rpc, &mut to_engine) => {
                         return (to_rpc, to_engine, None);

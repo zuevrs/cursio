@@ -1,6 +1,7 @@
 //! The tray of the ring of an agent that says its totals and the parts of its context only when it is asked, omp: the totals it said, one action that asks for more and no sentence beside it, what that press
 //! does (one `/context` said to the agent, and the answer drawn in the tray that is open), and what is not drawn: an answer for another session, and a breakdown under an agent that is not the one that gave
-//! it. An agent with no command for it has a short note and no action. No agent runs: what the window says to the agent is read from `said_so`, and what omp would have told is told to the Thread by hand.
+//! it. An agent with no command for it has a short note and no action. What an extension of omp's says by itself (`acp::context_parts::omp_status`) is held from the turn's end, so the tray and the report draw it
+//! with no press. No agent runs: what the window says to the agent is read from `said_so`, and what omp would have told is told to the Thread by hand.
 
 use super::model_notes::{press, seen};
 use super::*;
@@ -174,4 +175,28 @@ fn a_breakdown_from_before_the_next_message_is_not_drawn_as_current_and_can_be_a
     press(cx, handle, "chat-usage-parts");
     cx.run_until_parked();
     assert_eq!(said_so(), [said_text("/context")], "the update is asked once, by the press");
+}
+
+/// What an extension of omp's said by itself when the turn ended (`acp::context_parts::omp_status`), as the Thread is told it: data that omp estimated, for the session that the Thread is in.
+fn said_by_extension(session: &str, at: u64) -> Snapshot {
+    Snapshot { source: Source::Agent, total: Some(80_000), ..said_by_omp(session, at) }
+}
+
+#[gpui_kit::test]
+fn what_an_extension_of_omp_said_is_drawn_in_the_tray_and_the_report_with_nothing_asked_for(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = thread(cx, "omp", &["compact", "context"]);
+    hears(cx, &terminal, &view, &[Event::ContextParts { parts: said_by_extension("live-0001", 2_000), older: false }]);
+    forget_told();
+    press(cx, handle, "chat-usage");
+    let open = seen(cx, handle);
+    for id in [Known::SYSTEM_PROMPT, Known::TOOLS, "x-system-context", Known::CONVERSATION] {
+        assert!(open.contains_key(format!("chat-usage-part-{id}").as_str()), "the legend has a row for {id} with no press: {:?}", rows_of(&open));
+        assert!(open.contains_key(format!("chat-usage-seg-{id}").as_str()), "and the bar a piece for it: {:?}", names_with(&open, "chat-usage-seg"));
+    }
+    assert!(open.contains_key("chat-usage-used") && !open.contains_key("chat-usage-gap"), "the totals stay and nothing is said to be missing: {:?}", names_with(&open, "chat-usage"));
+    press(cx, handle, "chat-usage-report");
+    cx.run_until_parked();
+    assert!(cx.update(|cx| view.read(cx).report.is_some()), "the link of the tray opens the report over the Thread");
+    assert!(seen(cx, handle).contains_key("chat-report-title"), "the sheet is drawn");
+    assert!(said_so().is_empty(), "looking at the tray and the report asks omp nothing: {:?}", said_so());
 }

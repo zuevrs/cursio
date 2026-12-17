@@ -35,6 +35,7 @@ const EXTRA: &[&str] = &[
     "notice",
     "omp_btw_history",
     "omp_btw_refused",
+    "omp_context_status",
     "omp_jobs",
     "omp_login_done",
     "omp_login_link",

@@ -821,6 +821,11 @@ impl Engine {
                 }
                 return;
             }
+            Some("omp_context_status") => {
+                // What an extension that the person gave omp says the context is made of, as the bridge kept it for this session and model (`context_parts.rs`).
+                self.learn_omp_context(update, out);
+                return;
+            }
             Some("omp_settle") => {
                 // Whether anything could still wake omp's session (`omp_rpc.rs`, b4798): the end of the turn is done for now where something could (`background_tasks`), and the end of what was left is told once.
                 self.omp_settle(update.get("settled").and_then(Value::as_bool).unwrap_or(true), out);

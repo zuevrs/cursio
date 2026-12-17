@@ -5,6 +5,9 @@
 //! line that names a category this reader does not know is left out and its tokens are `Other` in the shape (`chat::parts::figures`). Nothing is asked for here: the answer is of a command that a
 //! person gave (typed, or pressed in the tray), and it comes into the Thread as the card of the command or as the agent's message, as it did before the tray read it.
 //!
+//! One more way is read, for omp only, and it is data and no words: the status line that an extension the person gave omp writes for this window (`omp_status`). It is read where the extension is there
+//! and says nothing else; no agent is asked for it. Claude Code's adapter has no such channel (`claude`).
+//!
 //! The names of the categories that the two agents have are mapped to the ones that every agent's slices fall under (`id_of`); a name that is not among them is the agent's own (`own_id`) and
 //! keeps its name, so a snapshot says what the agent called a thing and never what Cursio would have called it.
 
@@ -12,6 +15,7 @@ use crate::chat::parts::{Known, own_id};
 
 pub(super) mod claude;
 pub(super) mod omp;
+pub(super) mod omp_status;
 
 /// The id of the category that an agent's name for a slice falls under: one of the nine that every agent's slices have, where the agent's name says the same thing, and its own where it does not.
 pub(super) fn id_of(name: &str) -> String {

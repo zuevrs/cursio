@@ -1,11 +1,11 @@
-//! What the context is made of, as the answer to `/context` says it, told to the Thread as a snapshot (`chat::parts`).
+//! What the context is made of, as the answer to `/context` says it, or the status line of an extension of omp's says it, told to the Thread as a snapshot (`chat::parts`).
 //!
 //! The answer is of a command that a person gave: typed, or pressed in the tray of the ring. Nothing is asked here. Claude Code's comes as the agent's message of the turn that began with the
 //! command, omp's as the finished call that its bridge tells for the command's reply; each is read where it is the form that is read (`acp::context_parts`), and the Thread is told the snapshot for
 //! the session, the agent and the model it was said for. The words stay in the Thread as they were: this only reads them.
 
 use super::*;
-use crate::acp::context_parts::{claude, omp};
+use crate::acp::context_parts::{claude, omp, omp_status};
 use crate::chat::parts::wall_ms;
 use crate::vendors::VendorId;
 
@@ -42,5 +42,21 @@ impl Engine {
         snapshot.basis = self.chat.readout.basis();
         snapshot.at = wall_ms();
         self.window(out, chat::Event::ContextParts { parts: snapshot, older: false });
+    }
+
+    /// What an extension that the person gave omp says the context is made of, as the bridge kept it for the session and the model that omp is in (`omp_status`): told to the Thread as the snapshot of
+    /// that session and that model, at the moment it came. Nothing is asked of omp here. A reading that is of another session or model than the Thread's, or older than one it holds, is dropped by
+    /// the Thread's own rule (`Readout`), and the bridge has dropped the late ones before.
+    pub(super) fn learn_omp_context(&mut self, update: &Value, out: &mut Vec<Out>) {
+        if !self.opts.omp_rpc {
+            return;
+        }
+        let Some(reading) = omp_status::told(update) else {
+            return;
+        };
+        let mut parts = reading.parts;
+        parts.basis = chat::parts::Basis { session: Some(reading.session), model: Some(reading.model), ..self.chat.readout.basis() };
+        parts.at = wall_ms();
+        self.window(out, chat::Event::ContextParts { parts: parts.bounded(), older: false });
     }
 }

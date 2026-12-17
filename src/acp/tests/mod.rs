@@ -1514,3 +1514,5 @@ mod restart_agent;
 mod picture_not_a_picture;
 // A message of photos and documents that were picked: each file is one block in the order picked, a picture by its bytes and not by its name, a kind that no agent takes goes as a link, and a file that is gone or has grown since is dealt with where the message is made (`photos_sent.rs`).
 mod photos_sent;
+// What an extension that the person gave omp says the context is made of, by its status line: told as a fact for the session and the model omp is in, never a note, and nothing when it is late or shut out.
+mod omp_context_channel;

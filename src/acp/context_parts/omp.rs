@@ -14,6 +14,11 @@
 //! is given (`extensions/types.ts`; wired in `acp-agent.ts`, `runtime-init.ts` and `extension-ui-controller.ts`): it is no RPC command and no ACP method, and reaching it would take an extension installed into the
 //! person's omp, which is a download and a permission that this window does not ask for. The one place omp writes the categories out for a person is `/context` (`slash-commands/helpers/context-report.ts`),
 //! which the person presses in the tray and this module reads. So a Thread of omp has its totals until it is asked, and it is never asked by itself.
+//!
+//! The one exception needs nothing of this window: an extension that the person already runs in omp can hand the numbers over by itself. From omp 19.7.1 (`runtime-init.ts` gives an extension
+//! `getContextBreakdown`; 18.6.1 has none) it may write them as the status line `cursio.context.v1` (`ctx.ui.setStatus`, which RPC mode sends on as a frame, `rpc-mode.ts`) when a turn ends, after a compaction
+//! and when the session changes, and the window reads that line and no other (`omp_status`). Nothing is installed or asked for it. With no such extension, an older omp, or a start with `--no-extensions`,
+//! the totals stand as they were and the tray says so.
 
 use super::{amount_of, id_of};
 use crate::chat::parts::{Category, Measure, Scope, Snapshot, Source};

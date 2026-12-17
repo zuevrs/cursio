@@ -71,7 +71,7 @@ pub(super) const UI_METHODS: [(&str, &str, &str); 13] = [
     ("notify", HANDLED, "a note of the Thread, with its level"),
     ("open_url", HANDLED, "the window opens the address, or tells it as a note; the page of a sign-in that this window began is the sign-in's"),
     ("select", HANDLED, "a card of choices, of one or, where omp marks them, of many"),
-    ("setStatus", HANDLED, "a quiet line of the Thread with the key of the status; none where omp clears it"),
+    ("setStatus", HANDLED, "a quiet line of the Thread with the key of the status; none where omp clears it; but the key `cursio.context.v1` is data of an extension and no line (`context_parts::omp_status`)"),
     ("setTitle", HANDLED, "the title of the session"),
     ("setWidget", HANDLED, "the lines of the widget as a quiet line, as a status is; none where omp clears it"),
     ("set_editor_text", HANDLED, "the text goes into the draft of the composer"),

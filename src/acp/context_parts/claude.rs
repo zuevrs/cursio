@@ -9,6 +9,13 @@
 //!   in the context at all: none of the three is added to what is used.
 //! - A table after it is read for the items of the category it is the table of, by its title, and only where that category is in the table of categories: no category is made for a list.
 //! - A number that is not a count, or a table that has no `Tokens` column, is not read; an answer with no category table is no snapshot at all.
+//!
+//! Where Claude Code says the categories with no `/context` typed (read in the adapter `claude-agent-acp` 0.115.1 and its SDK 0.3.337, on 2026-12-17): it does not. The adapter asks the SDK for
+//! `getContextUsage({ detail: "summary" })` to learn the window and keeps `rawMaxTokens` only (`context-window.js`); the SDK says the summary is an answer from the last response's usage and local
+//! estimates, and its type has a list of categories (`sdk.d.ts`), but the adapter passes none of it on: its `usage_update` carries the tokens used, the window and the model's name, and its raw messages
+//! (`_claude/sdkMessage`, which a client has to ask for) carry no context usage. Whether a summary has categories in it can be known only from a live session, which nothing here starts for it. So the
+//! person's own `/context` is the one source, a Thread of Claude Code has its totals until the person presses it in the tray, and no category is made up. Nothing asks the SDK for a `full` count (one
+//! `count_tokens` call for each category), sends a hidden command, or counts the categories here.
 
 use super::{amount_of, id_of};
 use crate::chat::parts::{Category, Item, Known, Kind, Measure, Scope, Snapshot, Source};
