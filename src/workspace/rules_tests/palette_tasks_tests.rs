@@ -396,6 +396,26 @@ fn a_task_whose_thread_no_pane_holds_opens_a_tab_for_it_and_the_screen_of_the_ag
 }
 
 #[gpui_kit::test]
+fn a_task_that_only_its_record_said_goes_to_the_pane_that_holds_its_thread_and_opens_no_second_one(cx: &mut TestAppContext) {
+    let home = TestHome::new("tasks-held");
+    let (_guard, handle, workspace, door) = two_threads(cx, &home);
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    door.opens_as(Ok(Source::Thread { product: Product::Claude, id: SESSION.to_string(), cwd, title: "Fix the login bug".to_string() }));
+    let task = crate::task_find::hit::Hit { source: Source::Nowhere, ..hit("task-3", "fix the login bug", Part::Assignment) };
+    write_in(cx, handle, &workspace, 2, "half a sentence");
+    write_in(cx, handle, &workspace, 1, "another draft");
+
+    run(cx, handle, &workspace, move |ws, window, cx| ws.open_found_task(&task, false, false, window, cx));
+    assert_eq!(focused(cx, &workspace), 1, "the pane that holds the Thread comes to the front");
+    assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 1, "a Thread that a pane holds is not opened a second time");
+    assert_eq!(lit_in(cx, &workspace, 1), None, "no message is lit: it is the record of the task that said the words");
+    assert!(cx.update(|cx| workspace.read(cx).nav_can(false)), "there is a way back");
+    run(cx, handle, &workspace, |ws, window, cx| ws.nav_go(false, window, cx));
+    assert_eq!(focused(cx, &workspace), 2, "Back is where the person was");
+    assert_eq!((draft_of(cx, &workspace, 2), draft_of(cx, &workspace, 1)), ("half a sentence".to_string(), "another draft".to_string()), "what was written is as it was");
+}
+
+#[gpui_kit::test]
 fn a_task_that_cannot_be_gone_to_opens_nothing_in_its_place_and_a_line_says_why_without_saying_the_task(cx: &mut TestAppContext) {
     let home = TestHome::new("tasks-gone");
     let (_guard, handle, workspace, door) = two_threads(cx, &home);
@@ -545,6 +565,35 @@ fn over_the_real_way_in_an_assistant_that_is_put_away_leaves_the_list_and_a_row_
     let after = said_by_the_search(cx, &workspace);
     assert!(after.contains("query \"=token\", 1 result\n") && line_with(&after, "The token cache is stale.").contains("Noor"), "{after}");
     assert!(!after.contains("The token is old.") && !after.contains("Mira"), "what may not be looked at is not found again:\n{after}");
+
+    let (heard, _listening) = heard_in(cx, &workspace);
+    run(cx, handle, &workspace, move |ws, window, cx| ws.open_found_task(&kept, false, false, window, cx));
+    assert_eq!(*heard.borrow(), [crate::task_find::words::gone(&Gone::Closed)]);
+    assert_eq!(focused(cx, &workspace), 2, "nothing was opened in its place");
+    assert_eq!(lit_in(cx, &workspace, 1), None);
+}
+
+#[gpui_kit::test]
+fn over_the_real_way_in_an_account_that_is_another_now_takes_the_rows_away_and_a_row_that_was_kept_opens_nothing(cx: &mut TestAppContext) {
+    let home = TestHome::new("tasks-real-account");
+    let (_guard, handle, workspace, _stand_in) = two_threads(cx, &home);
+    let (world, _mira, threads) = two_helpers(cx, handle, &workspace, "window-account");
+    let kept = world.library_find("token @Mira", Some(&threads)).hits.remove(0);
+
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("=token", window, cx));
+    rested(cx);
+    let before = said_by_the_search(cx, &workspace);
+    assert!(before.contains("query \"=token\", 2 results") && before.contains("The token is old.") && before.contains("The token cache is stale."), "{before}");
+
+    // The agent that did both tasks is signed in as another account now: what it did as the first is not shown to the second.
+    world.ground.sign_in("claude", "private");
+    let gone = until_it_is_gone(cx, |cx| said_by_the_search(cx, &workspace), "2 results");
+    assert!(gone.contains("query \"=token\", 0 results"), "{gone}");
+    assert!(!gone.contains("The token is old.") && !gone.contains("The token cache is stale.") && !gone.contains("Mira") && !gone.contains("Noor"), "no snippet stays on the screen:\n{gone}");
+
+    rested(cx);
+    let after = said_by_the_search(cx, &workspace);
+    assert!(after.contains("query \"=token\", 0 results") && !after.contains("The token") && !after.contains("Mira") && !after.contains("Noor"), "nothing of the first account is found again:\n{after}");
 
     let (heard, _listening) = heard_in(cx, &workspace);
     run(cx, handle, &workspace, move |ws, window, cx| ws.open_found_task(&kept, false, false, window, cx));
