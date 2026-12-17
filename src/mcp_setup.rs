@@ -180,11 +180,21 @@ pub fn list_of(agent: Agent) -> PathBuf {
 
 /// What a `.jsonc` file says: the text without its comments, and without the
 /// commas left before a closing bracket. What is in a string is left as it is
-/// (a `//` is in every URL).
+/// (a `//` is in every URL). What goes is left as spaces of its own length in
+/// bytes, and the line ends of a comment stay, so that every line and every
+/// byte of what is left is where it was in the text that was given: the place
+/// that a parser names a mistake at is a place in the file.
 fn without_comments(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let (mut ix, mut in_string) = (0, false);
+    let blank = |out: &mut String, gone: char| {
+        if gone == '\n' || gone == '\r' {
+            out.push(gone);
+        } else {
+            out.extend(std::iter::repeat_n(' ', gone.len_utf8()));
+        }
+    };
     while ix < chars.len() {
         let c = chars[ix];
         let next = chars.get(ix + 1).copied();
@@ -201,21 +211,28 @@ fn without_comments(text: &str) -> String {
             out.push(c);
         } else if c == '/' && next == Some('/') {
             while ix < chars.len() && chars[ix] != '\n' {
+                blank(&mut out, chars[ix]);
                 ix += 1;
             }
             continue;
         } else if c == '/' && next == Some('*') {
+            let start = ix;
             ix += 2;
             while ix < chars.len() && !(chars[ix] == '*' && chars.get(ix + 1) == Some(&'/')) {
                 ix += 1;
             }
-            ix += 2;
+            ix = (ix + 2).min(chars.len());
+            for &gone in &chars[start..ix] {
+                blank(&mut out, gone);
+            }
             continue;
         } else if c == ',' {
             let after = chars[ix + 1..].iter().find(|c| !c.is_whitespace());
             // A comment between the comma and the bracket is not seen through here: it is
             // taken out first, below, by going round once more.
-            if !matches!(after, Some('}') | Some(']')) {
+            if matches!(after, Some('}') | Some(']')) {
+                blank(&mut out, c);
+            } else {
                 out.push(c);
             }
         } else {
@@ -226,14 +243,16 @@ fn without_comments(text: &str) -> String {
     out
 }
 
-/// JSON as OpenCode reads it, which may have comments in it; and whether it has.
+/// JSON as OpenCode reads it, which may have comments in it; and whether it has. A text that is none says where it stops
+/// being JSON in the text as it was given: the comments are read past as spaces, so the line and the column of the mistake
+/// are the ones in the file (a file that begins with a comment, as the settings of Windows Terminal do, stopped at line 1).
 pub(crate) fn parse_lenient(text: &str) -> Result<(Value, bool), serde_json::Error> {
     match serde_json::from_str::<Value>(text) {
         Ok(value) => Ok((value, false)),
-        Err(error) => {
+        Err(_) => {
             // Comments first, so that a comma before one that comes before a bracket is seen.
             let plain = without_comments(&without_comments(text));
-            serde_json::from_str::<Value>(&plain).map(|value| (value, true)).map_err(|_| error)
+            serde_json::from_str::<Value>(&plain).map(|value| (value, true))
         }
     }
 }
@@ -986,6 +1005,32 @@ mod tests {
         assert!(parse_lenient("{ \"a\": ").is_err());
         assert_eq!(parse_lenient("{ \"a\": 1 }").map(|(_, commented)| commented).ok(), Some(false));
         assert_eq!(parse_lenient("{ \"a\": 1, // x\n }").map(|(_, commented)| commented).ok(), Some(true));
+    }
+
+    /// A file that is no JSON is told at the line and the column that it has in the file. The comments of it were taken out whole, and the lines that a block of them held went with them: a file that began with a
+    /// comment (the settings of Windows Terminal begin with four lines of them) was told to stop at its first line, which is where its comment is and not where the mistake is.
+    #[test]
+    fn a_mistake_is_told_at_its_place_in_the_file_also_when_comments_come_before_it() {
+        let place = |text: &str| parse_lenient(text).err().map(|error| (error.line(), error.column()));
+        // The comma that the fourth key lacks is on line 7; a comment of each kind is above it, one of them of three lines, and one is on its line, in Russian (two bytes a letter).
+        let text = "// a header\n/* a block\n   of three lines */\n{ \"a\": 1, // one\n  \"b\": [1, 2, ], /* two */\n  \"c\": 3, // три\n  \"d\": 4 /* пять */ \"e\": 5 }\n";
+        let at = place(text).expect("the text is no JSON");
+        assert_eq!(at.0, 7, "{at:?}");
+        // A parser that does not know of comments stops at the first of them, on line 1: that was the place that the reader gave back.
+        assert_eq!(serde_json::from_str::<Value>(text).map_err(|error| error.line()).err(), Some(1));
+        // What goes is as many spaces as it was bytes, and the line ends stay: the same file with spaces for its comments has the same place, and so has the file with the line ends of Windows.
+        let spaces = |comment: &str| comment.chars().map(|ch| if ch == '\n' { "\n".to_string() } else { " ".repeat(ch.len_utf8()) }).collect::<String>();
+        let mut spaced = text.to_string();
+        for comment in ["// a header", "/* a block\n   of three lines */", "// one", "/* two */", "// три", "/* пять */"] {
+            spaced = spaced.replace(comment, &spaces(comment));
+        }
+        assert_eq!(spaced.len(), text.len());
+        assert_eq!(place(&spaced), Some(at));
+        assert_eq!(place(&text.replace('\n', "\r\n")), Some(at));
+        // A comma before a bracket is no mistake, and it does not hide one that comes after it.
+        assert_eq!(place("{ \"a\": [1, 2, ],\n  \"b\": 3 \"c\": 4 }").map(|at| at.0), Some(2));
+        // What is JSON with comments is read as it was, and says that it had them.
+        assert_eq!(parse_lenient(text.replace("\"e\": 5", ", \"e\": 5").as_str()).map(|(value, commented)| (value["e"].clone(), commented)).ok(), Some((json!(5), true)));
     }
 
     #[test]

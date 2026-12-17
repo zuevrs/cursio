@@ -128,8 +128,9 @@ pub fn parse(file: &str) -> Imported {
             out.skip("the whole file", "it is JSON, but it is not the settings of Windows Terminal (an object with `profiles` in it)");
             return out;
         }
+        // Where the text stops being JSON, in the words of a person (`line 5, column 9`) and not the parser's; the file's own comments are read past, so the line is the file's.
         Err(error) => {
-            out.skip("the whole file", format!("it is not JSON that can be read ({error})"));
+            out.skip("the whole file", format!("it is not JSON that can be read ({})", crate::io_words::json_place(&error)));
             return out;
         }
     };
@@ -243,3 +244,6 @@ pub fn parse(file: &str) -> Imported {
     }
     out
 }
+
+#[cfg(test)]
+mod profile_tests;

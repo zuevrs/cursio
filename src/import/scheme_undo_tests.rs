@@ -38,3 +38,46 @@ fn a_look_that_the_person_changed_after_the_import_is_left_by_the_undo_and_one_t
     undo_in(&data, 1_791_900_500).unwrap();
     assert!(!look.exists(), "an old record has no word about the look's content");
 }
+
+/// The same file imported twice is one look (its id is made of its name). The undo of the second import puts the config back as it was before it, which names that look because the first import chose it: the
+/// look stays, as the config that is back says. A look that is gone is one that the window does not find, and it wears the system's look instead of the one that was chosen. A look that the config that is
+/// back does not name goes with the undo, as it always did.
+#[test]
+fn the_look_that_the_config_put_back_still_chooses_stays_and_one_that_it_does_not_choose_goes() {
+    let root = crate::testkit::scratch::Scratch::new("undo-look-chosen");
+    root.create();
+    let (config, data) = (root.join("config.toml"), root.join("data"));
+    std::fs::write(&config, "# mine\ntheme = \"light\"\n").unwrap();
+    let first = apply_in(&config, &data, &palette([0x10, 0x12, 0x18]), 1_791_900_000).unwrap();
+    let look = first.scheme_file.clone().expect("the look is a file");
+    let chosen = std::fs::read_to_string(&config).unwrap();
+    assert!(chosen.contains(first.scheme_id.as_deref().unwrap()), "{chosen}");
+    let second = apply_in(&config, &data, &palette([0x10, 0x12, 0x18]), 1_791_900_100).unwrap();
+    assert_eq!(second.scheme_file, first.scheme_file, "the same look");
+    let said = undo_in(&data, 1_791_900_200).unwrap();
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), chosen, "{said}");
+    assert!(look.is_file(), "the config that is back chooses the look, and the undo took it away: {said}");
+    assert!(said.contains("left as it is"), "the undo says that it left the look: {said}");
+
+    // The same for the look that a light or a dark system wears, in any case and with blanks around it.
+    for key in ["theme_light", "theme_dark"] {
+        let text = format!("# mine\ntheme = \"dark\"\n{key} = \" Imported-Terminal-Night \"\n");
+        std::fs::write(&config, &text).unwrap();
+        apply_in(&config, &data, &palette([0x10, 0x12, 0x18]), 1_791_900_300).unwrap();
+        undo_in(&data, 1_791_900_400).unwrap();
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), text);
+        assert!(look.is_file(), "{key} chooses the look, and the undo took it away");
+    }
+
+    // A config that chooses no look of this import does not keep it: the look goes with the undo, as it did.
+    for text in ["theme = \"dark\"\n", "theme = \"imported-terminal-other\"\n", "# no look is chosen\n[font]\nsize = 13\n"] {
+        std::fs::write(&config, text).unwrap();
+        apply_in(&config, &data, &palette([0x10, 0x12, 0x18]), 1_791_900_500).unwrap();
+        undo_in(&data, 1_791_900_600).unwrap();
+        assert!(!look.exists(), "{text}: the look that the config does not choose stayed after the undo");
+    }
+    // What a choice is: the word of one of the three keys, and nothing in the text of a file that is no TOML.
+    assert!(chooses_look("\u{feff}theme = \"imported-terminal-night\"\n", "imported-terminal-night"), "a mark in front of the text is not part of it");
+    assert!(!chooses_look("theme = = \"imported-terminal-night\"\n", "imported-terminal-night"));
+    assert!(!chooses_look("[font]\ntheme = \"imported-terminal-night\"\n", "imported-terminal-night"), "a key of another table is no choice of a look");
+}

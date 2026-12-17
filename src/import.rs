@@ -1283,9 +1283,12 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     let mut said = Vec::new();
     // What could not be taken away after the settings file was put back.
     let mut left = Vec::new();
+    // Whether the settings file that is put back chooses the look of this import: the same file imported twice is one look (its id is the same), and what was there before the second import already named it.
+    let mut still_chosen = false;
     match path_of("backup") {
         Some(backup) => {
             let text = std::fs::read_to_string(&backup).map_err(|error| crate::io_words::cannot("read", backup.display(), &error))?;
+            still_chosen = path_of("scheme_file").and_then(|file| file.file_stem().map(|id| id.to_string_lossy().into_owned())).is_some_and(|id| chooses_look(&text, &id));
             // Whether the config was changed since the import is decided on the text that is replaced, inside the write: `install::rewrite` reads it under its turn and refuses
             // the write if it moves again. A look that was made before the copy was read could be older than the file by as long as that read took (b4550).
             let mut kept = None;
@@ -1324,6 +1327,8 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
         };
         if changed {
             said.push(format!("The look {} was changed since the import, so it is left as it is.", crate::install::shown(&file)));
+        } else if still_chosen {
+            said.push(format!("The look {} is left as it is: the settings file that is back chooses it.", crate::install::shown(&file)));
         } else {
             match std::fs::remove_file(&file) {
                 // A look that is gone already is as good as taken away.
@@ -1345,6 +1350,15 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     // The settings file is back, and that is told with what is left: an undo with a look or its record behind is not one that is done.
     said.extend(left);
     Err(said.join(" "))
+}
+
+/// Whether the text of a config chooses the look `id`, by `theme` or by the look for a light or a dark system (`theme_light`, `theme_dark`): a word is read as `ThemeChoice::from_word` reads it,
+/// trimmed and in any case. A text that is no TOML chooses none.
+fn chooses_look(config: &str, id: &str) -> bool {
+    let Ok(table) = toml::from_str::<toml::Table>(config.trim_start_matches('\u{feff}')) else {
+        return false;
+    };
+    ["theme", "theme_light", "theme_dark"].iter().any(|key| table.get(*key).and_then(toml::Value::as_str).is_some_and(|word| word.trim().eq_ignore_ascii_case(id)))
 }
 
 /// Takes away the config that the import made when it is still what the import left, which `after` (the record's hash) is of: whether it went. The look and the removal are one step, as the write of the
