@@ -242,6 +242,12 @@ pub enum SceneCardEvent {
     SaveThread { thread: String, setting: ThreadBackground },
     /// The Thread follows its project again: its own choice is taken away.
     FollowProject { thread: String },
+    /// A scene of a copy that is not on yet was chosen: nothing is written, and the window asks whether to turn the copy on (the copy's id).
+    Trial(String),
+    /// `Make one with an agent`: a new look is made from the template, with the draft for it on the line of a new Thread.
+    Make,
+    /// `Change with an agent` for the plugin that gives the background that stands (its id).
+    Change(String),
 }
 
 impl EventEmitter<SceneCardEvent> for SceneCard {}
@@ -287,7 +293,7 @@ impl SceneCard {
     /// The card over the backgrounds there are now. `general` is the setting and `front` the project of the front tab, if it is in one. The card opens on the choice that is the project's where its table
     /// says a background already and on `All projects` where it does not, and on the background that stands for it.
     pub fn new(theme: Theme, general: ThreadBackground, front: Option<Front>, cx: &mut Context<Self>) -> Self {
-        let list = backdrops::all();
+        let list = backdrops::all_for_card();
         let names = backdrops::labels(&list);
         let made = list
             .iter()
@@ -340,7 +346,7 @@ impl SceneCard {
     /// was the ones there were when the card opened (b4917). What was told of a scene that is still there as it was (the kind of look it is made for) is kept, so that its picture is not read again; the entry
     /// that the pointer is on stays under it, and where that entry is gone the pointer goes to the one that stands, and nothing that was tried stays worn.
     pub fn scenes_changed(&mut self, cx: &mut Context<Self>) {
-        let list = backdrops::all();
+        let list = backdrops::all_for_card();
         let same = |before: &Backdrop, now: &Backdrop| {
             before.key == now.key
                 && match (&before.draw, &now.draw) {
@@ -471,6 +477,13 @@ impl SceneCard {
     /// Thread, so that it keeps it when the general one changes.
     pub fn choose(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(entry) = self.list.get(at) else { return };
+        // A scene of a copy that is not on is looked at here and never chosen: nothing is written, and the way on is the review that turns the copy on.
+        if backdrops::is_trial(&entry.key) {
+            if let Draw::Scene(scene) = &entry.draw {
+                cx.emit(SceneCardEvent::Trial(scene.plugin.clone()));
+            }
+            return;
+        }
         let pins = match self.scope {
             Scope::This => self.front.as_ref().is_some_and(|front| front.own.is_none()),
             Scope::Thread => self.thread.as_ref().is_some_and(|thread| thread.own.is_none()),
@@ -580,6 +593,10 @@ impl SceneCard {
         }
         said.push_str(&scope);
         said.push_str(&thread);
+        said.push_str(&match self.standing_plugin() {
+            Some(plugin) => format!("  scene card agent: change {plugin}\n"),
+            None => "  scene card agent: make\n".to_string(),
+        });
         said
     }
 
@@ -695,6 +712,42 @@ impl SceneCard {
         )
         .into_any_element()
     }
+
+    /// The plugin that gives the background that stands, where it is a scene of one.
+    fn standing_plugin(&self) -> Option<String> {
+        match &self.list.get(self.worn_at()?)?.draw {
+            Draw::Scene(scene) => Some(scene.plugin.clone()),
+            _ => None,
+        }
+    }
+
+    /// The way to an agent: `Change with an agent` where the background that stands is a scene of a plugin (the plugin is changed in a copy of its own), `Make one with an agent` where it is not (a new
+    /// plugin, made from the template). It stands in the head and is quiet, as `Reset to general` is.
+    pub fn ask_agent(&mut self, cx: &mut Context<Self>) {
+        match self.standing_plugin() {
+            Some(plugin) => cx.emit(SceneCardEvent::Change(plugin)),
+            None => cx.emit(SceneCardEvent::Make),
+        }
+    }
+
+    fn agent_link(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let ink = theme.text;
+        let words = if self.standing_plugin().is_some() { tr!("Change with an agent") } else { tr!("Make one with an agent") };
+        named(
+            div()
+                .id("scene-card-agent")
+                .flex_none()
+                .cursor_pointer()
+                .text_size(px(11.5))
+                .text_color(theme.text_dim)
+                .hover(move |style| style.text_color(ink))
+                .child(SharedString::from(words))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_agent(cx))),
+            || "scene-card-agent".to_string(),
+        )
+        .into_any_element()
+    }
 }
 
 /// The kind of look a scene is made for, from its first picture, which is the back of it (the picture as the card keeps it, at the size of a tile: the blocks that it is told by are the same): none while
@@ -796,7 +849,7 @@ impl Render for SceneCard {
             })
             .collect();
         let title = div().flex_1().min_w_0().truncate().text_size(px(15.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(SharedString::from(tr!("Scene")));
-        let head = div().flex().items_center().gap(px(10.0)).child(title).child(named(
+        let head = div().flex().items_center().gap(px(10.0)).child(title).child(self.agent_link(cx)).child(named(
             widgets::round_button("scene-card-x", assets::CLOSE, theme, 28.0).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SceneCardEvent::Close))),
             || "scene-card-x".to_string(),
         ));

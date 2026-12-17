@@ -711,6 +711,7 @@ mod scene_card;
 mod scene_card_small;
 // The same card while a plugin comes or goes under it: its list is made again, and the pointer is taken off a scene that is gone (b4917).
 mod scene_card_changed;
+mod scene_card_trials;
 // The page `macOS permissions`: a row for each of Screen Recording, Accessibility, Microphone and Notifications, how macOS stands, and the button that asks and opens the pane (b2608).
 mod permissions;
 mod banners_refused_line;

@@ -11372,3 +11372,11 @@ Nothing was copied. Pick the range again from the menu of a message.	Ничег�
 The range changed, so this is what would be copied now.	Диапазон изменился, поэтому здесь то, что будет скопировано сейчас.
 The agent is still writing a message of the range, so Copy waits until it is done.	Агент ещё пишет сообщение из диапазона, поэтому копирование станет доступно, когда он закончит.
 … and {n} more line, which is copied too	… и ещё {n} строка, она тоже копируется	… и ещё {n} строки, они тоже копируются	… и ещё {n} строк, они тоже копируются
+Change with an agent	Изменить с агентом
+Make one with an agent	Создать с агентом
+It starts off. Turn it on when you have looked at it.	Он выключен. Включите его, когда посмотрите.
+The original is not touched. Links, secrets and build output were not taken over.	Оригинал не тронут. Ссылки, секреты и результат сборки не перенесены.
+The original is not touched. Turn this one on when you have looked at it.	Оригинал не тронут. Включите эту версию, когда посмотрите.
+The plugin did not get ready for an agent	Плагин не подготовлен для агента
+{name} is ready for an agent	{name} готов для агента
+{name} cannot show its scene, so the background is as it was before	{name} не может показать свою сцену, поэтому фон такой же, как раньше

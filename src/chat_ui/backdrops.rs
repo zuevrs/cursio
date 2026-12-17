@@ -126,16 +126,64 @@ fn scenes() -> Vec<Arc<SceneData>> {
     held
 }
 
-/// The scene that has this key, if a plugin that is on gives it.
+/// The scenes of copies that are not on yet (`plugin_customize::trial`), as the window last read them: the card that chooses a background lists them beside the others, so that what an agent changed in a
+/// copy is seen next to the original in the card that the person knows. They are DATA that no plugin that is on gave the list: a key finds one only while the card is pointing at exactly it
+/// (`trial_scene`), so that no setting is ever drawn from a plugin that was not turned on, and choosing one is no choice (`is_trial`). A test has one for each thread, as the setting has.
+#[cfg(not(test))]
+static TRIALS: Slot<Vec<Arc<SceneData>>> = Slot::new(Vec::new());
+
+#[cfg(test)]
+std::thread_local! {
+    static TRIALS: Slot<Vec<Arc<SceneData>>> = const { Slot::new(Vec::new()) };
+}
+
+/// Tells the list which scenes of copies that are not on yet there are to look at: the window does it when the card that chooses a background opens, and empties it when the card is put away.
+pub fn set_trials(scenes: Vec<Arc<SceneData>>) {
+    #[cfg(not(test))]
+    TRIALS.set(scenes);
+    #[cfg(test)]
+    TRIALS.with(|held| held.set(scenes));
+}
+
+/// The scenes of copies that are to be looked at now.
+fn trials() -> Vec<Arc<SceneData>> {
+    #[cfg(not(test))]
+    let held = TRIALS.get();
+    #[cfg(test)]
+    let held = TRIALS.with(Slot::get);
+    held
+}
+
+/// Whether `key` is a scene of a copy that is not on: it is looked at in the card and never chosen. A scene that a plugin that is on gives is none, even where the list of copies still holds it (the copy was
+/// turned on while the card stood open).
+pub fn is_trial(key: &str) -> bool {
+    trials().iter().any(|scene| scene.key() == key) && !scenes().iter().any(|scene| scene.key() == key)
+}
+
+/// The scene of a copy that the card is pointing at: found only while the preview is exactly it.
+fn trial_scene(key: &str) -> Option<Arc<SceneData>> {
+    preview().filter(|trying| trying.word() == key)?;
+    trials().into_iter().find(|scene| scene.key() == key)
+}
+
+/// The scene that has this key, if a plugin that is on gives it, or if it is a scene of a copy that the card is pointing at.
 fn scene(key: &str) -> Option<Arc<SceneData>> {
     let (plugin, id) = crate::plugin_scenes::parse_key(key)?;
-    scenes().into_iter().find(|scene| scene.plugin == plugin && scene.id == id)
+    scenes().into_iter().find(|scene| scene.plugin == plugin && scene.id == id).or_else(|| trial_scene(key))
 }
 
 /// Every background of the list, in the order the row has them: the two of ours and then the scenes of the plugins that are on.
 pub fn all() -> Vec<Backdrop> {
     let mut list = LIST.to_vec();
     list.extend(scenes().iter().map(Backdrop::of_scene));
+    list
+}
+
+/// Every background of the list and then the scenes of copies that are not on yet: what the card that chooses the background lists. A scene that the list has already is not given twice.
+pub fn all_for_card() -> Vec<Backdrop> {
+    let mut list = all();
+    let known: Vec<String> = list.iter().map(|entry| entry.key.to_string()).collect();
+    list.extend(trials().iter().filter(|scene| !known.contains(&scene.key())).map(Backdrop::of_scene));
     list
 }
 

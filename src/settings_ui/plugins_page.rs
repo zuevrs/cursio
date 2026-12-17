@@ -38,6 +38,10 @@ pub enum PluginDo {
     CheckUpdates,
     /// Take a plugin away for good: only after the person said yes on the card that says what that means.
     Remove(String),
+    /// A personal copy of the plugin is made for an agent to change, and a Thread opens with the draft for it on its line, not sent.
+    Change(String),
+    /// A new look is made from the template for an agent to work on, with the draft for it on the line of a new Thread, not sent.
+    Look,
 }
 
 /// How a removal that the person said yes to stands, on the card of its plugin: the card's `Remove` waits while the host takes the plugin away
@@ -287,6 +291,13 @@ impl SettingsView {
     /// The page of the plugins.
     pub fn show_plugins(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Plugins, window, cx);
+        cx.notify();
+    }
+
+    /// The page of the plugins with the card that asks whether to turn `id` on open: where a scene of a copy that is not on leads, and the one way to run what an agent wrote.
+    pub fn show_review(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Plugins, window, cx);
+        self.plugin_flip(id, true, cx);
         cx.notify();
     }
 

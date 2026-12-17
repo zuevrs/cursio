@@ -800,6 +800,8 @@ pub(crate) struct State {
     pub prompts: super::plugin_prompt::Prompts,
     /// The plugin whose removal the window asked of the server and has no answer to yet: an error that names no plugin, and is not the answer to a command, is the answer to this.
     pub removing: Option<String>,
+    /// The copies that are being made for an agent to change (`plugin_change.rs`).
+    pub changes: super::plugin_change::Changes,
 }
 
 /// How long an ask is remembered: the server answers within five seconds.
@@ -1086,6 +1088,8 @@ impl Workspace {
             PluginDo::Setting { id, key, value } => self.session.request(&Request::PluginSetting { id, key, value }),
             PluginDo::Logs(id) => self.show_plugin_log(&id, cx),
             PluginDo::New => self.new_plugin_chat(window, cx),
+            PluginDo::Change(id) => self.change_plugin(&id, window, cx),
+            PluginDo::Look => self.make_look(window, cx),
             PluginDo::Install { source, ref_ } => {
                 self.session.request(&Request::PluginInstall {
                     source,

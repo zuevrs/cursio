@@ -153,6 +153,8 @@ pub(crate) mod settings_window;
 mod theme_editor_tests;
 // The card that chooses what stands behind the Threads, tried behind it, and the settings stepping aside for it (A1145).
 mod scene;
+// What the shell does for changing a plugin with an agent: the copies' scenes in the card, the review a choice of one leads to, and the background that goes back when a copy cannot give its scene.
+mod plugin_change;
 #[cfg(all(test, feature = "offscreen"))]
 mod scene_tests;
 // The key that takes a picture of the window in front, of any app, onto the line of the Thread that has the focus (b2604). Written as `not(all(windows, not(test)))`,
@@ -1475,6 +1477,7 @@ impl Shell {
                     self.show_plugins_in_settings(cx);
                     crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&self.config));
                     self.scenes_changed_in_card(cx);
+                    self.mend_copy_choice(window, cx);
                 }
                 cx.notify();
             }
@@ -1923,7 +1926,7 @@ impl Shell {
             }
             SettingsEvent::Plugin(what) => {
                 // The chat of a new plugin is in the first window, which comes forward to show it.
-                if *what == crate::settings_ui::plugins_page::PluginDo::New {
+                if matches!(what, crate::settings_ui::plugins_page::PluginDo::New | crate::settings_ui::plugins_page::PluginDo::Change(_) | crate::settings_ui::plugins_page::PluginDo::Look) {
                     self.show_in_main(from_sheet, window, cx);
                 }
                 let what = what.clone();

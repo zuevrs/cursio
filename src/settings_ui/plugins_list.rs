@@ -269,6 +269,15 @@ impl SettingsView {
                 move || name
             },
         );
+        let change_id = id.clone();
+        let change = named(
+            widgets::button(SharedString::from(format!("plugin-change-btn-{id}")), tr!("Change with an agent"), Kind::Quiet, theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::Change(change_id.clone()), cx))),
+            {
+                let name = format!("plugin-change-{id}");
+                move || name
+            },
+        );
         // A plugin that comes with Cursio has no Remove: its folder is the app's, so only the switch is the person's.
         let remove_id = id.clone();
         // A removal that was said yes to waits on the button that asked for it, and says why the plugin stayed under its buttons.
@@ -283,7 +292,9 @@ impl SettingsView {
                 move || name
             },
         );
-        if offers_reload || offers_logs || !plugin.included {
+        // A plugin whose folder is not known (a server from before it said so) cannot be copied for an agent.
+        let offers_change = !plugin.dir.is_empty();
+        if offers_reload || offers_logs || offers_change || !plugin.included {
             detail = detail.child(
                 div()
                     .flex()
@@ -291,6 +302,7 @@ impl SettingsView {
                     .gap(px(controls::XS))
                     .when(offers_reload, |buttons| buttons.child(reload))
                     .when(offers_logs, |buttons| buttons.child(logs))
+                    .when(offers_change, |buttons| buttons.child(change))
                     .when(!plugin.included, |buttons| buttons.child(remove)),
             );
         }

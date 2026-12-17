@@ -140,6 +140,7 @@ const TABLE: &[Press] = &[
     press("plugin-confirm", OnCard("plugin_confirm"), Works::Row("PluginStatus::Building"), Fails::Row("PluginStatus::Failed")),
     press("plugin-remove-confirm", OnCard("plugin_ask_remove"), Words("Removing\u{2026}"), Why("The plugin was not removed: {why}")),
     press("plugin-logs-btn", Nothing, Over("Finder opens in the frame of the press"), Fails::Open("a log that is not there yet is said by a pill of the first window only")),
+    press("plugin-change-btn", Nothing, Over("the folder is copied away from the window's thread, and the first window comes forward with the new Thread when it is done"), Opened("the first window says what went wrong in a message with the plugin's name")),
     // ---- The sheet that takes Cursio off the Mac
     press("leave-go", OnCard("leave_start"), Works::Row("sheet.leaving"), Fails::Row("last_failed")),
     // ---- The first window: the cards of the Thread, and the commands of the palette that act on the app
@@ -176,7 +177,7 @@ const DOORS: &[(&str, Door)] = &[
     ("StartChat", Door::Acts(&["agent-page-sign-in"])),
     ("TypeInNewTab", Door::Opens),
     ("Import", Door::Acts(&["import-terminal"])),
-    ("Plugin", Door::Acts(&["plugin-reload-btn", "plugins-check-updates-btn", "plugin-confirm", "plugin-remove-confirm", "plugin-logs-btn"])),
+    ("Plugin", Door::Acts(&["plugin-reload-btn", "plugins-check-updates-btn", "plugin-confirm", "plugin-remove-confirm", "plugin-logs-btn", "plugin-change-btn"])),
     ("PickForProject", Door::Acts(SETTING)),
     ("ResetForProject", Door::Acts(SETTING)),
     ("CustomizeButtons", Door::Opens),

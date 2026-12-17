@@ -2247,6 +2247,10 @@ mod helper_notice;
 mod pane_gone;
 // What the fields of the window's Threads and prompt bars have not written when the window is closed is written before it goes (`Shell::closing`).
 mod drafts_keep;
+// Changing a plugin with an agent: its copy is made away from the window's thread and the draft for it waits, unsent, on the line of a new Thread (`plugin_customize`).
+mod plugin_change;
+#[cfg(all(test, feature = "offscreen"))]
+mod plugin_change_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

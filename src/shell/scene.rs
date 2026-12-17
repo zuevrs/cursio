@@ -34,6 +34,7 @@ impl Shell {
         view.update(cx, |card, cx| card.take_keyboard(window, cx));
         let events = cx.subscribe_in(&view, window, Self::on_scene_card);
         self.scene_card = Some(OpenCard { view, from_settings: false, _events: events });
+        self.read_trials(window, cx);
         cx.notify();
     }
 
@@ -52,6 +53,7 @@ impl Shell {
             return;
         };
         backdrops::set_preview(None);
+        backdrops::set_trials(Vec::new());
         if let Some(sheet) = &self.customize {
             sheet.update(cx, |sheet, cx| sheet.take_keyboard(window, cx));
         } else if open.from_settings && self.settings_window.is_some() {
@@ -86,6 +88,19 @@ impl Shell {
                     eprintln!("cursio: could not take the scene of this Thread away: {}", crate::io_words::why(&error));
                 }
                 self.close_scene_card(window, cx);
+            }
+            // A scene of a copy that is not on was chosen: nothing is written, the card is put away and the page of the plugins asks, as it does for any plugin, whether to turn the copy on.
+            SceneCardEvent::Trial(plugin) => {
+                self.close_scene_card(window, cx);
+                self.review_plugin(plugin, window, cx);
+            }
+            SceneCardEvent::Make => {
+                self.close_scene_card(window, cx);
+                self.plugin_do_from_card(crate::settings_ui::plugins_page::PluginDo::Look, window, cx);
+            }
+            SceneCardEvent::Change(plugin) => {
+                self.close_scene_card(window, cx);
+                self.plugin_do_from_card(crate::settings_ui::plugins_page::PluginDo::Change(plugin.clone()), window, cx);
             }
         }
     }
