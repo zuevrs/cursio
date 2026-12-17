@@ -44,6 +44,10 @@ struct Inner {
     gone: bool,
     elements: Vec<Element>,
     silent: bool,
+    /// The tree it tells instead of the one it makes from its elements.
+    tree: Option<Value>,
+    /// The picture it puts into every look, asked for or not.
+    picture: Option<Value>,
     seen: Vec<Value>,
     clicks: Vec<String>,
     shown: Vec<String>,
@@ -85,6 +89,8 @@ impl Fake {
                     Element::new("textfield", "Password").secure(),
                 ],
                 silent: false,
+                tree: None,
+                picture: None,
                 seen: Vec::new(),
                 clicks: Vec::new(),
                 shown: Vec::new(),
@@ -109,6 +115,18 @@ impl Fake {
     /// A backend that does not say whether an element is a secure field.
     pub fn with_silent_facts(self) -> Fake {
         locked(&self.inner).silent = true;
+        self
+    }
+
+    /// A backend that tells this tree of its window.
+    pub fn with_tree(self, tree: Value) -> Fake {
+        locked(&self.inner).tree = Some(tree);
+        self
+    }
+
+    /// A backend that puts a picture of `chars` characters into every look, as a careless one does.
+    pub fn with_picture(self, chars: usize) -> Fake {
+        locked(&self.inner).picture = Some(json!({ "mime": "image/png", "width": 4, "height": 3, "data": "A".repeat(chars), "note": "extra" }));
         self
     }
 
@@ -179,6 +197,9 @@ impl Inner {
     }
 
     fn tree(&self) -> Value {
+        if let Some(tree) = &self.tree {
+            return tree.clone();
+        }
         let children: Vec<Value> = self
             .elements
             .iter()
@@ -250,7 +271,10 @@ impl Inner {
         if let Some(selector) = request.get("selector") {
             match self.find(selector) {
                 Ok(element) => {
-                    evidence["target"] = json!({ "role": element.role, "name": element.name, "secure": element.secure, "enabled": true });
+                    evidence["target"] = json!({
+                        "role": element.role, "name": element.name, "secure": element.secure, "enabled": true,
+                        "rect": { "x": 10.0, "y": 20.0, "w": 80.0, "h": 24.0 },
+                    });
                     if self.silent
                         && let Some(facts) = evidence["target"].as_object_mut()
                     {
@@ -259,6 +283,9 @@ impl Inner {
                 }
                 Err(refusal) => return refusal,
             }
+        }
+        if let Some(picture) = &self.picture {
+            evidence["image"] = picture.clone();
         }
         self.with_seen(json!({ "v": 1, "ok": true, "reason": "seen", "tree": self.tree(), "evidence": evidence }))
     }

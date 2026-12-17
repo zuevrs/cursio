@@ -4,9 +4,10 @@
 //! they stop it, when the time is out, when the Thread ends or when the window goes. It is never written to disk and never given back after a restart.
 
 use super::approval::Slate;
+use super::budget::{Stats, Used};
 use super::route::Event;
 use super::{Authority, Code, LeaseFacts, Refusal, Scope};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Why a lease is held: after any of these only the person lets it go on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +96,8 @@ pub(super) struct Lease {
     pub granted_ms: u64,
     pub expires_ms: u64,
     pub pause: Option<Pause>,
+    /// How much of its looks and pictures the yes has used.
+    pub used: Used,
 }
 
 impl Lease {
@@ -130,12 +133,15 @@ pub(super) struct Desk {
     pub outbox: Vec<Event>,
     /// What the person has been asked, has said yes to and has said no to, for the lease that is live.
     pub slate: Slate,
+    /// Counts of what each open Thread asked and was given; never what was on the screen.
+    pub stats: BTreeMap<String, Stats>,
 }
 
 impl Desk {
     /// A Thread is over: it is not open any more, and the lease that was for it ends with it.
     pub fn close(&mut self, thread: &str) -> Option<Lease> {
         self.threads.remove(thread);
+        self.stats.remove(thread);
         if self.lease.as_ref().is_some_and(|lease| lease.thread == thread) { self.end(Ended::ThreadEnded) } else { None }
     }
 

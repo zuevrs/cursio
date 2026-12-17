@@ -7,6 +7,7 @@
 //! away, so they never wait for a request that is in the middle of the window.
 
 use super::approval::{self, APPROVAL_MS, Declined, Pending, Ticket};
+use super::budget::{self, Stats, Used};
 use super::lease::{Desk, Ended, Lease, Pause};
 use super::route::{Event, Intent, Target};
 use super::{Action, Adapter, Asker, Authority, Caller, Code, HOST_KEY, Host, Op, Refusal, Request, Response, Scope, forwarded};
@@ -177,6 +178,11 @@ impl Controller {
         self.desk.locked().threads.contains(thread)
     }
 
+    /// What the Thread has asked of the window and been given since it opened: counts only.
+    pub fn stats(&self, thread: &str) -> Stats {
+        self.desk.locked().stats.get(thread).copied().unwrap_or_default()
+    }
+
     /// The person's yes: `thread` may look at (and, with `Authority::Do`, work) `window` for `ttl_ms`. The backend is asked about the window first and nothing
     /// is promised for one it does not know, one of Cursio's own, or a desktop that is already some Thread's.
     pub fn grant(&self, thread: &str, window: &str, scope: Scope, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
@@ -237,6 +243,7 @@ impl Controller {
             granted_ms: now,
             expires_ms: now.saturating_add(ttl),
             pause: None,
+            used: Used::default(),
         };
         let grant = Grant {
             lease: lease.id.clone(),
@@ -281,6 +288,9 @@ impl Controller {
 
     fn run(&self, asker: &Asker, request: &Request) -> Response {
         let app = self.desk.locked().lease.as_ref().map(|lease| lease.app.clone()).unwrap_or_default();
+        if matches!(request.op, Op::Preview | Op::Show | Op::Act) {
+            self.desk.locked().stats.entry(asker.thread.clone()).or_default().requests += 1;
+        }
         let reply = match request.op {
             Op::Stop => self.stop_by(asker, request),
             Op::Pause => self.pause_by(asker, request),
@@ -292,9 +302,13 @@ impl Controller {
             Some(action) => format!("{} {}", request.op.word(), action.kind()),
             None => request.op.word().to_string(),
         };
-        if !reply.ok && matches!(request.op, Op::Show | Op::Act) {
-            let (code, reason) = (reply.code.unwrap_or(Code::Failed), reply.reason.clone());
-            self.desk.locked().outbox.push(Event::Refused { thread: asker.thread.clone(), op: request.op, code, reason });
+        if !reply.ok && matches!(request.op, Op::Preview | Op::Show | Op::Act) {
+            let mut desk = self.desk.locked();
+            desk.stats.entry(asker.thread.clone()).or_default().refused += 1;
+            if request.op != Op::Preview {
+                let (code, reason) = (reply.code.unwrap_or(Code::Failed), reply.reason.clone());
+                desk.outbox.push(Event::Refused { thread: asker.thread.clone(), op: request.op, code, reason });
+            }
         }
         let outcome = if reply.ok { "done".to_string() } else { format!("refused ({})", reply.code.unwrap_or(Code::Failed).word()) };
         (self.log)(&format!("attended: {} {what} in {}: {outcome}", asker.caller.word(), if app.is_empty() { "no window" } else { &app }));
@@ -560,6 +574,20 @@ impl Controller {
         if matches!(request.op, Op::Show | Op::Act) && (lease.frame.is_none() || request.frame != lease.frame) {
             return Err(Refusal::new(Code::Stale, "the screen was seen again since: look again"));
         }
+        if request.op == Op::Preview {
+            // A picture is for the screen the agent has read the tree of: the one the host gave out last.
+            if request.image && (lease.frame.is_none() || request.frame != lease.frame) {
+                return Err(Refusal::new(Code::Stale, "a picture is of the screen that was seen last: look first"));
+            }
+            let epoch = desk.epoch;
+            if let Some(live) = desk.lease.as_mut() {
+                live.used.look(now)?;
+                if let (true, Some(frame)) = (request.image, request.frame.as_deref()) {
+                    live.used.may_picture(frame)?;
+                }
+            }
+            return Ok((lease, epoch));
+        }
         Ok((lease, desk.epoch))
     }
 
@@ -578,7 +606,8 @@ impl Controller {
 
     /// Takes what the backend said of the window into the lease: a window that is gone, or is another one now, ends it; a new frame is kept to be given back.
     fn reconcile(&self, lease: &Lease, reply: &Response, keep_frame: bool) -> Result<(), Refusal> {
-        let mut desk = self.desk.locked();
+        let mut guard = self.desk.locked();
+        let desk = &mut *guard;
         let Some(live) = desk.lease.as_mut().filter(|live| live.id == lease.id) else { return Ok(()) };
         let changed = reply.ok && reply.generation.as_ref().is_some_and(|generation| *generation != live.generation);
         if reply.code == Some(Code::WindowGone) || changed {
@@ -586,6 +615,9 @@ impl Controller {
             return Err(Ended::WindowGone.refusal());
         }
         if reply.ok && keep_frame {
+            if reply.frame.is_some() && live.frame != reply.frame {
+                desk.stats.entry(lease.thread.clone()).or_default().frames += 1;
+            }
             live.frame = reply.frame.clone();
         }
         Ok(())
@@ -609,10 +641,14 @@ impl Controller {
             let seen = self.ask(&adapter, &forwarded(&intent.forward(request), &host));
             return match self.reconcile(&lease, &seen, true) {
                 Ok(()) => {
+                    if request.image && seen.ok && seen.frame != request.frame {
+                        // The picture would be of a screen that the tree the agent read is not of.
+                        return Refusal::new(Code::Stale, "the screen changed since the tree you read: look again, then ask for the picture").into();
+                    }
                     if seen.ok {
                         self.announce(Event::Looked { thread: asker.thread.clone() });
                     }
-                    self.told(&lease, seen)
+                    self.told(&lease, seen, request.image)
                 }
                 Err(refusal) => refusal.into(),
             };
@@ -623,7 +659,7 @@ impl Controller {
             return refusal.into();
         }
         if !found.ok {
-            return self.told(&lease, found);
+            return self.told(&lease, found, false);
         }
         if found.generation.as_deref() != Some(lease.generation.as_str()) {
             return Refusal::new(Code::Stale, "that is not the window as it is now: look again").into();
@@ -675,7 +711,7 @@ impl Controller {
                         Intent::Point | Intent::Look => Event::Pointed { thread, target },
                     });
                 }
-                self.told(&lease, done)
+                self.told(&lease, done, false)
             }
             Err(refusal) => refusal.into(),
         }
@@ -687,14 +723,25 @@ impl Controller {
     }
 
     /// The reply of the backend as the agent is given it, with the lease's own words beside it.
-    fn told(&self, lease: &Lease, mut reply: Response) -> Response {
+    fn told(&self, lease: &Lease, mut reply: Response, asked_picture: bool) -> Response {
         if reply.ok {
-            let desk = self.desk.locked();
-            if let Some(live) = desk.lease.as_ref().filter(|live| live.id == lease.id) {
+            // What goes on to the agent is what the budget lets through, and only while the lease is still the one that was asked.
+            let shaped = budget::shape(reply.tree.take(), reply.evidence.take(), asked_picture);
+            let mut guard = self.desk.locked();
+            let desk = &mut *guard;
+            if let Some(live) = desk.lease.as_mut().filter(|live| live.id == lease.id) {
                 reply.lease = Some(live.id.clone());
                 reply.window = Some(live.window.clone());
                 reply.generation = Some(live.generation.clone());
                 reply.frame = live.frame.clone();
+                reply.tree = shaped.tree;
+                reply.evidence = shaped.evidence;
+                let counts = desk.stats.entry(lease.thread.clone()).or_default();
+                counts.trees += u32::from(reply.tree.is_some());
+                if shaped.picture {
+                    counts.images += 1;
+                    live.used.gave_picture(reply.frame.as_deref());
+                }
             }
         } else {
             reply.frame = None;

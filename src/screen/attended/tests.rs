@@ -4,7 +4,6 @@ use super::fake::{Element, Fake};
 use super::lease::{Ended, Pause};
 use super::rig::Rig;
 use super::*;
-use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::Arc;
 

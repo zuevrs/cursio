@@ -20,6 +20,7 @@
 //! - `action`: `{"kind": "click"}`, `{"kind": "type", "text": "..."}`, `{"kind": "key", "keys": ["cmd-s"]}`, `{"kind": "scroll", "lines": 3}`,
 //!   `{"kind": "focus"}`; `"click"` and `"focus"` may be the bare word.
 //! - `scope`: `window` (the default) or `display`; a display is looked at (`preview`) and nothing else is done to it.
+//! - `image`: `true` on a `preview` that also asks for a picture of the screen whose `frame` it gives (so after the tree of that frame was read).
 //! - `recipe`: (`replay` only) up to 32 steps of `{"selector": ..., "action": ...}`; with none the Thread's own kept steps are replayed.
 //!
 //! An unknown key, an unknown `op`, a value of the wrong kind or size, or a key an `op` does not take, is refused: this is a boundary of power.
@@ -47,6 +48,18 @@
 //! lock held. A backend or a policy reads what it is called with by `Request::unforwarded(&call)`, which gives the request and the host beside it, or refuses a
 //! call that has no host.
 //!
+//! ## What an agent is given of the screen
+//!
+//! Whatever a backend sends, the agent is given a tree cut to the bounds of `cursio screen tree` (8 deep, 400 elements, 200 characters a word; what was left out is
+//! counted as `omitted`), with no place on the screen in it (`frame`, `rect`, `bounds`, `position`, ...) and no value of a protected element (a field that is
+//! `secure`, or of role `AXSecureTextField`, `password` and the like). A picture goes on only when the `preview` asked for it with `image: true`, for the frame
+//! the agent holds, once for a screen, and `MOST_IMAGES` for one lease; one over `MOST_IMAGE_BYTES` is dropped and said so (`evidence.image_dropped`), and
+//! only `mime`, `width`, `height` and `data` of it are kept. At most `MOST_LOOKS_PER_MINUTE` looks in a minute for one lease: over that is `budget`, and the
+//! window is not asked. `Controller::stats(thread)` counts requests, refusals, trees, frames and pictures for an open Thread; nothing of what was on the screen.
+//!
+//! The host builds the one controller and hands it to `install`; the code that carries an agent's words into the app calls `door(&Asker, &request)`, which
+//! fails closed until then.
+//!
 //! ## What a risky action needs
 //!
 //! Before anything is dispatched the policy (the guard) is asked, with the host's facts of the element, and only its `ok: true` lets an `act` go on. A policy
@@ -65,9 +78,12 @@
 //!
 //! The module is built for tests until the window and the agent's door call it; the gate comes off with the first caller.
 
+use crate::unpoisoned::Locked as _;
 use serde_json::{Map, Value, json};
+use std::sync::{Arc, Mutex};
 
 mod approval;
+mod budget;
 mod control;
 mod lease;
 mod route;
@@ -78,6 +94,10 @@ pub mod rig;
 #[cfg(test)]
 mod approval_tests;
 #[cfg(test)]
+mod budget_tests;
+#[cfg(test)]
+mod door_tests;
+#[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]
 mod route_tests;
@@ -85,6 +105,7 @@ mod route_tests;
 mod tests;
 
 pub use approval::APPROVAL_MS;
+pub use budget::{MOST_IMAGE_BYTES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Stats};
 pub use control::{Controller, Grant};
 pub use lease::{Ended, Pause};
 pub use route::{Event, Rect, Target};
@@ -413,11 +434,13 @@ pub struct Request {
     pub action: Option<Action>,
     pub scope: Scope,
     pub recipe: Option<Vec<Step>>,
+    /// A `preview` that also asks for a picture of the screen it holds the frame of; the tree is the way to look, and a picture is the exception.
+    pub image: bool,
 }
 
 /// The keys of a request; any other is refused.
-const REQUEST_KEYS: [&str; 11] =
-    ["v", "op", "thread", "lease", "window", "generation", "frame", "selector", "action", "scope", "recipe"];
+const REQUEST_KEYS: [&str; 12] =
+    ["v", "op", "thread", "lease", "window", "generation", "frame", "selector", "action", "scope", "recipe", "image"];
 
 /// Keys that say where on the screen, and so are never a selector.
 const PLACES: [&str; 10] = ["x", "y", "at", "point", "rect", "bounds", "frame", "position", "coords", "coordinates"];
@@ -606,6 +629,7 @@ impl Request {
             action: None,
             scope: Scope::Window,
             recipe: None,
+            image: false,
         }
     }
 
@@ -647,6 +671,11 @@ impl Request {
             Some(Value::Array(steps)) if steps.len() <= MOST_STEPS => Some(steps.iter().map(Step::parse).collect::<Result<_, _>>()?),
             Some(_) => return Err(Refusal::bad(format!("recipe is a list of at most {MOST_STEPS} steps"))),
         };
+        let image = match map.get("image") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(image)) => *image,
+            Some(_) => return Err(Refusal::bad("image is true or false")),
+        };
         let request = Request {
             op,
             thread: opaque(map, "thread")?,
@@ -658,6 +687,7 @@ impl Request {
             action,
             scope,
             recipe,
+            image,
         };
         request.shaped()?;
         Ok(request)
@@ -677,9 +707,15 @@ impl Request {
             has(request.generation.is_some(), "generation")?;
             has(request.frame.is_some(), "frame")
         };
+        if self.image && self.op != Op::Preview {
+            return Err(Refusal::bad(format!("{} takes no image", self.op.word())));
+        }
         match self.op {
             Op::Preview => {
                 has_not(self.recipe.is_some(), "recipe")?;
+                if self.image {
+                    held(self)?;
+                }
                 if self.action.is_some() {
                     has(self.selector.is_some(), "selector")?;
                 }
@@ -739,6 +775,9 @@ impl Request {
         }
         if self.scope != Scope::Window {
             map.insert("scope".to_string(), json!(self.scope.word()));
+        }
+        if self.image {
+            map.insert("image".to_string(), json!(true));
         }
         if let Some(recipe) = &self.recipe {
             map.insert("recipe".to_string(), Value::Array(recipe.iter().map(Step::to_value).collect()));
@@ -934,6 +973,40 @@ impl<F: Fn(&Value) -> Value + Send + Sync> Adapter for F {
 /// but `stop` and `pause`, which only take power away.
 pub(crate) fn handle(request: &Value) -> Value {
     Controller::unwired().handle(&Asker::unknown(), request)
+}
+
+/// The one controller of the app, once the host has built it: the bridge that carries an agent's words in, and the voice, find it here, so that there is never
+/// a second of anything.
+static SHARED: Mutex<Option<Arc<Controller>>> = Mutex::new(None);
+
+/// The host hands over the controller it built. A second is refused and comes back; the first stays.
+pub fn install(controller: Arc<Controller>) -> Result<(), Arc<Controller>> {
+    let mut shared = SHARED.locked();
+    if shared.is_some() {
+        return Err(controller);
+    }
+    *shared = Some(controller);
+    Ok(())
+}
+
+/// The controller the host handed over, if it has.
+pub fn shared() -> Option<Arc<Controller>> {
+    SHARED.locked().clone()
+}
+
+/// The agent's door, for the code that carries its words to the app: `asker` is what the host authenticated (the Thread, and that it is an agent), `request`
+/// the agent's own words. Until the host has installed the controller it fails closed.
+pub fn door(asker: &Asker, request: &Value) -> Value {
+    match shared() {
+        Some(controller) => controller.handle(asker, request),
+        None => Response::from(Refusal::new(Code::NotConnected, "attended window control is not set up: nothing was done")).to_value(),
+    }
+}
+
+/// Takes the controller back, for the tests that stand one in.
+#[cfg(test)]
+pub fn uninstall() {
+    *SHARED.locked() = None;
 }
 
 /// Who is asking, as the host knows it: the Thread it authenticated and the kind of caller.
