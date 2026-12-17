@@ -45,7 +45,7 @@ mod unwrapped_locks_tests;
 /// is made of (`disk_seen`: a lock and a map; its file stands in the folder of `recent_paths`) and the folders that a person moved their agents' files to with a variable of their shell (`moved_homes`: asked of the login shell once). Their gates in `main.rs` are the window's to lift when the engine is a package of its own.
 const CORE: &[&str] = &[
     "accounts", "acp", "action_list", "activity", "adapters", "agent_sense", "agent_sheet", "agents", "agents_health",
-    "answer_files", "appearance", "ask", "asked", "assistant_grants", "assistant_tasks", "assistants", "atomic_file", "briefing", "browser", "build_stamp", "catalogue",
+    "answer_files", "appearance", "ask", "asked", "assistant_find", "assistant_grants", "assistant_tasks", "assistants", "atomic_file", "briefing", "browser", "build_stamp", "catalogue",
     "chat", "chat_kept", "chat_offer", "chat_options", "chat_restart", "chat_tools", "checkpoint", "chrome_buttons",
     "cli_hooks", "closed_pipe", "cmdblocks", "code_fence", "codex_bridge", "codex_hooks", "command_link", "complete", "completions",
     "config", "config_edit", "control", "crash_file", "cursor_store", "customize", "deed_voice", "deeplink", "diff", "disk", "disk_seen", "doctor",
@@ -67,7 +67,7 @@ const CORE: &[&str] = &[
     "screen", "scrollback_kept", "scrollsave", "send_policy", "sends_kept", "server",
     "server_cmd", "session_index", "sessions", "setting_cli", "sha256", "shellint", "sign_in_refused", "small_jobs", "snapshot",
     "ssh_agent", "ssh_ask", "start_folder", "start_log", "start_prompt", "stdio", "stop_watch", "stuck_disk", "suggest",
-    "switch_timeline", "tab_names", "term_images", "text_find", "thread_scratch", "thread_states", "thread_titles",
+    "switch_timeline", "tab_names", "task_find", "term_images", "text_find", "thread_scratch", "thread_states", "thread_titles",
     "thread_usage", "transfer", "tsp",
     "tsp_cards", "ttyio", "turn_check", "typeahead", "unpoisoned", "update_check", "update_version", "vendors", "wait_ladder", "waiting", "wake",
     "watch", "welcome", "win_exit_words", "win_git", "win_help", "win_install", "window_log", "wire", "worker_word",
@@ -142,6 +142,7 @@ const WINDOW_ASKS: &str = "only the window asks for it, so a build with no windo
 const CLOCK: &str = "the scripted app has a fixed clock (`widgets::deterministic_clock`), which is read where a time is said";
 const MEMORY: &str = "the verdict of the Mac's memory (`memory::pressure`) is read by the window and by the tests only, so it is built for them";
 const SCRIPTED_HOME: &str = "the layout of the folders of the agents in a home of its own (`Folders::under`) is asked for by the tests and by the scripted app (built with `offscreen`), which gives Settings, Agents such a home, and never by the app that is shipped";
+const TASK_SEARCH: &str = "the words of one Thread, asked by the tasks of assistants (`assistant_find`), are built for the tests and the session server only, until the window asks for them";
 
 /// What the engine still says about the window: the file, the kind, how many times, and what takes it out. The table only gets shorter.
 const ALLOWED: &[(&str, Kind, usize, &str)] = &[
@@ -171,6 +172,8 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/limits.rs",                  Kind::Window,     1, CLOCK),
     ("src/limits.rs",                  Kind::Gate,       1, CLOCK),
     ("src/memory/pressure.rs",         Kind::Gate,      19, MEMORY), // six more since the verdict for Linux and Windows came (idle tabs sleep sooner); the window-side items of that file would need ONE gate on a module to leave the table again
+    // A NEW row, the fact of a deliberate change: the part of the words of the Threads that one Thread is asked by (`within`) stands behind one gate, which goes when the palette's `=` is given the tasks.
+    ("src/session_index.rs",          Kind::Gate,       1, TASK_SEARCH),
     ("src/small_jobs.rs",             Kind::Gate,       2, WINDOW_ASKS), // MENDED to the new fact (a new Thread starts at the level a person picked last): `picked` and the two names it gives are asked for by the window only, and the row goes when that module moves to the window's side
     ("src/vendors/mod.rs",            Kind::Gate,       1, WINDOW_ASKS), // the table of what each vendor calls its servers (`vendors::service`), read by the words of a failed connection (`thread_states::reach`), which a build with a window and the tests hold
     ("src/welcome/choice.rs",         Kind::Window,     1, WINDOW_ASKS), // what Continue would change for the chosen agent is read from the dry run of Settings, Agents, which the first screen says it by

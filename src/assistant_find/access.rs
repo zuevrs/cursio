@@ -1,0 +1,279 @@
+//! Which tasks of which assistants may be looked at NOW: the one gate that every look and every jump goes through, before anything is matched, counted, cut into a sentence or gone to.
+//!
+//! A task is looked at only when everything that made it the person's to see still holds, each read again at the moment of asking and none kept from the time before:
+//!
+//! 1. the assistant that is answerable for it is there and in use (one that was let go of, and one that was put away, show nothing of what they were given);
+//! 2. the Project of the task is one that the assistant is allowed in now, by its id, and the allowance is not newer than the task (a decision that was taken back is not brought back by a new
+//!    one); a Project's own assistant is that Project's alone;
+//! 3. the assistant is on the Computer the task ran on, and this Computer can say the folder is still the folder that was allowed (`Assistant::check_use`: the disk is looked at). A task of another
+//!    Computer is judged there: here the record of the allowance stands, and the task is shown as one whose Thread is not looked through from here (`Standing::Elsewhere`);
+//! 4. the agent that did the work is signed in as the account the task was said yes to, and the conversation that handed it out has not ended or gone to another account (`Binding::holds_for`): a new
+//!    account carries nothing of the old, and neither does a search.
+//!
+//! Where the answer cannot be had (an account that cannot be read), the task is left out. Nothing is said of what was left out, or how many: a person who may not look at a task is not told it is there.
+//! What is let through is `Gated`, one read of both files with the verdict of each task in it, and is no leave to keep: the next look reads and asks again (`library`).
+
+use crate::assistant_tasks::book::Book;
+use crate::assistant_tasks::id::OperationId;
+use crate::assistant_tasks::record::Operation;
+use crate::assistant_tasks::store::Tasks;
+use crate::assistants::binding::{Identity, Mismatch};
+use crate::assistants::boundary::{Cleared, Denied};
+use crate::assistants::id::AssistantId;
+use crate::assistants::record::{Assistant, Scope};
+use crate::assistants::snapshot::Snapshot;
+use crate::assistants::store::Store;
+use crate::sessions::Product;
+use std::collections::HashMap;
+use std::path::Path;
+
+/// What the gate asks of the world outside the two files.
+pub trait Ground: Send + Sync {
+    /// Whether `assistant` may be used in `folder` of the Computer `host` now, and what cleared it. The disk is looked at, never an earlier answer.
+    fn cleared(&self, assistant: &Assistant, host: &str, folder: &Path) -> Result<Cleared, Denied>;
+
+    /// The account that `agent` is signed in as for `folder` on the Computer `host`, by the name of the account's folder and never anything inside it (empty where the agent has none to tell
+    /// apart). None where it cannot be said from here: a Computer that is not this one.
+    fn account(&self, host: &str, agent: &str, folder: &Path) -> Option<String>;
+}
+
+/// The ground that Cursio stands on: the disk of this Computer and the accounts that its agents are signed in with.
+pub struct Disk;
+
+/// The agent of the card `agent`, as the sessions know it.
+pub(super) fn product_of(agent: &str) -> Option<Product> {
+    Product::try_from(crate::vendors::by_key(agent)?).ok()
+}
+
+impl Ground for Disk {
+    fn cleared(&self, assistant: &Assistant, host: &str, folder: &Path) -> Result<Cleared, Denied> {
+        assistant.check_use(host, folder)
+    }
+
+    fn account(&self, host: &str, agent: &str, folder: &Path) -> Option<String> {
+        if !host.is_empty() {
+            return None;
+        }
+        // An agent with no sessions of its own has no account that Cursio tells apart: the name is empty, as it is for a Thread of one (`Identity::account`).
+        let Some(product) = product_of(agent) else { return Some(String::new()) };
+        let folder = crate::accounts::active_env_for(product, Some(folder)).map(|(_, folder)| folder);
+        Some(folder.and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned())).unwrap_or_default())
+    }
+}
+
+/// How far a look could judge a task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// This Computer judged the folder and the account itself.
+    Checked,
+    /// The task ran on another Computer: the record of the allowance stands here, and the rest is judged there.
+    Elsewhere,
+}
+
+/// Why a task may not be looked at now. Only the tests are told: nobody is told that something is hidden, or how much.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Hidden {
+    /// No assistant has the id of the one that was answerable: it was let go of.
+    NoAssistant,
+    Archived,
+    /// The Project is not one that the assistant is allowed in now.
+    Project,
+    /// The assistant was allowed in the Project again after the task was made: what an earlier allowance covered is not given back by the next.
+    Superseded,
+    /// The assistant is on another Computer than the task ran on.
+    Computer,
+    /// The folder is not the folder that was allowed (the words of `Denied`).
+    Folder(Denied),
+    /// The agent is signed in as another account now (none where that cannot be told).
+    Account { now: Option<String> },
+    /// The conversation that handed the task out is no binding of the assistant any more.
+    NoBinding,
+    /// The conversation that handed the task out has ended or is for another identity.
+    Binding(Mismatch),
+}
+
+/// What an answer of the disk is for a folder, kept for the length of one read so that a folder that many tasks are in is looked at once.
+#[derive(Default)]
+struct Memo {
+    cleared: HashMap<(AssistantId, String, String), Result<Cleared, Denied>>,
+    account: HashMap<(String, String, String), Option<String>>,
+}
+
+impl Memo {
+    fn cleared(&mut self, ground: &dyn Ground, assistant: &Assistant, host: &str, folder: &str) -> Result<Cleared, Denied> {
+        let key = (assistant.id.clone(), host.to_string(), folder.to_string());
+        self.cleared.entry(key).or_insert_with(|| ground.cleared(assistant, host, Path::new(folder))).clone()
+    }
+
+    fn account(&mut self, ground: &dyn Ground, host: &str, agent: &str, folder: &str) -> Option<String> {
+        let key = (host.to_string(), agent.to_string(), folder.to_string());
+        self.account.entry(key).or_insert_with(|| ground.account(host, agent, Path::new(folder))).clone()
+    }
+}
+
+/// The verdict on one task: where its assistant is among `people`, and how far it could be judged; or why it may not be looked at.
+fn judge(people: &Snapshot, op: &Operation, ground: &dyn Ground, memo: &mut Memo) -> Result<(usize, Standing), Hidden> {
+    let at = people.all().iter().position(|one| one.id == op.owner).ok_or(Hidden::NoAssistant)?;
+    let assistant = &people.all()[at];
+    if !assistant.is_active() {
+        return Err(Hidden::Archived);
+    }
+    let allowed = assistant.allowed.iter().find(|one| one.project == op.project).ok_or(Hidden::Project)?;
+    // The allowance that stands now is the decision that a task was made under only if it is not newer than the task: one that was taken back, or replaced because the folder had to be looked at
+    // again, is a decision of its own, and a new one does not give back what the old one covered.
+    if op.made < allowed.since {
+        return Err(Hidden::Superseded);
+    }
+    if let Scope::Project { project } = &assistant.scope
+        && project != &op.project
+    {
+        return Err(Hidden::Project);
+    }
+    if assistant.host != op.host {
+        return Err(Hidden::Computer);
+    }
+    let standing = if op.host.is_empty() { Standing::Checked } else { Standing::Elsewhere };
+    if standing == Standing::Checked {
+        let cleared = memo.cleared(ground, assistant, &op.host, &op.folder).map_err(Hidden::Folder)?;
+        if cleared.project != op.project {
+            return Err(Hidden::Project);
+        }
+        let now = memo.account(ground, &op.host, &op.executor.agent, &op.folder);
+        if now.as_deref() != Some(op.account.as_str()) {
+            return Err(Hidden::Account { now });
+        }
+    }
+    if let Some(binding) = &op.caller.binding {
+        let binding = assistant.bindings.iter().find(|have| &have.id == binding).ok_or(Hidden::NoBinding)?;
+        // The account that the Thread which handed the task out is signed in as, where this Computer can say it: a conversation that was made on one account is never taken for the next one's.
+        let account = memo.account(ground, &op.caller.host, &op.caller.agent, &op.folder).unwrap_or_else(|| binding.who.account.clone());
+        let who = Identity { host: op.caller.host.clone(), agent: op.caller.agent.clone(), account };
+        binding.holds_for(&who, &op.project).map_err(Hidden::Binding)?;
+    }
+    Ok((at, standing))
+}
+
+/// One task that may be looked at, with the assistant that is answerable for it.
+#[derive(Clone, Copy)]
+pub struct View<'a> {
+    pub op: &'a Operation,
+    pub assistant: &'a Assistant,
+    pub standing: Standing,
+}
+
+/// A task that was let through: where it is in the book, where its assistant is among the people, and how far it could be judged.
+struct Seen {
+    task: usize,
+    assistant: usize,
+    standing: Standing,
+}
+
+/// The tasks that may be looked at, as one read of the two files and one judgement of each task. It owns what it was made from, so that nothing in a look is read from anywhere else, and it
+/// holds no verdict about the tasks that were left out.
+pub struct Gated {
+    people: Snapshot,
+    book: Book,
+    seen: Vec<Seen>,
+    #[cfg(test)]
+    hidden: Vec<(OperationId, Hidden)>,
+}
+
+impl Gated {
+    /// Reads both files and judges every task now.
+    pub fn read(people: &Store, tasks: &Tasks, ground: &dyn Ground) -> Gated {
+        Gated::of(people.read(), tasks.read(), ground)
+    }
+
+    /// Judges every task of `book` against `people` now.
+    pub fn of(people: Snapshot, book: Book, ground: &dyn Ground) -> Gated {
+        let mut memo = Memo::default();
+        let mut seen = Vec::new();
+        #[cfg(test)]
+        let mut hidden = Vec::new();
+        for (task, op) in book.all().iter().enumerate() {
+            match judge(&people, op, ground, &mut memo) {
+                Ok((assistant, standing)) => seen.push(Seen { task, assistant, standing }),
+                #[cfg(test)]
+                Err(why) => hidden.push((op.id.clone(), why)),
+                #[cfg(not(test))]
+                Err(_) => {}
+            }
+        }
+        Gated {
+            people,
+            book,
+            seen,
+            #[cfg(test)]
+            hidden,
+        }
+    }
+
+    /// Reads both files and judges the one task `id` now, nothing else: what is done where a row is gone to. None where it may not be looked at.
+    pub fn read_one(people: &Store, tasks: &Tasks, ground: &dyn Ground, id: &OperationId) -> Result<Gated, Option<String>> {
+        let (people, book) = (people.read(), tasks.read());
+        if let Some(words) = unreadable_in(&people, &book) {
+            return Err(Some(words));
+        }
+        let Some(task) = book.all().iter().position(|op| &op.id == id) else { return Err(None) };
+        let mut memo = Memo::default();
+        match judge(&people, &book.all()[task], ground, &mut memo) {
+            Ok((assistant, standing)) => Ok(Gated {
+                people,
+                book,
+                seen: vec![Seen { task, assistant, standing }],
+                #[cfg(test)]
+                hidden: Vec::new(),
+            }),
+            Err(_) => Err(None),
+        }
+    }
+
+    /// The assistants as they were read: where a typed name is found.
+    pub fn people(&self) -> &Snapshot {
+        &self.people
+    }
+
+    /// The tasks that may be looked at, the newest change first and, of two changed together, the one that was made last.
+    pub fn views(&self) -> Vec<View<'_>> {
+        let mut views: Vec<View<'_>> = self
+            .seen
+            .iter()
+            .map(|seen| View { op: &self.book.all()[seen.task], assistant: &self.people.all()[seen.assistant], standing: seen.standing })
+            .collect();
+        views.sort_by(|a, b| b.op.changed.cmp(&a.op.changed).then(b.op.made.cmp(&a.op.made)).then(a.op.id.cmp(&b.op.id)));
+        views
+    }
+
+    /// A number that is the same for as long as the same tasks may be looked at by the same assistants, and is another once any was let through or taken away: what a window that shows rows
+    /// asks every little while, to take them away at once when it moves (and look again). It is made of the verdicts only, never of anything that was said.
+    pub fn stamp(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for view in self.views() {
+            view.op.id.hash(&mut hasher);
+            view.op.changed.hash(&mut hasher);
+            view.assistant.id.hash(&mut hasher);
+            view.assistant.name.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    /// Whether the person has made any assistant at all, in use or not: with none, nothing is ever looked through and nothing is made up.
+    pub fn has_assistants(&self) -> bool {
+        self.people.active().next().is_some()
+    }
+
+    /// Why the files cannot be read, where they cannot: a file that a newer build wrote, or one that could not be read or kept beside itself.
+    pub fn unreadable(&self) -> Option<String> {
+        unreadable_in(&self.people, &self.book)
+    }
+
+    #[cfg(test)]
+    pub(super) fn why_hidden(&self, id: &OperationId) -> Option<&Hidden> {
+        self.hidden.iter().find(|(hidden, _)| hidden == id).map(|(_, why)| why)
+    }
+}
+
+fn unreadable_in(people: &Snapshot, book: &Book) -> Option<String> {
+    people.found().forbids_writing().map(|fault| fault.to_string()).or_else(|| book.found().forbids_writing().map(|fault| fault.to_string()))
+}
