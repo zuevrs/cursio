@@ -1510,6 +1510,8 @@ mod live_chip_sequences;
 mod live_list_sequences;
 // A request of an agent to go into a mode is answered for the person only while the switch `Plan without asking` is on and only where the card of the agent names the call and the mode lets the agent do no more than it may now; a request to leave planning is the card whatever the switch says (`mode_switch.rs`, `engine/mode_asks.rs`).
 mod mode_switch;
+// Claude Code and Codex, each from what its recorded adapter really said: the next line that goes out to the agent after what a person did in the window (`claude_codex/`).
+mod claude_codex;
 // What the agent is told with its next message after the person took a turn back: which files are back, once, to the session that had the turn and to no other, and no message of the person (`undone_note.rs`, `engine/undone.rs`).
 mod undone_note;
 // `Restart agent` (`chat::Input::RestartAgent`): the order of the steps, and the agent that cannot go back to its conversation says so before anything is lost (`restart_agent.rs`).

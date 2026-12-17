@@ -2021,6 +2021,20 @@ impl Engine {
         }
     }
 
+    /// Where a setting goes back to when the agent refuses its change: what it was before the change. Except where the list that the agent says now has no such value (a change of the
+    /// model, taken in between, moved the effort and took levels away), and the chip shows another value that the list has and the agent did not refuse: that is what the agent holds,
+    /// and a chip that went back to a level that the list does not have would show a choice that is not there.
+    fn refused_back_to(&self, id: &str, before: &str, refused: &str) -> String {
+        let Some(setting) = self.settings.iter().find(|setting| setting.id == id) else {
+            return before.to_string();
+        };
+        let listed = |value: &str| setting.choices.iter().any(|choice| choice.value == value);
+        if setting.choices.is_empty() || listed(before) || setting.current == refused || !listed(&setting.current) {
+            return before.to_string();
+        }
+        setting.current.clone()
+    }
+
     /// What is told of an answer to a change: the setting is what the agent says, or what it was before.
     fn changed_told(&mut self, id: &str, before: &str, value: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
         match result {
@@ -2038,7 +2052,8 @@ impl Engine {
                 self.line(out, Block::Tool, &shown);
             }
             Err(failure) => {
-                self.set_current(id, before, out);
+                let back = self.refused_back_to(id, before, value);
+                self.set_current(id, &back, out);
                 // An agent that has no such method is said to have none, once, and is not asked for it again in this run (`vendors::thread_caps`); the control goes with it.
                 let gone = failure.code == crate::acp::wire::NO_SUCH_METHOD
                     && self.settings.iter().find(|setting| setting.id == id).and_then(|setting| crate::vendors::thread_caps::Which::of_change(setting, value)).is_some_and(|which| self.caps.learn_no(which));
