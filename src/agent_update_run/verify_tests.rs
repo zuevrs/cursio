@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::testkit::fake_update::{self, Computer, Install};
+use crate::update_check::agents::read_after_update;
 use crate::vendors::VendorId;
 
 /// A time that an update that must end by itself is given, so that a busy machine does not make it a failure of the test.
@@ -226,4 +227,30 @@ fn what_a_good_line_left_running_in_the_background_is_ended_with_it_and_tries_no
     let counted = runs(&attempts);
     std::thread::sleep(Duration::from_millis(700));
     assert_eq!(runs(&attempts), counted, "what the line started to try again went with the line");
+}
+
+// A tab that Cursio followed: the reading that ends it lets go of what was kept of the version when it finds another one, as the line that Cursio ran itself does.
+
+#[test]
+fn the_reading_that_ends_a_followed_tab_lets_go_of_the_kept_version_only_where_it_found_another_one() {
+    let computer = Computer::new("verify-tab-reading");
+    let old = computer.install("old", "2.1.2");
+    let dirs = [old.folder().to_path_buf()];
+    assert_eq!(read_after_update(VendorId::Claude, &dirs, Some("2.1.2")), Ok("2.1.2".to_string()));
+    assert!(fake_update::forgotten().is_empty(), "the version is the one that it was: nothing is known to have been changed");
+    // The program is not written (its size and its time stay what they were, as a launcher's do): only what it says changes.
+    old.says("2.1.9");
+    assert_eq!(read_after_update(VendorId::Claude, &dirs, Some("2.1.2")), Ok("2.1.9".to_string()));
+    let forgotten = fake_update::forgotten();
+    assert!(forgotten.len() == 1 && same(&forgotten[0], old.program()), "{forgotten:?}");
+}
+
+#[test]
+fn a_reading_that_finds_no_version_lets_go_of_nothing() {
+    let computer = Computer::new("verify-tab-reading-unread");
+    let old = computer.install("old", "2.1.2");
+    let dirs = [old.folder().to_path_buf()];
+    std::fs::remove_file(old.folder().join("version")).expect("the version of a stand-in copy goes");
+    assert!(read_after_update(VendorId::Claude, &dirs, Some("2.1.2")).is_err());
+    assert!(fake_update::forgotten().is_empty());
 }

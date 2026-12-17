@@ -240,6 +240,20 @@ pub fn read_again(vendor: VendorId, dirs: &[PathBuf]) -> Result<String, String> 
     read_within(vendor, dirs, VERSION_WITHIN)
 }
 
+/// `read_again` for the end of an update that Cursio did not run itself (a tab that was followed, and the poll that goes on after it): a version that is another one than the row showed (`before`) is what the
+/// program says now, and what the kept file holds of its version is let go of (`catalogue::forget_version_of`), as it is after a line that Cursio ran: that answer is kept by the size and the time of change
+/// of the file, which an update of a launcher leaves as they were, and the Agents page would go on saying the old version for a day. The same version lets go of nothing: no change is known to have been made.
+pub fn read_after_update(vendor: VendorId, dirs: &[PathBuf], before: Option<&str>) -> Result<String, String> {
+    let read = read_again(vendor, dirs);
+    if let Ok(now) = &read
+        && before.is_none_or(|before| before != now)
+        && let Some(program) = crate::agents::find(vendor.spec().tui_binary, dirs)
+    {
+        catalogue::forget_version_of(&program);
+    }
+    read
+}
+
 /// The version of `vendor`'s program read again at the very place that the window launched it from, as `read_again` reads it: after an update the program is not looked for again among the places
 /// (the line may have put another copy ahead of it, where the shell that ran the line finds it first, and that is not the program that the window runs). Where the program is no longer there
 /// (an update that moved it), the places are looked in again.

@@ -108,7 +108,7 @@ impl Workspace {
         self.update.runs.retain(|run| run.key != key);
         let wait = self.agent_update_wait(pane, cx);
         let watch = self.agent_update_watch(pane, cx);
-        let poll = if before.is_some() { self.agent_update_poll(pane, key, cx) } else { None };
+        let poll = before.clone().and_then(|before| self.agent_update_poll(pane, key, before, cx));
         self.update.follows.push(Follow { key, pane, line, before, stage: Stage::Typed, seen: false, wait: Some(wait), read: None, watch: Some(watch), poll, looked: false });
         self.agent_update_told(cx);
     }
@@ -511,8 +511,9 @@ impl Workspace {
     fn agent_update_read(&self, pane: PaneId, key: &'static str, cx: &mut Context<Self>) -> Option<Task<()>> {
         let vendor = crate::vendors::by_key(key)?;
         let dirs = self.update.places();
+        let before = self.update.follows.iter().find(|follow| follow.pane == pane).and_then(|follow| follow.before.clone());
         Some(cx.spawn(async move |this, cx| {
-            let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_again(vendor, &dirs) }).await;
+            let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_after_update(vendor, &dirs, before.as_deref()) }).await;
             let _ = this.update(cx, |this, cx| this.agent_update_read_done(pane, read, cx));
         }))
     }
@@ -538,9 +539,10 @@ impl Workspace {
 
     /// The poll of the agent's own version: `follow::POLLS` times, each `follow::POLL_EVERY` (the ten minutes after `Update`), the program is asked for its
     /// version where the first check read it, off the window's thread, and what it said is told to the follow (`agent_update_polled`). One reading at a time:
-    /// the next one is waited for only after the last one has come back, so a program is started once in a period and never in a burst. None where no place was
+    /// the next one is waited for only after the last one has come back, so a program is started once in a period and never in a burst. `before` is the version
+    /// that the row showed: a reading of another one lets go of what was kept of the program's version (`read_after_update`). None where no place was
     /// given to look in (a window that was given none reads none) and where the card is not known.
-    fn agent_update_poll(&self, pane: PaneId, key: &'static str, cx: &mut Context<Self>) -> Option<Task<()>> {
+    fn agent_update_poll(&self, pane: PaneId, key: &'static str, before: String, cx: &mut Context<Self>) -> Option<Task<()>> {
         let vendor = crate::vendors::by_key(key)?;
         if self.update.dirs.is_empty() {
             return None;
@@ -549,8 +551,8 @@ impl Workspace {
         Some(cx.spawn(async move |this, cx| {
             for _ in 0..follow::POLLS {
                 cx.background_executor().timer(follow::POLL_EVERY).await;
-                let places = dirs.clone();
-                let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_again(vendor, &places) }).await;
+                let (places, was) = (dirs.clone(), before.clone());
+                let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_after_update(vendor, &places, Some(&was)) }).await;
                 let Ok(more) = this.update(cx, |this, cx| this.agent_update_polled(pane, read, cx)) else { break };
                 if !more {
                     break;
