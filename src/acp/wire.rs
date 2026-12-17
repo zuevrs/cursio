@@ -436,6 +436,22 @@ fn drive_and_rest(path: &Path) -> (String, Vec<u8>) {
     (String::new(), bytes.to_vec())
 }
 
+/// Where a file is, as the path itself after `file://`: no byte of it is written as `%XX`, which is how `file_uri` writes one. It is for an adapter that cuts `file://` off the address of a
+/// link and opens what is left as a path without undoing the `%XX` (Gemini CLI, `VendorAcpQuirks::plain_link_address`): a name with a space or a letter beyond ASCII is looked for by its
+/// escaped spelling there and never found. A path of Windows keeps its drive and takes a slash for each backslash, and a share of a network begins with two (`file:////server/share/a.png`).
+pub(crate) fn plain_file_uri(path: &Path) -> String {
+    let spelled = path.to_string_lossy().into_owned();
+    if !cfg!(windows) {
+        return format!("file://{spelled}");
+    }
+    let spelled = spelled.replace('\\', "/");
+    let plain = match spelled.strip_prefix("//?/UNC/") {
+        Some(share) => format!("//{share}"),
+        None => spelled.strip_prefix("//?/").map(str::to_string).unwrap_or(spelled),
+    };
+    format!("file://{plain}")
+}
+
 pub(super) fn refuse(id: &Value, code: i64, message: &str) -> String {
     crate::host::strict_refuse(id, code, message);
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}).to_string()

@@ -1429,6 +1429,13 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// Whether the adapter cuts `file://` off the address of a `resource_link` and opens what is left as a path, without undoing the `%XX` that `wire::file_uri` writes a space or a letter beyond ASCII
+    /// as: it then looks for a file whose name has a `%20` in it, finds none, and goes on without the attachment (Gemini CLI). The address of such an agent is the path as it is (`wire::plain_file_uri`);
+    /// every other agent is given the address that `file_uri` writes. `false` is the default.
+    fn plain_link_address(&self) -> bool {
+        false
+    }
+
     /// Returns a JSON-RPC `(method, params)` notice to promote a queued message immediately during an active turn (`omp/promote_queued_message`).
     fn promote_queued_notice(&self, _omp_rpc: bool, _text: &str) -> Option<(&'static str, serde_json::Value)> {
         None

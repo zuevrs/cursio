@@ -1417,11 +1417,14 @@ impl Engine {
         let name = file.file_name()?.to_string_lossy().into_owned();
         let size = std::fs::metadata(file).ok().filter(|meta| meta.is_file())?.len();
         let mime = mime_of(&name);
+        // An adapter that opens the address of a link as the path after `file://` (`VendorAcpQuirks::plain_link_address`) is given the path as it is: the escaped spelling is a name that is not on its disk.
+        let plain = self.vendor().is_some_and(|card| card.acp_quirks.plain_link_address());
         let link = |takes: dialect::Takes, mime: Option<&str>| {
             if !takes.link_keeps_address {
                 return json!({"type": "text", "text": format!("Attached file: {path}")});
             }
-            let mut link = json!({"type": "resource_link", "uri": file_uri(file), "name": name, "size": size});
+            let address = if plain { plain_file_uri(file) } else { file_uri(file) };
+            let mut link = json!({"type": "resource_link", "uri": address, "name": name, "size": size});
             if let Some(mime) = mime {
                 link["mimeType"] = json!(mime);
             }

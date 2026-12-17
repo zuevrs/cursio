@@ -556,6 +556,14 @@ impl VendorAcpQuirks for GeminiQuirks {
         let path = title.trim().strip_prefix("Requesting plan approval for:")?.trim();
         (!path.is_empty() && !path.contains('\n')).then(|| (path.to_string(), "Requesting plan approval".to_string()))
     }
+
+    /// READ in the source of Gemini CLI 0.73.0 (its `resolvePrompt`; no real run has attached a file whose name needs escaping): a `resource_link` whose address begins with `file://` is read as
+    /// `part.uri.slice("file://".length)`, and that string is what `resolveAtCommandPath` looks for on the disk as it is, with no undoing of `%XX`. The address that `wire::file_uri` writes for
+    /// `/Users/me/My Doc.pdf` is `file:///Users/me/My%20Doc.pdf`, a name that is not on the disk: the adapter skips the file with a warning among the model's thoughts, and the model is told the escaped
+    /// name and nothing of what is in the file. The path as it is has a name that is on the disk.
+    fn plain_link_address(&self) -> bool {
+        true
+    }
 }
 
 /// The sentence that ends the words of a command that Gemini CLI moved to the background, and names a key of its own screen.

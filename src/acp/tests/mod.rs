@@ -1186,6 +1186,8 @@ mod adapter_job;
 // Gemini CLI and Grok against the engine, one line at a time (the card's own line and what the pages and the answers to `initialize` of 0.68.0 and 1.0.89 say).
 mod dialect_helpers;
 mod gemini_dialect;
+// The address that an attached file goes in: Gemini CLI opens it as a path as it is, every other agent is given an address.
+mod gemini_links;
 // Gemini CLI 0.68.0 against the engine with the lines that the real program said: its handshake, two turns and its ask; and the list of sessions that it does not give.
 mod gemini_real_list;
 mod gemini_real_wires;
