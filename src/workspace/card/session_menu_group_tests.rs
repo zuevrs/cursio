@@ -28,6 +28,7 @@ fn every_line() -> Vec<SessionDo> {
         SessionDo::Reveal,
         SessionDo::Archive,
         SessionDo::ArchiveOlder,
+        SessionDo::Snooze,
         SessionDo::Delete,
     ]
 }
@@ -37,7 +38,7 @@ fn what_puts_a_session_away_stands_last_in_a_group_of_its_own() {
     let lines = every_line();
     let last = lines.iter().map(|what| session_menu_group(*what)).max().expect("lines");
     for what in lines {
-        let away = matches!(what, SessionDo::Archive | SessionDo::ArchiveOlder | SessionDo::Delete);
+        let away = matches!(what, SessionDo::Archive | SessionDo::ArchiveOlder | SessionDo::Snooze | SessionDo::Delete);
         assert_eq!(session_menu_group(what) == last, away, "{what:?}");
     }
 }

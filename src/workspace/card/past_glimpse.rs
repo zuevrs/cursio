@@ -4,7 +4,7 @@
 //! read yet shows no session row, and never a wrong count.
 
 use super::past_rows::PastBlock;
-use super::session_rows::{Item, SessionsCache, arrange_noted};
+use super::session_rows::{Item, SessionsCache, arrange_with_sleep};
 use super::*;
 
 /// How long what was read of another project's sessions is believed: the rows of a project that is not in front change no faster than a person moves between projects.
@@ -128,7 +128,8 @@ impl Workspace {
         let rows = std::rc::Rc::new(self.glimpse_rows(glimpse, &at_work));
         let items: std::rc::Rc<Vec<Item>> = std::rc::Rc::new(rows.iter().map(Item::of).map(|item| Item { pr: self.session_pr(&item.cwd), ..item }).collect());
         let home = crate::procinfo::home();
-        let arranged = std::rc::Rc::new(arrange_noted(&items, &card.marks, &card.notes, self.machine.as_deref(), &filter, home.as_deref()));
+        let sleeping = self.sleeps_of(&rows, &items);
+        let arranged = std::rc::Rc::new(arrange_with_sleep(&items, &card.marks, &card.notes, self.machine.as_deref(), &filter, home.as_deref(), &sleeping));
         let next = SessionsCache {
             root: root.to_path_buf(),
             all_folders: false,

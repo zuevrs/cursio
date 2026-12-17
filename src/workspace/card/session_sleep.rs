@@ -1,0 +1,318 @@
+//! Putting a session out of the lists for a while, from the Sessions list (`session_snooze` says what a snooze is and keeps the file): the line `Snooze…` of the menu of a row and its menu of
+//! times, the line `Unsnooze`, the funnel's line `Snoozed` where the snoozed ones are found, the words at the end of a row, and what ends a snooze: its time (a timer that waits only while a
+//! snooze is asleep, and every read of the marks), an agent that stops for the person, and the person opening, archiving or deleting the session.
+//!
+//! A snooze hides a ROW and nothing else. The session, its pane, its draft, where its Thread was scrolled to and the files of its folder are not touched, an agent is never stopped or started
+//! by it (`stop_background_of` is the archive's and is not called here), and the marks (`session_marks`: archive, hidden, pin) are another file that this one never writes.
+
+use super::session_rows::{Item, SessionDo, SessionMenu};
+use super::session_stands::Posture;
+use super::*;
+use crate::session_snooze::{self as snooze, Refused, Snoozes, Stand, Whose, Why, Woken};
+use crate::zone::Zone;
+
+/// The longest the timer waits before it looks at the clock again: a Mac that slept through the moment, or a clock that was set, is found out within this.
+const RECHECK_MS: i64 = 60_000;
+/// How long past the moment the timer looks, so that the clock has passed it.
+const SLACK_MS: i64 = 250;
+
+/// The timer that brings a snooze back at its time: what it waits for, when it was set, and the task.
+pub(super) struct Wake {
+    due: i64,
+    set: i64,
+    _task: Task<()>,
+}
+
+/// The account that a session's file is kept under: the second part of its place in the store of accounts (`<store>/<agent>/<account>/..`). A file in the agent's own folders has none.
+pub(super) fn account_in(store: &Path, file: &Path) -> Option<String> {
+    let mut parts = file.strip_prefix(store).ok()?.components();
+    let (_agent, account, _inside) = (parts.next()?, parts.next()?, parts.next()?);
+    account.as_os_str().to_str().map(str::to_string)
+}
+
+fn account_of(seen: &Seen, store: &Path) -> Option<String> {
+    match seen {
+        Seen::File(past) => account_in(store, past.file.as_deref()?),
+        Seen::Said(_) => None,
+    }
+}
+
+/// How a row stands to its snooze at `now`. Who a snooze belongs to is the Computer, the account, the folder and the session, and never a name (`session_snooze::Whose`): a title that
+/// two Threads have, a name that two projects or two accounts have and an id that two Computers have each leave the others awake.
+fn stand_of(snoozes: &Snoozes, machine: Option<&str>, store: &Path, item: &Item, seen: &Seen, now: i64) -> Stand {
+    let account = account_of(seen, store);
+    snoozes.stand(&Whose { computer: machine, account: account.as_deref(), project: &item.cwd, session: &item.key }, now)
+}
+
+/// How each of the items stands to its snooze, by its place: none while nothing is snoozed, so that a list with no snooze is made as it always was.
+pub(super) fn stands_of(snoozes: &Snoozes, machine: Option<&str>, store: &Path, rows: &[Seen], items: &[Item], now: i64) -> Vec<Stand> {
+    if snoozes.is_empty() {
+        return Vec::new();
+    }
+    items.iter().zip(rows).map(|(item, seen)| stand_of(snoozes, machine, store, item, seen, now)).collect()
+}
+
+impl Workspace {
+    /// How a row stands to its snooze at `now`.
+    fn sleep_of(&self, item: &Item, seen: &Seen, store: &Path, now: i64) -> Stand {
+        stand_of(&self.files.card.snoozes, self.machine.as_deref(), store, item, seen, now)
+    }
+
+    /// How each of the items stands to its snooze, by its place (`stands_of`).
+    pub(super) fn sleeps_of(&self, rows: &[Seen], items: &[Item]) -> Vec<Stand> {
+        if self.files.card.snoozes.is_empty() {
+            return Vec::new();
+        }
+        stands_of(&self.files.card.snoozes, self.machine.as_deref(), &crate::accounts::accounts_dir(), rows, items, snooze::now_ms())
+    }
+
+    /// What a row says at its end in the place of its time: until when it sleeps, or that its snooze ended (before its time, when the agent needed the person), with the age after it.
+    pub(super) fn snooze_meta(&self, item: &Item, seen: &Seen, meta: String) -> String {
+        if self.files.card.snoozes.is_empty() {
+            return meta;
+        }
+        let now = snooze::now_ms();
+        match self.sleep_of(item, seen, &crate::accounts::accounts_dir(), now) {
+            Stand::Asleep { until: Some(until) } => tr_f!("Until {when}", when = snooze::when_words(until, now, &Zone::local())),
+            Stand::Asleep { until: None } => snooze::Choice::Event.words().to_string(),
+            Stand::Woke(_) if meta.is_empty() => tr!("Snooze ended").to_string(),
+            Stand::Woke(_) => format!("{}{}{meta}", tr!("Snooze ended"), super::session_show::SEP),
+            Stand::Awake => meta,
+        }
+    }
+
+    /// The line of a row's menu for its snooze: `Unsnooze` where it sleeps, `Snooze…` otherwise (a row whose snooze ended is snoozed again by it).
+    pub(super) fn snooze_line(&self, item: &Item, seen: &Seen) -> (String, String, SessionDo) {
+        let asleep = !self.files.card.snoozes.is_empty() && matches!(self.sleep_of(item, seen, &crate::accounts::accounts_dir(), snooze::now_ms()), Stand::Asleep { .. });
+        if asleep {
+            (tr!("Unsnooze").to_string(), "unsnooze".to_string(), SessionDo::Unsnooze)
+        } else {
+            (tr!("Snooze\u{2026}").to_string(), "snooze".to_string(), SessionDo::Snooze)
+        }
+    }
+
+    // ---- the menu of times ---------------------------------------------------------------------------------------------
+
+    /// Opens the menu of times where the menu of the row was: each line is a way to choose when the session is back, with the time it comes to on the person's clock at its end, and the
+    /// last has no time (`session_snooze::presets`).
+    pub(super) fn open_snooze_menu(&mut self, item: Item, seen: Seen, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        let (now, zone) = (snooze::now_ms(), Zone::local());
+        let lines: Vec<(snooze::Choice, Option<i64>, Option<SharedString>)> =
+            snooze::presets(now, &zone).into_iter().map(|preset| (preset.choice, preset.until, preset.until.map(|until| SharedString::from(snooze::when_words(until, now, &zone))))).collect();
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
+            menu = menu.min_w(px(216.0));
+            for (choice, until, note) in lines {
+                let (this, item, seen) = (this.clone(), item.clone(), seen.clone());
+                menu = menu.item(
+                    crate::controls::menu_item(move |_, _| {
+                        let look = controls::MenuLook { note: note.clone(), ..Default::default() };
+                        probe::named(controls::menu_line(choice.words(), look, true, theme), move || choice.probe().to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.snooze_session(&item, &seen, until, window, cx)).ok();
+                    }),
+                );
+            }
+            menu
+        });
+        self.remember_menu_return_focus(window, cx);
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_session_menu(window, cx));
+        let focus = popup.focus_handle(cx);
+        Self::focus_popup_menu_first_item(&focus, window, cx);
+        let card = &mut self.files.card;
+        card.menu_focus = Some(focus);
+        card.menu = Some(SessionMenu { at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
+        self.files_menu = None;
+        cx.notify();
+    }
+
+    // ---- making and ending a snooze ------------------------------------------------------------------------------------
+
+    /// Takes in what `snooze::edit` made of the file: the list is made again where it differs from what the window had.
+    fn take_snoozes(&mut self, snoozes: Option<Snoozes>, cx: &mut Context<Self>) {
+        let Some(all) = snoozes else { return };
+        let card = &mut self.files.card;
+        if card.snoozes != all {
+            card.snoozes = all;
+            card.marks_version = card.marks_version.wrapping_add(1);
+            cx.notify();
+        }
+    }
+
+    /// One change to the snoozes, made on what the file says now (another window may have written it) and written whole or not at all. It says what the change said, and none
+    /// where the file could not be kept; where it was not written the person is told, and what the window has is what the file will say at its next read.
+    fn change_snoozes<T>(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Snoozes) -> T) -> Option<T> {
+        let edited = snooze::edit(&snooze::path(), change);
+        self.take_snoozes(edited.snoozes, cx);
+        if let Err(why) = edited.saved {
+            cx.emit(WorkspaceEvent::Tell(tr_f!("The snooze could not be saved: {why}", why = crate::io_words::why(&why))));
+        }
+        edited.out
+    }
+
+    /// A line of the menu of times was chosen: the session is out of the lists until then (none: until its agent needs the person), and the line that says so has an Undo. A time that is no
+    /// longer ahead (the menu stood open) is refused with a word and nothing is made.
+    pub(super) fn snooze_session(&mut self, item: &Item, seen: &Seen, until: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+        self.files.card.menu = None;
+        self.focus_current(window, cx);
+        let now = snooze::now_ms();
+        let account = account_of(seen, &crate::accounts::accounts_dir());
+        let machine = self.machine.clone();
+        let whose = Whose { computer: machine.as_deref(), account: account.as_deref(), project: &item.cwd, session: &item.key };
+        match self.change_snoozes(cx, |all| all.snooze(&whose, until, now)) {
+            Some(Ok(())) => {}
+            Some(Err(Refused::Past)) => {
+                cx.emit(WorkspaceEvent::Tell(tr!("That time has already passed").to_string()));
+                return;
+            }
+            Some(Err(Refused::TooFar)) => {
+                cx.emit(WorkspaceEvent::Tell(tr!("A snooze lasts a year at most").to_string()));
+                return;
+            }
+            None => return,
+        }
+        let said = match until {
+            Some(until) => tr_f!("Snoozed until {when}", when = snooze::when_words(until, now, &Zone::local())),
+            None => tr!("Snoozed until it needs you").to_string(),
+        };
+        self.notice_offering(&said, notice::Action::UndoSnooze { machine, key: item.key.clone() }, cx);
+        cx.emit(WorkspaceEvent::Tell(said));
+        self.arm_snooze_timer(cx);
+        cx.notify();
+    }
+
+    /// `Unsnooze`: the row is back in the list, and has no mark of having been away.
+    pub(super) fn unsnooze_session(&mut self, item: &Item, seen: &Seen, cx: &mut Context<Self>) {
+        let account = account_of(seen, &crate::accounts::accounts_dir());
+        let machine = self.machine.clone();
+        let whose = Whose { computer: machine.as_deref(), account: account.as_deref(), project: &item.cwd, session: &item.key };
+        self.change_snoozes(cx, |all| all.forget(&whose));
+        self.arm_snooze_timer(cx);
+    }
+
+    /// The Undo of the line that follows a snooze: the session is in the list again.
+    pub(in crate::workspace) fn undo_session_snooze(&mut self, machine: Option<String>, key: &str, cx: &mut Context<Self>) {
+        self.forget_snooze_of(machine, key, cx);
+    }
+
+    /// Lets go of the snoozes of a session of this window's Computer, asleep or back: what opening it, archiving it and deleting it do (a session that is gone from its agent has
+    /// nothing to come back to). It reads nothing where there is no file, so that a person who never snoozes has nothing written, locked or read for it.
+    pub(in crate::workspace) fn forget_snooze_of(&mut self, machine: Option<String>, key: &str, cx: &mut Context<Self>) {
+        if !snooze::path().exists() && self.files.card.snoozes.is_empty() {
+            return;
+        }
+        self.change_snoozes(cx, |all| all.forget_session(machine.as_deref(), key));
+        self.arm_snooze_timer(cx);
+    }
+
+    /// The snooze of a session is over because the person took the session up (`session_taken_up`), put it in the fold (`mark_all`) or had it deleted (`session_deleted`): it is no longer put away,
+    /// and has no mark of having come back.
+    pub(in crate::workspace) fn snooze_over(&mut self, key: &str, cx: &mut Context<Self>) {
+        let machine = self.machine.clone();
+        self.forget_snooze_of(machine, key, cx);
+    }
+
+    // ---- the time ------------------------------------------------------------------------------------------------------
+
+    /// The one look at the snoozes that the clock has brought to their time: each is marked as back, once, on what the file says now, and the line that says which came back is said once.
+    /// The timer calls it at the moment, every read of the marks calls it too (a window that was closed over the moment, or a Mac that slept through it, finds it there), and it asks
+    /// the agent of nothing.
+    pub(in crate::workspace) fn wake_snoozes(&mut self, cx: &mut Context<Self>) {
+        self.files.card.snooze_wake = None;
+        let now = snooze::now_ms();
+        if self.files.card.snoozes.has_due(now) {
+            let woken = self.change_snoozes(cx, |all| all.wake_due(now)).unwrap_or_default();
+            self.say_snoozes_back(&woken, cx);
+        }
+        self.arm_snooze_timer(cx);
+    }
+
+    /// Sets the timer for the next snooze that comes to its time, to look again within a minute at the latest; none is set while no snooze is asleep.
+    pub(in crate::workspace) fn arm_snooze_timer(&mut self, cx: &mut Context<Self>) {
+        let now = snooze::now_ms();
+        let card = &mut self.files.card;
+        let Some(due) = card.snoozes.next_due(now) else {
+            card.snooze_wake = None;
+            return;
+        };
+        // What is set for this moment and is not older than a minute stays: a read of the marks every few seconds does not set it again each time.
+        if card.snooze_wake.as_ref().is_some_and(|wake| wake.due == due && now.saturating_sub(wake.set) < RECHECK_MS) {
+            return;
+        }
+        let wait = Duration::from_millis((due.saturating_sub(now).clamp(0, RECHECK_MS) + SLACK_MS) as u64);
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| this.wake_snoozes(cx));
+        });
+        card.snooze_wake = Some(Wake { due, set: now, _task: task });
+    }
+
+    /// What the window says when snoozes came back at their time: the session where one did, how many where more; a session that no row of the list is of any more (its agent deleted it) is no
+    /// news and is left out.
+    fn say_snoozes_back(&mut self, woken: &[Woken], cx: &mut Context<Self>) {
+        let titles: Vec<String> = woken.iter().filter_map(|woken| self.known_session_title(woken.session())).collect();
+        let said = match titles.as_slice() {
+            [] => return,
+            [title] => tr_f!("Back from snooze: {title}", title = title.clone()),
+            many => tr_n!(many.len(), "{n} snoozed Thread is back", "{n} snoozed Threads are back"),
+        };
+        cx.emit(WorkspaceEvent::Tell(said));
+    }
+
+    /// What a session that the list has read is called, when it is in it.
+    fn known_session_title(&self, key: &str) -> Option<String> {
+        let cache = self.files.card.sessions_cache.borrow();
+        let item = cache.as_ref()?.items.iter().find(|item| item.key == key)?;
+        Some(self.session_given(key).unwrap_or_else(|| item.title.clone()))
+    }
+
+    /// What the state of the agent of a pane says to a snooze of its session: that it stopped for the person (a question, a permission), or on an error, ends it, once, on what the file says now. Nothing
+    /// else does (an agent at work, a finished turn), and a pane whose agent has not said its session has none to wake. Called when the state CHANGED, so that a question that was there when the
+    /// snooze was made (the person snoozed it to be asked later) is not news (`Snoozes::wake_early_session`).
+    pub(in crate::workspace) fn snooze_pane_news(&mut self, id: PaneId, state: crate::wire::AgentState, cx: &mut Context<Self>) {
+        let why = match state {
+            crate::wire::AgentState::Waiting => Why::Asked,
+            crate::wire::AgentState::Error => Why::Failed,
+            crate::wire::AgentState::Working | crate::wire::AgentState::Done => return,
+        };
+        // No file is no snooze: nothing is locked or read for a person who never snoozes.
+        if !snooze::path().exists() {
+            return;
+        }
+        let Some(key) = self.pane_session_key(id, cx) else { return };
+        let (machine, now) = (self.machine.clone(), snooze::now_ms());
+        self.change_snoozes(cx, |all| all.wake_early_session(machine.as_deref(), &key, why, now, now));
+        self.arm_snooze_timer(cx);
+    }
+
+    // ---- for the scripted runs -----------------------------------------------------------------------------------------
+
+    /// One word before a row in the dump of the list: `snoozed ` for a session that sleeps and `woke ` for one that came back and was not opened.
+    pub(super) fn snooze_dump_word(&self, item: &Item, seen: &Seen) -> &'static str {
+        if self.files.card.snoozes.is_empty() {
+            return "";
+        }
+        match self.sleep_of(item, seen, &crate::accounts::accounts_dir(), snooze::now_ms()) {
+            Stand::Asleep { .. } => "snoozed ",
+            Stand::Woke(_) => "woke ",
+            Stand::Awake => "",
+        }
+    }
+
+    /// A line of the dump of the list for the snoozes, said only where some are kept, so that every other report is what it was: how many sleep (the count of the funnel's line), how many are
+    /// back and not looked at, and whether the sleeping ones are listed.
+    pub(super) fn snoozes_describe(&self, cached: &super::session_rows::SessionsCache, filter: &super::session_rows::Filter, out: &mut String) {
+        if self.files.card.snoozes.is_empty() {
+            return;
+        }
+        let (store, now) = (crate::accounts::accounts_dir(), snooze::now_ms());
+        let back = cached.items.iter().zip(cached.rows.iter()).filter(|(item, seen)| matches!(self.sleep_of(item, seen, &store, now), Stand::Woke(_))).count();
+        out.push_str(&format!(
+            "sessions snoozed: {} asleep, {} back, {}\n",
+            cached.arranged.snoozed,
+            back,
+            if filter.states.contains(&Posture::Snoozed) { "listed" } else { "hidden" }
+        ));
+    }
+}

@@ -11461,3 +11461,23 @@ Keeps the sound for two minutes, in memory only, to hear it again here	Звук 
 # src/dictation/again.rs
 the system's language	язык системы
 It was stopped	Остановлено
+# Snoozing a session: the menu of times, the words at the end of a row, the funnel's line and what the window says when one comes back (src/session_snooze, src/workspace/card/session_sleep.rs)
+In 1 hour	Через 1 час
+In 3 hours	Через 3 часа
+This evening	Сегодня вечером
+Tomorrow morning	Завтра утром
+Next week	На следующей неделе
+Until it needs you	Пока не понадобитесь ему
+Tomorrow	Завтра
+Snoozed	Отложенные
+Until {when}	До {when}
+Snooze ended	Отложение закончилось
+Unsnooze	Вернуть из отложенных
+Snooze…	Отложить…
+The snooze could not be saved: {why}	Не удалось сохранить отложение: {why}
+That time has already passed	Это время уже прошло
+A snooze lasts a year at most	Отложить можно не больше чем на год
+Snoozed until {when}	Отложено до {when}
+Snoozed until it needs you	Отложено, пока не понадобитесь
+Back from snooze: {title}	Вернулся из отложенных: {title}
+{n} snoozed Thread is back	Вернулся {n} отложенный Тред	Вернулись {n} отложенных Треда	Вернулись {n} отложенных Тредов

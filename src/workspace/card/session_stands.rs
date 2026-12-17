@@ -16,6 +16,9 @@ pub(super) enum Posture {
     Unseen,
     /// An agent that is quiet, and every session that is over.
     Rest,
+    /// A session that was put out of the lists for a while (`session_sleep`): not an agent's way of standing, and not one of `ALL`, which count the agents that stand; the funnel
+    /// has a line for it only where some session is snoozed, or the way is chosen.
+    Snoozed,
 }
 
 impl Posture {
@@ -39,6 +42,7 @@ impl Posture {
             Posture::Works => tr!("Working"),
             Posture::Unseen => tr!("Done, not seen"),
             Posture::Rest => tr!("The rest"),
+            Posture::Snoozed => tr!("Snoozed"),
         }
     }
 
@@ -49,6 +53,7 @@ impl Posture {
             Posture::Works => "works",
             Posture::Unseen => "unseen",
             Posture::Rest => "rest",
+            Posture::Snoozed => "snoozed",
         }
     }
 }

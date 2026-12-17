@@ -562,6 +562,8 @@ mod settings_search;
 #[cfg(feature = "gui")]
 mod session_notes;
 #[cfg(feature = "gui")]
+mod session_snooze;
+#[cfg(feature = "gui")]
 mod settings_ui;
 mod small_jobs;
 #[cfg(feature = "gui")]

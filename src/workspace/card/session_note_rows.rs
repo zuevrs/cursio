@@ -163,7 +163,13 @@ impl Workspace {
     /// What the session in the pane in front is kept under (`session_marks::key_of`), when the pane has one: the Thread's session, or the one
     /// that the agent in its own screen told through its hooks or that the pane was started to go back to. None until the agent has said.
     pub(in crate::workspace) fn focused_session_key(&self, cx: &gpui_kit::App) -> Option<String> {
-        let pane = self.panes.get(&self.tabs.get(self.active)?.focused)?;
+        self.pane_session_key(self.tabs.get(self.active)?.focused, cx)
+    }
+
+    /// What the session in a pane is kept under (`session_marks::key_of`), when the pane has one: what `focused_session_key` says of the pane in front, and what an agent's state is
+    /// told to a snooze by (`session_sleep`).
+    pub(in crate::workspace) fn pane_session_key(&self, pane_id: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        let pane = self.panes.get(&pane_id)?;
         let terminal = pane.terminal.read(cx);
         let id = terminal.session()?.trim();
         if id.is_empty() {

@@ -70,6 +70,8 @@ fn every_line_of_the_menus_of_the_sessions_list_has_a_picture_of_its_own() {
         SessionDo::MoveOut,
         SessionDo::CopyBranch,
         SessionDo::CopyPull,
+        SessionDo::Snooze,
+        SessionDo::Unsnooze,
         SessionDo::Delete,
     ];
     for (pinned, archived) in [(false, false), (true, true)] {

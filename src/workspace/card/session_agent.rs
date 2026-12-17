@@ -148,6 +148,8 @@ pub(super) fn session_icon(what: super::session_rows::SessionDo, pinned: bool, a
         SessionDo::CopyBranch => assets::COPY,
         SessionDo::CopyPull => assets::GLOBE,
         SessionDo::Delete => assets::TRASH,
+        SessionDo::Snooze => assets::MOON,
+        SessionDo::Unsnooze => assets::BELL,
     }
 }
 
@@ -249,6 +251,7 @@ impl Workspace {
             Kept::Done => {
                 self.mark_sessions(forgetting(&ask.key), cx);
                 self.write_session_note(&ask.key, None, cx);
+                self.snooze_over(&ask.key, cx);
                 // What was read of the agent's own files is read again: the row is not there if the agent took the file away, and is there still if it kept it.
                 self.files.card.earlier = None;
                 cx.emit(WorkspaceEvent::Tell(tr_f!("Deleted from {agent}", agent = ask.agent.clone())));

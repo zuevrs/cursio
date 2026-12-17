@@ -65,6 +65,9 @@ pub(super) enum Action {
     ShortcutsChanged,
     /// Takes the answer to that back: the keys as the file had them and the record of shipped keys as it was (`keymap::shipped::undo`).
     UndoShortcutChange,
+    /// Brings the session that a press of Snooze put out of the lists back (`Workspace::undo_session_snooze`): `machine` is the Computer it is on (none: this Mac) and `key` what the
+    /// marks keep it under.
+    UndoSnooze { machine: Option<String>, key: String },
 }
 
 /// A control that stands beside the button of a line: what it says, what a script calls it, and whether it is a link (quiet words) and not a button.
@@ -80,7 +83,7 @@ impl Action {
     pub fn label(&self) -> &'static str {
         match self {
             Action::RemoveWorktree(_) => tr!("Remove worktree"),
-            Action::UndoArchive { .. } | Action::UndoArchiveMany { .. } | Action::UndoBranches { .. } | Action::UndoKeys { .. } | Action::UndoShortcutChange => tr!("Undo"),
+            Action::UndoArchive { .. } | Action::UndoArchiveMany { .. } | Action::UndoBranches { .. } | Action::UndoKeys { .. } | Action::UndoShortcutChange | Action::UndoSnooze { .. } => tr!("Undo"),
             Action::CancelClone(_) => tr!("Stop"),
             Action::ShortcutsChanged => tr!("Keep previous"),
         }
@@ -115,11 +118,12 @@ impl Action {
             Action::UndoKeys { .. } => "key-remap-undo",
             Action::ShortcutsChanged => "shortcut-change-keep",
             Action::UndoShortcutChange => "shortcut-change-undo",
+            Action::UndoSnooze { .. } => "session-snooze-undo",
         }
     }
 
     /// Every name that `probe` and `also` give, so that the registry forgets the ones that the line that is up has not got.
-    pub const PROBES: [&'static str; 9] = [
+    pub const PROBES: [&'static str; 10] = [
         "window-notice-action",
         "session-archive-undo",
         "branch-cleanup-undo",
@@ -129,6 +133,7 @@ impl Action {
         "shortcut-change-undo",
         "shortcut-change-use",
         "shortcut-change-list",
+        "session-snooze-undo",
     ];
 }
 
@@ -766,6 +771,7 @@ impl Workspace {
             Some(Action::UndoKeys { before }) => self.undo_key_remap(before, cx),
             Some(Action::ShortcutsChanged) => self.shortcut_change_press(nth, cx),
             Some(Action::UndoShortcutChange) => self.undo_shortcut_change(cx),
+            Some(Action::UndoSnooze { machine, key }) => self.undo_session_snooze(machine, &key, cx),
             // The clone ends by itself in a moment and its words come then (`open_repo.rs`).
             Some(Action::CancelClone(cancel)) => cancel.stop(),
             None => {}
@@ -1556,7 +1562,9 @@ mod tests {
         let stop = Action::CancelClone(crate::gitops::clone::Cancel::default());
         // MENDED to the new fact (b2510): the Undo of a key set in the palette is a kind of button too, so the list that pins `PROBES` has five.
         let keys = Action::UndoKeys { before: vec![("new-tab", None)] };
-        let all = [remove("/p/w"), undo("claude:a"), branches, stop, keys];
+        // MENDED to the new fact (snoozing a session): the Undo of a snooze is a kind of button too, so the list that pins `PROBES` has six.
+        let snoozed = Action::UndoSnooze { machine: None, key: "claude:a".to_string() };
+        let all = [remove("/p/w"), undo("claude:a"), branches, stop, keys, snoozed];
         // MENDED to the new fact (the line about shortcuts that an update changed): its two kinds of button are in the list, and so are the two controls that stand beside the first of them
         // (`Use new` and the link to the list), so the list is a name for each kind of button and for each control that stands beside one.
         let (asks, takes_back) = (Action::ShortcutsChanged, Action::UndoShortcutChange);

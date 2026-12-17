@@ -37,6 +37,8 @@ mod session_hidden;
 // Several rows of the list chosen at once, and the bar that does one thing to all of them (b3713).
 mod session_select;
 mod session_rows;
+// A session put out of the lists for a while, until a time or until its agent needs the person (`session_snooze` keeps the file): its menu, its words, and what ends it.
+mod session_sleep;
 // The words typed in the panel look through every project, as the one search does: what they find in the others' folders joins the rows and says whose it is (`session_wide`).
 mod session_wide;
 // The list in groups (`Group by` in its funnel): what a group is made of and in which order they stand (`session_groups`), and how the window draws, folds and keeps them (`session_group_rows`).
@@ -262,6 +264,10 @@ pub(super) struct Card {
     marks_at: Option<Instant>,
     /// The notes on sessions (`session_notes`), read with the marks.
     notes: crate::session_notes::Notes,
+    /// The sessions put out of the lists for a while (`session_snooze`), read with the marks and written only by `session_sleep`.
+    snoozes: crate::session_snooze::Snoozes,
+    /// The timer that brings the next snooze back at its time: none while no snooze is asleep.
+    snooze_wake: Option<session_sleep::Wake>,
     /// The place the sessions are filtered by words in, made when the group is first drawn.
     pub(super) filter: Option<Entity<Field>>,
     /// The agents the list is of (by `session_rows::agent_key`): none is all of them. Kept with the layout.

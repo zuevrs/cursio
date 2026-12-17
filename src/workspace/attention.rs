@@ -409,6 +409,10 @@ impl Workspace {
         if was != Some(status.state) {
             crate::diag_live::events::record(crate::diag_live::events::Kind::Agent, &format!("{}: {}", self.pane_name(id, cx), status.state.word()));
         }
+        // An agent that stops for the person, or on an error, brings its session back from a snooze (`session_sleep`); one that goes on working, or finishes, does not.
+        if was != Some(status.state) {
+            self.snooze_pane_news(id, status.state, cx);
+        }
         // What the notification says is what every place says of the agent (`activity`): what it asks, how its turn ended, what failed.
         match notify::agent_kind(status.state) {
             Some(Kind::Waiting) => {

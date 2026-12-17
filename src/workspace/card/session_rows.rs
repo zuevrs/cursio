@@ -13,6 +13,7 @@ use super::session_note_rows;
 use super::session_prs::{self, DUMP_PR, Pick, pick_counts, pr_funnel};
 use super::session_select::ChosenRow;
 use super::session_stands::Posture;
+use crate::session_snooze::Stand as Sleep;
 use super::session_show::{self, Piece, quiet_line, quiet_pieces, show_funnel};
 use crate::session_notes::Notes;
 use super::session_tail::{only_in_archived, tail_of, Tail};
@@ -182,6 +183,9 @@ pub(super) struct Arranged {
     /// How many of the sessions that the filter lets through have no title, are not archived and are neither pinned nor named by the person: the count of the fold
     /// `No title (N)` at the foot. They are not in the run (`design26_sessions_door` s2, reversing the choice of 2026-10-12 that listed some of them under an id).
     pub untitled: usize,
+    /// How many of the sessions that the filter lets through are snoozed and still asleep (`session_sleep`): the count of the funnel's line `Snoozed`. They are rows of the list
+    /// only while that line is chosen.
+    pub snoozed: usize,
 }
 
 /// Cached merged, sorted, and filtered sessions list on `Card`.
@@ -210,23 +214,30 @@ pub(super) struct SessionsCache {
 
 /// Which of the items are listed and in which order: the pinned ones first, then the others, each group the newest first (the
 /// order the items come in is kept for sessions of one time). What the person named is what is looked through, as well as the
-/// title the agent gave, the folder and the note the person wrote on the session.
+/// title the agent gave, the folder and the note the person wrote on the session. The window arranges with `arrange_with_sleep`, which also knows the snoozed sessions; this is the list where none is.
+#[cfg(test)]
 pub(super) fn arrange_noted(items: &[Item], marks: &Marks, notes: &Notes, machine: Option<&str>, filter: &Filter, home: Option<&Path>) -> Arranged {
+    arrange_with_sleep(items, marks, notes, machine, filter, home, &[])
+}
+
+/// `arrange_noted` for a list where some sessions may be snoozed: `sleeping` says how each item stands to its snooze, by its place in `items` (an item that it has no place for is awake, so an
+/// empty one is a list where nothing is snoozed). A session that is asleep is no row of the list unless the funnel asked for the snoozed ones (`Posture::Snoozed`), and it is then a row like
+/// the others, in the place its time gives it. A snooze is no mark of the session: an archived session is in the fold whatever its snooze says, a pin does not keep a session that
+/// was put out of the list on purpose, and what the snooze says is never written into the marks.
+pub(super) fn arrange_with_sleep(items: &[Item], marks: &Marks, notes: &Notes, machine: Option<&str>, filter: &Filter, home: Option<&Path>, sleeping: &[Sleep]) -> Arranged {
     // The words as they were typed, and the same keys on the other layout (`ыкс` is `src`) as a second form that goes with a row as well (`foot_narrow::forms_of`).
     let forms = crate::workspace::foot_narrow::forms_of(&filter.text);
     let mut out = Arranged::default();
     for (at, item) in items.iter().enumerate() {
+        let folded = marks.standing(&item.key, item.at).in_the_fold();
+        let asleep = !folded && matches!(sleeping.get(at), Some(Sleep::Asleep { .. }));
         // A pinned session stays whatever the head asks for (b3723; in Cursor's list a row is shown when it is pinned, or passes the filter, or is one that is kept in view): the
-        // person put it there to come back to it, and words and chips are for finding the others.
-        let kept = marks.pinned(&item.key);
+        // person put it there to come back to it, and words and chips are for finding the others. One that is snoozed was put out of the list on purpose, and is found like the others.
+        let kept = marks.pinned(&item.key) && !asleep;
         if !kept && !filter.agents.is_empty() && !filter.agents.contains(&agent_key(&item.agent)) {
             continue;
         }
         if !kept && !filter.prs.is_empty() && !filter.prs.contains(&Pick::of(item.pr)) {
-            continue;
-        }
-        // A session that is over stands as the rest of the ways an agent can stand, and no other. A pinned row stays whatever chip is on (b3723), this one too.
-        if !kept && !filter.states.is_empty() && !filter.states.contains(&Posture::Rest) {
             continue;
         }
         if !kept && !forms[0].is_empty() {
@@ -242,12 +253,22 @@ pub(super) fn arrange_noted(items: &[Item], marks: &Marks, notes: &Notes, machin
                 continue;
             }
         }
-        if marks.standing(&item.key, item.at).in_the_fold() {
+        if asleep {
+            // Counted for the funnel's line whatever else is chosen, and listed only where that line is.
+            out.snoozed += 1;
+            if !filter.states.contains(&Posture::Snoozed) {
+                continue;
+            }
+        } else if !kept && !filter.states.is_empty() && !filter.states.contains(&Posture::Rest) {
+            // A session that is over stands as the rest of the ways an agent can stand, and no other. A pinned row stays whatever chip is on (b3723), this one too.
+            continue;
+        }
+        if folded {
             out.archived += 1;
             if !filter.archived {
                 continue;
             }
-        } else if item.untitled && marks.name(&item.key).is_none() && !marks.pinned(&item.key) {
+        } else if !asleep && item.untitled && marks.name(&item.key).is_none() && !marks.pinned(&item.key) {
             // A session with no title is no row of the run: all of them wait behind ONE row, as the archived ones do. What the person pinned or named has a
             // title of their own making and stays; an archived one is the archive's.
             out.untitled += 1;
@@ -673,6 +694,10 @@ pub(super) enum SessionDo {
     CopyPull,
     /// Ask the agent to delete the session from its own list (`session_agent`): only a line of an agent that lists `session/delete`.
     Delete,
+    /// Put the session out of the list for a while: opens the menu of times (`session_sleep`).
+    Snooze,
+    /// Bring a snoozed session back to the list.
+    Unsnooze,
 }
 
 /// The lines of the menu of a session, in order. What a session cannot do is not offered: a chat only where the agent can be
@@ -716,7 +741,7 @@ pub(super) fn session_menu_group(what: SessionDo) -> u8 {
         SessionDo::Move(_) | SessionDo::MoveNew | SessionDo::MoveOut | SessionDo::Carry(_) => 2,
         SessionDo::CopyId | SessionDo::CopyCommand | SessionDo::CopyBranch | SessionDo::CopyPull => 3,
         SessionDo::CopyMarkdown | SessionDo::Reveal => 4,
-        SessionDo::Archive | SessionDo::ArchiveOlder | SessionDo::Delete => 5,
+        SessionDo::Archive | SessionDo::ArchiveOlder | SessionDo::Snooze | SessionDo::Unsnooze | SessionDo::Delete => 5,
     }
 }
 
@@ -813,9 +838,12 @@ impl Workspace {
         let card = &mut self.files.card;
         // The notes are kept in a file beside the marks and are read on the same turn: another window may have written one.
         let notes = crate::session_notes::load(&crate::session_notes::path());
-        let changed = card.marks != marks || card.notes != notes;
+        // So are the snoozes (`session_sleep`): another window may have made, ended or woken one.
+        let snoozes = crate::session_snooze::load(&crate::session_snooze::path());
+        let changed = card.marks != marks || card.notes != notes || card.snoozes != snoozes;
         card.marks = marks;
         card.notes = notes;
+        card.snoozes = snoozes;
         card.marks_at = Some(Instant::now());
         if changed {
             card.marks_version = card.marks_version.wrapping_add(1);
@@ -828,6 +856,8 @@ impl Workspace {
         if changed {
             cx.notify();
         }
+        // A snooze that has come to its time is brought back on this read (a window that was closed over the moment, or a Mac that slept through it), and the timer is set for the next one.
+        self.wake_snoozes(cx);
     }
 
     /// Changes one mark of one session, on what the file says now (see `session_marks::edit_all`).
@@ -857,6 +887,12 @@ impl Workspace {
         }
         if let Err(why) = saved {
             cx.emit(WorkspaceEvent::Tell(tr_f!("What was done to the sessions could not be saved: {why}", why = crate::io_words::why(&why))));
+        }
+        // A session that is put in the fold is in the fold and no more snoozed (the snooze is another file, and archiving never reads it: `session_sleep`).
+        for (key, edit) in &edits {
+            if matches!(edit, Edit::Archive(true)) {
+                self.snooze_over(key, cx);
+            }
         }
         cx.notify();
     }
@@ -1032,6 +1068,8 @@ impl Workspace {
         if self.files.card.marks.archived(key) {
             self.mark_session(key, Edit::Archive(false), cx);
         }
+        // And one that was snoozed is no longer put away, nor marked as back.
+        self.snooze_over(key, cx);
     }
 
     // ---- the head: the filter, the scope, the agents ---------------------------------------------------------------------
@@ -1321,7 +1359,8 @@ impl Workspace {
                 drop(guard);
                 card.sessions_rebuilds.set(card.sessions_rebuilds.get() + 1);
                 let home = crate::procinfo::home();
-                let arranged = std::rc::Rc::new(arrange_noted(&items, &card.marks, &card.notes, self.machine.as_deref(), &filter, home.as_deref()));
+                let sleeping = self.sleeps_of(&rows, &items);
+                let arranged = std::rc::Rc::new(arrange_with_sleep(&items, &card.marks, &card.notes, self.machine.as_deref(), &filter, home.as_deref(), &sleeping));
                 let chips = chips_of(&items, &filter.agents);
                 let shown_chips = shown_chips(&items, &filter.agents);
                 let next = SessionsCache {
@@ -1351,7 +1390,8 @@ impl Workspace {
         let items: std::rc::Rc<Vec<Item>> = std::rc::Rc::new(rows.iter().map(Item::of).map(|item| Item { pr: self.session_pr(&item.cwd), ..item }).collect());
         card.sessions_rebuilds.set(card.sessions_rebuilds.get() + 1);
         let home = crate::procinfo::home();
-        let arranged = std::rc::Rc::new(arrange_noted(&items, &card.marks, &card.notes, self.machine.as_deref(), &filter, home.as_deref()));
+        let sleeping = self.sleeps_of(&rows, &items);
+        let arranged = std::rc::Rc::new(arrange_with_sleep(&items, &card.marks, &card.notes, self.machine.as_deref(), &filter, home.as_deref(), &sleeping));
         let chips = chips_of(&items, &filter.agents);
         let shown_chips = shown_chips(&items, &filter.agents);
         let next = SessionsCache {
@@ -1403,11 +1443,17 @@ impl Workspace {
         let (pr_counts, pr_known, pr_on) = (cached.as_ref().map_or([0; 5], |cached| pick_counts(&cached.items)), self.files.card.prs.known(), self.files.card.pr_picks.clone());
         // How many agents stand each way, and how many sessions are over: what the lines for how an agent stands count.
         let counts = root.as_deref().map(|root| self.posture_counts(root, cached.as_ref().map_or(0, |cached| cached.items.len()), cx)).unwrap_or_default();
+        let snoozed = cached.as_ref().map_or(0, |cached| cached.arranged.snoozed);
         let chips = cached.map(|cached| cached.shown_chips).unwrap_or_else(|| shown_chips(&[], &self.files.card.chips));
         let mut lines = funnel_lines_in_list(self.funnel_place(), chips, choice, archived, self.files.card.show_archived);
         // The lines for how an agent stands come after the agents' and before the switch that stands apart at the foot.
         let chosen = &self.files.card.states;
-        let stands = std::iter::once(Funnel::States).chain(Posture::ALL.map(|posture| Funnel::State { posture, count: counts[posture as usize], on: chosen.contains(&posture) }));
+        // The line for the snoozed sessions is there while some are asleep, and while it is chosen (so that it can be let go of): where nothing is snoozed it would be a line that does nothing.
+        let on_snoozed = chosen.contains(&Posture::Snoozed);
+        let snoozed_line = (snoozed > 0 || on_snoozed).then_some(Funnel::State { posture: Posture::Snoozed, count: snoozed, on: on_snoozed });
+        let stands = std::iter::once(Funnel::States)
+            .chain(Posture::ALL.map(|posture| Funnel::State { posture, count: counts[posture as usize], on: chosen.contains(&posture) }))
+            .chain(snoozed_line);
         let at_foot = lines.iter().position(|line| matches!(line, Funnel::Archived { .. })).unwrap_or(lines.len());
         lines.splice(at_foot..at_foot, stands);
         // The two runs of the list: how many rows `Archive all` would put away and how many `Mark all as read` would take the mark from.
@@ -1899,6 +1945,8 @@ impl Workspace {
             (copy.as_deref(), when.as_str())
         };
         let meta = session_show::end_words(show, item.pr.map(session_prs::state_word).map(|word| tr!(word)), place, when);
+        // A session that is asleep says until when, and one that came back says so, in the place of the time (`session_sleep`).
+        let meta = self.snooze_meta(item, seen, meta);
         // What a click does: from the file, the agent's own screen; from an agent's answer, a Thread (or the agent's own screen, where it has
         // one here). Which of the two is asked when the click is made (`session_default_go`): a screen is a fact of the disk, and a row is drawn
         // at every frame. Going back as a Thread from a row that has a screen is the line "Open as thread" of the menu (`menu_lines`).
@@ -2427,6 +2475,9 @@ impl Workspace {
             let after_archive = lines.iter().position(|line| line.1 == "hide").map_or(lines.len(), |at| at + 1);
             lines.insert(after_archive, (tr!("Archive older sessions").to_string(), "archive-older".to_string(), SessionDo::ArchiveOlder));
         }
+        // What puts the session out of the list for a while stands with what puts it away (`session_sleep`).
+        let after_away = lines.iter().position(|line| line.1 == "archive-older").or_else(|| lines.iter().position(|line| line.1 == "hide")).map_or(lines.len(), |at| at + 1);
+        lines.insert(after_away, self.snooze_line(&item, &seen));
         // The groups of the person's own stand under the pin: where the session goes is decided with how it is kept.
         let after_pin = lines.iter().position(|line| line.1 == "pin").map_or(lines.len(), |at| at + 1);
         lines.splice(after_pin..after_pin, self.session_group_lines(&item.key));
@@ -2578,6 +2629,8 @@ impl Workspace {
             SessionDo::MoveNew => self.move_session_to_new_group(&item.key, window, cx),
             SessionDo::MoveOut => self.mark_session(&item.key, Edit::Group(None), cx),
             SessionDo::Delete => self.ask_to_delete_session(item, seen, at, window, cx),
+            SessionDo::Snooze => self.open_snooze_menu(item.clone(), seen.clone(), gpui_kit::point(gpui_kit::px(at.0), gpui_kit::px(at.1)), window, cx),
+            SessionDo::Unsnooze => self.unsnooze_session(item, seen, cx),
         }
         cx.notify();
     }
@@ -2634,6 +2687,7 @@ impl Workspace {
         if only_in_archived(&filter, arranged) {
             out.push_str(&format!("sessions search: {}\n", only_archived_words(arranged.archived)));
         }
+        self.snoozes_describe(&cached, &filter, out);
         if arranged.archived > 0 {
             // The past rows have no foot: the funnel's switch says how many are archived and whether they are listed (`funnel_lines_in_list`).
             out.push_str(&format!("sessions switch: Show archived ({}) {}\n", arranged.archived, if filter.archived { "on" } else { "off" }));
@@ -2680,7 +2734,8 @@ impl Workspace {
                 String::new()
             };
             out.push_str(&format!(
-                "session {ix}: {}{}{} \"{}\" ({}, {}){group}{pr}{noted}{model_line}{subtitle}\n",
+                "session {ix}: {}{}{}{} \"{}\" ({}, {}){group}{pr}{noted}{model_line}{subtitle}\n",
+                self.snooze_dump_word(item, &cached.rows[at]),
                 if mark.is_some_and(|mark| mark.pinned) { "pinned " } else { "" },
                 match card.marks.standing(&item.key, item.at) {
                     Standing::Archived => "archived ",
@@ -3165,6 +3220,16 @@ mod session_head_tests;
 #[cfg(test)]
 #[path = "session_dsh_tests.rs"]
 mod session_dsh_tests;
+
+// Which rows the list has when some sessions are snoozed, and whose a snooze is (`session_sleep.rs`, `session_snooze`).
+#[cfg(test)]
+#[path = "session_sleep_tests.rs"]
+mod session_sleep_tests;
+
+// The same in a window: the menu of times, the funnel's line, a row that comes back by the timer, by a look and by what its agent says, and what ends a snooze.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_sleep_window_tests.rs"]
+mod session_sleep_window_tests;
 
 #[cfg(test)]
 #[path = "session_open_in_tests.rs"]
