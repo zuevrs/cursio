@@ -10,7 +10,7 @@ fn task() -> Operation {
 }
 
 fn reported(mut task: Operation, at: u64, thread: &str) -> Operation {
-    task.report = Some(Report { kind: Kind::Result, text: "done".into(), at, link: ThreadLink { host: String::new(), agent: "codex".into(), thread: thread.into() } });
+    task.report = Some(Report { kind: Kind::Result, cut: false, text: "done".into(), at, link: ThreadLink { host: String::new(), agent: "codex".into(), thread: thread.into() } });
     task
 }
 

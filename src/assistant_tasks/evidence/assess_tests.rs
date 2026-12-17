@@ -43,7 +43,7 @@ fn found(files: Vec<Change>, patch: &str) -> Found {
 fn reporting(press: &str, words: &str, at: u64) -> Operation {
     let mut task = started(press, Path::new("/tmp/wt-assess"), "base");
     let thread = format!("thread-{press}");
-    task.report = Some(Report { kind: Kind::Result, text: words.into(), at, link: ThreadLink { host: String::new(), agent: "codex".into(), thread } });
+    task.report = Some(Report { kind: Kind::Result, cut: false, text: words.into(), at, link: ThreadLink { host: String::new(), agent: "codex".into(), thread } });
     task
 }
 

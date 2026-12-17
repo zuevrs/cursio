@@ -24,7 +24,7 @@ fn ran(id: &str, command: &str, details: Vec<Detail>) -> Item {
 
 fn task(press: &str) -> Operation {
     let mut task = started(press, Path::new("/tmp/wt-ledger"), "base");
-    task.report = Some(Report { kind: Kind::Result, text: "All tests pass.".into(), at: 10, link: ThreadLink { host: String::new(), agent: "codex".into(), thread: format!("thread-{press}") } });
+    task.report = Some(Report { kind: Kind::Result, cut: false, text: "All tests pass.".into(), at: 10, link: ThreadLink { host: String::new(), agent: "codex".into(), thread: format!("thread-{press}") } });
     task
 }
 
