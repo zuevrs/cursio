@@ -513,6 +513,10 @@ mod process_slot;
 mod prompt_marks;
 mod format_bar;
 mod view_format;
+// The keys of the field inside a block of code: Return keeps the indentation, Tab puts lines in and out, and Command and Return is the key that sends (`prompt_code` is what they do
+// to the words, `view_code` the window's side).
+mod prompt_code;
+mod view_code;
 // The picture of a page that the agent took, shown again under the answer where the call that took it is behind a shut line (`page_picture`).
 mod page_picture;
 // The chips inside the words of the field: a mention that was chosen from the list of an `@` stands in the words as one piece that the field draws as a chip
@@ -1684,6 +1688,8 @@ pub struct ChatView {
     /// Whether the input method had letters marked in the field when the field last told of a step: a composition that it lets go of tells nobody, so the field is read again when the next
     /// key comes and when the keyboard leaves it (`composer_settle`). Shared with the listener of the keys, which asks no Thread anything while it is false.
     composing: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Whether the caret of the field is in a block of code, which makes Return a line and Command and Return the key that sends (`view_code.rs`).
+    code: view_code::CodeCaret,
     /// Whether the ring was shown round the field (it has the keyboard, and the keyboard is what was used last: `field::ring_shown`), and
     /// how many times that changed: the ring fades from one state to the other, once for each change (see `widgets::eased`). The same
     /// for the send button, which is lit when there is something to send.
@@ -2478,6 +2484,7 @@ impl ChatView {
                 }
                 InputEvent::Change => {
                     crate::diary::edit_reached();
+                    this.code.forget();
                     this.composer_changed(window, cx);
                 }
                 InputEvent::Focus => cx.emit(ChatEvent::Focused),
@@ -2532,10 +2539,27 @@ impl ChatView {
                     }
                 })
             },
+            // Tab and Shift and Tab inside a block of code of the draft put its lines in and out (`view_code.rs`): asked for before the bindings, for the reason of the Tab above. A Tab
+            // that comes right after Escape is not the block's: the keyboard walks on.
+            {
+                let this = cx.weak_entity();
+                cx.intercept_keystrokes(move |event, window, cx| {
+                    let key = &event.keystroke;
+                    let m = key.modifiers;
+                    let walks_on = this.update(cx, |view, _| view.code.saw(&key.key, view.focus.is_focused(window))).unwrap_or(false);
+                    if walks_on || key.key != "tab" || m.control || m.platform || m.alt || m.function {
+                        return;
+                    }
+                    if this.update(cx, |view, cx| view.code_tab(m.shift, window, cx)).unwrap_or(false) {
+                        cx.stop_propagation();
+                    }
+                })
+            },
             // The words that are selected in the field, and whether the keyboard is in it, are what the bar over them follows (`view_format.rs`).
             cx.observe_in(&composer, window, |this, _, window, cx| {
                 this.format_follows(window, cx);
                 this.composing_follows(window, cx);
+                this.code_follows(cx);
             }),
             // A composition that the system lets go of tells nobody (`unmarkText`): its letters are read as the change they are before the key that comes after is dealt with (`composer_settle`).
             {
@@ -2605,6 +2629,7 @@ impl ChatView {
             arrived: HashMap::new(),
             empty: true,
             composing,
+            code: view_code::CodeCaret::default(),
             ring: (false, 0),
             morph: Morph::default(),
             says: String::new(),

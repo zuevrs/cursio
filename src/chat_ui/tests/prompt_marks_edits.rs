@@ -3,7 +3,7 @@
 //! (one step of undo, the selection kept) is `window_tests/format_keys.rs`.
 
 use crate::chat_ui::format_bar::Action;
-use crate::chat_ui::prompt_marks::{Block, Edit, Mark, toggle_block, toggle_mark};
+use crate::chat_ui::prompt_marks::{Block, Edit, Mark, active, toggle_block, toggle_mark};
 use crate::keymap::chord::Chord;
 use crate::keymap::edit::same_key;
 use gpui_kit::Keystroke;
@@ -260,6 +260,59 @@ fn a_selection_inside_a_fenced_block_takes_the_fences_away_and_keeps_what_was_in
     // A block that was never closed runs to the end.
     assert_eq!(blocked("```\n«a»", Block::Code), "«a»");
     assert_eq!(blocked("```\n```\n«»", Block::Bullet), "```\n```\n- «»");
+}
+
+#[test]
+fn words_that_hold_whole_fenced_blocks_are_put_in_a_longer_fence_and_the_command_again_takes_it_off() {
+    let cases = [
+        ("«intro\n```py\ncode\n```»", "````\n«intro\n```py\ncode\n```»\n````"),
+        ("«```\na\n```\nbetween\n```\nb\n```»", "````\n«```\na\n```\nbetween\n```\nb\n```»\n````"),
+        // A block that was never closed is whole where the words reach the last line.
+        ("«intro\n```\ncode»", "````\n«intro\n```\ncode»\n````"),
+        ("«x\n````md\n```\ny\n```\n````»", "`````\n«x\n````md\n```\ny\n```\n````»\n`````"),
+    ];
+    for (before, after) in cases {
+        assert_eq!(blocked(before, Block::Code), after, "{before:?}");
+        assert_eq!(blocked(after, Block::Code), before, "and the command again, on the words inside the new fence, gives the words as they were: {before:?}");
+    }
+}
+
+#[test]
+fn words_that_cut_a_fenced_block_in_two_get_no_fence_and_the_bar_has_no_code_lit_for_them() {
+    for before in ["```\nin «block\n```\nafter»", "«before\n```\nin» block\n```", "«a\n```\nb»\n```", "```\n«b\n```\nafter»"] {
+        assert_eq!(blocked(before, Block::Code), NOTHING, "{before:?}");
+        let (text, selection) = read(before);
+        assert!(!active(&text, selection).block(Block::Code), "the command would not be a fence for these words, so it is not lit: {before:?}");
+    }
+    let (text, selection) = read("```\n«a\nb»\n```");
+    assert!(active(&text, selection).block(Block::Code), "it is lit for words that are in one block");
+}
+
+#[test]
+fn a_stroke_that_would_join_a_run_of_the_same_stroke_beside_it_is_not_written() {
+    // `2*3*4` and the like are words of arithmetic and globs: a mark at their edge would make `***` of them, which no reader takes as it was written.
+    for (before, mark) in [
+        ("«snake_case and 2»*3*4", Mark::Bold),
+        ("«snake_case and 2»*3*4", Mark::Italic),
+        ("a ~~b~~«c»", Mark::Strike),
+        ("`x`«y»", Mark::Code),
+        ("«»`x`", Mark::Code),
+        ("`x`«»", Mark::Code),
+        ("«»**b**", Mark::Bold),
+        ("*«»*b*", Mark::Bold),
+    ] {
+        assert_eq!(marked(before, mark), NOTHING, "{mark:?} on {before}");
+    }
+    // Where a space or another stroke stands between, the mark goes in as always, and a mark that is a pair round the words goes in round words that another mark is round too.
+    assert_eq!(marked("«snake_case and 2» *3*4", Mark::Bold), "**«snake_case and 2»** *3*4");
+    assert_eq!(marked("*«i»*", Mark::Bold), "***«i»***");
+    assert_eq!(marked("a*«b»*c", Mark::Strike), "a*~~«b»~~*c");
+}
+
+#[test]
+fn a_selection_that_is_inside_a_run_of_code_has_the_mark_round_the_whole_of_the_code() {
+    assert_eq!(marked("say `«x»`", Mark::Bold), "say **«`x`»**", "the code is taken in whole: no stroke is written inside it");
+    assert_eq!(marked("say «`x`»", Mark::Bold), "say **«`x`»**");
 }
 
 #[test]

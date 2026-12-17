@@ -35,6 +35,13 @@ pub(super) struct Shown {
     _let_go: Subscription,
 }
 
+impl Shown {
+    /// Whether this is the menu that is called `id`.
+    pub(super) fn is(&self, id: &str) -> bool {
+        self.id == id
+    }
+}
+
 impl ChatView {
     /// Opens the menu `id` at `at` with these lines, in place of any menu of the Thread that is open. Nothing opens for no lines.
     pub(super) fn open_small_menu(&mut self, id: &'static str, at: gpui_kit::Point<gpui_kit::Pixels>, lines: Vec<Line>, window: &mut Window, cx: &mut Context<Self>) {

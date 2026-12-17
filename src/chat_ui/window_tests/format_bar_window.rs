@@ -5,7 +5,7 @@
 use super::edit_and_revert::click_named;
 use super::format_keys::{field_with, say, select, selected_words, undo, words};
 use super::*;
-use crate::chat_ui::format_bar::Action;
+use crate::chat_ui::format_bar::{self, Action, Button};
 
 /// The boxes that the window has drawn now, and the bar's among them if it is drawn.
 fn bar_of(window: &mut Window, cx: &mut App) -> Option<(f32, f32, f32, f32)> {
@@ -17,14 +17,27 @@ fn stop_of(window: &Window) -> Option<String> {
     crate::controls::stop_here(window)
 }
 
+/// A command of the menu of the rest, picked as a hand does: the button of the rest is pressed, and in a step of its own (the menu takes the keyboard in a step that follows
+/// the press that opened it) a line of the menu is.
+pub(super) fn pick_from_the_rest(cx: &mut TestAppContext, handle: AnyWindowHandle, action: Action) {
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, format_bar::MORE_ID)).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, &format!("{}-{}", format_bar::MENU_ID, action.short()))).unwrap();
+    cx.run_until_parked();
+}
+
 #[gpui_kit::test]
 fn selecting_words_of_the_field_brings_the_bar_over_them_and_a_caret_takes_it_away(cx: &mut TestAppContext) {
     let (_guard, handle, view) = field_with(cx, "one two three", 4..7);
     cx.update_window(handle, |_, window, cx| {
         let boxes = frames_of(window, cx);
         let bar = boxes.get("chat-format-bar").copied().unwrap_or_else(|| panic!("the bar is drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
-        for action in Action::ALL {
-            assert!(boxes.contains_key(action.id()), "{action:?} has its button: {:?}", boxes.keys().filter(|name| name.starts_with("chat-format-")).collect::<Vec<_>>());
+        let buttons = format_bar::buttons(false, None);
+        for button in &buttons {
+            assert!(boxes.contains_key(button.id()), "{button:?} is drawn: {:?}", boxes.keys().filter(|name| name.starts_with("chat-format-")).collect::<Vec<_>>());
+        }
+        for action in format_bar::rest(false, &buttons) {
+            assert!(!boxes.contains_key(action.id()), "{action:?} has no button: it is in the menu of the rest");
         }
         // It stands over the words that are selected, and inside the window.
         let words = view.read(cx).composer.read(cx).range_to_bounds(&(4..7)).expect("the field has drawn its words");
@@ -47,8 +60,14 @@ fn a_button_runs_its_command_once_with_one_step_of_undo_and_the_keyboard_stays_i
         assert_eq!(selected_words(&view, cx), "two", "the words that were marked are still selected");
         assert!(view.read(cx).focus.is_focused(window), "the keyboard is where the press found it, in the field");
         assert!(bar_of(window, cx).is_some(), "and the bar is still over the words");
-        click_named(window, cx, "chat-format-bullet");
+    })
+    .unwrap();
+    // The list is one of the commands that the menu of the rest holds: the same one step, the keyboard back in the field, and the bar still over the words.
+    pick_from_the_rest(cx, handle, Action::Bullet);
+    cx.update_window(handle, |_, window, cx| {
         assert_eq!(view.read(cx).draft(cx), "- one **two** three");
+        assert!(view.read(cx).focus.is_focused(window), "the keyboard is in the field again once the menu has run its line");
+        assert!(bar_of(window, cx).is_some());
     })
     .unwrap();
     undo(cx, handle);
@@ -158,7 +177,9 @@ fn alt_and_f10_put_the_keyboard_on_the_bar_and_the_arrows_walk_its_buttons_and_e
         assert_eq!(stop_of(window).as_deref(), Some(Action::Italic.id()));
         window.press("left", cx);
         window.press("left", cx);
-        assert_eq!(stop_of(window).as_deref(), Some(Action::CodeBlock.id()), "the row of buttons turns round, as every row of choices does");
+        assert_eq!(stop_of(window).as_deref(), Some(format_bar::MORE_ID), "the row of buttons turns round, as every row of choices does, to the button of the rest");
+        window.press("right", cx);
+        assert_eq!(stop_of(window).as_deref(), Some(Action::Bold.id()));
         window.press("escape", cx);
         assert!(view.read(cx).focus.is_focused(window), "Escape gives the keyboard back to the field");
         assert!(bar_of(window, cx).is_some(), "the bar is still over the words: it takes one more Escape to send it away");
@@ -197,6 +218,99 @@ fn the_bar_waits_while_the_pointer_is_down_in_the_field_and_comes_when_it_is_let
         assert!(bar_of(window, cx).is_none(), "no bar over a selection that the pointer may still be dragging");
         view.update(cx, |view, cx| view.format_press(false, cx));
         assert!(bar_of(window, cx).is_some(), "and it is there once the pointer is let go");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_button_of_the_rest_opens_the_other_commands_and_a_line_runs_its_command_as_one_step_with_the_words_still_selected(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = field_with(cx, "one two three", 4..7);
+    cx.update_window(handle, |_, window, cx| {
+        click_named(window, cx, format_bar::MORE_ID);
+        let boxes = frames_of(window, cx);
+        let shown = format_bar::buttons(false, None);
+        for action in format_bar::rest(false, &shown) {
+            let line = format!("{}-{}", format_bar::MENU_ID, action.short());
+            assert!(boxes.contains_key(&line), "{action:?} has a line in the menu: {:?}", boxes.keys().filter(|name| name.starts_with("chat-format-")).collect::<Vec<_>>());
+        }
+        for button in shown {
+            if let Button::Do(action) = button {
+                assert!(!boxes.contains_key(&format!("{}-{}", format_bar::MENU_ID, action.short())), "{action:?} has its button and no line");
+            }
+        }
+        assert!(bar_of(window, cx).is_some(), "the bar stays over the words while its menu is open");
+    })
+    .unwrap();
+    // A line is picked in the step after the press that opened the menu, as a second click is.
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        click_named(window, cx, &format!("{}-{}", format_bar::MENU_ID, Action::Strike.short()));
+        assert_eq!(view.read(cx).draft(cx), "one ~~two~~ three");
+        assert_eq!(selected_words(&view, cx), "two", "the words that were marked are still selected");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    undo(cx, handle);
+    assert_eq!(words(&view, cx), "one two three", "one undo takes back the command of a line");
+}
+
+#[gpui_kit::test]
+fn a_selection_of_several_lines_has_the_quote_and_the_block_on_the_bar_and_no_link_anywhere(cx: &mut TestAppContext) {
+    let text = "one\ntwo\nthree";
+    let (_guard, handle, view) = field_with(cx, text, 0..text.len());
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = frames_of(window, cx);
+        for action in [Action::Bold, Action::Italic, Action::Quote, Action::CodeBlock] {
+            assert!(boxes.contains_key(action.id()), "{action:?} has a button over words of several lines");
+        }
+        for action in [Action::Code, Action::Link, Action::Underline] {
+            assert!(!boxes.contains_key(action.id()), "{action:?} has none");
+        }
+        click_named(window, cx, format_bar::MORE_ID);
+        let boxes = frames_of(window, cx);
+        assert!(!boxes.contains_key(&format!("{}-{}", format_bar::MENU_ID, Action::Link.short())), "a link takes the words of one line: it is not in the menu");
+        assert!(boxes.contains_key(&format!("{}-{}", format_bar::MENU_ID, Action::Underline.short())));
+        view.update(cx, |view, cx| view.close_small_menu(window, cx));
+        click_named(window, cx, Action::Quote.id());
+        assert_eq!(view.read(cx).draft(cx), "> one\n> two\n> three");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_bar_stands_over_the_card_of_the_field_and_covers_no_line_of_the_draft(cx: &mut TestAppContext) {
+    let text = "first line\nsecond line\nthird line\nfourth line";
+    let at = text.find("third").unwrap();
+    let (_guard, handle, view) = field_with(cx, text, at..at + 5);
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = frames_of(window, cx);
+        let bar = boxes.get("chat-format-bar").copied().unwrap_or_else(|| panic!("the bar is drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
+        let field = view.read(cx).composer.read(cx);
+        let first = field.range_to_bounds(&(0..5)).expect("the field has drawn its first line");
+        let top = f32::from(first.origin.y).min(f32::from(first.origin.y + first.size.height));
+        assert!(bar.1 + bar.3 <= top, "the foot of the bar is over the first line of the draft, so that it covers none of them: bar {bar:?}, first line {first:?}");
+        assert!(bar.0 >= 0.0 && bar.0 + bar.2 <= 860.0 && bar.1 >= 0.0, "and it is inside the window: {bar:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn in_an_empty_thread_the_bar_stands_over_the_row_over_the_field_and_covers_none_of_its_parts(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = super::new_room::room_window(cx, "/w", Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        // The window is laid out and the row measured first: the bar is placed by what the frames before it drew.
+        let _ = super::new_room::drawn(window, cx, 900.0, 700.0);
+        let field = view.read(cx).focus.clone();
+        window.focus(&field, cx);
+        say(&view, "one two three", 4..7, window, cx);
+        let boxes = frames_of(window, cx);
+        let bar = boxes.get("chat-format-bar").copied().unwrap_or_else(|| panic!("the bar is drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
+        let parts: Vec<_> = ["chat-new-folder", "chat-new-where"].iter().filter_map(|name| boxes.get(*name).copied()).collect();
+        assert!(!parts.is_empty(), "the row over the field is drawn in an empty Thread: {:?}", boxes.keys().collect::<Vec<_>>());
+        for part in parts {
+            assert!(bar.1 + bar.3 <= part.1 + 0.5, "the bar stands over the row, so that it covers none of its parts: bar {bar:?}, part {part:?}");
+        }
+        assert!(bar.0 >= 0.0 && bar.0 + bar.2 <= 900.0, "and it is inside the window: {bar:?}");
     })
     .unwrap();
 }

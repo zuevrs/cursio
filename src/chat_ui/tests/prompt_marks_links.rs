@@ -200,3 +200,13 @@ fn what_the_bar_reads_never_panics_on_any_selection_of_an_odd_text() {
         }
     }
 }
+
+#[test]
+fn words_in_part_of_a_run_of_code_or_touching_a_link_get_no_link_and_code_that_they_hold_is_gone_round() {
+    let url = "https://e.com/a";
+    for before in ["say `«x»`", "say `«x`» now", "say «`x» now`", "[la«bel](https://e.com/a) and» more", "«[label](https://e.com/a) and» more"] {
+        assert_eq!(linked(before, url), None, "{before}");
+    }
+    assert_eq!(linked("say «`x`» now", url).as_deref(), Some("say [«`x`»](https://e.com/a) now"));
+    assert_eq!(linked("say «x» `y` now", url).as_deref(), Some("say [«x»](https://e.com/a) `y` now"));
+}

@@ -1119,9 +1119,10 @@ impl ChatView {
                     cx.stop_propagation();
                 }
             }))
-            // The key that writes a line, at the end of an item of a list, begins the next item before the field would write a bare line (`list_on_enter`).
+            // The key that writes a line, at the end of an item of a list, begins the next item before the field would write a bare line (`list_on_enter`); in a block of code Return is a
+            // line that keeps the indentation, and sends nothing (`code_on_enter`).
             .capture_action(cx.listener(|this, action: &Enter, window, cx| {
-                if this.list_on_enter(action, window, cx) {
+                if this.code_on_enter(action, window, cx) || this.list_on_enter(action, window, cx) {
                     cx.stop_propagation();
                 }
             }))

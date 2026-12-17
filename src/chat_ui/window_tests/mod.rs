@@ -846,6 +846,10 @@ mod chip_room;
 // The keys that format the words of the field: one step of undo each, the words that were marked stay selected, and nothing happens inside a block of code.
 mod format_keys;
 mod format_bar_window;
+// The keys of the field with the caret in a block of code: Return keeps the indentation and sends nothing, Command and Return sends, Tab puts lines in and out.
+mod code_keys;
+// What the agent is told of a formatted draft and what the field holds while it is formatted: exact bytes, twice, Undo and Redo, chips, a long paste, a saved draft.
+mod format_exact;
 // The picture of a page that the agent took, under its answer when the row that took it is in a shut run, and nowhere else.
 mod page_picture;
 // The models that the person left out of an agent's list of models (`[model_hidden]`): no row for a hidden model, and the model in use keeps its row.
@@ -918,6 +922,8 @@ mod edit_session;
 mod queue_edit_apart;
 // The listening strip over the field while dictation is on: its chart, its words and the three buttons that end the talk (b3286).
 mod dictation_bar;
+// The listening strip over the field of an empty Thread stands where the row of the folder and the place stands: it is the one owner of that place while it is up, and the row is back after.
+mod dictation_over_room;
 // The pencil on a thumbnail of the field asks for the sheet of the picture for drawing on it, and the copy takes the picture's place (b3284).
 mod picture_markup;
 // The switch for the grey prediction of what is written next (`suggest_next`): a Thread made under a file that turns it off has none in its field, no quiet Tab key, and a Tab that puts nothing in.

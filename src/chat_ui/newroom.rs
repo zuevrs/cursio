@@ -340,6 +340,8 @@ struct Marks {
     /// (`row_listener`). A pane that is too low squeezes the row's box and the parts are laid out whole all the same, so this is what the row needs, not what it was given. None until a
     /// frame has drawn the row, and kept while it is not drawn: a row that is left out cannot be measured, and what it needs is the same until its words or the pane's width change.
     row_high: Cell<Option<f32>>,
+    /// Where the top of the row over the field was drawn in the last frame that drew it, in real points from the top of the window; none while the Thread has no such row (`row_top`).
+    row_top: Cell<Option<f32>>,
     /// How high the composer is in real points, as the last frame in which the field stood in the middle measured it (`height_mark`): the card of the field with what is docked over it and what
     /// stands under it. It is never squeezed (`flex_none`), so it is what the block needs of the pane for the card. None until such a frame.
     card_high: Cell<Option<f32>>,
@@ -766,6 +768,12 @@ impl ChatView {
         self.placing.marks.height.get().map(crate::scale::design)
     }
 
+    /// Where the top of the row over the field was drawn in the last frame, in real points from the top of the window: none where the Thread has no such row (the field stands at the foot of
+    /// a Thread that has been talked in, or the pane is too low to hold the row). What stands over the field there is controls, and the bar over the words of the field stands over them.
+    pub(super) fn row_top(&self) -> Option<f32> {
+        self.placing.marks.row_top.get()
+    }
+
     /// What the pane has for the starters that hang under the field, as the last frame measured it (`chat_states::starters`): the room under the block, which is as much as the
     /// room over it (`top_mark` reads that one), and the line that the chips wrap in, the column that the field stands in less what it keeps at each side. None until a frame has
     /// laid the block out and measured the pane.
@@ -790,6 +798,9 @@ impl ChatView {
     /// its spacer, or the composer alone. Where motion is wanted the field comes drawn from where it was drawn last (`slide`), with the
     /// list of offers or the menu that is open over it kept under the head while it moves; where it is not, the field is where it stands.
     pub(super) fn field_placed(&self, middle: bool, composer: Div, hang: Option<AnyElement>, lift: f32, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if !middle {
+            self.placing.marks.row_top.set(None);
+        }
         let mut placed = if middle { self.in_the_middle(composer, hang, lift, window, cx) } else { vec![composer.into_any_element()] };
         if !widgets::moves() {
             self.placing.slide.borrow_mut().forget();
@@ -1054,6 +1065,9 @@ impl ChatView {
         // The row is drawn where the pane has the room for it WHOLE (`stands`: the measure of the frames): it is the one place that says the folder, the branch and where the work runs in an
         // empty Thread, and the place where they are chosen (the line under the card is gone, the owner's A1395).
         let draws_row = stands;
+        if !draws_row {
+            marks.row_top.set(None);
+        }
         let block = named(
             div()
                 .flex_initial()
@@ -1087,6 +1101,7 @@ impl ChatView {
             let foot = parts.iter().map(|part| f32::from(part.bottom())).fold(f32::NEG_INFINITY, f32::max);
             if foot > top {
                 marks.row_high.set(Some(foot - top));
+                marks.row_top.set(Some(top));
             }
         }
     }

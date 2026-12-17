@@ -269,10 +269,12 @@ impl ChatView {
         let files = !self.files.is_empty();
         let stopping = self.stopping(cx);
         let choice = self.send_choice;
-        match self.terminal.read(cx).chat() {
+        let facts = match self.terminal.read(cx).chat() {
             Some(log) => SendFacts { slash: self.agent_command(cx), ..SendFacts::of(log, files, stopping, choice) },
             None => SendFacts { working: false, stopping, asked: false, steers: false, takes_files: false, files, slash: false, choice },
-        }
+        };
+        // With the caret in a block of code Return is a line, so the keys are read for the one that sends (`view_code::for_code`): the tip says it and the keys do it.
+        if self.code.here() { super::view_code::for_code(facts) } else { facts }
     }
 
     /// What the person chose for the keys, as this Thread has it.
@@ -304,7 +306,7 @@ impl ChatView {
     /// A press of Return (`Plain`) or of Command and Return (`Command`) in a field that sends on Return. Where Command and Return is the key that sends, Return writes another
     /// line as Shift and Return does: the library's field sends on Return and writes no line, so the line is written here, in place of what is selected as a letter would be.
     pub(super) fn entered(&mut self, key: SendKey, window: &mut Window, cx: &mut Context<Self>) {
-        if key == SendKey::Plain && self.send_choice.with == SendWith::CommandReturn {
+        if key == SendKey::Plain && (self.send_choice.with == SendWith::CommandReturn || self.code.here()) {
             self.composer.update(cx, |input, cx| input.replace("\n", window, cx));
             return;
         }

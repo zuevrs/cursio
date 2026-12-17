@@ -5,7 +5,7 @@ use gpui_kit::{Bounds, Keystroke, Pixels, anchored, deferred, point};
 use std::ops::Range;
 
 use super::cursor::bar_frame;
-use super::format_bar::{self, Action, Words};
+use super::format_bar::{self, Action, Button, Words};
 use super::prompt_marks;
 use super::*;
 
@@ -35,7 +35,7 @@ pub(super) struct FormatBar {
     /// A button of the pointer is down in the field, so that the selection may still be dragged: the bar waits for it to be let go.
     pressing: bool,
     /// The buttons of the bar as the last frame drew them, which is what the arrows walk along; none where it was not drawn.
-    drawn: Vec<Action>,
+    drawn: Vec<Button>,
     /// What the last frame that wanted the bar measured: a number for the words of the field, the selection, and where the field said that those words stand.
     measured: std::cell::RefCell<Option<Measured>>,
     /// The box of a link that stands in the bar's place while an address is typed for the selected words (`open_link_editor`).
@@ -64,12 +64,27 @@ impl ChatView {
 
     /// Writes an edit of the words of the field as ONE step of undo: the range that it replaces is selected, the new words take its place, and the selection that it asks for is
     /// made.
-    fn write_edit(&mut self, edit: &prompt_marks::Edit, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn write_edit(&mut self, edit: &prompt_marks::Edit, window: &mut Window, cx: &mut Context<Self>) {
         self.composer.update(cx, |field, cx| {
             field.set_selected_range(edit.range.clone(), cx);
             field.replace(edit.insert.clone(), window, cx);
             field.set_selected_range(edit.select.clone(), cx);
         });
+    }
+
+    /// The way in for a feature that quotes words into the reply (`prompt_marks::quote_in`): they go in as a quote at the end of the selection of the field, or at the end of the draft
+    /// while the field has not the keyboard, as ONE step of undo, and the field takes the keyboard with the caret where the comment is written. Whether anything was written.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn quote_into_draft(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let (text, selection) = {
+            let field = self.composer.read(cx);
+            (field.value().to_string(), field.selected_range())
+        };
+        let at = if self.focus.is_focused(window) { selection.end } else { text.len() };
+        let Some(edit) = prompt_marks::quote_in(&text, at, words) else { return false };
+        self.write_edit(&edit, window, cx);
+        window.focus(&self.focus, cx);
+        true
     }
 
     /// The link command: the words that are in a link are taken out of it, and any other are put in one whose address is the one that was copied, if it is only a web
@@ -174,9 +189,9 @@ impl ChatView {
         let (left, right) = (x.min(x + wide), x.max(x + wide));
         let (top, bottom) = (y.min(y + high), y.max(y + high));
         let over = Words { centre: (left + right) / 2.0, top, bottom };
-        let pane = self.spans.borrow().sides();
+        let pane = self.bar_room(crate::scale::lens(S2), cx);
         let size = (crate::scale::lens(LINK_BOX), crate::scale::lens(format_bar::height()));
-        let place = format_bar::place(over, size, pane, crate::scale::lens(S2), crate::scale::lens(format_bar::GAP));
+        let place = format_bar::place(over, size, pane, crate::scale::lens(S2), crate::scale::lens(format_bar::GAP), &self.tops_over_field(cx));
         let address = prompt_marks::typed_address(field.read(cx).text());
         let view = cx.entity().downgrade();
         let apply = named(
@@ -319,8 +334,8 @@ impl ChatView {
 
     /// The button of the bar that has the keyboard, when it is on one. The handles of the buttons that the last frame drew say it: the contexts of the window (`controls::stop_here`)
     /// need a frame that has been drawn, and the first frame of a window, in which a Thread is drawn too, has none.
-    fn format_focused(&self, window: &Window, cx: &App) -> Option<Action> {
-        self.format.drawn.iter().copied().find(|action| self.format_handle(action.id(), cx).is_focused(window))
+    fn format_focused(&self, window: &Window, cx: &App) -> Option<Button> {
+        self.format.drawn.iter().copied().find(|button| self.format_handle(button.id(), cx).is_focused(window))
     }
 
     /// Alt and F10 put the keyboard on the first button of the bar, from the field; on a button the left and right arrows walk along the buttons, as they walk every
@@ -341,7 +356,7 @@ impl ChatView {
         if keys.modifiers.modified() {
             return false;
         }
-        let Some(at) = self.format.drawn.iter().position(|action| *action == on) else { return false };
+        let Some(at) = self.format.drawn.iter().position(|button| *button == on) else { return false };
         let Some(next) = crate::controls::walk(&keys.key, at, self.format.drawn.len(), event.is_held) else { return false };
         let handle = self.format_handle(self.format.drawn[next].id(), cx);
         window.focus(&handle, cx);
@@ -355,10 +370,12 @@ impl ChatView {
     /// the bar, and not while a list of offers is open, a button of the pointer is down in the field, Escape has sent it away from these very words, or the field has not drawn
     /// them yet.
     fn format_wanted(&self, window: &Window, cx: &App) -> Option<(String, Range<usize>, Words)> {
-        if self.offering.is_some() || self.format.pressing {
+        // Words that are being composed (an input method's) are not selected words: they are not the bar's yet.
+        if self.offering.is_some() || self.format.pressing || self.composing.get() {
             return None;
         }
-        if !self.focus.is_focused(window) && self.format_focused(window, cx).is_none() {
+        // The menu of the rest has the keyboard while it is open, and the bar stays over the words that it is about.
+        if !self.focus.is_focused(window) && self.format_focused(window, cx).is_none() && !self.format_menu_open() {
             return None;
         }
         let field = self.composer.read(cx);
@@ -386,9 +403,76 @@ impl ChatView {
         Some((text, selection, Words { centre: (left + right) / 2.0, top, bottom }))
     }
 
-    /// The bar over the selected words of the field: a button for each command, in three groups (the marks and the link, the lists, the blocks) with a hairline between them,
-    /// each lit while it is on for all of the words. It is one list of step 1 like the bar over a selection of the Thread (`bar_frame`), over the words, and under them where
-    /// there is no room above; it stays inside the pane that the field is in, and gives up its last groups where the pane is too narrow for all three (their keys stay).
+    /// The tops of what the bar may stand over, outside the field, in the window's points and the highest first (`format_bar::place`): the row over the field of an empty Thread, which holds
+    /// controls that the bar would half cover, where one is drawn, and the card of the field, once the field has drawn its words. The bar over the card covers no line of the draft. Its words
+    /// stand `field::TOP` under the top edge of the card, in the card of one row too.
+    fn tops_over_field(&self, cx: &App) -> Vec<f32> {
+        let Some(words) = self.composer.read(cx).text_bounds() else { return Vec::new() };
+        let card = f32::from(words.origin.y) - crate::scale::lens(super::field::TOP);
+        self.row_top().filter(|row| *row < card).into_iter().chain([card]).collect()
+    }
+
+    /// The room that the bar keeps to sideways, as `format_bar::place` takes it: the pane that the field is in, narrowed to the field's card, which stands as far from each side of the pane as it
+    /// does from the left one (the column is in the middle). A bar over words near an end of a line is flush with the card and does not stand out past it. `margin` is what the place keeps
+    /// inside the room, so the room is the card and a margin at each side. None where the pane is not known yet.
+    fn bar_room(&self, margin: f32, cx: &App) -> Option<(f32, f32)> {
+        let (left, right) = self.spans.borrow().sides()?;
+        let words = self.composer.read(cx).text_bounds();
+        let card = words.map(|words| f32::from(words.origin.x) - crate::scale::lens(super::field::TEXT_INSET));
+        Some(match card {
+            Some(card) if card > left && right - (card - left) > card => (card - margin, right - (card - left) + margin),
+            _ => (left, right),
+        })
+    }
+
+    /// Whether the menu of the rest, which the bar's last button opens, is open.
+    fn format_menu_open(&self) -> bool {
+        self.small_menu.as_ref().is_some_and(|menu| menu.is(format_bar::MENU_ID))
+    }
+
+    /// The last button of the bar was used, by the pointer or by Enter or Space: the commands that the bar has no button for stand in a menu at `at`, each with its picture and its
+    /// keys, and the ones that are on for the selected words checked. A line runs its command as a button does (`format_pressed`), and the keyboard goes back to where it was.
+    fn format_more(&mut self, at: gpui_kit::Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let (text, selection) = {
+            let field = self.composer.read(cx);
+            (field.value().to_string(), field.selected_range())
+        };
+        let lines = text.get(selection.clone()).is_some_and(|words| words.contains('\n'));
+        let now = prompt_marks::active(&text, selection);
+        let rest: Vec<(Action, bool)> = format_bar::rest(lines, &self.format.drawn).into_iter().map(|action| (action, is_on(&now, action))).collect();
+        self.open_popup(
+            format_bar::MENU_ID,
+            at,
+            move |mut menu, view, theme| {
+                menu = menu.min_w(px(196.0));
+                for (action, on) in rest {
+                    let (short, view) = (action.short(), view.clone());
+                    let look = crate::controls::MenuLook { icon: Some(action.icon()), keys: action.keys().map(Into::into), ..Default::default() };
+                    let label = action.label(on);
+                    menu = menu.item(
+                        crate::controls::menu_item(move |_, _| named(crate::controls::menu_line(label, look.clone(), true, theme), move || format!("{}-{short}", format_bar::MENU_ID)))
+                            .checked(on)
+                            .on_click(move |_, window, cx| {
+                                view.update(cx, |this, cx| {
+                                    this.close_small_menu(window, cx);
+                                    this.format_pressed(action, window, cx);
+                                })
+                                .ok();
+                            }),
+                    );
+                }
+                menu
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// The bar over the selected words of the field: the buttons of the commands that are used most (`format_bar::buttons`: for words of one line the marks and the link, for words
+    /// of several lines the marks and the two blocks that are about lines) and the button of the rest, each lit while it is on for all of the words; the button of the rest is lit
+    /// while one of the commands in its menu is. It is one list of step 1 like the bar over a selection of the Thread (`bar_frame`), over the row over the field of an empty Thread and over the
+    /// field's card, outside the field (`tops_over_field`), over the words where those have no room above, and under them where the words have none either; it stays inside the card of the
+    /// field (`bar_room`), and gives up its last buttons where that is too narrow (the menu of the rest has their commands, and the keys of all of them stay).
     pub(super) fn format_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         // The box of a link takes the bar's place while it is open.
         if self.format.link.is_some() {
@@ -407,43 +491,51 @@ impl ChatView {
             return None;
         };
         let theme = self.theme;
+        let lines = text.get(chosen.clone()).is_some_and(|words| words.contains('\n'));
         let now = prompt_marks::active(&text, chosen);
-        // The pane that the field is in gives the bar its room, as it does for the bar over a selection of the Thread.
-        let pane = self.spans.borrow().sides();
+        // The pane that the field is in, as far as its card, gives the bar its room, as the pane does for the bar over a selection of the Thread.
+        let pane = self.bar_room(crate::scale::lens(S2), cx);
         let room = pane.map(|(left, right)| crate::scale::design(right - left) - 2.0 * S2);
-        let groups = format_bar::groups_in(room);
-        let actions: Vec<Action> = Action::ALL.into_iter().filter(|action| action.group() < groups).collect();
-        self.format.drawn = actions.clone();
-        let bar = (crate::scale::lens(format_bar::width(groups)), crate::scale::lens(format_bar::height()));
-        let place = format_bar::place(words, bar, pane, crate::scale::lens(S2), crate::scale::lens(format_bar::GAP));
+        let buttons = format_bar::buttons(lines, room);
+        let more_on = self.format_menu_open() || format_bar::rest(lines, &buttons).into_iter().any(|action| is_on(&now, action));
+        self.format.drawn = buttons.clone();
+        let bar = (crate::scale::lens(format_bar::width(&buttons)), crate::scale::lens(format_bar::height()));
+        let place = format_bar::place(words, bar, pane, crate::scale::lens(S2), crate::scale::lens(format_bar::GAP), &self.tops_over_field(cx));
         let view = cx.entity().downgrade();
-        let stops: Vec<FocusHandle> = actions.iter().map(|action| self.format_handle(action.id(), cx)).collect();
+        let stops: Vec<FocusHandle> = buttons.iter().map(|button| self.format_handle(button.id(), cx)).collect();
         let mut drawn: Vec<AnyElement> = Vec::new();
         let mut group = 0;
-        for (action, stop) in actions.into_iter().zip(stops) {
-            if action.group() != group {
-                group = action.group();
+        for (button, stop) in buttons.into_iter().zip(stops) {
+            if button.group() != group {
+                group = button.group();
                 drawn.push(div().flex_none().w(px(1.0)).h(px(selection::HAIR_H)).mx(px(selection::HAIR_GAP)).bg(design::line(&theme, Tone::Floating)).into_any_element());
             }
-            let on = match (action.mark(), action.block()) {
-                (Some(mark), _) => now.mark(mark),
-                (_, Some(block)) => now.block(block),
-                _ => now.link().is_some(),
+            let (icon, label, keys, on) = match button {
+                Button::Do(action) => {
+                    let on = is_on(&now, action);
+                    (action.icon(), action.label(on), action.keys(), on)
+                }
+                Button::More => (assets::MORE, tr!("More commands"), None, more_on),
             };
-            let (id, keys, view) = (action.id(), action.keys(), view.clone());
+            let (id, view) = (button.id(), view.clone());
             drawn.push(
                 named(
-                    crate::controls::icon_button(id, action.icon(), theme)
+                    crate::controls::icon_button(id, icon, theme)
                         .on(Tone::Floating)
                         .selected(on)
-                        .tip(action.label(on), keys.as_deref())
+                        .tip(label, keys.as_deref())
                         .track_focus(&stop)
                         .key_context(crate::controls::stop_context(id))
                         .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
                         // A press of the pointer does not move the keyboard: the field keeps it, and with it the selection that the command is about.
                         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                        .on_click(move |_: &ClickEvent, window, cx| {
-                            view.update(cx, |this, cx| this.format_pressed(action, window, cx)).ok();
+                        .on_click(move |event: &ClickEvent, window, cx| {
+                            let at = event.position();
+                            view.update(cx, |this, cx| match button {
+                                Button::Do(action) => this.format_pressed(action, window, cx),
+                                Button::More => this.format_more(at, window, cx),
+                            })
+                            .ok();
                         }),
                     move || id.to_string(),
                 )
@@ -470,6 +562,15 @@ impl ChatView {
             .with_priority(crate::layers::Layer::Menu.level())
             .into_any_element(),
         )
+    }
+}
+
+/// Whether a command is on for the words that were selected: the mark is on for all of them, the block holds all their lines, or they are in a link.
+fn is_on(now: &prompt_marks::Active, action: Action) -> bool {
+    match (action.mark(), action.block()) {
+        (Some(mark), _) => now.mark(mark),
+        (_, Some(block)) => now.block(block),
+        _ => now.link().is_some(),
     }
 }
 

@@ -242,6 +242,8 @@ mod call_purpose_rows;
 mod table_cells;
 // What the marks and the lists do to the words of the field, as pure edits of its text, and that the keys which run them are read for the system and are no key of the window's.
 mod prompt_marks_edits;
+// The commands over words that are hard on a text box and over code that must stay as written: taken back byte for byte, edits on the edges of characters, fences never touched.
+mod prompt_marks_exact;
 mod prompt_marks_links;
 mod format_bar_tests;
 // Which picture ends a turn: the last one that a call of a browser tool gave back, where the row of the call is behind a shut line.
@@ -256,6 +258,10 @@ mod gallery_pictures;
 mod prompt_link_address;
 // The key that writes a line at the end of an item of a list: the next item, the next number, the lead of the line, and the end of the list at an empty item (b3280).
 mod prompt_lists_continue;
+// What Return, Tab and Shift and Tab do to the words of the field inside a block of code, as pure edits: the indentation is kept, lines go in and out by a step, fences are no code.
+mod prompt_code_keys;
+// The way in for a quote that is written into the draft: behind `> `, held apart by blank lines, no byte of the words changed, the caret where the comment goes.
+mod prompt_quote_in;
 // What a chip inside the words of the field is, apart from the window: which offers are chips, the name and the words of each, the token that tells it again, its tip (b3282).
 mod prompt_chips_model;
 // The two ways of setting the calls that Cursor has beside `Grouped` and `Every call`, as data (b3269).
