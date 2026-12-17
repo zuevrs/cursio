@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 
 /// What the agents are signed in as, and how often a Computer that is not this one was asked about: it never should be.
 #[derive(Default)]
-pub(super) struct Fake {
+pub(crate) struct Fake {
     accounts: Mutex<HashMap<String, String>>,
     far: AtomicUsize,
 }
@@ -61,7 +61,7 @@ impl Ground for Fake {
 
 /// A folder of the world: a real one, allowed as it would be to an assistant at the moment 500.
 #[derive(Clone)]
-pub(super) struct Folder {
+pub(crate) struct Folder {
     pub path: PathBuf,
     pub project: ProjectId,
     pub allowed: Allowed,
@@ -75,7 +75,7 @@ impl Folder {
 }
 
 /// The account that the stand-in agents are signed in as.
-pub(super) const ACCOUNT: &str = "work";
+pub(crate) const ACCOUNT: &str = "work";
 
 thread_local! {
     /// The moment that the stores of the assistants are told it is (each test runs on a thread of its own).
@@ -86,7 +86,7 @@ fn moment() -> u64 {
     MOMENT.with(|moment| moment.get())
 }
 
-pub(super) struct World {
+pub(crate) struct World {
     pub top: PathBuf,
     pub people_file: PathBuf,
     pub tasks_file: PathBuf,
@@ -218,7 +218,7 @@ impl World {
 
 /// One task as a test says it: only what the test is about differs from the common one, which is a read-only task that ended with no Thread.
 #[derive(Clone)]
-pub(super) struct Spec {
+pub(crate) struct Spec {
     owner: AssistantId,
     project: ProjectId,
     folder: String,
@@ -389,7 +389,7 @@ impl Spec {
 }
 
 /// A Thread of the index of the words: the agent's own name for it and what was said in it, in order. Its file is one that is there.
-pub(super) fn thread(product: Product, native: &str, messages: &[(Who, &str)]) -> Arc<Record> {
+pub(crate) fn thread(product: Product, native: &str, messages: &[(Who, &str)]) -> Arc<Record> {
     Arc::new(Record {
         product,
         id: native.to_string(),
@@ -403,21 +403,21 @@ pub(super) fn thread(product: Product, native: &str, messages: &[(Who, &str)]) -
     })
 }
 
-pub(super) fn index(threads: Vec<Arc<Record>>) -> Index {
+pub(crate) fn index(threads: Vec<Arc<Record>>) -> Index {
     Index::build(threads)
 }
 
 /// The ids of the tasks of the hits, in the order of the hits.
-pub(super) fn tasks_of(found: &Found) -> Vec<String> {
+pub(crate) fn tasks_of(found: &Found) -> Vec<String> {
     found.hits.iter().map(|hit| hit.task.clone()).collect()
 }
 
 /// The task ids and the parts that the hits say, in order.
-pub(super) fn parts_of(found: &Found) -> Vec<(String, Part)> {
+pub(crate) fn parts_of(found: &Found) -> Vec<(String, Part)> {
     found.hits.iter().map(|hit| (hit.task.clone(), hit.part)).collect()
 }
 
 /// The one hit of `task`.
-pub(super) fn hit_of<'a>(found: &'a Found, task: &OperationId) -> &'a Hit {
+pub(crate) fn hit_of<'a>(found: &'a Found, task: &OperationId) -> &'a Hit {
     found.hits.iter().find(|hit| hit.task == task.as_str()).expect("the task is among the hits")
 }

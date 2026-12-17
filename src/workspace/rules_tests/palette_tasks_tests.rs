@@ -1,6 +1,7 @@
 //! The tasks that assistants gave to other agents, in the one search (`=`, `task_find`): the words typed after the prefix are looked for once they have rested, each row says who gave the task, to which agent,
 //! in which project and which part of it said the words, what may be looked at is judged again while rows are shown, and a pick goes to the message that said them, or says why it cannot, and opens no other Thread.
-//! A window of GPUI's test platform holds the one search with a door that has no store behind it (`stand_in`); nothing real is run and no agent is started.
+//! A window of GPUI's test platform holds the one search with a door that has no store behind it (`stand_in`); nothing real is run and no agent is started. The last tests give the window
+//! the way in that it will be given for real (`assistant_find::Library`), over the files of a scratch place, with stand-in accounts and Threads.
 
 use super::super::agent_door_tests::{begins_a_thread, window_of};
 use super::super::float_window_tests::run;
@@ -10,6 +11,8 @@ use crate::session_index::{Hit as MessageHit, Index, Record, Said as Spoken, Who
 use crate::sessions::Product;
 use crate::task_find::hit::{Found, Gone, Part, Said, Skipped, Source};
 use crate::task_find::port::Tasks;
+use crate::assistants::id::AssistantId;
+use crate::testkit::assistant_find::fixtures::{Spec, World, index, thread};
 use crate::testkit::task_find::stand_in::{StandIn, hit};
 use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::theme::{Appearance, Theme};
@@ -369,4 +372,114 @@ fn a_window_that_was_given_no_door_says_there_is_none_and_opens_nothing(cx: &mut
     run(cx, handle, &workspace, move |ws, window, cx| ws.open_found_task(&task, false, false, window, cx));
     assert_eq!(*heard.borrow(), ["There are no assistants to look through"]);
     assert_eq!(focused(cx, &workspace), 2);
+}
+
+// ---- the same over the way in that the window will be given, with files of a scratch place ----------------------------------------
+
+/// The Thread of Noor's task: a Thread that no pane holds.
+const NOOR: &str = "thr-noor";
+
+/// What the one search of the window says now.
+fn said_by_the_search(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
+    cx.update(|cx| workspace.read(cx).palette.as_ref().map(|palette| palette.read(cx).describe(cx)).unwrap_or_default())
+}
+
+/// Two assistants of one Project, each with a task that a Thread did, and both Threads said "token": Mira's is the Thread of pane 1, Noor's is one that no pane holds. The window is given the
+/// way in over the files of this world, and the index of the words has both Threads. What is said of the world is what the files say, as it is after a restart.
+fn two_helpers(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, tag: &str) -> (World, AssistantId, Arc<Index>) {
+    let mut world = World::new(tag);
+    let app = world.folder("app");
+    let mira = world.personal("Mira", &[&app]);
+    let noor = world.personal("Noor", &[&app]);
+    world.add(Spec::new(&mira, &app).title("Fix the login bug").child(SESSION));
+    world.add(Spec::new(&noor, &app).title("Check the cache").child(NOOR).made(2_000));
+    let said: Vec<(Who, &str)> = SAID.iter().map(|(by_person, text)| (if *by_person { Who::You } else { Who::Agent }, *text)).collect();
+    let threads = Arc::new(index(vec![
+        thread(Product::Claude, SESSION, &said),
+        thread(Product::Claude, NOOR, &[(Who::You, "Check the cache."), (Who::Agent, "The token cache is stale.")]),
+    ]));
+    let door: Arc<dyn Tasks> = Arc::new(world.library());
+    let words = threads.clone();
+    run(cx, handle, workspace, move |ws, _, _| {
+        ws.goto.set_test_tasks(Some(door));
+        ws.goto.set_test_words(words);
+    });
+    (world, mira, threads)
+}
+
+#[gpui_kit::test]
+fn over_the_real_way_in_a_name_typed_after_the_words_narrows_them_to_the_tasks_of_that_assistant(cx: &mut TestAppContext) {
+    let home = TestHome::new("tasks-real-filter");
+    let (_guard, handle, workspace, _stand_in) = two_threads(cx, &home);
+    let (_world, _mira, _threads) = two_helpers(cx, handle, &workspace, "window-filter");
+
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("=token", window, cx));
+    rested(cx);
+    let both = said_by_the_search(cx, &workspace);
+    assert!(both.contains("query \"=token\", 2 results"), "{both}");
+    assert!(both.contains("The token is old.  [Mira \u{b7} Claude Code \u{b7} app \u{b7} ") && both.contains("The token cache is stale.  [Noor \u{b7} Claude Code \u{b7} app \u{b7} "), "{both}");
+    assert!(both.contains(", Thread reply]\n"), "what only the Thread said is said as the Thread's reply:\n{both}");
+
+    let view = cx.update(|cx| workspace.read(cx).palette.clone()).expect("the search is open");
+    typed(cx, handle, &view, " @Noor");
+    rested(cx);
+    let one = said_by_the_search(cx, &workspace);
+    assert!(one.contains("query \"=token @Noor\", 1 results") && one.contains("The token cache is stale."), "{one}");
+    assert!(!one.contains("The token is old.") && !one.contains("Mira"), "the other assistant's task is not among them:\n{one}");
+}
+
+#[gpui_kit::test]
+fn over_the_real_way_in_a_pick_goes_to_the_message_in_the_pane_of_the_thread_and_back_returns_with_the_drafts(cx: &mut TestAppContext) {
+    let home = TestHome::new("tasks-real-jump");
+    let (_guard, handle, workspace, _stand_in) = two_threads(cx, &home);
+    let (_world, _mira, _threads) = two_helpers(cx, handle, &workspace, "window-jump");
+    write_in(cx, handle, &workspace, 2, "half a sentence");
+    write_in(cx, handle, &workspace, 1, "another draft");
+
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("=token @Mira", window, cx));
+    rested(cx);
+    let said = said_by_the_search(cx, &workspace);
+    assert!(said.contains("query \"=token @Mira\", 1 results") && said.contains("The token is old."), "{said}");
+    handle.update(cx, |_, window, cx| window.dispatch_keystroke(gpui_kit::Keystroke::parse("enter").expect("a key"), cx)).expect("the window is open");
+    cx.run_until_parked();
+
+    assert_eq!(focused(cx, &workspace), 1, "the Thread that did the task is in front");
+    assert_eq!(lit_in(cx, &workspace, 1).as_deref(), Some("The token is old."), "at the message that said the words");
+    assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 1, "no second Thread was opened");
+    run(cx, handle, &workspace, |ws, window, cx| ws.nav_go(false, window, cx));
+    assert_eq!(focused(cx, &workspace), 2, "Back is where the person was");
+    assert_eq!((draft_of(cx, &workspace, 2), draft_of(cx, &workspace, 1)), ("half a sentence".to_string(), "another draft".to_string()), "what was written is as it was");
+}
+
+#[gpui_kit::test]
+fn over_the_real_way_in_an_assistant_that_is_put_away_leaves_the_list_and_a_row_that_was_kept_opens_nothing(cx: &mut TestAppContext) {
+    let home = TestHome::new("tasks-real-revoked");
+    let (_guard, handle, workspace, _stand_in) = two_threads(cx, &home);
+    let (world, mira, threads) = two_helpers(cx, handle, &workspace, "window-revoked");
+    // A row that a person had in front of them before the leave was taken back.
+    let kept = world.library_find("token @Mira", Some(&threads)).hits.remove(0);
+
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("=token", window, cx));
+    rested(cx);
+    let before = said_by_the_search(cx, &workspace);
+    assert!(before.contains("query \"=token\", 2 results") && before.contains("The token is old.") && before.contains("The token cache is stale."), "{before}");
+
+    let seen = world.assistant(&mira).revision;
+    world.people().archive(&mira, seen).unwrap();
+    cx.executor().advance_clock(Duration::from_millis(1_100));
+    cx.run_until_parked();
+    let gone = said_by_the_search(cx, &workspace);
+    assert!(gone.contains("query \"=token\", 0 results") && gone.contains("Looking through the tasks"), "{gone}");
+    assert!(!gone.contains("The token is old.") && !gone.contains("The token cache is stale.") && !gone.contains("Mira"), "no snippet stays on the screen:\n{gone}");
+
+    rested(cx);
+    let after = said_by_the_search(cx, &workspace);
+    assert!(after.contains("query \"=token\", 1 results") && after.contains("The token cache is stale.  [Noor "), "{after}");
+    assert!(!after.contains("The token is old.") && !after.contains("Mira"), "what may not be looked at is not found again:\n{after}");
+
+    let (heard, _listening) = heard_in(cx, &workspace);
+    run(cx, handle, &workspace, move |ws, window, cx| ws.open_found_task(&kept, false, false, window, cx));
+    assert_eq!(*heard.borrow(), ["This task cannot be looked at any more"]);
+    assert_eq!(focused(cx, &workspace), 2, "nothing was opened in its place");
+    assert_eq!(lit_in(cx, &workspace, 1), None);
 }

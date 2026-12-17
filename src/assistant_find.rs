@@ -26,7 +26,7 @@ mod dedupe_tests;
 #[cfg(test)]
 mod engine_tests;
 #[cfg(test)]
-mod fixtures;
+pub mod fixtures;
 #[cfg(test)]
 mod jump_tests;
 #[cfg(test)]
