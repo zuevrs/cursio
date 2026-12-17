@@ -106,6 +106,10 @@ mod sleep_cycles_tests;
 // A page of a chosen width stands narrower in its card, and what a click, a pick or a zoom does there.
 #[cfg(all(test, feature = "offscreen"))]
 mod width_tests;
+// A record of the failed requests of the page in front, kept for this tab only, and what of it goes to the prompt.
+mod record;
+#[cfg(all(test, feature = "offscreen"))]
+mod record_tests;
 
 /// Whose pages the pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,6 +131,8 @@ pub(super) fn agent_at_work(source: Source, conn: &Conn, busy: bool) -> bool {
 enum Sheet {
     History,
     Settings,
+    /// The failed requests that a record of the page found (`record.rs`).
+    Requests,
 }
 
 /// What a line of the page's group of the head's one `...` does (`page_menu_groups`; the pane's own lines are the pane menu's).
@@ -152,6 +158,10 @@ pub(in crate::workspace) enum PageDo {
     Width(crate::browser::native::width::PageWidth),
     /// The card that takes a width that is typed.
     WidthCustom,
+    /// A record of the page's failed requests, asked for, stopped, or looked at (`record.rs`).
+    Record,
+    RecordStop,
+    RecordShow,
 }
 
 /// A tab of the person's pages and what its page says of itself.
@@ -207,6 +217,8 @@ pub(super) struct Native {
     suggest: suggest::Suggest,
     /// The row of the tabs' chips, where it is scrolled to.
     chips: tab_chip::Row,
+    /// The record of failed requests that was asked for, for one tab at most (`record.rs`).
+    recording: Option<record::Recording>,
 }
 
 #[cfg(test)]
@@ -606,6 +618,7 @@ impl Workspace {
             self.native_start(window, cx);
         }
         self.native_reconcile(window, cx);
+        self.native_record_follow(cx);
     }
 
     /// Makes the host and the first tab. A failure is kept and the pane keeps its pictures for the rest of the window's life.
@@ -671,6 +684,7 @@ impl Workspace {
             believed: None,
             suggest: Self::native_suggest_new(window, cx),
             chips: tab_chip::Row::default(),
+            recording: None,
         });
         self.browser.native_failed = false;
         self.native_open_tab(None, window, cx);
@@ -1181,6 +1195,10 @@ impl Workspace {
     /// The script of the pick spoke: an element was pointed at, or Escape ended the pick.
     #[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
     fn native_script_said(&mut self, tab: TabId, json: &str, cx: &mut Context<Self>) {
+        // The record of failed requests has a word of its own, and a message that carries it is not the pick's.
+        if self.native_record_hears(tab, json, cx) {
+            return;
+        }
         let Some(native) = self.browser.native.as_ref().filter(|native| native.current == tab && native.source == Source::Person) else { return };
         match picker::decode(json, &native.nonce) {
             Some(picker::Said::End) => self.annotate_end(cx),
@@ -1416,6 +1434,7 @@ impl Workspace {
                 line(PageDo::OpenOutside, "page-open-outside", tr!("Open in your browser"), page, None),
                 line(PageDo::Inspect, "page-inspect", tr!("Inspect page"), page, None),
             ],
+            self.record_lines(),
             vec![line(PageDo::History, "page-history", tr!("History"), true, None), line(PageDo::Settings, "page-settings", tr!("Browser settings"), true, None)],
         ]
     }
@@ -1459,6 +1478,9 @@ impl Workspace {
             PageDo::HardReload => self.browser_send(Cmd::HardReload),
             PageDo::Width(chosen) => self.browser_choose_width(chosen, cx),
             PageDo::WidthCustom => self.width_open_card(window, cx),
+            PageDo::Record => self.native_record_arm(cx),
+            PageDo::RecordStop => self.native_record_stop(crate::browser::native::capture::Stop::Stopped, cx),
+            PageDo::RecordShow => self.native_open_sheet(Sheet::Requests, cx),
         }
         cx.notify();
     }
@@ -1892,6 +1914,7 @@ impl Workspace {
         let title = match sheet {
             Sheet::History => tr!("History"),
             Sheet::Settings => tr!("Browser settings"),
+            Sheet::Requests => tr!("Failed requests"),
         };
         let head = div()
             .flex_none()
@@ -1938,6 +1961,7 @@ impl Workspace {
                         )
                     }))
                     .children(empty.then(|| div().px(px(design::SM)).py(px(design::SM)).text_size(px(12.5)).text_color(theme.text_faint).child(SharedString::from(tr!("Nothing yet")))))
+                    .into_any_element()
             }
             Sheet::Settings => div()
                 .id("native-settings")
@@ -1957,7 +1981,9 @@ impl Workspace {
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.native_clear_pressed(cx))),
                     ),
                     || "native-clear-data".to_string(),
-                )),
+                ))
+                .into_any_element(),
+            Sheet::Requests => self.record_body(cx),
         };
         // It stands on the page's place, which is the pane's own ground: no fill of its own, so the card is one surface with the head over it.
         probe::named(div().absolute().top_0().left_0().size_full().flex().flex_col().child(head).child(body), || "native-sheet".to_string())
@@ -2034,6 +2060,7 @@ impl Workspace {
             match native.sheet {
                 Some(Sheet::History) => " history",
                 Some(Sheet::Settings) => " settings",
+                Some(Sheet::Requests) => " requests",
                 None => "",
             },
         ));
@@ -2043,6 +2070,7 @@ impl Workspace {
         }
         out.push_str(&format!("  native keyboard: {:?}, picking {}\n", native.host.holder(), native.picking));
         self.width_describe(out);
+        self.record_describe(out);
         // The card of rows under the address field, while there is one: a frame that nothing else changed lists no controls, so a script reads the card here.
         if let Some((rows, lit)) = self.native_card() {
             out.push_str(&format!("  native card: {rows} rows, lit {lit}\n"));

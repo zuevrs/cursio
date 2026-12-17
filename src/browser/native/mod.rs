@@ -11,6 +11,8 @@
 mod challenge;
 #[cfg(any(target_os = "macos", test))]
 mod dialogs;
+// A record of the failed requests of one page, made when the person asks: what it keeps and never keeps is in the file's head.
+pub mod capture;
 pub mod history;
 pub mod model;
 pub mod pick;
@@ -263,6 +265,16 @@ pub trait Host {
     /// paint, and past the edge of a page that is dragged) is this and not the system's white. A page that paints its own background covers it, and the page's own canvas is the page's.
     /// A host that cannot be told does nothing.
     fn ground(&self, _rgba: [u8; 4]) {}
+    /// What this host can see of the requests that a page makes, for the record that a person may ask for (`capture`). Nothing by default: a record is offered only where it can be made.
+    fn sees(&self) -> capture::Sees {
+        capture::Sees::Nothing
+    }
+    /// Puts the record's script into this tab's page (`Some`): in the page's own world, at the start of every document that the tab loads and in the one that is there, with a handler that
+    /// tells the window what the script says (`Event::Script`); or takes it away again (`None`, which also makes the handler go). Whether it was done: false where the host cannot, and the
+    /// window says that a record could not begin. Asked only when the person asked for a record, for the tab in front.
+    fn record(&self, _tab: TabId, _script: Option<&str>) -> bool {
+        false
+    }
     /// The cursor that the page in front asks for, while the pointer is over it; none where it is not (or the page is none). A page that is drawn into the window's composition is not a window of its own that the system asks
     /// for a cursor, so the window shows the page's (asked in every frame that draws the card, with the paint). Only Windows has pages of that kind.
     #[cfg(all(windows, feature = "native-browser"))]

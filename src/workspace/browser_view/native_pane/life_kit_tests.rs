@@ -32,13 +32,15 @@ pub(super) enum Call {
     Go(TabId, Go),
     Find(TabId, String),
     Script(TabId, String),
+    /// A record of the page's requests was put in (the script) or taken off (none).
+    Record(TabId, Option<String>),
 }
 
 impl Call {
     /// The tab that the call was about.
     fn tab(&self) -> TabId {
         match self {
-            Call::Open(tab, _) | Call::Select(tab) | Call::Close(tab) | Call::Go(tab, _) | Call::Find(tab, _) | Call::Script(tab, _) => *tab,
+            Call::Open(tab, _) | Call::Select(tab) | Call::Close(tab) | Call::Go(tab, _) | Call::Find(tab, _) | Call::Script(tab, _) | Call::Record(tab, _) => *tab,
         }
     }
 }
@@ -58,6 +60,10 @@ pub(super) struct Record {
     pub(super) refuse: Cell<bool>,
     /// The host ended: nothing of the window holds it any more.
     ended: Cell<bool>,
+    /// What the host can see of the requests of a page (`Host::sees`): nothing, until a test says.
+    pub(super) sees: Cell<crate::browser::native::capture::Sees>,
+    /// The next script for a record is refused, as a view that cannot take one refuses it.
+    pub(super) refuse_record: Cell<bool>,
 }
 
 impl Record {
@@ -94,6 +100,11 @@ impl Record {
     /// What one tab's page was told to run, in order.
     pub(super) fn scripts_of(&self, tab: TabId) -> Vec<String> {
         self.of(tab).into_iter().filter_map(|call| if let Call::Script(_, source) = call { Some(source) } else { None }).collect()
+    }
+
+    /// What one tab's page was asked of a record of its requests, in order: a script is a record put in, none is one taken off.
+    pub(super) fn records_of(&self, tab: TabId) -> Vec<Option<String>> {
+        self.of(tab).into_iter().filter_map(|call| if let Call::Record(_, script) = call { Some(script) } else { None }).collect()
     }
 
     /// What one tab's page was asked to look for, in order: an empty text is the end of a search.
@@ -145,6 +156,13 @@ impl Host for Lifeline {
         false
     }
     fn clear_data(&self) {}
+    fn sees(&self) -> crate::browser::native::capture::Sees {
+        self.0.sees.get()
+    }
+    fn record(&self, tab: TabId, script: Option<&str>) -> bool {
+        self.0.calls.borrow_mut().push(Call::Record(tab, script.map(str::to_string)));
+        script.is_none() || !self.0.refuse_record.replace(false)
+    }
 }
 
 impl Drop for Lifeline {

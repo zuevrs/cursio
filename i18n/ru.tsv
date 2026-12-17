@@ -1883,6 +1883,34 @@ Width {px} px	Ширина {px} px
 Width {px} px (the panel is narrower)	Ширина {px} px (панель уже)
 Type a width in pixels, like 412	Введите ширину в пикселях, например 412
 A width from {least} to {most} px	Ширина от {least} до {most} px
+# src/workspace/browser_view/native_pane/record.rs
+Failed requests	Неудачные запросы
+Failed requests ({n})	Неудачные запросы ({n})
+Record failed requests	Записать неудачные запросы
+Record failed requests again	Записать неудачные запросы ещё раз
+Stop recording requests	Остановить запись запросов
+This page view cannot record requests	Здесь нельзя записывать запросы страницы
+The record could not begin on this page	Не удалось начать запись на этой странице
+Recording failed requests on this tab. Reproduce the problem: it stops by itself.	Записываем неудачные запросы этой вкладки. Воспроизведите проблему: запись остановится сама.
+Stopped recording requests: the page was left	Запись запросов остановлена: вы ушли со страницы
+Recording…	Идёт запись…
+Failed: {failed} of {n} request	Неудачных: {failed} из {n} запроса	Неудачных: {failed} из {n} запросов	Неудачных: {failed} из {n} запросов
+{n} request seen, none failed	Замечен {n} запрос, неудачных нет	Замечено {n} запроса, неудачных нет	Замечено {n} запросов, неудачных нет
+The page made no requests while recording	За время записи страница не сделала запросов
+The record could not get into this page, so nothing can be said of its requests	Запись не попала в страницу, поэтому о её запросах ничего сказать нельзя
+You stopped the record	Вы остановили запись
+The record ended: it ran out of time	Запись закончилась: вышло время
+The record ended: the page made more requests than it keeps	Запись закончилась: страница сделала больше запросов, чем запись хранит
+The record ended when the page was left	Запись закончилась, когда вы ушли со страницы
+{n} request had not ended	{n} запрос не завершился	{n} запроса не завершились	{n} запросов не завершились
+{n} more failed request is not listed	Ещё {n} неудачный запрос не показан	Ещё {n} неудачных запроса не показаны	Ещё {n} неудачных запросов не показаны
+Only requests made by the page’s own scripts are recorded (fetch and XMLHttpRequest): images, styles, scripts and frames are not.	Записываются только запросы из скриптов самой страницы (fetch и XMLHttpRequest): картинки, стили, скрипты и фреймы — нет.
+Nothing recorded	Ничего не записано
+Add selected to the prompt	Добавить выбранные в промпт
+Select none	Снять выбор
+Added {n} failed request to the prompt	Добавлен {n} неудачный запрос в промпт	Добавлено {n} неудачных запроса в промпт	Добавлено {n} неудачных запросов в промпт
+There is no Thread in this tab to add them to	В этой вкладке нет Треда, куда их добавить
+timed out	тайм-аут
 # src/workspace/browser_view.rs
 Works with Chrome, Chromium, Brave and Edge	Работает с Chrome, Chromium, Brave и Edge
 CURSIO_BROWSER names it: change that, or choose another browser here	Браузер задан переменной CURSIO_BROWSER: измените её или выберите другой браузер здесь

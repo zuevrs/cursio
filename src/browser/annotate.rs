@@ -253,7 +253,7 @@ const SECRET_KEYS: &[&str] = &["code", "state", "sig", "key", "sid", "otp", "non
 const KEY_PREFIXES: &[&str] = &["sk-", "sk_", "pk_", "rk_", "ghp_", "gho_", "ghu_", "ghs_", "github_pat_", "xoxb-", "xoxp-", "xoxa-", "glpat-", "npm_", "akia", "aiza"];
 
 /// Whether a name (of an attribute, of a field in an address) is one that a secret is kept under.
-fn secret_name(name: &str) -> bool {
+pub(crate) fn secret_name(name: &str) -> bool {
     let lower = graphemes::head(name, 64).to_ascii_lowercase();
     SECRET_WORDS.iter().any(|word| lower.contains(word))
 }
@@ -264,7 +264,7 @@ fn secret_key(key: &str) -> bool {
 
 /// Whether a word is a value nobody reads: a token of the kind that is signed (three parts after `eyJ`), a key with a known beginning,
 /// a long run of hex digits, or a long run of letters and digits with both cases and a digit. A word of a language is not one.
-fn opaque(word: &str) -> bool {
+pub(crate) fn opaque(word: &str) -> bool {
     let word = graphemes::head(word, 512);
     if word.chars().count() < 16 {
         return false;

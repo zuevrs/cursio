@@ -225,6 +225,28 @@ mod tests {
     }
 
     #[test]
+    fn a_point_on_the_picture_of_a_narrowed_page_is_the_same_point_of_the_page_and_the_ground_at_its_sides_is_no_page() {
+        // A phone in a wide place: the page's window is 390 wide and as tall as the place, so the picture stands at its own size in the middle.
+        let place = (1000.0, 700.0);
+        let size = view_size(place, PageWidth::Phone);
+        assert_eq!(size, (390, 700));
+        assert_eq!(stream::fit(place, (390.0, 700.0)), (305.0, 0.0, 390.0, 700.0));
+        assert_eq!(stream::to_page((500.0, 350.0), place, size, false), Some((195.0, 350.0)), "the middle of the picture is the middle of the page");
+        assert_eq!(stream::to_page((305.0, 0.0), place, size, false), Some((0.0, 0.0)));
+        assert_eq!(stream::to_page((100.0, 350.0), place, size, false), None, "a press on the ground is not on the page");
+        assert_eq!(stream::to_page((100.0, 350.0), place, size, true), Some((0.0, 350.0)), "a drag that leaves the page goes on, to its edge");
+        assert_eq!(stream::to_panel((195.0, 350.0), place, size), Some((500.0, 350.0)), "and the way back is the same");
+        // A place narrower than the width: the window keeps the place's shape and the picture is made smaller, whole, so every point is still the page's own.
+        let narrow = (300.0, 700.0);
+        let size = view_size(narrow, PageWidth::Phone);
+        assert_eq!(size.0, 390);
+        let (x, y, w, h) = stream::fit(narrow, (size.0 as f32, size.1 as f32));
+        assert!(x.abs() < 0.5 && y.abs() < 0.5 && (w - 300.0).abs() < 1.0 && (h - 700.0).abs() < 1.0, "the picture fills the place: {x}, {y}, {w} x {h}");
+        let (px, py) = stream::to_page((150.0, 350.0), narrow, size, false).expect("a point on the picture");
+        assert!((px - 195.0).abs() < 1.0 && (py - f64::from(size.1) / 2.0).abs() < 1.0, "the middle of the picture is the middle of the page: {px}, {py}");
+    }
+
+    #[test]
     fn what_is_chosen_is_inside_what_can_be_asked() {
         assert_eq!(PageWidth::chosen(10), PageWidth::Custom(LEAST));
         assert_eq!(PageWidth::chosen(10_000), PageWidth::Custom(MOST));

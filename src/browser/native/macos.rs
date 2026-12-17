@@ -11,6 +11,7 @@ use super::challenge::{self, Method, Reply};
 use super::dialogs::{self, Kind, Line, Words};
 use super::model::{self, Caps, Change, Navigation, Place, Refusal, TabId};
 use super::{Event, Events, Go, Holder, Host, KeyFacts, Took};
+use super::capture;
 use block2::{DynBlock, RcBlock};
 use gpui_kit::{Bounds, Pixels, Window, px};
 use objc2::rc::{Allocated, Retained};
@@ -94,6 +95,46 @@ fn webkit() -> bool {
 
 fn class(name: &CStr) -> Result<&'static AnyClass, String> {
     AnyClass::get(name).ok_or_else(|| format!("the system has no {}", name.to_string_lossy()))
+}
+
+/// The page's own world: where the scripts of the page itself run, and where a record of its requests has to be to see the page's `fetch` and `XMLHttpRequest`.
+fn page_world() -> Option<Retained<AnyObject>> {
+    let world = class(c"WKContentWorld").ok()?;
+    // SAFETY: `pageWorld` is a class method that answers the page's world.
+    unsafe { msg_send![world, pageWorld] }
+}
+
+/// Puts the record's script into a web view (`Some`), or takes the record out of it (`None`), for the delegate `wire` that the page tells the window through. The handler of the record stands in the
+/// page's own world, and the script is made a user script of that world, run at the start of every document of the main frame and in the document that is there. What an earlier record put into
+/// the view goes first, whichever way this goes: the window puts no other user script in a page, so all of them are the record's. False where the system cannot do it. A function of its own so that
+/// a real web view can be asked in a test (`record_real_tests`).
+fn put_record(web: &AnyObject, wire: &Wire, script: Option<&str>) -> bool {
+    let Some(world) = page_world() else { return false };
+    // SAFETY: plain messages to the web view's own configuration and user content controller, with the arguments their headers say; the script is a string, the handler is the page's delegate (which the
+    // controller holds until the handler is removed here or with the view), and a user script is made with the class that `sees` found.
+    unsafe {
+        let configuration: Option<Retained<AnyObject>> = msg_send![web, configuration];
+        let controller: Option<Retained<AnyObject>> = configuration.as_deref().and_then(|configuration| msg_send![configuration, userContentController]);
+        let Some(controller) = controller else { return false };
+        let _: () = msg_send![&*controller, removeScriptMessageHandlerForName: &*ns(capture::HANDLER), contentWorld: &*world];
+        let _: () = msg_send![&*controller, removeAllUserScripts];
+        let Some(source) = script else {
+            let _: () = msg_send![web, evaluateJavaScript: &*ns(capture::UNSHIM), inFrame: None::<&AnyObject>, inContentWorld: &*world, completionHandler: None::<&DynBlock<dyn Fn(*mut AnyObject, *mut AnyObject)>>];
+            return true;
+        };
+        if source.is_empty() {
+            return false;
+        }
+        let Ok(user_class) = class(c"WKUserScript") else { return false };
+        let _: () = msg_send![&*controller, addScriptMessageHandler: wire, contentWorld: &*world, name: &*ns(capture::HANDLER)];
+        let allocated: Allocated<AnyObject> = msg_send![user_class, alloc];
+        // At the start of the document (0), in the main frame only: the page's own scripts, and not what a frame of another site makes.
+        let user: Retained<AnyObject> = msg_send![allocated, initWithSource: &*ns(source), injectionTime: 0isize, forMainFrameOnly: Bool::YES, inContentWorld: &*world];
+        let _: () = msg_send![&*controller, addUserScript: &*user];
+        // And into the document that is there now: the page that the person is looking at is the one that a record is asked for.
+        let _: () = msg_send![web, evaluateJavaScript: &*ns(source), inFrame: None::<&AnyObject>, inContentWorld: &*world, completionHandler: None::<&DynBlock<dyn Fn(*mut AnyObject, *mut AnyObject)>>];
+    }
+    true
 }
 
 fn ns(text: &str) -> Retained<NSString> {
@@ -1509,6 +1550,10 @@ impl Page {
             let controller: Option<Retained<AnyObject>> = configuration.as_deref().and_then(|configuration| msg_send![configuration, userContentController]);
             if let Some(controller) = controller {
                 let _: () = msg_send![&*controller, removeScriptMessageHandlerForName: &*ns(super::pick::HANDLER), contentWorld: &*self.world];
+                // The record's handler stands in the page's own world and holds the wire as the pick's does: it goes with the view where a record was armed (a handler that was never added is no error).
+                if let Some(page_world) = page_world() {
+                    let _: () = msg_send![&*controller, removeScriptMessageHandlerForName: &*ns(capture::HANDLER), contentWorld: &*page_world];
+                }
             }
             let _: () = msg_send![&*tab.web, removeFromSuperview];
         }
@@ -1610,6 +1655,17 @@ impl Host for Page {
                 self.blank(&held.web);
             }
         }
+    }
+
+    fn sees(&self) -> capture::Sees {
+        // The script is put into the page itself (`record`): a system that has no page world or no user scripts of a world cannot, and says nothing is seen.
+        if page_world().is_some() && class(c"WKUserScript").is_ok() { capture::Sees::Scripts } else { capture::Sees::Nothing }
+    }
+
+    fn record(&self, tab: TabId, script: Option<&str>) -> bool {
+        let Some(web) = self.web_of(tab) else { return false };
+        let wire = self.tabs.borrow().iter().find(|held| held.id == tab).map(|held| held.wire.clone());
+        wire.is_some_and(|wire| put_record(&web, &wire, script))
     }
 
     fn open(&self, tab: TabId, url: &str) -> Result<(), String> {
@@ -1936,3 +1992,5 @@ mod dialog_tests;
 mod blank_tests;
 #[cfg(test)]
 mod challenge_real_tests;
+#[cfg(test)]
+mod record_real_tests;
