@@ -52,7 +52,7 @@ Rules & Limits:
 - Never start other agents (`agents_start`) from a plugin unless the user asked for it in words.
 - Never open pseudo-terminals (`pty`) in a plugin.
 - Limits: 2 s per `init`/`command` call, 256 KiB per line, 64 MiB RSS, 20 events/s, 3 failures in 60 s stop the plugin and mark it `Failed`.
-%%%% now
+%%%% 2026-12-17 8ca0fe7a03
 ---
 name: cursio-plugins
 description: "Write a Cursio plugin in Rust, Python or Node: a small program that adds commands, rail chips, panels and tools. Use only when the user asks for a plugin."
@@ -68,6 +68,27 @@ Workflow:
 5. Tell the user to turn the plugin on in **Settings -> Plugins** or by running `cursio plugin enable ID` in their own terminal outside any agent pane (Cursio's own commands keep you from running `cursio plugin enable` in a pane, and you must not look for a way round that).
 Rules & Limits:
 - Never turn a plugin on yourself; remind the user: turn on only plugins you wrote or trust.
+- Never start other agents (`agents_start`) from a plugin unless the user asked for it in words.
+- Never open pseudo-terminals (`pty`) in a plugin.
+- Limits: 2 s per `init`/`command` call, 256 KiB per line, 64 MiB RSS, 20 events/s, 3 failures in 60 s stop the plugin and mark it `Failed`.
+%%%% now
+---
+name: cursio-plugins
+description: "Write a Cursio plugin in Rust, Python or Node (a small program that adds commands, rail chips, panels and tools) or in Luau (pictures and a few lines that change how the window looks). Use only when the user asks for a plugin."
+---
+# Cursio Plugins (Rust, Python, Node or Luau)
+A plugin is a standalone program in `~/.config/cursio/plugins/<id>/` that speaks newline-delimited JSON over stdin/stdout through a single-file SDK in `src/`: `cursio_plugin.rs` (Rust), `cursio_plugin.py` (Python 3.8 or newer) or `cursio_plugin.mjs` (Node 18 or newer), with the same host calls and events in each.
+Pick the language: the one the user names, else the one of the project you are in, else the first of Python, Node and Rust that is installed (`cursio plugin --skill` says how). Python and Node have nothing to build.
+A plugin that only changes how the window looks (a Thread background, a chip) is no program but Luau and pictures: `cursio plugin new ID --luau` writes `plugin.toml`, `init.luau`, `img/` with a first scene and `README.md`; `cursio plugin check DIR` loads it and starts nothing.
+Workflow:
+1. Run `cursio plugin new ID --python --description "..."` (or with `--node`, or with `--rust`, which is the default): it writes `plugin.toml`, `README.md`, `src/cursio_plugin.*` and `src/main.*` (and `Cargo.toml` for Rust), and the plugin starts Off.
+2. Read `README.md` (or `cursio plugin --skill`) and edit `plugin.toml` and `src/main.*` against the SDK file (Python and Node: their standard library only; Rust: `serde` and `serde_json` only).
+3. Rust: run `cursio plugin build ID` (or `cursio plugin dev ID` to watch and rebuild) and fix any compiler errors printed to stdout. The scaffold is Rust edition 2024 with `rust-version = "1.88"`: it needs Rust 1.88 or newer (`rustup update`). Python and Node: there is nothing to build, and `cursio plugin build ID` says so.
+4. If the plugin is already on, run `cursio plugin reload ID`; inspect runtime logs with `cursio plugin logs ID`. `cursio plugin doctor` says why a plugin is not running: after a failed build it names `build.log` and says to fix the source and run `cursio plugin build ID` again, and a script that could not start says which program was missing.
+5. Tell the user to turn the plugin on in **Settings -> Plugins** or by running `cursio plugin enable ID` in their own terminal outside any agent pane (Cursio's own commands keep you from running `cursio plugin enable` in a pane, and you must not look for a way round that).
+Rules & Limits:
+- Never turn a plugin on yourself; remind the user: turn on only plugins you wrote or trust.
+- To change a plugin that exists, work only in the copy you were given (its own id): never in the original, in `approved.json`, in the settings or in what the plugin stored.
 - Never start other agents (`agents_start`) from a plugin unless the user asked for it in words.
 - Never open pseudo-terminals (`pty`) in a plugin.
 - Limits: 2 s per `init`/`command` call, 256 KiB per line, 64 MiB RSS, 20 events/s, 3 failures in 60 s stop the plugin and mark it `Failed`.

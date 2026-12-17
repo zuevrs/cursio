@@ -29,8 +29,8 @@ usage: cursio plugin list [--json]
            what is wrong with each plugin that is not running
        cursio plugin check DIR [--call NAME [--with JSON]] [--json]
            load the plugin in a folder and draw it once, changing nothing of yours (Luau code is run, a program is not); ends with 1 when anything is wrong
-       cursio plugin new ID [--rust | --python | --node] [--description TEXT]
-           scaffold a new plugin in ~/.config/cursio/plugins/ID: a Rust program (the default, built with cargo), or a Python 3.8+ or a Node 18+ script (run as it is, nothing to build)
+       cursio plugin new ID [--rust | --python | --node | --luau] [--description TEXT]
+           scaffold a new plugin in ~/.config/cursio/plugins/ID: a Rust program (the default, built with cargo), or a Python 3.8+ or a Node 18+ script (run as it is, nothing to build), or with --luau Luau code and the pictures of a first scene for how the window looks (it runs in the window and starts no program)
        cursio plugin build ID [--release] [--json]
            build a plugin in a scrubbed environment and print compiler diagnostics (a script has nothing to build and says so)
        cursio plugin dev ID
@@ -892,18 +892,28 @@ fn new_plugin(rest: &[String]) -> Result<i32, String> {
             return Err("Cursio plugins are Rust, Python or Node programs (`--rust`, `--python` or `--node`; there is no template for TypeScript, JavaScript or WebAssembly)".to_string());
         }
     }
-    let args = Args::read(rest, &["--rust", "--python", "--node"], &["--description"])?;
+    let args = Args::read(rest, &["--rust", "--python", "--node", "--luau"], &["--description"])?;
     let asked: Vec<Language> = Language::ALL.into_iter().filter(|language| args.flag(&[language.flag()])).collect();
-    if asked.len() > 1 {
-        return Err("a plugin is in one language: `--rust`, `--python` or `--node`, not more than one".to_string());
+    let visual = args.flag(&["--luau"]);
+    if asked.len() + usize::from(visual) > 1 {
+        return Err("a plugin is in one language: `--rust`, `--python`, `--node` or `--luau`, not more than one".to_string());
     }
     let language = asked.first().copied().unwrap_or_default();
     let [id] = args.words.as_slice() else {
-        return Err("which plugin? `cursio plugin new ID [--rust | --python | --node] [--description TEXT]`".to_string());
+        return Err("which plugin? `cursio plugin new ID [--rust | --python | --node | --luau] [--description TEXT]`".to_string());
     };
     // A plugin of this name that was taken away by hand left its approval and its turn-on behind: the new one starts from nothing, as an installed one does.
     if plugin_host::is_valid_plugin_id(id) && !config::plugins_dir().join(id).exists() {
         crate::plugin_install::forget_earlier_turn_on(Some(&config::config_path()), &config::data_dir(), id)?;
+    }
+    if visual {
+        let dir = crate::plugin_scaffold_visual::scaffold_luau_in(&config::plugins_dir(), id, args.option(&["--description"]))?;
+        println!(
+            "{id}: scaffolded in {} (off; nothing to build: edit `plugin.toml`, `init.luau` and the pictures in `img/`, look at it with `cursio plugin check {}`, then enable with `cursio plugin enable {id}` in your terminal)",
+            dir.display(),
+            dir.display()
+        );
+        return Ok(0);
     }
     let dir = crate::plugin_scaffold::scaffold_plugin_in(
         &config::plugins_dir(),

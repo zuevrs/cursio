@@ -9,5 +9,6 @@ All three speak the same protocol with the same host calls and events (each SDK 
 3. If none of them is installed, ask the person which to get. Never install a compiler or an interpreter without their word.
 
 Scaffold with `cursio plugin new <id> --python`, `--node` or `--rust` (the default). The memory cap below is the same for every language, and an idle Python plugin holds about 13 MiB, an idle Node
-one about 45 MiB and a Rust one a few: choose Python or Rust over Node for a plugin that keeps much in memory.
+one about 45 MiB and a Rust one a few: choose Python or Rust over Node for a plugin that keeps much in memory. A plugin that only changes how the window looks is none of the three:
+it is Luau and pictures, made with `cursio plugin new <id> --luau` (the next section).
 

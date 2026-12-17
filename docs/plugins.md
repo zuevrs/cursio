@@ -53,6 +53,10 @@ cursio plugin check hello --call ground_for --with '{"name":"api","path":"/work/
 
 `--with` is JSON, or nothing for `nil`. The check calls the function once, after the load, and prints what it gave.
 
+### A template to start from
+
+`cursio plugin new my-look --luau` writes a plugin of this kind that works as it stands: `plugin.toml` with one scene of three layers (`img/sky.png`, `img/far.png` and `img/near.png`, from the back to the front, laid as the scenes of `plugins/project-grounds` are: the sky stands and the other two drift), `init.luau` with a chip in the head of each pane, and a `README.md` that is the guide for a coding agent. It starts off. The chip is a control of the window's own and its `tone` is a name of the Theme, so it follows a light or a dark look; take its line out of `init.luau` to keep the scene only. Check the folder with `cursio plugin check` as above, turn the plugin on in Settings, Cursio plugins, and pick its scene in the card that the row `Thread background` opens.
+
 ## What the code can use
 
 ### Entry points

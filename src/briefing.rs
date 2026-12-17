@@ -249,8 +249,8 @@ const WHERE_DOOR: &str = "`cursio whoami`, or the tool `pane_whoami` where you h
 /// words (`workspace::managers`).
 pub const ACT: &str = "Start or message other agents only when the user asks you to. A worker you start that may write gets a Worktree of its own (`--same-folder`, or `same_folder: true`, keeps it in your Folder); one that only reads shares your Folder.";
 
-/// How to write a plugin (the Rust, Python and Node ones).
-const PLUGINS: &str = "A Cursio plugin is Rust, Python or Node: `cursio plugin new NAME`; `cursio plugin --skill` has the guide.";
+/// How to write a plugin (the Rust, Python and Node ones, and Luau for one that only changes how the window looks).
+const PLUGINS: &str = "A Cursio plugin is Rust, Python or Node, or Luau code and pictures for how the window looks (`--luau`): `cursio plugin new NAME`; `cursio plugin --skill` has the guide.";
 
 /// That a question may show a picture in its card.
 const PICTURES: &str = "When you ask the user a question, its text may include `![alt](/abs/path.png)` to show a picture in the card.";
@@ -410,6 +410,8 @@ pub fn with_kept<T>(kept: Kept, then: impl FnOnce() -> T) -> T {
 mod tests;
 #[cfg(test)]
 mod kept_tests;
+#[cfg(test)]
+mod plugins_tests;
 
 // The line is run by a real shell, which is on a Mac and on Linux.
 #[cfg(all(test, unix))]

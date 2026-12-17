@@ -278,7 +278,7 @@ pub const VERBS: &[Verb] = &[
         "plugin",
         "plugins kept by the session server",
         &["list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev", "run", "install", "update", "rollback", "outdated", "search", "remove", "check"],
-        &["--json", "--machine", "--help", "--skill", "--call", "--with", "--rust", "--python", "--node", "--description", "--release", "--ref", "--build", "--all", "--refresh"],
+        &["--json", "--machine", "--help", "--skill", "--call", "--with", "--rust", "--python", "--node", "--luau", "--description", "--release", "--ref", "--build", "--all", "--refresh"],
         More::Nothing,
     ),
     verb(

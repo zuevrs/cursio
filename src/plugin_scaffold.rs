@@ -161,7 +161,7 @@ pub fn title_from_id(id: &str) -> String {
 /// `text` as what stands between the quotes of a TOML string: the quote and the backslash escaped, and each control character written as an
 /// escape too. A string of TOML ends at the end of its line and holds no other control character (a person's shell can hand a line break to
 /// `--description`, and an agent's text can hold the byte of an escape sequence), so a text that was only quoted made a manifest that no reader read.
-fn toml_basic(text: &str) -> String {
+pub(crate) fn toml_basic(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
         match ch {
@@ -471,6 +471,8 @@ const INTRO_RUST: &str = include_str!("plugin_scaffold_guide/intro_rust.md");
 const INTRO_PYTHON: &str = include_str!("plugin_scaffold_guide/intro_python.md");
 const INTRO_NODE: &str = include_str!("plugin_scaffold_guide/intro_node.md");
 const PICK: &str = include_str!("plugin_scaffold_guide/pick.md");
+/// The part about a plugin that is Luau and pictures (`plugin_scaffold_visual`): in the whole guide and, as its own README, in the plugin that `plugin new --luau` makes.
+pub(crate) const VISUAL: &str = include_str!("plugin_scaffold_guide/visual.md");
 const LOOP_RUST: &str = include_str!("plugin_scaffold_guide/loop_rust.md");
 const LOOP_PYTHON: &str = include_str!("plugin_scaffold_guide/loop_python.md");
 const LOOP_NODE: &str = include_str!("plugin_scaffold_guide/loop_node.md");
@@ -525,6 +527,7 @@ fn compose_guide(language: Option<Language>) -> String {
     });
     if language.is_none() {
         out.push_str(PICK);
+        out.push_str(VISUAL);
     }
     match language {
         Some(one) => out.push_str(steps_of(one)),

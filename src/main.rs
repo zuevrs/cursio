@@ -179,6 +179,7 @@ mod plugin_install;
 mod plugin_message;
 mod plugin_proto;
 mod plugin_scaffold;
+mod plugin_scaffold_visual;
 mod plugin_scenes;
 mod plugin_toast;
 mod plugins;
