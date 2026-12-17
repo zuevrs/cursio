@@ -369,7 +369,7 @@ pub fn search(gated: &Gated, index: Option<&Index>, query: &Query, limits: &Limi
 /// Orders the rows (the most of the words themselves first, and of those the newest task), cuts them to the limit, and says what the look has to say.
 fn finish(mut found: Found, mut rows: Vec<(usize, Hit)>, skipped: Skipped, query: &Query, limits: &Limits) -> Found {
     // A stable sort: of the same count the order of the tasks, newest first, stays.
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|row| std::cmp::Reverse(row.0));
     found.more = rows.len().saturating_sub(limits.rows);
     rows.truncate(limits.rows);
     let mut hits: Vec<Hit> = rows.into_iter().map(|(_, hit)| hit).collect();
