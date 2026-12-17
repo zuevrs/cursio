@@ -178,3 +178,22 @@ fn a_project_value_that_was_changed_since_is_refused() {
     let one = project("/work/a", "", "checkpoints");
     assert_eq!(visit.list.undo(&one, &visit.file), Err(Refused::ChangedSince(one.clone())));
 }
+
+/// A folder of Windows is the key of the table of its project, written with its backslashes as the file needs and read whole again: the setting is put back in that table, and a value that the
+/// file has since is not written over, for a drive, a share and a name that is not English alike.
+#[cfg(windows)]
+#[test]
+fn a_project_with_a_folder_of_windows_is_put_back_in_its_own_table_and_a_value_changed_since_is_refused() {
+    for folder in [r"C:\work\a", r"D:\Проекты\Тест", r"\\server\share\code"] {
+        let mut visit = Visit::opened_on("");
+        visit.save(Pick::Checkpoints(false).changes_for(folder)).unwrap();
+        let one = project(folder, "", "checkpoints");
+        let reset = Change::ResetForProject { folder: folder.to_string(), table: "", key: "checkpoints" };
+        assert_eq!(visit.list.undo(&one, &visit.file), Ok(vec![reset]), "{folder}: {}", visit.file);
+        let changed_by_hand = visit.file.replace("checkpoints = false", "checkpoints = true");
+        assert_eq!(visit.list.undo(&one, &changed_by_hand), Err(Refused::ChangedSince(one.clone())), "{folder}");
+        visit.undo(&one).unwrap();
+        assert!(!visit.file.contains("checkpoints"), "{folder}: {}", visit.file);
+        assert!(visit.list.is_empty(), "{folder}");
+    }
+}

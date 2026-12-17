@@ -27,8 +27,10 @@ fn the_first_step_that_is_not_right_is_the_one_that_is_open_and_the_one_that_has
     assert_eq!(lines_of(cx, &view, "  pc-setup next: "), ["  pc-setup next: openssh"], "of the two steps to do, the first is the one the page points to");
     let page = drawn(cx, handle);
     assert!(page.has("pc-step-openssh-detail") && !page.has("pc-step-key-detail"), "it is the one that is open: {:?}", page.0.keys().collect::<Vec<_>>());
-    assert!(page.has("pc-step-openssh-check-again"), "and it has the button that looks again, beside how often the page looks by itself");
-    assert!(!page.has("pc-step-key-check-again"), "the step that is not the first is not offered one: it is not what is done now");
+    // Mended to the new fact: the card has one `Check again`, in the line of this PC at its head. The one that stood under the open step did what that one does (the same look, in the same words), so it
+    // is gone; the open step says how often the page looks by itself, and no step has a press of its own for it.
+    assert!(page.has("pc-setup-check-again"), "the page has the button that looks again");
+    assert!(!page.has("pc-step-openssh-check-again") && !page.has("pc-step-key-check-again"), "and no step has one of its own: {:?}", page.0.keys().filter(|name| name.contains("check-again")).collect::<Vec<_>>());
 }
 
 #[gpui_kit::test]
@@ -64,7 +66,8 @@ fn an_earlier_step_that_stops_being_right_is_pointed_at_again_and_told_once(cx: 
     assert_eq!(lines_of(cx, &view, "  pc-setup news: "), ["  pc-setup news: openssh undone, now todo"], "{}", said(cx, &view));
     assert_eq!(lines_of(cx, &view, "  pc-setup next: "), ["  pc-setup next: openssh"]);
     let page = drawn(cx, handle);
-    assert!(page.has("pc-step-openssh-detail") && page.has("pc-step-openssh-check-again"), "the step that was right and is not is open, with what to do: {:?}", page.0.keys().collect::<Vec<_>>());
+    // Mended to the new fact: the one `Check again` is the page's (see the first test of this file), and the step that is open has none of its own.
+    assert!(page.has("pc-step-openssh-detail") && page.has("pc-setup-check-again") && !page.has("pc-step-openssh-check-again"), "the step that was right and is not is open, with what to do: {:?}", page.0.keys().collect::<Vec<_>>());
     assert!(!page.has("pc-step-key-detail"), "and what was open before does not hold the place of what is to be done");
 }
 

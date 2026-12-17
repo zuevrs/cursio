@@ -88,6 +88,8 @@ mod subscriptions;
 mod subscriptions_used;
 mod project_choice;
 mod project_scope_pick;
+// A folder that Windows spells in more than one way is one project in the strip (`project_scope.rs`).
+mod project_scope_spelled;
 // What stands outside the scroller of a page (the choice of project, the foot of a form) stands in the column of the rows in a window wider than the column.
 mod strips_in_the_column;
 mod rex_rail;
@@ -977,6 +979,8 @@ mod task_budget_row;
 mod pc_setup_page;
 mod pc_setup_walk;
 mod schedule_preview;
+// The same card on Windows, where a folder is a path with a drive and may be spelled in more than one way.
+mod schedule_preview_windows;
 // The row `Check spelling while typing` of the More of the Agents page: off until the file says on, and a press picks the other end.
 mod spell_check_row;
 // The one quiet line at the end of the page of the computers when git is much slower than its work needs: a PC draws it, only while that is so.

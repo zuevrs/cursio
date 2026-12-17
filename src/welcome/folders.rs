@@ -183,10 +183,11 @@ impl Pick {
     }
 
     /// The page with a folder that the person gave by hand on it, ticked: at its top, where the newest is, and in place of an earlier one given by hand. A folder that is on the page already
-    /// is ticked where it stands, and none is added twice.
+    /// is ticked where it stands, and none is added twice. Two spellings of one place are one folder as the system takes them (Windows does not tell `C:\work\Beta`, `c:/work/beta` and
+    /// `\\?\C:\work\beta` apart), because the dialog and the history of an agent do not spell a folder the same way.
     pub fn with_chosen(page: Option<Pick>, chosen: Folder) -> Pick {
         let mut rows = page.map(|page| page.rows).unwrap_or_default();
-        if let Some(at) = rows.iter().position(|row| row.path == chosen.path) {
+        if let Some(at) = rows.iter().position(|row| crate::os_fs::same_place(&row.path, &chosen.path)) {
             return Pick { rows, ticked: at };
         }
         rows.retain(|row| row.agent.is_some());

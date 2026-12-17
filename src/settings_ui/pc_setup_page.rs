@@ -460,9 +460,9 @@ impl SettingsView {
         if step.which == Which::Mac && step.typed.is_empty() && step.state == State::Unsure {
             rows.push(self.pc_setup_caption(tr!(WAITING_FOR_LOOK)));
         }
-        // A step that is not ready has its own way to look again, under what it found and what to paste: the person who pasted the commands stays where they are.
+        // A step that is not ready says under what it found and what to paste that the page looks again by itself; the press that looks at once is the one at the head of the card.
         if walk::action_of(step).is_some() {
-            rows.push(self.pc_setup_retry(step.which, cx));
+            rows.push(self.pc_setup_retry());
         }
         named(
             div()
@@ -494,29 +494,17 @@ impl SettingsView {
         named(div().w_full().child(row.build(&theme)), move || format!("pc-line-{code}")).into_any_element()
     }
 
-    /// `Check again` under a step that is not ready, with the word that the page looks again by itself.
-    fn pc_setup_retry(&self, which: Which, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
-        let name = format!("pc-step-{}-check-again", which.name());
-        let looking = self.pc_setup.reading.is_some();
-        let button = named(
-            card_kit::row_button(SharedString::from(name.clone()), if looking { tr!("Looking\u{2026}") } else { tr!("Check again") }, Kind::Secondary, theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pc_setup_look(cx))),
-            {
-                let name = name.clone();
-                move || name
-            },
-        );
+    /// The word under a step that is not ready that the page looks again by itself. The press that looks at once is the page's one `Check again`, in the line of this PC at the head of the card: a
+    /// second one under the step did exactly what that one does (the same look, the same words), so the card has the one.
+    fn pc_setup_retry(&self) -> AnyElement {
         let again = tr_f!("Looks again by itself every {time}", time = crate::elapsed::span(EVERY.as_secs()));
         div()
             .w_full()
             .py(px(controls::SM))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(controls::MD))
-            .child(div().flex_1().min_w_0().text_size(px(card_kit::NOTE)).line_height(px(card_kit::NOTE_LINE)).text_color(theme.text_dim).child(SharedString::from(again)))
-            .child(div().flex_none().child(button))
+            .text_size(px(card_kit::NOTE))
+            .line_height(px(card_kit::NOTE_LINE))
+            .text_color(self.theme.text_dim)
+            .child(SharedString::from(again))
             .into_any_element()
     }
 

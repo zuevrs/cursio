@@ -179,6 +179,8 @@ fn nobody_writes_nothing_whatever_is_ready() {
     assert_eq!(snapshot(&fixture.home), before);
 }
 
+// A folder is made unwritable by a mode, which is a Unix's: the Windows run of this file has the other tests.
+#[cfg(unix)]
 #[test]
 fn a_chosen_agent_that_cannot_be_written_for_fails_alone_and_leaves_every_other_agent_as_it_was() {
     use std::os::unix::fs::PermissionsExt as _;

@@ -478,8 +478,9 @@ impl SettingsView {
         if let Some(front) = &self.front {
             all.push(front.root.clone());
         }
+        // A folder is once among the chips however it is spelled: the front tab has it as git says it (`C:/work/app`), and the folders that were found have it as the disk does (`C:\Work\App`).
         for found in self.roots_found.iter().flatten() {
-            if !all.contains(found) {
+            if !all.iter().any(|one| crate::os_fs::same_place(one, found)) {
                 all.push(found.clone());
             }
         }

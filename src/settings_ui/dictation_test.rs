@@ -42,9 +42,10 @@ pub(super) const TITLE: &str = tr_const!("Test dictation");
 const ABOUT: &str = tr_const!("Try your voice here. What you say stays in this field: nothing is typed, sent or saved");
 const WORDS: &str = "dictation test try voice microphone mic speech recognition record listen level hear sample safe";
 
-/// Whether the page offers the test: the Mac's own recognizer hears the words, and no other system here has one.
+/// Whether the page offers the test: the Mac's own recognizer hears the words, and no other system here has one. A test draws the pages as a Mac does on every system
+/// (`mac_only::windows_here`), so the card is there for a test on Windows too, as the table of rows and the doors to them say it is.
 pub(super) fn offered() -> bool {
-    cfg!(target_os = "macos") && !mac_only::windows_here()
+    (cfg!(target_os = "macos") || cfg!(test)) && !mac_only::windows_here()
 }
 
 /// The row of the table of the search that goes with the card: its name and its words, as the page's card has them (the line under the heading is drawn by the page and is no part of the card).

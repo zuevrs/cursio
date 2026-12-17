@@ -13,10 +13,17 @@
 
 use super::*;
 use crate::config::project::{self, Key, View};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The most letters of a project's name that the choice shows: a longer name is cut whole at a letter and ends in an ellipsis.
 const NAME_MOST: usize = 22;
+
+/// Whether two folders are one project's. The front tab gives its folder as git says it (`C:/projects/alpha`) and the list of the window has it as the person wrote it (`C:\Projects\Alpha`), and
+/// a Windows takes the two for one folder: told apart by their letters, a project would be on the choice twice, or would stop being the one that was chosen when the list is read again. A Unix
+/// tells them apart as it always did. No disk is asked.
+fn same_root(a: &Path, b: &Path) -> bool {
+    crate::os_fs::same_place(a, b)
+}
 
 /// What the choice of this project says: its folder's name, cut whole at a letter where it is long, so that it never pushes the choice
 /// out of a narrow window.
@@ -126,7 +133,7 @@ impl SettingsView {
     pub(super) fn refresh_choices(&mut self) {
         let mut roots: Vec<PathBuf> = self.front.iter().map(|front| front.root.clone()).collect();
         for root in self.yours_listed() {
-            if !roots.contains(&root) {
+            if !roots.iter().any(|one| same_root(one, &root)) {
                 roots.push(root);
             }
         }
@@ -142,7 +149,7 @@ impl SettingsView {
     /// longer one that the window knows) leaves the choice at `All projects`, and a page is never left showing the values of a project that
     /// the person did not pick, nor writing into its table.
     fn settle_scope(&mut self) {
-        let gone = self.yours.scoped.as_ref().is_some_and(|root| !self.yours.choices.iter().any(|one| one.root == *root));
+        let gone = self.yours.scoped.as_ref().is_some_and(|root| !self.yours.choices.iter().any(|one| same_root(&one.root, root)));
         if gone {
             self.yours.scoped = None;
             if self.scope == Scope::This {
@@ -164,7 +171,7 @@ impl SettingsView {
     /// first that the window lists. None where there is none to name.
     pub(super) fn scoped(&self) -> Option<&Front> {
         match &self.yours.scoped {
-            Some(root) => self.yours.choices.iter().find(|one| one.root == *root),
+            Some(root) => self.yours.choices.iter().find(|one| same_root(&one.root, root)),
             None => self.yours.choices.first(),
         }
     }
@@ -205,7 +212,7 @@ impl SettingsView {
     /// A project of the list of the choice was taken: `This project` is that one, whichever tab is in front. A folder that is not among the
     /// choices is not taken (it may be one that was taken out of the list a moment ago), and what is chosen stays.
     pub(super) fn pick_scope_project(&mut self, root: PathBuf, cx: &mut Context<Self>) {
-        if !self.yours.choices.iter().any(|one| one.root == root) {
+        if !self.yours.choices.iter().any(|one| same_root(&one.root, &root)) {
             return;
         }
         self.yours.scoped = Some(root);

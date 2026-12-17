@@ -1,9 +1,8 @@
 //! The three steps of the first run, one against the other: what Back keeps, how a change of an earlier step reaches the review, that a plan the disk has outlived is not applied, that one press
 //! writes once, that Skip and Esc on any step leave the person's files as they were and start nothing, that the card that Settings opens again ends quietly, that an answer of an older look
 //! never reaches the card, that a person who signs in elsewhere finds the review where it was, and that the foot of each step is in the lowest window. Every file is in a home of the test's
-//! own and no program is run.
-
-#![cfg(unix)]
+//! own and no program is run. They run on Windows as they do on a Mac: the skill of an agent is put in its folder as the account may put it there (a link, on Windows a junction, or a copy where the
+//! account may make neither), and a test reads the skill through its folder, whichever of the three it is.
 
 use super::first_thread::{History, choose, fetched, first_run_card, go_on, heard_so_far, nothing_written, offered, page_of, skipped};
 use super::*;

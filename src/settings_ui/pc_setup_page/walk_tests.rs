@@ -81,6 +81,44 @@ fn a_step_that_was_ready_and_is_not_any_more_is_told_once_and_for_the_earliest_s
     assert_eq!(changes(&before, &alone), vec![Change::Undone(Which::Key, State::Todo)], "one step is told, not the Mac's that waits for it");
 }
 
+/// One person's way through the four steps, look by look, as the page takes the looks (`pc_setup_took`): blocked at the service, a retry that finds nothing mended, the service done and the key
+/// next, the service stopping again on the way, all four ready, and the service stopped once more after that. The page points to the step that is in the way each time, and says what changed only once.
+#[test]
+fn a_way_through_the_four_steps_is_followed_look_by_look_to_the_end_and_back_to_the_step_that_fails_again() {
+    let mut known = states(&pc_setup::looking());
+    let mut look = |text: &str| {
+        let steps = steps_of(text);
+        let news = changes(&known, &steps);
+        known = states(&steps);
+        (news, first_incomplete(&steps), steps.iter().map(action_of).collect::<Vec<_>>())
+    };
+    // Blocked: the service is stopped, the key is missing and the Mac's step waits for both. The first look has nothing before it to be compared with, so it tells nothing.
+    let (news, pointed, asks) = look(&keyless(&stopped(RIGHT)));
+    assert_eq!((news, pointed), (vec![], Some(Which::OpenSsh)));
+    assert_eq!((asks[0], asks[1], asks[3]), (None, Some(Action::Paste), None));
+    // A retry that finds nothing mended says nothing new and points where it did.
+    let (news, pointed, _) = look(&keyless(&stopped(RIGHT)));
+    assert_eq!((news, pointed), (vec![], Some(Which::OpenSsh)));
+    // Incomplete: the service is done, the key is next.
+    let (news, pointed, _) = look(&keyless(RIGHT));
+    assert_eq!((news, pointed), (vec![Change::Done(Which::OpenSsh)], Some(Which::Key)));
+    // The service fails again before the key is put in: the page goes back to it, and says it is not ready any more, once.
+    let (news, pointed, _) = look(&keyless(&stopped(RIGHT)));
+    assert_eq!((news, pointed), (vec![Change::Undone(Which::OpenSsh, State::Todo)], Some(Which::OpenSsh)));
+    let (news, pointed, _) = look(&keyless(&stopped(RIGHT)));
+    assert_eq!((news, pointed), (vec![], Some(Which::OpenSsh)), "what was told is not told again by the next look");
+    // The service is done again, then the key: every step is ready, and there is nothing to ask of anybody.
+    look(&keyless(RIGHT));
+    let (news, pointed, asks) = look(RIGHT);
+    assert_eq!((news, pointed), (vec![Change::Done(Which::Key)], None));
+    assert!(asks.iter().all(Option::is_none), "{asks:?}");
+    // Completed, a retry says nothing; and a service that stops after that is the step that is in the way again.
+    let (news, pointed, _) = look(RIGHT);
+    assert_eq!((news, pointed), (vec![], None));
+    let (news, pointed, _) = look(&stopped(RIGHT));
+    assert_eq!((news, pointed), (vec![Change::Undone(Which::OpenSsh, State::Todo)], Some(Which::OpenSsh)));
+}
+
 #[test]
 fn a_look_that_changes_nothing_says_nothing_and_a_look_that_is_not_in_yet_counts_for_nothing() {
     let same = steps_of(&stopped(RIGHT));

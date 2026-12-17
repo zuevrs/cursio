@@ -191,7 +191,13 @@ const POINTERS: &[(Page, &str, &str, Page, &str)] = &[
 /// line has no setting at its far end, so the table above (which says where a setting is) does not list it. MENDED to the new fact (agent_page_retire): the row `Customize` that the
 /// Agents page drew as a pointer went with the old list, and the page's door to the sheet is the button `agents-customize` in the head of the page for every agent, which is no row. The one door
 /// that is drawn now is the line `Updates` of General, which opens the page of that name (`updates_page.rs`) and sets nothing itself.
-const DOORS: &[(Page, &str, &str)] = &[(Page::General, "Updates", "the door to the page of the updates, which were General's card: everything that can be brought up to date is on that page")];
+/// Mended to the new fact (the first steps are a page of steps): the line `When Cursio opens` of General, behind `More`, says what the next start brings back and has one button, to the switch
+/// `Resume agents` of the Agents page (`general_page::comes_back_pointer`). It is no pointer of the table above, whose buttons are `link-` ones that name a row of their own title; the switch is
+/// found and changed where it is, and the line sets nothing.
+const DOORS: &[(Page, &str, &str)] = &[
+    (Page::General, "Updates", "the door to the page of the updates, which were General's card: everything that can be brought up to date is on that page"),
+    (Page::General, "When Cursio opens", "the line that says what the next start brings back, with the way to the switch `Resume agents` that decides it: it is told here and set on the Agents page"),
+];
 
 #[gpui_kit::test]
 fn the_pointers_of_the_settings_are_the_ones_in_the_table_and_each_names_a_row_of_the_page_it_opens(cx: &mut TestAppContext) {

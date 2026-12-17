@@ -53,7 +53,6 @@ fn home_of(name: &str) -> (PathBuf, Places) {
 }
 
 /// The folder of an agent that is here, made (a program that was never run has none).
-#[cfg(unix)]
 fn folder_of(home: &Path, agent: Agent) -> PathBuf {
     let folder = agent.spec().default_home_in(home);
     std::fs::create_dir_all(&folder).unwrap();
@@ -161,6 +160,7 @@ mod agents_link;
 mod look_again;
 mod press_before_look;
 mod three_steps;
+mod windows_folders;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
@@ -329,7 +329,6 @@ fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Welcome
 }
 
 /// The failure that a Continue put in front of the person has been in front of them for a while: the next Continue is an answer to it.
-#[cfg(unix)]
 fn let_the_failure_be_read(cx: &mut TestAppContext, view: &Entity<WelcomeView>) {
     cx.update(|cx| view.update(cx, |view, _| view.settling = Settling(Some(Instant::now() - Duration::from_secs(5)))));
 }
@@ -468,7 +467,6 @@ fn continue_gives_each_agent_that_is_ready_what_the_set_up_switch_gives_it_and_s
 }
 
 /// Every file under a home, as its path from there and what it holds, without the library that the test made first.
-#[cfg(unix)]
 fn files_under(home: &Path, _places: &Places) -> BTreeMap<String, String> {
     fn walk(folder: &Path, home: &Path, into: &mut BTreeMap<String, String>) {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {

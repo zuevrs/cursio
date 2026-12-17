@@ -154,7 +154,6 @@ thread_local! {
 
 /// The folders that the next first-run cards of this test find in the history, until the thread's test ends.
 #[cfg(all(test, feature = "offscreen"))]
-#[cfg(unix)]
 pub(crate) fn stand_in_folders(rows: Vec<Folder>) {
     FOLDER_STAND_INS.with(|stand_ins| *stand_ins.borrow_mut() = Some(rows));
 }

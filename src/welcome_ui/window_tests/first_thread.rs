@@ -3,16 +3,11 @@
 //! that is not here or has to sign in keeps the choice and the folder, Skip and Esc end the card on any step with nothing done, and a repeated Enter opens one Thread. Every file is in a home of
 //! the test's own, no program is run and nothing outside the test's home is read.
 
-// The tests of this file make folders and files of agents, which `folder_of` makes for a Unix only, so the imports are a Unix's too: Windows would count them unused.
-#[cfg(unix)]
 use super::*;
-#[cfg(unix)]
 use crate::welcome::folders::Folder;
-#[cfg(unix)]
 use folders_page::stand_in_folders;
 
 /// The card of a first run over these rows: it was told to look in the history, which a test that gives none finds empty.
-#[cfg(unix)]
 pub(super) fn first_run_card(cx: &mut TestAppContext, rows: Vec<Row>, places: Option<Places>) -> (WindowGuard, AnyWindowHandle, Entity<WelcomeView>) {
     FETCHED.with(|fetched| fetched.borrow_mut().clear());
     let (guard, handle, view) = welcome_window(cx, rows, places, WIDE);
@@ -21,19 +16,16 @@ pub(super) fn first_run_card(cx: &mut TestAppContext, rows: Vec<Row>, places: Op
 }
 
 /// What the cards of this thread asked the adapters' fetch for, by the cards' keys.
-#[cfg(unix)]
 pub(super) fn fetched() -> Vec<&'static str> {
     FETCHED.with(|fetched| fetched.borrow().clone())
 }
 
 /// What the window has been asked for so far, taken.
-#[cfg(unix)]
 pub(super) fn heard_so_far(heard: &Rc<RefCell<Vec<Heard>>>) -> Vec<Heard> {
     std::mem::take(&mut *heard.borrow_mut())
 }
 
 /// The person presses the mark of an agent, as a click does.
-#[cfg(unix)]
 pub(super) fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, agent: Agent) {
     let name = format!("welcome-mark-{}", crate::probe::slug(agent.title(), String::new));
     bring_into_view(cx, handle, view, &name);
@@ -41,7 +33,6 @@ pub(super) fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &En
 }
 
 /// A folder that the step offers and that is there: a folder of the test's own under its home.
-#[cfg(unix)]
 pub(super) fn offered(home: &Path, name: &str) -> Folder {
     let path = home.join("work").join(name);
     std::fs::create_dir_all(&path).unwrap();
@@ -49,10 +40,8 @@ pub(super) fn offered(home: &Path, name: &str) -> Folder {
 }
 
 /// What the step offers to the cards of this test, taken back when the test ends (the thread may run another).
-#[cfg(unix)]
 pub(super) struct History;
 
-#[cfg(unix)]
 impl Drop for History {
     fn drop(&mut self) {
         stand_in_folders(Vec::new());
@@ -60,31 +49,26 @@ impl Drop for History {
 }
 
 /// Whether nothing at all was written in the home of the test but the library it made first.
-#[cfg(unix)]
 pub(super) fn nothing_written(home: &Path, places: &Places) -> bool {
     files_under(home, places).is_empty()
 }
 
 /// The step that the card is on: `agent`, `folders` or `review`.
-#[cfg(unix)]
 pub(super) fn page_of(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> String {
     describe(cx, view).lines().find_map(|line| line.trim().strip_prefix("page: ").map(str::to_string)).unwrap_or_default()
 }
 
 /// The person presses the button of the step, once the step has been in front of them for a while (a press that comes with the step is nobody's, `Settling`).
-#[cfg(unix)]
 pub(super) fn go_on(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, name: &'static str) {
     let_the_failure_be_read(cx, view);
     click(cx, handle, view, name);
 }
 
 /// What the first run says, once, when it is skipped: nothing was changed and where the steps come back.
-#[cfg(unix)]
 pub(super) fn skipped() -> Option<String> {
     Some(tr!(steps::SKIPPED).to_string())
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn with_two_agents_ready_nobody_is_chosen_and_continue_goes_nowhere_until_the_person_chooses(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-two");
@@ -110,7 +94,6 @@ fn with_two_agents_ready_nobody_is_chosen_and_continue_goes_nowhere_until_the_pe
 
 /// Mended to the new fact (the agent, the folder and the review are three steps, and the dialog for a folder only gives the folder that is selected): what Continue would change is said by the review
 /// before the one button that writes it, and the Thread opens in the folder that the dialog gave, for the agent that was chosen and for no other.
-#[cfg(unix)]
 #[gpui_kit::test]
 fn choosing_the_second_agent_sets_up_the_second_after_the_review_and_starts_its_thread_in_the_folder_the_dialog_gave(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-second");
@@ -157,7 +140,6 @@ fn choosing_the_second_agent_sets_up_the_second_after_the_review_and_starts_its_
     finish(&home);
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn the_only_agent_that_is_ready_is_chosen_in_sight_and_the_person_can_let_it_go(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-one");
@@ -182,7 +164,6 @@ fn the_only_agent_that_is_ready_is_chosen_in_sight_and_the_person_can_let_it_go(
 
 /// Mended to the new fact (Continue does not wait for an agent that is not here: the folder can be chosen meanwhile, and the review is where the agent is looked at again, with its button): the
 /// agent and the folder stay through the looks, nothing stands in for the agent, and nothing is written until it is here and the person has pressed the button.
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_chosen_agent_that_is_not_here_goes_on_to_the_review_where_it_is_looked_at_again_and_nothing_stands_in_for_it(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-absent");
@@ -223,7 +204,6 @@ fn a_chosen_agent_that_is_not_here_goes_on_to_the_review_where_it_is_looked_at_a
 }
 
 /// Mended to the new fact (the Thread of an agent that has to sign in opens from the review, which says nothing is written for it): the Thread is still the one of the agent that was chosen.
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_chosen_agent_that_has_to_sign_in_is_not_written_to_and_its_thread_is_still_the_one_that_opens(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-signed-out");
@@ -250,7 +230,6 @@ fn a_chosen_agent_that_has_to_sign_in_is_not_written_to_and_its_thread_is_still_
     finish(&home);
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_that_vanishes_after_it_was_chosen_is_not_replaced_by_one_that_is_ready(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-vanished");
@@ -277,7 +256,6 @@ fn an_agent_that_vanishes_after_it_was_chosen_is_not_replaced_by_one_that_is_rea
     finish(&home);
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn with_no_agent_found_nothing_is_chosen_and_an_absent_agent_can_still_be_the_choice(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-none");
@@ -299,7 +277,6 @@ fn with_no_agent_found_nothing_is_chosen_and_an_absent_agent_can_still_be_the_ch
 }
 
 /// Mended to the new fact (the dialog only selects, Back keeps what was chosen, and Esc is a Skip with a line of its own): a dialog that is cancelled changes nothing, and neither does going back.
-#[cfg(unix)]
 #[gpui_kit::test]
 fn escape_a_cancelled_dialog_and_back_write_fetch_and_start_nothing_and_keep_the_choice(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-cancel");
@@ -329,7 +306,6 @@ fn escape_a_cancelled_dialog_and_back_write_fetch_and_start_nothing_and_keep_the
     finish(&home);
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn escape_on_the_card_with_an_agent_chosen_sets_up_fetches_and_starts_nothing(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-esc");
@@ -347,7 +323,6 @@ fn escape_on_the_card_with_an_agent_chosen_sets_up_fetches_and_starts_nothing(cx
 }
 
 /// Mended to the new fact (three steps, an Enter for each, and the Thread opens from the review): a hand that is slow to lift presses nothing on the step that has just come, and one card opens one Thread.
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_repeated_enter_ends_the_card_once_and_opens_one_thread(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-enter");
@@ -376,7 +351,6 @@ fn a_repeated_enter_ends_the_card_once_and_opens_one_thread(cx: &mut TestAppCont
     finish(&home);
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_recent_folder_that_disappears_is_said_on_the_step_and_taken_off_it_and_the_choice_and_the_other_folders_stay(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-vanished-folder");
@@ -407,7 +381,6 @@ fn a_recent_folder_that_disappears_is_said_on_the_step_and_taken_off_it_and_the_
 }
 
 /// The folder is looked at once more at the press that writes: a folder that went while the review was open sends the person back to the step, and nothing is written.
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_folder_that_goes_while_the_review_is_open_sends_the_person_back_to_the_step_and_nothing_is_written(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-folder-gone-in-review");
@@ -479,7 +452,6 @@ fn a_refusal_to_write_does_not_hold_the_person_back_the_next_press_goes_on_and_s
     finish(&home);
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn the_card_that_the_menu_opens_again_keeps_its_switch_for_every_agent_and_asks_nobody(cx: &mut TestAppContext) {
     let (home, places) = home_of("first-again");
