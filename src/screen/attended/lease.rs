@@ -7,6 +7,7 @@ use super::approval::Slate;
 use super::budget::{Stats, Used};
 use super::route::Event;
 use super::{Authority, Code, LeaseFacts, MOST_STEPS, Refusal, Scope, Step};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Why a lease is held: after any of these only the person lets it go on.
@@ -80,6 +81,14 @@ impl Ended {
     }
 }
 
+/// What the agent was last given of the window: the frame, and the tree as the budget cut it. The spoken front looks for the error in this, so that a word of the
+/// person's needs no look of its own and does not make the frame that the agent holds old.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Seen {
+    pub frame: String,
+    pub tree: Value,
+}
+
 /// One lease, as the controller holds it. The agent holds only its `id`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Lease {
@@ -98,6 +107,8 @@ pub(super) struct Lease {
     pub pause: Option<Pause>,
     /// How much of its looks and pictures the yes has used.
     pub used: Used,
+    /// The last tree that was handed out, and the frame it was of.
+    pub seen: Option<Seen>,
 }
 
 impl Lease {

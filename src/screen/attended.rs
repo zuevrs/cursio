@@ -84,6 +84,12 @@
 //! finds no lease, or one already held back, changes nothing, so a monitor may send every input it sees. The voice cannot say yes to a risky action: that is a
 //! click on the question (`approve`), never a word.
 //!
+//! What the person says to a Thread goes to the spoken front (`attended_voice::handle`) through `Controller::hear(front, thread, utterance, mic)`. The controller gives
+//! the front the facts that only it holds (the Thread, the person, the clock, the lease, the last tree the agent was given) and carries out what the front asks as the
+//! person's own, but only as far as a word goes: `preview`, `show`, `pause`, `resume` and `stop`, never `act` or `replay`. The answer is `Heard`: `Pass` (not for the
+//! screen: the words go to the agent, and a lease the Thread holds is held back, since the person is talking to it), `Ignore` (a partial, or old), `Asked` (what the
+//! controller answered; `consume` says the words are not also a message to the agent) or `Refused`. A front that fails or answers oddly is no word for the screen.
+//!
 //! ## What a risky action needs
 //!
 //! Before anything is dispatched the policy (the guard) is asked, with the host's facts of the element, and only its `ok: true` lets an `act` go on. A policy
@@ -133,13 +139,15 @@ mod route_tests;
 #[cfg(test)]
 mod signal_tests;
 #[cfg(test)]
+mod spoken_tests;
+#[cfg(test)]
 mod state_tests;
 #[cfg(test)]
 mod tests;
 
 pub use approval::APPROVAL_MS;
 pub use budget::{MOST_IMAGE_BYTES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Stats};
-pub use control::{Controller, DOUBLE_ESC_MS, Grant, Signal};
+pub use control::{Controller, DOUBLE_ESC_MS, Grant, Heard, Mic, Signal};
 pub use lease::{Ended, Pause};
 pub use route::{Event, Rect, Target};
 pub use state::{Asking, Doing, Lent, State};

@@ -8,12 +8,14 @@
 
 mod replay;
 mod signal;
+mod spoken;
 
 pub use signal::{DOUBLE_ESC_MS, Signal};
+pub use spoken::{Heard, Mic};
 
 use super::approval::{self, APPROVAL_MS, Declined, Fingerprint, Pending, Ticket};
 use super::budget::{self, Stats, Used};
-use super::lease::{Desk, Ended, Lease, Pause};
+use super::lease::{Desk, Ended, Lease, Pause, Seen};
 use super::route::{Event, Intent, Target};
 use super::state::{Asking, Lent, State};
 use super::{
@@ -280,6 +282,7 @@ impl Controller {
             expires_ms: now.saturating_add(ttl),
             pause: None,
             used: Used::default(),
+            seen: None,
         };
         let grant = Grant {
             lease: lease.id.clone(),
@@ -779,6 +782,9 @@ impl Controller {
                 reply.frame = live.frame.clone();
                 reply.tree = shaped.tree;
                 reply.evidence = shaped.evidence;
+                if let (Some(frame), Some(tree)) = (&live.frame, &reply.tree) {
+                    live.seen = Some(Seen { frame: frame.clone(), tree: tree.clone() });
+                }
                 let counts = desk.stats.entry(lease.thread.clone()).or_default();
                 counts.trees += u32::from(reply.tree.is_some());
                 if shaped.picture {
