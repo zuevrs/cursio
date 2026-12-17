@@ -2078,13 +2078,35 @@ impl Engine {
             };
             change.taken_back = true;
             let (id, before, value) = (change.id.clone(), change.before.clone(), change.value.clone());
-            // A change of the same setting asked on top of this one was to go back to what this one was asked to be: it goes back to what
-            // this one went back to, for the value in between was never the agent's.
-            for newer in self.changes.values_mut().filter(|other| other.id == id && !other.taken_back) {
-                newer.before.clone_from(&before);
-            }
+            let chip = self.give_way_to_newer_changes(call, &id, &before, &value).unwrap_or_else(|| before.clone());
             let failure = Failure { code: INTERNAL_ERROR, message: tr!("no answer").to_string(), data: None };
-            self.changed(&id, &before, &value, Err(failure), out);
+            self.changed(&id, &chip, &value, Err(failure), out);
+        }
+    }
+
+    /// A change of a setting did not happen (the agent refused it, or no answer came for it in time; `call` is the number of its request). A change of the same
+    /// setting asked on top of it was to go back to what this one was asked to be, which was never the agent's: it goes back to what this one went back to, and
+    /// only that one does (the changes asked on top of it go back to it, as it went back to this one). Where one of them still waits, it is what the person chose
+    /// last: the chip stays on what it shows, which is returned; None where nothing newer waits, and the chip goes back.
+    pub(super) fn give_way_to_newer_changes(&mut self, call: u64, id: &str, before: &str, value: &str) -> Option<String> {
+        let mut waits = false;
+        for (_, newer) in self.changes.iter_mut().filter(|(other_call, other)| **other_call > call && other.id == id && !other.taken_back) {
+            waits = true;
+            if newer.before == value {
+                newer.before = before.to_string();
+            }
+        }
+        waits.then(|| self.settings.iter().find(|setting| setting.id == id).map(|setting| setting.current.clone())).flatten()
+    }
+
+    /// A change of a setting that the agent took (`call` is the number of its request) leaves the older changes of it that still wait, for an agent that answers
+    /// out of order: the setting is what it said last, and a refusal of one of them puts the chip back on that, not on what the setting was before the older choice.
+    pub(super) fn older_changes_follow(&mut self, call: u64, id: &str) {
+        let Some(now) = self.settings.iter().find(|setting| setting.id == id).map(|setting| setting.current.clone()) else {
+            return;
+        };
+        for (_, older) in self.changes.iter_mut().filter(|(other_call, other)| **other_call < call && other.id == id && !other.taken_back) {
+            older.before.clone_from(&now);
         }
     }
 

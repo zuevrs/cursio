@@ -124,7 +124,13 @@ impl Engine {
                 self.changed_late(&change, result, out);
             } else {
                 self.hold_if_stale(&change, &result);
-                self.changed(&change.id, &change.before, &change.value, result, out);
+                // What a refused change leaves to a newer one of the setting, and what a taken one leaves to an older one, is said in `session.rs`.
+                let taken = result.is_ok();
+                let chip = if taken { None } else { self.give_way_to_newer_changes(id, &change.id, &change.before, &change.value) };
+                self.changed(&change.id, chip.as_deref().unwrap_or(&change.before), &change.value, result, out);
+                if taken {
+                    self.older_changes_follow(id, &change.id);
+                }
             }
             return;
         }
