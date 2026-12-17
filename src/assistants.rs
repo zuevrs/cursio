@@ -26,6 +26,11 @@
 //! - `record`: the data of an assistant.
 //! - `snapshot`: one read of the file in memory, with every rule of what may be changed.
 //! - `store`: reads the file, and changes it under the turn that two windows take.
+//! - `sheet`: what the sheet that makes or changes an assistant holds, how it is saved (all of it or none of it) and what a change ends.
+//! - `lines`: the lines of the assistants in the sidebar, how each stands, and the steps of the keys among them.
+//! - `mentions`: what an `@` in the field of a Thread offers of the assistants, and why a name that was typed cannot be chosen.
+//! - `handover`: what goes from a Thread to an assistant, shown before it is sent and checked again at the press.
+//! - `opening`: opening an assistant, the one Thread it has in a Project: begun, gone back to, or said to be lost.
 //!
 //! ## Who asks what
 //!
@@ -44,12 +49,17 @@ pub mod agent;
 pub mod binding;
 pub mod boundary;
 pub mod file;
+pub mod handover;
 pub mod id;
 pub mod lifecycle;
+pub mod lines;
+pub mod mentions;
 pub mod names;
 pub mod naming;
+pub mod opening;
 pub mod permit;
 pub mod record;
+pub mod sheet;
 pub mod snapshot;
 pub mod store;
 
@@ -62,17 +72,27 @@ mod boundary_tests;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
+#[cfg(test)]
+mod handover_tests;
 #[cfg(test)]
 mod journey_tests;
 #[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]
+mod lines_tests;
+#[cfg(test)]
+mod mentions_tests;
+#[cfg(test)]
 mod naming_tests;
+#[cfg(test)]
+mod opening_tests;
 #[cfg(test)]
 mod permit_tests;
 #[cfg(test)]
 mod record_tests;
+#[cfg(test)]
+mod sheet_tests;
 
 /// The most assistants in the file, archived ones too: what is more is not made (`Fault::Full`). Archive and let go of one to make room.
 pub const MOST_ASSISTANTS: usize = 48;

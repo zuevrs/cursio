@@ -551,6 +551,13 @@ impl ChatView {
                     let at = rows.iter().rposition(|row| matches!(row, Offer::Hint(_) | Offer::Context(_))).map_or(0, |at| at + 1);
                     rows.insert(at, Offer::Hint(chat_offer::THREAD_HINT));
                 }
+                // The assistants that a message can be handed to from here stand after the hints and before the files, as a name that is typed is a name that the person knows: a word that asks for
+                // another kind of mention (`folder:`, `git:`) or for the Threads alone names none.
+                if !alone && !chat_offer::git_asked(&word.typed) && !word.typed.contains(':') {
+                    let at = rows.iter().rposition(|row| matches!(row, Offer::Hint(_) | Offer::Context(_))).map_or(0, |at| at + 1);
+                    let assistants = self.assistant_rows(&word.typed, cx);
+                    rows.splice(at..at, assistants.into_iter().map(Offer::Assistant));
+                }
                 // What `@git:` asks for is the commits and the branches: no Thread is named by the word of it.
                 if !chat_offer::git_asked(&word.typed) {
                     rows.extend(self.thread_rows(&root, &word.typed, cx));
@@ -1147,6 +1154,11 @@ impl ChatView {
         let Some(offer) = rows.get(at.unwrap_or(chosen)).cloned() else {
             return;
         };
+        // An assistant is not written into the field: the window shows what would be handed over, and the words, the caret and the keyboard stay as they are (`hand_over`).
+        if let Offer::Assistant(row) = &offer {
+            self.hand_over(row, word.range.clone(), window, cx);
+            return;
+        }
         // A command that only the window has is run, as the window's own are (`slash_doors`).
         if let Some(door) = doors.get(at.unwrap_or(chosen)).copied().flatten() {
             self.accept_door(door, window, cx);
@@ -1183,6 +1195,8 @@ impl ChatView {
             Offer::Git(git) => self.read_context(context::Want::Git(git.clone()), cx),
             Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
             Offer::File(_) | Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) | Offer::Window(_) | Offer::Agent(_) | Offer::Cannot(_) => {}
+            // Taken above, before the word is written over.
+            Offer::Assistant(_) => {}
             // The rows of the passages are taken by `passage_accept` while they are listed, and are not offered otherwise.
             Offer::Quoting(_) | Offer::Passage(_) | Offer::QuoteAdd(_) | Offer::PassageNote(_) => {}
             Offer::Settings(_) => self.open_settings(window, cx),
@@ -1287,8 +1301,8 @@ impl ChatView {
                     matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::Settings(_) | Offer::Builtin(_) | Offer::TerminalOnly(_) | Offer::Cannot(_)),
                     |this| this.font_family(self.mono.clone()),
                 )
-                // A command that this Thread cannot run is greyed, as its reason is.
-                .text_color(if matches!(offer, Offer::Cannot(_)) { dim(theme) } else { theme.text })
+                // A command that this Thread cannot run is greyed, as its reason is, and so is an assistant that cannot be handed anything from here.
+                .text_color(if matches!(offer, Offer::Cannot(_)) || matches!(offer, Offer::Assistant(row) if row.cannot.is_some()) { dim(theme) } else { theme.text })
                 .child(SharedString::from(title));
             let name_box = if thread { named(name_box, move || format!("offer-{at}-name")).into_any_element() } else { name_box.into_any_element() };
             let tail = match offer {

@@ -88,6 +88,8 @@ impl Workspace {
             let started = workspace.clone();
             // Whether the tab list at the side says the plans itself in this frame: then the Thread leaves out its own line under the field (`chat_ui::limits_strip`).
             let list_limits = workspace.clone();
+            // The assistants that a message can be handed to from this Thread, for the list of `@` (`chat_ui::hand_over`).
+            let assistants_here = workspace.clone();
             // How many Threads a restart cut and that are offered to go on: with two or more the strip of each says `Continue all 3` (`chat_ui::continue_where`).
             let cut = workspace.clone();
             chat.update(cx, |chat, cx| {
@@ -109,6 +111,9 @@ impl Workspace {
                 chat.set_age_source(std::rc::Rc::new(move |cx: &gpui_kit::App, session: &str| quiet_for.upgrade()?.read(cx).session_age_of(session)), cx);
                 chat.set_compact_source(std::rc::Rc::new(move |cx: &gpui_kit::App| compact.upgrade().is_some_and(|workspace| workspace.read(cx).config.offer_compact)));
                 chat.set_started_source(std::rc::Rc::new(move |cx: &gpui_kit::App| started.upgrade()?.read(cx).started_by_of(id)));
+                chat.set_assistants_source(std::rc::Rc::new(move |typed: &str, cx: &gpui_kit::App| {
+                    assistants_here.upgrade().map(|workspace| workspace.read(cx).assistant_mentions(id, typed, cx)).unwrap_or_default()
+                }));
                 chat.set_branch_ways_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branching.upgrade()?.read(cx).branch_facts(id, cx)));
                 chat.set_list_limits_source(std::rc::Rc::new(move |who: &str, cx: &gpui_kit::App| {
                     list_limits.upgrade().map(|workspace| workspace.read(cx).limits_here(who)).unwrap_or_default()
@@ -155,7 +160,11 @@ impl Workspace {
                     this.note_focus(id, cx);
                     cx.emit(WorkspaceEvent::ConnectionHelp { pane: Some(id) });
                 }
-                ChatEvent::NewChat => this.new_chat_here(id, window, cx),
+                ChatEvent::NewChat => {
+                    // A Thread of an assistant that begins a conversation anew is tied to the new one, and not to the one it could not go back to.
+                    this.assistant_thread_left(id, cx);
+                    this.new_chat_here(id, window, cx)
+                }
                 // A conversation whose program ended is started again in this pane's place, going back to its session (see `chat_states::ended`).
                 ChatEvent::ResumeThread(session) => this.resume_ended_thread(id, session.clone(), window, cx),
                 ChatEvent::ForkThread(session) => this.fork_thread_here(id, session.clone(), window, cx),
@@ -343,6 +352,8 @@ impl Workspace {
                 ChatEvent::QuoteSource { agent, session, name, anchor } => this.open_quote_source(id, agent, session, name, anchor.clone(), window, cx),
                 // The pill of a link that has been picked up again for long: the window tries the link now, as the chip of its computer does.
                 ChatEvent::ReconnectNow => this.reconnect_now(cx),
+                // An assistant was chosen in the list of `@`: the card that says what would be handed over, and to whom, comes before anything is (`handover_card.rs`).
+                ChatEvent::HandOver(handing) => this.show_handover(id, (**handing).clone(), window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

@@ -13,9 +13,13 @@
 //!
 //! Only the characters of a name are compared: a name written with a letter of another script that looks the same is another name. The window shows an assistant's agent and owner beside its name.
 
-use super::id::{AssistantId, ProjectId};
+use super::id::AssistantId;
+#[cfg(test)]
+use super::id::ProjectId;
 use super::names;
-use super::record::{Assistant, Scope};
+#[cfg(test)]
+use super::record::Assistant;
+use super::record::Scope;
 use super::snapshot::Snapshot;
 use super::Fault;
 
@@ -23,12 +27,14 @@ use super::Fault;
 pub const MOST_FORMER_NAMES: usize = 8;
 
 /// Where words are typed: the assistants that can be meant there are the person's own and those of the Project that the words are typed in.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Context<'a> {
     /// The Project that the words are typed in, none where no Project is open (the person's own assistants only).
     pub project: Option<&'a ProjectId>,
 }
 
+#[cfg(test)]
 impl Context<'_> {
     /// Whether `one` can be meant here: the person's own anywhere, a Project's own in that Project alone.
     fn sees(&self, one: &Assistant) -> bool {
@@ -40,6 +46,7 @@ impl Context<'_> {
 }
 
 /// What the words of a mention came to.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mention<'a> {
     /// One assistant has this name here.
@@ -54,11 +61,13 @@ pub enum Mention<'a> {
 
 impl Snapshot {
     /// The assistants in use that the person can reach from `at`, in the order they were made.
+    #[cfg(test)]
     fn within(&self, at: Context<'_>) -> Vec<&Assistant> {
         self.assistants.iter().filter(|one| one.is_active() && at.sees(one)).collect()
     }
 
     /// What `typed` names from `at`: the assistant that has this whole name, those that have it, or what had it once.
+    #[cfg(test)]
     pub fn mention(&self, typed: &str, at: Context<'_>) -> Mention<'_> {
         let key = names::typed_key(typed);
         if key.is_empty() {
@@ -78,6 +87,7 @@ impl Snapshot {
 
     /// The assistants that a person who has typed the start of a name may mean, for a list to choose from: those whose name begins so (typed the same way, so that case, the accent and spaces do not
     /// matter). A list is not a choice: nothing is sent to the first of it. An empty start lists them all.
+    #[cfg(test)]
     pub fn suggest(&self, start: &str, at: Context<'_>) -> Vec<&Assistant> {
         let start = names::typed_key(start);
         self.within(at).into_iter().filter(|one| names::key(&one.name).starts_with(&start)).collect()
@@ -134,6 +144,7 @@ impl Snapshot {
     }
 
     /// Lets the assistant `id` go of a name that it had before (typed any way that makes the same name), so that another assistant of its scope may be given it. What it does not hold changes nothing.
+    #[cfg(test)]
     pub fn release_former_name(&mut self, id: &AssistantId, name: &str, now: u64) -> Result<(), Fault> {
         let key = names::typed_key(name);
         let one = self.assistants.iter_mut().find(|one| &one.id == id).ok_or_else(|| Fault::Unknown(id.clone()))?;

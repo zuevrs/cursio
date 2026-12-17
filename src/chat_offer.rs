@@ -268,6 +268,20 @@ pub enum Offer {
     QuoteAdd(usize),
     /// What stands in the place of the passages while they are read, and when there are none.
     PassageNote(PassageNote),
+    /// An assistant that a message can be handed to from this Thread (`@name`): choosing it shows what would be handed over and to whom, and puts nothing in the field.
+    Assistant(AssistantRow),
+}
+
+/// An assistant, as the list of `@` says it (`Workspace::assistant_mentions`). The card that choosing it opens is made from the window's own record of the assistant again, never from this row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssistantRow {
+    /// Its id, as the store writes it.
+    pub id: String,
+    pub name: String,
+    /// What the row says after its name: its agent, and where it works where a name alone would not tell two of one name apart.
+    pub about: String,
+    /// Why it cannot be chosen here, in words: the row stands greyed and choosing it says why. None for a row that can be chosen.
+    pub cannot: Option<String>,
 }
 
 /// A path as a mention: `@name` ends at a space, so a path that has one is put in quotes after the `@`.
@@ -299,6 +313,8 @@ impl Offer {
             Offer::Cannot(refusal) => format!("/{} ", refusal.name),
             // The chips stand for them: nothing of them stays in the words.
             Offer::Quoting(_) | Offer::Passage(_) | Offer::QuoteAdd(_) | Offer::PassageNote(_) => String::new(),
+            // Nothing is written into the field for an assistant: its card shows what would be handed over first.
+            Offer::Assistant(_) => String::new(),
         }
     }
 
@@ -328,6 +344,7 @@ impl Offer {
             Offer::Passage(row) => row.line.clone(),
             Offer::QuoteAdd(count) => tr_n!(*count, "Add {n} passage", "Add {n} passages"),
             Offer::PassageNote(note) => note.title.clone(),
+            Offer::Assistant(row) => row.name.clone(),
         }
     }
 
@@ -366,6 +383,7 @@ impl Offer {
             Offer::Passage(row) => row.note(),
             Offer::QuoteAdd(_) => String::new(),
             Offer::PassageNote(note) => note.why.clone(),
+            Offer::Assistant(row) => row.cannot.clone().unwrap_or_else(|| row.about.clone()),
         }
     }
 
@@ -403,6 +421,7 @@ impl Offer {
             Offer::Pick(pick) => pick.current.then_some(tr!("Current")),
             Offer::TerminalOnly(away) => away.terminal.then_some(away.door),
             Offer::Git(git) => git.current.then_some(tr!("Current")),
+            Offer::Assistant(_) => Some(tr!("Assistant")),
             _ => None,
         }
     }

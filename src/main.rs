@@ -50,9 +50,7 @@ mod assistant_tasks;
 // session server and the tests build it, and what asks for it first in the window takes the gate off.
 #[cfg(any(test, not(feature = "gui")))]
 mod assistant_triggers;
-// The assistants a person keeps, and the file they are kept in (`assistants.rs`). Nothing in the window asks for them yet, so the window's own build leaves them out; the session
-// server and the tests build them, and what asks for them first in the window takes the gate off.
-#[cfg(any(test, not(feature = "gui")))]
+// The assistants a person keeps, and the file they are kept in (`assistants.rs`): the window's sheet, the sidebar lines and the `@` of a Thread read them, and the session server builds them too.
 mod assistants;
 mod browser;
 mod build_stamp;

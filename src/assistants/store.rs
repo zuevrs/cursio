@@ -7,14 +7,19 @@
 
 use super::agent::Part;
 use super::binding::Identity;
+#[cfg(test)]
 use super::boundary::{self, Cleared, Denied};
 use super::file;
 use super::id::{AssistantId, BindingId, ProjectId};
+#[cfg(test)]
 use super::lifecycle::Edit;
+#[cfg(test)]
 use super::record::{Allowed, Draft};
 use super::snapshot::Snapshot;
 use super::Fault;
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 
 /// A handle on the file of the assistants. It holds no copy of what is in it: every call reads the file, so a window that was opened long ago sees what another changed since.
 #[derive(Clone, Debug)]
@@ -38,6 +43,13 @@ impl Store {
     #[cfg(test)]
     pub fn with_clock(self, clock: fn() -> u64) -> Store {
         Store { clock, ..self }
+    }
+
+    /// What the file looks like from the outside, when it was written and how long it is, with nothing read of it: a window that holds a reading of the file looks at this to know that another
+    /// window wrote it since. None where the file is not there.
+    pub fn stamp(&self) -> Option<(std::time::SystemTime, u64)> {
+        let meta = std::fs::metadata(&self.file).ok()?;
+        Some((meta.modified().ok()?, meta.len()))
     }
 
     /// The assistants as the file holds them now. A file that cannot be read is kept beside itself and the answer is no assistants (`Snapshot::found` says so); one that a newer build
@@ -64,22 +76,26 @@ impl Store {
     }
 
     /// Makes the assistant that `draft` says, and says its id.
+    #[cfg(test)]
     pub fn create(&self, draft: Draft) -> Result<AssistantId, Fault> {
         self.change(|snapshot, now| snapshot.create(draft, now))
     }
 
     /// Gives the assistant `id`, as it was seen at revision `seen` (`Assistant::revision`), the name `name`: the same assistant under another name (`naming`).
+    #[cfg(test)]
     pub fn rename(&self, id: &AssistantId, name: &str, seen: u64) -> Result<(), Fault> {
         self.change(|snapshot, now| snapshot.rename(id, name, seen, now))
     }
 
     /// Lets the assistant `id` go of a name that it had before, so that another assistant of its scope may be given it.
+    #[cfg(test)]
     pub fn release_former_name(&self, id: &AssistantId, name: &str) -> Result<(), Fault> {
         self.change(|snapshot, now| snapshot.release_former_name(id, name, now))
     }
 
     /// Allows the assistant `id`, as it was seen at revision `seen`, in the Project at `folder` of its Computer: the folder is looked at now, and what the system calls it is kept with it (`boundary`).
     /// Says what was allowed.
+    #[cfg(test)]
     pub fn allow_folder(&self, id: &AssistantId, seen: u64, folder: &Path) -> Result<Allowed, Fault> {
         self.change(|snapshot, now| {
             let host = snapshot.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?.host.clone();
@@ -90,11 +106,13 @@ impl Store {
     }
 
     /// Takes the Project `project` back from the assistant `id`, as it was seen at revision `seen`.
+    #[cfg(test)]
     pub fn revoke_project(&self, id: &AssistantId, seen: u64, project: &ProjectId) -> Result<(), Fault> {
         self.change(|snapshot, now| snapshot.revoke(id, seen, project, now))
     }
 
     /// Whether the assistant `id` may be used in `folder` of the Computer `host` now: the file is read again, and so is the disk (`boundary`).
+    #[cfg(test)]
     pub fn clear(&self, id: &AssistantId, host: &str, folder: &Path) -> Result<Cleared, Denied> {
         self.read().clear(id, host, folder)
     }
@@ -110,6 +128,7 @@ impl Store {
     }
 
     /// Records a task that was given in a binding, and what the agent calls it where it says.
+    #[cfg(test)]
     pub fn attach_task(&self, id: &AssistantId, binding: &BindingId, task: &str, native: Option<&str>) -> Result<(), Fault> {
         self.change(|snapshot, now| snapshot.attach_task(id, binding, task, native, now))
     }
@@ -120,11 +139,13 @@ impl Store {
     }
 
     /// Ends every binding that was made on an account of an agent that is gone, for every assistant, and says how many ended.
+    #[cfg(test)]
     pub fn end_account(&self, host: &str, agent: &str, account: &str) -> Result<usize, Fault> {
         self.change(|snapshot, now| Ok(snapshot.end_account(host, agent, account, now)))
     }
 
     /// Changes the assistant `id`, as it was seen at revision `seen`, as the form `edit` says (`lifecycle`).
+    #[cfg(test)]
     pub fn edit(&self, id: &AssistantId, seen: u64, edit: Edit) -> Result<(), Fault> {
         self.change(|snapshot, now| snapshot.edit(id, edit, seen, now))
     }
@@ -140,6 +161,7 @@ impl Store {
     }
 
     /// Lets go of the assistant `id`, that was put away, and what it held. No session of an agent or of a Thread is touched.
+    #[cfg(test)]
     pub fn let_go(&self, id: &AssistantId, seen: u64) -> Result<(), Fault> {
         self.change(|snapshot, _| snapshot.let_go(id, seen))
     }

@@ -485,6 +485,8 @@ impl Workspace {
             Command::ShowScheduleRuns => cx.emit(WorkspaceEvent::ScheduleRuns),
             // The Automations page with the empty form open: the same door as the bar's `New automation`.
             Command::NewStandingAgent => cx.emit(WorkspaceEvent::Schedules(Some(crate::settings_ui::NEW_FORM))),
+            Command::NewAssistant => self.open_assistant_sheet(None, window, cx),
+            Command::TalkToAssistant => self.open_assistant_list(window, cx),
             // The key zooms the pane that has the keyboard, or puts the zoomed one back; the palette lists the one that fits.
             Command::ZoomPane | Command::UnzoomPane => {
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {

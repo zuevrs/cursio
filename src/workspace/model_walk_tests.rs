@@ -186,6 +186,7 @@ const A_WINDOW_OF_ITS_OWN: &str = "takes the agent in front out into a second wi
 const A_GLANCE: &str = "shows what the window keeps away at rest for a few seconds, and a clock and a timer of the window's own end it: the walk's window hides nothing at the top, and a drawing that comes and goes is no part of the model";
 const A_TASK_RUN: &str = "types the project's command into a new tab of a task's Worktree, which is a real program with a port; the walk has no task and starts no program";
 const THE_FOOT_FILTER: &str = "puts the keyboard in the filter at the foot of the tab list, a field of the window's own that no part of the model reads";
+const THE_ASSISTANTS: &str = "opens the sheet that makes an assistant, or the list of the assistants in use: both read the person's own file of assistants, which the walk's window has none of, and a sheet or a list is no part of the model (their window tests are `assistants_tests`)";
 const READS_THE_DISK_AGAIN: &str = "lets go of what was read of the earlier sessions and reads the person's own disk again, which is no part of the model";
 const THE_REPORT: &str = "looks at the computer (the session server, the agents' files and the log) in the background and puts a report on the clipboard: the walk asks no server and writes no clipboard";
 const A_RING_THAT_A_FILE_KEEPS: &str = "rings the pane that has the keyboard as an unread one and writes the mark to a file of the person's own: what rings is the window's drawing and the file is no part of the model, which arranges tabs and panes";
@@ -406,6 +407,8 @@ fn part_of(command: Command) -> Part {
         BoardFixCi | BoardMerge | BoardBringBack => Part::Out(NEEDS_A_CARD_WITH_THE_BUTTON),
         // `Restart agent` by name: it begins the agent of a Thread again, and a stand-in pane is no Thread.
         RestartAgent => Part::Out(NEEDS_A_THREAD_TO_BEGIN_AGAIN),
+        // The sheet that makes an assistant and the list of the ones in use (`workspace/assistants.rs`).
+        NewAssistant | TalkToAssistant => Part::Out(THE_ASSISTANTS),
     }
 }
 

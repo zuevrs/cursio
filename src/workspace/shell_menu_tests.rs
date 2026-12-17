@@ -25,6 +25,7 @@ fn the_shells_stand_in_the_menu_of_the_plus_under_the_profiles_and_over_the_othe
         drawn(cx, handle, "closed-menu"),
         [
             "closed-menu",
+            "closed-menu-assistant",
             "closed-menu-customize",
             "closed-menu-join",
             "closed-menu-none",
@@ -55,7 +56,7 @@ fn the_shells_stand_in_the_menu_of_the_plus_under_the_profiles_and_over_the_othe
 fn a_pc_with_no_shell_to_list_has_the_menu_of_the_plus_it_had(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = two_tabs(cx, TabsLayout::Horizontal, NewTabOpens::Thread);
     right_press(cx, handle, "new-tab");
-    assert_eq!(drawn(cx, handle, "closed-menu"), ["closed-menu", "closed-menu-customize", "closed-menu-join", "closed-menu-none", "closed-menu-terminal"]);
+    assert_eq!(drawn(cx, handle, "closed-menu"), ["closed-menu", "closed-menu-assistant", "closed-menu-customize", "closed-menu-join", "closed-menu-none", "closed-menu-terminal"]);
 }
 
 #[gpui_kit::test]

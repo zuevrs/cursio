@@ -388,6 +388,7 @@ impl Workspace {
             model_reads: Default::default(),
             task_runs: Default::default(),
             key_run: key_run::Here::from_state(&state.key_runs_allowed),
+            assistants: assistants::Here::new(),
             isolation: isolation::State::from_state(state.task_worktree_told),
             last_editor: state.last_editor.as_deref().and_then(crate::editor::Editor::from_word),
             strip_scope: strip_scope::restored(state.strip_scope.clone(), persist, this_mac, still_there),
@@ -1121,6 +1122,7 @@ impl Workspace {
                     }
                     TerminalEvent::Status { was } => {
                         this.status_changed(id, *was, window, cx);
+                        this.assistant_thread_told(id, cx);
                         // An agent that says how it is has been writing to the project: the panels look again.
                         this.nudge_card(id, cx);
                         this.touch(cx);
@@ -1130,6 +1132,7 @@ impl Workspace {
                     TerminalEvent::Subagents => cx.notify(),
                     TerminalEvent::Chat => {
                         this.chat_told(id, window, cx);
+                        this.assistant_thread_told(id, cx);
                         // A turn that ended and changed files is the one the first group of the changes is of.
                         this.turn_noted(id, cx);
                         this.nudge_card(id, cx);

@@ -1073,6 +1073,12 @@ pub enum Command {
     /// Help with a connection that does not work, by name: the sheet that says what is wrong in plain words and what to do on this computer, and where another agent works offers to prepare a
     /// message for it in a Thread of its own (`connection_help`). Over a Thread it is about that Thread: a wait that is only slow is said to be work, a wait that is old enough is a trouble. It has no key of its own.
     ConnectionHelp,
+    /// The sheet that makes an assistant (`workspace/assistant_sheet.rs`): the one `New assistant` of the menu of the plus opens, so that a person who works by the keys makes one without the
+    /// pointer. It is listed in the window of this Mac, whose assistants they are, and has no key of its own.
+    NewAssistant,
+    /// A list of the assistants that are in use, to open the Thread of the one that is picked (`Workspace::talk_to_assistant`), as a press on its line in the sidebar does. It is listed while an
+    /// assistant is in use, and has no key of its own.
+    TalkToAssistant,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1436,6 +1442,8 @@ impl Command {
         Command::BoardBringBack,
         Command::RestartAgent,
         Command::ConnectionHelp,
+        Command::NewAssistant,
+        Command::TalkToAssistant,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1800,6 +1808,8 @@ impl Command {
             Command::BoardBringBack => tr_const!("Bring back"),
             Command::RestartAgent => tr_const!("Restart agent"),
             Command::ConnectionHelp => tr_const!("Connection help"),
+            Command::NewAssistant => tr_const!("New assistant"),
+            Command::TalkToAssistant => tr_const!("Talk to assistant\u{2026}"),
         }
     }
 
@@ -2232,6 +2242,8 @@ impl Command {
             | Command::BoardBringBack
             | Command::RestartAgent
             | Command::ConnectionHelp => return None,
+            | Command::NewAssistant
+            | Command::TalkToAssistant => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
@@ -2371,6 +2383,7 @@ impl Command {
                 | Command::ClosePortForward
                 | Command::KeepPortForward
                 | Command::NewChatWith
+                | Command::TalkToAssistant
                 | Command::OpenFileAtRevision
                 | Command::ChangeKeybinding
                 | Command::JoinSession
@@ -2833,6 +2846,8 @@ impl Command {
             Command::BoardBringBack => tr_const!("bring back helper helpers worker workers closed over ended finished failed restart start again resume manager board card"),
             Command::RestartAgent => tr_const!("restart reload refresh reconnect begin start again agent thread session server servers mcp tools skills plugins sign in login lost disconnected"),
             Command::ConnectionHelp => tr_const!("connection help connect disconnected offline stuck stalled hang not working slow no answer timeout agent sign in login network proxy install missing ask diagnose"),
+            Command::NewAssistant => tr_const!("assistant assistants new create make add helper specialist role personal project agent thread ask"),
+            Command::TalkToAssistant => tr_const!("assistant assistants talk ask open helper specialist thread chat agent personal project"),
         }
     }
 }
@@ -3049,6 +3064,9 @@ pub enum Choice {
     /// (`Workspace::open_found_task`). Never kept among what was picked lately: what the window may show of a task is judged again each time it is looked for.
     #[cfg(test)] // task seam
     Task(Box<crate::task_find::hit::Hit>),
+    /// An assistant in use, in the list of `Talk to assistant...`: its Thread is opened or gone back to (`Workspace::talk_to_assistant`). It is named by its id, which no rename changes. Never found by the
+    /// one search and never kept among what was picked lately (`key` is none): which assistants are in use is the file's state now.
+    Assistant(String),
 }
 
 impl Choice {
@@ -3100,6 +3118,7 @@ impl Choice {
             | Choice::ThreadOn(_)
             | Choice::MoveTabTo { .. }
             | Choice::ContinueIn { .. }
+            | Choice::Assistant(_)
             | Choice::MovePaneTo { .. }
             | Choice::MovePaneToNewTab { .. }
             | Choice::Reconnect(_)
@@ -3811,6 +3830,21 @@ impl Entry {
             title: label.to_string(),
             detail: Some(crate::projects::shown(root, home)),
             keywords: found_by(tr_const!("project folder continue go on thread work agent move here")),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
+
+    /// An assistant in use, as a row of `Talk to assistant...`: its name as the sidebar says it, and quietly whose it is and what it talks with (`detail`), so that two of one name are told apart.
+    pub fn assistant(id: &str, name: &str, detail: String) -> Entry {
+        Entry {
+            choice: Choice::Assistant(id.to_string()),
+            title: name.to_string(),
+            detail: Some(detail),
+            keywords: found_by(tr_const!("assistant helper specialist talk ask open thread chat agent")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -4665,6 +4699,11 @@ impl Palette {
     /// A palette of the agents that can be chatted with, the ones that are ready first, to start a chat with one.
     pub fn chat_agents(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, tr!("New Thread with\u{2026}"), None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the assistants in use, to open the Thread of one (`Talk to assistant...`). `nothing` is what is said when there are none.
+    pub fn assistants(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, tr!("Talk to an assistant"), None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the computers that a Thread can be started on, to pick one (`New Thread on computer...`, b3539). `nothing` is what is said when there are none, and why.
@@ -6277,6 +6316,9 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Command(Command::RestartAgent) => return "palette-restart-agent".to_string(),
         // `ctl palette-connection-help`: the row that opens the sheet for the Thread in front; not counted among the commands either.
         Choice::Command(Command::ConnectionHelp) => return "palette-connection-help".to_string(),
+        // `ctl palette-new-assistant` and `ctl palette-talk-to-assistant`: the rows of the assistants; not counted among the commands either, so that the names of the rows after them do not move.
+        Choice::Command(Command::NewAssistant) => return "palette-new-assistant".to_string(),
+        Choice::Command(Command::TalkToAssistant) => return "palette-talk-to-assistant".to_string(),
         Choice::Scheme(_) => "scheme",
         Choice::Style(_) => "style",
         Choice::Pick { .. } => "value",
@@ -6300,6 +6342,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         // `ctl palette-task-0`: the rows of what was found in the tasks of assistants (`=`), in the order they are listed.
         #[cfg(test)] // task seam
         Choice::Task(_) => "task",
+        // `ctl palette-assistant-0`: the rows of `Talk to assistant...`, in the order the sidebar lists them.
+        Choice::Assistant(_) => "assistant",
         // `ctl palette-move-pane-to-0`: the rows of `Move pane to tab...`, the other tabs in the order of the row; `ctl palette-move-pane-to-new` is the row that a typed name makes at the foot of that list.
         Choice::MovePaneTo { .. } => "move-pane-to",
         Choice::MovePaneToNewTab { .. } => return "palette-move-pane-to-new".to_string(),
@@ -6516,6 +6560,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         // A task wears the mark of the agent that was given it, as the words found in a Thread wear the mark of the Thread's agent.
         #[cfg(test)] // task seam
         Choice::Task(hit) => crate::mark::auto_logo(&hit.executor.agent).unwrap_or(assets::BOT),
+        Choice::Assistant(_) => assets::BOT,
         // A row of a plugin's list wears the picture that the plugin named for it (`Entry::logo`), and this one when it named none.
         Choice::PromptItem(_) => assets::CHEVRON_RIGHT,
         Choice::PromptOther => assets::PLUS,
@@ -6861,6 +6906,7 @@ impl Palette {
             Choice::RecentDirectory(_) => vec![(ENTER, tr_const!("go"))],
             Choice::MoveTabTo { .. } | Choice::MovePaneTo { .. } => vec![(ENTER, tr_const!("move here"))],
             Choice::ContinueIn { .. } => vec![(ENTER, tr_const!("continue here"))],
+            Choice::Assistant(_) => vec![(ENTER, tr_const!("talk"))],
             Choice::MovePaneToNewTab { .. } => vec![(ENTER, tr_const!("new tab"))],
             // The page is for reading: the one key it has is the one that leaves it.
             Choice::KeyHelp(_) => vec![(ENTER, tr_const!("close"))],
@@ -7785,7 +7831,8 @@ mod tests {
         // MENDED to the new fact (b5118): forty-six with `Move pane to tab...`, which shows the other tabs of the window, to pick the one to move the pane to.
         // MENDED to the new fact: forty-seven with `Go to folder in new tab...`, which lists the folders under a typed path, to pick the one to open in a new tab.
         // MENDED to the new fact: forty-nine with `Close a port forward...` and `Keep a port forward...`, which list the port forwards of the Computer that are open (or that were made on demand), to pick one.
-        assert_eq!(lists.len(), 49);
+        // MENDED to the new fact: fifty with `Talk to assistant...`, which lists the assistants that are in use, to pick the one whose Thread to open.
+        assert_eq!(lists.len(), 50);
         for command in [
             Command::ClosePortForward,
             Command::KeepPortForward,
@@ -7834,6 +7881,7 @@ mod tests {
             Command::ChangeFontStyle,
             Command::ShowKeyboardShortcuts,
             Command::NewThreadOnComputer,
+            Command::TalkToAssistant,
             Command::OpenScreenLink,
             Command::MovePutAwayWindows,
         ] {

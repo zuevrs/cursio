@@ -1266,6 +1266,9 @@ impl Workspace {
                     // (`resume_compact_doors.rs`).
                     Command::ResumeAtReset => command.listed_when(crate::os_words::windows_words()) && self.resume_offer(cx).is_some(),
                     Command::CompactContext => command.listed_when(crate::os_words::windows_words()) && self.compact_door(cx) != crate::chat_ui::CompactDoor::Nothing,
+                    // The assistants are this Mac's: another Computer's window has none to make or to talk to. The list is there while one is in use (`assistants.rs`).
+                    Command::NewAssistant => self.machine.is_none(),
+                    Command::TalkToAssistant => self.assistants_are_in_use(),
                     // Over the Thread with the keyboard, where its agent can be begun again or not: the Thread says why where it cannot, and nothing is lost (`resume_compact_doors.rs`).
                     Command::RestartAgent => command.listed_when(crate::os_words::windows_words()) && self.restart_agent_is_listed(),
                     // What a card of the Board has a button for: listed while the Board is open and the card that its keys are on has the button, and over no other card (`overview/acts_by_name.rs`).
@@ -1620,6 +1623,10 @@ impl Workspace {
             Choice::MoveTabTo { tab, root } => self.move_tab_to_project(tab, &root, cx),
             // A project of the page that the line `Continue in project...` of a Thread's menu opens: the Thread goes on there with what was said in it (`thread_attach.rs`).
             Choice::ContinueIn { tab, root } => self.continue_in_project(tab, root, window, cx),
+            // An assistant of the page that `Talk to assistant...` opens: its Thread is opened or gone back to, as a press on its line in the sidebar does (`assistants.rs`).
+            Choice::Assistant(id) => {
+                self.talk_to_assistant(&id, window, cx);
+            }
             // A tab of the page that `Move pane to tab...` opens: the pane goes there as a drop on the tab does; a name typed that no tab has makes a tab of that name for it (`pane_to_tab.rs`, b5118).
             Choice::MovePaneTo { pane, tab } => self.move_pane_picked(pane, tab, window, cx),
             Choice::MovePaneToNewTab { pane, name } => self.move_pane_to_new_tab(pane, &name, window, cx),

@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Denied {
     /// No assistant has this id.
+    #[cfg(test)]
     NoSuchAssistant,
     /// The assistant is archived: it is brought back before it is used.
     Archived,
@@ -46,6 +47,7 @@ pub enum Denied {
 impl std::fmt::Display for Denied {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            #[cfg(test)]
             Denied::NoSuchAssistant => out.write_str("there is no such assistant"),
             Denied::Archived => out.write_str("the assistant is archived: bring it back first"),
             Denied::OtherComputer => out.write_str("the assistant belongs to another Computer"),
@@ -159,6 +161,7 @@ impl Assistant {
     }
 
     /// What each Project that this assistant was allowed in is on the disk now: for a person to see, and mend, before a use is refused for it.
+    #[cfg(test)]
     pub fn allowed_state(&self) -> Vec<(&Allowed, RootState)> {
         self.allowed.iter().map(|one| (one, self.look_at(one))).collect()
     }
@@ -193,11 +196,13 @@ impl Assistant {
 
 impl Snapshot {
     /// Whether the assistant `id` may be used in `folder` of the Computer `host` now (`Assistant::check_use`).
+    #[cfg(test)]
     pub fn clear(&self, id: &AssistantId, host: &str, folder: &Path) -> Result<Cleared, Denied> {
         self.get(id).ok_or(Denied::NoSuchAssistant)?.check_use(host, folder)
     }
 
     /// The assistants in use that may be used in `folder` of the Computer `host` now, in the order they were made, each with what cleared it. The reason that one is left out is `clear`'s.
+    #[cfg(test)]
     pub fn usable_in(&self, host: &str, folder: &Path) -> Vec<(&Assistant, Cleared)> {
         self.assistants.iter().filter_map(|one| one.check_use(host, folder).ok().map(|cleared| (one, cleared))).collect()
     }

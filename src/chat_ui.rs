@@ -487,6 +487,9 @@ mod resume_at;
 pub use resume_at::{ResumeOffer, ResumeState, Said};
 // What started a Thread that an Automation's run made, said in one muted line at the head of the strip under the field (`strip::started_by_words`); the window knows the run.
 mod started_by;
+// An assistant named with `@` in the field: what would be handed over to it, told to the window, which shows it before anything is (`@name`, rows 6 and 7 of the assistants).
+mod hand_over;
+pub use hand_over::Handing;
 // The commands that only the window has, where an agent's screen has them too (`/copy`, b2398): what the `/` menu lists of them and which of the words typed is one; what each does is `slash.rs`.
 mod slash_doors;
 // A long command that is at work is followed: its card shows the line that is being written, with the loops and conditions it stands in pinned over it.
@@ -1080,7 +1083,7 @@ fn offer_icon(offer: &Offer) -> &'static str {
         Offer::Window(_) => assets::HISTORY,
         // Whose it is: the mark of its agent, as the Sessions card and the search wear it.
         Offer::Thread(earlier) => crate::mark::auto_logo(earlier.product.key()).unwrap_or(assets::BOT),
-        Offer::Agent(_) => assets::BOT,
+        Offer::Agent(_) | Offer::Assistant(_) => assets::BOT,
         Offer::Quoting(_) => assets::CHEVRON_LEFT,
         Offer::Passage(_) | Offer::PassageNote(_) => assets::QUOTE,
         Offer::QuoteAdd(_) => assets::PLUS,
@@ -1556,6 +1559,9 @@ pub enum ChatEvent {
     Call(crate::call_panel::CallPanelEvent),
     /// `Get help` on the card of a start that failed or the band of a Thread that ended: the window opens the sheet that explains the connection (`connection_help`), which reads what this Thread shows.
     GetHelp,
+    /// An assistant was chosen in the list of `@`: the window shows what would be handed to it and to whom, and hands over only after a press on that card (`Workspace::show_handover`). Nothing
+    /// in the field was changed or sent.
+    HandOver(Box<Handing>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1692,6 +1698,8 @@ pub struct ChatView {
     resume_source: Option<resume_at::Source>,
     /// What the window says started the run that began this Thread's pane, when an Automation's run did (`started_by.rs`): none where nothing gave it, which says nothing.
     started_source: Option<started_by::Source>,
+    /// The assistants that a message can be handed to from this Thread, as the window knows them (`hand_over.rs`): none where nothing gave it, which offers none.
+    assistants_source: Option<hand_over::Source>,
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
     /// is wanted (see `note_arrivals`).
     arrived: HashMap<usize, (u64, Instant)>,
@@ -2648,6 +2656,7 @@ impl ChatView {
             budget: budget_guard::Memory::of(config_of_the_thread().task_budget()),
             resume_source: None,
             started_source: None,
+            assistants_source: None,
             arrived: HashMap::new(),
             empty: true,
             composing,

@@ -11099,3 +11099,92 @@ You chose {place}, which leads here	Вы выбрали {place}, это ссыл
 New Threads of this project can work there if their agent takes more than one folder: {agents}. Other agents keep to the folder of the project	Новые Треды этого проекта смогут работать там, если их агент берёт больше одной папки: {agents}. Остальные агенты остаются в папке проекта
 Threads that run now, other projects and other computers are not changed	Запущенные Треды, другие проекты и другие компьютеры не меняются
 The disk did not answer in time. Try again	Диск не ответил вовремя. Попробуйте ещё раз
+
+# Assistants: a named helper with a Thread of its own, made from the menu of the plus and opened from the list under the tabs
+This build has no agent called {agent}	В этой сборке нет агента с именем {agent}
+{agent} is switched off	{agent} выключен
+{agent} is signed out	{agent}: вход не выполнен
+{agent} does not start: {why}	{agent} не запускается: {why}
+{agent} cannot go back to a Thread	{agent} не может вернуться к Треду
+{agent} does not offer the model {model}	{agent} не предлагает модель {model}
+Switch it on	Включить
+Install it	Установить
+Repair it	Починить
+Choose a model	Выбрать модель
+Personal	Личный
+No assistant yet: New assistant in the menu of the plus makes one	Ассистентов пока нет: создайте его в меню плюса, строка «Новый ассистент…»
+That assistant is not there any more	Этого ассистента больше нет
+It can work only in a Project that you allow: choose one	Он может работать только в Проекте, который вы разрешите: выберите его
+{name} cannot go back to its Thread with this agent	{name} не может вернуться к своему Треду с этим агентом
+{name} could not be opened	{name} не удалось открыть
+{name} cannot be started as a Thread here	{name} нельзя запустить здесь как Тред
+The assistant could not be tied to this Thread: {fault}	Не удалось связать ассистента с этим Тредом: {fault}
+Put away: it is kept, and can be brought back from the list of the assistants that were put away	Убран: он сохранён, и его можно вернуть из списка убранных ассистентов
+The name "{was}" stays taken by it, so no other assistant gets it by chance	Имя «{was}» остаётся за ним, чтобы другой ассистент не получил его случайно
+{now} talks in its Thread in place of {was}	{now} говорит в его Треде вместо {was}
+{now} begins a new Thread; what was said with {was} stays where {was} keeps it	{now} начинает новый Тред; то, что было сказано с {was}, остаётся там, где {was} его хранит
+{now} does its work in place of {was}	{now} выполняет его работу вместо {was}
+{now} begins its work anew; what {was} did stays where {was} keeps it	{now} начинает его работу заново; сделанное {was} остаётся там, где {was} его хранит
+No longer allowed in {folder}	Больше не разрешён в {folder}
+No longer allowed in {folder}; its Thread there ends, and what was said stays	Больше не разрешён в {folder}; его Тред там заканчивается, а сказанное остаётся
+Allowed in {folder}	Разрешён в {folder}
+It was changed somewhere else meanwhile: close this and open it again	Тем временем его изменили в другом месте: закройте это окно и откройте снова
+It was put away meanwhile: bring it back from the list first	Тем временем его убрали: сначала верните его из списка
+The agent's own choice	Выбор самого агента
+Choose the agent it talks with	Выберите агента, с которым он говорит
+A Project's assistant needs its Project: choose one	Ассистенту Проекта нужен его Проект: выберите его
+{name} is ready. Nothing runs until you open it	{name} готов. Ничего не запустится, пока вы его не откроете
+{name} is changed	{name} изменён
+No agent is installed here yet: add one in Settings, then come back	Здесь пока не установлен ни один агент: добавьте его в Настройках и возвращайтесь
+Ready here	Готов здесь
+Found here. Its sign-in is checked when its Thread starts	Найден здесь. Вход проверится при запуске его Треда
+Personal: yours, in the Projects you allow	Личный: ваш, в Проектах, которые вы разрешите
+A Project's: it opens only there	Проекта: открывается только в нём
+One Project	Один Проект
+Yours: it can be opened in the Projects you allow	Ваш: его можно открыть в Проектах, которые вы разрешите
+It belongs to one Project and opens only there	Он принадлежит одному Проекту и открывается только в нём
+Projects it may work in	Проекты, в которых он может работать
+No Project yet: open a folder first	Проектов пока нет: сначала откройте папку
+None allowed yet: it cannot be opened until you allow one	Пока ничего не разрешено: его нельзя открыть, пока вы не разрешите Проект
+Fewer options	Меньше настроек
+The same agent	Тот же агент
+Model it talks with	Модель, с которой он говорит
+Agent that does its work	Агент, который выполняет его работу
+Model that does its work	Модель, которая выполняет его работу
+New assistant	Новый ассистент
+It has a Thread of its own. Nothing runs until you open it.	У него свой Тред. Ничего не запустится, пока вы его не откроете.
+Role (optional)	Роль (необязательно)
+Opens its Thread with {agent}	Открывает его Тред с {agent}
+{count} more…	Ещё {count}…
+Put away	Убрать
+New assistant…	Новый ассистент…
+Talk to assistant…	Поговорить с ассистентом…
+Talk to an assistant	Поговорить с ассистентом
+talk	поговорить
+assistant assistants new create make add helper specialist role personal project agent thread ask	ассистент ассистенты помощник новый создать добавить специалист роль личный проект агент тред спросить
+assistant assistants talk ask open helper specialist thread chat agent personal project	ассистент ассистенты помощник поговорить спросить открыть специалист тред чат агент личный проект
+assistant helper specialist talk ask open thread chat agent	ассистент помощник специалист поговорить спросить открыть тред чат агент
+Brought back	Возвращён
+Was put away	Убран
+
+# Assistants named with @ in a Thread: what would be handed over, shown on a card before anything is
+Assistant	Ассистент
+Hand over to {name}	Передать: {name}
+Only what is listed here goes. Nothing is sent: it waits on the line of its Thread.	Уйдёт только то, что перечислено здесь. Ничего не отправляется: это ждёт в строке его Треда.
+Works in	Работает в
+Your words	Ваш текст
+Selected text	Выделенный текст
+Hand over	Передать
+It was changed since you looked at it: this is how it is now	Его изменили, пока вы смотрели: вот как он выглядит сейчас
+It was changed since you looked at it: look at it again	Его изменили, пока вы смотрели: посмотрите на него снова
+There is nothing to hand over: write something, select some text or attach a file	Передавать нечего: напишите что-нибудь, выделите текст или прикрепите файл
+The selection is longer than {most} letters: select less of it	Выделение длиннее {most} букв: выделите меньше
+Not allowed in this folder	Не разрешён в этой папке
+It is called {now} now	Теперь его зовут {now}
+That Thread is not there any more	Этого Треда больше нет
+That assistant cannot take it now: look at it again	Сейчас ассистент не может это принять: посмотрите на него снова
+The Thread did not start, so nothing was handed over	Тред не запустился, поэтому ничего не передано
+Handed over: look at it, then send	Передано: посмотрите и отправьте
+{name} is not allowed to work in this folder	{name} не может работать в этой папке
+{name} talks with another agent now: look at it again	{name} теперь говорит с другим агентом: посмотрите на него снова
+{name} cannot go back to that Thread here	{name} не может вернуться к этому Треду здесь

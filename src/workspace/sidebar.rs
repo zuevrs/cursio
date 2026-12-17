@@ -2755,13 +2755,15 @@ impl Workspace {
         let limit_rows = self.list_limit_rows(&limit_lines, width, window);
         // The standing agents stand over the limits, a line `Talk to NAME` for each (`standing_strip.rs`), and take no room where the person has none.
         let standing_lines = self.standing_lines();
+        // The assistants stand over them, a line for each (`assistant_strip.rs`), and take no room where the person has none.
+        let assistant_lines = self.assistant_lines(cx);
         // Where the window conceals the list's title row until the pointer reaches the top (`chrome` is `hover` or `hidden`, `top_room.rs`), the stack of the list begins at the window's top, with the row
         // away AND with it in: the row comes over the stack and nothing under it moves (his A1234c: a stack that went down with the row took the project's chip away from the pointer that came for it).
         // The drawer's head and a list at the right edge are not that row.
         // The rule is the window's (`chrome.applies`) and not the list's own place, so that a list that is going (drawn in the frames of its fold, when the window is already one row) keeps the stack that it had.
         let head_shown = (!in_drawer && !at_right && self.sidebar.chrome.applies() && !crate::caption::windows_window()).then(|| self.sidebar.chrome.shown());
         let head_h = head_shown.map_or(bar_row(), |_| design::list_rest().min(bar_row()));
-        let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
+        let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - assistant_strip::height(assistant_lines.len()) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         let mut says = tab_hook::Says::of(hook.as_ref());
@@ -3417,6 +3419,7 @@ impl Workspace {
         let count = if board_count { self.funnel_count(alerts, window, cx) } else { None };
         let limits = self.list_limits_strip(&limit_lines, &limit_rows, cx);
         let standing = self.standing_strip(&standing_lines, cx);
+        let assistants = self.assistant_strip(&assistant_lines, cx);
         // What the buttons at the right of the foot take, with the gaps between them: what is left of the row is the room of the open field, and where that is too little for the word it says none.
         let right_widths: Vec<f32> = [
             update.as_ref().map(|_| update_notice::chip_width(self.update_mark_count(), update_shown)),
@@ -3554,6 +3557,7 @@ impl Workspace {
                 .child(first)
                 .children(chip_row)
                 .child(scrolling)
+                .children(assistants)
                 .children(standing)
                 .children(limits)
                 .child(foot)
@@ -3800,7 +3804,7 @@ impl Workspace {
                         }),
                 );
             }
-            let (this, view_this, join_this) = (this.clone(), this.clone(), this.clone());
+            let (this, view_this, join_this, assistant_this) = (this.clone(), this.clone(), this.clone(), this.clone());
             menu = menu.separator().item(
                 crate::controls::menu_item(move |_, _| {
                     let look = controls::MenuLook { icon: Some(other_icon), keys: other_keys.map(Into::into), ..Default::default() };
@@ -3810,6 +3814,23 @@ impl Workspace {
                     this.update(cx, |this, cx| this.closed_menu_other(window, cx)).ok();
                 }),
             );
+            // Where an assistant is made (`assistant_sheet.rs`): a named helper with a Thread of its own, for the Projects the person allows. The assistants are this Mac's, so a window of another computer has no line.
+            if joinable {
+                menu = menu.item(
+                    crate::controls::menu_item(move |_, _| {
+                        let look = controls::MenuLook { icon: Some(assets::BOT), ..Default::default() };
+                        probe::named(controls::menu_line(tr!("New assistant\u{2026}"), look, true, theme), || "closed-menu-assistant".to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        assistant_this
+                            .update(cx, |this, cx| {
+                                this.close_tab_menu(window, cx);
+                                this.open_assistant_sheet(None, window, cx);
+                            })
+                            .ok();
+                    }),
+                );
+            }
             // The sessions that run on this computer, to open the agent's own screen on one of them (`card/join.rs`, build273): a window of another computer has none to list.
             if joinable {
                 menu = menu.item(

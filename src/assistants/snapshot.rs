@@ -61,6 +61,7 @@ impl Snapshot {
     }
 
     /// Rows of the file that no assistant could be made of, as they were found: nothing in them is used, and nothing in them is lost.
+    #[cfg(test)]
     pub fn unread(&self) -> &[Value] {
         &self.unread
     }

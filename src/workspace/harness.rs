@@ -45,6 +45,10 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
+        // The sheet that makes or changes an assistant, when the keyboard is in one of its fields.
+        if self.assistant_sheet_type(text, window, cx) {
+            return;
+        }
         // The page of the window with no tab has the keyboard: the words start the conversation of the tab that it opens (`start_tab`). The page asks this window for its tiles, and
         // the window is being updated now, so the words are given to the page when that update is over.
         if self.is_empty_window()

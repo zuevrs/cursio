@@ -99,6 +99,7 @@ impl Snapshot {
     }
 
     /// Lets go of the assistant `id`, that was put away, as the caller saw it at revision `seen`: it is removed, and so is what it held. One that is in use is not let go of; it is put away first.
+    #[cfg(test)]
     pub fn let_go(&mut self, id: &AssistantId, seen: u64) -> Result<(), Fault> {
         let at = self.assistants.iter().position(|one| &one.id == id).ok_or_else(|| Fault::Unknown(id.clone()))?;
         let one = &self.assistants[at];

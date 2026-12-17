@@ -63,7 +63,7 @@ fn the_profiles_stand_under_the_closed_tabs_and_over_the_other_kind_of_tab_in_th
     let lines = drawn(cx, handle, "closed-menu");
     assert_eq!(
         lines,
-        ["closed-menu", "closed-menu-customize", "closed-menu-join", "closed-menu-none", "closed-menu-profile-0", "closed-menu-profile-1", "closed-menu-terminal"],
+        ["closed-menu", "closed-menu-assistant", "closed-menu-customize", "closed-menu-join", "closed-menu-none", "closed-menu-profile-0", "closed-menu-profile-1", "closed-menu-terminal"],
         "Review and Quick fix; the profile that names no agent of the nine is not listed at all"
     );
     assert!(top_of("closed-menu-none") < top_of("closed-menu-profile-0"), "under the closed tabs");

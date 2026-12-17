@@ -1,0 +1,594 @@
+//! The window's side of the assistants a person keeps (`crate::assistants`): what it holds of them, the lines that the sidebar and the list of the palette say, and what a press on one does.
+//!
+//! WHAT IT HOLDS is a reading of the file and the lines made from it, kept for a second: a draw asks at every frame and a frame is no reason to read the disk, to look at an agent or to start
+//! one. The file is looked at from the outside (`Store::stamp`) and read again only when another window wrote it or this one did. How each Thread is doing is read from the panes, which are
+//! already there, at every frame: nothing is polled and nothing is started for a person who is only looking at the list.
+//!
+//! WHAT A PRESS DOES (`talk_to_assistant`) is what `crate::assistants::opening` plans: the Thread that the assistant has in a Project comes to the front where one holds it, goes back to its
+//! conversation where it was closed (the agent's own way of resuming one, also after the window was closed and opened again), or begins a new one the first time, with the agent that it talks with and
+//! no other. Where the agent cannot be used it says what is the matter, and the sheet or the agent's page is the one thing to do about it. A press on the assistant whose Thread is in front goes back
+//! to the place before it, so one press asks and the same press returns.
+//!
+//! THE TIE to the conversation is made once the agent has said its name for it (`assistant_thread_told`, which hears each change of a Thread and looks only at the panes that were begun for an
+//! assistant): a Thread begun for an assistant is a pane like any other until then.
+
+use super::*;
+use crate::agents_health::{self, Found};
+use crate::assistants::agent::{Facts, Next, Part, Why};
+use crate::assistants::binding::Identity;
+use crate::assistants::boundary::Cleared;
+use crate::assistants::id::AssistantId;
+use crate::assistants::lines::{self, Away, Line, Pulse};
+use crate::assistants::opening::{self, Opening};
+use crate::assistants::permit::Refused;
+use crate::assistants::record::{Assistant, Seat};
+use crate::assistants::sheet::Reach;
+use crate::assistants::snapshot::Snapshot;
+use crate::assistants::store::Store;
+use crate::catalogue::{self, Kind as EntryKind, State as AgentStanding};
+use crate::open_door::Said;
+use crate::vendors;
+use std::cell::RefCell;
+use std::time::SystemTime;
+
+/// How long a look at the file and at the agents is kept. The strip asks at every frame.
+const LOOK: Duration = Duration::from_secs(1);
+
+/// A Thread that was begun for an assistant and whose agent has not said its conversation yet.
+struct Pending {
+    pane: PaneId,
+    id: AssistantId,
+    cleared: Cleared,
+    who: Identity,
+}
+
+/// What a press on an assistant comes to (`assistant_act`).
+pub(super) enum Act {
+    /// The Thread in front is the assistant's: the press goes back to the place before it.
+    Back,
+    /// The pane that holds its conversation comes to the front.
+    Front(PaneId),
+    /// The agent goes back to the conversation that the assistant's tie names, in the Project's folder.
+    Resume { name: String, past: crate::sessions::Past },
+    /// A new conversation begins with the agent that it talks with (and its model where it has one), in the Project's folder.
+    Begin { name: String, id: AssistantId, entry: catalogue::Entry, line: String, cleared: Cleared, talks: Seat },
+    /// It was put away: it is brought back, and nothing opens.
+    Restore { id: AssistantId, revision: u64 },
+    /// It is allowed in no Project: the sheet is where one is allowed.
+    Allow(AssistantId),
+    /// Its agent cannot be used: what is the matter, and the one thing to do about it.
+    Repair { words: String, id: AssistantId, next: Next, key: String },
+    /// Nothing opens: the words say why.
+    Refuse(String),
+}
+
+/// What a look at the assistants came to: the reading of the file, the lines of the sidebar made from it and the assistants that were put away.
+#[derive(Clone)]
+pub(super) struct Look {
+    pub(super) snapshot: Rc<Snapshot>,
+    pub(super) lines: Rc<Vec<Line>>,
+    pub(super) away: Rc<Vec<Away>>,
+}
+
+/// When the last look was made and what the file looked like then.
+#[derive(Default)]
+struct Seen {
+    at: Option<Instant>,
+    stamp: Option<(SystemTime, u64)>,
+    look: Option<Look>,
+}
+
+/// What the window keeps of its assistants.
+pub(super) struct Here {
+    /// Where they are kept: a test says another place.
+    pub(super) store: Store,
+    seen: RefCell<Seen>,
+    /// The sheet that makes or changes one, while it is open (`assistant_sheet.rs`).
+    pub(super) sheet: Option<super::assistant_sheet::Sheet>,
+    /// The card of what would be handed to an assistant, while it is open (`handover_card.rs`).
+    pub(super) handing: Option<super::handover_card::Card>,
+    /// The Threads that were begun for an assistant and are not tied yet.
+    pending: Vec<Pending>,
+    /// The stops of the Tab key that the rows of the sidebar have, by the id of the assistant (and `more` for the last row): a row keeps its handle from one frame to the next, so the keyboard stays on it.
+    stops: RefCell<HashMap<String, FocusHandle>>,
+}
+
+impl Here {
+    pub(super) fn new() -> Here {
+        Here { store: Store::here(), seen: RefCell::default(), sheet: None, handing: None, pending: Vec::new(), stops: RefCell::default() }
+    }
+
+    /// The stop of the Tab key of the row `key`: made once and kept.
+    pub(super) fn stop_of(&self, key: &str, cx: &mut Context<Workspace>) -> FocusHandle {
+        self.stops.borrow_mut().entry(key.to_string()).or_insert_with(|| cx.focus_handle().tab_stop(true)).clone()
+    }
+
+    /// The next look reads the file again: this window changed it.
+    pub(super) fn forget(&self) {
+        *self.seen.borrow_mut() = Seen::default();
+    }
+}
+
+/// Whose an assistant is, as a row says it where two share a name and as the list says it under the name: the Project's folder, or that it is the person's own.
+pub(super) fn whose_words(reach: Reach, place: &str) -> String {
+    match reach {
+        Reach::Project => place.to_string(),
+        Reach::Personal => tr!("Personal").to_string(),
+    }
+}
+
+/// How the dot of a line is drawn for how the Thread stands: the look that the rail has for the same word.
+pub(super) fn look_of(pulse: Pulse) -> rail::Look {
+    match pulse {
+        Pulse::Quiet => rail::Look::Idle,
+        Pulse::Working => rail::Look::Working,
+        Pulse::Waiting => rail::Look::Waiting,
+        Pulse::Done => rail::Look::Done,
+        Pulse::Failed => rail::Look::Error,
+    }
+}
+
+/// What stops an agent, in the window's words (the data layer's own are plain English, for a log and a test).
+pub(super) fn why_words(why: &Why, agent: &str) -> String {
+    match why {
+        Why::UnknownAgent { .. } => tr_f!("This build has no agent called {agent}", agent = agent),
+        Why::SwitchedOff => tr_f!("{agent} is switched off", agent = agent),
+        Why::NotInstalled => tr_f!("{agent} is not installed", agent = agent),
+        Why::SignedOut => tr_f!("{agent} is signed out", agent = agent),
+        Why::Faulty { why, .. } => tr_f!("{agent} does not start: {why}", agent = agent, why = why),
+        Why::Cannot(_) => tr_f!("{agent} cannot go back to a Thread", agent = agent),
+        Why::ModelNotOffered { model } => tr_f!("{agent} does not offer the model {model}", agent = agent, model = model),
+    }
+}
+
+/// What a refusal of a use says, in the words of the window, for the assistant `name` whose agent is called `agent`.
+pub(super) fn refused_words(refused: &Refused, name: &str, agent: &str) -> String {
+    match refused {
+        Refused::Assistant(_) => tr!("That assistant is not there any more").to_string(),
+        Refused::Place(_) => tr_f!("{name} is not allowed to work in this folder", name = name),
+        Refused::OtherAgent { .. } => tr_f!("{name} talks with another agent now: look at it again", name = name),
+        Refused::Agent(blocked) => format!("{name}: {}", why_words(&blocked.why, agent)),
+        Refused::Binding(_) => tr_f!("{name} cannot go back to that Thread here", name = name),
+    }
+}
+
+/// The one thing to do about it, as a button says it.
+pub(super) fn next_words(next: Next) -> &'static str {
+    match next {
+        Next::PickAgent => tr!("Choose an agent"),
+        Next::TurnOn => tr!("Switch it on"),
+        Next::Install => tr!("Install it"),
+        Next::SignIn => tr!("Sign in"),
+        Next::Repair => tr!("Repair it"),
+        Next::PickModel => tr!("Choose a model"),
+    }
+}
+
+/// How loud a pulse is: what asks first, then what failed, then what finished, then what carries on.
+fn loud(pulse: Pulse) -> u8 {
+    match pulse {
+        Pulse::Waiting => 0,
+        Pulse::Failed => 1,
+        Pulse::Done => 2,
+        Pulse::Working => 3,
+        Pulse::Quiet => 4,
+    }
+}
+
+/// How the Thread in a pane stands, read from what the pane already holds.
+fn pulse_of(pane: &Pane, terminal: &Terminal) -> Pulse {
+    let chat = terminal.chat();
+    let ended = chat.is_some_and(|chat| chat.over);
+    if !ended && (terminal.ask.is_some() || chat.is_some_and(|chat| chat.asked().is_some())) {
+        return Pulse::Waiting;
+    }
+    if !ended && chat.is_some_and(|chat| chat.working.is_some() && !chat.login) {
+        return Pulse::Working;
+    }
+    match terminal.status.as_ref().map(|status| status.state) {
+        Some(AgentState::Waiting) if !ended => Pulse::Waiting,
+        Some(AgentState::Working) if !ended => Pulse::Working,
+        Some(AgentState::Error) if pane.attention => Pulse::Failed,
+        Some(AgentState::Done) if pane.attention => Pulse::Done,
+        _ => Pulse::Quiet,
+    }
+}
+
+impl Workspace {
+    /// The assistants that are in use, the lines that say them and the ones that were put away, as of a look that is at most a second old. The file is read again when it is not as it was (another
+    /// window wrote it) and the agents are looked at again each time, which costs nothing: what the window already holds is read, and no program is run.
+    pub(super) fn assistants_seen(&self) -> Look {
+        let here = &self.assistants;
+        let stamp = here.store.stamp();
+        let kept = {
+            let seen = here.seen.borrow();
+            match (&seen.look, seen.at) {
+                (Some(look), Some(at)) if at.elapsed() < LOOK => return look.clone(),
+                (Some(look), Some(_)) if seen.stamp == stamp => Some(look.snapshot.clone()),
+                _ => None,
+            }
+        };
+        let snapshot = kept.unwrap_or_else(|| Rc::new(here.store.read()));
+        let healths = self.assistant_healths(&snapshot);
+        let lines = lines::lines(&snapshot, |one| one.standing(Part::Talks, &Self::assistant_facts(&healths, one)), |_| Pulse::Quiet);
+        let look = Look { away: Rc::new(lines::away(&snapshot)), lines: Rc::new(lines), snapshot };
+        *here.seen.borrow_mut() = Seen { at: Some(Instant::now()), stamp, look: Some(look.clone()) };
+        look
+    }
+
+    /// What the window knows of each agent that an assistant in use talks with: how it stands (`standing_in_window`, which reads what the window already holds and touches no disk) and
+    /// whether the person switched it off in the menu of the plus.
+    pub(super) fn assistant_healths(&self, snapshot: &Snapshot) -> HashMap<String, (agents_health::Health, bool)> {
+        let mut made = HashMap::new();
+        for one in snapshot.active() {
+            let key = one.seat_for(Part::Talks).agent.clone();
+            if made.contains_key(&key) {
+                continue;
+            }
+            if let Some(known) = self.assistant_health_of(&key) {
+                made.insert(key, known);
+            }
+        }
+        made
+    }
+
+    /// The facts of one agent by the key of its card, and whether it is switched off. None for a key that no card has, and for an agent that the catalogue does not list.
+    pub(super) fn assistant_health_of(&self, key: &str) -> Option<(agents_health::Health, bool)> {
+        let vendor = vendors::by_key(key).filter(|id| id.spec().key == key)?;
+        let merged = catalogue::merged(&self.config);
+        let entry = merged.entries.iter().find(|entry| entry.kind == EntryKind::Acp && vendors::by_name(&entry.name) == Some(vendor))?;
+        let state = self.standing_in_window(entry);
+        let found = Found {
+            here: state.can_start(),
+            signed_in: match &state {
+                AgentStanding::Ready => Some(true),
+                AgentStanding::NeedsSignIn => Some(false),
+                _ => None,
+            },
+            broken: match &state {
+                AgentStanding::Failed(why) => Some(why.clone()),
+                _ => None,
+            },
+            ..Found::default()
+        };
+        Some((agents_health::judge(vendor.spec(), &found, cfg!(windows)), self.config.agent_menu.is_hidden(&entry.id)))
+    }
+
+    /// The facts that stand for the agent that `one` talks with.
+    pub(super) fn assistant_facts<'a>(healths: &'a HashMap<String, (agents_health::Health, bool)>, one: &Assistant) -> Facts<'a> {
+        match healths.get(&one.seat_for(Part::Talks).agent) {
+            Some((health, off)) => Facts { health: Some(health), switched_off: *off, ..Facts::default() },
+            None => Facts::default(),
+        }
+    }
+
+    /// `then` with the facts that stand for the agent with this key, read now.
+    pub(super) fn with_agent_facts<R>(&self, key: &str, then: impl FnOnce(&Facts) -> R) -> R {
+        let health = self.assistant_health_of(key);
+        match &health {
+            Some((health, off)) => then(&Facts { health: Some(health), switched_off: *off, ..Facts::default() }),
+            None => then(&Facts::default()),
+        }
+    }
+
+    /// How each assistant's Thread is doing, from the panes that hold one: the pane whose agent said the conversation that a binding names, or that was begun for the assistant and has not
+    /// said it yet. Where an assistant has several, what asks is what is said.
+    pub(super) fn assistant_pulses(&self, snapshot: &Snapshot, cx: &gpui_kit::App) -> HashMap<AssistantId, Pulse> {
+        let mut by_conversation: HashMap<&str, &AssistantId> = HashMap::new();
+        for one in snapshot.active() {
+            for binding in one.bindings.iter().filter(|binding| binding.is_active()) {
+                if let Some(conversation) = binding.conversation.as_deref() {
+                    by_conversation.insert(conversation, &one.id);
+                }
+            }
+        }
+        let mut said: HashMap<AssistantId, Pulse> = HashMap::new();
+        for (pane_id, pane) in &self.panes {
+            let terminal = pane.terminal.read(cx);
+            let whose = terminal
+                .session()
+                .and_then(|session| by_conversation.get(session).copied())
+                .or_else(|| self.assistants.pending.iter().find(|waiting| waiting.pane == *pane_id).map(|waiting| &waiting.id));
+            let Some(whose) = whose else { continue };
+            let pulse = pulse_of(pane, terminal);
+            let slot = said.entry(whose.clone()).or_insert(Pulse::Quiet);
+            if loud(pulse) < loud(*slot) {
+                *slot = pulse;
+            }
+        }
+        said
+    }
+
+    /// The lines of the sidebar as this frame has them: the lines of the look, each with how its Thread is doing now. A window of another Computer has none: the assistants are this Mac's.
+    pub(super) fn assistant_lines(&self, cx: &gpui_kit::App) -> Vec<Line> {
+        if self.machine.is_some() {
+            return Vec::new();
+        }
+        let look = self.assistants_seen();
+        if look.lines.is_empty() {
+            return Vec::new();
+        }
+        let pulses = self.assistant_pulses(&look.snapshot, cx);
+        look.lines.iter().cloned().map(|line| Line { pulse: pulses.get(&line.id).copied().unwrap_or(Pulse::Quiet), ..line }).collect()
+    }
+
+    /// Whether the person has any assistant, one that was put away included (what lists `Talk to assistant...`, where the ones that were put away are brought back).
+    pub(super) fn assistants_are_in_use(&self) -> bool {
+        if self.machine.is_some() {
+            return false;
+        }
+        let look = self.assistants_seen();
+        !look.lines.is_empty() || !look.away.is_empty()
+    }
+
+    /// The assistant whose Thread has the keyboard, where one does.
+    pub(super) fn assistant_in_front(&self, cx: &gpui_kit::App) -> Option<AssistantId> {
+        let pane = self.tabs.get(self.active).map(|tab| tab.focused)?;
+        self.assistant_of_pane(pane, &self.assistants_seen().snapshot, cx)
+    }
+
+    /// The assistant whose Thread `pane` is: the one whose tie names the conversation that the pane's agent said, or that the pane was begun for and has not said its conversation yet.
+    pub(super) fn assistant_of_pane(&self, pane: PaneId, snapshot: &Snapshot, cx: &gpui_kit::App) -> Option<AssistantId> {
+        let session = self.panes.get(&pane)?.terminal.read(cx).session().map(str::to_string);
+        let tied = session.and_then(|session| {
+            snapshot
+                .active()
+                .find(|one| one.bindings.iter().any(|binding| binding.is_active() && binding.conversation.as_deref() == Some(session.as_str())))
+                .map(|one| one.id.clone())
+        });
+        tied.or_else(|| self.assistants.pending.iter().find(|waiting| waiting.pane == pane).map(|waiting| waiting.id.clone()))
+    }
+
+    /// The list of the palette: the assistants that are in use, in the order of the sidebar, to open the Thread of the one that is picked.
+    pub(super) fn open_assistant_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        let mut entries: Vec<Entry> = self
+            .assistant_lines(cx)
+            .iter()
+            .map(|line| Entry::assistant(line.id.as_str(), &line.name, format!("{} \u{b7} {}", whose_words(line.reach, &line.place), line.agent)))
+            .collect();
+        // The ones that were put away come last: a pick brings one back and opens nothing.
+        let put_away = tr!("Was put away").to_string();
+        entries.extend(self.assistants_seen().away.iter().map(|gone| Entry::assistant(gone.id.as_str(), &gone.name, format!("{put_away} \u{b7} {}", whose_words(gone.reach, &gone.place)))));
+        let nothing = tr!("No assistant yet: New assistant in the menu of the plus makes one").to_string();
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::assistants(entries, nothing, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+
+    /// The corner of the pane in front says why nothing opened, and that is what is answered.
+    fn assistant_cannot(&mut self, words: String, cx: &mut Context<Self>) -> Said {
+        self.say_here(words.clone(), true, cx);
+        Said::Refused(words)
+    }
+
+    /// The folder that an assistant is opened in: the Project of the folder that the person is in, where the assistant is allowed there; else the one Project it has, or the one it was
+    /// last tied in. None where it is allowed in no Project, for a Project is what it needs to work in.
+    fn assistant_folder(&self, one: &Assistant, cx: &gpui_kit::App) -> Option<PathBuf> {
+        let roots: Vec<PathBuf> = one.allowed.iter().map(|allowed| PathBuf::from(&allowed.root)).collect();
+        let here = self.memory_key_of(self.current_directory(cx).as_deref());
+        if let Some(here) = here.as_ref().filter(|here| roots.iter().any(|root| root == *here)) {
+            return Some(here.clone());
+        }
+        let tied = one
+            .bindings
+            .iter()
+            .filter(|binding| binding.is_active() && binding.part == Part::Talks)
+            .filter_map(|binding| one.allowed.iter().find(|allowed| allowed.project == binding.project))
+            .map(|allowed| PathBuf::from(&allowed.root))
+            .next();
+        tied.or_else(|| roots.into_iter().next())
+    }
+
+    /// What a press on an assistant comes to, decided from what the window holds. Nothing is started, opened or written here, so that looking at the assistants costs no agent, and a test reads
+    /// the decision without one being started.
+    pub(super) fn assistant_act(&self, id: &str, cx: &gpui_kit::App) -> Act {
+        let gone = || Act::Refuse(tr!("That assistant is not there any more").to_string());
+        let Some(id) = AssistantId::parse(id) else { return gone() };
+        if self.machine.is_some() {
+            return Act::Refuse(tr!("Not available while this window shows another Computer").to_string());
+        }
+        // The press on the assistant whose Thread is in front goes back to the place before it.
+        if self.assistant_in_front(cx).as_ref() == Some(&id) {
+            return Act::Back;
+        }
+        let snapshot = self.assistants.store.read();
+        let Some(one) = snapshot.get(&id).cloned() else { return gone() };
+        if !one.is_active() {
+            return Act::Restore { id, revision: one.revision };
+        }
+        let Some(folder) = self.assistant_folder(&one, cx) else { return Act::Allow(id) };
+        // A Thread that was begun for it and has not said its conversation yet is the one that opens: a second press does not begin another agent.
+        if let Some(waiting) = self.assistants.pending.iter().find(|waiting| waiting.id == id && self.panes.contains_key(&waiting.pane)) {
+            return Act::Front(waiting.pane);
+        }
+        let key = one.seat_for(Part::Talks).agent.clone();
+        let health = self.assistant_health_of(&key);
+        let facts = match &health {
+            Some((health, off)) => Facts { health: Some(health), switched_off: *off, ..Facts::default() },
+            None => Facts::default(),
+        };
+        match opening::plan(&snapshot, &id, "", &folder, &facts) {
+            Opening::Stopped(Refused::Agent(blocked)) => {
+                let words = format!("{}: {}", one.name, why_words(&blocked.why, &lines::agent_name(&key)));
+                Act::Repair { words, id, next: blocked.next, key }
+            }
+            Opening::Stopped(other) => Act::Refuse(refused_words(&other, &one.name, &lines::agent_name(&key))),
+            Opening::Resume { cleared, conversation, .. } => {
+                if let Some(holder) = self.holder_of_session(PaneId::MAX, &conversation, cx) {
+                    return Act::Front(holder.pane);
+                }
+                let product = vendors::by_key(&key).and_then(|vendor| crate::sessions::Product::try_from(vendor).ok());
+                match product {
+                    Some(product) => {
+                        let past = crate::sessions::Past {
+                            product,
+                            id: conversation,
+                            title: one.name.clone(),
+                            cwd: cleared.folder.clone(),
+                            at: SystemTime::now(),
+                            file: None,
+                            archived: false,
+                            named: true,
+                        };
+                        Act::Resume { name: one.name.clone(), past }
+                    }
+                    None => Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name)),
+                }
+            }
+            Opening::Begin { talks, cleared, .. } => match self.assistant_entry(&talks.agent) {
+                Some(entry) => {
+                    let line = match talks.model.as_deref() {
+                        Some(model) => entry.start_line_with_model(model),
+                        None => entry.start_line_with_starts(&self.config),
+                    };
+                    Act::Begin { name: one.name.clone(), id, entry, line, cleared, talks }
+                }
+                None => Act::Refuse(tr_f!("{name} cannot be started as a Thread here", name = one.name)),
+            },
+        }
+    }
+
+    /// A press on the line of an assistant, or a pick in the list: what `assistant_act` decided is done. What is said back is what happened.
+    pub(super) fn talk_to_assistant(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Said {
+        let act = self.assistant_act(id, cx);
+        self.assistant_do(act, window, cx)
+    }
+
+    /// Does what a press came to.
+    pub(super) fn assistant_do(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) -> Said {
+        match act {
+            Act::Back => {
+                self.nav_go(false, window, cx);
+                Said::Went
+            }
+            Act::Front(pane) => self.go_to_pane(pane, window, cx),
+            Act::Restore { id, revision } => {
+                self.restore_assistant(&id, revision, cx);
+                Said::Shown
+            }
+            Act::Allow(id) => {
+                // It has no Project to work in: the sheet is where one is allowed.
+                self.open_assistant_sheet(Some(id), window, cx);
+                let words = tr!("It can work only in a Project that you allow: choose one").to_string();
+                if let Some(sheet) = self.assistants.sheet.as_mut() {
+                    sheet.fault = Some(words.clone());
+                }
+                Said::Refused(words)
+            }
+            Act::Repair { words, id, next, key } => {
+                let said = self.assistant_cannot(words, cx);
+                self.assistant_repair(&id, next, &key, window, cx);
+                said
+            }
+            Act::Refuse(words) => self.assistant_cannot(words, cx),
+            Act::Resume { name, past } => match self.resume_found_pane(&past, true, false, window, cx) {
+                Some(_) => {
+                    self.name_front_tab(&name);
+                    Said::Opened
+                }
+                None => self.assistant_cannot(tr_f!("{name} could not be opened", name = name), cx),
+            },
+            Act::Begin { name, id, entry, line, cleared, talks } => {
+                match self.start_thread_tab(Some(cleared.folder.clone()), &entry, line, window, cx) {
+                    Some(pane) => {
+                        self.name_front_tab(&name);
+                        let who = Identity { host: String::new(), agent: talks.agent.clone(), account: String::new() };
+                        self.assistants.pending.push(Pending { pane, id, cleared, who });
+                        Said::Opened
+                    }
+                    None => self.assistant_cannot(tr_f!("{name} could not be opened", name = name), cx),
+                }
+            }
+        }
+    }
+
+    /// The catalogue's entry for the agent with this card key, that a Thread can be started with.
+    fn assistant_entry(&self, key: &str) -> Option<catalogue::Entry> {
+        let vendor = vendors::by_key(key).filter(|id| id.spec().key == key)?;
+        let merged = catalogue::merged(&self.config);
+        merged.entries.iter().find(|entry| entry.kind == EntryKind::Acp && vendors::by_name(&entry.name) == Some(vendor) && self.standing_in_window(entry).can_start()).cloned()
+    }
+
+    /// The tab in front is called by the assistant's name, as a tab of a hand-off is called by where it went.
+    fn name_front_tab(&mut self, name: &str) {
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.name = Some(name.to_string());
+        }
+    }
+
+    /// A Thread said something: where it was begun for an assistant and its agent has said its conversation, the assistant is tied to it, once. The same Thread saying it again changes nothing, and a
+    /// Thread that was not begun for an assistant is not looked at beyond this one question.
+    pub(super) fn assistant_thread_told(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        let Some(at) = self.assistants.pending.iter().position(|waiting| waiting.pane == pane) else { return };
+        let Some(session) = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).session().map(str::to_string)) else { return };
+        let waiting = self.assistants.pending.remove(at);
+        match opening::remember(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session) {
+            Ok(_) => {
+                self.assistants.forget();
+                cx.notify();
+            }
+            Err(fault) => self.say_here(tr_f!("The assistant could not be tied to this Thread: {fault}", fault = fault.to_string()), true, cx),
+        }
+    }
+
+    /// A Thread of an assistant was asked to begin a new conversation (`ChatEvent::NewChat`: the agent could not go back to the one it had): the tie to the old one ends, so that the next
+    /// opening begins a new conversation and ties to it. The old conversation is not touched, and nothing of it is carried over.
+    pub(super) fn assistant_thread_left(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else { return };
+        let (session, folder) = {
+            let terminal = terminal.read(cx);
+            (terminal.session().map(str::to_string), terminal.cwd.clone())
+        };
+        let Some(session) = session else { return };
+        let snapshot = self.assistants.store.read();
+        let tie = snapshot.active().find_map(|one| {
+            one.bindings.iter().find(|binding| binding.is_active() && binding.conversation.as_deref() == Some(session.as_str())).map(|binding| (one.clone(), binding.id.clone()))
+        });
+        let Some((one, binding)) = tie else { return };
+        if let Err(fault) = opening::start_over(&self.assistants.store, &one.id, &binding) {
+            self.say_here(fault.to_string(), true, cx);
+            return;
+        }
+        // The conversation that this pane begins next is the assistant's, once the agent names it.
+        if let Some(folder) = folder
+            && let Ok(cleared) = one.check_use("", &folder)
+        {
+            let who = Identity { host: String::new(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
+            self.assistants.pending.push(Pending { pane, id: one.id.clone(), cleared, who });
+        }
+        self.assistants.forget();
+        cx.notify();
+    }
+
+    /// The one thing to do about an agent that cannot be used, as a press on the line's repair says it: the agent's own page of Settings for what is installed, signed in or mended, and the sheet
+    /// for the choice of another agent or model.
+    pub(super) fn assistant_repair(&mut self, id: &AssistantId, next: Next, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match (next, vendors::by_key(key)) {
+            (Next::Install | Next::SignIn | Next::TurnOn | Next::Repair, Some(vendor)) => cx.emit(WorkspaceEvent::AgentSettings(vendor)),
+            _ => self.open_assistant_sheet(Some(id.clone()), window, cx),
+        }
+    }
+
+    /// Puts the assistant away: it is kept whole and is out of the lines and the list until it is brought back. The conversations are not touched.
+    pub(super) fn archive_assistant(&mut self, id: &AssistantId, seen: u64, cx: &mut Context<Self>) {
+        match self.assistants.store.archive(id, seen) {
+            Ok(()) => self.say_plain_here(tr!("Put away: it is kept, and can be brought back from the list of the assistants that were put away").to_string(), cx),
+            Err(fault) => self.say_here(fault.to_string(), true, cx),
+        }
+        self.assistants.forget();
+        cx.notify();
+    }
+
+    /// Brings an assistant that was put away back, with its name; where another took the name meanwhile the sheet says so and the person chooses another.
+    pub(super) fn restore_assistant(&mut self, id: &AssistantId, seen: u64, cx: &mut Context<Self>) {
+        match self.assistants.store.restore(id, seen, None) {
+            Ok(()) => self.say_plain_here(tr!("Brought back").to_string(), cx),
+            Err(fault) => self.say_here(fault.to_string(), true, cx),
+        }
+        self.assistants.forget();
+        cx.notify();
+    }
+}

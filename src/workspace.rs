@@ -1518,6 +1518,16 @@ mod list_limits;
 mod list_limits_window_tests;
 // The standing agents at the foot of the tab list, a line `Talk to NAME` for each Automation that starts an agent, made as the strip of the limits is: its rule and the action of a press.
 mod standing_strip;
+// The assistants a person keeps (`crate::assistants`): what the window holds of them, the lines under the tabs, and what a press on one does; the sheet that makes or changes one; the strip that lists them.
+mod assistant_sheet;
+mod assistant_strip;
+mod assistants;
+#[cfg(all(test, feature = "offscreen"))]
+mod assistants_tests;
+// What would be handed to an assistant named with `@` in a Thread, shown on a card before anything is handed over.
+mod handover_card;
+#[cfg(all(test, feature = "offscreen"))]
+mod handover_card_tests;
 // A Thread with no project works in a folder made for it, and a line of its tab's menu turns that folder into a project (`scratch_threads`).
 mod thread_scratch;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3672,6 +3682,8 @@ pub struct Workspace {
     task_runs: crate::worktree::run::Runs,
     /// The command lines of the keys that run a program that were said yes to, and the question that is open (`key_run.rs`; kept in the layout file).
     key_run: key_run::Here,
+    /// The assistants that the person keeps, the sheet that makes one and the Threads that were begun for one (`assistants.rs`).
+    assistants: assistants::Here,
     /// What each new Thread's chip says of where its work will run, and what git said of the folders it looked at (`isolation.rs`).
     isolation: isolation::State,
     /// The editor that a door to the editor started last (`editor_door.rs`): what Auto takes first. Kept in the layout file (`State::last_editor`),
@@ -4640,6 +4652,14 @@ impl Render for Workspace {
         // The question that the first run of a line of a key that runs a program asks (`key_run.rs`): over the panes, under the menus.
         if let Some(ask) = self.render_key_run_ask((f32::from(viewport.width), f32::from(viewport.height)), cx) {
             root = root.child(ask);
+        }
+        // The sheet that makes an assistant or changes one (`assistant_sheet.rs`): over the panes, under the menus.
+        if let Some(sheet) = self.render_assistant_sheet((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
+            root = root.child(sheet);
+        }
+        // The card of what would be handed to an assistant named with `@` (`handover_card.rs`): over the panes, under the menus.
+        if let Some(card) = self.render_handover_card((f32::from(viewport.width), f32::from(viewport.height)), cx) {
+            root = root.child(card);
         }
         // The question that closing a tab or a pane with a busy agent asks (`close_ask.rs`): over the panes, under the menus.
         if let Some(ask) = self.render_close_ask((f32::from(viewport.width), f32::from(viewport.height)), cx) {
