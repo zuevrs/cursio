@@ -14,7 +14,7 @@ use crate::workspace::popover_kit;
 use gpui_kit::TestAppContext;
 
 fn asked(body: &[&str], options: &[&str]) -> Asked {
-    Asked { body: body.iter().map(|line| line.to_string()).collect(), options: crate::waiting::choices(options), thread: true }
+    Asked { body: body.iter().map(|line| line.to_string()).collect(), options: crate::waiting::choices(options), thread: true, number: Some(1) }
 }
 
 #[test]

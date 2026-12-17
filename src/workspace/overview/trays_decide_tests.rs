@@ -101,10 +101,11 @@ fn an_offer_that_no_agent_in_the_window_can_take_opens_the_tab_as_ever(cx: &mut 
     });
     open(cx, &opened);
     ChatView::forget_told();
-    // a Terminal agent's offer for a pane that is gone, and a Thread's offer for a pane whose Thread does not take it (it asks nothing)
+    // a Terminal agent's offer for a pane that is gone, and a Thread's offer for a pane that has no Thread in it (a Thread that is there and asks
+    // nothing now is another case: the card says so and the Board stays, `board_ask_checks_tests.rs`)
     for (ix, pane, thread) in [(0, 999, false), (0, 350, true)] {
         opened.2.update(cx, |ws, _| ws.active = 1);
-        let pressed = Pressed { option: 0, risk: crate::waiting::Risk::Allow, label: "Yes".to_string(), thread };
+        let pressed = Pressed { option: 0, risk: crate::waiting::Risk::Allow, label: "Yes".to_string(), thread, ask: thread.then_some(1) };
         opened.1.update(cx, |_, window, cx| opened.2.update(cx, |ws, cx| ws.board_choose(ix, Some(pane), &pressed, window, cx))).expect("the window is open");
         assert_eq!(opened.2.read_with(cx, |ws, _| ws.active), 0, "the press on the card took the person to its tab");
     }

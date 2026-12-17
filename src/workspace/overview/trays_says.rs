@@ -17,6 +17,8 @@ pub(super) struct Asked {
     pub(super) options: Vec<crate::waiting::Choice>,
     /// A Thread (its own buttons can be pressed from here: `ChatView::answer_from_board`) and not a Terminal, whose dialog is on its screen.
     pub(super) thread: bool,
+    /// The Thread's number for the ask that the card was drawn for: a press is given only to that very ask (`ChatView::answer_from_board`), never to the one that came after it.
+    pub(super) number: Option<u64>,
 }
 
 impl Asked {
@@ -118,6 +120,10 @@ impl Workspace {
         let agent = self.card_agent(pane, agents)?;
         let item = self.waiting_items_of(agent, cx).into_iter().next()?;
         let thread = item.source == Source::Acp;
+        let number = match item.route {
+            crate::waiting::Route::Acp { ask, .. } if thread => Some(ask),
+            _ => None,
+        };
         let mut options = item.options.clone();
         if options.is_empty()
             && let Some(menu) = self.pane_screen_marked(pane, cx).as_deref().and_then(crate::menu::find)
@@ -139,7 +145,7 @@ impl Workspace {
                 body = details;
             }
         }
-        Some(Asked { body, options, thread })
+        Some(Asked { body, options, thread, number })
     }
 
     /// What the Thread of a pane was asked last, on one line, for a card to be titled by (`card_title_words`).

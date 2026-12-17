@@ -230,23 +230,31 @@ pub const OFFER_LETTERS: usize = 26;
 pub struct Offers {
     options: Vec<Choice>,
     thread: bool,
+    /// The Thread's number of the ask that these offers are of: a press is given only to that very ask, never to the one that came after it.
+    ask: Option<u64>,
 }
 
 /// An offer of an ask that was pressed in the bar: its place in the agent's list, how much it costs to say yes, the words it was drawn
 /// with (what the window checks a Terminal agent's dialog against before it types), and whether the ask is a Thread's or a Terminal
-/// agent's. It is what the Board's card makes of the same press (`Pressed`), in plain fields, because the chat knows no panes.
+/// agent's, and for a Thread the ask that it was drawn for. It is what the Board's card makes of the same press (`Pressed`), in plain fields, because the chat knows no panes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Press {
     pub option: usize,
     pub risk: Risk,
     pub label: String,
     pub thread: bool,
+    pub ask: Option<u64>,
 }
 
 impl Offers {
     /// The offers of an ask in the agent's order, or none when it made none.
     pub fn new(options: Vec<Choice>, thread: bool) -> Option<Offers> {
-        (!options.is_empty()).then_some(Offers { options, thread })
+        (!options.is_empty()).then_some(Offers { options, thread, ask: None })
+    }
+
+    /// The same offers, drawn for the ask `ask` of a Thread (`Press::ask`).
+    pub fn for_ask(self, ask: Option<u64>) -> Offers {
+        Offers { ask, ..self }
     }
 
     /// The offers, in the agent's order.
@@ -269,7 +277,7 @@ impl Offers {
     /// The press of the offer at `at`, as the card of the same ask makes it; none for a place the list does not have.
     pub fn press(&self, at: usize) -> Option<Press> {
         let choice = self.options.get(at)?;
-        Some(Press { option: at, risk: choice.risk, label: choice.label.clone(), thread: self.thread })
+        Some(Press { option: at, risk: choice.risk, label: choice.label.clone(), thread: self.thread, ask: self.ask })
     }
 }
 
@@ -1207,7 +1215,7 @@ mod tests {
         let ask = offers(&["Allow once", "Allow always", "Reject"], true).expect("offers");
         let want = [(0, Risk::Allow, "Allow once"), (1, Risk::Always, "Allow always"), (2, Risk::Deny, "Reject")];
         for (at, risk, label) in want {
-            assert_eq!(ask.press(at), Some(Press { option: at, risk, label: label.to_string(), thread: true }));
+            assert_eq!(ask.press(at), Some(Press { option: at, risk, label: label.to_string(), thread: true, ask: None }));
         }
         assert_eq!(ask.press(3), None, "a place the list does not have is no press");
         assert!(!offers(&["Yes"], false).expect("offers").press(0).expect("a press").thread, "a Terminal agent's ask says so");

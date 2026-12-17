@@ -53,7 +53,7 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Wo
     handle
         .update(cx, |_, window, cx| {
             workspace.update(cx, |ws, cx| {
-                let pressed = Pressed { option, risk: crate::waiting::Risk::of(OFFERS[option]), label: OFFERS[option].to_string(), thread: false };
+                let pressed = Pressed { option, risk: crate::waiting::Risk::of(OFFERS[option]), label: OFFERS[option].to_string(), thread: false, ask: None };
                 ws.board_choose(0, Some(pane), &pressed, window, cx);
             })
         })

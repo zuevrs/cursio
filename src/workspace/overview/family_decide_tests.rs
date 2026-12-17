@@ -307,7 +307,7 @@ fn the_bars_rules_for_its_buttons_are_the_boards_rules_for_the_card() {
         vec!["Yes"],
     ] {
         let options = crate::waiting::choices(&labels);
-        let asked = Asked { body: Vec::new(), options: options.clone(), thread: true };
+        let asked = Asked { body: Vec::new(), options: options.clone(), thread: true, number: Some(1) };
         let offers = crate::family::Offers::new(options, true).expect("offers");
         assert_eq!(offers.in_column(), ask_in_column(&asked), "{labels:?}");
     }

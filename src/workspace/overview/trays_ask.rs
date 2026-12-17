@@ -124,7 +124,7 @@ impl Workspace {
             .enumerate()
             .map(|(at, choice)| {
                 let kind = if Some(at) == primary { widgets::Kind::Primary } else { widgets::Kind::Secondary };
-                let pressed = Pressed { option: at, risk: choice.risk, label: choice.label.clone(), thread: asked.thread };
+                let pressed = Pressed { option: at, risk: choice.risk, label: choice.label.clone(), thread: asked.thread, ask: asked.number };
                 let label = SharedString::from(widgets::tip_words(&choice.label, OPTION_MOST));
                 let button = widgets::button(choose_id(ix, at), label, kind, theme);
                 // A card with the keys on it is lit as a picked thing is, which is the colour of a Secondary button: that one goes a step further.

@@ -104,13 +104,15 @@ impl Act {
 }
 
 /// An offer of an ask as a card drew it, pressed: its place in the agent's list, what it costs to say yes, the words it was drawn with
-/// (what the shell checks the dialog against before it types), and whether the ask is a Thread's or a Terminal agent's (`board_choose`).
+/// (what the shell checks the dialog against before it types), whether the ask is a Thread's or a Terminal agent's (`board_choose`), and,
+/// for a Thread's, the number of the ask that the card was drawn for (a press is for that ask and no other).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) struct Pressed {
     pub(in crate::workspace) option: usize,
     pub(in crate::workspace) risk: crate::waiting::Risk,
     pub(in crate::workspace) label: String,
     pub(in crate::workspace) thread: bool,
+    pub(in crate::workspace) ask: Option<u64>,
 }
 
 /// What decides which buttons a card has besides its column.
@@ -1090,17 +1092,29 @@ impl Workspace {
     }
 
     /// An offer of the ask on the card of the tab at `ix` was pressed. This is the one place that says what a press does for the card.
-    /// A Thread answers in its own words, as for a press of its own button (`ChatView::answer_from_board`).
+    /// A Thread answers in its own words, as for a press of its own button (`ChatView::answer_from_board`), and only the ask that the card
+    /// was drawn for: a press on a card that the agent has since moved past tells it nothing, and the card says why and stays, with the
+    /// Board where it was (the person is not taken from it, and nothing they began in the Thread is answered over).
     /// A Terminal agent's dialog is on its screen: the press goes to the shell (`WorkspaceEvent::BoardAnswer`), which answers it as it
     /// answers a press on the rail's card, and tells the card by `board_told` when nothing was typed. The arm at the end, which opens the
-    /// tab, is what an offer that cannot be pressed from here does (a Thread that does not take it, an agent that is not in the window).
+    /// tab, is what an offer that cannot be pressed from here does (a question that a press cannot answer alone, an agent that is not in the window).
     pub(in crate::workspace) fn board_choose(&mut self, ix: usize, pane: Option<PaneId>, pressed: &Pressed, window: &mut Window, cx: &mut Context<Self>) {
         if pressed.thread {
-            if let Some(chat) = pane.and_then(|pane| self.panes.get(&pane)).and_then(|pane| pane.chat.clone())
-                && chat.update(cx, |view, cx| view.answer_from_board(pressed.option, pressed.risk, window, cx))
-            {
-                cx.notify();
-                return;
+            let chat = pane.and_then(|pane| self.panes.get(&pane)).and_then(|pane| pane.chat.clone());
+            if let Some((chat, number)) = chat.zip(pressed.ask) {
+                match chat.update(cx, |view, cx| view.answer_from_board(number, pressed.option, pressed.risk, &pressed.label, window, cx)) {
+                    crate::chat_ui::BoardAnswer::Told => {
+                        cx.notify();
+                        return;
+                    }
+                    crate::chat_ui::BoardAnswer::Declined(why) => {
+                        if let Some(tab) = self.tabs.get(ix).map(|tab| tab.id) {
+                            self.board_say(tab, why.words().to_string(), cx);
+                        }
+                        return;
+                    }
+                    crate::chat_ui::BoardAnswer::NotHere => {}
+                }
             }
         } else if let Some(pane) = pane.filter(|pane| self.panes.contains_key(pane)) {
             cx.emit(WorkspaceEvent::BoardAnswer { pane, option: pressed.option, label: pressed.label.clone() });

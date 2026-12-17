@@ -81,6 +81,17 @@ pub(crate) struct RailOffers {
     pub words: bool,
 }
 
+/// What came of a press on an offer of a card of the Board (`ChatView::answer_from_board`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BoardAnswer {
+    /// The offer was told to the agent, as a press on the Thread's own button tells it.
+    Told,
+    /// Nothing was told: the card was drawn for an ask that is not asked now, or for other words, or an answer is begun or on its way. The card says why.
+    Declined(crate::workspace::notify_actions::Declined),
+    /// The ask is the card's, and a press cannot answer it alone (several picks, a set, words to write): the person goes to the Thread.
+    NotHere,
+}
+
 /// The rows that a card of the rail may draw of this ask, when a press on one of them is the whole answer (`Spec::answers_by_pick`). None for every other
 /// ask: a permission, a plan and a sign-in have buttons of their own, a secret is written and never pressed, a set of questions and a choice of several are
 /// paged through and sent together, and more rows than a card has keys for are answered in the Thread. The select of an extension is asked as a permission
@@ -1261,35 +1272,58 @@ impl ChatView {
     }
 
     /// A card of the Board answers this Thread's ask in place: the card draws the offers that the queue has of the ask (`waiting::choices`, in
-    /// the agent's order, each with what it costs to say yes) and a press comes here with the offer's place and its cost. It does what the
-    /// buttons of this Thread's own card do (`ask_act`), so that the Thread says the answer itself, as it does for a press of its own: a
-    /// permission is let once, let for good or refused, and a row of a question is pressed, which sends when one pick is all the question takes.
-    /// Whether it was taken: not when the Thread asks nothing now, has not that button, or is a question that a press cannot answer alone
-    /// (several picks, a set, words to write); the card then takes the person to the Thread.
-    pub fn answer_from_board(&mut self, option: usize, risk: crate::waiting::Risk, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// the agent's order, each with what it costs to say yes) and a press comes here with the number of the ask it was drawn for, the offer's
+    /// place, its cost and its words. It does what the buttons of this Thread's own card do (`ask_act`), so that the Thread says the answer
+    /// itself, as it does for a press of its own: a permission is let once, let for good or refused, and a row of a question is pressed,
+    /// which sends when one pick is all the question takes.
+    ///
+    /// It is given only to the ask that the card was drawn for, with that offer in those words at that place, as the rail's press is
+    /// (`answer_from_rail`): a card that is a frame old when the agent has asked the next thing would otherwise let the new call with the
+    /// cost of the old one. Nothing is told to the agent for a press that is declined, and what the person began in the Thread's card (words,
+    /// the row for words, files) is not answered over. A question that a press cannot answer alone (several picks, a set, words to write)
+    /// is `NotHere`: the card then takes the person to the Thread.
+    pub fn answer_from_board(&mut self, number: u64, option: usize, risk: crate::waiting::Risk, label: &str, window: &mut Window, cx: &mut Context<Self>) -> BoardAnswer {
         use crate::waiting::Risk;
-        let Some((ask, ix)) = self.ask_now(cx) else { return false };
+        use crate::workspace::notify_actions::Declined;
+        let Some((ask, ix)) = self.ask_now(cx) else { return BoardAnswer::Declined(Declined::Gone) };
+        if ask.id != number {
+            return BoardAnswer::Declined(Declined::Gone);
+        }
         let spec = self.ask_spec(&ask, ix, cx);
+        self.ask_is_here(&ask, &spec);
+        if self.ask.draft.sent {
+            return BoardAnswer::Declined(Declined::Answered);
+        }
+        let drawn = crate::waiting::choices(&ask.offers).get(option).is_some_and(|offer| offer.label == label && offer.risk == risk);
+        if !drawn {
+            return BoardAnswer::Declined(Declined::Changed);
+        }
+        if !self.ask.field.read(cx).text().is_empty() || self.ask.draft.other || !self.ask.files.paths().is_empty() {
+            return BoardAnswer::Declined(Declined::Begun);
+        }
         let act = if spec.permits() {
             match risk {
                 Risk::Allow => Act::Allow,
                 Risk::Always => Act::Always,
                 Risk::Deny => Act::Reject,
-                Risk::Neutral => return false,
+                Risk::Neutral => return BoardAnswer::NotHere,
             }
         } else if spec.answers_by_pick() {
             match spec.rows.iter().position(|row| row.offer == option) {
                 Some(at) => Act::Row(at),
-                None => return false,
+                None => return BoardAnswer::NotHere,
             }
         } else {
-            return false;
+            return BoardAnswer::NotHere;
         };
         if spec.permits() && !spec.permit_acts().contains(&act) {
-            return false;
+            return BoardAnswer::NotHere;
         }
         self.ask_act(act, window, cx);
-        true
+        match self.ask.draft.failed {
+            Some(why) => BoardAnswer::Declined(Declined::NotSent(why)),
+            None => BoardAnswer::Told,
+        }
     }
 
     /// What a card of the rail draws of the question that this Thread asks, when it is ask `number` and a press on one of its rows is the whole answer: the

@@ -241,7 +241,12 @@ impl Workspace {
         {
             options = crate::waiting::choices(&menu.options);
         }
-        family::Offers::new(options, item.source == Source::Acp)
+        // A Thread's press is given to the ask that it was drawn for (`ChatView::answer_from_board`), so the ask's number goes with the offers.
+        let ask = match item.route {
+            crate::waiting::Route::Acp { ask, .. } if item.source == Source::Acp => Some(ask),
+            _ => None,
+        };
+        family::Offers::new(options, item.source == Source::Acp).map(|offers| offers.for_ask(ask))
     }
 
     /// An offer of the ask of a pane that the chat started was pressed in the bar over its field. The press is the Board's, made for the tab
@@ -252,7 +257,7 @@ impl Workspace {
         let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, pane)) else {
             return;
         };
-        let pressed = crate::workspace::overview::OfferPressed { option: press.option, risk: press.risk, label: press.label.clone(), thread: press.thread };
+        let pressed = crate::workspace::overview::OfferPressed { option: press.option, risk: press.risk, label: press.label.clone(), thread: press.thread, ask: press.ask };
         self.board_choose(ix, Some(pane), &pressed, window, cx);
     }
 

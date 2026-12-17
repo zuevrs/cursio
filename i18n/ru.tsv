@@ -5844,6 +5844,20 @@ It did not stop. Open it.	Не остановился. Откройте его.
 waiting	ждёт
 running	работает
 Close the Board	Закрыть Доску
+none match	ничего не подходит
+# src/workspace/overview/view_menu.rs
+Saved views	Сохранённые виды
+{n} hidden	скрыто: {n}
+Not on the Board now: {names}	Сейчас нет на Доске: {names}
+View name	Название вида
+{n} views are kept: delete one first	Сохранено видов: {n}. Сначала удалите один.
+That name is taken or has nothing in it	Такое название уже занято или пусто
+Save this view…	Сохранить этот вид…
+Clear filters	Сбросить фильтры
+# src/workspace/overview/next_question.rs
+No more questions in this view	В этом виде больше нет вопросов
+No question in this view	В этом виде нет вопросов
+{n} more is hidden by the view	ещё {n} скрыт видом	ещё {n} скрыты видом	ещё {n} скрыто видом
 # src/workspace/overview/trays_closed.rs
 Lost when Cursio restarted	Потерян при перезапуске Cursio
 Not a known agent	Неизвестный агент

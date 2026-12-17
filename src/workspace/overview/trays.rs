@@ -57,11 +57,14 @@ const TRAY_PAD: f32 = anatomy::PAD;
 const HEAD_H: f32 = 28.0;
 /// What the head of a lane that has no card says after its word.
 const FOLDED_WORD: &str = tr_const!("nothing");
+/// What the head of a lane says after its word when the Board's view took the lane's cards off: that none of them matches, which is not that the lane has nothing in it (`view_menu`).
+const NONE_MATCH_WORD: &str = tr_const!("none match");
 
 /// What a lane that holds no card says, as one line: its word and `nothing` after it (`Needs you \u{b7} nothing`), for a script that reads what the
-/// head draws.
-pub(super) fn folded_line(column: Column) -> String {
-    format!("{} \u{b7} {FOLDED_WORD}", column.label())
+/// head draws. For a lane that the Board's view emptied (`hidden_here` of its cards are taken off) it is `none match` where `nothing` would say that
+/// the Board has no work there.
+pub(super) fn folded_line_of(column: Column, hidden_here: usize) -> String {
+    format!("{} \u{b7} {}", column.label(), if hidden_here > 0 { NONE_MATCH_WORD } else { FOLDED_WORD })
 }
 /// The pill beside a heading that says how many cards the tray has: this high, and no narrower than it is high, so that one digit is a
 /// round dot and two are a short pill.
@@ -813,7 +816,7 @@ impl Workspace {
 
     /// The project the tab at `ix` belongs to, by name: the folder it is grouped under (a task is in the project it was made from, not
     /// in the folder of its copy), else the folder its shell is in. A tab that is in no folder has none.
-    fn card_project(&self, ix: usize, cx: &gpui_kit::App) -> Option<String> {
+    pub(super) fn card_project(&self, ix: usize, cx: &gpui_kit::App) -> Option<String> {
         let tab = self.tabs.get(ix)?;
         self.tab_group(tab)
             .and_then(|root| root.file_name())
@@ -1184,7 +1187,9 @@ impl Workspace {
                 let head = div().id(column.head_name()).w(px(tray_w)).h(px(TRAY_HEAD_H)).flex_none().px(px(TRAY_PAD)).tone(&theme, Tone::Sunken);
                 // A lane with no card is one line, the head with nothing under it: its corners are all round and its words are centred in it.
                 let head = if cards == 0 {
-                    head.flex().items_center().shaped(Form::Panel).child(self.folded_heading(column))
+                    // A lane that the view took its cards off says so, and is not told from one that has no work (`view_menu`).
+                    let hidden_here = self.overview.as_ref().map_or(0, |overview| overview.seen.borrow().hidden.by_lane.get(slot).copied().unwrap_or(0));
+                    head.flex().items_center().shaped(Form::Panel).child(self.folded_heading(column, hidden_here))
                 } else {
                     head.pt(px(TRAY_PAD)).shaped_top(Form::Panel).child(self.tray_heading(column, number, cards))
                 };
@@ -1227,11 +1232,12 @@ impl Workspace {
 
     /// The head of a lane that has no card, which is all of the lane: its word, and `nothing` after it, quiet (`Needs you \u{b7} nothing`). It has
     /// no pill, for there is nothing to count, and nothing stands under it.
-    fn folded_heading(&self, column: Column) -> Div {
+    fn folded_heading(&self, column: Column, hidden_here: usize) -> Div {
         let theme = self.theme;
         let slug = column_slug(column);
         let word = div().flex_none().text_size(px(13.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(column.label());
-        let nothing = div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {}", tr!(FOLDED_WORD))));
+        let said = if hidden_here > 0 { tr!(NONE_MATCH_WORD) } else { tr!(FOLDED_WORD) };
+        let nothing = div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {said}")));
         div()
             .h(px(HEAD_H - design::XS))
             .flex_none()
@@ -1275,6 +1281,8 @@ impl Workspace {
                 .child(probe::named(new_task, || "overview-new-task".to_string()))
                 // The filter of the first lane to what one Automation made: nothing where none made a card of it.
                 .children(self.automation_chips(cx))
+                // The choice of what the Board shows (`view_menu`): nothing where there is nothing to choose between and no view stands.
+                .children(self.view_chips(cx))
                 .child(div().flex_1().min_w_0())
                 .when(own_close, |line| line.child(div().flex_none().child(self.board_close(cx)))),
         )
@@ -1908,3 +1916,13 @@ mod limit_tests;
 #[cfg(test)]
 #[path = "waiting_order_tests.rs"]
 mod waiting_order_tests;
+
+/// A press on an offer of a card whose question is not the one that was drawn: the agent is told nothing, the card says why, and the Board stays with the keyboard in it.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_ask_checks_tests.rs"]
+mod ask_checks_tests;
+
+/// What the Board shows under a choice of project, agent and lane, the views it keeps, and the step to the next question, in windows.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "view_window_tests.rs"]
+mod view_window_tests;

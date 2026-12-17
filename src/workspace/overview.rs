@@ -73,6 +73,13 @@ mod placing;
 mod from_automation;
 #[cfg(test)]
 mod from_automation_tests;
+/// What the Board shows of its cards: the person's view of projects, agents, Computers and lanes with a family kept whole (`view_filter`), the views that are kept under a name
+/// (`view_sets`), and the list in the header that chooses them (`view_menu`).
+mod view_filter;
+mod view_menu;
+mod view_sets;
+/// The keys that step to the next question and the one before it among the cards that the Board shows (`next_question`).
+mod next_question;
 
 /// What the Board stands on: the window's ground at full strength. The ground of a glass window lets the desktop through, and the Board lies over the
 /// panes, so with that alpha the Thread under it read through the trays: the Board is always solid.
@@ -500,6 +507,15 @@ pub(super) struct Overview {
     from: Option<String>,
     /// What the header row says of that filter, as the last laying out of the Board found it (`Workspace::board_layout`): the header is drawn after the lanes and reads it here.
     chips: std::cell::RefCell<from_automation::FromChips>,
+    /// What the person chose to see of the cards (`view_filter`): none chosen shows every card. It lasts while this Board is open, as the Automation filter does; a view that is kept (`sets`)
+    /// is how a choice comes back another day.
+    view: view_filter::View,
+    /// What the header and the lanes say of that choice, as the last laying out of the Board found it (`Workspace::board_layout`): the header is drawn after the lanes and reads it here.
+    seen: std::cell::RefCell<view_filter::Seen>,
+    /// The list that chooses, while it is open (`view_menu`).
+    menu: Option<view_menu::Menu>,
+    /// The views that the person keeps under a name: read from their file when the Board opens, and written when one changes (`view_sets`).
+    sets: view_sets::Views,
 }
 
 impl Overview {
@@ -575,6 +591,7 @@ impl Workspace {
         }
         let focus = cx.focus_handle().tab_stop(true);
         window.focus(&focus, cx);
+        let sets = self.view_file().map(|file| view_sets::Views::load(&file)).unwrap_or_default();
         self.overview = Some(Overview {
             cursor: self.active,
             front: self.active,
@@ -587,6 +604,10 @@ impl Workspace {
             inbox: Default::default(),
             from: None,
             chips: Default::default(),
+            view: Default::default(),
+            seen: Default::default(),
+            menu: None,
+            sets,
         });
         cx.notify();
     }
@@ -686,6 +707,10 @@ impl Workspace {
         let Some(cursor) = self.overview.as_ref().map(|overview| overview.cursor) else {
             return;
         };
+        // The list that chooses what the Board shows has the keys while it is open, and Esc puts it away and not the Board (`view_menu`).
+        if self.view_menu_key(event, window, cx) {
+            return;
+        }
         let way = match event.keystroke.key.as_str() {
             "escape" => {
                 cx.stop_propagation();
@@ -696,7 +721,36 @@ impl Workspace {
             _ if !self.overview.as_ref().is_some_and(|overview| overview.focus.is_focused(window)) => return,
             "enter" => {
                 cx.stop_propagation();
+                // A view that took every card off the Board leaves Return no card to take. One that took only the card the keys are on sends the keys to a card that is there, and the next
+                // Return takes that one.
+                let (view_stands, nothing_left) = self.overview.as_ref().map_or((false, false), |overview| {
+                    let seen = overview.seen.borrow();
+                    (seen.on(), seen.all_hidden())
+                });
+                if nothing_left {
+                    return;
+                }
+                if view_stands {
+                    let agents = self.agents(cx);
+                    if !self.board_layout(&agents, cx).shows(cursor) {
+                        self.view_seat(cx);
+                        cx.notify();
+                        return;
+                    }
+                }
                 self.pick_card(cursor.min(self.tabs.len().saturating_sub(1)), window, cx);
+                return;
+            }
+            // F opens the list of what the Board shows, bare: a field over the Board has the letter.
+            "f" if !event.keystroke.modifiers.modified() => {
+                cx.stop_propagation();
+                self.view_menu_toggle(window, cx);
+                return;
+            }
+            // N takes the keys to the next question that the Board shows and P to the one before it (`next_question`); neither answers.
+            "n" | "p" if !event.keystroke.modifiers.modified() => {
+                cx.stop_propagation();
+                self.question_step(event.keystroke.key == "p", cx);
                 return;
             }
             "left" => Way::Left,
@@ -812,24 +866,34 @@ impl Workspace {
     /// What waits for the person among the tabs, counted as the Board's cards lie: the number on the bar's button.
     pub(super) fn board_alerts(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> Alerts {
         // With no filter: the number is how many things wait, whatever the open Board is reading of them.
-        Alerts::of(&self.board_layout_with(agents, cx, None, false).0)
+        Alerts::of(&self.board_layout_with(agents, cx, None, None, false).0)
     }
 
     /// How the cards lie: into the four Kanban board columns (`NeedsInput`, `Working`, `ReviewReady`, `IdleDone`), with the family of an
-    /// agent that began other tabs together under its head (`lay_out`), and the first lane kept to the Automation that the open Board is filtered to (`from_automation`).
+    /// agent that began other tabs together under its head (`lay_out`), the first lane kept to the Automation that the open Board is filtered to (`from_automation`), and the cards that the
+    /// person's view takes off left out (`view_filter`).
     fn board_layout(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> Laid {
         let wanted = self.overview.as_ref().and_then(|overview| overview.from.clone());
-        let (laid, chips) = self.board_layout_with(agents, cx, wanted.as_deref(), true);
+        let view = self.overview.as_ref().map(|overview| overview.view.clone());
+        let (laid, chips, seen) = self.board_layout_with(agents, cx, wanted.as_deref(), view.as_ref(), true);
         if let Some(overview) = self.overview.as_ref() {
             *overview.chips.borrow_mut() = chips;
+            *overview.seen.borrow_mut() = seen;
         }
         laid
     }
 
-    /// `board_layout` for the filter `from` (none: every card), and what the header says of the filter, which is asked for only by a drawing of the Board (`chips`): the number on the bar's
-    /// button reads neither. A filter for an Automation that has no card in the first lane any more is no filter: the lane would show nothing while other cards wait, and no chip would be
-    /// left to let it go.
-    fn board_layout_with(&self, agents: &[rail::Agent], cx: &gpui_kit::App, from: Option<&str>, chips: bool) -> (Laid, from_automation::FromChips) {
+    /// `board_layout` for the filter `from` (none: every card) and the view `view` (none: every card), and what the header says of them, which is asked for only by a drawing of the Board (`chips`): the
+    /// number on the bar's button reads neither. A filter for an Automation that has no card in the first lane any more is no filter: the lane would show nothing while other cards wait, and no chip
+    /// would be left to let it go; and a choice of the view that no card has any more is let go of (`View::effective`) for the same reason.
+    fn board_layout_with(
+        &self,
+        agents: &[rail::Agent],
+        cx: &gpui_kit::App,
+        from: Option<&str>,
+        view: Option<&view_filter::View>,
+        chips: bool,
+    ) -> (Laid, from_automation::FromChips, view_filter::Seen) {
         let panes: Vec<Vec<PaneId>> = self.tabs.iter().map(|tab| self.float.panes(tab)).collect();
         let heads = heads_of(&panes, |pane| self.session.parent_pane(pane));
         let placed: Vec<Placed> = (0..self.tabs.len())
@@ -858,7 +922,8 @@ impl Workspace {
             .collect();
         // The Automations that made the cards of the first lane, for the filter; asked only while the Board is open and drawn.
         let mut placed = placed;
-        let chips = if chips && self.overview.is_some() {
+        let drawn = chips && self.overview.is_some();
+        let chips = if drawn {
             let direct: Vec<Option<String>> = (0..placed.len()).map(|ix| if placed[ix].shell { None } else { self.automation_of_tab(ix) }).collect();
             let made_by: Vec<Option<String>> = (0..placed.len()).map(|ix| from_automation::made_by(&placed, &direct, ix)).collect();
             let names = from_automation::names_of(&placed, &made_by);
@@ -873,7 +938,13 @@ impl Workspace {
         // Of two cards that wait for the person alike, the one that has waited longest comes first (`needs_order`).
         let waited: Vec<u64> =
             placed.iter().enumerate().map(|(ix, tab)| super::needs_order::waited_secs(tab.stand, self.tab_waited_secs(ix, agents))).collect();
-        (lay_out_waiting(&placed, &waited), chips)
+        // What the person chose to see (`view_filter`): asked for by a drawing of the Board only, so the bar's number is of the whole Board whatever the view is.
+        let Some(view) = view.filter(|_| drawn) else {
+            return (lay_out_waiting(&placed, &waited), chips, Default::default());
+        };
+        let facts: Vec<Option<view_filter::Facts>> = (0..placed.len()).map(|ix| (!placed[ix].shell).then(|| self.card_facts(ix, agents, cx))).collect();
+        let (laid, seen) = view_filter::lay_out_under(view, &facts, &mut placed, |placed| lay_out_waiting(placed, &waited));
+        (laid, chips, seen)
     }
 
     /// For how many seconds the agent of the tab at `ix` that asks, failed or finished has stood so, the longest of them (`rail::Agent::for_secs`); 0 where no agent of the tab does.
@@ -994,6 +1065,8 @@ impl Workspace {
             .bg(board_ground(&theme))
             .child(content)
             .children(edge)
+            // What puts the list of the Board's view away when the pointer is pressed anywhere else (`view_menu`).
+            .children(self.view_menu_scrim(cx))
             .into_any_element()
     }
 
@@ -1071,19 +1144,39 @@ impl Workspace {
         out.push_str(&format!("overview hint: {} (badge {})\n", alerts.words(), alerts.badge().unwrap_or_else(|| "none".to_string())));
         out.push_str(&format!("overview new: {}\n", self.board_new_word()));
         // A Board with no card at all (no agent in any tab) says it in each lane: three heads, each folded to its word and `nothing`.
+        // A lane that the view took its cards off says `none match` and not `nothing` (`view_menu`).
+        let hidden_in = |slot: usize| overview.seen.borrow().hidden.by_lane.get(slot).copied().unwrap_or(0);
         if laid.cards() == 0 {
-            let words: Vec<String> = (0..trays::LANES).map(|slot| trays::folded_line(trays::lane_column(slot))).collect();
+            let words: Vec<String> = (0..trays::LANES).map(|slot| trays::folded_line_of(trays::lane_column(slot), hidden_in(slot))).collect();
             out.push_str(&format!("overview empty: {}\n", words.join(" | ")));
         }
         // A lane of the Board with no card, while the others have some, is a head with `nothing` after its word and nothing under it, as
         // it is drawn (a line of its own: the one above is for a Board with no card at all).
         if laid.cards() > 0 {
-            let words: Vec<String> =
-                lanes.iter().enumerate().filter(|(_, members)| members.is_empty()).map(|(slot, _)| trays::folded_line(trays::lane_column(slot))).collect();
+            let words: Vec<String> = lanes
+                .iter()
+                .enumerate()
+                .filter(|(_, members)| members.is_empty())
+                .map(|(slot, _)| trays::folded_line_of(trays::lane_column(slot), hidden_in(slot)))
+                .collect();
             if !words.is_empty() {
                 out.push_str(&format!("overview lane words: {}\n", words.join(" | ")));
             }
         }
+        // What the Board's view chooses, what it takes off (and how many of those call for the person) and whether its list is open, once there is a choice or a view (`view_menu`).
+        let seen = overview.seen.borrow();
+        if seen.on() || seen.known.offers_choice() || overview.menu.is_some() {
+            let list = overview.menu.as_ref().map_or(String::new(), |menu| format!(" | list open on row {}", menu.row));
+            out.push_str(&format!(
+                "overview view: {} | hidden {} (asking {}) of {} | lanes hidden {:?}{list}\n",
+                seen.now.describe(),
+                seen.hidden.cards,
+                seen.hidden.asking,
+                seen.cards,
+                seen.hidden.by_lane
+            ));
+        }
+        drop(seen);
         for ix in (0..self.tabs.len()).filter(|&ix| laid.shows(ix)) {
             // How the card stands, as its title and its foot say it: a failure that the person has seen is still `Failed`.
             let word = self.card_stand(ix, &agents).look.map(|look| format!(" [{}]", look.word())).unwrap_or_default();
