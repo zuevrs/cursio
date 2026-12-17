@@ -250,6 +250,9 @@ fn what_is_said_is_read_by_its_letters_alone() {
         "okay, stop",
         "revoke   access",
         "Cancel",
+        "А, стоп",
+        "Э-э, стоп",
+        "uh, stop",
     ] {
         let out = handle(&said(&lent, text));
         assert_eq!(route(&out), "ask", "{text}");

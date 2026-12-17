@@ -25,7 +25,10 @@ pub(super) enum Intent {
 }
 
 /// Words that mean nothing to the command that they stand beside: politeness, a hesitation, the name of the app.
-const FILLERS: &[&str] = &["ну", "так", "вот", "ладно", "окей", "ок", "пожалуйста", "плиз", "курсио", "please", "okay", "ok", "hey", "cursio"];
+const FILLERS: &[&str] = &[
+    "ну", "так", "вот", "ладно", "окей", "ок", "пожалуйста", "плиз", "курсио", "а", "э", "ээ", "эм", "м", "мм",
+    "please", "okay", "ok", "hey", "cursio", "um", "uh", "er", "hm", "hmm",
+];
 
 /// Words that turn a phrase round. A phrase that has one is never a command, whatever else it says: `не останавливайся` is a person asking for the opposite.
 const NEGATIONS: &[&str] = &["не", "нет", "ни", "без", "никогда", "no", "not", "dont", "doesnt", "never", "without"];

@@ -69,11 +69,11 @@ fn a_silence_or_a_noise_is_not_speech() {
 
 #[test]
 fn partial_words_that_may_still_become_a_command_hold_nothing_until_they_cannot() {
-    for text in ["с", "сто", "стоп", "стоп стоп стоп", "стоп пожал", "ну", "ну покажи", "покаж", "покажи", "покажи ошиб", "show me", "продол", "повтори", "повтори в нов", "do", "go a"] {
+    for text in ["с", "сто", "стоп", "стоп стоп стоп", "стоп пожал", "ну", "ну покажи", "а", "э-э", "а покажи", "uh", "покаж", "покажи", "покажи ошиб", "show me", "продол", "повтори", "повтори в нов", "do", "go a"] {
         let out = handle(&partial_words(&at_work(1), 1, text));
         assert_eq!((route(&out), why_of(&out)), ("ignore", "partial_words"), "{text}");
     }
-    for text in ["подожди", "а почему", "не", "нет не туда", "wait why", "покажи мне что", "стоп стоп а почему", "stopping now", "а"] {
+    for text in ["подожди", "а почему", "не", "нет не туда", "wait why", "покажи мне что", "стоп стоп а почему", "stopping now", "угу"] {
         let out = handle(&partial_words(&at_work(1), 1, text));
         assert_eq!((route(&out), why_of(&out)), ("pass", "talking_over"), "{text}");
     }
