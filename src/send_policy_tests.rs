@@ -228,3 +228,53 @@ fn commands_and_shell_lines_may_show_no_row() {
         assert!(!may_show_no_row(words), "{words}");
     }
 }
+
+/// A folder of a Windows laptop with what a name there may have in it: a space, letters of another script and a number sign. It is text here, which no place is made or asked of, so a system that is not Windows
+/// reads it the same way and these tests are asked there too.
+const WINDOWS_FOLDER: &str = r"C:\Users\Анна Петрова\проект №1";
+
+#[test]
+fn a_folder_is_the_one_a_message_was_said_in_by_the_way_it_was_spelled_and_no_file_is_asked_of_the_disk_for_another() {
+    let was = Who { project: WINDOWS_FOLDER.into(), ..who() };
+    assert_eq!(was.moved_to(&was.clone()), None, "the same spelling is the same folder");
+    let others = [
+        ("another drive", WINDOWS_FOLDER.replacen("C:", "E:", 1)),
+        ("another case", WINDOWS_FOLDER.to_lowercase()),
+        ("the other separator", WINDOWS_FOLDER.replace('\\', "/")),
+        ("a separator at the end", format!("{WINDOWS_FOLDER}\\")),
+        ("another folder in the same parent", r"C:\Users\Анна Петрова\проект №2".to_string()),
+        ("the verbatim spelling", format!(r"\\?\{WINDOWS_FOLDER}")),
+        ("a share", r"\\server\share\проект №1".to_string()),
+        ("a share in the verbatim spelling", r"\\?\UNC\server\share\проект №1".to_string()),
+        ("a folder that is not a place", String::new()),
+    ];
+    let asked = std::cell::Cell::new(0);
+    let at = |_: &str| {
+        asked.set(asked.get() + 1);
+        None
+    };
+    let files = [KeptFile { path: format!(r"{WINDOWS_FOLDER}\снимок экрана.png"), size: 10, modified: 100 }];
+    for (name, other) in others {
+        let now = Who { project: other.clone(), ..was.clone() };
+        assert_eq!(was.moved_to(&now), Some(Moved::Folder), "{name} ({other})");
+        assert_eq!(may_put_back(&was, &now), Err(Moved::Folder), "{name}: the words are not put into the field of the Thread of another folder");
+        assert_eq!(may_say_again(&was, &now, facts(), &files, at), Err(Refusal::Moved(Moved::Folder)), "{name}: nor said again there");
+    }
+    assert_eq!(asked.get(), 0, "no file of a message that was said in another folder is asked of the disk, so a share is never reached for it");
+    // The computer is the first thing that tells, whatever the spelling of the folder is.
+    let elsewhere = Who { host: "studio".into(), project: WINDOWS_FOLDER.to_lowercase(), ..was.clone() };
+    assert_eq!(was.moved_to(&elsewhere), Some(Moved::Computer));
+}
+
+#[test]
+fn the_path_that_a_record_holds_goes_to_the_disk_as_it_was_written() {
+    let path = format!(r"{WINDOWS_FOLDER}\снимок экрана 2026-12-17 в 07.30 (1).png");
+    let files = [KeptFile { path: path.clone(), size: 10, modified: 100 }];
+    let asked = std::cell::RefCell::new(Vec::new());
+    let at = |spelled: &str| {
+        asked.borrow_mut().push(spelled.to_string());
+        Some((10, 100))
+    };
+    assert_eq!(files_problem(&files, at), None);
+    assert_eq!(*asked.borrow(), [path], "no case, separator or letter is changed on the way");
+}

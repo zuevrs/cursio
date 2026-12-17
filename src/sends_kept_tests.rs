@@ -147,3 +147,44 @@ fn a_file_that_nobody_has_touched_for_a_month_goes_when_a_new_one_is_made() {
     assert_eq!(read_in(&dir, &keys(&["chat-session::young"]))[0].id, "young");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn what_a_windows_thread_kept_is_read_back_whole_with_its_backslashes_its_letters_and_its_spaces() {
+    let dir = state("windows-roundtrip");
+    // Paths as a Windows laptop writes them. They are text in a record and no file is made or asked of them, so a system that is not Windows reads and keeps them the same way.
+    let folder = r"C:\Users\Анна Петрова\проект №1";
+    let mut record = kept("w-1", "посмотри на это (копия)");
+    record.who = Who { host: "рабочий ноутбук".into(), project: folder.into(), agent: "codex".into(), account: "личный".into(), session: Some("019b-ж".into()) };
+    record.files = vec![
+        KeptFile { path: format!(r"{folder}\снимок экрана 2026-12-17 в 07.30.png"), size: 4096, modified: 1_799_999_000 },
+        KeptFile { path: r"\\?\C:\Users\Анна Петрова\заметки.md".into(), size: 0, modified: 0 },
+        KeptFile { path: r"\\server\share\отчёт.pdf".into(), size: 7, modified: 8 },
+    ];
+    let both = keys(&["chat-session:рабочий ноутбук:019b-ж", "chat-pane:рабочий ноутбук:7"]);
+    write_in(&dir, &both, std::slice::from_ref(&record)).unwrap();
+    for key in &both {
+        assert_eq!(read_in(&dir, std::slice::from_ref(key)), vec![record.clone()], "{key}");
+        let name = path(&dir, key).file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.is_ascii() && !name.contains([':', '\\', '/', '?', '*', '"', '<', '>', '|']), "the name of the file is no part of the key and has no character that Windows refuses in one: {name}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_pane_that_takes_the_place_of_another_finds_what_was_said_in_its_conversation_and_not_what_was_said_in_another() {
+    let dir = state("pane-replaced");
+    let said = kept("r-1", "said in the pane before");
+    write_in(&dir, &keys(&["chat-session::s1", "chat-pane::3"]), std::slice::from_ref(&said)).unwrap();
+    // The pane that takes its place has a number of its own and asks for the conversation first: it finds the record, and the Thread that it is is the one that the record was said in.
+    let found = read_in(&dir, &keys(&["chat-session::s1", "chat-pane::9"]));
+    assert_eq!(found, vec![said.clone()]);
+    assert_eq!(found[0].who.moved_to(&who()), None, "the same Thread, so the card is offered there");
+    // A pane that has the number of the one before and another conversation finds the record by the number, and is another Thread: the card is not offered there.
+    let by_number = read_in(&dir, &keys(&["chat-session::s2", "chat-pane::3"]));
+    assert_eq!(by_number, vec![said]);
+    let other = Who { session: Some("s2".into()), ..who() };
+    assert_eq!(by_number[0].who.moved_to(&other), Some(crate::send_policy::Moved::Conversation), "another conversation: not offered");
+    // Another number and another conversation find nothing.
+    assert!(read_in(&dir, &keys(&["chat-session::s2", "chat-pane::9"])).is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}

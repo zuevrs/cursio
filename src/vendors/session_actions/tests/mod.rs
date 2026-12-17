@@ -4,6 +4,7 @@
 mod native_record;
 mod resolve;
 mod target;
+mod three_agents;
 mod voice;
 mod ways;
 

@@ -1240,6 +1240,8 @@ mod omp_multi_select_tests;
 mod queue_in_its_own_folder;
 // The messages that wait are kept for the session, as one list: two Threads that go back to it are given the same, with the files of each, and what the person emptied is not given again.
 mod queue_shared_session;
+// The same list for the folders of a Windows laptop (a drive, a case, spaces, Cyrillic letters): a folder is the one it was said in by its spelling, and a spelling that is another is given nothing and loses nothing.
+mod windows_targets;
 // omp 19.1.0 asks its `ask` tool as one `form` request with a page of HTML: the form read, the card, the answer and the bridge (b3661).
 mod omp_form_tests;
 // A field of that form that its page does not require is skipped by Skip and by Escape, and only a Stop or a field that is required lets the form go (b3681).

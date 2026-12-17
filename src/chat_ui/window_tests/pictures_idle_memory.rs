@@ -13,7 +13,18 @@ use super::scroll_scan::{Opened, Scene, Wheel, done, said};
 use super::*;
 use crate::picture_cache::held_figures;
 use crate::testkit::alloc::held_now;
+#[cfg(unix)]
 use crate::testkit::measure;
+
+/// Where the measuring kit is not built (it starts programs in the way of Unix, so `testkit.rs` has it for a Unix only) a measure of this file is its line that says it is skipped and the end of its test, as it is
+/// in an ordinary run that does not ask for it. The file is built on every system all the same: `pictures_far.rs` uses its helpers.
+#[cfg(not(unix))]
+mod measure {
+    pub fn alone(asked: &str, _within: std::time::Duration) -> bool {
+        eprintln!("SKIPPED: {} is a measurement that only a Unix program makes: {asked} asks for nothing here", std::thread::current().name().unwrap_or("this test"));
+        false
+    }
+}
 
 /// The variable that asks for the measures of this file.
 const ASKED: &str = "CURSIO_MEASURE_SCREENSHOTS";
