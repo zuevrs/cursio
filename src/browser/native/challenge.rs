@@ -3,6 +3,8 @@
 //! What is settled here is the part that needs no sheet and no web view: which of three answers a challenge gets, by the host that asks and the method it names. The sheets are the system's
 //! (`macos.rs`, with the words of `dialogs.rs`).
 
+use std::time::{Duration, Instant};
+
 /// How a challenge says that the site is to be answered (`NSURLProtectionSpace.authenticationMethod`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -57,4 +59,31 @@ pub fn is_loopback(host: &str) -> bool {
     let lower = host.trim().trim_end_matches('.').to_ascii_lowercase();
     let host = lower.strip_prefix('[').and_then(|inside| inside.strip_suffix(']')).unwrap_or(&lower);
     host == "localhost" || host.ends_with(".localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// How long a No to a certificate is also the answer to the next question of the same server. WebKit puts the question twice for one load, the second time at once after the first is answered; a
+/// page that is tried again after this is asked again.
+pub const REFUSAL_HOLDS: Duration = Duration::from_secs(3);
+
+/// The servers (host and port) of this computer itself that the person said No to a moment ago. A No is the answer of the whole load that asked, and not of its first question only: the second
+/// question of the same load finds the No here, so the person is not asked again for what was just refused.
+#[derive(Default)]
+pub struct Refusals(Vec<(String, Instant)>);
+
+impl Refusals {
+    /// Notes that the person said No to `server` at `at`.
+    pub fn say_no(&mut self, server: &str, at: Instant) {
+        self.0.push((server.to_string(), at));
+    }
+
+    /// Whether the person said No to `server` less than `REFUSAL_HOLDS` before `now`. A No that is older is forgotten.
+    pub fn holds(&mut self, server: &str, now: Instant) -> bool {
+        self.0.retain(|(_, at)| now.saturating_duration_since(*at) < REFUSAL_HOLDS);
+        self.0.iter().any(|(was, _)| was == server)
+    }
+
+    /// The load is over, however it ended: a try after it is asked again.
+    pub fn end_load(&mut self) {
+        self.0.clear();
+    }
 }

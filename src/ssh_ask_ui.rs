@@ -316,8 +316,10 @@ impl AskView {
                 .child(div().text_color(theme.text).child(SharedString::from(key.fingerprint.clone()))),
             || "ssh-ask-fingerprint".to_string(),
         );
+        // Three buttons are wider than a narrow card, or than the card in a language of longer words: the row goes on under itself and none is cut off at the card's edge.
         let buttons = div()
             .flex()
+            .flex_wrap()
             .justify_end()
             .gap(px(8.0))
             .child(named(
@@ -339,6 +341,7 @@ impl AskView {
         let card = widgets::card_of(theme, design::CARD)
             .w(px(WIDTH))
             .max_w(gpui_kit::relative(0.94))
+            .max_h(gpui_kit::relative(0.94))
             .p(px(design::LG))
             .gap(px(12.0))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
@@ -348,6 +351,11 @@ impl AskView {
             .child(self.heading(cx))
             .child(
                 div()
+                    .id("ssh-ask-key-advice")
+                    // Where the card does not fit its window (words of a long language at a large interface scale, in the least window) the advice is what gives way, and it scrolls: the
+                    // fingerprint, the ways on and what Escape does stay in view.
+                    .min_h_0()
+                    .overflow_y_scroll()
                     .text_size(px(12.5))
                     .text_color(theme.text_dim)
                     .child(tr!("ssh has not met this computer before. Trust it only if this is the fingerprint you expect.")),
@@ -376,6 +384,8 @@ impl Render for AskView {
             div()
                 .id("ssh-ask-text-box")
                 .max_h(px(240.0))
+                // The card is no taller than the window (`max_h` of the card): what ssh said is the part that gives way, and it scrolls.
+                .min_h_0()
                 .overflow_y_scroll()
                 .p(px(10.0))
                 .shaped(Form::Chip)
@@ -390,6 +400,8 @@ impl Render for AskView {
         let state = if focus.is_focused(window) { crate::controls::FieldState::Focused } else { crate::controls::FieldState::Rest };
         let well = named(
             crate::controls::field_well(&theme, state)
+                // A card cut to the height of its window gives way in the text above, not in the field: the well keeps its height.
+                .flex_none()
                 .id("ssh-ask-field")
                 .cursor_text()
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -433,6 +445,7 @@ impl Render for AskView {
         let card = widgets::card_of(theme, design::CARD)
             .w(px(WIDTH))
             .max_w(gpui_kit::relative(0.94))
+            .max_h(gpui_kit::relative(0.94))
             .p(px(design::LG))
             .gap(px(12.0))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
@@ -455,3 +468,5 @@ mod host_key_tests;
 mod away_tests;
 #[cfg(all(test, unix, feature = "offscreen"))]
 mod keys_tests;
+#[cfg(all(test, unix, feature = "offscreen"))]
+mod fit_tests;

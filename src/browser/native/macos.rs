@@ -523,6 +523,9 @@ struct Wires {
     /// The servers of this computer itself (host and port) whose certificate the person said to go on to in this tab, so that the next connection of the same page does not ask again. In
     /// memory only, and gone with the tab. Shared with the end of the sheet, as `sheets` is.
     trusted: Rc<RefCell<Vec<String>>>,
+    /// The servers of this computer itself that the person said No to a moment ago (`challenge::Refusals`), so that the second question that WebKit puts for one load is not a second sheet.
+    /// Emptied when the load ends (`failed`). Shared with the end of the sheet, as `trusted` is.
+    refused: Rc<RefCell<challenge::Refusals>>,
 }
 
 define_class!(
@@ -654,7 +657,7 @@ define_class!(
 
 impl Wire {
     fn new(events: Arc<Events>, tab: TabId) -> Retained<Wire> {
-        let this = Wire::alloc().set_ivars(Wires { events, tab, last: RefCell::new(Last::default()), sheets: Rc::default(), trusted: Rc::default() });
+        let this = Wire::alloc().set_ivars(Wires { events, tab, last: RefCell::new(Last::default()), sheets: Rc::default(), trusted: Rc::default(), refused: Rc::default() });
         // SAFETY: `NSObject`'s `init` is its designated initializer.
         unsafe { msg_send![super(this), init] }
     }
@@ -750,7 +753,11 @@ impl Wire {
                         None => systems(&done),
                     };
                 }
-                let (words, trusted) = (dialogs::certificate(&site.host), self.ivars().trusted.clone());
+                // The person said No to this server a moment ago: the load that is asking again is the one that was refused, and it ends the system's way without a second sheet.
+                if self.ivars().refused.borrow_mut().holds(&server, Instant::now()) {
+                    return systems(&done);
+                }
+                let (words, trusted, refused) = (dialogs::certificate(&site.host), self.ivars().trusted.clone(), self.ivars().refused.clone());
                 self.ask(sheet_parent(view), &words, &[], move |response, _| {
                     let said_yes = dialogs::said_yes(response);
                     match said_yes.then(|| trust_credential(&kept)).flatten() {
@@ -758,7 +765,12 @@ impl Wire {
                             trusted.borrow_mut().push(server.clone());
                             done.call((USE_CREDENTIAL, Retained::as_ptr(&credential) as *mut AnyObject))
                         }
-                        None => done.call((DEFAULT_HANDLING, null_mut())),
+                        None => {
+                            if !said_yes {
+                                refused.borrow_mut().say_no(&server, Instant::now());
+                            }
+                            done.call((DEFAULT_HANDLING, null_mut()))
+                        }
                     }
                 });
             }
@@ -922,6 +934,8 @@ impl Wire {
     /// timed out, the server's name not found, a certificate, an answer that makes no sense). The address is told here because the web view does not know it: after a first load that failed its own
     /// page is blank, which is how a refused `127.0.0.1:8939` once emptied the field and left `Open a page` behind.
     fn failed(&self, error: &AnyObject) {
+        // The load that was refused a certificate is over: a try after this asks again.
+        self.ivars().refused.borrow_mut().end_load();
         // SAFETY: the object is an `NSError`.
         let (code, domain, said, failing) = unsafe {
             let code: isize = msg_send![error, code];
@@ -1920,3 +1934,5 @@ mod tests {
 mod dialog_tests;
 #[cfg(test)]
 mod blank_tests;
+#[cfg(test)]
+mod challenge_real_tests;
