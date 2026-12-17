@@ -1400,14 +1400,19 @@ impl Workspace {
             chat.update(cx, |chat, cx| {
                 chat.type_text(&typed, window, cx);
                 if send {
-                    chat.send_written(window, cx);
+                    chat.send_written_after(window, cx);
                 }
             });
             return;
         }
         let terminal = pane.terminal.clone();
+        Self::type_into_screen(&terminal, words, send, cx);
+    }
+
+    /// Types words that were dictated into a program's own screen, as a paste: a space after, so that the next words do not run into these, and Return after them where `send` says so. A send
+    /// word said alone leaves no words, and Return is all that goes. Only for the screen that the talk began at (`dictation_target.rs`): this is the one place where dictation presses a key.
+    pub(super) fn type_into_screen(terminal: &Entity<Terminal>, words: &str, send: bool, cx: &mut Context<Self>) {
         terminal.update(cx, |terminal, cx| {
-            // A space after, so that the next words do not run into these. A send word said alone leaves no words, and Return is all that goes.
             if send {
                 if !words.is_empty() {
                     terminal.paste(words);
@@ -1419,18 +1424,6 @@ impl Workspace {
             // Dictating is answering whatever the program asked.
             terminal.acknowledge(cx);
         });
-    }
-
-    /// The strip over the field of the Thread that has the keyboard follows the dictation that is going on (b3286): this one is shown it, and every other Thread is shown
-    /// nothing (a talk that went on while the keyboard moved leaves no strip behind).
-    pub fn dictation_bar(&mut self, bar: Option<crate::dictation::Bar>, cx: &mut Context<Self>) {
-        let focused = self.tabs.get(self.active).map(|tab| tab.focused);
-        let threads: Vec<(PaneId, Entity<ChatView>, bool)> =
-            self.panes.iter().filter_map(|(id, pane)| pane.chat.clone().map(|chat| (*id, chat, pane.shows_chat()))).collect();
-        for (id, chat, shown) in threads {
-            let here = bar.clone().filter(|_| shown && Some(id) == focused);
-            chat.update(cx, |chat, cx| chat.set_dictation(here, cx));
-        }
     }
 
     /// Types text into the pane the keyboard is in, as a paste would, with a

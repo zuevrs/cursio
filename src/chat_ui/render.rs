@@ -1393,7 +1393,8 @@ impl ChatView {
         // The question that a reply handed over by a card of the rail asks while the field has words of its own (`card_reply.rs`): what the person may do with it, over the field.
         let handing = self.card_reply_strip(asking.is_some(), cx).map(clear);
         // The listening strip while dictation is on (`dictation_bar.rs`): the chart of the microphone, the words so far and the buttons that end the talk, over the card.
-        let hearing = self.dictation_strip().map(clear);
+        // The words of a talk that could not go where it began stand in its place when the talk is over (`dictation_kept.rs`).
+        let hearing = self.dictation_strip().or_else(|| self.dictation_kept_strip(cx)).map(clear);
         // The strip of a spoken conversation with this Thread's agent (`call_strip.rs`): whom it is with, the stage it is at, the words, and the few things to do. It stands where the listening strip does.
         let calling = self.call_strip(window, cx).map(clear);
         // What stands over the field takes its room from the list over it and none from the field. Where the field stands in the middle of the pane (an empty Thread) there is no list over it
@@ -1660,6 +1661,11 @@ impl ChatView {
                     }
                     // The panel of the strip at the side is up (the pointer is on it): Escape shuts it, and stops there, as it is not the stop.
                     if keys.key == "escape" && plain && this.rail.update(cx, |rail, cx| rail.shut(cx)) {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    // Words of a dictation that were kept over the field: Escape lets them go, and stops there: it is not the stop of the agent.
+                    if keys.key == "escape" && plain && this.dismiss_kept_by_key(cx) {
                         cx.stop_propagation();
                         return;
                     }

@@ -14,6 +14,9 @@ pub use send_words::{parse_words, typing, words_line, Typing};
 // What a person's corrected words do to the words that were heard (`[[voice_term]]`): built for tests until the words typed in a Thread go through it, which waits for the place of the words to be known.
 #[cfg(test)]
 mod terms;
+// Where the words of a talk go in the draft of a Thread, kept true while the person writes on (`chat_ui/dictation_seat.rs`).
+mod place;
+pub use place::Place;
 
 /// A key held for this long was held to talk; for less, it was tapped.
 pub const HOLD: Duration = Duration::from_millis(400);

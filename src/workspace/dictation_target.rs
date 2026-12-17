@@ -1,0 +1,129 @@
+//! Where the words of a dictation go: the pane the talk began in, and nowhere else.
+//!
+//! The words of a talk come seconds after the key was pressed, and the keyboard may be somewhere else by then: another pane, another tab, the program's own screen under the Thread. They used to
+//! be typed into whatever pane had the keyboard when they came, and a send word pressed Return there. Now the pane is decided when the talk BEGINS (`dictation_begins`, which also asks the
+//! Thread to keep its place in the draft, `chat_ui/dictation_seat.rs`) and the words are written only if everything that was true then is true still: the tab (by its number and not by its
+//! name, which two tabs may share), the pane, the form it shows (the conversation or the program's own screen), the program under it, and that the keyboard has not gone to another pane since,
+//! not for a moment and not to come back (`pane_trail::Trail::moves`). Where something changed the words are KEPT in the Thread they were said for, to be put in by hand; where there is no Thread
+//! to keep them in (the program's screen, a pane that is closed) they are let go of. They are never typed or pasted into another pane, and never into a program's screen that they were not said
+//! for: no byte of them reaches it, a Return least of all.
+
+use super::*;
+use crate::chat_ui::{Dictated, Wrote};
+use gpui_kit::EntityId;
+
+/// Where a talk began: what has to be the same when its words come for them to be written there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Seat {
+    talk: u64,
+    tab: u64,
+    pane: PaneId,
+    /// How many times the keyboard had gone to another pane when the talk began (`Trail::moves`).
+    moves: u64,
+    form: Form,
+}
+
+/// What the pane showed when the talk began.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Form {
+    /// The conversation of the pane, and the program under it.
+    Thread { chat: EntityId, program: EntityId },
+    /// The program's own screen.
+    Screen { program: EntityId },
+    /// The Browser's pane, which has no screen to type on.
+    Nowhere,
+}
+
+/// What became of the words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Arrival {
+    /// They were typed where the talk began.
+    Typed,
+    /// They were typed and Return followed (a message sent, or a line run).
+    Sent,
+    /// They are kept in the Thread they were said for.
+    Kept,
+    /// They have no place to go: the pane is closed, is not the one they were said for, or has no screen to type on. Nothing was typed.
+    Gone,
+}
+
+fn form_of(pane: &Pane) -> Form {
+    if pane.browser.is_some() {
+        return Form::Nowhere;
+    }
+    match pane.chat.as_ref().filter(|_| pane.shows_chat()) {
+        Some(chat) => Form::Thread { chat: chat.entity_id(), program: pane.terminal.entity_id() },
+        None => Form::Screen { program: pane.terminal.entity_id() },
+    }
+}
+
+impl Workspace {
+    /// A talk begins with the keyboard in the pane in front: it is the pane that the words are for. A Thread is told, so that it keeps the place in its draft.
+    pub(crate) fn dictation_begins(&mut self, talk: u64, window: &mut Window, cx: &mut Context<Self>) -> Option<Seat> {
+        self.note_trail();
+        let tab = self.tabs.get(self.active)?;
+        let (tab, pane_id) = (tab.id, tab.focused);
+        let pane = self.panes.get(&pane_id)?;
+        let form = form_of(pane);
+        if let (Form::Thread { .. }, Some(chat)) = (form, pane.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.dictation_begins(talk, window, cx));
+        }
+        Some(Seat { talk, tab, pane: pane_id, moves: self.nav.trail.moves(), form })
+    }
+
+    /// The talk ended with no words: the place that its Thread kept is let go of.
+    pub(crate) fn dictation_ends(&mut self, seat: &Seat, cx: &mut Context<Self>) {
+        if let Form::Thread { chat, .. } = seat.form
+            && let Some(chat) = self.panes.get(&seat.pane).and_then(|pane| pane.chat.clone()).filter(|held| held.entity_id() == chat)
+        {
+            chat.update(cx, |chat, _| chat.dictation_ends(seat.talk));
+        }
+    }
+
+    /// The words of the talk that began at `seat` have come. `same_computer` is the window's word that the computer in front is the one the talk began on and has not been left since.
+    pub(crate) fn dictation_arrives(&mut self, seat: &Seat, same_computer: bool, said: &Dictated, window: &mut Window, cx: &mut Context<Self>) -> Arrival {
+        // A keyboard that moved since the last frame is told before it is asked.
+        self.note_trail();
+        let Some(ix) = self.tabs.iter().position(|tab| tab.id == seat.tab) else { return Arrival::Gone };
+        let Some(pane) = self.panes.get(&seat.pane).filter(|_| self.tab_of_pane(seat.pane) == Some(ix)) else { return Arrival::Gone };
+        let (chat, terminal) = (pane.chat.clone(), pane.terminal.clone());
+        let same = same_computer
+            && ix == self.active
+            && self.tabs[ix].focused == seat.pane
+            && self.nav.trail.moves() == seat.moves
+            && form_of(pane) == seat.form;
+        match seat.form {
+            Form::Nowhere => Arrival::Gone,
+            Form::Thread { chat: began_in, .. } => {
+                // The Thread that the talk began in, though the pane may not show it any more: it is the one the words are kept in.
+                let Some(chat) = chat.filter(|held| held.entity_id() == began_in) else { return Arrival::Gone };
+                match chat.update(cx, |chat, cx| chat.dictation_arrives(seat.talk, same, said, window, cx)) {
+                    Wrote::Written => Arrival::Typed,
+                    Wrote::Sent => Arrival::Sent,
+                    Wrote::Kept => Arrival::Kept,
+                    Wrote::Gone => Arrival::Gone,
+                }
+            }
+            Form::Screen { .. } => {
+                if !same {
+                    return Arrival::Gone;
+                }
+                Self::type_into_screen(&terminal, &said.words, said.send, cx);
+                if said.send { Arrival::Sent } else { Arrival::Typed }
+            }
+        }
+    }
+
+    /// The strip over the field of the Thread where the talk began follows the talk (b3286), wherever the keyboard goes meanwhile: the words are for that Thread and no other, and every other
+    /// Thread is shown nothing (a talk that went on while the keyboard moved leaves no strip behind). Without a seat it is the Thread that has the keyboard.
+    pub fn dictation_bar_at(&mut self, bar: Option<crate::dictation::Bar>, seat: Option<&Seat>, cx: &mut Context<Self>) {
+        let focused = self.tabs.get(self.active).map(|tab| tab.focused);
+        let target = seat.map(|seat| seat.pane).or(focused);
+        let threads: Vec<(PaneId, Entity<ChatView>, bool)> =
+            self.panes.iter().filter_map(|(id, pane)| pane.chat.clone().map(|chat| (*id, chat, pane.shows_chat()))).collect();
+        for (id, chat, shown) in threads {
+            let here = bar.clone().filter(|_| Some(id) == target && (seat.is_some() || shown));
+            chat.update(cx, |chat, cx| chat.set_dictation(here, cx));
+        }
+    }
+}

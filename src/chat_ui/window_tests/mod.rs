@@ -934,6 +934,8 @@ mod edit_session;
 mod queue_edit_apart;
 // The listening strip over the field while dictation is on: its chart, its words and the three buttons that end the talk (b3286).
 mod dictation_bar;
+// Where the words of a dictation go in the field: where the talk began, carried over what is written meanwhile, or kept over the field for the person to put in.
+mod dictation_seat;
 // The listening strip over the field of an empty Thread stands where the row of the folder and the place stands: it is the one owner of that place while it is up, and the row is back after.
 mod dictation_over_room;
 // The pencil on a thumbnail of the field asks for the sheet of the picture for drawing on it, and the copy takes the picture's place (b3284).

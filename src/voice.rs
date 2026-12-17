@@ -53,6 +53,8 @@ pub struct Voice {
     unavailable: Option<String>,
     /// `Send voice input` was pressed for the talk that is going on: its words end with Return, whatever the setting says (`sends_now`).
     send_after: bool,
+    /// How many talks have begun: the number that tells the words of one talk from the words of the next, and that a place is kept under until they come (`talks`).
+    talks: u64,
     /// Nothing outside the window is touched: there is no pill.
     #[cfg(target_os = "macos")]
     scripted: bool,
@@ -77,6 +79,7 @@ impl Voice {
             levels: VecDeque::new(),
             unavailable: None,
             send_after: false,
+            talks: 0,
             #[cfg(target_os = "macos")]
             scripted,
             #[cfg(target_os = "macos")]
@@ -174,6 +177,12 @@ impl Voice {
         typed
     }
 
+    /// How many talks have begun, counting the one that is going on: it goes up by one for each time the microphone is asked for, so a number that was taken when the key went down is the
+    /// talk whose last words are being waited for, and not any later one.
+    pub fn talks(&self) -> u64 {
+        self.talks
+    }
+
     /// Whether it is to be told about the passing of time.
     pub fn wants_ticks(&self) -> bool {
         self.dictation.busy() || self.hide_at.is_some()
@@ -269,6 +278,7 @@ impl Voice {
             match effect {
                 Effect::Listen => {
                     // A new talk begins with an empty chart and no reason of an earlier one.
+                    self.talks += 1;
                     self.levels.clear();
                     self.unavailable = None;
                     let settings = Settings {
@@ -503,6 +513,23 @@ mod tests {
         assert_eq!(voice.tick(t0 + secs(6)), None);
         assert_eq!(voice.describe(), None);
         assert!(!voice.wants_ticks());
+    }
+
+    #[test]
+    fn each_talk_that_begins_has_a_number_of_its_own_and_a_press_that_began_none_has_none() {
+        let mut voice = voice(allowed, open);
+        let t0 = Instant::now();
+        assert_eq!(voice.talks(), 0);
+        voice.pressed(t0);
+        assert_eq!(voice.talks(), 1, "the microphone was asked for once");
+        voice.released(t0 + secs(1));
+        voice.heard(Heard::Said("one".into()), t0 + secs(2));
+        assert_eq!(voice.talks(), 1, "the end of a talk is not a new one");
+        voice.pressed(t0 + secs(5));
+        assert_eq!(voice.talks(), 2, "the next press that opens the microphone is the next talk");
+        let mut shut = self::voice(refused, open);
+        shut.pressed(t0);
+        assert_eq!(shut.talks(), 0, "a press that the system did not allow began no talk");
     }
 
     #[test]

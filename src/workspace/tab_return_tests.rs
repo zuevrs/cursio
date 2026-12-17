@@ -218,7 +218,7 @@ fn a_talk_that_is_dictated_while_the_tabs_change_leaves_every_click_whole(cx: &m
     let processing = Bar { stage: Stage::Processing, words: "buy milk and eggs".into(), levels: Vec::new() };
     // The talk is heard while the tab is left and come back to, then is awaited, then is cancelled, each time with a click away and a click back.
     for bar in [Some(listening), Some(processing), None] {
-        with(cx, handle, &workspace, |ws, _, cx| ws.dictation_bar(bar, cx));
+        with(cx, handle, &workspace, |ws, _, cx| ws.dictation_bar_at(bar, None, cx));
         go_round(cx, handle, &workspace, "tab-", &[1, 0, 2, 0]);
     }
 }

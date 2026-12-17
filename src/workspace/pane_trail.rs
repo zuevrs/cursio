@@ -46,12 +46,20 @@ struct Walk {
 pub(super) struct Trail {
     order: Vec<PaneId>,
     walk: Option<Walk>,
+    /// How many times the keyboard has gone to another pane: the number that says whether it was moved since it was last looked at, even if it came back to where it was
+    /// (a dictation that began in a pane is for that pane only while this has not moved, `dictation_target.rs`).
+    moves: u64,
 }
 
 impl Trail {
     /// The panes, the one that had the keyboard last first.
     pub(super) fn order(&self) -> &[PaneId] {
         &self.order
+    }
+
+    /// How many times the keyboard has gone to another pane.
+    pub(super) fn moves(&self) -> u64 {
+        self.moves
     }
 
     /// `here` has the keyboard. It goes to the front, and is not in the list twice. While a run of `Focus back` has the keyboard on the pane it came to nothing is moved:
@@ -73,6 +81,7 @@ impl Trail {
         if self.order.first() == Some(&pane) {
             return;
         }
+        self.moves += 1;
         self.order.retain(|id| *id != pane);
         self.order.insert(0, pane);
         self.order.truncate(CAP);
@@ -246,6 +255,17 @@ mod tests {
         assert_eq!(trail.order(), &[3, 2, 1]);
         trail.note(1);
         assert_eq!(trail.order(), &[1, 3, 2]);
+    }
+
+    #[test]
+    fn each_time_the_keyboard_goes_to_another_pane_is_counted_and_a_return_to_the_first_is_one_more() {
+        let mut trail = trail_of(&[1]);
+        let began = trail.moves();
+        trail.note(1);
+        assert_eq!(trail.moves(), began, "a pane that has the keyboard still is no move");
+        trail.note(2);
+        trail.note(1);
+        assert_eq!(trail.moves(), began + 2, "away and back is two moves, though the pane in front is the one it was");
     }
 
     #[test]

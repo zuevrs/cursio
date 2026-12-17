@@ -213,6 +213,9 @@ mod ship_text;
 mod ship_write;
 mod nav_history;
 mod pane_trail;
+// Where the words of a dictation go: the pane the talk began in, and nowhere else.
+mod dictation_target;
+pub(crate) use dictation_target::Seat as DictationSeat;
 mod pane_names;
 mod pane_reset;
 mod focus_areas;
@@ -1788,6 +1791,9 @@ mod dictation_bar_window_tests;
 // What is dictated goes to the field of the Thread that is in front, and to the terminal of any other pane (`b3844`, `b3888`, `dictate`).
 #[cfg(all(test, feature = "offscreen"))]
 mod dictate_thread_window_tests;
+// The words of a talk go to the pane it began in and to no other, whatever the keyboard did meanwhile: kept in the Thread, or let go, and never a byte into a terminal (`dictation_target`).
+#[cfg(all(test, feature = "offscreen"))]
+mod dictation_target_tests;
 // The order that the list stands its projects in (`project_order`: by hand, the one worked in last first, or the newest folder first).
 #[cfg(all(test, feature = "offscreen"))]
 mod project_order_tests;

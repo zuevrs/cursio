@@ -1,0 +1,33 @@
+# Scene 22: where dictated words go. The key goes down with the keyboard in a Thread of the stand-in; the keyboard goes to a new shell (a split) before the last words come. The words stay in the Thread, over its field, and nothing reaches the shell, not even Return. Insert puts them in the field and sends nothing. The microphone is the stand-in one: no sound is heard and nothing is recorded.
+#@ size 1180 760
+#@ config theme = "dark"
+#@ config [voice]
+#@ config mode = "hold"
+#@ config send_words = ["send"]
+#@ env CURSIO_VOICE_SAY=fix the login send
+wait 1500
+wait_for dump 20000 project>
+chatstart {{THREAD}}
+wait_for chat 30000 ready: yes
+type note
+wait 400
+chat {{OUT}}\chat_before.txt
+render {{OUT}}\thread_before.png
+voice down
+wait 800
+key ctrl-shift-d
+wait 2000
+voice up
+wait 1800
+describe {{OUT}}\describe_after.txt
+controls {{OUT}}\controls_kept.txt
+dump {{OUT}}\shell_screen.txt
+render {{OUT}}\thread_kept.png
+tap 295 420
+wait 800
+chat {{OUT}}\chat_kept.txt
+ctl chat-dictation-kept-insert
+wait 800
+chat {{OUT}}\chat_inserted.txt
+render {{OUT}}\thread_inserted.png
+quit

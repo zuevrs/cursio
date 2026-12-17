@@ -209,6 +209,38 @@ fn the_words_of_a_first_message_that_went_on_in_a_worktree_are_no_draft_of_the_p
 }
 
 #[gpui_kit::test]
+fn dictated_words_that_a_send_word_ended_are_the_first_message_of_the_worktree_and_the_window_can_answer_for_them_while_they_go(cx: &mut TestAppContext) {
+    let dir = world("dictated");
+    let app = repo(&dir.join("app"));
+    let tasks = dir.join("tasks");
+    let scene = scene(cx, 74, &app, &tasks);
+    ask(cx, &scene, 74, IsolationChoice::Look);
+    ask(cx, &scene, 74, IsolationChoice::Worktree);
+    let (_, handle, workspace) = &scene;
+    // The keyboard is in the Thread, as it is for a person who has gone to it.
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.voice_show(74, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    // The key goes down with the keyboard in the Thread; the last words come with a send word on them, and the window hands them over inside its own update of the pane. The first
+    // message asks that same window where the work will run (the chip's answer), which it cannot give while it is being updated: the send must wait for the update to end.
+    let seat = handle
+        .update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.dictation_begins(1, window, cx)))
+        .expect("the window is open")
+        .expect("a pane has the keyboard");
+    let said = crate::chat_ui::Dictated { words: "fix the build".into(), literal: "fix the build send".into(), send: true };
+    let arrived = handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.dictation_arrives(&seat, true, &said, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    assert_eq!(arrived, crate::workspace::dictation_target::Arrival::Sent);
+    let (pane, folder) = front(cx, &scene);
+    assert_ne!(pane, 74, "the Thread went on in a pane of its own: the first message was sent");
+    assert!(folder.is_some_and(|folder| folder.starts_with(&tasks)), "in the worktree that its words asked for");
+    cx.update(|cx| {
+        let chat = scene.2.read(cx).panes[&pane].chat.clone().expect("a Thread");
+        assert_eq!(chat.read(cx).held_words(), ["fix the build"], "the first message is the words without the send word");
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
 fn a_worktree_that_cannot_be_made_says_why_and_the_thread_stays_where_it_was_with_the_chip_as_it_was(cx: &mut TestAppContext) {
     let dir = world("fail");
     let app = repo(&dir.join("app"));

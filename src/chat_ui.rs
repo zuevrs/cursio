@@ -564,6 +564,10 @@ mod edit_apart;
 // The listening strip over the field while dictation is on, as Cursor's voice input has it: a live chart of the microphone, the words so far, and `Cancel recording`,
 // `Stop recording` and `Send voice input` (`b3286`).
 mod dictation_bar;
+// The words of a talk are written where the talk began, at the place the person was at, or kept for the person to put in (`dictation_seat.rs`, `dictation_kept.rs`).
+mod dictation_seat;
+mod dictation_kept;
+pub(crate) use dictation_seat::{Dictated, Wrote};
 mod call_strip;
 mod voice_call;
 pub(crate) use voice_call::voice_agent_of;
@@ -1764,6 +1768,10 @@ pub struct ChatView {
     edit_session: Option<edit_session::Session>,
     /// What the strip over the card shows of the dictation that is going on, while this is the Thread that has the keyboard (`dictation_bar`).
     dictation: Option<crate::dictation::Bar>,
+    /// Where the words of the talk that is going on go in this Thread, from the moment it began (`dictation_seat.rs`).
+    dictation_seat: Option<dictation_seat::Seat>,
+    /// The words of a talk that could not go where it began, kept over the field for the person to put in or let go (`dictation_kept.rs`).
+    dictation_kept: Option<String>,
     /// What the strip over the card shows of the spoken conversation that is tied to this Thread, while there is one (`call_strip`).
     call: Option<crate::call_panel::Model>,
     /// Whether the button that talks is held, by the pointer or by a key: it outlives the frame that drew it, so that the press that went down in one frame comes up once in another.
@@ -2564,7 +2572,8 @@ impl ChatView {
                     if key.key != "tab" || key.modifiers.modified() {
                         return;
                     }
-                    if this.update(cx, |view, cx| view.take_suggestion(window, cx)).unwrap_or(false) {
+                    // Words of a dictation that were kept for the person to put in come before a prediction: they are what the person said (`dictation_kept.rs`).
+                    if this.update(cx, |view, cx| view.insert_kept_by_key(window, cx) || view.take_suggestion(window, cx)).unwrap_or(false) {
                         cx.stop_propagation();
                     }
                 })
@@ -2587,6 +2596,7 @@ impl ChatView {
             },
             // The words that are selected in the field, and whether the keyboard is in it, are what the bar over them follows (`view_format.rs`).
             cx.observe_in(&composer, window, |this, _, window, cx| {
+                this.dictation_follows(cx);
                 this.format_follows(window, cx);
                 this.composing_follows(window, cx);
                 this.code_follows(cx);
@@ -2685,6 +2695,8 @@ impl ChatView {
             stash: None,
             edit_session: None,
             dictation: None,
+            dictation_seat: None,
+            dictation_kept: None,
             call: None,
             call_held: std::rc::Rc::new(std::cell::Cell::new(false)),
             last_typed: None,

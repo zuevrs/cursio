@@ -50,6 +50,8 @@ mod ssh_questions;
 mod board_answer;
 mod watching;
 mod quick;
+// Where the words of a dictation go at the window's level: the computer and the pane the talk began in.
+mod dictation_target;
 // The Quick Terminal: ONE terminal in a panel over any app, from the shell's side (`quick_terminal.rs`, `quick_terminal/host.rs`).
 mod quick_terminal;
 // The Quick Terminal as the shell holds it: off until it is switched on, the key and the same key, the keyboard leaving, a shell that ends, a drag that is kept.
@@ -461,6 +463,10 @@ pub struct Shell {
     taskbar: Option<crate::os_taskbar::Button<Box<dyn crate::os_taskbar::Overlay>>>,
     /// Dictation: the microphone, the words, and the pill that shows them.
     voice: Voice,
+    /// Where the talk that is going on began, so that its words go there when they come and nowhere else (`dictation_target.rs`).
+    dictating: Option<dictation_target::Begun>,
+    /// How many times the computer in front changed: a talk that began on one has nothing to do with another.
+    computers_moved: u64,
     #[cfg(target_os = "macos")]
     voice_hotkey: Option<Hotkey>,
     voice_problem: Option<String>,
@@ -778,6 +784,8 @@ impl Shell {
             #[cfg(windows)]
             taskbar: None,
             voice,
+            dictating: None,
+            computers_moved: 0,
             #[cfg(target_os = "macos")]
             voice_hotkey: None,
             voice_problem: None,
@@ -1254,6 +1262,9 @@ impl Shell {
         // Whatever was to be brought to the front is no longer the question:
         // the user has decided.
         self.restore_front = None;
+        if self.active != ix {
+            self.computers_moved += 1;
+        }
         self.active = ix;
         self.machines.update(cx, |machines, cx| machines.set_active(ix, cx));
         for (at, machine) in self.list.iter().enumerate() {
@@ -5039,7 +5050,12 @@ impl Shell {
             return;
         }
         let now = Instant::now();
+        let talks = self.voice.talks();
         let typed = if down { self.voice.pressed(now) } else { self.voice.released(now) };
+        // A press that opened the microphone began a talk: where the keyboard is now is where its words are for (`dictation_target.rs`).
+        if self.voice.talks() != talks {
+            self.dictation_begins(window, cx);
+        }
         self.voice_moved(typed, window, cx);
     }
 
@@ -5117,31 +5133,49 @@ impl Shell {
     /// Types what was said into the pane the keyboard is in, on the machine in
     /// front, whether the window is there or not.
     fn type_dictated(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The words of a talk come once: where it began is taken now, whoever they are for.
+        let began = self.dictating.take();
         // The quick-entry bar asked for the dictation and is up: what is said is typed in its field.
         if self.quick_dictated(words, window, cx) {
+            Self::dictation_let_go(began, cx);
             return;
         }
         // The welcome covers the panes: what is said while it is in front is not typed into a pane that nobody can see (where it could
         // also be sent as a command); with the window away, it is typed where the cursor is, as ever.
         if self.visible && self.welcome.is_some() {
+            Self::dictation_let_go(began, cx);
             return;
         }
         let Some(workspace) = self.workspace() else {
+            Self::dictation_let_go(began, cx);
             return;
         };
         // A send word that ends what was said is not typed, and Return follows in its place (`voice.send_words`).
         let typing = self.voice.typing(words);
-        workspace.update(cx, |workspace, cx| workspace.dictate(&typing.text, typing.send, window, cx));
+        let said = crate::chat_ui::Dictated { words: typing.text, literal: crate::dictation::tidy(words), send: typing.send };
+        // They go where the talk began (`dictation_target.rs`); a talk whose beginning is not known goes where the keyboard is, as every talk once did.
+        match began {
+            Some(began) => self.dictate_where_it_began(began, &said, window, cx),
+            None => workspace.update(cx, |workspace, cx| workspace.dictate(&said.words, said.send, window, cx)),
+        }
     }
 
     /// The strip over the field of the Thread that has the keyboard follows the dictation that is going on: its chart, its words, the buttons that end it (b3286). Every
     /// other Thread has none.
     fn push_dictation_bar(&mut self, cx: &mut Context<Self>) {
         let bar = self.voice.bar();
-        let Some(workspace) = self.workspace() else {
-            return;
+        // The strip stays with the Thread where the talk began, wherever the keyboard goes while it lasts (`dictation_target.rs`).
+        let (workspace, seat) = match &self.dictating {
+            Some(began) => (began.workspace.upgrade(), began.seat.clone()),
+            None => (self.workspace(), None),
         };
-        workspace.update(cx, |workspace, cx| workspace.dictation_bar(bar, cx));
+        if let Some(workspace) = workspace {
+            workspace.update(cx, |workspace, cx| workspace.dictation_bar_at(bar, seat.as_ref(), cx));
+        }
+        // A talk that is over without words (it was cancelled, nothing was said, it failed) lets go of its place.
+        if !self.voice.has_the_microphone() {
+            self.dictation_over(cx);
+        }
     }
 
     /// For tests: someone said these words, or the recognizer ended.
