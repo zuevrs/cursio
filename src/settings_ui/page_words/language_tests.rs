@@ -2,7 +2,7 @@
 //! and the rail, the About page, the rows beside them, and the sheet and the config editor that they read): a sentence with a name in it is the one sentence of the
 //! table with the name put in, a text kept in a `const` is found by its English text where it is asked for, a line that says it as the system does is found by the
 //! words of this Mac, and what scripts, the config, the environment and the registry know a thing by does not follow the language. With Russian forced the tests read
-//! the real `i18n/ru.tsv`, so the rows they name are the ones that are in it (`This project: {shown}{ellipsis}`, `Sends them at once`, the two lines of `Fill the
+//! the real `i18n/ru.tsv`, so the rows they name are the ones that are in it (`This project: {shown}{ellipsis}`, `Sends dictated words at once; a voice call sends by itself`, the two lines of `Fill the
 //! strip` and `Empty: it is called This Mac.`). The line of the Mac's sleep is told with a row for a LINE and none for a TITLE: a control's probe name is made of the
 //! title that a row shows, so a page drawn in Russian with a row for a title of the General page changes the names that a script presses (the test of
 //! `settings_ui::language_tests` that draws it says so).
@@ -30,14 +30,14 @@ fn a_label_with_the_name_of_a_project_is_one_sentence_of_the_table_with_the_name
 
 #[test]
 fn a_text_kept_in_a_const_is_found_by_its_english_text_where_it_is_asked_for_and_the_search_says_a_row_in_the_same_words() {
-    assert_eq!(SENDS_AT_ONCE, "Sends them at once");
-    assert_eq!(tr!(SENDS_AT_ONCE), "Sends them at once", "English asks no table");
+    assert_eq!(SENDS_DICTATED, "Sends dictated words at once; a voice call sends by itself");
+    assert_eq!(tr!(SENDS_DICTATED), "Sends dictated words at once; a voice call sends by itself", "English asks no table");
     let english = SettingsView::pack_searchable(&[rail_page::FILL_ROW]);
     assert_eq!((english[0].0, english[0].1.as_str()), ("Stretch tabs", "Tabs along the top share its room"));
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
-    assert_eq!(tr!(SENDS_AT_ONCE), "Отправляет сразу");
-    assert_eq!(SENDS_AT_ONCE, "Sends them at once", "the const is the key and does not move");
+    assert_eq!(tr!(SENDS_DICTATED), "Надиктованное уходит сразу; голосовой звонок отправляет сам");
+    assert_eq!(SENDS_DICTATED, "Sends dictated words at once; a voice call sends by itself", "the const is the key and does not move");
     let russian = SettingsView::pack_searchable(&[rail_page::FILL_ROW]);
     assert_eq!((russian[0].0, russian[0].1.as_str()), ("Растянуть вкладки", "Вкладки вдоль верхнего края делят его место"));
     assert_eq!(russian[0].2, english[0].2, "the words that a search goes by are not said in Russian by this group: an English one finds the row");

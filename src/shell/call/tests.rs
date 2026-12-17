@@ -80,13 +80,31 @@ impl Scene {
         self.now.set(self.t0 + Duration::from_millis(ms));
     }
 
-    /// The person asked at the microphone's menu.
+    /// The person asked at the microphone's menu, which is the Thread's own: the Thread is in front.
     fn begin(&self, cx: &mut TestAppContext, hands_free: bool) {
         self.set_time(0);
+        self.go_to(cx, PANE);
         ask(cx, &self.o, move |shell, window, cx| {
             let workspace = shell.local();
             shell.begin_call(&workspace, PANE, hands_free, window, cx);
         });
+    }
+
+    /// The person goes to the Thread of `pane`: its tab is in front and the keyboard is in it.
+    fn go_to(&self, cx: &mut TestAppContext, pane: PaneId) {
+        ask(cx, &self.o, move |shell, window, cx| {
+            shell.local().update(cx, |workspace, cx| {
+                workspace.voice_show(pane, window, cx);
+            })
+        });
+    }
+
+    /// What the Thread of `pane` was given to show of the conversation, if anything.
+    fn strip_in(&self, cx: &mut TestAppContext, pane: PaneId) -> Option<Model> {
+        self.o.shell.read_with(cx, |shell, cx| {
+            let chat = shell.local().read(cx).voice_chat_to_stop(pane)?;
+            chat.read(cx).call().cloned()
+        })
     }
 
     /// Time goes on to `ms`, and the window looks after the conversation as it does at each beat.
@@ -255,16 +273,18 @@ fn a_turn_with_omp_goes_out_once_and_its_answer_is_said_once(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn the_panel_tells_the_agent_and_the_thread_it_is_tied_to_and_goes_with_the_end(cx: &mut TestAppContext) {
+fn the_strip_tells_the_agent_and_the_thread_it_is_tied_to_stands_in_that_thread_only_and_goes_with_the_end(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", true);
+    s.thread(cx, OTHER);
     s.begin(cx, false);
     let model = s.model(cx);
     assert!(!model.agent.is_empty(), "the agent is named");
     assert!(!model.thread.is_empty(), "the Thread is named");
     assert!(model.computer.is_empty(), "it runs on this Mac");
-    assert!(s.o.shell.read_with(cx, |shell, _| shell.call_panel_view().is_some()), "the panel is up");
+    assert_eq!(s.strip_in(cx, PANE).as_ref(), Some(&model), "the Thread of the conversation was given what it draws");
+    assert_eq!(s.strip_in(cx, OTHER), None, "and no other Thread was");
     s.press(cx, 500, CallPanelEvent::End);
-    assert!(s.o.shell.read_with(cx, |shell, _| shell.call_panel_view().is_none()), "the panel went with the end");
+    assert_eq!(s.strip_in(cx, PANE), None, "the strip went with the end");
     assert_eq!(s.seat_is(cx), None);
 }
 
@@ -335,32 +355,53 @@ fn dictation_is_not_begun_beside_a_conversation_and_the_key_is_the_conversations
 }
 
 #[gpui_kit::test]
-fn another_thread_in_front_does_not_take_the_conversation_and_what_it_says_is_not_heard(cx: &mut TestAppContext) {
+fn another_thread_in_front_does_not_take_the_conversation_and_listens_to_nothing_while_it_is_there(cx: &mut TestAppContext) {
     let s = scene(cx, "Claude Code", true);
     s.thread(cx, OTHER);
     s.begin(cx, false);
-    // The person goes to the other Thread: the conversation stays where it began, and the panel says so.
-    ask(cx, &s.o, |shell, window, cx| {
-        shell.local().update(cx, |workspace, cx| {
-            workspace.voice_show(OTHER, window, cx);
-        })
-    });
+    // The person goes to the other Thread: the conversation stays where it began, and the microphone is not opened for a key that is held where the strip is not in front.
+    s.go_to(cx, OTHER);
     s.at(cx, 200);
     assert_eq!(s.seat_is(cx), Some(PANE), "it is not moved to the Thread in front");
-    assert!(s.model(cx).away, "the panel says that the Thread in front is not its own");
+    assert_eq!(s.strip_in(cx, OTHER), None, "the Thread in front is shown nothing of it");
+    s.key(cx, 300, true);
+    s.key(cx, 400, false);
+    assert!(s.mic.borrow().opened.is_empty(), "nothing is listened to where the person cannot see that it is");
     // The agent of the other Thread answers a whole turn: the conversation never heard of it.
     s.agent_says(cx, OTHER, fixtures::claude_turn("tell me more", "Another answer."));
     s.at(cx, 600);
     assert!(s.voice.borrow().said.is_empty(), "nothing of another Thread is said");
-    // What is said goes to the Thread it is tied to.
-    s.talk(cx, 1000, 2500, WORDS);
+    // Back at its Thread, what is said goes to the Thread it is tied to.
+    s.go_to(cx, PANE);
+    s.at(cx, 900);
+    s.talk(cx, 1500, 3000, WORDS);
     let by_threads = ChatView::said_by_threads();
     let session = format!("voice-call-Claude Code-{}", s.number * 10 + PANE);
-    assert!(matches!(by_threads.as_slice(), [(Some(of), Input::Say { text, .. })] if *of == session && text == WORDS), "the words went to the Thread of the conversation: {by_threads:?}");
-    // The way back is on the panel, and takes the person to it without moving anything.
-    s.press(cx, 3000, CallPanelEvent::ShowThread);
-    assert!(!s.model(cx).away);
+    assert!(
+        matches!(by_threads.as_slice(), [(Some(of), Input::Say { text, .. })] if *of == session && text == WORDS),
+        "the words went to the Thread of the conversation: {by_threads:?}"
+    );
     assert_eq!(s.seat_is(cx), Some(PANE));
+}
+
+#[gpui_kit::test]
+fn a_hands_free_conversation_whose_thread_is_left_stands_still_until_the_person_is_back_and_resumes_it(cx: &mut TestAppContext) {
+    let s = scene(cx, "Codex", true);
+    s.thread(cx, OTHER);
+    s.begin(cx, true);
+    s.press(cx, 1000, CallPanelEvent::Listen);
+    let id = s.mic.borrow().last();
+    s.go_to(cx, OTHER);
+    s.at(cx, 1200);
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive), "it stands still while its Thread is not in front");
+    assert!(s.mic.borrow().cancelled.contains(&id), "and lets go of the microphone");
+    s.go_to(cx, PANE);
+    s.at(cx, 1400);
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive), "it does not go on by itself");
+    assert_eq!(s.mic.borrow().opened.len(), 1);
+    s.press(cx, 1500, CallPanelEvent::Resume);
+    s.at(cx, 1700);
+    assert_eq!(s.phase(cx), Phase::Listening, "the person resumed it");
 }
 
 // ---- what waits on the screen is answered on the screen -------------------------------------------------------------------------------------------
@@ -538,23 +579,6 @@ fn closing_the_thread_ends_the_conversation(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_panel_is_told_how_long_the_call_has_lasted_and_the_count_stops_when_it_is_over(cx: &mut TestAppContext) {
-    let s = scene(cx, "Codex", true);
-    s.begin(cx, false);
-    assert_eq!(s.model(cx).lasted, 0);
-    s.at(cx, 16_000);
-    assert_eq!(s.model(cx).lasted, 16, "whole seconds since the call began");
-    ask(cx, &s.o, |shell, window, cx| {
-        shell.local().update(cx, |workspace, cx| workspace.close_pane_of_test(PANE, window, cx));
-    });
-    s.at(cx, 20_000);
-    assert!(matches!(s.phase(cx), Phase::Ended(End::ThreadClosed)), "{:?}", s.phase(cx));
-    let over = s.model(cx).lasted;
-    s.at(cx, 60_000);
-    assert_eq!(s.model(cx).lasted, over, "what is over is not counted on");
-}
-
-#[gpui_kit::test]
 fn a_script_is_told_what_the_call_is_doing_while_it_is_on_and_nothing_after(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", true);
     let said = |cx: &mut TestAppContext| s.o.shell.read_with(cx, |shell, cx| shell.describe(cx));
@@ -687,68 +711,6 @@ fn the_voices_stop_is_not_the_threads_stop(cx: &mut TestAppContext) {
     s.press(cx, 3600, CallPanelEvent::StopSpeaking);
     assert!(s.voice.borrow().stopped.contains(&id), "the voice stopped");
     assert_eq!(s.stops_told(), 1, "and the Thread was told nothing more");
-}
-
-// ---- the keyboard -------------------------------------------------------------------------------------------------------------------------------
-
-#[gpui_kit::test]
-fn the_keyboard_goes_back_to_the_thread_when_the_panel_that_had_it_ends_the_call(cx: &mut TestAppContext) {
-    let s = scene(cx, "Codex", true);
-    // A conversation is begun at the Thread's own microphone, so the Thread is in front.
-    ask(cx, &s.o, |shell, window, cx| {
-        shell.local().update(cx, |workspace, cx| {
-            workspace.voice_show(PANE, window, cx);
-        })
-    });
-    s.begin(cx, false);
-    let in_panel = Rc::new(Cell::new(false));
-    let seen = in_panel.clone();
-    ask(cx, &s.o, move |shell, window, cx| {
-        let panel = shell.talk.seat.as_ref().expect("a call is on").panel.clone();
-        // The person pressed a button of the panel: the keyboard is there.
-        panel.update(cx, |panel, cx| panel.take_keyboard(window, cx));
-        seen.set(panel.read(cx).has_keyboard(window, cx));
-    });
-    assert!(in_panel.get(), "the panel has the keyboard");
-    s.press(cx, 2000, CallPanelEvent::End);
-    assert_eq!(s.seat_is(cx), None, "the call is over");
-    let in_thread = Rc::new(Cell::new(false));
-    let seen = in_thread.clone();
-    ask(cx, &s.o, move |shell, window, cx| seen.set(shell.local().read(cx).voice_pane_has_keyboard(PANE, window, cx)));
-    assert!(in_thread.get(), "typing goes on in the Thread, and not nowhere");
-}
-
-#[gpui_kit::test]
-fn the_keyboard_goes_to_the_pane_in_front_when_the_thread_of_the_call_is_not_in_front(cx: &mut TestAppContext) {
-    let s = scene(cx, "Codex", true);
-    s.begin(cx, false);
-    // The person went on to another tab while the conversation went on: the panel is pressed there, and has the keyboard.
-    let front = Rc::new(Cell::new(None));
-    let behind = Rc::new(Cell::new(false));
-    let (seen_front, seen_behind) = (front.clone(), behind.clone());
-    ask(cx, &s.o, move |shell, window, cx| {
-        let panel = shell.talk.seat.as_ref().expect("a call is on").panel.clone();
-        panel.update(cx, |panel, cx| panel.take_keyboard(window, cx));
-        let workspace = shell.local();
-        let workspace = workspace.read(cx);
-        seen_front.set(workspace.front_pane_for_test());
-        seen_behind.set(!workspace.voice_pane_in_front(PANE));
-    });
-    assert!(behind.get(), "the Thread of the conversation is behind another tab");
-    let front = front.get().expect("a pane is in front");
-    s.press(cx, 2000, CallPanelEvent::End);
-    assert_eq!(s.seat_is(cx), None, "the call is over");
-    let has = Rc::new(Cell::new(false));
-    let still_behind = Rc::new(Cell::new(false));
-    let (seen_has, seen_behind) = (has.clone(), still_behind.clone());
-    ask(cx, &s.o, move |shell, window, cx| {
-        let workspace = shell.local();
-        let workspace = workspace.read(cx);
-        seen_has.set(workspace.voice_pane_has_keyboard(front, window, cx));
-        seen_behind.set(!workspace.voice_pane_in_front(PANE));
-    });
-    assert!(has.get(), "typing goes on in the pane that was in front, and not nowhere");
-    assert!(still_behind.get(), "no tab was changed to give the keyboard back");
 }
 
 // ---- how a conversation begins ------------------------------------------------------------------------------------------------------------------
@@ -897,3 +859,5 @@ fn a_hands_free_conversation_that_the_person_turns_off_listens_no_more(cx: &mut 
     assert_eq!(s.mic.borrow().opened.len(), 1, "it listens only when the key is held now");
     assert_eq!(s.phase(cx), Phase::Idle);
 }
+
+mod switching;

@@ -33,6 +33,8 @@ mod row_tests;
 mod chip_room_tests;
 #[cfg(test)]
 mod cut_chip_tests;
+#[cfg(test)]
+mod wave_tests;
 
 /// How high every control of the bar is (the card's `field::CONTROLS`, the Send button's too), and the room between one and the next.
 pub(super) const HEIGHT: f32 = field::CONTROLS;
@@ -93,6 +95,9 @@ pub(super) enum Slot {
     /// order of `strip::strip_items`. It stands after the settings, and where there is no room for it it is a row of the overflow's list: what the Thread was given is never left unsaid for want of
     /// room. (At the end of the list: the order of the bar is `bar_order`.)
     Given(usize),
+    /// The wave: the button that begins a spoken conversation with the agent of this Thread (`ChatView::wave_button`). It stands against the voice, before it, is one of the controls of the
+    /// row like the voice, and where the bar has no room for it it is a row of the overflow's list, "Talk with ...". (At the end of the list: the order of the bar is `bar_order`.)
+    Wave,
 }
 
 impl Ord for Slot {
@@ -123,6 +128,7 @@ impl Slot {
             Slot::More => (6, 0),
             Slot::Model => (7, 0),
             Slot::Ring => (8, 0),
+            Slot::Wave => (8, 1),
             Slot::Voice => (9, 0),
             Slot::Send => (10, 0),
             Slot::Menu(place) => (11, place),
@@ -132,7 +138,7 @@ impl Slot {
     /// Whether it stands at the right of the bar, against the send, and not at the left, after the `+`: the model with its mark and how much it thinks, the ring, the voice
     /// and the send (the owner's A910: the model is in the card's row, at the right of the words, and at the right of the stacked card's bottom row).
     fn right(self) -> bool {
-        matches!(self, Slot::Model | Slot::Ring | Slot::Voice | Slot::Send)
+        matches!(self, Slot::Model | Slot::Ring | Slot::Wave | Slot::Voice | Slot::Send)
     }
 
     /// How early it is kept when the room is short, the first being 0: the send, the model with how much it thinks, the `+`, the mode,
@@ -149,6 +155,9 @@ impl Slot {
             Slot::Attach => 2,
             Slot::Mode => 3,
             Slot::Voice => 4,
+            // Kept with the voice and after it (the bar hands it in after the voice, and the order of equals is the order it is handed in): a person who reaches for the one reaches for the other, and
+            // both are kept before a setting that is read and not changed.
+            Slot::Wave => 4,
             Slot::Ring => 5,
             Slot::Other(place) => 6 + place,
             Slot::Given(place) => GIVEN_FROM + place,
@@ -350,7 +359,7 @@ pub(super) struct OneRow {
 /// What the one row holds besides the `+`, the model, the voice and the send: how freely the agent acts and the ring of the context. A control that is not one of these (a setting that is
 /// not the usual, what the Thread was given, a button of a plugin, a list that is only a menu) has no place in the one row: the card is the stacked card where one stands.
 fn is_of_the_row(slot: Slot) -> bool {
-    matches!(slot, Slot::Attach | Slot::Mode | Slot::Model | Slot::Ring | Slot::Voice | Slot::Send | Slot::More)
+    matches!(slot, Slot::Attach | Slot::Mode | Slot::Model | Slot::Ring | Slot::Wave | Slot::Voice | Slot::Send | Slot::More)
 }
 
 /// One rung of `Ladder`: what the mode's chip is and what the model's chip is, each with its width and none where the bar has none.
@@ -410,9 +419,9 @@ pub(super) fn one_row_for(width: f32, items: &[Item], short: Option<Short>, comp
     let lead = wide(Slot::Attach).map(|attach| field::PLUS_INSET + attach + GAP);
     // The last control of the row ends `field::SEND_INSET` in from the bar's room, as the `+` begins `field::PLUS_INSET` in from it (his A1037g): that much is not the words'. A row with nothing at
     // its right (no model, no voice, no send) has the words to the bar's edge.
-    let tail = if [Slot::Mode, Slot::Model, Slot::Ring, Slot::Voice, Slot::Send].into_iter().any(|slot| wide(slot).is_some()) { field::SEND_INSET } else { 0.0 };
+    let tail = if [Slot::Mode, Slot::Model, Slot::Ring, Slot::Wave, Slot::Voice, Slot::Send].into_iter().any(|slot| wide(slot).is_some()) { field::SEND_INSET } else { 0.0 };
     // What is at the right of the model, each with the gap before it (the first is the gap between the words and it).
-    let others: f32 = [Slot::Ring, Slot::Voice, Slot::Send].into_iter().filter_map(wide).map(|each| GAP + each).sum();
+    let others: f32 = [Slot::Ring, Slot::Wave, Slot::Voice, Slot::Send].into_iter().filter_map(wide).map(|each| GAP + each).sum();
     let pairs = ladder(wide(Slot::Mode), compact, wide(Slot::Model), short);
     // What the words have where the mode's chip and the model's are these.
     let room = |pair: &Rung| {
@@ -444,7 +453,7 @@ pub(super) fn one_row_for(width: f32, items: &[Item], short: Option<Short>, comp
     row.extend(lead.map(|_| Slot::Attach));
     row.extend(chosen.0.map(|_| Slot::Mode));
     row.extend(chosen.1.map(|_| Slot::Model));
-    row.extend([Slot::Ring, Slot::Voice, Slot::Send].into_iter().filter(|slot| wide(*slot).is_some()));
+    row.extend([Slot::Ring, Slot::Wave, Slot::Voice, Slot::Send].into_iter().filter(|slot| wide(*slot).is_some()));
     let plan = Plan { rows: vec![row], behind: Vec::new(), model: cut, bare: false };
     OneRow { plan, text, fits, form: chosen.1.map_or(Form::Whole, |(form, _)| form), narrow: chosen.0.is_some_and(|(compact, _)| compact) }
 }
@@ -472,7 +481,7 @@ pub(super) fn stacked_forms(width: f32, items: &[Item], short: Option<Short>, co
     }
     let wide = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
     let whole = wide(Slot::Model)?;
-    let fixed: Vec<f32> = [Slot::Attach, Slot::Ring, Slot::Voice, Slot::Send].into_iter().filter_map(wide).collect();
+    let fixed: Vec<f32> = [Slot::Attach, Slot::Ring, Slot::Wave, Slot::Voice, Slot::Send].into_iter().filter_map(wide).collect();
     let pairs = ladder(wide(Slot::Mode), compact, Some(whole), short);
     let held = |pair: &Rung| {
         let chips: Vec<f32> = pair.0.iter().map(|(_, each)| *each).chain(pair.1.iter().map(|(_, each)| *each)).collect();
@@ -500,7 +509,7 @@ pub(super) fn stacked_forms(width: f32, items: &[Item], short: Option<Short>, co
     row.extend(wide(Slot::Attach).map(|_| Slot::Attach));
     row.extend(chosen.0.map(|_| Slot::Mode));
     row.push(Slot::Model);
-    row.extend([Slot::Ring, Slot::Voice, Slot::Send].into_iter().filter(|slot| wide(*slot).is_some()));
+    row.extend([Slot::Ring, Slot::Wave, Slot::Voice, Slot::Send].into_iter().filter(|slot| wide(*slot).is_some()));
     let form = chosen.1.map_or(Form::Whole, |(form, _)| form);
     Some((Plan { rows: vec![row], behind: Vec::new(), model: cut, bare: false }, form, chosen.0.is_some_and(|(compact, _)| compact)))
 }
@@ -958,6 +967,23 @@ fn voice_row() -> PopupMenuItem {
         .on_click(|_, _, _| crate::summon::send(crate::summon::Command::Dictate))
 }
 
+/// The wave as a row of the list, for a bar that has no room for it: the words of its tip, and the same press (it asks the window for a conversation with the agent of this Thread, push to talk;
+/// the microphone is opened by nothing here).
+fn wave_row(view: &WeakEntity<ChatView>, agent: &str, on: bool) -> PopupMenuItem {
+    let words = if on { SharedString::from(tr!("End the call")) } else { SharedString::from(tr_f!("Talk with {agent}", agent = agent)) };
+    let view = view.clone();
+    crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(words.clone()), || "chat-more-wave".to_string())).on_click(move |_, window, cx| {
+        view.update(cx, |this, cx| {
+            if on {
+                this.call_pressed(crate::call_panel::CallPanelEvent::End, window, cx);
+            } else {
+                this.converse(false, cx);
+            }
+        })
+        .ok();
+    })
+}
+
 impl ChatView {
     /// What a frame knows of the settings of the Thread, made once for the card's bar.
     pub(super) fn footer_frame(&self, cx: &mut Context<Self>) -> Frame {
@@ -979,6 +1005,7 @@ impl ChatView {
         &mut self,
         clip: Option<AnyElement>,
         voice: Option<AnyElement>,
+        wave: Option<AnyElement>,
         action: AnyElement,
         text: Option<AnyElement>,
         frame: &Frame,
@@ -990,6 +1017,7 @@ impl ChatView {
         for name in [
             "chat-attach",
             "chat-voice",
+            "chat-voice-call",
             "chat-model-picker",
             "chat-usage",
             "chat-context-ring",
@@ -1016,6 +1044,11 @@ impl ChatView {
         entries.extend(self.ring_entry(setup, calm, cx));
         if let Some(voice) = voice {
             entries.push(Entry::new(Slot::Voice, voice).listed(move |menu, _, _| menu.item(voice_row())));
+        }
+        // After the voice, so that where the room is short the two are kept in that order (`Slot::keeping`).
+        if let (Some(wave), Some(agent)) = (wave, self.voice_menu_agent(cx)) {
+            let (view, on) = (cx.entity().downgrade(), self.call_is_on());
+            entries.push(Entry::new(Slot::Wave, wave).listed(move |menu, _, _| menu.item(wave_row(&view, &agent, on))));
         }
         entries.push(Entry::new(Slot::Send, action));
         // The words of the field are a control of the bar only where the card is one row (`field::Shape::OneRow`): they stand between the `+` and the mode.

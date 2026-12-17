@@ -388,6 +388,9 @@ pub mod call;
 /// One saved reply of an agent read aloud from a chosen paragraph, which is no conversation and listens to nothing.
 pub(crate) mod reader;
 
+/// The sample of a voice that Settings plays.
+pub(crate) mod sample;
+
 /// What is left of a list of tasks when those that have ended are let go, in the order they had. The window starts a task each time dictation begins, to
 /// tell it the time for as long as it goes on, and that task ends when dictation does; its handle stayed in the window's list for good, one for every press of the
 /// key for as long as the window lived (`b1610`). A task that has not ended keeps its handle: letting go of it would cancel it.

@@ -5,7 +5,8 @@
 /// What the system says of recognizing one language.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// The language as the system names it (`ru_RU`); empty where it does not know the one that was asked for.
+    /// The language as a person names it, in its own letters (`English (United States)`), and as the system's identifier of it (`ru_RU`) where the system has no name for it; empty
+    /// where it does not know the one that was asked for.
     pub language: String,
     /// The system has a recognizer for the language.
     pub known: bool,
@@ -63,13 +64,18 @@ pub fn recognition(language: &str) -> Limits {
             .and_then(|audio| AVCaptureDevice::defaultDeviceWithMediaType(audio))
             .map(|device| device.localizedName().to_string());
         match recognizer {
-            Some(recognizer) => Limits {
-                language: recognizer.locale().localeIdentifier().to_string(),
-                known: true,
-                available: recognizer.isAvailable(),
-                on_device: recognizer.supportsOnDeviceRecognition(),
-                input,
-            },
+            Some(recognizer) => {
+                let locale = recognizer.locale();
+                let identifier = locale.localeIdentifier();
+                let name = locale.localizedStringForLocaleIdentifier(&identifier).to_string();
+                Limits {
+                    language: if name.trim().is_empty() { identifier.to_string() } else { name },
+                    known: true,
+                    available: recognizer.isAvailable(),
+                    on_device: recognizer.supportsOnDeviceRecognition(),
+                    input,
+                }
+            }
             None => Limits { language: String::new(), known: false, available: false, on_device: false, input },
         }
     }

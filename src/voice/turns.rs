@@ -51,7 +51,7 @@ pub use thread::{is_command_like, verdict};
 
 // What the cleaning of a reply and the Mac's voice do that knows nothing of a conversation, for what else reads a reply aloud (`voice::reader`).
 pub(crate) use clean::{closes_fence, is_log_line, is_rule, is_table_row, opens_fence, plain, strip_bullet, with_stop};
-pub(crate) use speak::{language_of, system as system_voice};
+pub(crate) use speak::{Grade, Pace, Prefs, Voice, language_of, listed as installed_voices, preferences, set_preferences, system as system_voice};
 // The Windows voice over a stand-in for SAPI, for the tests of a window that reads aloud with it.
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use speak::WindowsStandIn;

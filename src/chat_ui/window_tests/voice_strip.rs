@@ -1,0 +1,250 @@
+//! The strip of a spoken conversation (`call_strip.rs`) in a window of GPUI's test context: it stands over the Thread's field while the conversation is tied to the Thread, in a Thread with rows
+//! and in an empty one, it holds every way the stage has, each of them is reached by the pointer and by the keyboard and asks the window for what it says, the button that talks is held (by the
+//! pointer, and by Space and Return) and is let go of once, and what was typed in the field is the strip's to leave alone. No microphone is opened and no agent runs: the conversation is the
+//! window's (`shell/call.rs`, with its own tests) and here the Thread is given its model by hand.
+
+use super::composer_axis::{drawn_in, his_thread};
+use super::menus_and_slash::{names_with, slash_window};
+use super::mentions_and_drafts::click_on;
+use super::message_time::{Boxes, at, said, user};
+use super::*;
+use crate::call_panel::{CallPanelEvent, Model, What};
+use crate::chat::{Event, How};
+use crate::voice::turns::{Agent, Binding, Call, Mode, Notice, Pause, Phase, Snapshot};
+use gpui_kit::test::TestEventExt;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+fn snapshot(phase: Phase) -> Snapshot {
+    Snapshot {
+        call: Call(1),
+        binding: Binding { thread: 1, host: String::new(), agent: Agent::Codex, account: String::new(), generation: 0 },
+        phase,
+        mode: Mode::PushToTalk,
+        armed: false,
+        muted: false,
+        listening: false,
+        words: String::new(),
+        saying: None,
+        grace_left: None,
+        levels: Vec::new(),
+        notice: None::<Notice>,
+        kept: None,
+        ask_waits: false,
+        reply_held: false,
+    }
+}
+
+fn model(agent: &str, snapshot: Snapshot) -> Model {
+    Model { agent: agent.into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), what: What::Call { snapshot: Box::new(snapshot) } }
+}
+
+fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, shown: Option<Model>) {
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_call(shown, cx))).unwrap();
+}
+
+/// What the Thread asks of the window by its strip, in the order of the presses.
+fn asked_of(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Rc<RefCell<Vec<CallPanelEvent>>> {
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let heard = asked.clone();
+    cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &ChatEvent, _| {
+            if let ChatEvent::Call(event) = event {
+                heard.borrow_mut().push(event.clone());
+            }
+        })
+        .detach()
+    });
+    asked
+}
+
+fn strip_names(found: &Boxes) -> Vec<&String> {
+    found.keys().filter(|name| name.starts_with("chat-call") || name.starts_with("call-")).collect()
+}
+
+/// A Thread with rows: the list stands over the field and the strip docks between them.
+fn thread_with_rows(cx: &mut TestAppContext, who: &str) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let events = vec![
+        Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some(format!("strip-{who}")) },
+        user("fix the build"),
+        Event::Started,
+        said("It is fixed."),
+        Event::Done { how: How::Fine, words: "done".into(), secs: 3 },
+    ];
+    chat_window(cx, true, events)
+}
+
+#[gpui_kit::test]
+fn the_strip_stands_between_the_rows_and_the_field_as_wide_as_the_card_and_goes_with_the_conversation(cx: &mut TestAppContext) {
+    for who in ["Claude Code", "Codex", "omp"] {
+        let (_guard, handle, _terminal, view) = thread_with_rows(cx, who);
+        let rest = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+        assert!(!rest.contains_key("chat-call"), "{who}: no strip while nobody talks: {:?}", strip_names(&rest));
+        show(cx, handle, &view, Some(model(who, snapshot(Phase::Idle))));
+        let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+        for name in ["chat-call", "call-main", "call-end", "call-hands-free"] {
+            assert!(open.contains_key(name), "{who}: {name} is drawn: {:?}", strip_names(&open));
+        }
+        let (strip, field) = (at(&open, "chat-call"), at(&open, "chat-field"));
+        assert!(strip.1 + strip.3 <= field.1 + 0.5, "{who}: the strip stands over the card: {strip:?} {field:?}");
+        assert!((strip.0 - field.0).abs() <= 0.5 && (strip.2 - field.2).abs() <= 0.5, "{who}: as wide as the card: {strip:?} {field:?}");
+        assert!(view.read_with(cx, |view, _| view.call_is_on()), "{who}: the Thread knows it is in a conversation");
+        show(cx, handle, &view, None);
+        let gone = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+        assert!(!gone.contains_key("chat-call") && !gone.contains_key("call-end"), "{who}: nothing of it is left: {:?}", strip_names(&gone));
+        assert!((at(&gone, "chat-field").1 - field.1).abs() <= 1.0, "{who}: the field stands where it stood");
+    }
+}
+
+#[gpui_kit::test]
+fn over_an_empty_threads_field_the_strip_hangs_from_its_edge_and_nothing_of_the_row_shows_through(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = slash_window(cx, his_thread());
+    let rest = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+    let field = at(&rest, "chat-field");
+    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
+    let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+    assert!(open.contains_key("chat-call"), "the strip stands: {:?}", strip_names(&open));
+    let strip = at(&open, "chat-call");
+    assert!(strip.1 + strip.3 <= at(&open, "chat-field").1 + 0.5, "over the field and not on it: {strip:?} {:?}", at(&open, "chat-field"));
+    let moved = (at(&open, "chat-field").1 - field.1).abs();
+    assert!(moved <= 1.0, "the field stays in the middle where it stood: {field:?} then {:?}", at(&open, "chat-field"));
+    // The folder and the model are not drawn over the strip: the row that holds them is not shown while the strip is up, and they come back with the field as it was.
+    show(cx, handle, &view, None);
+    let back = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+    assert!(!back.contains_key("chat-call"));
+    assert!((at(&back, "chat-field").1 - field.1).abs() <= 1.0, "{:?}", names_with(&back, "chat-"));
+}
+
+#[gpui_kit::test]
+fn a_press_of_each_way_asks_the_window_for_what_it_says_and_the_button_that_talks_goes_down_and_up_once(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = thread_with_rows(cx, "Codex");
+    let asked = asked_of(cx, &view);
+    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
+    cx.update_window(handle, |_, window, cx| {
+        drawn_in(window, cx, 900.0);
+        click_on(window, cx, "call-hands-free");
+    })
+    .unwrap();
+    assert_eq!(*asked.borrow(), [CallPanelEvent::HandsFree(true)], "hands-free is asked for, and nothing more");
+    asked.borrow_mut().clear();
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-main")).unwrap();
+    assert_eq!(*asked.borrow(), [CallPanelEvent::TalkDown, CallPanelEvent::TalkUp], "a press of the button that talks is a key that goes down and comes up, once each");
+    asked.borrow_mut().clear();
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-end")).unwrap();
+    assert_eq!(*asked.borrow(), [CallPanelEvent::End]);
+}
+
+#[gpui_kit::test]
+fn the_keyboard_reaches_every_way_and_holds_the_button_that_talks_with_space_and_lets_go_when_the_key_comes_up(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = thread_with_rows(cx, "Claude Code");
+    let asked = asked_of(cx, &view);
+    let mut shown = snapshot(Phase::Idle);
+    shown.mode = Mode::HandsFree;
+    show(cx, handle, &view, Some(model("Claude Code", shown)));
+    let wanted: Vec<&'static str> = view.read_with(cx, |view, _| view.call_plan().expect("a strip").ways.iter().map(|way| way.probe).collect());
+    let mut reached: Vec<String> = Vec::new();
+    cx.update_window(handle, |_, window, cx| {
+        drawn_in(window, cx, 900.0);
+        let field = view.read(cx).focus.clone();
+        window.focus(&field, cx);
+        window.render_frame(cx);
+        for _ in 0..60 {
+            window.press("tab", cx);
+            window.render_frame(cx);
+            if let Some(stop) = crate::controls::stop_here(window) {
+                if stop.starts_with("call-") && !reached.contains(&stop) {
+                    reached.push(stop);
+                }
+            }
+        }
+    })
+    .unwrap();
+    for probe in &wanted {
+        assert!(reached.iter().any(|stop| stop == probe), "Tab reaches {probe}: reached {reached:?}");
+    }
+    // A hands-free conversation's main button is a press ("Start listening"): Enter presses it as a click does.
+    cx.update_window(handle, |_, window, cx| {
+        for _ in 0..60 {
+            if crate::controls::stop_here(window).as_deref() == Some("call-main") {
+                break;
+            }
+            window.press("tab", cx);
+            window.render_frame(cx);
+        }
+        window.press("enter", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(*asked.borrow(), [CallPanelEvent::Listen], "Enter on the main button asks what a click on it asks");
+    // Push to talk: the key that is held is the button that is held.
+    asked.borrow_mut().clear();
+    show(cx, handle, &view, Some(model("Claude Code", snapshot(Phase::Idle))));
+    cx.update_window(handle, |_, window, cx| {
+        drawn_in(window, cx, 900.0);
+        for _ in 0..60 {
+            if crate::controls::stop_here(window).as_deref() == Some("call-main") {
+                break;
+            }
+            window.press("tab", cx);
+            window.render_frame(cx);
+        }
+        assert_eq!(crate::controls::stop_here(window).as_deref(), Some("call-main"), "the button that talks has the keyboard");
+        window.key_down("space", false, cx);
+        window.key_down("space", true, cx);
+        window.key_down("space", true, cx);
+    })
+    .unwrap();
+    assert_eq!(*asked.borrow(), [CallPanelEvent::TalkDown], "a key that is held sends its press again and again, and the talk begins once");
+    cx.update_window(handle, |_, window, cx| window.key_up("space", cx)).unwrap();
+    assert_eq!(*asked.borrow(), [CallPanelEvent::TalkDown, CallPanelEvent::TalkUp], "and ends when the key is let go of");
+}
+
+#[gpui_kit::test]
+fn what_was_typed_in_the_field_is_left_alone_by_the_strip_and_by_its_end(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = thread_with_rows(cx, "Codex");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text("tell me why the", window, cx))).unwrap();
+    let draft = view.read_with(cx, |view, cx| view.draft(cx));
+    assert_eq!(draft, "tell me why the");
+    let asked = asked_of(cx, &view);
+    for phase in [Phase::Idle, Phase::Listening, Phase::Pending, Phase::Sending, Phase::Waiting, Phase::Speaking, Phase::Paused(Pause::Person)] {
+        let mut shown = snapshot(phase);
+        shown.words = "run the tests".into();
+        shown.listening = phase == Phase::Listening;
+        show(cx, handle, &view, Some(model("Codex", shown)));
+        cx.update_window(handle, |_, window, cx| {
+            drawn_in(window, cx, 900.0);
+        })
+        .unwrap();
+        assert_eq!(view.read_with(cx, |view, cx| view.draft(cx)), draft, "{phase:?}: the strip does not take the typed words");
+    }
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-end")).unwrap();
+    assert_eq!(*asked.borrow(), [CallPanelEvent::End]);
+    show(cx, handle, &view, None);
+    assert_eq!(view.read_with(cx, |view, cx| view.draft(cx)), draft, "the end leaves them in the field: nothing was sent and nothing was discarded");
+}
+
+#[gpui_kit::test]
+fn a_narrow_window_still_has_every_way_of_the_strip_inside_it_and_the_head_does_not_cover_the_field(cx: &mut TestAppContext) {
+    for (who, stage) in [("Claude Code", Phase::Idle), ("Codex", Phase::Waiting), ("omp", Phase::Paused(Pause::Inactive))] {
+        let (_guard, handle, _terminal, view) = thread_with_rows(cx, who);
+        let mut shown = snapshot(stage);
+        shown.mode = Mode::HandsFree;
+        shown.words = "Make the parser keep going after a bad row and then add a test for the case where the file has no header row at all".into();
+        let mut call = model(who, shown);
+        call.thread = "a-long-name-of-a-thread-that-goes-on".into();
+        call.computer = "macmini".into();
+        show(cx, handle, &view, Some(call));
+        let wanted: Vec<&'static str> = view.read_with(cx, |view, _| view.call_plan().expect("a strip").ways.iter().map(|way| way.probe).collect());
+        for width in [900.0, 560.0, 420.0, 360.0, 300.0] {
+            let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, width)).unwrap();
+            let (strip, field) = (at(&open, "chat-call"), at(&open, "chat-field"));
+            assert!(strip.1 + strip.3 <= field.1 + 0.5, "{who} at {width}: the strip stands over the card, not on it: {strip:?} {field:?}");
+            for probe in &wanted {
+                assert!(open.contains_key(*probe), "{who} at {width}: {probe} is drawn: {:?}", strip_names(&open));
+                let way = at(&open, probe);
+                assert!(way.0 >= strip.0 - 0.5 && way.0 + way.2 <= strip.0 + strip.2 + 0.5, "{who} at {width}: {probe} is inside the strip: {way:?} {strip:?}");
+                assert!(way.1 >= strip.1 - 0.5 && way.1 + way.3 <= strip.1 + strip.3 + 0.5, "{who} at {width}: {probe} is inside the strip: {way:?} {strip:?}");
+            }
+        }
+    }
+}

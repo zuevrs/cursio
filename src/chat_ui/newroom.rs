@@ -1029,8 +1029,9 @@ impl ChatView {
         .flex_shrink(GIVES_LAST)
         .min_h_0()
         .px(px(self.column_margin()))
-        // While the listening strip stands over the card it is the one owner of this place: the row keeps its room (the card does not move) and is not drawn, so nothing shows through the strip.
-        .when(self.dictation_over_the_row(), |row| row.invisible())
+        // While the listening strip, or the strip of a spoken conversation, stands over the card it is the one owner of this place: the row keeps its room (the card does not move) and is not drawn,
+        // so nothing shows through the strip.
+        .when(self.dictation_over_the_row() || self.call_over_the_row(), |row| row.invisible())
         .into_any_element()
     }
 

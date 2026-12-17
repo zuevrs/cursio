@@ -654,6 +654,8 @@ impl Shell {
         #[cfg(target_os = "macos")]
         crate::macos::set_rail_everywhere(config.rail_everywhere());
         widgets::set_agent_icons(config.agent_icons);
+        // The voice that reads a reply is the one that the file names, from the first reply this window says (`voice::sample::chosen_in`).
+        crate::voice::turns::set_preferences(crate::voice::sample::chosen_in(&config.voice));
         crate::mark::set_shell_icons(config.shell_icons);
         crate::mark::set_tab_icon_tint(config.tab_icon_tint);
         crate::mark::stack::set_count(config.tab_icon_count.cards());
@@ -1390,6 +1392,8 @@ impl Shell {
             WorkspaceEvent::Scene => self.open_scene_card(window, cx),
             // The microphone's menu of a Thread: a conversation with its agent (`call.rs`).
             WorkspaceEvent::Converse { pane, hands_free } => self.begin_call(source, *pane, *hands_free, window, cx),
+            // A way of the strip that the conversation has in its Thread (`call.rs`).
+            WorkspaceEvent::Call { pane, event } => self.call_pressed(source, *pane, event, window, cx),
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),
             // The palette's `Import from another terminal...`: the dialog that brings another terminal's settings and colours along, the same one that the Terminal page opens.
             WorkspaceEvent::ImportFromTerminal => self.open_import(None, window, cx),
@@ -2075,6 +2079,7 @@ impl Shell {
         crate::app::show_secure_keyboard_entry_checked(new.secure_keyboard_entry, cx);
         // Every mark that is drawn from now on, in any window, follows it.
         widgets::set_agent_icons(new.agent_icons);
+        crate::voice::turns::set_preferences(crate::voice::sample::chosen_in(&new.voice));
         crate::mark::set_shell_icons(new.shell_icons);
         // What the libraries say is kept in the window's log from the level that the file names now (`log_level`, b3638).
         crate::logging::keep(new.log_level);
@@ -5186,7 +5191,7 @@ impl Shell {
         out.push_str(&self.describe_theme_editor(cx));
         out.push_str(&self.describe_scene_card(cx));
         out.push_str(&self.describe_remark(cx));
-        out.push_str(&self.describe_call(cx));
+        out.push_str(&self.describe_call());
         out
     }
 
@@ -5389,11 +5394,6 @@ fn over_the_window(layer_deferred: bool, sheet: impl IntoElement) -> AnyElement 
     if layer_deferred { gpui_kit::deferred(sheet).with_priority(crate::layers::Layer::Sheet.level()).into_any_element() } else { sheet.into_any_element() }
 }
 
-/// A card that stands over the panes and under every sheet and menu of the window (a spoken conversation's panel): drawn after the tree where the window has the person's own pages, at the level of a card.
-fn over_the_panes(layer_deferred: bool, card: impl IntoElement) -> AnyElement {
-    if layer_deferred { gpui_kit::deferred(card).with_priority(crate::layers::Layer::Card.level()).into_any_element() } else { card.into_any_element() }
-}
-
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The root view: one count for each frame that draws the window (`frame_log.rs`).
@@ -5422,11 +5422,6 @@ impl Render for Shell {
             _ => false,
         };
         let theme = self.local().read(cx).theme;
-        // The panel of a spoken conversation, if one is on: a card over the panes and under every sheet and menu, which follows the look of the window.
-        let call_panel = self.call_panel_view();
-        if let Some(panel) = &call_panel {
-            panel.update(cx, |panel, cx| panel.set_theme(theme, cx));
-        }
         let content = div()
             .size_full()
             .relative()
@@ -5479,7 +5474,6 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .on_action(cx.listener(|this, _: &OpenRemark, window, cx| this.open_remark(crate::remarks::is_trial(), window, cx)))
             .child(body)
-            .children(call_panel.map(|panel| over_the_panes(layer_deferred, panel)))
             // Over everything else, with the keyboard.
             // The sheet of Customize is not drawn while the card that chooses the background is open (it is the Thread behind that the card is for) and is not closed either (`scene.rs`).
             .children(self.customize.clone().filter(|_| self.scene_card.is_none()).map(|sheet| over_the_window(layer_deferred, sheet)))

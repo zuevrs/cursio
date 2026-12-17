@@ -98,6 +98,7 @@ mod page_tiles;
 mod general_page;
 mod dictation_page;
 mod dictation_test;
+mod speech_rows;
 mod notifications_page;
 // The card `Ask first` that follows the rows of General: three switches that make a press that takes something away ask first.
 mod ask_first;
@@ -1385,6 +1386,8 @@ pub struct SettingsView {
     events: notify_events::Live,
     /// The test of Dictation that the page of Dictation holds while it is open: its own phase, words and levels, and the microphone that it opened (`dictation_test.rs`). It is told to nobody.
     voice_test: dictation_test::Live,
+    /// The voice that reads a reply, as the page of Dictation holds it while it is open: the installed voices, the sample that is being said and what a `Try` could not do (`speech_rows.rs`).
+    speech: speech_rows::Live,
     /// What the page of the permissions asked macOS for while this window lives: each is asked once (macOS shows its question the first time), and a press after that only opens the pane.
     permissions_asked: Vec<permissions_page::Permission>,
     _screen_back: Subscription,
@@ -1675,6 +1678,7 @@ impl SettingsView {
             permissions_system: Box::new(permissions_page::Mac),
             events: notify_events::Live::default(),
             voice_test: dictation_test::Live::default(),
+            speech: speech_rows::Live::default(),
             permissions_asked: Vec::new(),
             _screen_back: screen_back,
             tools: if initial_page == Page::Tools { read_tools() } else { Vec::new() },
@@ -1817,12 +1821,17 @@ impl SettingsView {
         let agent_changed = (self.config.ssh_agent, &self.config.ssh_agent_path, &self.config.machines) != (config.ssh_agent, &config.ssh_agent_path, &config.machines);
         let before = self.groups_set(self.page);
         let voice_before = (self.config.voice.language.clone(), self.config.voice.on_device);
+        let speech_before = (self.config.voice.speech_voice.clone(), self.config.voice.speech_rate);
         let machines_before = if agent_changed { self.config.machines.clone() } else { Vec::new() };
         self.config = config.clone();
         self.changes_seen();
         // What the test of Dictation hears in is what the file says now: a test that went on in the old one is over.
         if voice_before != (config.voice.language.clone(), config.voice.on_device) {
             self.test_leave(dictation_test::Leave::Setting, cx);
+        }
+        // A sample that was being said in the voice and pace of before is cut: what is heard is what the file says now.
+        if speech_before != (config.voice.speech_voice.clone(), config.voice.speech_rate) {
+            self.speech_leave(cx);
         }
         // Words that the file says now are not owed to a draft any more.
         self.typed_kept_later(cx);
@@ -5068,6 +5077,8 @@ impl SettingsView {
                     entries.extend([
                         (tr!(dictation_page::LANGUAGE_TITLE), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None),
                         (tr!(dictation_page::MICROPHONE_TITLE), tr!(INPUT_DETAIL).to_string(), INPUT_WORDS, None),
+                        (tr!(speech_rows::VOICE_TITLE), tr!(speech_rows::VOICE_ABOUT).to_string(), speech_rows::VOICE_WORDS, None),
+                        (tr!(speech_rows::SPEED_TITLE), tr!(speech_rows::SPEED_ABOUT).to_string(), speech_rows::SPEED_WORDS, None),
                     ]);
                     // The card that tries the voice stands under the microphone, before the fold.
                     if dictation_test::offered() {
@@ -5075,7 +5086,7 @@ impl SettingsView {
                     }
                     entries.extend([
                         (tr!(dictation_page::KEY_MODE_TITLE), String::new(), dictation_page::KEY_MODE_WORDS, Some(dictation_page::MORE_ID)),
-                        (tr!(dictation_page::SEND_TITLE), tr!(page_words::SENDS_AT_ONCE).to_string(), dictation_page::SEND_WORDS, Some(dictation_page::MORE_ID)),
+                        (tr!(dictation_page::SEND_TITLE), tr!(page_words::SENDS_DICTATED).to_string(), dictation_page::SEND_WORDS, Some(dictation_page::MORE_ID)),
                         (
                             tr!(dictation_page::DEVICE_TITLE),
                             tr!(dictation_page::DEVICE_ABOUT).to_string(),

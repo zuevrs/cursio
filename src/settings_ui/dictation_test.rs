@@ -399,12 +399,12 @@ impl SettingsView {
 
     /// The language that the recognizer is asked for: the setting, and for `Auto` the one of the keyboard in use (empty is the system's own).
     #[cfg(any(target_os = "macos", test))]
-    fn test_language_code(&self) -> String {
+    pub(super) fn test_language_code(&self) -> String {
         crate::voice::language_for(&self.config.voice.language, crate::keymap::live::layout().and_then(|layout| layout.typing_language()))
     }
 
     #[cfg(not(any(target_os = "macos", test)))]
-    fn test_language_code(&self) -> String {
+    pub(super) fn test_language_code(&self) -> String {
         self.config.voice.language.clone()
     }
 
@@ -440,6 +440,7 @@ impl SettingsView {
     pub(super) fn test_page_changes(&mut self, page: Page, cx: &mut Context<Self>) {
         if self.page == Page::Dictation && page != Page::Dictation {
             self.test_leave(Leave::Gone, cx);
+            self.speech_leave(cx);
         }
     }
 

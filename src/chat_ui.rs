@@ -556,6 +556,7 @@ mod edit_apart;
 // The listening strip over the field while dictation is on, as Cursor's voice input has it: a live chart of the microphone, the words so far, and `Cancel recording`,
 // `Stop recording` and `Send voice input` (`b3286`).
 mod dictation_bar;
+mod call_strip;
 mod voice_call;
 pub(crate) use voice_call::voice_agent_of;
 #[cfg(test)]
@@ -1546,6 +1547,8 @@ pub enum ChatEvent {
     /// record that was kept beside the quote, the Thread's name as it was then (for the words that say it is gone) and the anchor that finds the passage again; it never settles for a near one
     /// (`Workspace::open_quote_source`).
     QuoteSource { agent: String, session: String, name: String, anchor: Box<thread_refs::passages::Anchor> },
+    /// A way of the strip of the conversation that is tied to this Thread was pressed (`call_strip.rs`): the window asks the conversation.
+    Call(crate::call_panel::CallPanelEvent),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1746,6 +1749,10 @@ pub struct ChatView {
     edit_session: Option<edit_session::Session>,
     /// What the strip over the card shows of the dictation that is going on, while this is the Thread that has the keyboard (`dictation_bar`).
     dictation: Option<crate::dictation::Bar>,
+    /// What the strip over the card shows of the spoken conversation that is tied to this Thread, while there is one (`call_strip`).
+    call: Option<crate::call_panel::Model>,
+    /// Whether the button that talks is held, by the pointer or by a key: it outlives the frame that drew it, so that the press that went down in one frame comes up once in another.
+    call_held: std::rc::Rc<std::cell::Cell<bool>>,
     /// When the words of the field last changed: a Backspace on the empty field that comes at once after the one that emptied it is the repeat of that held key, and does not
     /// take a chip off the row (`take_back_chip`).
     last_typed: Option<Instant>,
@@ -2661,6 +2668,8 @@ impl ChatView {
             stash: None,
             edit_session: None,
             dictation: None,
+            call: None,
+            call_held: std::rc::Rc::new(std::cell::Cell::new(false)),
             last_typed: None,
             field_as_text: false,
             fold_refused: false,

@@ -1,0 +1,290 @@
+//! What the strip of a spoken conversation is made of at each stage (`call_strip::plan`), as plain values: which ways a person has at each stage, that none of them answers what waits on
+//! the screen, that the words heard and the words read are shown from their own ends, and what the explanation of a first conversation holds. No window is drawn here: the window
+//! tests (`window_tests/voice_strip.rs`) hold what is drawn and pressed.
+
+use super::*;
+use crate::voice::turns::{Agent, Binding, Call, End, Kept, KeptWhy, Notice, Pause, Refusal};
+
+fn snapshot(phase: Phase) -> Snapshot {
+    Snapshot {
+        call: Call(1),
+        binding: Binding { thread: 1, host: String::new(), agent: Agent::Codex, account: String::new(), generation: 0 },
+        phase,
+        mode: Mode::PushToTalk,
+        armed: false,
+        muted: false,
+        listening: false,
+        words: String::new(),
+        saying: None,
+        grace_left: None,
+        levels: Vec::new(),
+        notice: None::<Notice>,
+        kept: None,
+        ask_waits: false,
+        reply_held: false,
+    }
+}
+
+fn model(snapshot: Snapshot) -> Model {
+    Model { agent: "Codex".into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), what: What::Call { snapshot: Box::new(snapshot) } }
+}
+
+fn probes(plan: &Plan) -> Vec<&'static str> {
+    plan.ways.iter().map(|way| way.probe).collect()
+}
+
+fn way<'a>(plan: &'a Plan, probe: &str) -> &'a Pressing {
+    plan.ways.iter().find(|way| way.probe == probe).unwrap_or_else(|| panic!("no way called {probe}: {:?}", probes(plan)))
+}
+
+#[test]
+fn a_push_to_talk_conversation_at_rest_has_the_button_that_is_held_hands_free_and_the_end() {
+    let plan = plan(&model(snapshot(Phase::Idle)), 780.0);
+    assert_eq!(probes(&plan), ["call-hands-free", "call-main", "call-end"]);
+    assert_eq!(way(&plan, "call-main").event, None, "the button that talks is held, and a press of it asks nothing of its own");
+    assert!(way(&plan, "call-main").main && way(&plan, "call-end").danger, "the end is the one that throws away");
+    assert_eq!(plan.ways.last().map(|way| way.probe), Some("call-end"), "the end is the last");
+}
+
+#[test]
+fn the_button_that_talks_stays_while_it_is_held_and_there_is_no_pause_for_a_key_that_is_held() {
+    let mut listening = snapshot(Phase::Listening);
+    listening.listening = true;
+    let plan = plan(&model(listening), 780.0);
+    assert_eq!(probes(&plan), ["call-main", "call-end"], "nothing else is offered while the key is held: letting go of it is the end of the turn");
+    assert_eq!(plan.sign, Sign::WaveLive, "the microphone is open, and the wave says so");
+    assert!(plan.live);
+}
+
+#[test]
+fn a_hands_free_conversation_can_be_paused_dropped_or_ended_and_asks_to_listen_when_it_does_not() {
+    let mut idle = snapshot(Phase::Idle);
+    idle.mode = Mode::HandsFree;
+    let at_rest = plan(&model(idle.clone()), 780.0);
+    assert_eq!(probes(&at_rest), ["call-hands-free", "call-pause", "call-main", "call-end"]);
+    assert_eq!(way(&at_rest, "call-main").event, Some(CallPanelEvent::Listen));
+    assert_eq!(way(&at_rest, "call-hands-free").event, Some(CallPanelEvent::HandsFree(false)), "the switch says what it will do");
+    let mut pending = snapshot(Phase::Pending);
+    pending.mode = Mode::HandsFree;
+    pending.words = "run the tests".into();
+    let waiting_to_go = plan(&model(pending), 780.0);
+    assert_eq!(way(&waiting_to_go, "call-main").event, Some(CallPanelEvent::CancelPhrase), "the phrase that is about to go can be dropped");
+    assert!(waiting_to_go.said.contains("run the tests"), "and it is shown: {:?}", waiting_to_go.said);
+}
+
+#[test]
+fn stopping_the_task_is_a_way_of_its_own_and_is_there_only_while_the_agent_has_words_of_the_conversation() {
+    for phase in [Phase::Sending, Phase::Waiting] {
+        let plan = plan(&model(snapshot(phase)), 780.0);
+        assert_eq!(way(&plan, "call-stop-task").event, Some(CallPanelEvent::StopTask), "{phase:?}");
+        assert!(plan.ways.iter().all(|way| way.event != Some(CallPanelEvent::StopSpeaking)), "{phase:?}: the voice's stop is not the task's");
+    }
+    let mut speaking = snapshot(Phase::Speaking);
+    speaking.saying = Some("The suite is green.".into());
+    let plan = plan(&model(speaking), 780.0);
+    assert_eq!(way(&plan, "call-main").event, Some(CallPanelEvent::StopSpeaking));
+    assert!(plan.ways.iter().all(|way| way.event != Some(CallPanelEvent::StopTask)), "stopping the voice offers no way to stop the task");
+    for phase in [Phase::Idle, Phase::Paused(Pause::Person), Phase::Ended(End::Person)] {
+        assert!(plan_without_way(phase, "call-stop-task"), "{phase:?}");
+    }
+}
+
+fn plan_without_way(phase: Phase, probe: &str) -> bool {
+    let plan = plan(&model(snapshot(phase)), 780.0);
+    plan.ways.iter().all(|way| way.probe != probe)
+}
+
+#[test]
+fn a_paused_conversation_says_why_in_a_warning_and_goes_on_by_a_press_and_never_by_itself() {
+    let plan = plan(&model(snapshot(Phase::Paused(Pause::Inactive))), 780.0);
+    assert!(plan.warn, "the reason is a warning, not a hint");
+    assert_eq!(plan.said, call_panel::pause_words(Pause::Inactive, "Codex"));
+    assert_eq!(way(&plan, "call-main").event, Some(CallPanelEvent::Resume));
+    assert!(plan.ways.iter().all(|way| way.probe != "call-pause"), "what stands still is not paused again");
+}
+
+#[test]
+fn a_conversation_that_is_over_offers_the_one_thing_left_which_is_to_put_the_strip_away() {
+    for end in [End::Person, End::ThreadClosed, End::Quit] {
+        let plan = plan(&model(snapshot(Phase::Ended(end))), 780.0);
+        assert_eq!(probes(&plan), ["call-end"], "{end:?}");
+        assert_eq!(plan.ways[0].event, Some(CallPanelEvent::Close), "{end:?}");
+    }
+}
+
+#[test]
+fn words_that_did_not_go_are_offered_back_before_anything_else_and_are_shown() {
+    let mut paused = snapshot(Phase::Paused(Pause::Uncertain));
+    paused.kept = Some(Kept { text: "run the tests".into(), why: KeptWhy::Uncertain });
+    let offered = plan(&model(paused), 780.0);
+    assert_eq!(&probes(&offered)[..2], ["call-discard", "call-resend"]);
+    assert!(offered.ways.iter().all(|way| way.probe != "call-main"), "nothing but the two and the end can be asked while it is not known whether they went");
+    let mut idle = snapshot(Phase::Idle);
+    idle.kept = Some(Kept { text: "run the tests".into(), why: KeptWhy::NotSent(Refusal::Busy) });
+    let waiting = plan(&model(idle), 780.0);
+    assert!(waiting.said.contains("run the tests"), "the words that wait are the ones shown: {:?}", waiting.said);
+}
+
+#[test]
+fn what_waits_on_the_screen_is_shown_as_a_warning_with_no_way_that_answers_it() {
+    let mut asked = snapshot(Phase::Idle);
+    asked.ask_waits = true;
+    let shown = plan(&model(asked.clone()), 780.0);
+    assert!(shown.warn, "what waits on the screen is a warning");
+    assert_eq!(shown.said, call_panel::hint_words(&asked, "Codex", "\u{2303}\u{2325}V"));
+    // Everything the strip can ask of the window is about the conversation itself: none of it says yes or no to what the agent asks.
+    for way in &shown.ways {
+        assert!(matches!(
+            way.event,
+            None | Some(CallPanelEvent::HandsFree(_) | CallPanelEvent::Pause | CallPanelEvent::End | CallPanelEvent::Resend | CallPanelEvent::Discard)
+        ), "{way:?}");
+    }
+}
+
+#[test]
+fn a_notice_is_shown_as_a_warning_in_the_words_of_the_window() {
+    let mut told = snapshot(Phase::Idle);
+    told.notice = Some(Notice::HeardNothing);
+    let plan = plan(&model(told), 780.0);
+    assert!(plan.warn);
+    assert_eq!(plan.said, call_panel::notice_words(&Notice::HeardNothing, "Codex"));
+}
+
+#[test]
+fn the_words_heard_are_shown_from_their_newest_end_and_the_words_read_from_their_start() {
+    let talk = "Make the parser keep going after a bad row and then add a test for the case where the file has no header row at all and the last line is cut";
+    let mut listening = snapshot(Phase::Listening);
+    listening.listening = true;
+    listening.words = talk.into();
+    let narrow = plan(&model(listening.clone()), 360.0);
+    assert!(narrow.said.starts_with('\u{2026}') && talk.ends_with(narrow.said.trim_start_matches('\u{2026}').trim_start()), "the oldest words are given up: {:?}", narrow.said);
+    let wide = plan(&model(listening), 780.0);
+    assert!(wide.said.chars().count() > narrow.said.chars().count(), "a wider strip holds more of the talk");
+    let mut speaking = snapshot(Phase::Speaking);
+    speaking.saying = Some(talk.into());
+    let read = plan(&model(speaking), 360.0);
+    assert!(read.said.ends_with('\u{2026}') && talk.starts_with(read.said.trim_end_matches('\u{2026}')), "the voice begins at the start: {:?}", read.said);
+}
+
+#[test]
+fn a_young_talk_with_no_words_shows_what_to_do_and_not_an_empty_line() {
+    for phase in [Phase::Idle, Phase::Listening, Phase::Finalizing, Phase::Waiting, Phase::Sending] {
+        let plan = plan(&model(snapshot(phase)), 780.0);
+        assert!(!plan.title.trim().is_empty(), "{phase:?} names the stage");
+        // Changed on purpose: a call that is ready and is talked to by a held key or button is one row, with nothing under its head (the stage and the held button say what to do, and the
+        // explanation of the first call named the key); each stage that waits for something still says what it waits for.
+        assert_eq!(plan.said.trim().is_empty(), phase == Phase::Idle, "{phase:?} says something under the head, but a call that is ready");
+    }
+    let mut hands_free = snapshot(Phase::Idle);
+    hands_free.mode = Mode::HandsFree;
+    assert!(!plan(&model(hands_free), 780.0).said.trim().is_empty(), "a hands-free call that is ready says that it listens by itself");
+}
+
+#[test]
+fn the_explanation_names_the_key_that_talks_where_there_is_one() {
+    use crate::voice::turns::Place as Where;
+    let mut keyed = intro(Where::OnThisMac, false);
+    keyed.key = "\u{2303}\u{2325}V".into();
+    let said = plan(&keyed, 780.0).said;
+    assert!(said.contains("\u{2303}\u{2325}V"), "the key is told once, with the explanation: {said:?}");
+    let keyless = plan(&intro(Where::OnThisMac, false), 780.0).said;
+    assert!(!keyless.contains('{'), "a call with no key says it without one, and leaves no hole in the words: {keyless:?}");
+}
+
+#[test]
+fn the_head_names_the_agent_and_the_thread_and_the_computer_where_it_is_not_this_mac() {
+    let mut here = model(snapshot(Phase::Idle));
+    here.thread = "fix-parser".into();
+    let plan_here = plan(&here, 780.0);
+    assert!(plan_here.note.contains("Codex") && plan_here.note.contains("fix-parser"), "{:?}", plan_here.note);
+    here.computer = "macmini".into();
+    let plan_there = plan(&here, 780.0);
+    assert!(plan_there.note.contains("macmini"), "the computer is told: {:?}", plan_there.note);
+    here.thread = "a-very-long-name-of-a-thread-that-goes-on-and-on".into();
+    let cut = plan(&here, 780.0);
+    assert!(cut.note.contains('\u{2026}') && cut.note.contains("macmini"), "a long name is cut and the computer is not: {:?}", cut.note);
+}
+
+fn intro(place: crate::voice::turns::Place, hands_free: bool) -> Model {
+    Model {
+        agent: "Claude Code".into(),
+        thread: "fix-parser".into(),
+        computer: String::new(),
+        key: String::new(),
+        what: What::Intro { place, input: Some("MacBook Pro Microphone".into()), language: "English (US)".into(), hands_free },
+    }
+}
+
+#[test]
+fn the_explanation_names_the_agent_where_the_voice_is_recognized_the_language_the_microphone_and_the_draft() {
+    use crate::voice::turns::Place as Where;
+    let on_the_mac = plan(&intro(Where::OnThisMac, false), 780.0);
+    assert!(on_the_mac.title.contains("Claude Code") && on_the_mac.note.contains("fix-parser"), "{:?} {:?}", on_the_mac.title, on_the_mac.note);
+    for part in ["Claude Code", "English (US)", "MacBook Pro Microphone"] {
+        assert!(on_the_mac.said.contains(part), "{part} is in the explanation: {:?}", on_the_mac.said);
+    }
+    let online = plan(&intro(Where::AppleServers, false), 780.0);
+    assert_ne!(on_the_mac.said, online.said, "where the voice is recognized is said, and it is not the same words for the Mac and for Apple's servers");
+    assert!(on_the_mac.said.contains(draft_words()), "and that the typed words are left alone is one of its lines: {:?}", on_the_mac.said);
+    assert_eq!(probes(&on_the_mac), ["call-not-now", "call-begin"]);
+    assert_eq!(way(&on_the_mac, "call-begin").event, Some(CallPanelEvent::Begin));
+    let by_hand = plan(&intro(Where::OnThisMac, true), 780.0);
+    assert_ne!(by_hand.said, on_the_mac.said, "the mode of the conversation is told, and hands-free is another one");
+}
+
+#[test]
+fn where_the_voice_cannot_be_recognized_there_is_nothing_to_begin_and_the_one_way_is_to_close() {
+    use crate::voice::turns::Place as Where;
+    let nowhere = plan(&intro(Where::Nowhere, false), 780.0);
+    assert!(nowhere.warn);
+    assert_eq!(probes(&nowhere), ["call-not-now"], "no button that does nothing");
+    assert_eq!(nowhere.ways[0].event, Some(CallPanelEvent::NotNow));
+}
+
+#[test]
+fn every_way_of_every_stage_is_named_and_says_what_it_does() {
+    use crate::voice::turns::Place as Where;
+    let mut hands_free = snapshot(Phase::Idle);
+    hands_free.mode = Mode::HandsFree;
+    let mut plans: Vec<Plan> = vec![plan(&intro(Where::OnThisMac, false), 780.0)];
+    for phase in [
+        Phase::Idle,
+        Phase::Listening,
+        Phase::Finalizing,
+        Phase::Pending,
+        Phase::Sending,
+        Phase::Waiting,
+        Phase::Speaking,
+        Phase::Paused(Pause::Person),
+        Phase::Ended(End::Person),
+    ] {
+        for mode in [Mode::PushToTalk, Mode::HandsFree] {
+            let mut shot = snapshot(phase);
+            shot.mode = mode;
+            plans.push(plan(&model(shot), 780.0));
+        }
+    }
+    for plan in &plans {
+        let mut names: Vec<&str> = probes(plan);
+        let all = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), all, "a name stands for one way only: {:?}", probes(plan));
+        for way in &plan.ways {
+            assert!(way.probe.starts_with("call-") && !way.label.trim().is_empty(), "{way:?}");
+        }
+    }
+}
+
+#[test]
+fn a_conversation_that_may_not_listen_offers_the_way_to_where_it_is_allowed_beside_the_one_that_tries_again() {
+    let denied = plan(&model(snapshot(Phase::Paused(Pause::Permission))), 780.0);
+    assert_eq!(probes(&denied), ["call-open-access", "call-main", "call-end"]);
+    assert_eq!(way(&denied, "call-open-access").event, Some(CallPanelEvent::OpenAccess));
+    assert_eq!(way(&denied, "call-main").event, Some(CallPanelEvent::Resume), "trying again is one press, and nothing that was typed or kept is touched by it");
+    // No other pause sends a person to System Settings.
+    for why in [Pause::Person, Pause::Inactive, Pause::Sleep, Pause::Link, Pause::Device] {
+        let other = plan(&model(snapshot(Phase::Paused(why))), 780.0);
+        assert!(!probes(&other).contains(&"call-open-access"), "{why:?}");
+    }
+}

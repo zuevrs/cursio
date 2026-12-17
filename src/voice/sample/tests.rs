@@ -1,0 +1,111 @@
+use super::*;
+use crate::voice::reader::fake::Script;
+use crate::voice::turns::Spoke;
+
+fn floor_with(script: &Script) {
+    floor::with(|floor| floor.use_voice(Box::new(script.voice())));
+}
+
+fn named(voice: &str, pace: Pace) -> Prefs {
+    Prefs { voice: voice.into(), pace, anywhere: false }
+}
+
+#[test]
+fn the_sample_has_words_for_the_languages_it_knows_whatever_the_place_and_none_for_the_rest() {
+    assert_eq!(sentence("en-US"), Some("This is how replies will sound."));
+    assert_eq!(sentence("pt_BR"), sentence("pt-PT"));
+    assert_eq!(sentence("RU"), sentence("ru-RU"));
+    assert!(sentence("ru-RU").is_some_and(|words| words != sentence("en").unwrap_or_default()));
+    assert_eq!(sentence("th-TH"), None);
+    assert_eq!(sentence(""), None);
+}
+
+#[test]
+fn a_sample_is_said_with_what_was_chosen_and_the_process_is_given_back_what_it_was_set_to() {
+    let script = Script::default();
+    floor_with(&script);
+    let before = Prefs { voice: "kept".into(), pace: Pace::Fast, anywhere: false };
+    set_preferences(before.clone());
+    let sample = play(&named("milena", Pace::Slow), "en-US", Some("ru-RU")).expect("said");
+    assert_eq!(script.said(), [sentence("ru").expect("a sentence").to_string()], "a voice is heard in the words of its own language");
+    assert_eq!(script.languages(), ["ru-RU"]);
+    assert_eq!(preferences(), before, "what the process was set to is put back");
+    assert!(!sample.is_over());
+    set_preferences(Prefs::default());
+}
+
+#[test]
+fn the_voice_that_was_left_to_the_mac_says_the_sentence_of_the_persons_language_and_english_where_there_is_none() {
+    let script = Script::default();
+    floor_with(&script);
+    drop(play(&named("", Pace::Normal), "ru-RU", None).expect("said"));
+    drop(play(&named("", Pace::Normal), "th-TH", None).expect("said"));
+    assert_eq!(script.said(), [sentence("ru").unwrap_or_default().to_string(), sentence("en").unwrap_or_default().to_string()]);
+}
+
+#[test]
+fn a_sample_is_over_when_it_has_been_said_and_when_a_reading_takes_the_voice() {
+    let script = Script::default();
+    floor_with(&script);
+    let sample = play(&named("", Pace::Normal), "en", None).expect("said");
+    assert!(!sample.is_over());
+    script.finish();
+    assert!(sample.is_over(), "said to its end");
+    drop(sample);
+    let again = play(&named("", Pace::Normal), "en", None).expect("said");
+    let reading = floor::with(|floor| floor.claim()).expect("a reading may take the voice from a sample");
+    assert!(again.is_over(), "a sample that was taken from is over");
+    floor::let_go(reading);
+}
+
+#[test]
+fn dropping_a_sample_silences_it_and_lets_go_of_the_voice() {
+    let script = Script::default();
+    floor_with(&script);
+    let sample = play(&named("", Pace::Normal), "en", None).expect("said");
+    assert!(script.live().is_some());
+    drop(sample);
+    assert_eq!(script.live(), None);
+    assert!(floor::with(|floor| !floor.is_held()));
+}
+
+#[test]
+fn a_conversation_that_is_on_keeps_the_voice_and_the_sample_says_so_and_says_nothing() {
+    let script = Script::default();
+    floor_with(&script);
+    floor::call_begins();
+    assert!(matches!(play(&named("", Pace::Normal), "en", None), Err(Wrong::Busy)));
+    assert!(script.said().is_empty());
+    floor::call_ends();
+    assert!(play(&named("", Pace::Normal), "en", None).is_ok(), "and it is free when the conversation is over");
+}
+
+#[test]
+fn a_voice_that_cannot_say_it_is_told_why_and_the_voice_is_not_held() {
+    let script = Script::default();
+    floor_with(&script);
+    script.has_no_voice();
+    assert!(matches!(play(&named("", Pace::Normal), "en", None), Err(Wrong::Voice(NoVoice::Unavailable))));
+    assert!(floor::with(|floor| !floor.is_held()), "nothing is held for what was never said");
+}
+
+#[test]
+fn a_late_word_about_an_old_sample_is_nothing_to_the_next() {
+    let script = Script::default();
+    floor_with(&script);
+    let first = play(&named("", Pace::Normal), "en", None).expect("said");
+    let old = script.live().expect("said");
+    drop(first);
+    let second = play(&named("", Pace::Normal), "en", None).expect("said");
+    script.tell_late(old, Spoke::Finished);
+    assert!(!second.is_over(), "the end of the first is not the end of the second");
+}
+
+#[test]
+fn the_choice_in_the_file_is_what_the_voice_is_given() {
+    let mut voice = crate::config::VoiceConfig::default();
+    assert_eq!(chosen_in(&voice), Prefs::default(), "nothing chosen leaves the Mac's own voice and pace");
+    voice.speech_voice = " com.example.alex ".into();
+    voice.speech_rate = crate::config::SpeechRate::Slow;
+    assert_eq!(chosen_in(&voice), Prefs { voice: "com.example.alex".into(), pace: Pace::Slow, anywhere: false });
+}

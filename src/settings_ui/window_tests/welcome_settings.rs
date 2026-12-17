@@ -32,11 +32,11 @@ fn the_row_that_presses_return_after_dictation_says_what_it_is_for(cx: &mut Test
     let (_guard, handle, view) = settings_window(cx, Page::Dictation, &config);
     let rows = rows_of(cx, handle, &view, Page::Dictation);
     let row = rows.iter().find(|(title, _)| *title == "Send with Return").unwrap_or_else(|| panic!("no such row in {rows:?}"));
-    assert_eq!(row.1, page_words::SENDS_AT_ONCE, "the row has no line under it");
+    assert_eq!(row.1, page_words::SENDS_DICTATED, "the row has no line under it");
     // The search says the same line: it reads the table, and the table is kept equal to the page.
     let table = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.searchable_of(Page::Dictation))).expect("the window is open");
     assert!(
-        table.iter().any(|(title, detail, ..)| *title == "Send with Return" && detail == page_words::SENDS_AT_ONCE),
+        table.iter().any(|(title, detail, ..)| *title == "Send with Return" && detail == page_words::SENDS_DICTATED),
         "{table:?}"
     );
 }

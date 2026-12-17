@@ -179,8 +179,9 @@ const MAC_COMPUTER_WORDS: Table = Table {
     why: "a Windows window says this PC and calls its own settings Settings; give a sentence with no hole to `os_words::system_words` (`tr!(os_words::system_words(tr_const!(\"...\")))`), or write a sentence that has a hole once for each system and give both to `os_words::by_system` on one line, and for a string that is no words for a person (a log, a note for a test, the name of a program) or that only a Mac reaches say so in the row",
     places: mac_computer_words,
     rows: &[
-        ("src/call_panel.rs", 3, "the panel of a spoken call, which only a Mac is ever given (`voice::call::may_begin` refuses it anywhere else): the words of the voice that is missing, of where the voice is recognized and of the permission in System Settings"),
+        ("src/call_panel.rs", 2, "the words of a spoken call, which only a Mac is ever given (`voice::call::may_begin` refuses it anywhere else): the words of the voice that is missing and of the permission in System Settings"),
         ("src/chat/closed_folder.rs", 1, "`KEPT_BY_MACOS` is the note of a folder that macOS keeps from the app: `acp::engine::folder` says it only where `macos` is true (the refusal EPERM), and no other system gives it"),
+        ("src/chat_ui/call_strip.rs", 2, "the strip of a spoken call, which only a Mac is ever given (`voice::call::may_begin` refuses it anywhere else): the way to where System Settings allows the microphone, and where the voice is recognized"),
         ("src/chat_ui/notes/closed_folder.rs", 1, "`OPEN_SETTINGS` is the one button of that note, which only a Mac is ever shown"),
         ("src/empty_steps.rs", 1, "`Empty::ThreadNoAgent` holds the first screen's key of the sentence that the field of a Thread with no agent says: `welcome::plan::none_found` says it once for each system (a PC's is `this PC`), and the copy here is what the tests of the table read"),
         ("src/import.rs", 2, "`Source::Terminal` is named `Terminal.app` as the Mac's own program is called, and the line that says no settings were found lists the programs that were looked for as each is named, Windows Terminal among them"),
@@ -191,6 +192,7 @@ const MAC_COMPUTER_WORDS: Table = Table {
         ("src/settings_ui.rs", 1, "`SettingsView::describe` is the dump of the settings that the tests of the window read, and a person is shown none of it"),
         ("src/settings_ui/catalogue_page/more.rs", 1, "`SEARCH_THREADS_ABOUT` is the Mac's words of the row `Search Threads`, and `search_threads_about_as` says `this computer` where the window is a PC's"),
         ("src/settings_ui/dictation_page.rs", 1, "`DEVICE_TITLE` is a row of the page `Dictation`, which a PC has not (`mac_only::MacOnly::Dictation`)"),
+        ("src/settings_ui/speech_rows.rs", 1, "the line under `Reply voice` says that this Mac has no voice to speak with: the row is on the page `Dictation`, which a PC has not (`mac_only::MacOnly::Dictation`)"),
         // Mended to the NEW fact: a PC is given this sheet too, as `Remove Cursio from this PC…`, so its row is no longer in `mac_only::ABSENT`. The count is the same and the places are not: they are the Mac's
         // half of each sentence that the sheet writes whole for each system, and the PC's half is chosen by `on_a_pc`; the refusal has no hole and goes to `os_words::system_words`, so it is no place any more.
         ("src/settings_ui/leave.rs", 3, "the Mac's half of what the sheet of `Remove Cursio from this Mac` says once for each system (its title, and the sentences that open it while it reads and while it asks); the PC's half of each is chosen by `on_a_pc`"),

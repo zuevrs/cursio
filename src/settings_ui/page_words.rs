@@ -2,9 +2,9 @@
 //! text from here, so that a mend of a word cannot mend one of them and leave the other. (A test keeps the table and the page equal,
 //! and says which row drifted; this file is why the drift is not there to begin with.)
 
-/// The line under the switch of dictation that presses Return after the words: what the press is for. The config says it as "Press
-/// Return after the words, which sends them" (`VoiceConfig::send`); the title already says after what, so the line says why.
-pub(super) const SENDS_AT_ONCE: &str = tr_const!("Sends them at once");
+/// The line under the switch of dictation that presses Return after the words: what the press is for, and that it is the dictation's and not the spoken conversation's (a conversation sends
+/// the words it heard as a message of its own, after its pause that can be cancelled). The config says it as "Press Return after the words, which sends them" (`VoiceConfig::send`).
+pub(super) const SENDS_DICTATED: &str = tr_const!("Sends dictated words at once; a voice call sends by itself");
 
 /// What the row of the Threads (`mcp_setup::TOOLS_FOR_THREADS`) says when it is rested on: what the switch is for the next Thread and for
 /// one that is running, and for the MCP servers that are on.

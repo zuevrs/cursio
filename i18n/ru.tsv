@@ -3685,7 +3685,7 @@ Included	Встроенный
 `plugins.{list}` is not a list, so a plugin cannot be added to it	`plugins.{list}` — не список, поэтому в него нельзя добавить плагин
 # The rows that the tests of the second group of the Settings files read (`page_words`, `find`, `agent_sheet`, `config_edit`).
 This project: {shown}{ellipsis}	Этот проект: {shown}{ellipsis}
-Sends them at once	Отправляет сразу
+Sends dictated words at once; a voice call sends by itself	Надиктованное уходит сразу; голосовой звонок отправляет сам
 Stretch tabs	Растянуть вкладки
 Tabs along the top share its room	Вкладки вдоль верхнего края делят его место
 Empty: it is called This Mac.	Пусто: он называется «Этот Mac».
@@ -10681,7 +10681,7 @@ The voice failed: {why}	Голос не сработал: {why}
 {agent} failed, so there is no reply to read	{agent} завершился с ошибкой, поэтому читать нечего
 {agent} had nothing to say	{agent} ничего не ответил
 Dictation has the microphone; finish it first	Микрофон занят диктовкой; сначала закончите её
-The window left the front, so what was said was dropped	Окно ушло на задний план, поэтому сказанное отброшено
+This Thread left the front, so what was said was dropped	Тред ушёл на задний план, поэтому сказанное отброшено
 Hands-free is off	Режим без рук выключен
 {agent} needs your approval on the screen. What you say does not answer it	{agent} ждёт вашего одобрения на экране. Сказанное голосом на него не отвечает
 Hands-free listens after each reply and sends after a short pause	Без рук: слушаю после каждого ответа и отправляю после короткой паузы
@@ -10699,7 +10699,7 @@ The call ended. The words stay in the Thread	Звонок завершён. Сл
 The Thread was closed, so the call ended	Тред закрыли, поэтому звонок завершён
 The call ended	Звонок завершён
 Paused. Nothing is heard or sent	Пауза. Ничего не слушается и не отправляется
-Paused while the window is not in front	Пауза, пока окно не на переднем плане
+Paused while this Thread is not in front	Пауза, пока этот Тред не на переднем плане
 Paused while the Mac was asleep	Пауза: Mac спал
 The Thread or {agent} is not what this began with. End it and begin another	Тред или {agent} уже не те, с которых всё началось. Завершите звонок и начните другой
 {agent} cannot be reached just now	С {agent} сейчас нет связи
@@ -10707,11 +10707,9 @@ Cursio may not listen. Allow it in System Settings, Privacy and Security	Cursio 
 The words may or may not have gone. Send them again or discard them	Слова могли уйти, а могли и нет. Отправьте их снова или отбросьте
 The reply can no longer be told from the rest of the Thread. It is on the screen	Ответ больше не отличить от остального Треда. Он на экране
 The microphone is gone or cannot be opened	Микрофон пропал или не открывается
-First time	Первый раз
 End	Завершить
 Send again	Отправить снова
 Stop task	Остановить задачу
-Show approval	Показать запрос
 Hands-free: on	Без рук: вкл
 Hands-free: off	Без рук: выкл
 Your voice is recognized on this Mac and does not leave it.	Ваш голос распознаётся на этом Mac и не покидает его.
@@ -10727,6 +10725,11 @@ A call has the microphone. Use its button, or end it	Микрофон у зво�
 The words are too long to be sent as one message	Слова слишком длинные для одного сообщения
 Talk with {agent}	Поговорить с {agent}
 Talk with {agent}, hands-free	Поговорить с {agent} без рук
+End the call	Завершить звонок
+Hands-free: it listens after each reply, and sends after a short pause.	Без рук: слушаю после каждого ответа и отправляю после короткой паузы.
+You talk by holding the key or the button, and let go to send.	Вы говорите, удерживая клавишу или кнопку, а чтобы отправить, отпускаете.
+You talk by holding {key} or the button, and let go to send.	Вы говорите, удерживая {key} или кнопку, а чтобы отправить, отпускаете.
+What you have typed in the field stays as it is.	Набранное в поле остаётся как есть.
 Sends in {time}. Press {key} or Cancel to drop it, or keep talking	Отправится через {time}. Нажмите {key} или «Отмена», чтобы сбросить, или продолжайте говорить
 
 # The Tools page: its two tabs, the agent whose access is shown, and what holds for every agent (src/settings_ui/tools_page/)
@@ -10872,3 +10875,12 @@ The agent is not running.	Агент не запущен.
 The budget of the Task stops what is said.	Бюджет задачи не даёт ничего отправить.
 Put in field	Вернуть в поле
 More after this one: {n}	Ещё после этого: {n}
+# src/settings_ui/speech_rows.rs (the voice that reads a reply, on the Dictation page)
+Reply voice	Голос ответов
+A chosen voice reads its own language, the Mac the rest	Выбранный голос читает свой язык, остальное читает Mac
+Speaking speed	Скорость речи
+For voice calls and for Read aloud	Для голосовых звонков и чтения вслух
+A voice call has the voice now	Голос сейчас занят звонком
+No installed voice speaks {language}	Нет установленного голоса для языка {language}
+This Mac has no voice to speak with	На этом Mac нет голоса для речи
+That voice is not installed; the Mac's voice reads	Этого голоса нет на Mac, читает голос системы

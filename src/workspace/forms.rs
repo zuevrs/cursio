@@ -310,6 +310,8 @@ impl Workspace {
                 ChatEvent::PaneMenu(at) => this.open_pane_menu(id, *at, window, cx),
                 // A row of the microphone's menu: the window of the computer asks for a spoken conversation with this Thread's agent, which the shell holds (`voice_call.rs`).
                 ChatEvent::Converse { hands_free } => cx.emit(WorkspaceEvent::Converse { pane: id, hands_free: *hands_free }),
+                // A way of the strip of a spoken conversation: the window asks the conversation, which it holds.
+                ChatEvent::Call(event) => cx.emit(WorkspaceEvent::Call { pane: id, event: event.clone() }),
                 // `Switch anyway` on the card that says what a switch ends: the switch that was asked for is made by the same door, which lets this one by. Whatever came of it, the Thread
                 // that is still in the pane is told it was answered, so that a leave that came to nothing does not stay for a later switch.
                 ChatEvent::SwitchAnyway { id: agent, model, from_tabs } => {

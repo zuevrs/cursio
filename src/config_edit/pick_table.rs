@@ -285,6 +285,8 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("AcpAgent", vec![Pick::AcpAgent("alpha".to_string(), true), Pick::AcpAgent("alpha".to_string(), false)]),
         ("AgentResume", vec![Pick::AgentResume("claude", crate::vendors::restart_words::Rule::Same), Pick::AgentResume("claude", crate::vendors::restart_words::Rule::Plain)]),
         ("AgentsMaySwitchMode", vec![Pick::AgentsMaySwitchMode(true), Pick::AgentsMaySwitchMode(false)]),
+        ("SpeechVoice", vec![Pick::SpeechVoice("alpha".to_string()), Pick::SpeechVoice("beta".to_string())]),
+        ("SpeechRate", vec![Pick::SpeechRate(config::SpeechRate::Slow), Pick::SpeechRate(config::SpeechRate::Normal), Pick::SpeechRate(config::SpeechRate::Fast)]),
     ]
 }
 

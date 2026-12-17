@@ -2338,6 +2338,28 @@ pub enum VoiceMode {
     Toggle,
 }
 
+/// How fast the Mac's voice reads a reply aloud.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SpeechRate {
+    Slow,
+    /// The system's own pace, which is what a voice is given when nothing is asked of it.
+    #[default]
+    Normal,
+    Fast,
+}
+
+impl SpeechRate {
+    /// The word the file has for it: what the choice of Settings writes and `speech_rate` reads back.
+    pub fn word(self) -> &'static str {
+        match self {
+            SpeechRate::Slow => "slow",
+            SpeechRate::Normal => "normal",
+            SpeechRate::Fast => "fast",
+        }
+    }
+}
+
 /// Dictation: the words you say are typed into the pane you are in.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
@@ -2356,6 +2378,11 @@ pub struct VoiceConfig {
     pub on_device: bool,
     /// Words that, said last, press Return in place of being typed (`dictation::typing`); none by default, so that only `send` presses it.
     pub send_words: Vec<String>,
+    /// The installed voice that reads a reply aloud when the reply is in that voice's language, by the system's own name for it. Empty leaves the choice to the Mac, which takes the best voice
+    /// of the reply's language. A spoken conversation and reading a passage aloud read it alike.
+    pub speech_voice: String,
+    /// How fast replies are read aloud.
+    pub speech_rate: SpeechRate,
 }
 
 /// The code of Russian, which `language = "auto"` hears a keyboard of Cyrillic letters in (`Layout::typing_language`): the code that the row `Language` of Dictation writes for its word `Russian`.
@@ -2373,6 +2400,8 @@ impl Default for VoiceConfig {
             send: false,
             on_device: true,
             send_words: Vec::new(),
+            speech_voice: String::new(),
+            speech_rate: SpeechRate::Normal,
         }
     }
 }
@@ -7743,6 +7772,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Words that, said last, press Return and are not typed (Voice Submit Keywords, in Settings, Dictation): "send" makes "run the tests send" type
 # "run the tests" and press Return. Case, spaces and punctuation do not count. Empty: none, and only send presses Return.
 # send_words = []
+# The installed voice that reads a reply aloud when the reply is in its language (Settings, Dictation, Reply voice), by the system's name for it. Empty: the Mac takes the best voice of
+# the reply's language.
+# speech_voice = ""
+# How fast replies are read aloud: "slow", "normal" (the system's own pace) or "fast".
+# speech_rate = "normal"
 
 # The rail: a slim pill of glass at the edge of the screen with a quiet rounded
 # mark and a dot for every coding agent that runs in Cursio, wherever it is. A
@@ -12529,6 +12563,10 @@ mod computers_shown_tests;
 // The words that send what was dictated (`voice.send_words`): read forgivingly, tidied, and written as the one key.
 #[cfg(test)]
 mod voice_send_words_tests;
+
+/// The voice that reads a reply: its two keys, read and written.
+#[cfg(test)]
+mod voice_speech_tests;
 
 // A home with Cyrillic letters, an apostrophe, an ampersand and a space in its name: the settings, the layout, the log and the socket of the server in it (Windows).
 #[cfg(all(test, windows))]

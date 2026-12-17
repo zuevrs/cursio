@@ -775,6 +775,7 @@ mod ask_first_rows;
 mod renaming_rows;
 // The word `Automatic` of the row `Language` of Dictation: it goes by the keyboard that is in use, and a press on it writes `auto`.
 mod dictation_language_rows;
+mod speech_rows;
 // The row `Input device` of Dictation: the door to the Mac's Sound settings, where the microphone is chosen.
 mod dictation_input_row;
 // The four rows of what each state sounds like, with a Play button for each, under the grid of the Notifications page (b3507).

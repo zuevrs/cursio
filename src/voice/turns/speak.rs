@@ -10,6 +10,7 @@
 use super::ids::SpeechId;
 use super::ports::Speaker;
 use super::state::{NoVoice, Spoke};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -49,16 +50,75 @@ pub enum Choice {
     Voice { id: String },
 }
 
+/// How fast a reply is read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pace {
+    Slow,
+    /// The system's own pace: nothing is asked of the voice.
+    #[default]
+    Normal,
+    Fast,
+}
+
+/// What the person chose for how a reply is read: an installed voice, which reads what is in its own language, and the pace.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Prefs {
+    /// The system's id of the voice, or nothing where the Mac is left to choose.
+    pub voice: String,
+    pub pace: Pace,
+    /// The chosen voice is used for any text and not only for its own language: for the sample that lets a person hear the voice itself.
+    pub anywhere: bool,
+}
+
+thread_local! {
+    /// What the person chose, which each voice of the window reads when it begins to say a reply: a spoken conversation and the reading of a passage alike. Set by the window when the settings are
+    /// read and when they change, and nothing else writes it. A voice is only ever asked to speak from the window's own thread, which is where this stands.
+    static PREFS: RefCell<Prefs> = const { RefCell::new(Prefs { voice: String::new(), pace: Pace::Normal, anywhere: false }) };
+}
+
+/// The person's choice is now `prefs`.
+pub fn set_preferences(prefs: Prefs) {
+    PREFS.with(|held| *held.borrow_mut() = prefs);
+}
+
+/// What the person chose.
+pub fn preferences() -> Prefs {
+    PREFS.with(|held| held.borrow().clone())
+}
+
+/// The rate that the system's synthesizer is given for a pace, in its own scale (0 to 1, where the system's own pace stands at a half): none for the system's own pace, which is left as it is,
+/// so that a person who never chose anything hears what the system gives.
+pub fn rate_of(pace: Pace) -> Option<f32> {
+    match pace {
+        Pace::Slow => Some(0.42),
+        Pace::Normal => None,
+        Pace::Fast => Some(0.58),
+    }
+}
+
 /// The voice for a reply: of the language the reply is in, if the Mac has one that is not made for fun.
 pub fn choose(text: &str, hint: &str, installed: &[Voice]) -> Result<Choice, NoVoice> {
+    choose_for(&Prefs::default(), text, hint, installed)
+}
+
+/// The voice for a reply, with what the person chose: the installed voice that they named says what is in its own language, and a reply in another language goes to the voice that the Mac
+/// would give it. A voice that is not installed any more is not there to be chosen, and the Mac's choice stands.
+pub fn choose_for(prefs: &Prefs, text: &str, hint: &str, installed: &[Voice]) -> Result<Choice, NoVoice> {
     let usable: Vec<&Voice> = installed.iter().filter(|voice| !voice.skip).collect();
     if usable.is_empty() {
         return Err(NoVoice::Unavailable);
+    }
+    let chosen = usable.iter().copied().find(|voice| !prefs.voice.is_empty() && voice.id == prefs.voice);
+    if let Some(voice) = chosen.filter(|_| prefs.anywhere) {
+        return Ok(Choice::Voice { id: voice.id.clone() });
     }
     let Some(wanted) = language_of(text, hint) else {
         return Ok(Choice::System);
     };
     let (language, place) = split(&wanted);
+    if let Some(voice) = chosen.filter(|voice| split(&voice.language).0 == language) {
+        return Ok(Choice::Voice { id: voice.id.clone() });
+    }
     let home = home(&language);
     let best = usable
         .into_iter()
@@ -415,6 +475,42 @@ mod windows;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use windows::WindowsStandIn;
 
+/// The voices that this computer has installed and may read a reply with (the ones made for fun and a person's own are left out), grouped by language and best first within one. None where this
+/// build has no synthesizer. A window that is drawn for a test or a scripted run is given a few stand-ins, so that what Settings does with a list does not depend on what the computer has.
+pub fn listed() -> Vec<Voice> {
+    let mut voices = if cfg!(feature = "offscreen") {
+        stand_ins()
+    } else {
+        #[cfg(target_os = "macos")]
+        {
+            mac::installed()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Vec::new()
+        }
+    };
+    voices.retain(|voice| !voice.skip);
+    voices.sort_by(|a, b| a.language.cmp(&b.language).then(b.grade.cmp(&a.grade)).then_with(|| a.name.cmp(&b.name)));
+    voices
+}
+
+/// The voices of a window that says nothing aloud, a name, a language and a grade on a line (`stand_in_voices.tsv`).
+fn stand_ins() -> Vec<Voice> {
+    include_str!("stand_in_voices.tsv")
+        .lines()
+        .filter_map(|line| {
+            let mut cells = line.split('\t');
+            let (name, language, grade) = (cells.next()?, cells.next()?, cells.next()?);
+            let grade = match grade {
+                "enhanced" => Grade::Enhanced,
+                _ => Grade::Compact,
+            };
+            Some(Voice { id: format!("stand-in.{}", name.to_lowercase()), name: name.to_string(), language: language.to_string(), grade, skip: false, preferred: true })
+        })
+        .collect()
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
@@ -470,7 +566,7 @@ mod mac {
 
     /// The voices that this Mac has installed, as it names them. The system takes a tenth of a second to list them, so this is not asked on the window's
     /// own thread where it can be helped (`Voices`).
-    fn installed() -> Vec<Voice> {
+    pub(super) fn installed() -> Vec<Voice> {
         autoreleasepool(|_| {
             // SAFETY: class methods that list what the system has, and reads of the properties of what they give; nothing is kept past the call.
             unsafe {
@@ -606,13 +702,17 @@ mod mac {
         }
 
         fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
-            let choice = choose(text, language, &self.voices.get());
+            let prefs = preferences();
+            let choice = choose_for(&prefs, text, language, &self.voices.get());
             self.voices.refresh();
             let choice = choice?;
             self.cut();
             // SAFETY: the utterance is made and set on this thread; the voice is looked up by an id that the system gave a moment ago.
             let utterance = unsafe {
                 let utterance = AVSpeechUtterance::speechUtteranceWithString(&NSString::from_str(text));
+                if let Some(rate) = rate_of(prefs.pace) {
+                    utterance.setRate(rate);
+                }
                 if let Choice::Voice { id: voice } = &choice {
                     match AVSpeechSynthesisVoice::voiceWithIdentifier(&NSString::from_str(voice)) {
                         Some(voice) => utterance.setVoice(Some(&voice)),
@@ -854,5 +954,67 @@ mod tests {
         assert_eq!(split("zh-Hans-CN"), ("zh".to_string(), "CN".to_string()));
         let installed = [voice("br", "pt-BR", Grade::Compact), voice("pt", "pt-PT", Grade::Compact)];
         assert_eq!(choose("Os testes não falharam e a compilação foi feita.", "pt_PT", &installed), Ok(Choice::Voice { id: "pt".into() }));
+    }
+
+    #[test]
+    fn the_voice_a_person_chose_reads_what_is_in_its_language_and_the_mac_reads_the_rest() {
+        let installed = [voice("samantha", "en-US", Grade::Compact), voice("daniel", "en-GB", Grade::Enhanced), voice("milena", "ru-RU", Grade::Compact)];
+        let chosen = Prefs { voice: "samantha".into(), ..Prefs::default() };
+        let english = "The tests passed and it is done.";
+        // Of two English voices the Mac would take the better one: the one that was chosen is taken instead.
+        assert_eq!(choose(english, "", &installed), Ok(Choice::Voice { id: "daniel".into() }));
+        assert_eq!(choose_for(&chosen, english, "", &installed), Ok(Choice::Voice { id: "samantha".into() }));
+        // A reply in Russian is not read in an English voice, and Russian is left to the Mac's choice.
+        assert_eq!(choose_for(&chosen, "Тесты прошли, сборка зелёная.", "", &installed), Ok(Choice::Voice { id: "milena".into() }));
+        // Numbers have no language, and the system's own voice reads them whatever was chosen.
+        assert_eq!(choose_for(&chosen, "42 17", "", &installed), Ok(Choice::System));
+    }
+
+    #[test]
+    fn a_voice_that_is_gone_or_never_reads_a_reply_is_not_taken_and_the_macs_choice_stands() {
+        let english = "The tests passed and it is done.";
+        let mut fun = voice("whisper", "en-US", Grade::Premium);
+        fun.skip = true;
+        let installed = [voice("samantha", "en-US", Grade::Compact), fun];
+        let gone = Prefs { voice: "removed-since".into(), ..Prefs::default() };
+        assert_eq!(choose_for(&gone, english, "", &installed), choose(english, "", &installed));
+        let for_fun = Prefs { voice: "whisper".into(), ..Prefs::default() };
+        assert_eq!(choose_for(&for_fun, english, "", &installed), Ok(Choice::Voice { id: "samantha".into() }));
+        assert_eq!(choose_for(&Prefs::default(), english, "", &installed), choose(english, "", &installed), "nothing chosen is the Mac's choice");
+    }
+
+    #[test]
+    fn a_sample_is_said_in_the_chosen_voice_whatever_its_language() {
+        let installed = [voice("samantha", "en-US", Grade::Compact), voice("milena", "ru-RU", Grade::Compact)];
+        let heard = Prefs { voice: "milena".into(), anywhere: true, ..Prefs::default() };
+        assert_eq!(choose_for(&heard, "This is how replies will sound.", "", &installed), Ok(Choice::Voice { id: "milena".into() }));
+        let not_asked = Prefs { voice: "milena".into(), ..Prefs::default() };
+        assert_eq!(choose_for(&not_asked, "This is how replies will sound.", "", &installed), Ok(Choice::Voice { id: "samantha".into() }));
+    }
+
+    #[test]
+    fn the_pace_asks_the_system_for_nothing_where_it_is_its_own_and_for_a_step_either_way_otherwise() {
+        assert_eq!(rate_of(Pace::Normal), None, "a person who chose nothing hears what the system gives");
+        let (slow, fast) = (rate_of(Pace::Slow).expect("a rate"), rate_of(Pace::Fast).expect("a rate"));
+        assert!(0.0 < slow && slow < 0.5 && 0.5 < fast && fast < 1.0, "{slow} {fast}: the system's own pace is a half of its scale");
+    }
+
+    #[test]
+    fn what_the_person_chose_is_kept_for_the_voices_of_the_process_and_goes_back_to_nothing() {
+        let before = preferences();
+        set_preferences(Prefs { voice: "x".into(), pace: Pace::Fast, anywhere: false });
+        assert_eq!(preferences(), Prefs { voice: "x".into(), pace: Pace::Fast, anywhere: false });
+        set_preferences(Prefs::default());
+        assert_eq!(preferences(), Prefs::default());
+        set_preferences(before);
+    }
+
+    #[test]
+    fn the_list_of_voices_that_settings_offers_has_none_that_is_made_for_fun_and_is_in_a_stable_order() {
+        let listed = listed();
+        assert!(listed.iter().all(|voice| !voice.skip));
+        let mut again = listed.clone();
+        again.sort_by(|a, b| a.language.cmp(&b.language).then(b.grade.cmp(&a.grade)).then_with(|| a.name.cmp(&b.name)));
+        assert_eq!(listed, again, "grouped by language, the better voice first");
     }
 }

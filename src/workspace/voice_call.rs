@@ -1,5 +1,5 @@
-//! What a spoken conversation (`voice::turns`, the panel is `call_panel`) takes from the window of one computer: which Thread it can be held with and how that Thread is known again, how the Thread
-//! looks now, what its agent said since the last look, the words that go to it, and the way back to it.
+//! What a spoken conversation (`voice::turns`, its strip is `chat_ui/call_strip.rs`) takes from the window of one computer: which Thread it can be held with and how that Thread is known again, how
+//! the Thread looks now, what its agent said since the last look, the words that go to it, and where its strip stands.
 //!
 //! The Workspace gives the conversation nothing it did not ask for: a Thread that is a Terminal, the Browser, the page of a new tab or an agent that is not among those whose replies are told
 //! apart from their work is not offered, and a Thread that is offered is never swapped for another by a switch of the tab in front. Every look is of the pane that the conversation began with.
@@ -63,9 +63,22 @@ impl Workspace {
         self.panes.contains_key(&pane)
     }
 
-    /// Whether the pane is the one in front, in the tab in front.
+    /// Whether the Thread of the pane is in front: its tab is the one shown, no other pane of the tab is zoomed over it, and what the pane shows is the Thread and not the Terminal beside it. The strip
+    /// of a conversation stands in that Thread, so a Thread that is not in front has a strip that nobody can see or press, and the conversation stands still then (`Shell::call_focus`).
     pub(crate) fn voice_pane_in_front(&self, pane: PaneId) -> bool {
-        self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane && tab.zoomed.is_none_or(|zoomed| zoomed == pane))
+        let in_the_tab_shown = self.tab_of_pane(pane) == Some(self.active);
+        let not_behind_a_zoomed_pane = self.tabs.get(self.active).is_some_and(|tab| tab.zoomed.is_none_or(|zoomed| zoomed == pane));
+        in_the_tab_shown && not_behind_a_zoomed_pane && self.panes.get(&pane).is_some_and(|found| found.shows_chat())
+    }
+
+    /// The strip of the conversation is shown in the Thread of `pane`, as `model` says, and in no other Thread (`ChatView::set_call`): a conversation is held in one Thread, and every other Thread is
+    /// told nothing, so a strip that was in a Thread that the conversation has left does not stay behind. `None` puts it away.
+    pub(crate) fn voice_set_bar(&mut self, pane: PaneId, model: Option<crate::call_panel::Model>, cx: &mut Context<Self>) {
+        let threads: Vec<(PaneId, Entity<ChatView>)> = self.panes.iter().filter_map(|(id, found)| found.chat.clone().map(|chat| (*id, chat))).collect();
+        for (id, chat) in threads {
+            let here = model.clone().filter(|_| id == pane);
+            chat.update(cx, |chat, cx| chat.set_call(here, cx));
+        }
     }
 
     /// The pane keeps what its agent says from now on, or lets it go (`Terminal::tap_for_voice`).
@@ -104,14 +117,8 @@ impl Workspace {
         self.panes.get(&pane).and_then(|found| found.terminal.read(cx).spoken_outcome(attempt))
     }
 
-    /// The Thread that has the Stop of the task, whether it shows now or the Terminal beside it does: the Stop is the Thread's own, as its button and Escape do it (`ChatView::stop_for_voice`),
-    /// a request of the person and never the voice's. It is pressed from outside an update of this model, as the words are.
-    pub(crate) fn voice_chat_to_stop(&self, pane: PaneId) -> Option<Entity<ChatView>> {
-        self.panes.get(&pane).and_then(|found| found.chat.clone())
-    }
-
-    /// The way back to the Thread that a conversation is with: its tab comes to the front and the keyboard goes to it. The conversation is not moved by it, and does not move by the person's going
-    /// elsewhere.
+    /// A test brings the tab of the pane to the front and the keyboard to it, as a person who goes to another Thread does.
+    #[cfg(test)]
     pub(crate) fn voice_show(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(tab) = self.tab_of_pane(pane) else { return false };
         self.select_tab_at(tab, window, cx);
@@ -119,16 +126,9 @@ impl Workspace {
         true
     }
 
-    /// Whether the keyboard is in the pane.
-    #[cfg(test)]
-    pub(crate) fn voice_pane_has_keyboard(&self, pane: PaneId, window: &Window, cx: &gpui_kit::App) -> bool {
-        self.panes.get(&pane).is_some_and(|found| found.focus_handle(cx).is_focused(window))
-    }
-
-    /// The panel of a conversation had the keyboard and is gone: it goes back to the pane that is in front, where typing goes on. No tab is changed.
-    pub(crate) fn voice_return_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(front) = self.tabs.get(self.active).map(|tab| tab.focused) {
-            self.focus_pane(front, window, cx);
-        }
+    /// The Thread that has the Stop of the task, whether it shows now or the Terminal beside it does: the Stop is the Thread's own, as its button and Escape do it (`ChatView::stop_for_voice`),
+    /// a request of the person and never the voice's. It is pressed from outside an update of this model, as the words are.
+    pub(crate) fn voice_chat_to_stop(&self, pane: PaneId) -> Option<Entity<ChatView>> {
+        self.panes.get(&pane).and_then(|found| found.chat.clone())
     }
 }

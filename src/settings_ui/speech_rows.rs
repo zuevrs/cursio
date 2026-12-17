@@ -1,0 +1,201 @@
+//! The voice that reads a reply, on the Dictation page: which installed voice, how fast, and a `Try` that says a short sample with both (`voice::sample`), so that what is chosen can be heard
+//! where it is chosen. The same two choices read a spoken conversation and a passage that is read aloud, and nothing else listens to them.
+//!
+//! Nothing here is a dummy: the voices are the ones that this Mac has installed (asked once, off the window's thread), the pace is the one that the synthesizer is given, and a voice that the
+//! file names and the Mac no longer has says so in its row, with the Mac's own voice reading until it is chosen again. The sample is a thing apart: it asks no agent, sends and types nothing,
+//! opens no microphone, and a spoken conversation that is on keeps the voice (the sample says so and is not said).
+
+use super::*;
+use crate::voice::sample::{self, Sample, Wrong};
+use crate::voice::turns::{NoVoice, Voice, installed_voices};
+use std::cell::{Cell, RefCell};
+use std::time::Duration;
+
+/// The row of the installed voice and the sample of it.
+pub(super) const VOICE_TITLE: &str = tr_const!("Reply voice");
+pub(super) const VOICE_ABOUT: &str = tr_const!("A chosen voice reads its own language, the Mac the rest");
+pub(super) const VOICE_WORDS: &str = "voice speak speech read aloud reply say tts speaker installed accent siri try sample listen hear conversation";
+/// The row of the pace.
+pub(super) const SPEED_TITLE: &str = tr_const!("Speaking speed");
+pub(super) const SPEED_ABOUT: &str = tr_const!("For voice calls and for Read aloud");
+pub(super) const SPEED_WORDS: &str = "speed rate pace fast slow speak speech voice talk faster slower";
+
+/// How often a sample that is being said is asked whether it is over.
+const WATCH: Duration = Duration::from_millis(200);
+
+/// What the page holds of the voice that reads a reply while it is open.
+#[derive(Default)]
+pub(super) struct Live {
+    /// The installed voices, once they have been asked for.
+    voices: Rc<RefCell<Option<Vec<Voice>>>>,
+    /// The voices were asked for (they are asked for once, the first time the rows are drawn).
+    asked: Cell<bool>,
+    /// The sample that is being said.
+    sample: Option<Sample>,
+    /// What the last `Try` could not do.
+    refused: Option<Wrong>,
+    /// The task that watches the sample to its end.
+    watching: Option<Task<()>>,
+}
+
+/// The name of a voice as the list shows it: the system's name for it and the language it speaks, which tells the voices of one name apart.
+fn label_of(voice: &Voice) -> String {
+    format!("{} ({})", voice.name, voice.language)
+}
+
+/// The short name inside a voice's id (`com.apple.voice.compact.en-US.Samantha` is `Samantha`), for a voice that is named in the file and not installed any more.
+fn short_name(id: &str) -> &str {
+    id.rsplit('.').next().filter(|name| !name.is_empty()).unwrap_or(id)
+}
+
+/// The choices of the list of voices: the Mac's own first, then the installed ones (the language of the window first), and the one that the file names where it is not among them, as what it is.
+pub(super) fn options_of(voices: &[Voice], chosen: &str) -> Vec<(SharedString, String)> {
+    let mut options = vec![(SharedString::from(tr!("System")), String::new())];
+    let ours = if crate::i18n::english() { "en" } else { "ru" };
+    let mut listed: Vec<&Voice> = voices.iter().filter(|voice| !voice.skip).collect();
+    // A stable sort keeps the order that the list came in (by language, the better voice first) within each of the two.
+    listed.sort_by_key(|voice| !voice.language.to_ascii_lowercase().starts_with(ours));
+    options.extend(listed.iter().map(|voice| (SharedString::from(label_of(voice)), voice.id.clone())));
+    if !chosen.is_empty() && !options.iter().any(|(_, id)| id == chosen) {
+        options.push((SharedString::from(format!("{} ({})", short_name(chosen), tr!("Not installed").to_lowercase())), chosen.to_string()));
+    }
+    options
+}
+
+/// Whether the voice that the file names is one that this Mac has not: only said when the list of voices is known and the file names one.
+pub(super) fn is_gone(voices: Option<&[Voice]>, chosen: &str) -> bool {
+    !chosen.is_empty() && voices.is_some_and(|voices| !voices.iter().any(|voice| voice.id == chosen))
+}
+
+/// What a sample that could not be said says, in the words of the row.
+fn refused_words(why: &Wrong) -> String {
+    match why {
+        Wrong::Busy => tr!("A voice call has the voice now").to_string(),
+        Wrong::Voice(NoVoice::Language(language)) => tr_f!("No installed voice speaks {language}", language = language),
+        Wrong::Voice(_) => tr!("This Mac has no voice to speak with").to_string(),
+    }
+}
+
+impl SettingsView {
+    /// The two rows: the installed voice with its `Try`, and the pace. The voices are asked for the first time they are drawn, and the list shows the Mac's own voice until they are known.
+    pub(super) fn speech_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        self.speech_read(cx);
+        let voice = &self.config.voice;
+        let known = self.speech.voices.borrow().clone();
+        let picker = self.choices("voice-speech-voice", options_of(known.as_deref().unwrap_or_default(), &voice.speech_voice), voice.speech_voice.clone(), Pick::SpeechVoice, cx);
+        let playing = self.speech.sample.is_some();
+        let label = if playing { tr!("Stop") } else { tr!("Try") };
+        let try_it = named(
+            widgets::button("voice-speech-try", label, Kind::Secondary, self.theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| if playing { this.speech_stop(cx) } else { this.speech_try(cx) })),
+            || "voice-speech-try".to_string(),
+        );
+        let control = div().flex().items_center().gap(px(controls::SM)).child(picker).child(try_it);
+        let hint = Some(self.speech_hint());
+        let speed = self.segments_said(
+            "voice-speech-rate",
+            &[(tr_const!("Slow"), config::SpeechRate::Slow), (tr_const!("Normal"), config::SpeechRate::Normal), (tr_const!("Fast"), config::SpeechRate::Fast)],
+            voice.speech_rate,
+            Pick::SpeechRate,
+            cx,
+        );
+        vec![
+            self.calm_told(VOICE_TITLE, hint, VOICE_WORDS, control),
+            self.calm_row(calm::Row::new(SPEED_TITLE).hint(SPEED_ABOUT).words(SPEED_WORDS), speed),
+        ]
+    }
+
+    /// The line under `Reply voice`: what a press just found when it could not say the sample, else that the Mac reads because the chosen voice is gone, and the rest of the time how a voice is used.
+    pub(super) fn speech_hint(&self) -> (String, Hsla) {
+        let known = self.speech.voices.borrow();
+        match &self.speech.refused {
+            Some(why) => (refused_words(why), self.theme.warn),
+            None if is_gone(known.as_deref(), &self.config.voice.speech_voice) => (tr!("That voice is not installed; the Mac's voice reads").to_string(), self.theme.warn),
+            None => (tr!(VOICE_ABOUT).to_string(), self.theme.text_dim),
+        }
+    }
+
+    /// Whether a sample is being said.
+    #[cfg(test)]
+    pub(super) fn speech_is_playing(&self) -> bool {
+        self.speech.sample.is_some()
+    }
+
+    /// The installed voices are asked for, once, off the window's thread: the list shows what it knows until they are in.
+    fn speech_read(&self, cx: &mut Context<Self>) {
+        if self.speech.asked.replace(true) {
+            return;
+        }
+        let shared = self.speech.voices.clone();
+        cx.spawn(async move |this, cx| {
+            let voices = cx.background_executor().spawn(async move { installed_voices() }).await;
+            *shared.borrow_mut() = Some(voices);
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+    }
+
+    /// The language that the sample is told it is for: the one that dictation listens in, and the window's own where that is the system's.
+    fn speech_language(&self) -> String {
+        let code = self.test_language_code();
+        if code.trim().is_empty() { (if crate::i18n::english() { "en" } else { "ru" }).to_string() } else { code }
+    }
+
+    /// `Try`: a short sample is said with the voice and the pace that are chosen, where a conversation is not using the voice.
+    pub(super) fn speech_try(&mut self, cx: &mut Context<Self>) {
+        let chosen = sample::chosen_in(&self.config.voice);
+        let voice_language = self.speech.voices.borrow().as_ref().and_then(|voices| voices.iter().find(|voice| voice.id == chosen.voice).map(|voice| voice.language.clone()));
+        match sample::play(&chosen, &self.speech_language(), voice_language.as_deref()) {
+            Ok(said) => {
+                self.speech.sample = Some(said);
+                self.speech.refused = None;
+                self.speech_watch(cx);
+            }
+            Err(why) => {
+                self.speech.sample = None;
+                self.speech.refused = Some(why);
+            }
+        }
+        cx.notify();
+    }
+
+    /// `Stop`: the sample is cut and the voice is let go of.
+    pub(super) fn speech_stop(&mut self, cx: &mut Context<Self>) {
+        self.speech.sample = None;
+        self.speech.refused = None;
+        self.speech.watching = None;
+        cx.notify();
+    }
+
+    /// The page is left or the window goes: a sample that is being said is cut and no word of an old refusal stays for the next visit.
+    pub(super) fn speech_leave(&mut self, cx: &mut Context<Self>) {
+        if self.speech.sample.is_some() || self.speech.refused.is_some() || self.speech.watching.is_some() {
+            self.speech_stop(cx);
+        }
+    }
+
+    /// The sample is asked whether it is over until it is, so that the button says `Try` again by itself.
+    fn speech_watch(&mut self, cx: &mut Context<Self>) {
+        self.speech.watching = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(WATCH).await;
+            match this.update(cx, |this, cx| this.speech_ticked(cx)) {
+                Ok(true) => {}
+                _ => break,
+            }
+        }));
+    }
+
+    /// One look at the sample: whether it goes on.
+    pub(super) fn speech_ticked(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(sample) = &self.speech.sample else { return false };
+        if !sample.is_over() {
+            return true;
+        }
+        self.speech.sample = None;
+        cx.notify();
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests;

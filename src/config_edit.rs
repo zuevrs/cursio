@@ -903,6 +903,10 @@ pub enum Pick {
     SecureKeyboardChoice(config::SecureKeyboard),
     /// Whether an agent that asks to go into Plan mode is answered yes for the person (`agents_may_switch_mode`: off unless the file says on), with a line in the Thread that says so.
     AgentsMaySwitchMode(bool),
+    /// The installed voice that reads a reply aloud for its own language (`voice.speech_voice`), by the system's name for it; empty leaves the choice to the Mac and takes the key out of the file.
+    SpeechVoice(String),
+    /// How fast replies are read aloud (`voice.speech_rate`).
+    SpeechRate(config::SpeechRate),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1527,6 +1531,9 @@ impl Pick {
                 changes
             }
             Pick::AgentsMaySwitchMode(on) => one("", "agents_may_switch_mode", Setting::Bool(*on)),
+            Pick::SpeechVoice(voice) if voice.trim().is_empty() => vec![Change::Unset { table: "voice", key: "speech_voice" }],
+            Pick::SpeechVoice(voice) => one("voice", "speech_voice", Setting::Text(voice.trim().to_string())),
+            Pick::SpeechRate(rate) => one("voice", "speech_rate", Setting::Text(rate.word().to_string())),
         }
     }
 

@@ -23,7 +23,7 @@ pub(super) const MICROPHONE_TITLE: &str = tr_const!("Microphone input");
 pub(super) const LANGUAGE_TITLE: &str = tr_const!("Language");
 
 impl SettingsView {
-    /// The page: `Dictation` and, when it is on and this is a Mac, its key, what macOS says of the microphone when it is not yes, the language and the microphone; behind `More` the four that
+    /// The page: `Dictation` and, when it is on and this is a Mac, its key, what macOS says of the microphone when it is not yes, the language, the microphone and the voice that reads a reply (its pace and a sample); behind `More` the four that
     /// are set once. On Windows the page is the one row with its line in place of the switch, and no key, mode or language under it would do anything (`mac_only`; the entries of the search
     /// say the same, `searchable_of`).
     pub(super) fn dictation_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
@@ -75,6 +75,8 @@ impl SettingsView {
         );
         rows.push(self.calm_row(calm::Row::new(LANGUAGE_TITLE).hint(LANGUAGE_DETAIL).words(LANGUAGE_WORDS), languages));
         rows.push(self.calm_row(calm::Row::new(MICROPHONE_TITLE).hint(INPUT_DETAIL).words(INPUT_WORDS), input_door));
+        // The voice that reads a reply and its pace stand with the language and the microphone: one place for what a spoken conversation is set by.
+        rows.extend(self.speech_rows(cx));
         rows
     }
 
@@ -92,7 +94,7 @@ impl SettingsView {
         let voice_device = self.switch("voice-device", voice.on_device, Pick::DictationOnDevice, cx);
         let mut rows = calm::calmed_all(vec![
             self.row(tr!(KEY_MODE_TITLE), "", KEY_MODE_WORDS, voice_mode),
-            self.row(tr!(SEND_TITLE), tr!(page_words::SENDS_AT_ONCE), SEND_WORDS, voice_send),
+            self.row(tr!(SEND_TITLE), tr!(page_words::SENDS_DICTATED), SEND_WORDS, voice_send),
         ]);
         rows.push(self.calm_row(calm::Row::new(DEVICE_TITLE).hint(DEVICE_ABOUT).words(DEVICE_WORDS), voice_device));
         rows.push(self.send_words_row(window, cx));

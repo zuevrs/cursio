@@ -826,6 +826,8 @@ impl ChatView {
             )
         });
         let voice = voice.map(|mic| self.mic_with_menu(mic, theme, cx)).or_else(|| (coming && (written || !dictation)).then(room));
+        // The wave, where a conversation can be held with this Thread's agent: beside the microphone, quiet as it is (`wave_button`).
+        let wave = self.wave_button(theme, signs.1, cx);
         let files = self.files_row(cx);
         // What the card is in this frame: one row, or the stacked card that it was before the row (`field::shape`, from what is written,
         // what is attached and what the bar measured last).
@@ -1199,7 +1201,7 @@ impl ChatView {
         let one_row = shape == field::Shape::OneRow;
         let (inside, stacked_text) = if one_row { (Some(self.row_text(input, usable, cx)), None) } else { (None, Some(input)) };
         let frame = self.footer_frame(cx);
-        let bar = self.bar(clip, voice, action.into_any_element(), inside, &frame, cx);
+        let bar = self.bar(clip, voice, wave, action.into_any_element(), inside, &frame, cx);
         let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).when(!one_row, |this| this.pb(px(field::BOTTOM))).child(bar);
         // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
         // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
@@ -1391,10 +1393,12 @@ impl ChatView {
         let handing = self.card_reply_strip(asking.is_some(), cx).map(clear);
         // The listening strip while dictation is on (`dictation_bar.rs`): the chart of the microphone, the words so far and the buttons that end the talk, over the card.
         let hearing = self.dictation_strip().map(clear);
+        // The strip of a spoken conversation with this Thread's agent (`call_strip.rs`): whom it is with, the stage it is at, the words, and the few things to do. It stands where the listening strip does.
+        let calling = self.call_strip(window, cx).map(clear);
         // What stands over the field takes its room from the list over it and none from the field. Where the field stands in the middle of the pane (an empty Thread) there is no list over it
         // that could give the room, and a card in the flow would move the field by half its height: the cards hang over the field's top edge instead, out of the flow, so that the field
         // stays where it is whether a card stands or not.
-        let over_the_field: Vec<AnyElement> = asking.map(clear).into_iter().chain(stands).chain(cache).chain(changing).chain(handing).chain(hearing).collect();
+        let over_the_field: Vec<AnyElement> = asking.map(clear).into_iter().chain(stands).chain(cache).chain(changing).chain(handing).chain(calling).chain(hearing).collect();
         let (in_flow, hung) = if middle { (Vec::new(), over_the_field) } else { (over_the_field, Vec::new()) };
         let hung = (!hung.is_empty()).then(|| div().absolute().left(px(0.0)).w_full().bottom(relative(1.0)).flex().flex_col().children(hung).into_any_element());
         let composer = in_column(

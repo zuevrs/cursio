@@ -2,6 +2,7 @@
 //! (`reply`), and the two together (`driver`). The stand-ins (`fixtures`) are for whatever tests the conversation where it is taken up.
 
 mod adapters;
+mod cut_over;
 mod driver;
 pub(crate) mod fixtures;
 mod machine;

@@ -2897,6 +2897,8 @@ pub enum WorkspaceEvent {
     PaneClosed { machine: Option<String>, pane: PaneId },
     /// The microphone's menu of a Thread asked for a spoken conversation with its agent, hands-free where the person chose it (`shell/call.rs`).
     Converse { pane: PaneId, hands_free: bool },
+    /// A way of the strip of the conversation that is tied to the Thread of `pane` was pressed (`shell/call.rs`).
+    Call { pane: PaneId, event: crate::call_panel::CallPanelEvent },
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

@@ -1,0 +1,107 @@
+//! The sample of a voice that Settings plays: one short sentence said with what the person chose (the installed voice and the pace), so that a choice can be heard before it is trusted in a
+//! conversation or a reading.
+//!
+//! It is its own thing and goes nowhere: no agent is asked, nothing is sent, typed or kept, no microphone is opened, and the words are the ones below and nobody's. The voice is the process's one
+//! (`reader::floor`): a conversation that is on keeps it and the sample is refused with a word that says so, and a reading that begins (or another sample) takes it and silences the sample.
+
+use crate::voice::reader::floor::{self, Ticket};
+use crate::voice::turns::{Call, NoVoice, Pace, Prefs, SpeechId, preferences, set_preferences};
+
+/// The sentence of the sample for a voice of each language that the sample has words for, a language code and the sentence on a line (`sample.tsv`): it is said, never shown, and each is in
+/// the language of the voice that says it.
+const SENTENCES: &str = include_str!("sample.tsv");
+
+/// The primary language of a tag, in lower case: `pt_BR` is `pt`.
+fn primary(tag: &str) -> String {
+    tag.split(['-', '_']).next().unwrap_or_default().trim().to_ascii_lowercase()
+}
+
+/// The sentence of the sample for a language (a tag such as `ru-RU`), or none where the sample has no words of that language.
+pub(crate) fn sentence(language: &str) -> Option<&'static str> {
+    let language = primary(language);
+    SENTENCES.lines().filter_map(|line| line.split_once('\t')).find(|(code, _)| *code == language).map(|(_, words)| words)
+}
+
+/// Why a sample could not be played.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Wrong {
+    /// A spoken conversation is on: it has the voice, and is not talked over.
+    Busy,
+    /// No installed voice could say it.
+    Voice(NoVoice),
+}
+
+/// A sample that is being said. Dropping it lets go of the voice and silences what is left of it.
+pub(crate) struct Sample {
+    ticket: Ticket,
+    id: SpeechId,
+}
+
+impl Sample {
+    /// Whether it is over: said to its end, cut by a reading that took the voice, or never the voice's to say.
+    pub(crate) fn is_over(&self) -> bool {
+        floor::with(|floor| {
+            if !floor.holds(self.ticket) {
+                return true;
+            }
+            match floor.voice(self.ticket) {
+                Some(voice) => voice.poll().iter().any(|(id, _)| *id == self.id),
+                None => true,
+            }
+        })
+    }
+}
+
+impl Drop for Sample {
+    fn drop(&mut self) {
+        floor::let_go(self.ticket);
+    }
+}
+
+/// Says the sample with what the person chose. `language` is what is spoken to the voice for the text's language to be told from (the person's own, such as `en-US`, or nothing), and `voice_language`
+/// the language of the voice they named, whose own sentence is said where the sample has one (a voice is heard in its own language, and an English sentence in a Russian voice is no sample of it).
+/// The chosen voice says it whatever the language, and the pace is the chosen one.
+pub(crate) fn play(chosen: &Prefs, language: &str, voice_language: Option<&str>) -> Result<Sample, Wrong> {
+    let words = voice_language.filter(|_| !chosen.voice.is_empty()).and_then(sentence).or_else(|| sentence(language)).or_else(|| sentence("en")).unwrap_or_default();
+    let ticket = floor::with(|floor| floor.claim()).map_err(|_| Wrong::Busy)?;
+    let id = SpeechId::in_reading(Call::next(), 0);
+    let said = floor::with(|floor| {
+        // The sample is said with this choice and no other, and what the process was set to is put back as it was.
+        let before = preferences();
+        set_preferences(Prefs { anywhere: true, ..chosen.clone() });
+        let said = floor.voice(ticket).map(|voice| {
+            voice.prepare();
+            voice.speak(id, words, voice_language.unwrap_or(language))
+        });
+        set_preferences(before);
+        said
+    });
+    match said {
+        Some(Ok(())) => Ok(Sample { ticket, id }),
+        Some(Err(why)) => {
+            floor::let_go(ticket);
+            Err(Wrong::Voice(why))
+        }
+        None => {
+            floor::let_go(ticket);
+            Err(Wrong::Busy)
+        }
+    }
+}
+
+/// The pace that the file's word asks for.
+pub(crate) fn pace_of(rate: crate::config::SpeechRate) -> Pace {
+    match rate {
+        crate::config::SpeechRate::Slow => Pace::Slow,
+        crate::config::SpeechRate::Normal => Pace::Normal,
+        crate::config::SpeechRate::Fast => Pace::Fast,
+    }
+}
+
+/// What the person chose in the settings, as the voice takes it.
+pub(crate) fn chosen_in(voice: &crate::config::VoiceConfig) -> Prefs {
+    Prefs { voice: voice.speech_voice.trim().to_string(), pace: pace_of(voice.speech_rate), anywhere: false }
+}
+
+#[cfg(test)]
+mod tests;

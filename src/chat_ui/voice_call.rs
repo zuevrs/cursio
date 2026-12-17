@@ -148,7 +148,53 @@ fn menu_rows(view: WeakEntity<ChatView>, agent: String, theme: Theme) -> impl Fn
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A test that is about the wave says so here: the wave is a control of the bar, and a window of a test that is about something else keeps the bar it always had. The thread is the test's own.
+    static WAVE_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A test says that the wave is drawn in the windows of this thread, or not (`WAVE_IN_TEST`).
+#[cfg(test)]
+pub(super) fn wave_in_test(on: bool) {
+    WAVE_IN_TEST.with(|cell| cell.set(on));
+}
+
+/// Whether the wave is offered at all: the microphone is, which is dictation turned on in the settings. (In a test, only where the test asks for it.)
+fn wave_offered() -> bool {
+    #[cfg(test)]
+    if !WAVE_IN_TEST.with(std::cell::Cell::get) {
+        return false;
+    }
+    dictation_is_on()
+}
+
 impl ChatView {
+    /// The wave: the round button, a quiet one like the microphone beside it, that begins a conversation with the agent of this Thread, push to talk. A press asks the window for it
+    /// (`converse`) and opens no microphone; the way without hands is in the menu of the right button, which this button has as the microphone has. While the conversation is on the wave is
+    /// lit, as a button that is on is, and a press on it ends the conversation (`call_pressed`). It is drawn only where a conversation can be held with the Thread's agent in this build and dictation
+    /// is on, so it is never a button that does nothing, it is a stop of the Tab key (Enter and Space press it), and a bar that has no room for it lists it as a row of its overflow
+    /// (`slots::wave_row`).
+    pub(super) fn wave_button(&self, theme: Theme, ink: gpui_kit::Hsla, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let agent = self.voice_menu_agent(cx).filter(|_| wave_offered())?;
+        let on = self.call_is_on();
+        let words = if on { tr!("End the call").to_string() } else { tr_f!("Talk with {agent}", agent = agent) };
+        let mut button = round_button("chat-voice-call", assets::AUDIO_LINES, Theme { text_dim: if on { theme.text } else { ink }, ..theme }, slots::HEIGHT)
+            .stop("chat-voice-call")
+            .tooltip(move |window, cx| widgets::tip_of(words.clone(), None, theme)(window, cx))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                if on {
+                    this.call_pressed(crate::call_panel::CallPanelEvent::End, window, cx);
+                } else {
+                    this.converse(false, cx);
+                }
+            }));
+        if on {
+            button = button.bg(theme.pill_hover);
+        }
+        Some(self.mic_with_menu(named(button, || "chat-voice-call".to_string()), theme, cx))
+    }
+
     /// The microphone with the menu of its right button where a conversation can be held with this Thread's agent. The left button is dictation as it always was; the menu has the two ways to begin
     /// a conversation. An agent that a conversation is not held with has no menu, and its microphone is untouched.
     pub(super) fn mic_with_menu(&self, mic: impl IntoElement, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -158,7 +204,7 @@ impl ChatView {
     }
 
     /// What the agent is called in the menu, when a conversation can be held with it in this build.
-    fn voice_menu_agent(&self, cx: &App) -> Option<String> {
+    pub(super) fn voice_menu_agent(&self, cx: &App) -> Option<String> {
         if !cfg!(any(target_os = "macos", test)) {
             return None;
         }

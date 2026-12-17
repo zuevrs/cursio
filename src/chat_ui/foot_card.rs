@@ -16,7 +16,9 @@
 use super::thread_card::{self, Head, Row, Seat, ThreadCard};
 use super::*;
 use gpui_kit::component::Disableable as _;
-use gpui_kit::deferred;
+use gpui_kit::{KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseUpEvent, deferred};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// The room between a card and the field it docks over: one number for every card of the place, the card that asks (`ask_dock`), the band of a Thread that ended (`render`) and the
 /// cards of the row of pills (here). Cursor's `--agent-conversation-composer-top-overlay-gap` is 6 (`var(--cursor-spacing-1-5, 6px)`, `tokens_decls.tsv:6`); what that token spaces
@@ -52,6 +54,10 @@ pub(super) enum Sign {
     Mic,
     /// The arc that turns while something is got ready for the person, who only waits (the mark of the quiet line of a start).
     Working,
+    /// The wave of a spoken conversation, quiet while the microphone is shut.
+    Wave,
+    /// The same wave while the microphone is open, in the ink of what is at work.
+    WaveLive,
 }
 
 /// The ink of a way: the others are dim, the main one is the text's, and one that throws something away is the danger's.
@@ -65,6 +71,17 @@ enum Ink {
 /// What a way does when it is pressed.
 type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
+/// What a way that is held does when it goes down and when it comes up.
+type Edge = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+
+/// A way that is held and not pressed: what it asks while it is down and when it is let go of. `held` is kept by the Thread, so that it outlives the frame that made the way: the button that
+/// goes down in one frame comes up in another.
+struct Hold {
+    held: Rc<Cell<bool>>,
+    down: Edge,
+    up: Edge,
+}
+
 /// One of a card's ways on: a quiet word that does something. The main one stands in the text's ink (and is the last of the ways, but for the card that offers a press of its own first); the others are dim.
 pub(super) struct Way {
     probe: &'static str,
@@ -74,17 +91,31 @@ pub(super) struct Way {
     ink: Ink,
     waiting: bool,
     press: Press,
+    hold: Option<Hold>,
 }
 
 impl Way {
     /// A way called `probe` (the name a script presses it by) that says `label` and does `press`.
     pub(super) fn new(probe: &'static str, label: impl Into<SharedString>, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-        Way { probe, label: label.into(), icon: None, ink: Ink::Dim, waiting: false, press: Box::new(press) }
+        Way { probe, label: label.into(), icon: None, ink: Ink::Dim, waiting: false, press: Box::new(press), hold: None }
+    }
+
+    /// A way that is held: `down` is asked when the pointer goes down on it, or Space or Return does while it has the keyboard, and `up` when it is let go of (the pointer comes up anywhere, or
+    /// the key does), each once for a hold, whichever way it was made.
+    pub(super) fn held(
+        probe: &'static str,
+        label: impl Into<SharedString>,
+        held: Rc<Cell<bool>>,
+        down: impl Fn(&mut Window, &mut App) + 'static,
+        up: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        let hold = Hold { held, down: Rc::new(down), up: Rc::new(up) };
+        Way { probe, label: label.into(), icon: None, ink: Ink::Dim, waiting: false, press: Box::new(|_, _, _| {}), hold: Some(hold) }
     }
 
     /// A way that is a picture (a path of the assets) with `tip` said when it is rested on: for what is pressed while the person talks and has no eye for words.
     pub(super) fn icon(probe: &'static str, icon: &'static str, tip: &'static str, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-        Way { probe, label: SharedString::default(), icon: Some((icon, tip)), ink: Ink::Dim, waiting: false, press: Box::new(press) }
+        Way { probe, label: SharedString::default(), icon: Some((icon, tip)), ink: Ink::Dim, waiting: false, press: Box::new(press), hold: None }
     }
 
     /// How wide it is drawn: a word by its letters, a picture by its button.
@@ -122,7 +153,43 @@ impl Way {
             let button = crate::controls::icon_button(probe, icon, theme).tip(tip, None).on_click(move |event: &ClickEvent, window, cx| press(event, window, cx));
             return named(button, || probe.to_string()).into_any_element();
         }
-        let button = thread_card::action((probe, 0), probe, self.label, ink).disabled(self.waiting).on_click(move |event: &ClickEvent, window, cx| press(event, window, cx));
+        let button = thread_card::action((probe, 0), probe, self.label, ink).disabled(self.waiting);
+        let button = match self.hold {
+            None => button.on_click(move |event: &ClickEvent, window, cx| press(event, window, cx)),
+            Some(Hold { held, down, up }) => {
+                // The press goes down once and comes up once: the pointer's release is heard wherever it happens, and a key that is held sends its press again and again, of which the first is the one.
+                let (pressed, let_go, outside, key_down, key_up) = (held.clone(), held.clone(), held.clone(), held.clone(), held);
+                let (go_down, key_goes_down) = (down.clone(), down);
+                let (go_up, outside_goes_up, key_goes_up) = (up.clone(), up.clone(), up);
+                button
+                    .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
+                        if !pressed.replace(true) {
+                            go_down(window, cx);
+                        }
+                    })
+                    .on_mouse_up(MouseButton::Left, move |_: &MouseUpEvent, window, cx| {
+                        if let_go.replace(false) {
+                            go_up(window, cx);
+                        }
+                    })
+                    .on_mouse_up_out(MouseButton::Left, move |_: &MouseUpEvent, window, cx| {
+                        if outside.replace(false) {
+                            outside_goes_up(window, cx);
+                        }
+                    })
+                    .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                        if matches!(event.keystroke.key.as_str(), "space" | "enter") && !event.is_held && !key_down.replace(true) {
+                            key_goes_down(window, cx);
+                            cx.stop_propagation();
+                        }
+                    })
+                    .on_key_up(move |event: &KeyUpEvent, window, cx| {
+                        if matches!(event.keystroke.key.as_str(), "space" | "enter") && key_up.replace(false) {
+                            key_goes_up(window, cx);
+                        }
+                    })
+            }
+        };
         named(button, || probe.to_string()).into_any_element()
     }
 }
@@ -195,6 +262,8 @@ pub(super) struct FootCard {
     before: Option<AnyElement>,
     chip: Option<(AnyElement, usize)>,
     said: Option<SharedString>,
+    said_warns: bool,
+    said_most: Option<f32>,
     rows: Vec<Row>,
     ways: Vec<Way>,
     width: f32,
@@ -218,6 +287,8 @@ impl FootCard {
             before: None,
             chip: None,
             said: None,
+            said_warns: false,
+            said_most: None,
             rows: Vec::new(),
             ways: Vec::new(),
             width: AT_MOST,
@@ -291,6 +362,18 @@ impl FootCard {
         self
     }
 
+    /// The sentence under the head in the ink of a warning: for what did not go, or what the person has to know before anything else.
+    pub(super) fn said_warns(mut self, warns: bool) -> Self {
+        self.said_warns = warns;
+        self
+    }
+
+    /// The most points of height that the sentence under the head takes: what is longer is scrolled, so that the head and its ways stay in view where the window is low or its text is large.
+    pub(super) fn said_most(mut self, height: f32) -> Self {
+        self.said_most = Some(height);
+        self
+    }
+
     /// Rows under the head (the programs of a switch or of the tray).
     pub(super) fn rows(mut self, rows: impl IntoIterator<Item = Row>) -> Self {
         self.rows.extend(rows);
@@ -311,7 +394,7 @@ impl FootCard {
 
     /// The card, in its place: the box with the room under it that is the one gap to the field.
     pub(super) fn element(self) -> AnyElement {
-        let FootCard { theme, name, sign, title, note, before, chip, said, rows, ways, width, one_line, quiet, frame, also, title_also, note_also } = self;
+        let FootCard { theme, name, sign, title, note, before, chip, said, said_warns, said_most, rows, ways, width, one_line, quiet, frame, also, title_also, note_also } = self;
         let sign = match sign {
             Sign::Dot => widgets::dot(theme.waiting, DOT).into_any_element(),
             Sign::Warn => glyph(assets::ALERT, crate::controls::ICON_SMALL, theme.warn).into_any_element(),
@@ -319,6 +402,8 @@ impl FootCard {
             Sign::Edit => glyph(assets::PENCIL, crate::controls::ICON_SMALL, theme.text_faint).into_any_element(),
             Sign::Mic => glyph(assets::MIC, crate::controls::ICON_SMALL, theme.text_faint).into_any_element(),
             Sign::Working => widgets::spinner(crate::controls::ICON_SMALL, theme.working(), (name, 1usize)),
+            Sign::Wave => glyph(assets::AUDIO_LINES, crate::controls::ICON_SMALL, theme.text_faint).into_any_element(),
+            Sign::WaveLive => glyph(assets::AUDIO_LINES, crate::controls::ICON_SMALL, theme.working()).into_any_element(),
         };
         let wide: Vec<f32> = ways.iter().map(Way::wide).collect();
         let laid = shape(width, title.chars().count(), note.as_ref().map_or(0, |note| note.chars().count()), chip.as_ref().map_or(0, |(_, letters)| *letters), &wide, one_line);
@@ -363,8 +448,13 @@ impl FootCard {
         let mut card = ThreadCard::new(Seat::Field, theme).named(frame.unwrap_or(name)).head(head);
         if let Some(said) = said {
             // Under the title: where the words of the head begin (`SIDE`, the rail of the mark and the room after it).
-            let body = div().w_full().min_w_0().pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP)).pr(px(thread_card::SIDE)).pb(px(S1)).text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(said);
-            card = card.parts([named(body, move || format!("{name}-body"))]);
+            let ink = if said_warns { theme.warn } else { dim(theme) };
+            let body = div().w_full().min_w_0().pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP)).pr(px(thread_card::SIDE)).pb(px(S1)).text_size(px(thread_card::FIGURE)).text_color(ink).child(said);
+            let body = named(body, move || format!("{name}-body"));
+            card = card.parts([match said_most {
+                Some(most) => div().id((name, 2usize)).w_full().min_w_0().max_h(px(most)).overflow_y_scroll().child(body).into_any_element(),
+                None => body.into_any_element(),
+            }]);
         }
         card = card.rows(rows);
         if !under_ways.is_empty() || code_under.is_some() {

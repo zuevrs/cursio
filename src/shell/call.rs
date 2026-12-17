@@ -1,18 +1,23 @@
-//! The window's part of a spoken conversation with an agent (`voice::turns`; the panel it draws is `call_panel`).
+//! The window's part of a spoken conversation with an agent (`voice::turns`; the strip that the Thread draws of it is `chat_ui/call_strip.rs`, what it is given `call_panel`).
 //!
 //! The conversation itself decides what to do at each moment, and knows nothing of a window. This is what the window does for it: it begins one when a person asks at a Thread's microphone, gives it
 //! the key and the person's other asks, tells it what the Thread is and what the agent said, hands the words it has to the Thread by the way of its own (`ChatView::say_by_voice`, never the field), and
-//! draws what it says of itself. It never answers an approval and never sends a thing twice: what the Thread does not take stays with the person.
+//! shows the Thread what it says of itself. It never answers an approval and never sends a thing twice: what the Thread does not take stays with the person.
 //!
 //! Dictation (`voice`) is left as it is. While a conversation is going on (not paused, not over) the key of dictation is the conversation's and a tap on the microphone says so; while dictation has the
 //! microphone the conversation does not open it (`Turns::mic_taken`). The first conversation shows what it does with the voice before any microphone is asked for, once.
+//!
+//! The conversation is tied to ONE Thread, and its strip stands in that Thread and nowhere else. A conversation whose Thread is not in front (another tab, another computer, the Terminal of the pane,
+//! another window) stands still, as one does when the window leaves the front: the microphone is not open where the person cannot see that it is.
 
 use super::*;
-use crate::call_panel::{CallPanel, CallPanelEvent, Model, What};
+use crate::call_panel::{CallPanelEvent, Model, What};
 use crate::layout::PaneId;
 use crate::session::{Attempt, Outcome};
 use crate::voice::call::{self, Unavailable};
-use crate::voice::turns::{Config, Look, Mode, Phase, Place as Where, Refusal, Snapshot, Submission, Submitted, TurnId, Turns};
+use crate::voice::turns::{Config, Look, Mode, Phase, Place as Where, Refusal, Submission, Submitted, TurnId, Turns};
+#[cfg(test)]
+use crate::voice::turns::Snapshot;
 use std::time::SystemTime;
 
 /// How often the conversation is looked after while it lasts: the devices are asked what happened and time goes on for it.
@@ -42,8 +47,6 @@ pub(super) struct Talk {
 struct Seat {
     workspace: Entity<Workspace>,
     pane: PaneId,
-    panel: Entity<CallPanel>,
-    _events: Subscription,
     agent: String,
     thread: String,
     computer: String,
@@ -51,8 +54,6 @@ struct Seat {
     intro: Option<Intro>,
     /// The person chose to talk hands-free: it is switched on once the conversation has begun.
     hands_free: bool,
-    /// What the agent last said aloud, for the panel to show when nothing else is.
-    reply: String,
     /// The message that the Thread was handed, until the line has said what became of it.
     followed: Option<Followed>,
     focus: Option<bool>,
@@ -61,15 +62,12 @@ struct Seat {
     looked: Option<Instant>,
     wall: (SystemTime, Instant),
     shown: Option<Model>,
-    /// When the conversation began, and how many whole seconds it had lasted when it was last looked at (it stops counting when it is over).
-    began: Instant,
-    lasted: u64,
     /// The voice of the window is the conversation's for as long as the seat is (see `HasTheVoice`).
     _voice: HasTheVoice,
 }
 
 /// A conversation that is on, or about to begin, has the voice: nothing is read aloud over it, and an answer that was being read is silenced (`voice::reader::floor`). The seat holds it, so that every way the
-/// seat goes (the panel's End, a failure, the window closing) lets go of it.
+/// seat goes (the strip's End, a failure, the window closing) lets go of it.
 struct HasTheVoice;
 
 impl HasTheVoice {
@@ -89,6 +87,8 @@ struct Intro {
     place: Where,
     input: Option<String>,
     language: String,
+    /// The person chose to talk hands-free: the explanation says how that goes.
+    hands_free: bool,
 }
 
 struct Followed {
@@ -99,10 +99,13 @@ struct Followed {
 impl Shell {
     /// A person asked, at the microphone of the Thread of `pane`, for a conversation with its agent. Nothing is heard until they hold the key or the button.
     pub(super) fn begin_call(&mut self, source: &Entity<Workspace>, pane: PaneId, hands_free: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // What cannot be gone on with does not keep another Thread from its own conversation.
+        if self.talk.seat.as_ref().is_some_and(|seat| !(seat.workspace == *source && seat.pane == pane) && self.call_is_spent(seat, cx)) {
+            self.end_call(window, cx);
+        }
         if let Some(seat) = &self.talk.seat {
             // The one that is going on is shown and left alone: another is not begun over it, nor is it moved to the Thread that was asked for now.
             if seat.workspace == *source && seat.pane == pane {
-                seat.panel.update(cx, |panel, cx| panel.take_keyboard(window, cx));
                 if hands_free {
                     self.call_do(window, cx, |turns, now| turns.hands_free(true, now));
                 }
@@ -129,35 +132,17 @@ impl Shell {
         let language = self.call_language();
         let intro = (!self.call_intro_seen()).then(|| {
             let limits = crate::voice::turns::recognition(&language);
-            Intro { place: limits.place(self.config.voice.on_device), input: limits.input.clone(), language: limits.language.clone() }
+            Intro { place: limits.place(self.config.voice.on_device), input: limits.input.clone(), language: limits.language.clone(), hands_free }
         });
-        let theme = source.read(cx).theme;
-        let model = Model {
-            agent: target.agent.clone(),
-            thread: target.thread.clone(),
-            computer: target.computer.clone(),
-            away: false,
-            key: self.call_key_words(),
-            lasted: 0,
-            what: match &intro {
-                Some(intro) => What::Intro { place: intro.place, input: intro.input.clone(), language: intro.language.clone() },
-                None => What::Call { snapshot: Box::new(blank_snapshot(&target)), reply: String::new() },
-            },
-        };
-        let panel = cx.new(|cx| CallPanel::new(theme, model, cx));
-        let events = cx.subscribe_in(&panel, window, Self::on_call_panel);
         let now = self.call_clock();
         self.talk.seat = Some(Seat {
             workspace: source.clone(),
             pane,
-            panel,
-            _events: events,
             agent: target.agent.clone(),
             thread: target.thread.clone(),
             computer: target.computer.clone(),
             intro,
             hands_free,
-            reply: String::new(),
             followed: None,
             focus: None,
             dictating: false,
@@ -165,8 +150,6 @@ impl Shell {
             looked: None,
             wall: (SystemTime::now(), now),
             shown: None,
-            began: now,
-            lasted: 0,
             _voice: HasTheVoice::new(),
         });
         if self.talk.seat.as_ref().is_some_and(|seat| seat.intro.is_none()) {
@@ -174,6 +157,12 @@ impl Shell {
         }
         self.call_refresh(now, cx);
         cx.notify();
+    }
+
+    /// Whether nothing of the conversation that holds the seat can be gone on with: it is the explanation of a first one that nobody answered, or its Thread is gone and with it the strip that
+    /// could have dismissed it. Another Thread may begin its own then, instead of being told that a call is on.
+    fn call_is_spent(&self, seat: &Seat, cx: &App) -> bool {
+        seat.intro.is_some() || !seat.workspace.read(cx).voice_pane_is_here(seat.pane)
     }
 
     /// The conversation begins: its engine is tied to the Thread that was found, and the Thread starts to keep what its agent says.
@@ -187,7 +176,13 @@ impl Shell {
                 return;
             }
         };
-        // Hands-free is only ever on by the person's own choice (the menu's row, or the panel's switch); the engine is told that they may, so that the switch of the panel works.
+        // The strip names what the Thread is now: while the explanation was up it may have been given another agent or another name.
+        if let Some(seat) = self.talk.seat.as_mut() {
+            seat.agent = target.agent.clone();
+            seat.thread = target.thread.clone();
+            seat.computer = target.computer.clone();
+        }
+        // Hands-free is only ever on by the person's own choice (the menu's row, or the strip's switch); the engine is told that they may, so that the switch of the strip works.
         let config = Config { hands_free: true, language: self.call_language(), on_device: self.config.voice.on_device, ..Config::default() };
         let turns = match self.talk.turns.take() {
             Some(turns) => turns,
@@ -211,7 +206,6 @@ impl Shell {
         if let Some(seat) = self.talk.seat.as_mut() {
             seat.intro = None;
             seat.wall = (SystemTime::now(), now);
-            seat.began = now;
         }
         self.call_beat_on(window, cx);
     }
@@ -225,7 +219,7 @@ impl Shell {
         Turns::system()
     }
 
-    /// A conversation that could not begin, or can no longer be held: the panel goes and the person is told, in the words the window uses for the same thing.
+    /// A conversation that could not begin, or can no longer be held: the strip goes and the person is told, in the words the window uses for the same thing.
     fn call_failed(&mut self, why: &Unavailable, window: &mut Window, cx: &mut Context<Self>) {
         let source = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.agent.clone()));
         self.end_call(window, cx);
@@ -235,23 +229,22 @@ impl Shell {
         }
     }
 
-    /// The conversation is over, whichever way: the microphone is let go of before anything else is done, the voice stops, the Thread is no longer listened to and the panel goes.
-    pub(super) fn end_call(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The conversation is over, whichever way: the microphone is let go of before anything else is done, the voice stops, the Thread is no longer listened to and its strip goes. The
+    /// keyboard, where it was on a button of the strip, is the Thread's again (`ChatView::call_pressed`).
+    pub(super) fn end_call(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let now = self.call_clock();
-        // A person who pressed the panel's own button has the keyboard there: it goes back to the Thread in front, or typing would go nowhere.
-        let had_keyboard = self.talk.seat.as_ref().is_some_and(|seat| seat.panel.read(cx).has_keyboard(window, cx));
         if let Some(mut turns) = self.talk.turns.take() {
             turns.end(now);
             self.talk.turns = Some(turns);
         }
         if let Some(seat) = self.talk.seat.take() {
-            seat.workspace.update(cx, |workspace, cx| workspace.voice_tap(seat.pane, false, cx));
+            seat.workspace.update(cx, |workspace, cx| {
+                workspace.voice_tap(seat.pane, false, cx);
+                workspace.voice_set_bar(seat.pane, None, cx);
+            });
         }
         self.talk.task = None;
         self.talk.beating = false;
-        if had_keyboard && let Some(workspace) = self.workspace() {
-            workspace.update(cx, |workspace, cx| workspace.voice_return_keyboard(window, cx));
-        }
         cx.notify();
     }
 
@@ -304,7 +297,7 @@ impl Shell {
         String::new()
     }
 
-    /// The key that talks, as the settings give it, for the panel's hint.
+    /// The key that talks, as the settings give it, for the strip's hint.
     fn call_key_words(&self) -> String {
         crate::hotkey::parse(&self.config.voice.key).map(|key| key.describe()).unwrap_or_default()
     }
@@ -336,14 +329,16 @@ impl Shell {
         self.call_talk(hands_free || !listening, window, cx);
     }
 
-    /// The person's turn to talk begins (the key or the panel's button went down) or ends (it came up).
+    /// The person's turn to talk begins (the key or the strip's button went down) or ends (it came up).
     fn call_talk(&mut self, down: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.call_do(window, cx, |turns, now| if down { turns.key_down(false, false, now) } else { turns.key_up(now) });
     }
 
-    /// The window came to the front or left it, as the app counts that (`notify::window_active`, which a script may set).
+    /// The window came to the front or left it, as the app counts that (`notify::window_active`, which a script may set), or the Thread that the conversation is tied to did: another tab, another
+    /// computer, or the Terminal of the pane came in front of it. The strip is in that Thread, and a microphone that is open where it cannot be seen is not left open.
     pub(super) fn call_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let active = crate::notify::window_active(window) && self.visible;
+        let in_front = self.talk.seat.as_ref().is_some_and(|seat| self.workspace().as_ref() == Some(&seat.workspace) && seat.workspace.read(cx).voice_pane_in_front(seat.pane));
+        let active = crate::notify::window_active(window) && self.visible && in_front;
         let Some(seat) = self.talk.seat.as_mut() else { return };
         if seat.focus == Some(active) {
             return;
@@ -546,51 +541,36 @@ impl Shell {
 
     // ---- what is drawn --------------------------------------------------------------------------------------------------------
 
-    /// The panel gets what the conversation says of itself, and where the person is in relation to it.
+    /// The Thread gets what the conversation says of itself, for its strip.
     fn call_refresh(&mut self, now: Instant, cx: &mut Context<Self>) {
-        let Some(model) = self.call_model(now, cx) else { return };
+        let Some(model) = self.call_model(now) else { return };
         let Some(seat) = self.talk.seat.as_mut() else { return };
-        if let What::Call { snapshot, .. } = &model.what
-            && let Some(said) = snapshot.saying.clone().filter(|said| !said.trim().is_empty())
-        {
-            seat.reply = said;
-        }
-        let model = match model.what {
-            What::Call { snapshot, .. } => {
-                if !matches!(snapshot.phase, Phase::Ended(_)) {
-                    seat.lasted = now.saturating_duration_since(seat.began).as_secs();
-                }
-                Model { lasted: seat.lasted, what: What::Call { snapshot, reply: seat.reply.clone() }, ..model }
-            }
-            _ => model,
-        };
         if seat.shown.as_ref() == Some(&model) {
             return;
         }
         seat.shown = Some(model.clone());
-        seat.panel.update(cx, |panel, cx| panel.set_model(model, cx));
+        let (workspace, pane) = (seat.workspace.clone(), seat.pane);
+        workspace.update(cx, |workspace, cx| workspace.voice_set_bar(pane, Some(model), cx));
         cx.notify();
     }
 
-    fn call_model(&self, now: Instant, cx: &App) -> Option<Model> {
+    fn call_model(&self, now: Instant) -> Option<Model> {
         let seat = self.talk.seat.as_ref()?;
-        let in_front = self.workspace().as_ref() == Some(&seat.workspace) && seat.workspace.read(cx).voice_pane_in_front(seat.pane);
         let what = match &seat.intro {
-            Some(intro) => What::Intro { place: intro.place, input: intro.input.clone(), language: intro.language.clone() },
-            None => What::Call { snapshot: Box::new(self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now))?), reply: seat.reply.clone() },
+            Some(intro) => What::Intro { place: intro.place, input: intro.input.clone(), language: intro.language.clone(), hands_free: intro.hands_free },
+            None => What::Call { snapshot: Box::new(self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now))?) },
         };
-        Some(Model { agent: seat.agent.clone(), thread: seat.thread.clone(), computer: seat.computer.clone(), away: !in_front, key: self.call_key_words(), lasted: 0, what })
+        Some(Model { agent: seat.agent.clone(), thread: seat.thread.clone(), computer: seat.computer.clone(), key: self.call_key_words(), what })
     }
 
     /// What the conversation is doing, for a test and a script: `call: Codex, Thread, Listening, PushToTalk, muted false, ...`, or nothing where none is on. These are the words of a report and
     /// not those of the window, which a test does not pin.
-    pub(super) fn describe_call(&self, cx: &App) -> String {
-        let Some(model) = self.call_model(self.call_clock(), cx) else { return String::new() };
-        let lasted = call::clock(self.talk.seat.as_ref().map_or(0, |seat| seat.lasted));
+    pub(super) fn describe_call(&self) -> String {
+        let Some(model) = self.call_model(self.call_clock()) else { return String::new() };
         match &model.what {
-            What::Intro { .. } => format!("call: {}, {}, first time, lasted {}\n", model.agent, model.thread, lasted),
-            What::Call { snapshot, .. } => format!(
-                "call: {}, {}, {:?}, {:?}, muted {}, approval waits {}, words {:?}, kept {}, lasted {}\n",
+            What::Intro { .. } => format!("call: {}, {}, first time\n", model.agent, model.thread),
+            What::Call { snapshot } => format!(
+                "call: {}, {}, {:?}, {:?}, muted {}, approval waits {}, words {:?}, kept {}\n",
                 model.agent,
                 model.thread,
                 snapshot.phase,
@@ -599,28 +579,25 @@ impl Shell {
                 snapshot.ask_waits,
                 snapshot.words,
                 snapshot.kept.is_some(),
-                lasted
             ),
         }
     }
 
-    /// The panel, to be drawn over the window while a conversation is on.
-    pub(super) fn call_panel_view(&self) -> Option<Entity<CallPanel>> {
-        self.talk.seat.as_ref().map(|seat| seat.panel.clone())
+    /// A way of the strip that the conversation has in the Thread of `pane` was pressed. A press from a Thread that the conversation is not tied to is nobody's: it is let go (the strip of a
+    /// conversation is only ever drawn in the Thread that it is tied to, so this is a press that came late).
+    pub(super) fn call_pressed(&mut self, source: &Entity<Workspace>, pane: PaneId, event: &CallPanelEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.talk.seat.as_ref().is_some_and(|seat| seat.workspace == *source && seat.pane == pane) {
+            self.call_panel_does(event, window, cx);
+        }
     }
 
-    /// What a press on the panel asks.
-    fn on_call_panel(&mut self, _: &Entity<CallPanel>, event: &CallPanelEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.call_panel_does(event, window, cx);
-    }
-
-    /// The same, for a press that is not made on the panel's own buttons (a test makes the asks of the panel without it).
+    /// What a press on the strip asks, done (a test makes the asks of the strip without its buttons).
     pub(super) fn call_panel_does(&mut self, event: &CallPanelEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             CallPanelEvent::TalkDown => self.call_talk(true, window, cx),
             CallPanelEvent::TalkUp => self.call_talk(false, window, cx),
             CallPanelEvent::Listen => self.call_do(window, cx, |turns, now| turns.listen(now)),
-            CallPanelEvent::StopListening | CallPanelEvent::CancelPhrase | CallPanelEvent::Escape => self.call_do(window, cx, |turns, now| turns.cancel(now)),
+            CallPanelEvent::StopListening | CallPanelEvent::CancelPhrase => self.call_do(window, cx, |turns, now| turns.cancel(now)),
             CallPanelEvent::StopSpeaking => self.call_do(window, cx, |turns, now| turns.interrupt(now)),
             CallPanelEvent::StopTask => {
                 if let Some((workspace, pane)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane)) {
@@ -630,33 +607,21 @@ impl Shell {
                     }
                 }
             }
-            CallPanelEvent::Mute(on) => {
-                let on = *on;
-                self.call_do(window, cx, move |turns, now| turns.mute(on, now));
-            }
             CallPanelEvent::HandsFree(on) => {
                 let on = *on;
                 self.call_do(window, cx, move |turns, now| turns.hands_free(on, now));
             }
             CallPanelEvent::Resume => self.call_do(window, cx, |turns, now| turns.resume(now)),
+            CallPanelEvent::Pause => self.call_do(window, cx, |turns, now| turns.pause(now)),
             CallPanelEvent::Resend => self.call_do(window, cx, |turns, now| turns.resend(now)),
             CallPanelEvent::Discard => self.call_do(window, cx, |turns, now| turns.discard(now)),
-            CallPanelEvent::ShowThread => self.call_show_thread(window, cx),
             CallPanelEvent::End | CallPanelEvent::Close => self.end_call(window, cx),
             CallPanelEvent::Begin => self.call_intro_answered(true, window, cx),
             CallPanelEvent::NotNow => self.call_intro_answered(false, window, cx),
+            CallPanelEvent::OpenAccess => {
+                crate::links::open_told(crate::voice::call::access_pane(&crate::speech::standing()), cx);
+            }
         }
-    }
-
-    /// The way back to the Thread that the conversation is with.
-    fn call_show_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((workspace, pane)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane)) else { return };
-        if let Some(ix) = self.position_of(&workspace) {
-            self.select(ix, window, cx);
-        }
-        workspace.update(cx, |workspace, cx| workspace.voice_show(pane, window, cx));
-        let now = self.call_clock();
-        self.call_refresh(now, cx);
     }
 
     /// Dictation was asked for while a conversation has the key: it is not begun, and the pill says why.
@@ -675,7 +640,9 @@ impl Shell {
         if let Some(turns) = self.talk.turns.as_mut() {
             turns.quit(now);
         }
-        self.talk.seat = None;
+        if let Some(seat) = self.talk.seat.take() {
+            seat.workspace.update(cx, |workspace, cx| workspace.voice_set_bar(seat.pane, None, cx));
+        }
         self.talk.task = None;
         self.talk.beating = false;
         cx.notify();
@@ -687,32 +654,10 @@ impl Shell {
         self.talk.turns.as_ref().and_then(|turns| turns.snapshot(self.call_clock()))
     }
 
-    /// What the panel was last given, for a test.
+    /// What the Thread was last given, for a test.
     #[cfg(test)]
     pub(super) fn call_panel_model(&self) -> Option<Model> {
         self.talk.seat.as_ref().and_then(|seat| seat.shown.clone())
-    }
-}
-
-/// What a panel says before the engine has begun, which is a conversation that has not heard anything.
-fn blank_snapshot(target: &call::Target) -> Snapshot {
-    use crate::voice::turns::Call;
-    Snapshot {
-        call: Call(0),
-        binding: target.binding.clone(),
-        phase: Phase::Idle,
-        mode: Mode::PushToTalk,
-        armed: false,
-        muted: false,
-        listening: false,
-        words: String::new(),
-        saying: None,
-        grace_left: None,
-        levels: Vec::new(),
-        notice: None,
-        kept: None,
-        ask_waits: false,
-        reply_held: false,
     }
 }
 

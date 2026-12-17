@@ -1,8 +1,8 @@
-//! A spoken conversation as the window offers it: which Thread it can be held with, what it is tied to, and what the call panel does at each stage of it.
+//! A spoken conversation as the window offers it: which Thread it can be held with, what it is tied to, and what the strip of the conversation does at each stage of it.
 //!
 //! The order of the conversation itself is `turns`. This is what is decided around it, as plain functions with tests, so that the window that draws it and drives it is thin:
-//! whether a pane can have one (and why not, in no worse words than the truth), the one place that the target's identity is read from, what the main button of the panel does at
-//! each stage, and where the panel stands in a window of any size.
+//! whether a pane can have one (and why not, in no worse words than the truth), the one place that the target's identity is read from, and what the main button of the strip does at
+//! each stage.
 
 use super::turns::{Binding, Facts, Look, Mode, Pause, Phase, Snapshot};
 
@@ -82,7 +82,7 @@ pub fn intro_seen_in(folder: &std::path::Path) -> bool {
     intro_marker_in(folder).exists()
 }
 
-/// Notes that it was read (the panel's `Begin`).
+/// Notes that it was read (the strip's `Begin`).
 pub fn mark_intro_seen_in(folder: &std::path::Path) {
     let _ = std::fs::create_dir_all(folder);
     let _ = crate::atomic_file::write_quick(&intro_marker_in(folder), b"1\n", crate::atomic_file::PRIVATE);
@@ -96,7 +96,7 @@ pub fn slept(wall: std::time::Duration, kept: std::time::Duration) -> bool {
 /// The gap that is taken for a sleep: no beat of the conversation is this late unless the computer was away.
 pub const SLEPT: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// What the main button of the panel is, at a stage of the conversation. The one control that changes: the others (mute, hands-free, the way back, End) stand where they are.
+/// What the main button of the strip is, at a stage of the conversation. The one control that changes: the others (pause, hands-free, End) stand where they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Main {
     /// Held to talk, as the key is: a press opens the microphone, and letting go hands the words over.
@@ -113,7 +113,7 @@ pub enum Main {
     Wait,
     /// The conversation stands still and can go on.
     Resume,
-    /// The conversation is over: the panel can be closed.
+    /// The conversation is over: the strip can be closed.
     Close,
 }
 
@@ -140,7 +140,7 @@ pub fn main_of(snapshot: &Snapshot) -> Main {
     }
 }
 
-/// Whether the agent's own work can be stopped from the panel: only while a message of the conversation is with the agent. It is a control apart from the voice's, and from End.
+/// Whether the agent's own work can be stopped from the strip: only while a message of the conversation is with the agent. It is a control apart from the voice's, and from End.
 pub fn can_stop_task(snapshot: &Snapshot) -> bool {
     matches!(snapshot.phase, Phase::Sending | Phase::Waiting)
 }
@@ -150,60 +150,13 @@ pub fn needs_the_screen(snapshot: &Snapshot) -> bool {
     snapshot.ask_waits
 }
 
-/// How long a conversation has lasted, as a clock reads it: `00:16`, `12:05`, and with hours `1:02:03`. It is digits and colons only, so every language reads it alike.
-pub fn clock(secs: u64) -> String {
-    let (hours, minutes, seconds) = (secs / 3600, secs / 60 % 60, secs % 60);
-    if hours > 0 { format!("{hours}:{minutes:02}:{seconds:02}") } else { format!("{minutes:02}:{seconds:02}") }
-}
-
-// ---- where the panel stands -------------------------------------------------------------------------------------------------
-
-/// The room that the panel leaves between itself and the edge of the window.
-pub const EDGE: f32 = 12.0;
-/// The least height, in points, that the panel is held to, however short the window: below it the window has no room for a card of buttons.
-pub const LEAST_ROOM: f32 = 160.0;
-
-/// The size of something, in points.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Size {
-    pub w: f32,
-    pub h: f32,
-}
-
-/// Where the panel stands, as a part of the room it has: 0 is its left (top) edge against the window's and 1 is its right (bottom) edge against the other, so that a window of another size
-/// keeps it in the same relative place and never leaves it outside.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Place {
-    pub x: f32,
-    pub y: f32,
-}
-
-impl Place {
-    /// Where it stands when it is first shown: at the right, over the field of the Thread, as far down as a card over the foot of a Thread goes.
-    pub const FIRST: Place = Place { x: 1.0, y: 0.82 };
-
-    /// The room that the panel can move in, of a window and a panel of these sizes: never less than none, so that a window smaller than the panel puts it at the edge.
-    fn room(window: Size, panel: Size) -> (f32, f32) {
-        ((window.w - panel.w - 2.0 * EDGE).max(0.0), (window.h - panel.h - 2.0 * EDGE).max(0.0))
-    }
-
-    /// The top left corner of the panel in the window.
-    pub fn corner(self, window: Size, panel: Size) -> (f32, f32) {
-        let (room_x, room_y) = Self::room(window, panel);
-        (EDGE + self.x.clamp(0.0, 1.0) * room_x, EDGE + self.y.clamp(0.0, 1.0) * room_y)
-    }
-
-    /// The place of a panel whose top left corner is at (`x`, `y`), held inside the window.
-    pub fn at(x: f32, y: f32, window: Size, panel: Size) -> Place {
-        let (room_x, room_y) = Self::room(window, panel);
-        let part = |at: f32, room: f32| if room <= 0.0 { 0.0 } else { ((at - EDGE) / room).clamp(0.0, 1.0) };
-        Place { x: part(x, room_x), y: part(y, room_y) }
-    }
-
-    /// The place after the pointer carried the panel by (`dx`, `dy`) from where it stood when it was taken.
-    pub fn carried(self, dx: f32, dy: f32, window: Size, panel: Size) -> Place {
-        let (x, y) = self.corner(window, panel);
-        Place::at(x + dx, y + dy, window, panel)
+/// The pane of System Settings that a person is shown when the conversation may not listen: the one of Speech Recognition when that is what is off, and the microphone's otherwise (the one
+/// the settings of Dictation open for the same two things).
+pub fn access_pane(standing: &crate::speech::Standing) -> &'static str {
+    use crate::speech::Grant;
+    match standing.speech {
+        Grant::Refused | Grant::Restricted => crate::screen::SPEECH_PANE,
+        Grant::Given | Grant::NotAsked => crate::screen::MICROPHONE_PANE,
     }
 }
 
@@ -211,16 +164,6 @@ impl Place {
 mod tests {
     use super::super::turns::{Agent, Call, End, Notice};
     use super::*;
-
-    #[test]
-    fn the_length_of_a_conversation_reads_as_a_clock() {
-        assert_eq!(clock(0), "00:00");
-        assert_eq!(clock(16), "00:16");
-        assert_eq!(clock(75), "01:15");
-        assert_eq!(clock(3599), "59:59");
-        assert_eq!(clock(3600), "1:00:00");
-        assert_eq!(clock(3725), "1:02:05");
-    }
 
     #[test]
     fn a_gap_of_the_wall_clock_over_the_one_that_stops_in_sleep_is_a_sleep() {
@@ -319,41 +262,12 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_stays_inside_the_window_whatever_its_size() {
-        let panel = Size { w: 320.0, h: 180.0 };
-        for window in [Size { w: 1400.0, h: 900.0 }, Size { w: 500.0, h: 400.0 }, Size { w: 200.0, h: 100.0 }] {
-            for place in [Place { x: 0.0, y: 0.0 }, Place::FIRST, Place { x: 1.0, y: 1.0 }, Place { x: 7.0, y: -3.0 }] {
-                let (x, y) = place.corner(window, panel);
-                assert!(x >= EDGE - 0.001 && y >= EDGE - 0.001, "{place:?} in {window:?}");
-                if window.w >= panel.w + 2.0 * EDGE {
-                    assert!(x + panel.w <= window.w - EDGE + 0.001, "{place:?} in {window:?}");
-                }
-                if window.h >= panel.h + 2.0 * EDGE {
-                    assert!(y + panel.h <= window.h - EDGE + 0.001, "{place:?} in {window:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_panel_that_was_carried_comes_to_rest_where_the_pointer_left_it_or_at_the_edge() {
-        let (window, panel) = (Size { w: 1000.0, h: 800.0 }, Size { w: 320.0, h: 180.0 });
-        let start = Place { x: 0.5, y: 0.5 };
-        let (x0, y0) = start.corner(window, panel);
-        let moved = start.carried(40.0, -30.0, window, panel);
-        let (x1, y1) = moved.corner(window, panel);
-        assert!((x1 - (x0 + 40.0)).abs() < 0.01 && (y1 - (y0 - 30.0)).abs() < 0.01);
-        let far = start.carried(5000.0, 5000.0, window, panel);
-        assert_eq!(far, Place { x: 1.0, y: 1.0 }, "carried past the edge, it stops at the edge");
-    }
-
-    #[test]
-    fn a_place_is_kept_when_the_window_is_made_smaller_and_the_panel_is_still_reachable() {
-        let panel = Size { w: 320.0, h: 180.0 };
-        let place = Place { x: 0.9, y: 0.9 };
-        let small = Size { w: 400.0, h: 300.0 };
-        let (x, y) = place.corner(small, panel);
-        assert!(x + panel.w <= small.w && y + panel.h <= small.h, "it did not stay where the big window had it");
+    fn the_way_to_where_listening_is_allowed_goes_to_the_one_that_is_off() {
+        use crate::speech::{Grant, Standing};
+        assert_eq!(access_pane(&Standing { microphone: Grant::Refused, ..Standing::GIVEN }), crate::screen::MICROPHONE_PANE);
+        assert_eq!(access_pane(&Standing { speech: Grant::Refused, ..Standing::GIVEN }), crate::screen::SPEECH_PANE);
+        assert_eq!(access_pane(&Standing { speech: Grant::Restricted, ..Standing::GIVEN }), crate::screen::SPEECH_PANE);
+        assert_eq!(access_pane(&Standing::GIVEN), crate::screen::MICROPHONE_PANE, "where nothing is off the microphone's is the first place to look");
     }
 
     #[test]

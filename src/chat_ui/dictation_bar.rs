@@ -12,10 +12,10 @@ use crate::summon::{Command, send};
 
 /// The chart: how many bars it draws, how wide each is, how far apart two are, and how high the least and the most of them are.
 const BARS: usize = 30;
-const BAR_WIDTH: f32 = 2.0;
-const BAR_GAP: f32 = 2.0;
+pub(super) const BAR_WIDTH: f32 = 2.0;
+pub(super) const BAR_GAP: f32 = 2.0;
 const BAR_LEAST: f32 = 2.0;
-const BAR_MOST: f32 = 16.0;
+pub(super) const BAR_MOST: f32 = 16.0;
 
 /// How high a bar is for a level of the microphone (from 0 to 1, which `speech` has already stretched to what a voice reaches): a quiet room is still seen to move.
 fn height(level: f32) -> f32 {
@@ -25,8 +25,13 @@ fn height(level: f32) -> f32 {
 /// The bars of the chart, `BARS` of them and oldest first: the last levels, and in front of them, while a talk is young, the least bar, so that the chart is as wide at the
 /// first word as at the last and the buttons beside it do not move.
 pub(super) fn chart(levels: &[f32]) -> Vec<f32> {
-    let kept = &levels[levels.len().saturating_sub(BARS)..];
-    let mut bars = vec![BAR_LEAST; BARS - kept.len()];
+    chart_of(levels, BARS)
+}
+
+/// The same chart for `count` bars: the strip of a spoken conversation has a shorter one, in the same bars.
+pub(super) fn chart_of(levels: &[f32], count: usize) -> Vec<f32> {
+    let kept = &levels[levels.len().saturating_sub(count)..];
+    let mut bars = vec![BAR_LEAST; count - kept.len()];
     bars.extend(kept.iter().map(|level| height(*level)));
     bars
 }
