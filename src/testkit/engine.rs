@@ -79,6 +79,7 @@ pub(crate) mod command_link {
 }
 pub(crate) mod config {
     pub(crate) use crate::config::{OwnWindow, restore_state_tests, template_for};
+    pub(crate) use crate::config::voice_terms::TermEdit;
     #[cfg(feature = "offscreen")]
     pub(crate) use crate::config::forget_test_marks;
 }

@@ -15,7 +15,9 @@
 //!
 //! Built for tests until the words typed in a Thread go through it, which waits for the place of the words to be known.
 
+mod book;
 mod guard;
+mod learn;
 
 use crate::config::VoiceTerm;
 use crate::config::voice_terms::{Admitted, admit, same_place, words_of};
@@ -48,6 +50,8 @@ pub struct Swapped {
     pub heard: String,
     /// What stands there now.
     pub text: String,
+    /// Where it stands: the byte of the corrected text at which it begins.
+    pub at: usize,
     /// Whether the entry is one of the project's, and not one for all projects.
     pub of_project: bool,
 }
@@ -135,11 +139,12 @@ pub fn apply(terms: &[VoiceTerm], here: Here, kind: Kind, phrase: &str) -> Corre
     let mut done = 0;
     for (from, to, put, of_project) in found {
         text.push_str(&phrase[done..from]);
+        let at = text.len();
         text.push_str(&put);
         done = to;
         // An entry that spells the words as they were heard changes nothing, and is not told as a change.
         if phrase[from..to] != put {
-            swapped.push(Swapped { heard: phrase[from..to].to_string(), text: put, of_project });
+            swapped.push(Swapped { heard: phrase[from..to].to_string(), text: put, at, of_project });
         }
     }
     text.push_str(&phrase[done..]);
@@ -157,5 +162,9 @@ pub fn typed(words: &str, send: bool, send_words: &[String], terms: &[VoiceTerm]
     (super::Typing { text: corrected.text, send: said.send }, corrected.swapped)
 }
 
+#[cfg(test)]
+mod book_tests;
+#[cfg(test)]
+mod learn_tests;
 #[cfg(test)]
 mod tests;

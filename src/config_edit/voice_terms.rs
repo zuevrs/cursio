@@ -5,19 +5,8 @@
 //! Built for tests until the Dictation page of Settings and the offer that follows a correction take it: `Change::VoiceTerm` stands behind `cfg(test)` with it.
 
 use super::*;
+pub use crate::config::voice_terms::TermEdit;
 use crate::config::voice_terms::{Admitted, VoiceTerm, admit, same_place, same_words};
-
-/// One change of the list of corrected words.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TermEdit {
-    /// A new entry, as the last of the list. The same words for the same place that are there already are no change; other words for them are a refusal.
-    Add(VoiceTerm),
-    /// The entry that says `was` (its words and its place, as `admit` tells them apart) says `now`: other words to type, or another place (one project, or all
-    /// of them), where it stands, with what is said around it. It is the same refusal as an add, held against the other entries and not against itself.
-    Replace { was: VoiceTerm, now: VoiceTerm },
-    /// The entry that says this (its words and its place) is taken away; the last one takes the list with it. One that is not there is no change.
-    Remove(VoiceTerm),
-}
 
 /// The keys that an entry is written with: the words, and the place when there is one.
 fn fields(term: &VoiceTerm) -> Vec<(&'static str, String)> {

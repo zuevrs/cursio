@@ -98,7 +98,13 @@ fn a_word_of_the_project_is_found_before_a_longer_entry_for_all_projects_can_tak
     assert_eq!(apply(&terms, at("/work/app"), Kind::Prose, "курсио код").text, "Cursio Dev код");
     assert_eq!(apply(&terms, at("/work/other"), Kind::Prose, "курсио код").text, "Cursio Code");
     let told = apply(&terms, at("/work/app"), Kind::Prose, "курсио");
-    assert_eq!(told.swapped, [Swapped { heard: "курсио".to_string(), text: "Cursio Dev".to_string(), of_project: true }]);
+    // Mended to the new fact that a change says where it stands (`at`): this one is the first word.
+    assert_eq!(told.swapped, [Swapped { heard: "курсио".to_string(), text: "Cursio Dev".to_string(), at: 0, of_project: true }]);
+    // Where a change stands is told in the corrected text, so a later change is told after the words that the one before it made longer.
+    let two = apply(&terms, at("/work/app"), Kind::Prose, "эй курсио и курсио");
+    assert_eq!(two.text, "эй Cursio Dev и Cursio Dev");
+    assert_eq!(two.swapped.iter().map(|swap| swap.at).collect::<Vec<_>>(), [5, 19]);
+    assert!(two.swapped.iter().all(|swap| two.text[swap.at..].starts_with(&swap.text)));
 }
 
 #[test]

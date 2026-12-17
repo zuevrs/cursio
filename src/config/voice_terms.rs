@@ -55,6 +55,33 @@ pub struct VoiceTerm {
     pub machine: Option<String>,
 }
 
+/// One change of the list of corrected words, as a window or an offer asks for it; `config_edit` writes it, held to `admit`.
+///
+/// Built for tests until the Dictation page of Settings and the offer that follows a correction take it.
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TermEdit {
+    /// A new entry, as the last of the list. The same words for the same place that are there already are no change; other words for them are a refusal.
+    Add(VoiceTerm),
+    /// The entry that says `was` (its words and its place, as `admit` tells them apart) says `now`: other words to type, or another place (one project, or all
+    /// of them), where it stands, with what is said around it. It is the same refusal as an add, held against the other entries and not against itself.
+    Replace { was: VoiceTerm, now: VoiceTerm },
+    /// The entry that says this (its words and its place) is taken away; the last one takes the list with it. One that is not there is no change.
+    Remove(VoiceTerm),
+}
+
+#[cfg(test)]
+impl TermEdit {
+    /// The change that puts the list back as it was before this one: what was added is taken away, what was taken away is added, what was changed is changed back.
+    pub fn undone(&self) -> TermEdit {
+        match self {
+            TermEdit::Add(term) => TermEdit::Remove(term.clone()),
+            TermEdit::Replace { was, now } => TermEdit::Replace { was: now.clone(), now: was.clone() },
+            TermEdit::Remove(term) => TermEdit::Add(term.clone()),
+        }
+    }
+}
+
 /// Why an entry is not kept. The window says it in its own words; the log says it through `log_words`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
