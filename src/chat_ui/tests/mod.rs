@@ -359,6 +359,8 @@ mod unheard_kind_row;
 mod command_ticks;
 // What a Thread asks of a folder to draw itself and to make its `@` list is asked away from the thread that draws (`stuck_disk`).
 mod look_disk_stuck;
+// The same for a folder that is slow and not silent: the files that the calls and the words of a Thread name are waited for one moment, and what the folder says after it is kept for the look that comes next.
+mod links_slow_disk;
 // What an answer puts on the clipboard: the words as the window shows them under the message, in its menu and at the end of the turn, and the Markdown it was written in as the second line of the menu.
 mod copy_forms;
 // A file that changed in its line ends alone: words at the end of its row, and no figures to give.

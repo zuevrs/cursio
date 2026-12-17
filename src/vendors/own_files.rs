@@ -146,6 +146,13 @@ pub fn is_agents_own(path: &str, cwd: &str) -> bool {
     MEMO.with(|memo| memo.borrow_mut().verdict(&home, path, cwd))
 }
 
+/// `is_agents_own` by the words of the path alone: the disk is not asked, so a file that is the agent's only through a link on its way is not told. What a look asks that is made for every name that a
+/// call mentioned, at every update of a Thread, where a folder on a share that is slow must not hold the update a blink for each name, and a file that is offered is the person's to attach whatever it is.
+pub fn is_agents_own_by_words(path: &str, cwd: &str) -> bool {
+    let Some(home) = crate::procinfo::home() else { return false };
+    MEMO.with(|memo| memo.borrow_mut().by_words(&home, path, cwd))
+}
+
 std::thread_local! {
     static MEMO: RefCell<Memo> = RefCell::new(Memo::default());
 }
@@ -190,6 +197,19 @@ impl Memo {
         self.count += 1;
         verdict
     }
+
+    /// `verdict` by the words alone (`owns_by_words`): the places are the memo's, read once, and nothing else is asked of the disk.
+    fn by_words(&mut self, home: &Path, path: &str, cwd: &str) -> bool {
+        self.ready(home);
+        self.places.as_ref().is_some_and(|places| owns_by_words(path, cwd, home, places))
+    }
+}
+
+/// The first half of `owns_in`: whether a place of an agent holds the path by what it says, with no look at the disk.
+pub(crate) fn owns_by_words(path: &str, cwd: &str, home: &Path, places: &Places) -> bool {
+    let Some(full) = resolve(path, cwd, home) else { return false };
+    let project = resolve(cwd, "", home);
+    places.hold(&full, project.as_deref())
 }
 
 /// The answer for these places and this home, the words first and then the disk.

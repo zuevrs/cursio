@@ -2,9 +2,14 @@ use super::*;
 
     // The classification of a mode by its words into five kinds (`mode_tone_of`) had one reader, the edge of the composer, which ignored it; the chip says risk by the table of the access levels,
     // so the function, its table test and the window test's look at it are gone with the composer's edge (his A1284a).
+    // Mended to the new fact (the files of the field are read against the folder of the Thread and no other): this Thread had no folder, and the file that its call named was found in the folder that the run of the test was started
+    // in. It works in a real project that has the file now, as a Thread that offers a file does.
     #[test]
     fn derived_context_suggestions_reflect_recent_tools() {
-        let mut log = chat::ChatLog::default();
+        let project = crate::testkit::scratch::fresh_project("derived-recent-tools");
+        std::fs::create_dir_all(project.join("src")).unwrap();
+        std::fs::write(project.join("src/chat_ui.rs"), "pub fn it() {}\n").unwrap();
+        let mut log = chat::ChatLog { cwd: project.to_string_lossy().into_owned(), ..Default::default() };
         log.apply(chat::Event::ToolBegan {
             id: "r1".into(),
             title: "Read src/chat_ui.rs".into(),

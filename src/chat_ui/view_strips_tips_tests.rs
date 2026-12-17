@@ -66,11 +66,17 @@ fn gap_between(card: [f32; 4], control: [f32; 4]) -> f32 {
 
 #[gpui_kit::test]
 fn the_dots_of_a_waiting_message_and_the_cross_of_a_suggested_file_say_what_they_are_beside_themselves(cx: &mut TestAppContext) {
+    // The Thread works in a real project that has the file that is offered, as a Thread that offers a file does: a path that is not whole is read against the folder of the Thread and no other, and this one
+    // was found in the folder that the run of the test was started in.
+    let project = crate::testkit::scratch::fresh_project("tips-suggested-file");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(project.join("src/chat_ui.rs"), "pub fn it() {}\n").unwrap();
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(860.0), gpui_kit::px(760.0)));
         // A turn that runs while a message waits: the waiting message is a line over the field, with its dots.
         let running = [
+            Event::Hello { who: "Claude".into(), cwd: project.to_string_lossy().into_owned(), ready: true, session: Some("s-tips".into()) },
             Event::User { text: "run the tests".into(), queued: false, files: Vec::new() },
             Event::Started,
             Event::Working { doing: Some("Inspecting".into()), secs: 3 },

@@ -61,6 +61,7 @@ fn the_files_that_a_message_names_in_code_are_asked_of_a_folder_that_does_not_an
     let project = a_project("look-chips-parse");
     std::fs::write(project.join("a.rs"), "x").unwrap();
     std::fs::write(project.join("b.rs"), "x").unwrap();
+    std::fs::write(project.join("c.rs"), "x").unwrap();
     let chip = |code: &str| super::super::file_chip::chip_of(&project, code).is_some();
     assert!(chip("a.rs") && chip("b.rs"), "the files are there, so each is a chip");
     assert!(!chip("gone.rs"), "a file that is not there is code");
@@ -68,12 +69,15 @@ fn the_files_that_a_message_names_in_code_are_asked_of_a_folder_that_does_not_an
     let release = hold_out(&place);
     let asked = crate::stuck_disk::ASKED_HERE.with(|asked| asked.get());
     let began = std::time::Instant::now();
-    assert!(!chip("a.rs") && !chip("b.rs"), "a folder that does not answer is not known to hold the files: they stay code, and nothing waits for it");
+    // MENDED to the NEW fact: a folder that does not answer is told as it said last (`files_among_as_last_said`), so the words that were chips are chips again when they are read again while it is
+    // out, and not code for the time that a share takes to answer; a file that it never said anything of is not known to be there, and stays code.
+    assert!(chip("a.rs") && chip("b.rs"), "a folder that does not answer is told as it said: the files that were chips are chips, and nothing waits for it");
+    assert!(!chip("c.rs"), "a file that the folder never said anything of is not known to be there: it stays code");
     assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_millis(500)), "the parse was held by the folder");
-    assert_eq!(crate::stuck_disk::ASKED_HERE.with(|asked| asked.get()) - asked, 2, "one question for each chip, and the folder that is out is asked none of them");
+    assert_eq!(crate::stuck_disk::ASKED_HERE.with(|asked| asked.get()) - asked, 3, "one question for each chip, and the folder that is out is asked none of them");
     release.send(()).unwrap();
     until_back(&place);
-    assert!(chip("a.rs") && chip("b.rs"), "they are chips again once the folder has answered");
+    assert!(chip("a.rs") && chip("b.rs") && chip("c.rs"), "they are chips again once the folder has answered");
 }
 
 #[test]

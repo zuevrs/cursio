@@ -205,7 +205,7 @@ pub(super) fn forget_when_let_go(cx: &mut Context<ChatView>) {
 }
 
 /// The folder that the Thread `of` looks for files in, as its last frame set it.
-fn root_of(of: gpui_kit::EntityId) -> Option<std::sync::Arc<PathBuf>> {
+pub(super) fn root_of(of: gpui_kit::EntityId) -> Option<std::sync::Arc<PathBuf>> {
     ROOTS.with(|roots| roots.borrow().get(&of).cloned())
 }
 
@@ -227,6 +227,8 @@ pub(super) fn with_files(extensions: MarkdownExtensions, theme: Theme, door: &We
     let Some(root) = root_of(door.entity_id()) else { return extensions };
     let mut hasher = DefaultHasher::new();
     root.hash(&mut hasher);
+    // A folder that answered after the words were read has more to say of the files they name: the words are read again when it has (`is_there`), once for each time that it did.
+    crate::stuck_disk::late_answers("chip", &root).hash(&mut hasher);
     extensions.parser_revision(issue_chip::generation().wrapping_add(hasher.finish())).plugin(Files { theme, door: door.clone(), root, at })
 }
 
@@ -303,12 +305,13 @@ pub(super) fn picture_link_of(root: &Path, link: &markdown_ast::Link) -> Option<
     Some(chip)
 }
 
-/// Whether the file is there, as the disk says it within a blink (`stuck_disk`): a message that names many files is parsed at once, and on a folder that does not answer each of them held the window for as long as
-/// the system waits. The question is asked under the Thread's folder, so that all the chips of a Thread are ONE place: the first of them waits a blink, and the others, and the parse of every message after it, are
-/// turned away at once while the folder is out. A folder that has not answered is not known to hold the file: the words stay code, as they are for a file that is not there.
-fn is_there(root: &Path, path: &Path) -> bool {
-    let asked = path.to_path_buf();
-    crate::stuck_disk::looked("chip", root, move || asked.is_file()).unwrap_or(false)
+/// Whether the file is there, as the disk says it within a moment (`stuck_disk::files_among`): a message that names many files is parsed at once, and on a folder that does not answer each of them held the window for as long as
+/// the system waits. The question is asked under the Thread's folder, so that all the chips of a Thread are ONE place: the first of them waits a moment, and the others, and the parse of every message after it, are
+/// turned away at once while the folder is out; what was turned away goes in the next question, and what a folder says after the moment is kept for the words that are read again when it has said it (`with_files`).
+/// A folder that has not answered is not known to hold the file: the words stay code, as they are for a file that is not there.
+pub(super) fn is_there(root: &Path, path: &Path) -> bool {
+    let groups = [(root.to_path_buf(), vec![path.to_path_buf()])];
+    crate::stuck_disk::files_among_as_last_said("chip", &groups, Path::is_file).pop().and_then(|mut said| said.pop()).flatten().unwrap_or(false)
 }
 
 /// The plugin of the file chips: an inline code node that names a file that is there becomes a node of its own, drawn as one object in the line.

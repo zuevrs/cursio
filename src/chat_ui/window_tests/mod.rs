@@ -1032,6 +1032,8 @@ mod attach_unopenable;
 mod at_list_refresh;
 // What a Thread looks at on the disk to draw itself and to make its `@` list is asked away from the thread that draws (`stuck_disk`), and the files of a folder are read once for all the Threads in it (`shared_index`).
 mod disk_looks;
+// The files that the words of a Thread name, on a folder that is slow and not silent: one moment is waited for it, the chips come when it has said, and typing and the wheel wait for none of it.
+mod links_responsive;
 mod shared_index;
 // Words typed on the page of a new pane that has no agent to give them to are kept in the field of the Thread.
 mod start_page_words;

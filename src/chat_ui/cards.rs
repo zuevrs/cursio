@@ -1,7 +1,7 @@
 use super::narrow::Class;
 use super::*;
 use crate::acp::computer_load::is_busy;
-use crate::vendors::own_files::is_agents_own;
+use crate::vendors::own_files::{is_agents_own, is_agents_own_by_words};
 use gpui_kit::RenderOnce;
 use crate::design::{Form, Lit, Shaped};
 
@@ -1088,47 +1088,36 @@ pub(super) fn offered_error(items: &[Item]) -> Option<FailedRun> {
     None
 }
 
-/// How many times `derive_suggestions` asks the disk whether a file that a call named is there, in one look. The calls are read from the last,
+/// How many different names `derive_suggestions` asks the disk about, in one look, whether the file that a call named is there. The calls are read from the last,
 /// and an agent on another computer, or whose files were taken away since, names files that are not there: with no end to the asking, the look
 /// went back over ALL the calls of the turn on every update of the Thread, two or three `stat`s a call, and at 6,000 rows it was half of what
-/// the main thread did (b453). The files of the last 24 asks are the recent ones; what lies behind them is not looked for.
+/// the main thread did (b453). The files of the last 24 names are the recent ones; what lies behind them is not looked for.
 const MOST_LOOKS: usize = 24;
 
-/// Whether `candidate`, a path that a call named, is a file that is there: a path that is not whole is joined to the folder, where there is one. The disk is not asked about a share or a device of Windows that the
-/// folder is not on (`os_fs::is_far_from`): the path is what an agent wrote, at every update of the Thread, and to ask is to go to the network with the name of the person (and to wait for it, on the thread of the window).
+/// How many times at the most the calls name a file in one look, the same name over again or not: an agent that asks again and again for one file that is not there is
+/// one name, and must not make the look go back over all the calls of the turn either.
+const MOST_NAMED: usize = 8 * MOST_LOOKS;
+
+/// Whether `candidate`, a path that a call named, is a file that is there: where the file is is `file_named`, the rule that every chip of the files that the field offers is drawn and pressed by. The disk is not asked about a
+/// share or a device of Windows that the folder is not on, nor about a path that is not whole where there is no folder: the path is what an agent wrote, and to ask is to go to the network with the name of the person (and to
+/// wait for it, on the thread of the window).
 pub(super) fn is_a_file_here(candidate: &str, cwd: Option<&Path>) -> bool {
-    let path = Path::new(candidate);
-    let whole = match cwd {
-        Some(cwd) if !path.is_absolute() => cwd.join(path),
-        _ => path.to_path_buf(),
-    };
-    !crate::os_fs::is_far_from(&whole, cwd) && whole.is_file()
+    file_named(candidate, cwd).is_some_and(|whole| whole.is_file())
 }
 
-/// `is_a_file_here` where the disk is asked on a thread of its own and waited for a blink (`stuck_disk`): the Thread's summary is made at every update of it, and a file of a folder on a mount that does not
-/// answer is not known to be there, so it is not one.
-fn is_a_file_here_soon(candidate: &str, cwd: Option<&Path>) -> bool {
-    let path = Path::new(candidate);
-    let whole = match cwd {
-        Some(cwd) if !path.is_absolute() => cwd.join(path),
-        _ => path.to_path_buf(),
-    };
-    !crate::os_fs::is_far_from(&whole, cwd) && crate::stuck_disk::is_file_in("suggest", &whole).unwrap_or(false)
-}
-
-/// Extracts up to 3 recent file paths from the chat transcript, and the failed command that is still worth adding (`offered_error`).
-pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<FailedRun>) {
-    // The folder as a path of the disk, from the home that `procinfo::home` says (a test pins its own): the words are `~/proj`, no path (`ChatLog::folder`).
-    let base = log.folder();
-    // The folder is asked about once, not for each file: a path that is not the full one is joined to it, and where the folder is not there the
-    // path is the process's own.
-    let cwd = base.as_deref().filter(|cwd| crate::stuck_disk::is_dir_in("suggest", cwd).unwrap_or(false));
+/// The files that the calls of `log` named and that `is_file` says are there, newest first and three at the most. `is_file` is told every name that the look would ask the disk about, and is told
+/// no more than `MOST_LOOKS` different ones (nor `MOST_NAMED` in all).
+fn named_files(log: &chat::ChatLog, is_file: &mut dyn FnMut(&str) -> bool) -> Vec<String> {
     // The agent's own files are told from a relative path by the folder as a path of the disk, not by the words (`~/proj`) that the Thread says (b760 and b724 met in r175).
     let own_folder = super::govern::folder_of(&log.cwd);
-    let looks = std::cell::Cell::new(0usize);
-    let is_file = |candidate: &str| {
-        looks.set(looks.get() + 1);
-        is_a_file_here_soon(candidate, cwd)
+    let (named, different) = (std::cell::Cell::new(0usize), std::cell::Cell::new(0usize));
+    let seen = std::cell::RefCell::new(std::collections::HashSet::<String>::new());
+    let mut ask = |candidate: &str| {
+        named.set(named.get() + 1);
+        if seen.borrow_mut().insert(candidate.to_string()) {
+            different.set(different.get() + 1);
+        }
+        is_file(candidate)
     };
     let same_file = |a: &str, b: &str| {
         a == b
@@ -1143,10 +1132,11 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
         for detail in &tool.details {
             if let Detail::File(path) = detail {
                 let p = path.trim();
-                // The agent's own files (its plan, its notes) are not what a person is offered to attach again.
-                if files.len() < 3 && !p.is_empty() && !is_agents_own(p, &own_folder) && !files.iter().any(|existing| same_file(existing, p)) {
+                // The agent's own files (its plan, its notes) are not what a person is offered to attach again: told by the words of the path alone (`is_agents_own_by_words`), because this is asked of every name
+                // that the calls mention, at every update of the Thread, and a folder on a share that is slow would hold the update a blink for each of them.
+                if files.len() < 3 && !p.is_empty() && !is_agents_own_by_words(p, &own_folder) && !files.iter().any(|existing| same_file(existing, p)) {
                     asked.push(p);
-                    if is_file(p) {
+                    if ask(p) {
                         files.push(p.to_string());
                     }
                 }
@@ -1163,18 +1153,42 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
             let clean = token[..crate::os_paths::position_colon(token).unwrap_or(token.len())].trim();
             if !clean.is_empty()
                 && (clean.contains('.') || crate::os_paths::looks_like_a_path(clean))
-                && !is_agents_own(clean, &own_folder)
+                && !is_agents_own_by_words(clean, &own_folder)
                 && !asked.contains(&clean)
                 && !files.iter().any(|existing| same_file(existing, clean))
-                && is_file(clean)
+                && ask(clean)
             {
                 files.push(clean.to_string());
             }
         }
-        if files.len() >= 3 || looks.get() >= MOST_LOOKS {
+        if files.len() >= 3 || different.get() >= MOST_LOOKS || named.get() >= MOST_NAMED {
             break;
         }
     }
+    files
+}
+
+/// Extracts up to 3 recent file paths from the chat transcript, and the failed command that is still worth adding (`offered_error`).
+///
+/// The disk is asked ONCE for all the names that the calls offer, the places of the look together (`files_there`): the calls are read twice, the first time for the names, with no file known to be there, and the
+/// second for the files, which are then known. A path that is not whole is below the folder of the Thread and below no other (`file_named`), so a Thread whose folder is gone or was never said offers no file that
+/// is only known by its name.
+pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<FailedRun>) {
+    // The folder as a path of the disk, from the home that `procinfo::home` says (a test pins its own): the words are `~/proj`, no path (`ChatLog::folder`).
+    let base = log.folder();
+    let mut names: Vec<String> = Vec::new();
+    named_files(log, &mut |candidate| {
+        if !names.iter().any(|named| named == candidate) {
+            names.push(candidate.to_string());
+        }
+        false
+    });
+    if names.is_empty() {
+        return (Vec::new(), offered_error(&log.items));
+    }
+    let listed: Vec<&str> = names.iter().map(String::as_str).collect();
+    let known: std::collections::HashMap<&str, bool> = listed.iter().copied().zip(files_there(&listed, base.as_deref())).collect();
+    let files = named_files(log, &mut |candidate| known.get(candidate).copied().unwrap_or(false));
     (files, offered_error(&log.items))
 }
 
@@ -3734,6 +3748,10 @@ fn read_weight(path: &Path) -> Option<KeptWeight> {
     Some((bytes.len() as u64, lines_in(&bytes)))
 }
 
+mod suggest_path;
+pub(super) use suggest_path::{file_named, files_there};
+#[cfg(test)]
+mod suggest_path_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! b724: which files are an agent's own (`own_files`), the way a person or a hostile folder can say a path. The function takes its places and its
 //! home as arguments, so none of these reads the real home of whoever runs the test.
 
-use super::own_files::{Disk, Places, is_agents_own, owns_in, places_under};
+use super::own_files::{Disk, Places, is_agents_own, owns_by_words, owns_in, places_under};
 use std::path::{Path, PathBuf};
 
 /// A home of its own for one test, and the places that the cards name under it.
@@ -143,6 +143,24 @@ fn a_link_that_leads_into_the_home_of_an_agent_is_followed() {
     assert!(!owns(&places, &home, "real-link/x.md", &cwd), "a link that leads to the person's own folder");
     assert!(!owns(&places, &home, "loop/loop/loop/x.md", &cwd), "a link that leads round and round is nobody's");
     assert!(!owns(&places, &home, "src/main.rs", &cwd));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_words_of_a_path_tell_an_agents_file_with_no_look_at_the_disk_and_a_link_on_its_way_is_left_to_the_look_that_may_wait() {
+    use std::os::unix::fs::symlink;
+    let (home, places) = world("own-words");
+    let plans = home.join(".claude/plans");
+    std::fs::create_dir_all(&plans).unwrap();
+    let project = crate::testkit::scratch::fresh("own-words-project");
+    symlink(&plans, project.join("plans-link")).unwrap();
+    let (home_words, cwd) = (text(home.clone()), text(project.clone()));
+    for (path, from) in [("~/.claude/plans/x.md", ""), (".claude/plans/x.md", home_words.as_str()), ("src/main.rs", cwd.as_str()), ("plans/x.md", cwd.as_str())] {
+        assert_eq!(owns_by_words(path, from, &home, &places), owns(&places, &home, path, from), "{path} from `{from}`: where no link is on the way the words say all that the whole look says");
+    }
+    assert!(owns_by_words("~/.claude/plans/x.md", "", &home, &places), "and what they say is the agent's");
+    assert!(owns(&places, &home, "plans-link/x.md", &cwd), "the whole look follows a folder that is a link into the plans");
+    assert!(!owns_by_words("plans-link/x.md", &cwd, &home, &places), "the words alone do not: the disk is not asked");
 }
 
 #[cfg(unix)]

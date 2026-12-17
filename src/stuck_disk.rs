@@ -9,8 +9,16 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, Instant};
+
+mod late;
+// What the window's Thread asks of the files that it names: a build without the window has no one to read them.
+#[allow(unused_imports)]
+pub use late::{files_among, files_among_as_last_said, is_out, late_answers};
+#[cfg(test)]
+pub(crate) use late::{ASKED_LATE_HERE, PATIENCE_QUICK, QUICK_HERE, WAITED_LATE_HERE, slow_disk, until_said};
 
 /// How long the thread that draws the window waits for a folder that it asks something: a blink. A folder that is slower than that is left alone until it has answered.
 pub const PATIENCE: Duration = Duration::from_millis(100);
@@ -108,6 +116,48 @@ thread_local! {
 /// What `read` says of `place`, when it says it within `patience`. None when it does not, and at once when something that was asked of the place before has not come back yet. The thread that was
 /// asked ends when the system lets it go, and the place can be asked again after that.
 pub fn within<T: Send + 'static>(place: &Path, patience: Duration, read: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    begin(place, read, drop)?.wait(patience)
+}
+
+/// The one that asked, waiting for the answer to a question that was handed to a thread (`begin`).
+struct Hear<T> {
+    from: mpsc::Receiver<T>,
+    /// Whether the one that asked has gone on without the answer: the thread that has it keeps it for whoever asks next (`begin`).
+    given_up: Arc<AtomicBool>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How long the thread that runs a test has waited for folders in all (`Hear::wait`): what a frame of a window costs that is no work of its own, and what a test of a look that must not wait for a slow
+    /// folder reads before and after it.
+    pub(crate) static WAITED_HERE: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+}
+
+impl<T> Hear<T> {
+    /// The answer, when it comes within `patience`. After that the question is let go of: its answer is not waited for, and the thread that has it tells it to the `late` that `begin` was given.
+    fn wait(self, patience: Duration) -> Option<T> {
+        #[cfg(test)]
+        let began = Instant::now();
+        let heard = self.hear(patience);
+        #[cfg(test)]
+        WAITED_HERE.with(|waited| waited.set(waited.get() + began.elapsed()));
+        heard
+    }
+
+    fn hear(self, patience: Duration) -> Option<T> {
+        if let Ok(answer) = self.from.recv_timeout(patience) {
+            return Some(answer);
+        }
+        self.given_up.store(true, Ordering::SeqCst);
+        // An answer that came between the end of the wait and the word that the question is let go of is not lost.
+        self.from.try_recv().ok()
+    }
+}
+
+/// The first half of `within`: hands the question `read` for `place` to a thread, and gives back where its answer comes. None when something that was asked of the place before has not come back yet, and
+/// when no thread could be made. When the answer comes after the one that asked has let it go (`Hear::wait`), it is given to `late` and not thrown away, before the place is let go, so that the next
+/// look at the place finds it kept.
+fn begin<T: Send + 'static>(place: &Path, read: impl FnOnce() -> T + Send + 'static, late: impl FnOnce(T) + Send + 'static) -> Option<Hear<T>> {
     #[cfg(test)]
     ASKED_HERE.with(|asked| asked.set(asked.get() + 1));
     {
@@ -117,20 +167,33 @@ pub fn within<T: Send + 'static>(place: &Path, patience: Duration, read: impl Fn
         }
         asked.insert(place.to_path_buf(), Instant::now());
     }
-    let (tell, hear) = mpsc::channel();
+    let (tell, from) = mpsc::channel();
+    let given_up = Arc::new(AtomicBool::new(false));
     let owner = place.to_path_buf();
+    let gone_on = given_up.clone();
     let handed = hand_over(Box::new(move || {
         // The place is free to be asked again when the question has come back, or when it ended some other way, and that is before the one that waits is told: it may ask again at once.
+        #[cfg(test)]
+        let place = owner.clone();
         let back = Back(owner);
         let answer = read();
+        #[cfg(test)]
+        late::slowed(&place);
+        if gone_on.load(Ordering::SeqCst) {
+            late(answer);
+            drop(back);
+            return;
+        }
         drop(back);
-        let _ = tell.send(answer);
+        if let Err(mpsc::SendError(answer)) = tell.send(answer) {
+            late(answer);
+        }
     }));
     if !handed {
         out().remove(place);
         return None;
     }
-    hear.recv_timeout(patience).ok()
+    Some(Hear { from, given_up })
 }
 
 /// A question that is over, however it ended.

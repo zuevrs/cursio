@@ -30,35 +30,6 @@ const THREADS_FRESH: Duration = Duration::from_secs(30);
 /// Thread never had the ones that came after it. A read that took long waits longer (`ChatView::index_took`).
 pub(super) const INDEX_FRESH: Duration = Duration::from_secs(15);
 
-/// Which of `candidates`, paths that the agent named (whole, or from `base`), are files that are there: asked of the disk ONCE for all of them, on a thread of its own and waited for a blink (`stuck_disk`),
-/// at each frame that draws the chips of the files it offers. A folder that does not answer has none of its files known to be there.
-fn files_there(candidates: &[&str], base: Option<&Path>) -> Vec<bool> {
-    if candidates.is_empty() {
-        return Vec::new();
-    }
-    let asked: Vec<String> = candidates.iter().map(|candidate| candidate.to_string()).collect();
-    let folder = base.map(Path::to_path_buf);
-    let base = folder.clone();
-    crate::stuck_disk::looked("suggest", folder.as_deref().unwrap_or(Path::new("")), move || {
-        let base = base.filter(|cwd| cwd.is_dir());
-        asked
-            .iter()
-            .map(|candidate| {
-                let cand = Path::new(candidate);
-                if cand.is_absolute() {
-                    cand.is_file()
-                } else {
-                    match &base {
-                        Some(cwd) => cwd.join(cand).is_file(),
-                        None => cand.is_file(),
-                    }
-                }
-            })
-            .collect()
-    })
-    .unwrap_or_else(|| vec![false; candidates.len()])
-}
-
 /// How long the commits and the branches that were read stay as they are, before the next `@git:` reads them again.
 const HISTORY_FRESH: Duration = Duration::from_secs(10);
 
@@ -426,7 +397,9 @@ impl ChatView {
             return false;
         }
         let root = self.agent_root(cx).unwrap_or_default();
-        let Some((path, line)) = turn::open_target(&root, said).filter(|(path, _)| path.is_file()) else { return false };
+        // Whether it is a file is what the chip of the same words says (`file_chip::is_there`: the folder is asked on a thread of its own and waited for one moment, and what it said last is told while it does
+        // not answer), so that a press on a folder that is stuck does not hold the window, and a link is a file where a chip of the same words is one.
+        let Some((path, line)) = turn::open_target(&root, said).filter(|(path, _)| file_chip::is_there(&root, path)) else { return false };
         Self::show_file(path, line, cx);
         true
     }
@@ -1751,8 +1724,9 @@ impl ChatView {
         }
         let max_files = if error.is_some() { 2 } else { 3 };
         let base = self.suggestion_base(cx);
-        // Which of the files are there is asked of the disk once for all of them, on a thread of its own and waited for a blink (`stuck_disk`), at each frame that draws the chips: a file of a folder that does
-        // not answer is not known to be there, so it is not offered.
+        // Which of the files are there is asked of the disk once for all of them, on threads of its own and waited for one moment (`stuck_disk::files_among`), at each frame that draws the chips: a file of a
+        // folder that does not answer is not known to be there, so it is not offered. A path that is not whole is read against the folder of the Thread and no other, as the press on the chip reads it
+        // (`accept_suggested_file`).
         let listed: Vec<&str> = self
             .suggested_files
             .iter()
@@ -1760,7 +1734,7 @@ impl ChatView {
             .map(|candidate| candidate.trim())
             .filter(|trimmed| !trimmed.is_empty() && !self.dismissed_suggestions.contains(*trimmed))
             .collect();
-        let there = files_there(&listed, base.as_deref());
+        let there = cards::files_there(&listed, base.as_deref());
         let mut files = Vec::new();
         for (trimmed, exists) in listed.into_iter().zip(there) {
             if !exists {
@@ -1787,11 +1761,11 @@ impl ChatView {
     pub(crate) fn accept_suggested_file(&mut self, path: String, cx: &mut Context<Self>) {
         self.dismissed_suggestions.insert(path.clone());
         self.suggested_files.retain(|item| item != &path);
-        let file = match self.suggestion_base(cx) {
-            Some(base) if Path::new(&path).is_relative() => base.join(&path),
-            _ => PathBuf::from(&path),
-        };
-        self.attach(&[file], cx);
+        // The file that the chip showed is the file that is attached: the one rule (`cards::file_named`) says which, from the folder of the Thread and from no other. Where the folder is gone, the path is
+        // read against it all the same, and `attach` says that the file is not there: it is never read against the folder that Cursio was started in.
+        if let Some(file) = cards::file_named(&path, self.suggestion_base(cx).as_deref()) {
+            self.attach(&[file], cx);
+        }
         cx.notify();
     }
 

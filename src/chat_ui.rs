@@ -527,6 +527,8 @@ mod table_big;
 mod context_report;
 // A file that an answer names in code, as a chip with its name and its lines (b3265).
 mod file_chip;
+// The Thread is drawn again by itself when a folder that was slow has said which of the files that its words and offers name are there.
+mod late_links;
 /// The folder that the chips of files hold for the Thread `of`: what a test of the window that closes Threads asks, from outside the Thread's own module.
 #[cfg(test)]
 pub(crate) fn file_folder_kept(of: gpui_kit::EntityId) -> Option<PathBuf> {
@@ -1880,6 +1882,11 @@ pub struct ChatView {
     suggestion_away: u64,
     /// The last link that the log told to open (`ChatLog::open_url`) that this window has opened or has found already told when it began.
     link_seq: u64,
+    /// The look again at the files that the words and the chips of the Thread name, when the folder that holds them has not answered in time (`late_links`): the wait for it, and how many times it was made in a row.
+    link_wake: Option<gpui_kit::Task<()>>,
+    link_tries: u32,
+    /// How many things the folders of the Thread's links had said late when the last frame was over: when it is more now, the Thread is drawn again to show them.
+    links_heard: u64,
     pub(crate) draft_task: Option<gpui_kit::Task<()>>,
     draft_keys: Vec<String>,
     draft_edited: bool,
@@ -2692,6 +2699,9 @@ impl ChatView {
             prefill_seq: 0,
             suggestion_away: 0,
             link_seq: told_at_first,
+            link_wake: None,
+            link_tries: 0,
+            links_heard: 0,
             draft_task: None,
             draft_keys: Vec::new(),
             draft_edited: false,

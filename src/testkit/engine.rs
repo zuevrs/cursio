@@ -218,7 +218,7 @@ pub(crate) mod ssh_agent {
     pub(crate) use crate::ssh_agent::{choice_in_test, say_mac_in_test};
 }
 pub(crate) mod stuck_disk {
-    pub(crate) use crate::stuck_disk::{hold_out, until_back};
+    pub(crate) use crate::stuck_disk::{ASKED_LATE_HERE, PATIENCE_QUICK, QUICK_HERE, WAITED_HERE, WAITED_LATE_HERE, hold_out, slow_disk, until_back, until_said};
 }
 pub(crate) mod suggest {
     pub(crate) use crate::suggest::learned_here;
