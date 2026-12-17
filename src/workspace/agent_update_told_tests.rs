@@ -163,7 +163,7 @@ fn a_line_that_updated_another_copy_changes_nothing_for_the_one_that_runs_and_is
     press_page(cx, &scene);
     finish(cx, &scene);
     assert_eq!(ran(&scene.3), ["other"], "the line changed the other copy");
-    assert!(matches!(&runs_of(cx, &scene)[..], [("claude", State::Stayed { still })] if still == "2.1.2"), "{:?}", runs_of(cx, &scene));
+    assert!(matches!(&runs_of(cx, &scene)[..], [("claude", State::Stayed { still, .. })] if still == "2.1.2"), "{:?}", runs_of(cx, &scene));
     assert!(scene.2.read_with(cx, |ws, _| ws.agent_update_is_stuck("claude")));
     assert_eq!(mark(cx, &scene), 0, "the pair that was tried is not counted");
     assert_eq!(std::fs::read_to_string(scene.3.join("other.version")).unwrap().trim(), "2.1.9 (Claude Code)", "and the other copy is the one that is new now");

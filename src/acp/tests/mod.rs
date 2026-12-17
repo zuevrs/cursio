@@ -1520,3 +1520,6 @@ mod picture_not_a_picture;
 mod photos_sent;
 // What an extension that the person gave omp says the context is made of, by its status line: told as a fact for the session and the model omp is in, never a note, and nothing when it is late or shut out.
 mod omp_context_channel;
+// The program that the next Thread of Claude Code is handed is the copy that an update changed, or the one that the row says it left (`agent_update_run::in_place`, `cli::own_program_env`).
+#[cfg(unix)]
+mod update_identity;

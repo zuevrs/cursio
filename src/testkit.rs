@@ -13,6 +13,9 @@ pub mod disk_watch;
 /// What happens to a program's file after a version was kept for it, as a table of cases that each reader of a kept version is tried against (a Unix only: the programs are shell scripts).
 #[cfg(unix)]
 pub mod file_changes;
+/// An agent that stands on a computer in more than one place, and an update that does what a test says (a Unix only: the copies are shell scripts and nothing of a vendor is run).
+#[cfg(unix)]
+pub mod fake_update;
 pub mod gemini_screen;
 pub mod git;
 pub mod holds;

@@ -342,6 +342,18 @@ impl Needs {
     }
 }
 
+/// A copy of the agent other than the one that runs, found on a newer version after a line left the one that runs where it was: where a line of the agent's own installer was run for a copy of another
+/// kind, or a copy that an old install left in front of the new one, the new version is in a place that the window does not start. Cursio says where, and changes nothing: no file is moved
+/// and the PATH of the person is not touched.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Elsewhere {
+    /// The copy that runs (the one that the Thread starts), which the line did not change.
+    pub first: PathBuf,
+    /// The other copy and the version that it says.
+    pub at: PathBuf,
+    pub now: String,
+}
+
 /// What a row shows of an update: how it stands now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -355,8 +367,9 @@ pub enum State {
     /// The line failed; `why` is the reason, in the words of the line or of `io_words`.
     Failed { why: String },
     /// The line ended well and the agent is still on `still`, the version it was on: the line cannot take it further, so the window keeps that and does not offer the same newest version
-    /// again (`Record::stick`). The row says it the way a failure is said, and offers the Terminal.
-    Stayed { still: String },
+    /// again (`Record::stick`). The row says it the way a failure is said, and offers the Terminal. `elsewhere` is set where another copy of the agent is on a newer version than the
+    /// one that runs: the line put the new version there (or it was there before), and the row says so instead of saying that nothing changed (`Elsewhere`).
+    Stayed { still: String, elsewhere: Option<Elsewhere> },
     /// The line needs the person: a Terminal is what the row offers.
     NeedsTerminal(Needs),
 }
@@ -416,7 +429,8 @@ impl State {
             State::Failed { .. } => Some(tr!("Could not update automatically").to_string()),
             // One plain sentence of a fact that a person can read at a glance: the line ended well and the agent is where it was. The page says the same of an agent whose newest version was tried
             // (`still_on`), so that the row reads the same after the run was let go of as it did while the run was there.
-            State::Stayed { still } => Some(still_on(still)),
+            State::Stayed { still, elsewhere: None } => Some(still_on(still)),
+            State::Stayed { still, elsewhere: Some(other) } => Some(elsewhere_words(still, other)),
             State::NeedsTerminal(needs) => Some(needs.words()),
         }
     }
@@ -426,6 +440,23 @@ impl State {
 /// own words are read.
 pub fn still_on(version: &str) -> String {
     tr_f!("Still on {}: the update did not change it", version)
+}
+
+/// What a row says of an agent whose copy that runs was left on `still` while another copy of it is on a newer version: the line was not for nothing, and the copy that it changed is not the one that
+/// a Thread starts. Where the copies stand is for the notice (`elsewhere_details`), which has the room.
+pub fn elsewhere_words(still: &str, other: &Elsewhere) -> String {
+    tr_f!("Another copy is on {}: the one that runs is still on {}", other.now, still)
+}
+
+/// What the notice of that says: the two copies by their places and what a person can do about it. Cursio only says it: no file is moved or taken away, and the PATH is the person's.
+pub fn elsewhere_details(still: &str, other: &Elsewhere) -> String {
+    tr_f!(
+        "{at} is on {now}, and {first}, the copy that runs, is still on {still}. Remove the old copy, or put the new one first in your PATH.",
+        at = other.at.display(),
+        now = other.now,
+        first = other.first.display(),
+        still = still
+    )
 }
 
 /// What a line that was run came to: after one that ended well the version is read again with `read`, since an update that changed nothing is no update.
@@ -447,7 +478,7 @@ pub fn came_to(ended: Ended, before: Option<&str>, read: impl FnOnce() -> Result
                 Ok(still) => match asks_of(&tail) {
                     // It asked, found no answer and ended as if the answer were no: the Terminal is where it can be answered.
                     Some(needs) => State::NeedsTerminal(needs),
-                    None => State::Stayed { still },
+                    None => State::Stayed { still, elsewhere: None },
                 },
             }
         }
@@ -674,6 +705,12 @@ impl Batch {
     }
 }
 
+// The press of `Update` as a function with no window in it (`in_place`), which the window runs off its own thread and a test runs with stand-ins.
+#[cfg(any(feature = "gui", unix))]
+mod in_place;
+#[cfg(any(feature = "gui", unix))]
+pub use in_place::in_place;
+
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -681,3 +718,6 @@ mod way_tests;
 // How an update stands is one kind for every stage and state, in every language of the window.
 #[cfg(test)]
 mod follow_status_tests;
+// What an update came to, against copies of the agent in folders of the test's own (`testkit::fake_update`): which copy was read, which one was changed, and how a line that ends is ended.
+#[cfg(all(test, unix))]
+mod verify_tests;

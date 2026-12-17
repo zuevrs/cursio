@@ -6351,6 +6351,8 @@ Updating	Обновляем
 Updating {at} of {of}	Обновляем {at} из {of}
 Updated to {}	Обновлено до {}
 Still on {}: the update did not change it	По-прежнему версия {}: обновление ничего не изменило
+Another copy is on {}: the one that runs is still on {}	Другая копия на версии {}: та, что запускается, по-прежнему на {}
+{at} is on {now}, and {first}, the copy that runs, is still on {still}. Remove the old copy, or put the new one first in your PATH.	{at} на версии {now}, а {first}, копия, которая запускается, по-прежнему на {still}. Удалите старую копию или поставьте новую первой в PATH.
 Could not update automatically	Не удалось обновить автоматически
 It is installed on another computer: update it there	Он установлен на другом компьютере: обновите его там
 Its update line is typed into a new tab for you to run	Строка обновления набрана в новой вкладке: запустите её сами
@@ -6363,6 +6365,7 @@ Update does not know how this copy was installed	Обновление не зн�
 its version could not be read: {}	не удалось прочитать версию: {}
 it is still on {}	он по-прежнему на {}
 The update of {name} failed	Не удалось обновить {name}
+The update of {name} went to another copy	Обновление {name} попало в другую копию
 The update of {name} needs you: open it in a Terminal	Для обновления {name} нужны вы: откройте его в Терминале
 Open sessions keep the old version until they restart.	Открытые сессии остаются на старой версии, пока их не перезапустят.
 Update it in its own screen.	Обновите его в собственном экране.

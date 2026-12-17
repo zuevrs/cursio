@@ -1,0 +1,229 @@
+//! What an update came to is checked against copies of the agent that stand in folders of the test's own (`testkit::fake_update`): the line is the card's own, `claude update`, run by a plain `sh` with
+//! the folders of the test on its PATH, and what it does is a few lines of shell that the test wrote. No program of a vendor and none of the person's is started, nothing is fetched, and the PATH of
+//! this process is never changed.
+
+use super::*;
+use crate::testkit::fake_update::{self, Computer, Install};
+use crate::vendors::VendorId;
+
+/// A time that an update that must end by itself is given, so that a busy machine does not make it a failure of the test.
+const AMPLE: Duration = Duration::from_secs(60);
+
+/// The line that the card of Claude Code updates it with.
+fn card_line() -> &'static str {
+    VendorId::Claude.spec().update_line.expect("Claude Code has a line that updates it")
+}
+
+/// The press of `Update` for the agent when these copies stand on the PATH in this order, the row showed `before` and the line is given `within`.
+fn press(installs: &[&Install], before: &str, within: Duration) -> State {
+    let folders: Vec<&Path> = installs.iter().map(|install| install.folder()).collect();
+    let dirs: Vec<PathBuf> = folders.iter().map(|folder| folder.to_path_buf()).collect();
+    in_place(&fake_update::way(&folders, within), VendorId::Claude, card_line(), &dirs, Some(before))
+}
+
+fn same(one: &Path, other: &Path) -> bool {
+    crate::agents::copies::same_file(one, other)
+}
+
+/// Whether the program that stands for `installs`' first copy is the one that the window launches when `installs` are the places.
+fn launched(installs: &[&Install]) -> Option<PathBuf> {
+    let dirs: Vec<PathBuf> = installs.iter().map(|install| install.folder().to_path_buf()).collect();
+    crate::agents::find("claude", &dirs)
+}
+
+/// How many lines the file has: what a line that counts its runs says of how many times it ran.
+fn runs(file: &Path) -> usize {
+    std::fs::read_to_string(file).map_or(0, |text| text.lines().count())
+}
+
+/// The number that a line wrote of a program that it started, waited for where the machine is slow.
+fn number_in(file: &Path) -> i32 {
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+    loop {
+        if let Some(number) = std::fs::read_to_string(file).ok().and_then(|text| text.trim().parse().ok()) {
+            return number;
+        }
+        assert!(Instant::now() < until, "the line did not say the number of a program that it started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn is_gone(pid: i32) -> bool {
+    // SAFETY: signal 0 only asks whether the process exists.
+    let found = unsafe { libc::kill(pid, 0) };
+    found != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+/// Whether the program with this number goes within the time that a machine is given to end one.
+fn goes(pid: i32) -> bool {
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+    while !is_gone(pid) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    is_gone(pid)
+}
+
+// What the version says after a line that ended well, and where it is read.
+
+#[test]
+fn a_line_that_changes_the_copy_where_it_stands_is_done_and_the_copy_stays_the_one_that_runs() {
+    // The program of the copy is never written (its size and its time stay what they were, as a launcher's do): only what it says changes, so the version is read from the program and not from what
+    // was kept of the file.
+    let computer = Computer::new("verify-in-place");
+    let (old, other) = (computer.install("old", "2.1.2"), computer.install("other", "2.1.2"));
+    old.on_update("echo 2.1.9 > \"$here/version\"");
+    assert_eq!(press(&[&old, &other], "2.1.2", AMPLE), State::Done { now: "2.1.9".into() });
+    assert!(same(&launched(&[&old, &other]).expect("a copy is found"), old.program()), "it is read from, and still started from, the copy that was first");
+    assert_eq!(fake_update::forgotten().len(), 1, "what was kept of the version of the copy that was updated is let go of, and of no other");
+}
+
+#[test]
+fn a_line_that_puts_a_new_file_in_the_place_of_the_program_is_done_too() {
+    let computer = Computer::new("verify-replaced");
+    let old = computer.install("old", "2.1.2");
+    old.on_update(
+        r#"printf '#!/bin/sh\necho "2.1.9 (Claude Code)"\n' > "$here/claude.next"
+chmod 755 "$here/claude.next"
+mv "$here/claude.next" "$here/claude"
+"#,
+    );
+    assert_eq!(press(&[&old], "2.1.2", AMPLE), State::Done { now: "2.1.9".into() });
+}
+
+#[test]
+fn a_line_that_takes_the_program_away_is_read_where_the_agent_stands_now_and_that_is_what_the_window_launches() {
+    // An update that moves the agent (a migration to another kind of install) leaves no program at the old place: the version that the row says is the one of the copy that is found now.
+    let computer = Computer::new("verify-moved");
+    let (old, moved) = (computer.install("old", "2.1.2"), computer.install("moved", "2.1.9"));
+    old.on_update("rm \"$here/claude\"");
+    assert_eq!(press(&[&old, &moved], "2.1.2", AMPLE), State::Done { now: "2.1.9".into() });
+    assert!(same(&launched(&[&old, &moved]).expect("the agent is found"), moved.program()), "the version that the row said is the one of the program that the next start runs");
+}
+
+// The old copy is still first and another copy was updated.
+
+#[test]
+fn a_line_that_updated_another_copy_is_told_so_with_both_places_and_both_versions() {
+    let computer = Computer::new("verify-alternate");
+    let (old, new) = (computer.install("old", "2.1.2"), computer.install("new", "2.1.2"));
+    old.on_update(&format!("echo 2.1.9 > \"{}\"", new.folder().join("version").display()));
+    let came = press(&[&old, &new], "2.1.2", AMPLE);
+    let State::Stayed { still, elsewhere: Some(other) } = &came else { panic!("the line ended well and the copy that runs stayed: {came:?}") };
+    assert_eq!((still.as_str(), other.now.as_str()), ("2.1.2", "2.1.9"));
+    assert!(same(&other.first, old.program()) && same(&other.at, new.program()), "{other:?}");
+    // The row says both versions, and the notice both places: what the person is to do is told where each copy stands.
+    let row = came.sentence().expect("a state that ended has its sentence");
+    assert!(row.contains("2.1.2") && row.contains("2.1.9"), "{row}");
+    let notice = elsewhere_details(still, other);
+    assert!(notice.contains(&old.folder().display().to_string()) && notice.contains(&new.folder().display().to_string()), "{notice}");
+    // It is still the first copy that is launched, as the row says, and the line is told to be the Terminal's: it is kept as one that left the copy where it was.
+    assert!(same(&launched(&[&old, &new]).expect("a copy is found"), old.program()));
+    assert!(came.needs_the_person());
+}
+
+#[test]
+fn what_was_kept_of_the_version_of_each_copy_that_was_looked_at_is_let_go_of() {
+    let computer = Computer::new("verify-forgotten");
+    let (old, new) = (computer.install("old", "2.1.2"), computer.install("new", "2.1.2"));
+    old.on_update(&format!("echo 2.1.9 > \"{}\"", new.folder().join("version").display()));
+    press(&[&old, &new], "2.1.2", AMPLE);
+    let forgotten = fake_update::forgotten();
+    assert!(forgotten.iter().any(|program| same(program, old.program())), "the copy that ran: {forgotten:?}");
+    assert!(forgotten.iter().any(|program| same(program, new.program())), "the copy that was looked at: {forgotten:?}");
+}
+
+#[test]
+fn an_other_copy_that_is_not_newer_makes_no_mismatch() {
+    let computer = Computer::new("verify-alternate-older");
+    let (old, new) = (computer.install("old", "2.1.2"), computer.install("new", "2.1.0"));
+    assert_eq!(press(&[&old, &new], "2.1.2", AMPLE), State::Stayed { still: "2.1.2".into(), elsewhere: None });
+}
+
+#[test]
+fn a_line_that_failed_is_not_followed_by_a_look_at_the_other_copies() {
+    let computer = Computer::new("verify-failed-alternate");
+    let (old, new) = (computer.install("old", "2.1.2"), computer.install("new", "2.1.9"));
+    old.on_update("echo 'npm error code E404'\nexit 1\n");
+    assert!(matches!(press(&[&old, &new], "2.1.2", AMPLE), State::Failed { .. }));
+    assert!(!fake_update::forgotten().iter().any(|program| same(program, new.program())), "the other copy was not asked");
+}
+
+#[test]
+fn the_report_of_a_mismatch_moves_nothing_and_leaves_the_path_as_it_was() {
+    let computer = Computer::new("verify-nothing-moved");
+    let (old, new) = (computer.install("old", "2.1.2"), computer.install("new", "2.1.2"));
+    old.on_update(&format!("echo 2.1.9 > \"{}\"", new.folder().join("version").display()));
+    let stamp = |install: &Install| {
+        let meta = std::fs::metadata(install.program()).expect("the program is there");
+        (meta.len(), meta.modified().expect("it says when it changed"))
+    };
+    let (path, before) = (std::env::var_os("PATH"), (stamp(&old), stamp(&new)));
+    let came = press(&[&old, &new], "2.1.2", AMPLE);
+    assert!(matches!(&came, State::Stayed { elsewhere: Some(_), .. }), "{came:?}");
+    assert_eq!(std::env::var_os("PATH"), path, "the PATH of the process is not touched");
+    assert_eq!((stamp(&old), stamp(&new)), before, "no program was written, moved or taken away");
+    assert!(old.program().exists() && new.program().exists());
+}
+
+// A line that failed, a line that changed nothing and a version that cannot be read are three ends, and each says which.
+
+#[test]
+fn a_failed_line_an_unchanged_version_and_a_version_that_cannot_be_read_are_three_different_ends() {
+    let computer = Computer::new("verify-three-ends");
+    let (broken, same_still, unread) = (computer.install("broken", "2.1.2"), computer.install("same", "2.1.2"), computer.install("unread", "2.1.2"));
+    broken.on_update("echo 'npm error code E404'\necho 'npm error 404 No match found for version 2.1.9'\nexit 1\n");
+    unread.on_update("rm \"$here/version\"");
+    let (failed, unchanged, unreadable) = (press(&[&broken], "2.1.2", AMPLE), press(&[&same_still], "2.1.2", AMPLE), press(&[&unread], "2.1.2", AMPLE));
+    // The line that failed says why in the agent's own words, and it is not said to have left the version unread.
+    let State::Failed { why } = &failed else { panic!("a line that exits with an error failed: {failed:?}") };
+    assert!(why.contains("404"), "{why}");
+    assert!(!why.ends_with(crate::update_check::agents::FAILED), "the program was not asked for its version at all: {why}");
+    // The line that ended well and changed nothing is the one that stayed, and it is the only one that is kept as a version that the line cannot take.
+    assert_eq!(unchanged, State::Stayed { still: "2.1.2".into(), elsewhere: None });
+    // The line that ended well and left a program that says no version is a failure of the reading, and says so.
+    let State::Failed { why } = &unreadable else { panic!("a version that cannot be read is no version that stayed: {unreadable:?}") };
+    assert!(why.ends_with(crate::update_check::agents::FAILED), "the reading is what failed: {why}");
+    assert!(failed.needs_the_person() && unchanged.needs_the_person() && unreadable.needs_the_person(), "none of the three is a row that can be left as it is");
+}
+
+// No hang, no background retry.
+
+#[test]
+fn a_line_that_never_ends_is_ended_at_its_time_with_all_it_started_and_is_not_run_again() {
+    let computer = Computer::new("verify-hang");
+    let old = computer.install("old", "2.1.2");
+    let (child, attempts) = (old.folder().join("child"), old.folder().join("attempts"));
+    old.on_update(&format!("echo run >> \"{}\"\nsleep 120 &\necho $! > \"{}\"\nwait\n", attempts.display(), child.display()));
+    let began = Instant::now();
+    assert_eq!(press(&[&old], "2.1.2", Duration::from_millis(1500)), State::NeedsTerminal(Needs::Time));
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(30)), "the line was ended, not waited for");
+    assert!(goes(number_in(&child)), "the program that the line started is still running");
+    // Nothing runs the line again: not the window, and not what the line left behind.
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(runs(&attempts), 1);
+}
+
+#[test]
+fn a_line_that_ignores_the_hang_up_is_ended_by_force_and_does_not_hold_the_row() {
+    let computer = Computer::new("verify-hang-up-ignored");
+    let old = computer.install("old", "2.1.2");
+    let (child, attempts) = (old.folder().join("child"), old.folder().join("attempts"));
+    old.on_update(&format!("trap '' HUP\necho run >> \"{}\"\nsleep 120 &\necho $! > \"{}\"\nwait\n", attempts.display(), child.display()));
+    let began = Instant::now();
+    assert_eq!(press(&[&old], "2.1.2", Duration::from_millis(1500)), State::NeedsTerminal(Needs::Time));
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(30)), "the grace of a hang-up is a moment and not the whole wait of the line");
+    assert!(goes(number_in(&child)), "the program that ignored the hang-up was ended by force");
+    assert_eq!(runs(&attempts), 1);
+}
+
+#[test]
+fn what_a_good_line_left_running_in_the_background_is_ended_with_it_and_tries_nothing_again() {
+    let computer = Computer::new("verify-background-retry");
+    let old = computer.install("old", "2.1.2");
+    let attempts = old.folder().join("attempts");
+    old.on_update(&format!("( while :; do echo run >> \"{}\"; sleep 0.2; done ) &\necho 2.1.9 > \"$here/version\"\n", attempts.display()));
+    assert_eq!(press(&[&old], "2.1.2", AMPLE), State::Done { now: "2.1.9".into() });
+    let counted = runs(&attempts);
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(runs(&attempts), counted, "what the line started to try again went with the line");
+}

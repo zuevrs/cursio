@@ -184,47 +184,8 @@ impl Workspace {
         state.begin();
         let (way, dirs, asked) = (self.update.way.clone(), self.update.places(), before);
         let task = cx.spawn(async move |this, cx| {
-            let came = cx
-                .background_executor()
-                .spawn(async move {
-                    // The program that the window launches: an npm line is not run for a copy that came with Homebrew (`update_of`), and the places are looked at here and not on the window's thread.
-                    let program = crate::agents::find(vendor.spec().tui_binary, &dirs);
-                    // The card's own line updates the copy of its own installer; a copy that Homebrew or npm put there is updated by theirs (`run::line_for`), and where the card has none for it nothing is run:
-                    // a line that is another way's would change another copy, or none, and the row would say that the update did nothing.
-                    let spec = vendor.spec();
-                    let line = match program.as_deref().filter(|_| spec.update_line == Some(line)) {
-                        Some(program) => match run::line_for(spec, run::came_of(program)) {
-                            Some(line) => line,
-                            None => return run::State::NeedsTerminal(run::Needs::Way),
-                        },
-                        None => line.to_string(),
-                    };
-                    // The version after the line is the one of THAT program, at its own place, and not of whichever copy the places have first once the line has run.
-                    let read = || match program.as_deref() {
-                        Some(program) => crate::update_check::agents::read_at(vendor, program, &dirs),
-                        None => crate::update_check::agents::read_again(vendor, &dirs),
-                    };
-                    let mut came = run::update_of(&way, &line, program.as_deref(), spec.install, asked.as_deref(), read);
-                    // A line that ended well and left the version where it was may have put the new one in place a moment after its end: it is read once more before it is said that nothing changed.
-                    let stayed = match &came {
-                        run::State::Stayed { still } => Some(still.clone()),
-                        _ => None,
-                    };
-                    if let Some(still) = stayed {
-                        std::thread::sleep(way.later());
-                        if let Ok(now) = read()
-                            && now != still
-                        {
-                            came = run::State::Done { now };
-                        }
-                    }
-                    // What was kept of the program's version is not believed after an update (`catalogue::forget_version_of`).
-                    if let Some(program) = program.as_deref() {
-                        crate::catalogue::forget_version_of(program);
-                    }
-                    came
-                })
-                .await;
+            // The program that the window launches is found, the line is run and the version is read where the program stands, all off the window's thread (`run::in_place`).
+            let came = cx.background_executor().spawn(async move { run::in_place(&way, vendor, line, &dirs, asked.as_deref()) }).await;
             let _ = this.update(cx, |this, cx| this.agent_update_ran(key, came, cx));
         });
         self.update.runs.push(Run { key, state, seen: false, task: Some(task), settle: None, asked_in: Vec::new() });
@@ -343,7 +304,8 @@ impl Workspace {
         let Some(name) = crate::vendors::by_key(key).map(|vendor| vendor.spec().display_name) else { return };
         let (words, details) = match came {
             run::State::Failed { why } => (tr_f!("The update of {name} failed", name = name), why.clone()),
-            run::State::Stayed { still } => (tr_f!("The update of {name} failed", name = name), tr_f!("it is still on {}", still)),
+            run::State::Stayed { still, elsewhere: Some(other) } => (tr_f!("The update of {name} went to another copy", name = name), run::elsewhere_details(still, other)),
+            run::State::Stayed { still, elsewhere: None } => (tr_f!("The update of {name} failed", name = name), tr_f!("it is still on {}", still)),
             run::State::NeedsTerminal(needs) => (tr_f!("The update of {name} needs you: open it in a Terminal", name = name), needs.words()),
             _ => return,
         };

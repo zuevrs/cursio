@@ -1950,9 +1950,22 @@ pub(crate) fn said_once(file: &Path, program: &Path, ask: impl FnOnce() -> Optio
 /// Drops what the kept file holds of the version of `program`, when an update of it has ended: the answer is kept by the size and the time of change of the file, which an update can leave as they
 /// were, and the next list asks the program again. A file that cannot be read or written is no error.
 pub(crate) fn forget_version_of(program: &Path) {
+    #[cfg(test)]
+    FORGOTTEN.with_borrow_mut(|forgotten| forgotten.push(program.to_path_buf()));
     let versions = versions::Versions::open(&versions::file());
     versions.forget(program);
     versions.save();
+}
+
+#[cfg(test)]
+thread_local! {
+    static FORGOTTEN: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The programs whose kept version this thread has let go of (`forget_version_of`), in the order it did: what a test of an update asks, where the update runs on the test's own thread.
+#[cfg(all(test, unix))]
+pub(crate) fn forgotten_here() -> Vec<PathBuf> {
+    FORGOTTEN.with_borrow(Clone::clone)
 }
 
 /// Whether any version of the agent of `spec` is known not to work, in the rows of its card or in the file (`known_bad_file`): only an agent that has

@@ -28,7 +28,7 @@ fn states() -> Vec<(State, Option<Status>)> {
         (State::Running, Some(Status::Going)),
         (State::Done { now: "2.1.9".into() }, Some(Status::Took)),
         (State::Failed { why: "it ended with an error".into() }, Some(Status::NeedsYou)),
-        (State::Stayed { still: "2.1.2".into() }, Some(Status::NeedsYou)),
+        (State::Stayed { still: "2.1.2".into(), elsewhere: None }, Some(Status::NeedsYou)),
     ];
     for needs in [Needs::Password, Needs::Question, Needs::Permission, Needs::Time, Needs::Program, Needs::Way] {
         all.push((State::NeedsTerminal(needs), Some(Status::NeedsYou)));

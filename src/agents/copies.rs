@@ -79,7 +79,7 @@ pub fn generation() -> u64 {
 }
 
 /// Whether two ways are one file: the same way, or two ways that lead to the same file (a link).
-pub(super) fn same_file(one: &std::path::Path, other: &std::path::Path) -> bool {
+pub(crate) fn same_file(one: &std::path::Path, other: &std::path::Path) -> bool {
     one == other || matches!((std::fs::canonicalize(one), std::fs::canonicalize(other)), (Ok(one), Ok(other)) if one == other)
 }
 

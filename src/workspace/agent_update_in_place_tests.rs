@@ -242,7 +242,7 @@ fn a_line_that_ends_well_and_changes_nothing_says_what_the_agent_is_still_on_and
     press_update(cx, &scene, 0);
     finish(cx, &scene);
     let runs = runs_of(cx, &scene);
-    assert!(matches!(&runs[..], [("claude", State::Stayed { still })] if still == "2.1.2"), "{runs:?}");
+    assert!(matches!(&runs[..], [("claude", State::Stayed { still, .. })] if still == "2.1.2"), "{runs:?}");
     assert_eq!(scene.2.read_with(cx, |ws, _| ws.update.record.agents[0].installed.clone()), "2.1.2", "nothing was learnt");
     // Mended to the new sentence (`Still on 2.1.2: the update did not change it`): the pin of the old words `Update failed: it is still on 2.1.2` is now the fact that the row names the version the
     // agent is on and has no Update beside it, while the list that was open shows it.

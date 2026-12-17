@@ -185,7 +185,7 @@ fn a_row_that_did_not_know_its_version_is_never_told_that_it_did_not_take() {
 #[test]
 fn a_line_that_ended_well_and_changed_nothing_stayed_and_says_where_it_stands() {
     let came = came_to(exit_with(0, "all is up to date\n"), Some("2.1.2"), || Ok("2.1.2".to_string()));
-    assert_eq!(came, State::Stayed { still: "2.1.2".to_string() });
+    assert_eq!(came, State::Stayed { still: "2.1.2".to_string(), elsewhere: None });
     assert_eq!(came.sentence(), Some(still_on("2.1.2")), "the words are the page's own, so a row reads the same with the run and without it");
     assert!(came.sentence().is_some_and(|said| said.contains("2.1.2")), "and they name the version that the agent is on");
     assert!(came.is_over() && came.needs_the_person(), "the row has its Terminal, as after a failure");
@@ -308,7 +308,7 @@ fn a_run_ends_in_one_state_and_a_word_that_comes_late_changes_nothing() {
 
 #[test]
 fn a_row_that_failed_or_needs_the_person_can_be_run_again() {
-    for over in [State::Failed { why: "x".into() }, State::Stayed { still: "2".into() }, State::NeedsTerminal(Needs::Password), State::Done { now: "3".into() }] {
+    for over in [State::Failed { why: "x".into() }, State::Stayed { still: "2".into(), elsewhere: None }, State::NeedsTerminal(Needs::Password), State::Done { now: "3".into() }] {
         let mut state = over;
         assert!(state.begin());
         assert!(state.is_running());
@@ -318,7 +318,7 @@ fn a_row_that_failed_or_needs_the_person_can_be_run_again() {
 #[test]
 fn only_a_failure_and_a_need_send_the_person_to_a_terminal() {
     assert!(State::Failed { why: "x".into() }.needs_the_person());
-    assert!(State::Stayed { still: "2".into() }.needs_the_person());
+    assert!(State::Stayed { still: "2".into(), elsewhere: None }.needs_the_person());
     assert!(State::NeedsTerminal(Needs::Question).needs_the_person());
     for state in [State::Idle, State::Running, State::Done { now: "3".into() }] {
         assert!(!state.needs_the_person(), "{state:?}");
@@ -334,7 +334,7 @@ fn every_state_but_idle_has_its_sentence() {
     // failure that has a reason of its own (`Failed`) says one clause now, and its reason stays in the state for the detail of the notice, which the tests of `came_to` above pin (`it is still on 2.1.2`,
     // `its version could not be read`); a `Stayed` says the version it is on (`still_on`), which `came_to` above and the row of `agent_update_in_place_tests` pin.
     assert!(State::Failed { why: "it is still on 2.1.2".into() }.sentence().is_some(), "a failure has its sentence");
-    assert!(State::Stayed { still: "2.1.2".into() }.sentence().is_some(), "and so has a version that stayed");
+    assert!(State::Stayed { still: "2.1.2".into(), elsewhere: None }.sentence().is_some(), "and so has a version that stayed");
     for needs in [Needs::Password, Needs::Question, Needs::Permission, Needs::Time, Needs::Program, Needs::Way] {
         let words = State::NeedsTerminal(needs).sentence().expect("a need has its words");
         assert!(words.starts_with("Update "), "{words}");
