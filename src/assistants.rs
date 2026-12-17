@@ -64,6 +64,8 @@ mod file_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod journey_tests;
+#[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]
 mod naming_tests;

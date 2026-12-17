@@ -4,12 +4,12 @@ use super::Fault;
 use super::agent::{Facts, Next, Part, Unconfirmed, Why};
 use super::binding::{Ended, Identity, Mismatch};
 use super::boundary::{self, Denied};
-use super::fixtures::{empty, personal, seat};
+use super::fixtures::{empty, health, personal, seat, signed_in};
 use super::id::{AssistantId, BindingId};
 use super::permit::{Ask, Refused};
 use super::record::Draft;
 use super::snapshot::Snapshot;
-use crate::agents_health::{Found, Health, judge};
+use crate::agents_health::Found;
 use std::path::{Path, PathBuf};
 
 /// A Project folder, `src` in it, inside a scratch folder of the test's own.
@@ -22,15 +22,6 @@ fn project_folder(tag: &str) -> PathBuf {
 
 fn real(path: &Path) -> PathBuf {
     crate::os_fs::canonical(path).unwrap()
-}
-
-/// What the computer would say of the agent `key` for what was `found` of it.
-fn health(key: &str, found: Found) -> Health {
-    judge(crate::vendors::by_key(key).unwrap().spec(), &found, false)
-}
-
-fn signed_in() -> Found {
-    Found { here: true, signed_in: Some(true), ..Found::default() }
 }
 
 fn with(agent: &str, account: &str) -> Identity {

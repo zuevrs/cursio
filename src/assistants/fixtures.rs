@@ -42,3 +42,13 @@ pub(super) fn of_project(name: &str, root: &str) -> Draft {
 pub(super) fn empty() -> Snapshot {
     Snapshot::from_loaded(Loaded { doc: Doc::empty(), found: Found::Nothing })
 }
+
+/// What the computer would say of the agent `key` for what was found of it: a stand-in for the files that the real facts are made from, so that no agent is started and no account is read.
+pub(super) fn health(key: &str, found: crate::agents_health::Found) -> crate::agents_health::Health {
+    crate::agents_health::judge(crate::vendors::by_key(key).unwrap().spec(), &found, false)
+}
+
+/// What is found of an agent that is installed and signed in.
+pub(super) fn signed_in() -> crate::agents_health::Found {
+    crate::agents_health::Found { here: true, signed_in: Some(true), ..crate::agents_health::Found::default() }
+}
