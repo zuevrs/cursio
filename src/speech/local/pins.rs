@@ -8,7 +8,8 @@
 //! The program is staged for a kind of computer when `program` gives its row: the file's name, size and SHA-256. Nothing is staged yet. A row is made from the build that is shipped, by the person
 //! who stages it:
 //! 1. build `transcribe-cli` at `RUNTIME.commit` by the recipe of that kind of computer in `tools/speech_compare/pins.json` (`engine.build`);
-//! 2. put the file in the folder `speech` beside the program of Cursio (`program_path`), with the licence texts of the engine, of ggml, of miniz and of Silero VAD beside it (`NOTICES.md` names them);
+//! 2. put the file in the folder `speech` beside the program of Cursio (`program_path`), with the licence texts of the engine, of ggml, of miniz and of Silero VAD in the resources (`NOTICES.md` names them);
+//!    for a Mac, `release/speech_package.sh` does this step for an app that a person builds for themselves (`CURSIO_SPEECH_PROGRAM`), and only for the program that `pins.json` approves;
 //! 3. write its size and SHA-256 in the row, and nothing else changes: the offer turns on for the languages of `catalogue::MEASURED` where the system has a gap.
 //!
 //! A test reads `tools/speech_compare/pins.json` and fails when the model or the commit here is not the one that the comparison tools measured.
@@ -136,6 +137,7 @@ pub fn host_is_allowed(host: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::Digest as _;
 
     /// What the comparison tools measured, which is what these pins have to be.
     fn tools() -> serde_json::Value {
@@ -215,7 +217,59 @@ mod tests {
     fn the_program_stands_in_a_folder_of_its_own_beside_cursio() {
         let exe = Path::new("exe-folder");
         assert_eq!(program_path(exe, Platform::WindowsX64), Some(exe.join("speech").join("transcribe-cli.exe")));
+        assert_eq!(program_path(exe, Platform::MacArm), Some(exe.join("speech").join("transcribe-cli")));
         assert_eq!(program_path(exe, Platform::Other), None);
+    }
+
+    /// `release/speech_package.sh` puts the program of a Mac where `program_path` looks for it, under the name that `program_file` gives: one fact, written in two places.
+    #[test]
+    fn the_package_script_puts_the_program_where_the_app_looks_for_it() {
+        let script = include_str!("../../../release/speech_package.sh");
+        let folder = program_dir(Path::new("exe")).file_name().expect("a folder name").to_string_lossy().into_owned();
+        let file = program_file(Platform::MacArm).expect("a Mac has a program name");
+        assert!(script.contains(&format!("\nprogram_name={file}\n")), "the script does not name the program {file}");
+        assert!(script.contains(&format!("\nfolder_name={folder}\n")), "the script does not name the folder {folder}");
+        assert!(script.contains("\"$app/Contents/MacOS/$folder_name\""), "the script does not put the folder beside the program of the app (the folder of `current_exe`)");
+    }
+
+    /// The program that `release/speech_package.sh` approves for a Mac is written in `pins.json` with a real digest, and a row of `program` for the Mac, once someone writes one, is that very
+    /// program: the offer would otherwise be turned on for a program that the package never carries.
+    #[test]
+    fn a_row_for_the_mac_is_the_program_that_the_package_script_approves() {
+        let tools = tools();
+        let approved = &tools["engine"]["checked_on_macos"];
+        assert!(is_digest(approved["binary_sha256"].as_str().expect("a digest")));
+        assert!(approved["binary_bytes"].as_u64().expect("a size") > 100_000);
+        if let Some(row) = program(Platform::MacArm) {
+            assert_eq!(approved["binary_bytes"].as_u64(), Some(row.bytes));
+            assert_eq!(approved["binary_sha256"].as_str(), Some(row.sha256));
+        }
+    }
+
+    /// The licence text of the engine's package that is called `name`, as `release/speech_licences` has it.
+    fn licence_text(name: &str) -> &'static [u8] {
+        match name {
+            "LICENSE" => &include_bytes!("../../../release/speech_licences/LICENSE")[..],
+            "LICENSE-ggml" => &include_bytes!("../../../release/speech_licences/LICENSE-ggml")[..],
+            "LICENSE-miniz" => &include_bytes!("../../../release/speech_licences/LICENSE-miniz")[..],
+            "LICENSE-silero_vad" => &include_bytes!("../../../release/speech_licences/LICENSE-silero_vad")[..],
+            other => panic!("pins.json names a licence text, {other}, that this test has not got"),
+        }
+    }
+
+    #[test]
+    fn the_licence_texts_that_a_package_carries_are_the_ones_that_are_pinned() {
+        let tools = tools();
+        let files = tools["engine"]["notices"]["files"].as_array().expect("pins.json lists the licence texts");
+        let names: Vec<&str> = files.iter().map(|file| file["name"].as_str().expect("a name")).collect();
+        assert_eq!(names, ["LICENSE", "LICENSE-ggml", "LICENSE-miniz", "LICENSE-silero_vad"], "the engine, ggml, miniz and Silero VAD: the four that NOTICES.md names");
+        for file in files {
+            let name = file["name"].as_str().expect("a name");
+            let text = licence_text(name);
+            assert_eq!(file["bytes"].as_u64(), Some(text.len() as u64), "{name}: its size");
+            let digest: String = sha2::Sha256::digest(text).iter().map(|byte| format!("{byte:02x}")).collect();
+            assert_eq!(file["sha256"].as_str(), Some(digest.as_str()), "{name}: its SHA-256");
+        }
     }
 
     #[test]

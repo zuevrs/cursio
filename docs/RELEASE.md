@@ -181,6 +181,10 @@ Every release, every tag and every draft is the arm64 one, with the checks that 
 
 A release with no such file gives a Mac with an Intel processor nothing: the About page says `No download for this Mac`, and it never takes the arm64 file in its place. A Mac with Apple silicon never takes the Intel file.
 
+## The speech program (optional, for an app of your own)
+
+`CURSIO_SPEECH_PROGRAM=/path/to/transcribe-cli ./bundle.sh` puts the program that recognizes speech on a Mac into the app, in `Contents/MacOS/speech`, where `src/speech/local/pins.rs` looks for it, and the licence texts of the engine, ggml, miniz and Silero VAD (`release/speech_licences`, the four that the engine's own package carries) in `Contents/Resources/speech`: codesign takes every file under `Contents/MacOS` for a program to sign, so a text cannot stand in the folder of the program. `release/speech_package.sh` looks at the file first and never runs it. It must be a plain file (not a link) for arm64 alone, link only what macOS has, say release 0.6.0 and commit fcdf11c, and be the size and the SHA-256 of `engine.checked_on_macos` in `tools/speech_compare/pins.json`. Any other file, or a text that is missing or changed, stops the build before cargo is started. Without the variable the app is made as it was, and the model is never in it (it is downloaded on a person's press). A release refuses the variable: the workflow signs and notarizes `Contents/MacOS/cursio` alone, so a program inside the app would not pass, and the offer of the program stays off until a row of `pins::program` is written for the Mac. The approved program says `minos 26.0` (its recipe sets no deployment target), and it has not been tried on an older system. `sh release/speech_package_test.sh` shows each case with stand-in programs; no job runs it.
+
 ## The new form of the icon
 
 - macOS 26 draws the icon in the Mac's own look (light, dark, tinted, clear) from `Assets.car`, which `actool` of Xcode 26 makes from the package `icon/AppIcon.icon`.

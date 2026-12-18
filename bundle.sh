@@ -10,6 +10,9 @@
 # must be installed: rustup target add x86_64-apple-darwin), and the app is the same in every other way. When the variable is set, lipo reads the
 # program that cargo made and the script stops if it is for another CPU; when it is not set, what cargo built for this Mac is bundled as it always
 # was, and nothing is checked.
+#
+#   CURSIO_SPEECH_PROGRAM=/path/to/transcribe-cli ./bundle.sh     also puts the approved program that recognizes speech on this computer in the app
+#                                                                   (release/speech_package.sh; for an app that you build for yourself, never a release)
 set -e
 cd "$(dirname "$0")"
 # The repository that the app asks which version of Cursio is the newest (src/update_check.rs reads it at build time with option_env!). Only a
@@ -61,6 +64,21 @@ features=""
 if [ "${CURSIO_NATIVE_BROWSER:-1}" != "0" ]; then
     features="--features native-browser"
 fi
+# The program that recognizes speech on this computer, for an app that a person builds for themselves. CURSIO_SPEECH_PROGRAM names the `transcribe-cli` that
+# tools/speech_compare/pins.json approves, and release/speech_package.sh looks at it here, before the long build, and puts it in the app below, before the signature.
+# It refuses any other file and never runs one; without the variable (or with it empty) nothing is looked at, nothing is put in the app, and the app is made as it
+# always was. A release does not carry it: the signature and the notarization of a program inside the app are not made (docs/RELEASE.md, "The speech program").
+speech_program="${CURSIO_SPEECH_PROGRAM:-}"
+if [ -n "$speech_program" ]; then
+    if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
+        echo "bundle.sh: CURSIO_SPEECH_PROGRAM is for an app that you build for yourself: a release does not carry the speech program" >&2
+        exit 1
+    fi
+    sh release/speech_package.sh check "$speech_program" || {
+        echo "bundle.sh: CURSIO_SPEECH_PROGRAM is not the speech program that was approved, so nothing was built" >&2
+        exit 1
+    }
+fi
 cargo build --release $features ${cargo_target:+--target "$cargo_target"}
 if [ -n "$arch" ] && [ "$(lipo -archs "$program" 2>/dev/null)" != "$arch" ]; then
     echo "bundle.sh: the program is $(lipo -archs "$program" 2>/dev/null || echo 'not there'), and CURSIO_MAC_ARCH says $arch" >&2
@@ -93,6 +111,14 @@ if [ "$link_sdk" != "0" ]; then
     else
         echo "note: there is no vtool, so the program says the SDK that it was linked with"
     fi
+fi
+# The speech program that CURSIO_SPEECH_PROGRAM names, with its licence texts, in the folder `speech` beside the program of Cursio, where src/speech/local/pins.rs looks for it.
+# It is looked at again once it is there, and the signature at the end of this script covers it. Whether the app uses it is `pins::program`'s to say, not this script's.
+if [ -n "$speech_program" ]; then
+    sh release/speech_package.sh put "$speech_program" "$app" || {
+        echo "bundle.sh: the speech program could not be put in the app" >&2
+        exit 1
+    }
 fi
 # The icons are drawn by icon/make_icon.py; the results are kept next to it. The
 # Light one is the app's icon. The Dark one is for the Dock when the Mac is in

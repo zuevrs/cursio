@@ -27,7 +27,17 @@
       "binary_bytes": 10379760,
       "binary_sha256": "0c366f7b5d4eb33cfad402d2dbc2ad7fb2df6687c7577b106f0feac5ca9cd04a",
       "same_binary_from_two_builds": true,
-      "links": "system frameworks only (Accelerate, Metal, MetalKit, Foundation, libc++)"
+      "links": "system frameworks only (Accelerate, Metal, MetalKit, Foundation, libc++)",
+      "linked_for": "macOS 26.0 or newer (minos 26.0, sdk 26.2): the recipe sets no deployment target, so the link takes the SDK's own"
+    },
+    "notices": {
+      "about": "The licence texts that the engine's own binary package carries beside its program (license-files in bindings/python-native-cu12/pyproject.toml), byte for byte as this commit has them. release/speech_licences holds them, and release/speech_package.sh puts them in an app (Contents/Resources/speech) with the program (Contents/MacOS/speech) and stops when one is missing or is not these bytes.",
+      "files": [
+        {"name": "LICENSE", "source": "LICENSE", "bytes": 1083, "sha256": "86a53633b56f6b029d3cb42158bcc7aac0cdff898aceb13e83b93e368bbc4ac6"},
+        {"name": "LICENSE-ggml", "source": "ggml/LICENSE", "bytes": 1078, "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"},
+        {"name": "LICENSE-miniz", "source": "src/third_party/miniz/LICENSE", "bytes": 1162, "sha256": "6f20fa7672b00e2e975c291df737cf227addf3ad32e36fef3fe0f416e4664d3d"},
+        {"name": "LICENSE-silero_vad", "source": "src/third_party/silero_vad/LICENSE", "bytes": 1075, "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"}
+      ]
     },
     "python_route": {
       "packages": ["transcribe-cpp==0.6.0", "transcribe-cpp-native==0.6.0"],
