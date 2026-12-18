@@ -182,6 +182,18 @@ impl Entry {
         }
     }
 
+    /// The line that goes back to the session `id` with this entry (`--resume` of `cursio acp`, which asks the agent to load it): `start_line` and the id, for a Thread that is gone back to
+    /// with the agent exactly as this entry names it. None for an agent that has a screen only, which has no Thread to go back to, and for an `id` that is not safe to type (`valid_session_id`).
+    pub fn resume_line(&self, id: &str) -> Option<String> {
+        if self.kind == Kind::TerminalOnly || !crate::sessions::valid_session_id(id) {
+            return None;
+        }
+        let line = self.start_line();
+        let at = line.find(" -- ")?;
+        let flag = format!(" --resume {id}");
+        Some([&line[..at], flag.as_str(), &line[at..]].concat())
+    }
+
     /// `start_line` with what the person said a new Thread of this agent starts with (`[agent_start.KEY]`: the model, the effort and the mode), by the road a profile's start
     /// takes (`profiles::line_with_starts`). It is the line of the doors that start a plain Thread: `Start Thread`, the `+` menu and the default agent. An agent that is none of
     /// the cards, one that is written as an `[[acp_agent]]`, a screen-only one and a table with no word for a start give `start_line` as it is.
@@ -2591,6 +2603,25 @@ mod tests {
         assert_eq!(agents::acp_command_of(&line), Some("my-agent --acp"));
         assert_eq!(agents::needs_of(&line), Some("my-agent"));
         assert_eq!(agents::form_of(&line), Form::Chat);
+    }
+
+    #[test]
+    fn going_back_is_the_chat_of_the_entry_itself_with_the_session_to_load_and_nothing_else() {
+        let entry = from_config(&own("My Agent", "my-agent", &["--acp", "-v"], &[])).unwrap();
+        let line = entry.resume_line("conv-1").expect("a chat of the entry can go back");
+        assert_eq!(line, "\"$CURSIO_BIN\" acp --name \"My Agent\" --resume conv-1 -- my-agent --acp -v", "the entry's own program and words, and the session");
+        // It is the line that begins a Thread of the entry with the session put in: a flag of the entry (the folder) stays, and what the agent is run with is unchanged.
+        let mut in_a_folder = entry.clone();
+        in_a_folder.cwd = Some("/work/app".to_string());
+        assert_eq!(in_a_folder.resume_line("conv-1"), Some(in_a_folder.start_line().replacen(" -- ", " --resume conv-1 -- ", 1)));
+        assert_eq!(agents::acp_command_of(&line), Some("my-agent --acp -v"));
+        // A session that is not safe to type, as a word in a shell, goes nowhere.
+        for unsafe_id in ["", "-x", "a b", "a;b", "a'b", "$(id)", "../x"] {
+            assert_eq!(entry.resume_line(unsafe_id), None, "{unsafe_id:?}");
+        }
+        // An agent that has a screen only has no Thread to go back to.
+        let screen = builtin().into_iter().find(|entry| entry.kind == Kind::TerminalOnly).unwrap();
+        assert_eq!(screen.resume_line("conv-1"), None);
     }
 
     #[test]

@@ -16,6 +16,7 @@ use crate::design::card as anatomy;
 use crate::mark::Status;
 use crate::rail::Look;
 use gpui_kit::RenderOnce;
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -158,6 +159,8 @@ pub(super) struct State {
     kept: BTreeSet<String>,
     /// The card that the last frame drew over the field.
     up: Option<Up>,
+    /// How tall that card was where the last frame drew it: the room that the tray of a chip leaves under itself (`delegate_room`), so that the two are never one over the other.
+    room: Rc<Cell<f32>>,
 }
 
 impl ChatView {
@@ -171,8 +174,45 @@ impl ChatView {
         self.delegate.source.as_ref().map(|source| source(cx)).unwrap_or_default()
     }
 
-    /// The card over the field, or none where none stands (a question of the agent's has the place, or one of the kinds that come first in `over_order` does).
+    /// The card over the field, or none where none stands (a question of the agent's has the place, or one of the kinds that come first in `over_order` does). The tray of a chip stands over it
+    /// and not over its words, so the box of the card is measured: the Thread is drawn again where that box changed, and where the card is gone.
     pub(super) fn delegate_strip(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let was_up = self.delegate.up.is_some();
+        let view = cx.entity().downgrade();
+        let Some(card) = self.delegate_card(asking, cx) else {
+            self.delegate.room.set(0.0);
+            if was_up {
+                cx.defer(move |cx| {
+                    view.update(cx, |_, cx| cx.notify()).ok();
+                });
+            }
+            return None;
+        };
+        let room = self.delegate.room.clone();
+        Some(
+            div()
+                .w_full()
+                .min_w_0()
+                .child(card)
+                .on_children_prepainted(move |boxes, _, cx| {
+                    let high = boxes.first().map_or(0.0, |one| f32::from(one.size.height));
+                    if (room.replace(high) - high).abs() > 0.5 {
+                        let view = view.clone();
+                        cx.defer(move |cx| {
+                            view.update(cx, |_, cx| cx.notify()).ok();
+                        });
+                    }
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// How much room over the row the card of a hand-over has, as the last frame drew it: what a tray stands over, so that the helpers' card and this one are never one over the other.
+    pub(super) fn delegate_room(&self, asking: bool) -> f32 {
+        if asking || self.delegate.up.is_none() { 0.0 } else { self.delegate.room.get() }
+    }
+
+    fn delegate_card(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         forget_named("chat-delegate");
         self.delegate.up = None;
         if asking {

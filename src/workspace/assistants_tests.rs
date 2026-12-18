@@ -17,7 +17,7 @@ use crate::assistants::store::Store;
 use crate::catalogue;
 use crate::projects::Recents;
 use crate::testkit::assistants::{of_project, personal, place, seat, store_at};
-use crate::testkit::scratch::fresh_project;
+use crate::testkit::scratch::{fresh, fresh_project};
 use crate::vendors;
 use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -294,6 +294,9 @@ fn an_agent_that_is_missing_or_was_renamed_says_the_one_thing_to_do_and_a_press_
     let _no_path = NoProgramsOnPath::new();
     let (opened, store) = scene(cx, "repair", &[(TAB, "one")]);
     let (_guard, handle, ws, _clock) = opened;
+    // No agent is found: not in the folders (`NoProgramsOnPath`) and not by the shell either, which a window asks about the PATH of the Mac that runs the test. An agent that is installed on that Mac
+    // is no part of what this test says, and it said "present" for a `claude` in `/opt/homebrew/bin`.
+    found_agents(cx, &ws, &[]);
     let root = project_folder("assistants-repair");
     let root_text = root.to_string_lossy().to_string();
     let missing = store.create(Draft { talks: seat("claude"), ..of_project("Kit", &root_text) }).expect("made");
@@ -418,7 +421,7 @@ fn three_providers_begin_once_and_after_a_restart_go_back_to_their_conversation_
     for (key, id) in keys.iter().zip(&ids) {
         let act = ws.read_with(cx, |ws, cx| ws.assistant_act(id.as_str(), cx));
         match act {
-            Act::Resume { past, name } => {
+            Act::Resume { past, name, .. } => {
                 resumed += 1;
                 assert_eq!(past.id, format!("conv-{key}"), "it goes back to the conversation its tie names, not to another and not to a new one");
                 assert!(name.contains(key), "{name}");
@@ -431,6 +434,62 @@ fn three_providers_begin_once_and_after_a_restart_go_back_to_their_conversation_
     }
     assert!(resumed >= 1, "at least one of the three agents goes back to its conversation");
     assert_eq!(counts(cx, &ws), panes, "and still nothing was started");
+}
+
+// An agent that the person wrote as an entry of their own (an `[[acp_agent]]` with the name of a card) is the agent: an assistant that talks with it goes back to its conversation by that entry, and the
+// adapter of the card (a package that `npx` fetches from a registry) is not run in its place. The program is a script of the test's own at an explicit path and nothing is started: what is read is the
+// decision, and the line that the tab it opens is typed.
+#[gpui_kit::test]
+fn an_assistant_that_talks_with_an_agent_the_person_wrote_goes_back_by_that_entry_and_not_by_the_adapter_of_the_card(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "own-back", &[(TAB, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let program = crate::testkit::stage::executable(&fresh("own-agent").join("my-claude"), "#!/bin/sh\nexit 0\n");
+    let entry = crate::config::AcpAgentConfig { name: "Claude Code".into(), command: program.to_string_lossy().into_owned(), ..Default::default() };
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.own_acp = vec![entry]));
+    found_agents(cx, &ws, &["claude", "codex"]);
+    let root = project_folder("assistants-own-back");
+    let root_text = root.to_string_lossy().to_string();
+    let mine = store.create(Draft { talks: seat("claude"), ..of_project("Mira", &root_text) }).expect("made");
+    let card = store.create(Draft { talks: seat("codex"), ..of_project("Noor", &root_text) }).expect("made");
+    tie(&store, &mine, &root, "claude", "conv-mine");
+    tie(&store, &card, &root, "codex", "conv-card");
+    changed(cx, &ws);
+    let want = ws.read_with(cx, |ws, _| ws.assistant_entry("claude").expect("the entry can start a Thread here").start_line().replacen(" -- ", " --resume conv-mine -- ", 1));
+
+    // The entry is the way back, and the only one: its program and the session, and no adapter in the line.
+    let act = ws.read_with(cx, |ws, cx| ws.assistant_act(mine.as_str(), cx));
+    let said = kind(&act);
+    let Act::Resume { past, line, .. } = act else { panic!("it goes back to its conversation, not {said}") };
+    assert_eq!(past.id, "conv-mine");
+    let line = line.expect("an agent that the person wrote goes back by the line that the entry makes");
+    assert_eq!(line, want, "the entry's own start, with the session to load");
+    assert!(line.contains(" --resume conv-mine -- ") && !line.contains("npx"), "the entry's program and no package that is fetched: {line}");
+
+    // The doing is the same: the tab that the press opens is typed that line and no other.
+    let tabs = counts(cx, &ws).0;
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.talk_to_assistant(mine.as_str(), window, cx);
+    });
+    assert_eq!(counts(cx, &ws).0, tabs + 1, "its Thread is open in a tab of its own");
+    let typed = ws.read_with(cx, |ws, cx| ws.panes[&ws.tabs[ws.active].focused].terminal.read(cx).initial_command().unwrap_or_default().to_string());
+    // The window adds the tools that it gives a Thread (`--tools LEVEL`, from its config) to a line that starts one: what is read is which program is run, and for which conversation.
+    let mut words = typed.trim_end().split(' ');
+    let mut kept = Vec::new();
+    while let Some(word) = words.next() {
+        if word == "--tools" {
+            words.next();
+        } else {
+            kept.push(word);
+        }
+    }
+    assert_eq!(kept.join(" "), want, "what the pane was given to run: the entry's line and no other");
+
+    // An agent that the person did not write goes back as it always did: its card's own way.
+    let act = ws.read_with(cx, |ws, cx| ws.assistant_act(card.as_str(), cx));
+    let said = kind(&act);
+    let Act::Resume { past, line, .. } = act else { panic!("it goes back to its conversation, not {said}") };
+    assert_eq!((past.id.as_str(), line), ("conv-card", None), "no line of an entry is given for an agent of the card");
 }
 
 #[gpui_kit::test]

@@ -48,8 +48,9 @@ pub(super) enum Act {
     Back,
     /// The pane that holds its conversation comes to the front.
     Front(PaneId),
-    /// The agent goes back to the conversation that the assistant's tie names, in the Project's folder.
-    Resume { name: String, past: crate::sessions::Past },
+    /// The agent goes back to the conversation that the assistant's tie names, in the Project's folder. Where the agent is one that the person wrote as an entry of their own, `line` is the way back
+    /// that the entry makes (`catalogue::Entry::resume_line`) and the only one that is run; none is the agent's own way (`Product::resume_pane`).
+    Resume { name: String, past: crate::sessions::Past, line: Option<String> },
     /// A new conversation begins with the agent that it talks with (and its model where it has one), in the Project's folder.
     Begin { name: String, id: AssistantId, entry: catalogue::Entry, line: String, cleared: Cleared, talks: Seat },
     /// It was put away: it is brought back, and nothing opens.
@@ -458,6 +459,15 @@ impl Workspace {
                 let product = vendors::by_key(&key).and_then(|vendor| crate::sessions::Product::try_from(vendor).ok());
                 match product {
                     Some(product) => {
+                        // An agent that the person wrote as an entry of their own is gone back to as that entry names it, as a new conversation with it begins (`Opening::Begin`): the adapter of the card, which
+                        // `npx` fetches from a registry, is not run in its place, and an entry that has no way back is said so and nothing else starts.
+                        let line = match self.assistant_entry(&key).filter(|entry| entry.own) {
+                            Some(entry) => match entry.resume_line(&conversation) {
+                                Some(line) => Some(line),
+                                None => return Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name)),
+                            },
+                            None => None,
+                        };
                         let past = crate::sessions::Past {
                             product,
                             id: conversation,
@@ -468,7 +478,7 @@ impl Workspace {
                             archived: false,
                             named: true,
                         };
-                        Act::Resume { name: one.name.clone(), past }
+                        Act::Resume { name: one.name.clone(), past, line }
                     }
                     None => Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name)),
                 }
@@ -520,9 +530,9 @@ impl Workspace {
                 said
             }
             Act::Refuse(words) => self.assistant_cannot(words, cx),
-            Act::Resume { name, past } => {
+            Act::Resume { name, past, line } => {
                 let blank = self.blank_tab_in_front(cx);
-                match self.resume_found_pane(&past, true, false, window, cx) {
+                match self.resume_found_with(&past, line, true, false, window, cx) {
                     Some(_) => {
                         self.name_front_tab(&name);
                         self.let_blank_tab_go(blank, window, cx);

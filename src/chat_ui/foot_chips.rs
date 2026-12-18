@@ -452,7 +452,7 @@ impl ChatView {
         let error_card = if asking || held_back { None } else { self.error_card(cx) };
         // Where the live line stands right over the pills (a Thread as tall as its window) a tray that opened over them would cut its words in two with its lower edge, so it stands over the line; in a
         // Thread that does not reach the field the line is far above and the tray keeps its air over its pill (`clear_over`, from the boxes that the last frame painted).
-        let clear = clear_over(self.pills.foot.line_at.take(), self.pills.foot.row_at.get());
+        let clear = clear_over(self.pills.foot.line_at.take(), self.pills.foot.row_at.get()) + self.delegate_room(asking);
         if row.is_empty() {
             forget_named("chat-foot-");
             acts.forget_unplaced();

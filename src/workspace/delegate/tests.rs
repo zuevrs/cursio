@@ -499,6 +499,41 @@ fn a_rule_is_asked_of_apart_after_a_yes_and_serves_only_what_was_not_spoken(cx: 
 }
 
 #[gpui_kit::test]
+fn the_card_of_the_agents_stands_over_the_question_of_a_rule_and_neither_covers_the_other(cx: &mut TestAppContext) {
+    let world = world(cx, "delegate-tray");
+    propose(cx, &world, proposal("Check the parser", &[])).expect("the proposal is taken");
+    settle(cx, world.handle);
+    yes(cx, &world);
+    assert!(cx.update(|cx| world.ws.read(cx).delegation_of(MINE, cx)).keep.is_some(), "the question of a rule stands");
+
+    // The card of the agents opens with the helper that the yes began, over the row where the question of a rule already stands.
+    super::super::popover_kit::open_chip(cx, world.handle, "chat-foot-chip-agents", "chat-family-card");
+    for _ in 0..3 {
+        settle(cx, world.handle);
+    }
+    let seen = spots(cx, world.handle, "chat-");
+    // The box of the tray itself is what is looked at: where the Thread is short it holds less than its card has (it scrolls), and what it holds is what a person sees.
+    let (tray, question) = (seen.get("chat-foot-card").copied(), seen.get("chat-delegate-keep-strip").copied());
+    let (Some([_, tray_top, _, tray_high]), Some([_, question_top, _, _])) = (tray, question) else {
+        panic!("both stand: the card of the agents {tray:?} and the question {question:?}");
+    };
+    assert!(tray_top + tray_high <= question_top + 0.5, "the card of the agents ends at {} and the question begins at {question_top}: one is not over the other", tray_top + tray_high);
+    assert!(seen.keys().any(|name| name.starts_with("chat-family-row-")), "the helper's row is in the card of the agents: {:?}", seen.keys().collect::<Vec<_>>());
+    assert!(seen.contains_key("chat-delegate-keep-yes") && seen.contains_key("chat-delegate-keep-no"), "and the answers to the question are there to be pressed");
+
+    // The question is answered (not now). The press is outside the card of the agents, which shuts as it does for any press outside it; opened again, it has the place over the row to itself.
+    click(cx, world.handle, "chat-delegate", "chat-delegate-keep-no");
+    super::super::popover_kit::open_chip(cx, world.handle, "chat-foot-chip-agents", "chat-family-card");
+    for _ in 0..3 {
+        settle(cx, world.handle);
+    }
+    let seen = spots(cx, world.handle, "chat-");
+    assert!(!seen.contains_key("chat-delegate-keep-strip"), "the question is gone");
+    let [_, top_now, _, high_now] = seen.get("chat-foot-card").copied().expect("the card of the agents is open");
+    assert!(top_now + high_now > tray_top + tray_high + 1.0, "it comes down to the row where it was: {} against {}", top_now + high_now, tray_top + tray_high);
+}
+
+#[gpui_kit::test]
 fn a_rule_that_is_listed_can_be_taken_back_and_then_covers_nothing(cx: &mut TestAppContext) {
     let world = world(cx, "delegate-revoke");
     propose(cx, &world, proposal("Check the parser", &[])).expect("the proposal is taken");

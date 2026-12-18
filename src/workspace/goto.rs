@@ -678,8 +678,25 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
+        self.resume_found_with(past, None, as_chat, beside, window, cx)
+    }
+
+    /// `resume_found_pane` for a session that is gone back to by a line that is given (what the entry of an agent that the person wrote makes of it: `catalogue::Entry::resume_line`),
+    /// which is typed as it is. Where none is given the way is the agent's own (`Product::resume_pane`).
+    pub(super) fn resume_found_with(
+        &mut self,
+        past: &sessions::Past,
+        line: Option<String>,
+        as_chat: bool,
+        beside: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<PaneId> {
         let local = self.machine.is_none();
-        let (command, session) = past.product.resume_pane(&past.id, as_chat, local)?;
+        let (command, session) = match line {
+            Some(line) => (line, past.id.clone()),
+            None => past.product.resume_pane(&past.id, as_chat, local)?,
+        };
         // Whether a folder over there is there is for its shell to say, in the tab that goes to it.
         if self.machine.is_some() && self.far.is_none() {
             return None;
