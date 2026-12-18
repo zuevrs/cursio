@@ -161,7 +161,7 @@ fn after_a_restart_a_result_that_is_told_is_looked_at_from_the_record_the_worktr
 }
 
 #[gpui_kit::test]
-fn two_projects_that_name_the_same_file_and_the_same_call_keep_each_result_to_its_own_worktree_and_thread(cx: &mut TestAppContext) {
+fn two_projects_that_name_the_same_file_call_and_round_keep_each_result_to_its_own_worktree_and_thread(cx: &mut TestAppContext) {
     let (world, file) = lab(cx, "evidence-roots");
     let Some((base_a, trees)) = worktrees(&world, &["first"]) else { return println!("SKIPPED: git is not here") };
     let Some((base_b, tree_b)) = other_project(&world, "first") else { return println!("SKIPPED: git is not here") };
@@ -174,8 +174,12 @@ fn two_projects_that_name_the_same_file_and_the_same_call_keep_each_result_to_it
     std::fs::write(tree_b.join("src/parser.rs"), "fn parse() {}\nfn one() {}\nfn two() {}\nfn three() {}\n").expect("a file");
     ran(cx, &world, CHILD, "call-1", "cargo test --release", Some(101));
     ran(cx, &world, SECOND, "call-1", "cargo test --release", None);
-    deliver(cx, &world, Some(&file), &one, "First check", "report-a", "The first is done.");
-    deliver(cx, &world, Some(&file), &two, "Second check", "report-b", "The second is done.");
+    // Every task numbers its rounds from one, so both results come with the same number and are told apart by the task that each belongs to.
+    let key = |task: &str| OperationId::try_from(task.to_string()).expect("the id of a task").report_key(1);
+    let (key_one, key_two) = (key(&one), key(&two));
+    assert_ne!(key_one, key_two, "the first round of one task is not the first round of another");
+    deliver(cx, &world, Some(&file), &one, "First check", &key_one, "The first is done.");
+    deliver(cx, &world, Some(&file), &two, "Second check", &key_two, "The second is done.");
 
     let (first, second) = (told_of(cx, &world, CHILD).expect("a line"), told_of(cx, &world, SECOND).expect("a line"));
     assert_eq!((paths_of(&first), paths_of(&second)), (vec!["src/parser.rs".to_string()], vec!["src/parser.rs".to_string()]), "the same name in both");
