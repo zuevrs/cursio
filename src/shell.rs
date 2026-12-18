@@ -57,6 +57,8 @@ mod watching;
 mod quick;
 // Where the words of a dictation go at the window's level: the computer and the pane the talk began in.
 mod dictation_target;
+// The microphone on the strip over a shared screen asks the Thread's own dictation for a talk, and is lit only while that microphone is open (`strip_voice.rs`).
+pub(crate) mod strip_voice;
 // A talk that failed and whose sound is held for a second try on this computer: `Retry`, its words, and the sound let go of when its place is gone.
 mod dictation_retry;
 // The Quick Terminal: ONE terminal in a panel over any app, from the shell's side (`quick_terminal.rs`, `quick_terminal/host.rs`).
@@ -479,6 +481,8 @@ pub struct Shell {
     voice: Voice,
     /// Where the talk that is going on began, so that its words go there when they come and nowhere else (`dictation_target.rs`).
     dictating: Option<dictation_target::Begun>,
+    /// The talk that the microphone of the strip over a shared screen began, while its microphone is open (`strip_voice.rs`).
+    strip_talk: Option<strip_voice::Going>,
     /// How many times the computer in front changed: a talk that began on one has nothing to do with another.
     computers_moved: u64,
     #[cfg(target_os = "macos")]
@@ -799,6 +803,7 @@ impl Shell {
             taskbar: None,
             voice,
             dictating: None,
+            strip_talk: None,
             computers_moved: 0,
             #[cfg(target_os = "macos")]
             voice_hotkey: None,
@@ -5176,6 +5181,7 @@ impl Shell {
         self.dictation_kept_tick(cx);
         self.quick_voice_moved(cx);
         self.push_dictation_bar(cx);
+        self.strip_voice_follows();
         self.refresh_status();
         if self.voice.wants_ticks() && !self.voice_ticking {
             self.voice_ticking = true;
@@ -5208,6 +5214,7 @@ impl Shell {
         self.dictation_kept_tick(cx);
         self.quick_voice_moved(cx);
         self.push_dictation_bar(cx);
+        self.strip_voice_follows();
         let more = self.voice.wants_ticks();
         if !more {
             self.voice_ticking = false;

@@ -13,6 +13,7 @@ use crate::voice::{Senses, Voice};
 use gpui_kit::TestAppContext;
 
 mod screen;
+mod strip;
 
 /// The Thread that the talks begin in, and a shell in a tab of its own; numbers that no other test gives a pane.
 const THREAD: PaneId = 9981;

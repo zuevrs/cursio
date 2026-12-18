@@ -82,7 +82,7 @@ impl Workspace {
 
     /// The Thread that the person has in front of them in this window: the one that has the keyboard in the tab that is shown, while this window is the Computer that is shown and no Board lies
     /// over the tabs. None where the keyboard is in no Thread, and so none of them is the one to go on.
-    pub(super) fn focused_thread_name(&self) -> Option<String> {
+    pub(crate) fn focused_thread_name(&self) -> Option<String> {
         if !self.in_front || self.overview.is_some() {
             return None;
         }
@@ -101,6 +101,8 @@ pub(crate) fn start(session: &Session) {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let Some(station) = station::start() else { return };
+        // The microphone on the strip asks the Thread's own dictation for a talk, and the window answers where its voice is (`shell/strip_voice.rs`).
+        station.join_talks(std::sync::Arc::new(crate::shell::strip_voice::Port));
         let shells = session.clone();
         let seats = Panes::new(station.clone(), std::sync::Arc::new(move |pane| shells.shell_pid(pane)));
         let relay = Relay::new(station.clone(), std::sync::Arc::new(relay_system::System), std::sync::Arc::new(seats));

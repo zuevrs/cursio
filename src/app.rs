@@ -559,6 +559,22 @@ pub fn run() {
             }
         })
         .detach();
+        // The microphone on the strip over a shared screen asks the Thread's own dictation for a talk, one press at a time (`shell/strip_voice.rs`).
+        let (to_listen, mut asked_to_listen) = futures::channel::mpsc::unbounded::<crate::shell::strip_voice::Ask>();
+        crate::shell::strip_voice::listen(to_listen);
+        cx.spawn({
+            let shell = shell.clone();
+            async move |cx| {
+                while let Some(ask) = asked_to_listen.next().await {
+                    let press = ask.press().clone();
+                    // A window that is gone answers nothing: the press is closed, so that the strip is not left waiting for it.
+                    if window.update(cx, |_, window, cx| shell.update(cx, |shell, cx| shell.strip_voice(ask, window, cx))).is_err() {
+                        press.closed();
+                    }
+                }
+            }
+        })
+        .detach();
         answer_banners(window, &shell, cx);
 
         if let Ok(path) = std::env::var("CURSIO_SCRIPT") {

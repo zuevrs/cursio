@@ -7,10 +7,10 @@ use crate::testkit::screen::attended::{ALONE, Rig as Screen, uninstall};
 use crate::unpoisoned::Locked as _;
 
 /// The controller is the host's until this is dropped, whatever the test came to.
-struct Installed;
+pub(super) struct Installed;
 
 impl Installed {
-    fn by(screen: &Screen) -> Installed {
+    pub(super) fn by(screen: &Screen) -> Installed {
         assert!(install(screen.controller.clone()).is_ok(), "no other controller was installed");
         Installed
     }
@@ -23,7 +23,7 @@ impl Drop for Installed {
 }
 
 /// The name that the screen control knows the Thread by: the one the window gives it.
-fn named(cx: &mut TestAppContext, o: &Opened) -> String {
+pub(super) fn named(cx: &mut TestAppContext, o: &Opened) -> String {
     o.shell.read_with(cx, |shell, cx| thread_name(shell.local().read(cx).voice_chat_to_stop(THREAD).expect("a Thread").entity_id().as_u64()))
 }
 

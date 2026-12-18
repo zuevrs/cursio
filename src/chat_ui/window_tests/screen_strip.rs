@@ -102,10 +102,14 @@ fn the_strip_pauses_and_goes_on_and_opens_the_microphone_as_the_persons_own_pres
     draw_in(cx, strip, 440.0);
     clicked(cx, strip, "screen-strip-mic");
     assert_eq!(held.asked().last(), Some(&share::Request::Listen(true)), "{:?}", held.asked());
-    assert!(share::with(|ui| ui.live().is_some_and(|live| live.listening)), "the microphone is open");
+    // Mended to the new fact: a press asks for the microphone, and the strip is lit only when the window that opened it says so (`Event::Listening`); this controller has not answered, so it is still dark.
+    assert!(share::with(|ui| ui.live().is_some_and(|live| !live.listening)), "the microphone is asked for, not open");
+    say(cx, share::Event::Listening(true));
+    assert!(share::with(|ui| ui.live().is_some_and(|live| live.listening)), "the microphone is open once the controller says so");
     cx.update_window(strip, |_, window, cx| drawn_again(window, cx)).unwrap();
     clicked(cx, strip, "screen-strip-mic");
     assert_eq!(held.asked().last(), Some(&share::Request::Listen(false)), "the same control closes it: {:?}", held.asked());
+    assert!(share::with(|ui| ui.live().is_some_and(|live| !live.listening)), "and it is dark at once, as the person shut it");
     cx.update_window(strip, |_, window, cx| drawn_again(window, cx)).unwrap();
     clicked(cx, strip, "screen-strip-pause");
     assert_eq!(held.asked().last(), Some(&share::Request::Pause), "{:?}", held.asked());

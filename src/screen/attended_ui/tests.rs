@@ -517,6 +517,30 @@ fn the_revision_moves_with_every_change_the_windows_draw() {
 }
 
 #[test]
+fn a_press_of_the_microphone_asks_and_the_strip_is_lit_only_when_it_is_told_the_microphone_is_open() {
+    let mut ui = going(window());
+    assert_eq!(ui.intend(Intent::Listen(true)), Some(Request::Listen(true)));
+    assert!(ui.live().is_some_and(|live| !live.listening), "what is asked for is not open yet");
+    ui.apply(Event::Listening(true));
+    assert!(ui.live().is_some_and(|live| live.listening), "the controller said it is open");
+
+    // Shut by the person: dark at once, and the controller is asked to close it.
+    let lit = ui.revision();
+    assert_eq!(ui.intend(Intent::Listen(false)), Some(Request::Listen(false)));
+    assert!(ui.live().is_some_and(|live| !live.listening));
+    assert!(ui.revision() > lit, "the windows draw it dark");
+
+    // Asked for and not given: it stays dark, and so does a word of it that comes when no share is going on.
+    ui.intend(Intent::Listen(true));
+    ui.apply(Event::Listening(false));
+    assert!(ui.live().is_some_and(|live| !live.listening));
+    ui.intend(Intent::Stop).unwrap();
+    assert_eq!(ui.intend(Intent::Listen(true)), None, "a share that is over has no microphone to ask for");
+    ui.apply(Event::Listening(true));
+    assert!(ui.live().is_none());
+}
+
+#[test]
 fn a_rectangle_is_kept_inside_what_it_must_stay_in_and_clipped_to_what_it_may_show() {
     let screen = Rect::new(0.0, 0.0, 1000.0, 800.0);
     assert_eq!(Rect::new(950.0, 790.0, 200.0, 40.0).kept_inside(&screen), Rect::new(800.0, 760.0, 200.0, 40.0));

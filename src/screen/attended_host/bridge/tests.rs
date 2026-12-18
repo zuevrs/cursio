@@ -248,7 +248,7 @@ fn what_cannot_be_done_is_told_to_the_strip_as_it_is_and_not_as_if_it_were_done(
     assert!(matches!(scene.strip.step(), ui::Step::Ended(ref ended) if matches!(&ended.why, ui::EndWhy::Refused(why) if why.contains("no such window"))), "{:?}", scene.strip.step());
     assert!(!scene.lent());
 
-    // The microphone is not joined: a press that lights it leaves it dark.
+    // No dictation of a window is joined to this bridge (`mic_tests.rs` has one): a press of the microphone asks nothing and the strip stays dark, as it is told.
     *scene.open.machine.picks.locked() = Ok(crate::screen::attended::Picked { window: "w1".into(), generation: "g1".into(), app: "Notes".into(), title: "Notes".into() });
     scene.strip.0.locked().dismiss();
     scene.bridge.request(scene.show(window()));

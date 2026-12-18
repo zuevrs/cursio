@@ -866,4 +866,5 @@ mod editing;
 mod windows;
 mod local_choice;
 mod paused;
+mod strip;
 mod timer;

@@ -306,7 +306,7 @@ pub enum Request {
     Stop(EndWhy),
     /// The person's answer to a question on the screen.
     Answer { ask: u64, allow: bool },
-    /// The microphone of the strip, opened or shut.
+    /// The microphone of the strip, asked for or shut. Asked for, it is not open until the controller says so (`Event::Listening`).
     Listen(bool),
     /// The person gives the agent the right to work the window that is shown, which was given for a look. It is no yes to any step: each is asked for on its own.
     Work { scope: Scope },
@@ -324,6 +324,7 @@ pub enum Event {
     Unmarked,
     Asks(Ask),
     Ended(EndWhy),
+    /// The microphone of the strip is open or is not: the one thing that lights it.
     Listening(bool),
     /// The question with this number is not asked any more: it ran out, or the controller took it back. Added at the end.
     Unasked(u64),
@@ -558,8 +559,11 @@ impl Ui {
                 }
                 Some(Request::Answer { ask, allow })
             }
+            // The microphone is lit by the window that opened it (`Event::Listening`), never by the press: a press that asks for it waits for that answer, and one that closes it is dark at once.
             (Intent::Listen(on), Step::Live(_)) => {
-                self.with_live(|live| live.listening = on);
+                if !on {
+                    self.with_live(|live| live.listening = false);
+                }
                 Some(Request::Listen(on))
             }
             (Intent::Close, Step::Preview(_)) => {

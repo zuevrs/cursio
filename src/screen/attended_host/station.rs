@@ -9,7 +9,7 @@
 //! Automation's, or one that another agent started), is refused and nothing is opened.
 //! What the window tells the station (`thread_began`, `thread_ended`, `select`) only says what is open and in front; it lends nothing.
 
-use super::bridge::{Bridge, Face, Runner};
+use super::bridge::{Bridge, Face, Runner, Talks};
 use super::policy::{GuardPolicy, Sight};
 use crate::screen::attended::{AgentPort, Code, Consent, Live, Platform, Standing};
 use crate::screen::attended_ui as ui;
@@ -56,6 +56,8 @@ pub struct Station {
     serials: AtomicU64,
     /// Counts the person's stops: a Go that was pressed before the latest stop is not carried out, for the person has taken it back.
     stops: AtomicU64,
+    /// The Thread's own dictation, which the microphone of every strip that this station opens asks for a talk (`bridge/mic.rs`).
+    talks: Mutex<Option<Arc<dyn Talks>>>,
 }
 
 /// What the policy asks of the screen: the Thread that is open in front of the person, and whether the window of the lease is in front too.
@@ -87,12 +89,19 @@ impl Station {
             task: Mutex::new(None),
             serials: AtomicU64::new(0),
             stops: AtomicU64::new(0),
+            talks: Mutex::new(None),
         })
     }
 
     /// The strip of the app is joined to it: the screen button is offered, and what the person presses reaches the station.
     pub fn plug(self: &Arc<Self>) {
         ui::connect(self.clone());
+    }
+
+    /// The window's own dictation is joined to the microphone of the strip: a press of it asks the Thread for a talk. A strip that is open already keeps what it had; until this is called the
+    /// microphone asks nothing and stays dark.
+    pub fn join_talks(&self, talks: Arc<dyn Talks>) {
+        *self.talks.locked() = Some(talks);
     }
 
     /// Whether a task is open.
@@ -215,6 +224,9 @@ impl Station {
         }
         let serial = self.serials.fetch_add(1, Ordering::SeqCst) + 1;
         let bridge = Bridge::new(live.clone(), self.face.clone(), self.run.clone());
+        if let Some(talks) = self.talks.locked().clone() {
+            bridge.join_talks(talks);
+        }
         let station = self.me.clone();
         bridge.on_over(move || {
             if let Some(station) = station.upgrade() {

@@ -15,6 +15,10 @@ use crate::unpoisoned::Locked as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+// The strip's microphone is the Thread's own dictation, asked for by the person's press and lit only when the window says its microphone is open.
+mod mic;
+pub use mic::{Ending, Press, Stage, Talks};
+
 /// How long one yes lasts: what the guard allows at the most. A person who wants longer says yes again.
 pub const LEASE_MS: u64 = crate::screen::attended_guard::MOST_LEASE_MS;
 
@@ -213,12 +217,14 @@ pub struct Bridge {
     stops: AtomicU64,
     /// What is done once a share is over, however it ended or did not begin: its owner closes what it opened for it.
     over: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// The press of the strip's microphone that is going on, and the Thread's own dictation that it asks (`mic.rs`).
+    mic: mic::Mic,
 }
 
 impl Bridge {
     /// The bridge over an open assembly, listening to its controller. It joins nothing to the app's strip until `plug` does.
     pub fn new(live: Arc<Live>, face: Arc<dyn Face>, run: Runner) -> Arc<Bridge> {
-        let bridge = Arc::new_cyclic(|me| Bridge { me: me.clone(), live, face, run, asks: Mutex::new(Asks::default()), stops: AtomicU64::new(0), over: Mutex::new(None) });
+        let bridge = Arc::new_cyclic(|me| Bridge { me: me.clone(), live, face, run, asks: Mutex::new(Asks::default()), stops: AtomicU64::new(0), over: Mutex::new(None), mic: mic::Mic::default() });
         let weak = Arc::downgrade(&bridge);
         bridge.live.controller().subscribe(move |event| {
             if let Some(bridge) = weak.upgrade() {
@@ -239,6 +245,11 @@ impl Bridge {
         self.live.close();
     }
 
+    /// The Thread's own dictation is joined to the strip's microphone: a press of it asks for a talk there. Until it is, the microphone asks nothing and stays dark.
+    pub fn join_talks(&self, talks: Arc<dyn Talks>) {
+        self.mic.join(talks);
+    }
+
     fn heard(&self, event: &attended::Event) {
         {
             let mut asks = self.asks.locked();
@@ -248,6 +259,8 @@ impl Bridge {
         if let attended::Event::Ended { why, .. } = event
             && end_of(*why).is_some()
         {
+            // No talk that the strip's microphone began outlives the share it was for.
+            self.mic.end(Some(event.thread()), Ending::Cancel);
             self.is_over();
         }
     }
@@ -334,6 +347,10 @@ impl Bridge {
 
 impl ui::Controller for Bridge {
     fn request(&self, request: ui::Request) {
+        // A stop ends the strip's microphone first, before the platform is waited for, so that a talk that is still being asked for is never begun.
+        if matches!(request, ui::Request::Stop(_)) {
+            self.mic.end(None, Ending::Cancel);
+        }
         match request {
             ui::Request::Grant { owner, scope, .. } => self.lend(owner, scope, Authority::View),
             ui::Request::Work { scope } => {
@@ -357,8 +374,12 @@ impl ui::Controller for Bridge {
                 self.job(|bridge| bridge.live.take_back());
             }
             ui::Request::Answer { ask, allow } => self.answer(ask, allow),
-            // The strip's microphone is the voice's, which is not joined here: nothing is heard, and the strip is told so, not left lit.
-            ui::Request::Listen(_) => self.face.with(&mut |strip| strip.apply(ui::Event::Listening(false))),
+            // The strip's microphone asks the Thread's own dictation for a talk and is lit only when that says its microphone is open (`mic.rs`); a press that shuts it hands over what was said.
+            ui::Request::Listen(true) => {
+                let owner = self.owner();
+                self.mic.listen(&self.face, owner);
+            }
+            ui::Request::Listen(false) => self.mic.end(None, Ending::Finish),
         }
     }
 
@@ -370,6 +391,8 @@ impl ui::Controller for Bridge {
 
 #[cfg(test)]
 mod marks_tests;
+#[cfg(test)]
+mod mic_tests;
 #[cfg(test)]
 mod pause_tests;
 #[cfg(test)]

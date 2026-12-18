@@ -1,0 +1,160 @@
+//! The strip's microphone, answered by the window: the Thread's own dictation begins for it, and for no other press.
+//!
+//! The strip over the screen of a share has a microphone (`screen/attended_host/bridge/mic.rs`). A press of it is no recognizer of its own: it asks here, in the order it was asked, for the talk that the
+//! Thread's own microphone begins (`Command::Dictate`, a tap), so that the system's leave, the settings, a call that has the microphone and the place of the words are the ones the Thread's microphone has.
+//! What the window decides first is whether the press is still wanted and the Thread of the strip is the one in front: a press that was ended while it waited, or a Thread that the person has gone from,
+//! begins nothing, and the person is told why where there is a reason to tell. The strip is lit while the microphone of that talk is open and not a moment after (`strip_voice_follows`), and the end of the
+//! share, a stop or a second press of the microphone ends the talk (`Ask::End`).
+//!
+//! Nothing here opens a device, reads a word or authorizes a step. The words of the talk go as every talk's go (`dictation_target.rs`): the screen control of the Thread hears them first, and what it does not
+//! take is written in the Thread's draft.
+
+use super::*;
+use crate::screen::attended_host::bridge::{Ending, Press, Talks};
+use crate::unpoisoned::Locked as _;
+use crate::voice::call::Unavailable;
+use futures::channel::mpsc::UnboundedSender;
+use std::sync::{Arc, Mutex};
+
+/// What the strip's microphone asks of the window, in the order it was asked.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) enum Ask {
+    /// The person pressed the microphone: a talk is to begin in the Thread of the strip, if it can and may.
+    Begin(Arc<Press>),
+    /// What the press began is to end: handed over as it is, or given up.
+    End(Arc<Press>, Ending),
+}
+
+impl Ask {
+    /// The press that this is about.
+    pub(crate) fn press(&self) -> &Arc<Press> {
+        match self {
+            Ask::Begin(press) | Ask::End(press, _) => press,
+        }
+    }
+}
+
+/// Where the asks go: the window's own task, which answers them one at a time (`app.rs`).
+static TO_THE_WINDOW: Mutex<Option<UnboundedSender<Ask>>> = Mutex::new(None);
+
+/// The window begins to answer the strip's microphone.
+pub(crate) fn listen(to_the_window: UnboundedSender<Ask>) {
+    *TO_THE_WINDOW.locked() = Some(to_the_window);
+}
+
+/// Whether the window took the ask: none that listens (it is closing) takes none.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn send(ask: Ask) -> bool {
+    TO_THE_WINDOW.locked().as_ref().is_some_and(|window| window.unbounded_send(ask).is_ok())
+}
+
+/// The window's own dictation, as the host asks it for the strip's microphone (`Station::join_talks`). It only passes the ask on: the window answers it where its own voice is.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) struct Port;
+
+impl Talks for Port {
+    fn begin(&self, press: Arc<Press>) {
+        // With no window to answer, the strip is told that nothing is heard, and is not left waiting.
+        if !send(Ask::Begin(press.clone())) {
+            press.closed();
+        }
+    }
+
+    fn end(&self, press: Arc<Press>, how: Ending) {
+        let _ = send(Ask::End(press, how));
+    }
+}
+
+/// The talk that the strip's microphone began, while its microphone is open: the press that asked for it, and the number of the talk (`Voice::talks`) that tells it from every other.
+pub(super) struct Going {
+    press: Arc<Press>,
+    talk: u64,
+}
+
+impl Shell {
+    /// One thing that the strip's microphone asks, answered where the window's own dictation is.
+    pub(crate) fn strip_voice(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        match ask {
+            Ask::Begin(press) => self.strip_voice_begins(&press, window, cx),
+            Ask::End(press, how) => self.strip_voice_ends(&press, how, window, cx),
+        }
+    }
+
+    fn strip_voice_begins(&mut self, press: &Arc<Press>, window: &mut Window, cx: &mut Context<Self>) {
+        // A press that was ended, or whose share is gone, while it waited here is no wish any more: nothing is opened for it.
+        if !press.wanted() {
+            press.closed();
+            return;
+        }
+        // One talk at a time. A talk that is going on, or whose last words are awaited, is the person's own whoever began it: it is left exactly as it is, the pill and the bar over the Thread's field
+        // with it, and is never joined, ended or written over by a press of the strip.
+        if self.voice.has_the_microphone() || self.strip_talk.is_some() {
+            press.closed();
+            return;
+        }
+        // The words of a talk are for the Thread that has the keyboard when it begins. The strip speaks to the Thread in front and to no other: not to one that the person has gone to, and not to
+        // one that the welcome or a Board covers.
+        let in_front = self.workspace().and_then(|workspace| workspace.read(cx).focused_thread_name());
+        let covered = self.visible && self.welcome.is_some();
+        if covered || in_front.as_deref() != Some(press.thread()) {
+            return self.strip_voice_refused(press, tr!("Bring this Thread in front to speak to its agent").to_string(), window, cx);
+        }
+        if !self.config.voice.enabled {
+            return self.strip_voice_refused(press, crate::call_panel::unavailable_words(&Unavailable::Off, ""), window, cx);
+        }
+        // A call that has the microphone is not talked over: it says so on the pill itself.
+        if self.call_refuses_dictation(cx) {
+            self.voice_moved(None, window, cx);
+            press.closed();
+            return;
+        }
+        // The Thread's own microphone, tapped as its menu entry taps it: the system's leave, a missing device and the place of the words are its own.
+        self.command(Command::Dictate, window, cx);
+        if !self.voice.listening() {
+            // The system asked or refused, or there was no microphone to open: the pill and the strip over the Thread's field say which, and the strip of the screen stays dark.
+            press.closed();
+            return;
+        }
+        if press.opened() {
+            self.strip_talk = Some(Going { press: press.clone(), talk: self.voice.talks() });
+        } else {
+            // The press ended while the microphone was being opened: it is closed again at once, and nothing that it heard is written.
+            self.command(Command::DictateCancel, window, cx);
+        }
+    }
+
+    /// The press begins nothing: the person is told why on the pill, and the strip stays dark.
+    fn strip_voice_refused(&mut self, press: &Arc<Press>, why: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.voice.notice(why, Instant::now());
+        self.voice_moved(None, window, cx);
+        press.closed();
+    }
+
+    fn strip_voice_ends(&mut self, press: &Arc<Press>, how: Ending, window: &mut Window, cx: &mut Context<Self>) {
+        let talk = match &self.strip_talk {
+            Some(going) if Arc::ptr_eq(&going.press, press) => going.talk,
+            _ => return,
+        };
+        // Only the talk that this press began is ended, and only while its microphone is open: a talk of the Thread's own that came after it is the person's.
+        if self.voice.talks() == talk && self.voice.listening() {
+            let command = match how {
+                // The second tap of the Thread's own microphone hands over what was said.
+                Ending::Finish => Command::Dictate,
+                Ending::Cancel => Command::DictateCancel,
+            };
+            self.command(command, window, cx);
+        }
+        self.strip_voice_follows();
+    }
+
+    /// Whatever moved dictation on: the strip is lit while the microphone of the talk that its press began is open, and not a moment after. A talk that ended on its own (a pause in the words, nothing said,
+    /// a recognizer that failed, a cancel in the strip over the Thread's field) darkens it the same way.
+    pub(super) fn strip_voice_follows(&mut self) {
+        let Some(going) = &self.strip_talk else { return };
+        if self.voice.talks() == going.talk && self.voice.listening() {
+            return;
+        }
+        going.press.closed();
+        self.strip_talk = None;
+    }
+}
