@@ -109,13 +109,21 @@ pub enum Arrival {
 
 /// Where a press on a banner that was told for the pane `told` comes to. A banner that kept nothing (an older one, or a pane with no project and no
 /// Thread) goes to the number it has, as it always did. Otherwise the Thread comes first, wherever its pane is now (the pane that was `told` when more
-/// than one holds it); a pane that holds another Thread by now is still the tab the banner named, unless its tab is in another project, where the number has
-/// been given to something else; and when the Thread is gone, the project's tab is better than a window that shows nothing of it.
+/// than one holds it, else the one of the banner's own project, a project of the same name being another one, else the lowest number); a pane that
+/// holds another Thread by now is still the tab the banner named, unless its tab is in another project, where the number has been given to something
+/// else; and when the Thread is gone, the project's tab is better than a window that shows nothing of it.
 pub fn arrive(told: u32, anchor: Option<&Anchor>, seats: &[Seat]) -> Arrival {
     let Some(anchor) = anchor else { return Arrival::Pane(told) };
     if let Some(thread) = anchor.thread.as_deref() {
-        let holding: Vec<u32> = seats.iter().filter(|seat| seat.thread.as_deref() == Some(thread)).map(|seat| seat.pane).collect();
-        if let Some(pane) = holding.iter().copied().find(|pane| *pane == told).or_else(|| holding.iter().copied().min()) {
+        let holding: Vec<&Seat> = seats.iter().filter(|seat| seat.thread.as_deref() == Some(thread)).collect();
+        let pane = holding
+            .iter()
+            .copied()
+            .find(|seat| seat.pane == told)
+            .or_else(|| holding.iter().copied().filter(|seat| anchor.project.is_some() && seat.project == anchor.project).min_by_key(|seat| seat.pane))
+            .or_else(|| holding.iter().copied().min_by_key(|seat| seat.pane))
+            .map(|seat| seat.pane);
+        if let Some(pane) = pane {
             return Arrival::Pane(pane);
         }
     }
