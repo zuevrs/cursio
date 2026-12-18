@@ -57,6 +57,38 @@ pub fn same_user(stream: &UnixStream) -> bool {
     stream.peer_is_same_user()
 }
 
+/// The program on the other end of `stream`, as the system says it and never as that program says it: its process number, or none where the system does not say. What a program says
+/// of itself in what it sends proves nothing about who it is; this is the one word of it that cannot be said wrongly.
+#[cfg(target_os = "macos")]
+pub fn pid(stream: &UnixStream) -> Option<u32> {
+    // `SOL_LOCAL` and `LOCAL_PEERPID` of the system's `sys/un.h`.
+    const SOL_LOCAL: libc::c_int = 0;
+    const LOCAL_PEERPID: libc::c_int = 2;
+    let mut pid: libc::pid_t = 0;
+    let mut size = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: the out-pointers are valid for the call and are as large as they say.
+    let status = unsafe { libc::getsockopt(stream.as_raw_fd(), SOL_LOCAL, LOCAL_PEERPID, (&raw mut pid).cast(), &mut size) };
+    (status == 0 && pid > 0).then_some(pid as u32)
+}
+
+/// The program on the other end of `stream`, as the system says it and never as that program says it.
+#[cfg(target_os = "linux")]
+pub fn pid(stream: &UnixStream) -> Option<u32> {
+    // SAFETY: a zeroed credentials struct is a valid value, and the kernel fills it in through pointers that are valid for the call.
+    unsafe {
+        let mut credentials: libc::ucred = std::mem::zeroed();
+        let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        let status = libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut credentials).cast(), &mut size);
+        (status == 0 && credentials.pid > 0).then_some(credentials.pid as u32)
+    }
+}
+
+/// Where the system does not say who is on the other end, nobody is named.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn pid(_stream: &UnixStream) -> Option<u32> {
+    None
+}
+
 /// Listens at `path` on a socket that only this user can reach. What stood at the name is taken away first (a stale socket; a link is
 /// taken away itself and never followed), and the file is made 0600 the moment it is there, in the words of the error when it cannot be.
 #[cfg(unix)]
@@ -157,6 +189,18 @@ mod tests {
             }
             Err(error) => panic!("{error}"),
         }
+    }
+
+    #[test]
+    fn the_system_names_the_program_that_connected_and_it_is_not_a_word_of_the_connection() {
+        let scratch = Scratch::new("peer-pid");
+        let path = scratch.create().join("p.sock");
+        let Some(listener) = listening(&path) else { return };
+        let client = UnixStream::connect(&path).unwrap();
+        let (served, _) = listener.accept().unwrap();
+        // Both ends are this test's own program, and the system says so for the one that connected.
+        assert_eq!(pid(&served), Some(std::process::id()), "the end that accepts is told which program connected");
+        assert_eq!(pid(&client), Some(std::process::id()), "the end that connects is told which program listens");
     }
 
     #[test]

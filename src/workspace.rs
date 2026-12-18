@@ -229,6 +229,8 @@ mod pane_trail;
 // Where the words of a dictation go: the pane the talk began in, and nowhere else.
 mod dictation_target;
 pub(crate) use dictation_target::Seat as DictationSeat;
+// What the window tells window control each frame, and its one start (`screen::attended_host::station`).
+pub(crate) mod attended_front;
 mod pane_names;
 mod pane_reset;
 mod focus_areas;
@@ -4313,6 +4315,7 @@ impl Render for Workspace {
         // The pane that has the keyboard now goes to the front of the panes that had it (`pane_trail.rs`).
         self.note_trail();
         self.note_diary_seat(window, cx);
+        self.tell_window_control(window, cx);
         self.report_attention(cx);
         // A zoomed pane has all the room; the others are not drawn, and go on running behind it.
         // A tab with less room across than a float can have (`float::model::NARROW`) takes its floats into the split for as long as it is that

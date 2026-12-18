@@ -4,6 +4,9 @@
 //!
 //! Nothing here opens anything but the `station`, and it only on the person's Go for one Thread (`attended::Live::open` is called with a policy that was checked, the consent of that one
 //! press and nothing that is kept): until then no controller stands in the process and no Thread is offered the tool.
+//!
+//! The calls of the tool come from the panes: a program that an agent started in the pane of a Thread speaks to the window's process on a private socket (`relay_system`), and who it is
+//! taken to be is what the system says of that connection and of the programs above it (`relay`), never a word of the call. A call from a program that no pane of a Thread started is refused.
 
 use super::attended::{AgentPort, Door};
 use super::attended_agent::{self, Attended, Origin, mcp};
@@ -14,6 +17,9 @@ pub mod bridge;
 #[cfg(target_os = "macos")]
 mod mac;
 pub mod policy;
+pub mod relay;
+#[cfg(unix)]
+pub mod relay_system;
 pub mod risk;
 pub mod station;
 #[cfg(target_os = "macos")]

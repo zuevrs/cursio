@@ -20,11 +20,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// What the window knows of a Thread that the host cannot: the agent that runs in it (the key of its card), what that agent said when it began, and whether a person is at it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ThreadFacts {
     pub agent: String,
     pub initialize: Value,
     pub a_person_is_at_it: bool,
+    /// The pane of the session server that the Thread runs in: a call of the tool is followed up through the programs that started it to the program of a pane, and that pane says which
+    /// Thread it came from (`relay`).
+    pub pane: Option<u32>,
 }
 
 #[derive(Default)]
@@ -98,20 +101,26 @@ impl Station {
 
     // ---- what the window says ----------------------------------------------------------------------------------------------
 
-    /// A Thread has an agent running and a person at it, or none.
+    /// A Thread has an agent running and a person at it, or none. Told again as it is, it is no news; told as another agent, another pane or another word of who is at it, what was lent to
+    /// the Thread before is not lent to this one.
     pub fn thread_began(&self, thread: &str, facts: ThreadFacts) {
-        self.seen.locked().threads.insert(thread.to_string(), facts);
+        let switched = {
+            let mut seen = self.seen.locked();
+            let switched = match seen.threads.get(thread) {
+                Some(known) if *known == facts => return,
+                known => known.is_some(),
+            };
+            seen.threads.insert(thread.to_string(), facts);
+            switched
+        };
+        if switched && self.task.locked().as_ref().is_some_and(|task| task.thread == thread) {
+            self.finish_later(None);
+        }
     }
 
     /// A Thread is closed, or its agent was switched: what was lent to it ends, and nothing is lent to it again until its next Go.
     pub fn thread_ended(&self, thread: &str) {
-        {
-            let mut seen = self.seen.locked();
-            seen.threads.remove(thread);
-            if seen.selected.as_deref() == Some(thread) {
-                seen.selected = None;
-            }
-        }
+        self.seen.locked().threads.remove(thread);
         if self.task.locked().as_ref().is_some_and(|task| task.thread == thread) {
             self.finish_later(None);
         }
@@ -119,16 +128,36 @@ impl Station {
 
     /// The Thread the person has open in front of them, or none. A lease of another Thread is held still: it goes on only when the person says so.
     pub fn select(&self, thread: Option<&str>) {
-        self.seen.locked().selected = thread.map(str::to_string);
+        {
+            let mut seen = self.seen.locked();
+            if seen.selected.as_deref() == thread {
+                return;
+            }
+            seen.selected = thread.map(str::to_string);
+        }
         let away = self.task.locked().as_ref().filter(|task| thread != Some(task.thread.as_str())).map(|task| (task.live.clone(), task.thread.clone()));
         if let Some((live, thread)) = away {
             (self.run)(Box::new(move || live.hold(&thread)));
         }
     }
 
+    /// The platform's word of the lease is taken into the controller's: the person's own input, a window that lost the focus, a lease that was revoked. It is called often, and what changes
+    /// nothing costs nothing.
+    pub fn poll(&self) {
+        let live = self.task.locked().as_ref().map(|task| task.live.clone());
+        if let Some(live) = live {
+            live.poll();
+        }
+    }
+
+    /// The Threads that the window has said an agent runs in, each with the pane it runs in: what the relay reads a call's sender from.
+    pub fn panes(&self) -> Vec<(String, u32)> {
+        self.seen.locked().threads.iter().filter_map(|(thread, facts)| Some((thread.clone(), facts.pane?))).collect()
+    }
+
     /// One call of the tool, as the window's side of the relay hands it over from the process of an agent. `sender` is the Thread that the window verified of the line the call came
     /// on, and no word of the call itself names a Thread: what it says in `arguments` is the agent's request and nothing more (a request that names a Thread, a lease or a host is
-    /// refused by the guard's parse). It is answered only for the Thread that the open task is for; any other sender, and every call while nothing is open, is refused and reaches no window.
+    /// refused by the agent's adapter). It is answered only for the Thread that the open task is for; any other sender, and every call while nothing is open, is refused and reaches no window.
     pub fn relay(&self, sender: &str, arguments: &Value) -> Value {
         let live = self.task.locked().as_ref().filter(|task| task.thread == sender).map(|task| task.live.clone());
         match live {
@@ -257,16 +286,31 @@ pub fn the_app() -> Option<Arc<Station>> {
     APP.get().cloned()
 }
 
-/// Makes the app's station on a computer that has an adapter for its windows, and joins the strip to it. It opens nothing: the strip offers the button, and the Go is what opens.
+/// How often the platform's word of the lease is taken in.
 #[cfg(target_os = "macos")]
-pub fn start() -> Arc<Station> {
-    APP.get_or_init(|| {
-        let station = Station::new(Arc::new(super::MacPlatform), Arc::new(super::AgentAdapter::of_the_program()), Arc::new(super::bridge::Desktop), super::bridge::threads());
-        station.plug();
-        station
-    })
-    .clone()
+const POLL_EVERY: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Makes the app's station on a computer that has an adapter for its windows, and starts the poll that takes the platform's word of the lease in. None where the poll cannot be kept:
+/// a lease that nobody watches for the person's own input is not lent. It opens nothing and joins nothing: the strip is joined by `plug`, and the Go is what opens.
+#[cfg(target_os = "macos")]
+pub fn start() -> Option<Arc<Station>> {
+    if let Some(station) = APP.get() {
+        return Some(station.clone());
+    }
+    let station = Station::new(Arc::new(super::MacPlatform), Arc::new(super::AgentAdapter::of_the_program()), Arc::new(super::bridge::Desktop), super::bridge::threads());
+    let ticking = Arc::downgrade(&station);
+    std::thread::Builder::new()
+        .name("window-control-poll".to_string())
+        .spawn(move || {
+            while let Some(station) = ticking.upgrade() {
+                station.poll();
+                drop(station);
+                std::thread::sleep(POLL_EVERY);
+            }
+        })
+        .ok()?;
+    Some(APP.get_or_init(|| station).clone())
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::screen::attended_host) mod tests;

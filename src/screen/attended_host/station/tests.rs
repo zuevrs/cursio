@@ -3,12 +3,21 @@
 use super::*;
 use crate::screen::attended::rig::ALONE;
 use crate::screen::attended::stand_in::{Machine, Port};
-use crate::screen::attended::{self, uninstall};
+use crate::screen::attended::{self, PausedBy, Standing, uninstall};
 use crate::screen::attended_host::tests::{THREAD, initialize, said};
 use serde_json::json;
 use std::sync::MutexGuard;
 
-const OTHER: &str = "thread-2";
+pub(in crate::screen::attended_host) const OTHER: &str = "thread-2";
+
+/// The pane of the session server that each Thread of these tests runs in.
+pub(in crate::screen::attended_host) fn pane_of(thread: &str) -> Option<u32> {
+    match thread {
+        THREAD => Some(11),
+        OTHER => Some(12),
+        _ => None,
+    }
+}
 
 /// A strip of the test's own.
 struct Own(Mutex<ui::Ui>);
@@ -21,11 +30,16 @@ impl Face for Own {
 
 type Queue = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
 
-struct Scene {
-    station: Arc<Station>,
+/// What the window says of a Thread of these tests when it began.
+fn facts_of(thread: &str) -> ThreadFacts {
+    ThreadFacts { agent: "claude".to_string(), initialize: initialize(), a_person_is_at_it: true, pane: pane_of(thread) }
+}
+
+pub(in crate::screen::attended_host) struct Scene {
+    pub(in crate::screen::attended_host) station: Arc<Station>,
     strip: Arc<Own>,
-    machine: Arc<Machine>,
-    port: Arc<Port>,
+    pub(in crate::screen::attended_host) machine: Arc<Machine>,
+    pub(in crate::screen::attended_host) port: Arc<Port>,
     queue: Queue,
     _alone: MutexGuard<'static, ()>,
 }
@@ -36,7 +50,7 @@ impl Drop for Scene {
     }
 }
 
-fn scene() -> Scene {
+pub(in crate::screen::attended_host) fn scene() -> Scene {
     let alone = ALONE.locked();
     uninstall();
     let (machine, port) = (Arc::new(Machine::new()), Arc::new(Port::new()));
@@ -50,13 +64,13 @@ fn scene() -> Scene {
     Scene { station, strip, machine, port, queue, _alone: alone }
 }
 
-fn window() -> ui::Scope {
+pub(in crate::screen::attended_host) fn window() -> ui::Scope {
     ui::Scope::Window { id: 7, app: "Notes".to_string(), title: "Notes".to_string() }
 }
 
 impl Scene {
     /// The jobs that the station gave to the platform's side, run in the order they were given until none is left.
-    fn settle(&self) {
+    pub(in crate::screen::attended_host) fn settle(&self) {
         loop {
             let jobs: Vec<_> = std::mem::take(&mut *self.queue.locked());
             if jobs.is_empty() {
@@ -69,12 +83,12 @@ impl Scene {
     }
 
     /// The window says the Thread has an agent and a person.
-    fn thread(&self, thread: &str) {
-        self.station.thread_began(thread, ThreadFacts { agent: "claude".to_string(), initialize: initialize(), a_person_is_at_it: true });
+    pub(in crate::screen::attended_host) fn thread(&self, thread: &str) {
+        self.station.thread_began(thread, facts_of(thread));
     }
 
     /// The person chooses a window in the Thread's strip and presses Share.
-    fn go(&self, thread: &str) {
+    pub(in crate::screen::attended_host) fn go(&self, thread: &str) {
         let request = {
             let mut strip = self.strip.0.locked();
             let recipient = ui::Recipient { agent: "Claude".to_string(), computer: None };
@@ -85,21 +99,21 @@ impl Scene {
         self.settle();
     }
 
-    fn press(&self, intent: ui::Intent) {
+    pub(in crate::screen::attended_host) fn press(&self, intent: ui::Intent) {
         let request = self.strip.0.locked().intend(intent).expect("the press asks");
         self.station.request(request);
         self.settle();
     }
 
-    fn step(&self) -> ui::Step {
+    pub(in crate::screen::attended_host) fn step(&self) -> ui::Step {
         self.strip.0.locked().step().clone()
     }
 
-    fn is_open(&self) -> bool {
+    pub(in crate::screen::attended_host) fn is_open(&self) -> bool {
         attended::live().is_some()
     }
 
-    fn asked_of_the_platform(&self) -> usize {
+    pub(in crate::screen::attended_host) fn asked_of_the_platform(&self) -> usize {
         self.machine.said().len() + self.port.said().len()
     }
 }
@@ -289,4 +303,66 @@ fn a_call_is_answered_for_the_sender_the_window_verified_and_never_for_a_thread_
     }
     let handed = scene.port.handed.locked().clone();
     assert!(!handed.is_empty() && handed.iter().all(|call| call.thread == THREAD), "{handed:?}");
+}
+
+#[test]
+fn another_agent_another_pane_or_no_person_in_a_thread_ends_its_task_and_the_same_news_again_does_not() {
+    let changes: [fn(&mut ThreadFacts); 3] =
+        [|facts| facts.agent = "codex".to_string(), |facts| facts.pane = Some(99), |facts| facts.a_person_is_at_it = false];
+    for change in changes {
+        let scene = scene();
+        scene.thread(THREAD);
+        scene.station.select(Some(THREAD));
+        scene.go(THREAD);
+        assert!(scene.is_open());
+        scene.thread(THREAD);
+        scene.settle();
+        assert!(scene.is_open(), "what is told again as it is is no news");
+        let mut facts = facts_of(THREAD);
+        change(&mut facts);
+        scene.station.thread_began(THREAD, facts);
+        scene.settle();
+        assert!(!scene.is_open() && !scene.station.is_open(), "the task of a Thread that is not what it was is over");
+    }
+}
+
+#[test]
+fn a_thread_is_found_by_its_pane_only_while_the_window_says_it_has_one() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.thread(OTHER);
+    scene.thread("thread-9");
+    let mut panes = scene.station.panes();
+    panes.sort();
+    assert_eq!(panes, vec![(THREAD.to_string(), 11), (OTHER.to_string(), 12)], "a Thread with no pane is found by none");
+    scene.station.thread_ended(THREAD);
+    assert_eq!(scene.station.panes(), vec![(OTHER.to_string(), 12)]);
+}
+
+#[test]
+fn the_poll_takes_the_platforms_word_that_the_person_used_the_window_or_took_it_back() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.station.select(Some(THREAD));
+    scene.station.poll();
+    scene.go(THREAD);
+    scene.station.request(ui::Request::Work { scope: window() });
+    scene.settle();
+    assert!(matches!(scene.step(), ui::Step::Live(ref live) if live.paused.is_none()), "{:?}", scene.step());
+
+    scene.machine.stands(Standing::Paused(PausedBy::Manual));
+    scene.station.poll();
+    scene.settle();
+    assert!(matches!(scene.step(), ui::Step::Live(ref live) if live.paused.is_some()), "the person's own input pauses it: {:?}", scene.step());
+    let acts = scene.machine.asked.locked().iter().filter(|request| request["op"] == "act").count();
+    let (looked, _) = said(&scene.station.relay(THREAD, &json!({ "op": "preview" })));
+    let frame = looked["tree"]["frame"].clone();
+    let (refused, was_error) = said(&scene.station.relay(THREAD, &json!({ "op": "act", "frame": frame, "selector": { "id": "x" }, "action": { "kind": "press" } })));
+    assert!(was_error, "{refused}");
+    assert_eq!(scene.machine.asked.locked().iter().filter(|request| request["op"] == "act").count(), acts, "no step is taken while it is paused");
+
+    scene.machine.stands(Standing::Revoked);
+    scene.station.poll();
+    scene.settle();
+    assert!(!scene.is_open() && !scene.station.is_open(), "a revoked lease is over: {:?}", scene.step());
 }

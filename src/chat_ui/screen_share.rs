@@ -66,7 +66,13 @@ pub(super) fn let_go(owner: &str, cx: &mut App) {
 /// A Thread that is closed takes its share with it: nothing is shown to an agent that no Thread holds.
 pub(super) fn stop_when_let_go(cx: &mut Context<ChatView>) {
     let owner = crate::screen::attended::thread_name(cx.entity_id().as_u64());
-    cx.on_release(move |_, cx| let_go(&owner, cx)).detach();
+    cx.on_release(move |_, cx| {
+        let_go(&owner, cx);
+        if let Some(station) = crate::screen::attended_host::station::the_app() {
+            station.thread_ended(&owner);
+        }
+    })
+    .detach();
 }
 
 impl ChatView {
@@ -80,6 +86,16 @@ impl ChatView {
     pub(super) fn share_agent(&self, cx: &App) -> Option<String> {
         let who = self.terminal.read(cx).chat().map(|log| log.who.clone())?;
         Some(crate::vendors::by_name(&who).map_or(who, |id| id.spec().display_name.to_string()))
+    }
+
+    /// The key of the card of the agent that runs in this Thread, as window control knows agents by. None for a Thread that is not on this computer, one whose agent has not said it is up,
+    /// has ended or is not chosen yet, and one whose agent has no card: window control is lent to an agent that is running, and never to one that is on its way or gone.
+    pub(crate) fn attended_agent(&self, cx: &App) -> Option<&'static str> {
+        if !self.local {
+            return None;
+        }
+        let log = self.terminal.read(cx).chat().filter(|log| log.ready && !log.over && !log.agentless)?;
+        Some(crate::vendors::by_name(&log.who)?.spec().key)
     }
 
     /// The control of the bar: a round button, a quiet one like the microphone beside it, whose press opens the list of what to show, and the rows that the overflow lists for it where it
