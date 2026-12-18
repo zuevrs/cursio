@@ -174,7 +174,13 @@ impl Scope {
     /// Whether a hit that was found earlier is still one that this scope lets through (the account may have changed, or the project been taken out of the lists, since).
     pub fn lets(&self, hit: &Hit) -> bool {
         let at_home = self.accounts.is_empty() || self.accounts.iter().any(|(product, home)| *product == hit.product && hit.file.starts_with(home));
-        at_home && (!self.fenced || self.in_a_place(&hit.cwd) || self.begun.contains(&(hit.product.key().to_string(), hit.id.clone())))
+        at_home && self.lets_apart_from_the_account(hit)
+    }
+
+    /// `lets` without the account: the Thread is asked of the projects of the lists only. It is for a hit whose account was judged just now by something newer than this scope, which knows the
+    /// accounts as they were when the Threads were last read, and would turn away a Thread of the account in use now when the account has moved and come back since.
+    pub fn lets_apart_from_the_account(&self, hit: &Hit) -> bool {
+        !self.fenced || self.in_a_place(&hit.cwd) || self.begun.contains(&(hit.product.key().to_string(), hit.id.clone()))
     }
 }
 

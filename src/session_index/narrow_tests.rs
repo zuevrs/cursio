@@ -236,6 +236,31 @@ fn where_the_lists_are_fenced_only_the_threads_of_a_project_or_begun_here_are_lo
 }
 
 #[test]
+fn a_hit_whose_account_was_judged_just_now_is_asked_of_the_projects_and_not_of_the_account_of_the_last_read() {
+    let index = index();
+    let words = Words::parse("cache").unwrap();
+    let mut fenced = Scope { fenced: true, ..projects() };
+    fenced.projects.truncate(1);
+    let found = index.search_asked(&ask(&words, &Narrowing::default(), Some(&fenced)));
+    assert_eq!(ids(&found), ["claude-app", "codex-app"]);
+    let (claude, codex) = (&found.hits[0], &found.hits[1]);
+    // The scope was made while another account was in use: no agent keeps its Threads where these were found.
+    let elsewhere = PathBuf::from("/another/account");
+    let moved = Scope { accounts: vec![(Product::Claude, elsewhere.clone()), (Product::Codex, elsewhere)], ..fenced.clone() };
+    assert!(!moved.lets(claude) && !moved.lets(codex), "as the scope was read, these are of an account that is not in use");
+    assert!(moved.lets_apart_from_the_account(claude) && moved.lets_apart_from_the_account(codex), "a door that judged the account just now leaves it out of the question");
+    // What is left to ask is the projects: a Thread of one that was taken out of the lists is still turned away, and one that Cursio began here is still let in.
+    let mut put_away = moved.clone();
+    put_away.projects.clear();
+    assert!(!put_away.lets_apart_from_the_account(claude) && !put_away.lets_apart_from_the_account(codex));
+    put_away.begun.insert((Product::Claude.key().to_string(), claude.id.clone()));
+    assert!(put_away.lets_apart_from_the_account(claude) && !put_away.lets_apart_from_the_account(codex));
+    // Where the account is the one of the scope, the two ways of asking say the same.
+    let mine = Scope { accounts: vec![(Product::Claude, claude.file.parent().unwrap().to_path_buf())], ..fenced.clone() };
+    assert!(mine.lets(claude) && mine.lets_apart_from_the_account(claude));
+}
+
+#[test]
 fn a_narrowing_by_message_looks_at_messages_only_of_the_threads_that_say_the_words() {
     // Two thousand Threads that say nothing of the word and one that does: the author and the period are asked of the messages of the one.
     let mut records: Vec<Arc<Record>> = (0..2_000).map(|at| thread(Product::Claude, &format!("t{at}"), "/work/app", DAY + at, vec![said(Who::You, Some(DAY), "nothing to see")])).collect();

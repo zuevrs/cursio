@@ -435,10 +435,11 @@ impl Workspace {
     }
 
     /// Why a message that was found cannot be gone to, when it cannot: the file of its Thread is not there any more, or the Thread is not in a place that this window looks through now (the project was
-    /// taken out of the lists, or the account that is in use changed, since the search listed it).
-    fn found_is_gone(&mut self, hit: &session_index::Hit) -> Option<String> {
+    /// taken out of the lists, or the account that is in use changed, since the search listed it). `account_judged`: the account was judged just now, by the door that gave the hit back (`task_opened`),
+    /// so only the projects are asked of the scope, which has the accounts as they were when the Threads were last read.
+    fn found_is_gone(&mut self, hit: &session_index::Hit, account_judged: bool) -> Option<String> {
         if let Some(scope) = self.words_scope()
-            && !scope.lets(hit)
+            && !(if account_judged { scope.lets_apart_from_the_account(hit) } else { scope.lets(hit) })
         {
             return Some(tr!("That Thread is not in a place that this window looks through any more.").to_string());
         }
@@ -744,8 +745,21 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_found_message(hit, false, own_screen, beside, window, cx);
+    }
+
+    /// `open_found_words`, where `account_judged` says that the door of a task has judged the account of the hit just now (`found_is_gone`).
+    fn open_found_message(
+        &mut self,
+        hit: &session_index::Hit,
+        account_judged: bool,
+        own_screen: bool,
+        beside: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.goto.found_in = None;
-        if let Some(gone) = self.found_is_gone(hit) {
+        if let Some(gone) = self.found_is_gone(hit, account_judged) {
             cx.emit(WorkspaceEvent::Tell(gone));
             return;
         }
@@ -791,7 +805,8 @@ impl Workspace {
 
     /// Goes to what a task of an assistant points to, that the one search found (`=`): the Thread that did the task, at the message that said the words where the index of the words knows which it is.
     /// The door that found the task judges it again first (`Tasks::open`): a task that may not be looked at now is said so in a line, and no other Thread is opened in its place. The Thread is then
-    /// opened as a found message is (`open_found_words`): a pane that has it comes to the front as it is, and what stands in the field of any pane is left alone.
+    /// opened as a found message is (`open_found_words`), but its account is not asked again of the scope of the search, which has it as of the last read of the Threads: a pane that has it comes to
+    /// the front as it is, and what stands in the field of any pane is left alone.
     pub(super) fn open_found_task(&mut self, hit: &crate::task_find::hit::Hit, own_screen: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(door) = self.goto.tasks.clone() else {
             cx.emit(WorkspaceEvent::Tell(crate::task_find::words::no_door().to_string()));
@@ -809,7 +824,8 @@ impl Workspace {
     fn task_opened(&mut self, opened: Result<crate::task_find::hit::Source, crate::task_find::hit::Gone>, own_screen: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
         use crate::task_find::hit::{Gone, Source};
         let gone = match opened {
-            Ok(Source::Message(found)) => return self.open_found_words(&found, own_screen, beside, window, cx),
+            // The door judged the account of the task a moment ago, against the account in use now (`Tasks::open`).
+            Ok(Source::Message(found)) => return self.open_found_message(&found, true, own_screen, beside, window, cx),
             Ok(Source::Thread { product, id, cwd, title }) => {
                 let past = sessions::Past { product, id, title, cwd: PathBuf::from(cwd), at: UNIX_EPOCH, file: None, archived: false, named: false };
                 let as_chat = !own_screen && product.resume_as_chat(&past.id).is_some();
