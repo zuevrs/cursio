@@ -1,8 +1,19 @@
 //! What a call says to a person who chose the recognizer on this computer (`voice.recognizer`, `local`): it does not hear calls yet, the system is not read for them, and what they chose is never
 //! quietly taken by the system's recognizer or by a network. What a PC does for a person who did not choose it is `windows_limits`, and what its microphone then does is `windows_seam`.
 
-use super::super::{Fix, Place, Ready, local_reading, ready_from};
+use super::super::{Fix, Place, Ready, chosen_lack, local_lack, local_reading, ready_from};
+use crate::config::{VoiceConfig, VoiceRecognizer};
 use crate::speech::windows::tests::fake::pc;
+
+#[test]
+fn the_choice_of_the_recognizer_on_this_computer_is_answered_with_its_lack_and_the_systems_is_left_alone() {
+    // These are plain facts of the choice: they hold on a Mac as on a PC, and nothing of the system is read to say them.
+    let lack = chosen_lack(VoiceRecognizer::Local).expect("what was chosen is not there for a call yet");
+    assert_eq!(lack, local_lack());
+    assert_eq!(lack.fix, Fix::OwnSettings, "the way out is the choice itself, in Cursio's own settings");
+    assert_eq!(chosen_lack(VoiceRecognizer::System), None, "the system's recognizer, which is the working choice, is refused nothing here");
+    assert_eq!(chosen_lack(VoiceConfig::default().recognizer), None, "nobody is refused a call who did not choose");
+}
 
 #[test]
 fn a_person_who_chose_the_recognizer_on_this_computer_is_told_that_it_does_not_hear_calls_yet() {

@@ -2,15 +2,22 @@
 
 use super::fixtures::*;
 use super::super::*;
+use super::barge::{asked, stage};
+use super::cut_in::{FRAME, SPEECH, quiet};
 use crate::speech::Heard;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 /// What a stand-in for the screen control was told.
 #[derive(Default)]
 struct Told {
+    /// Each opening of the microphone that it was told of, with how long before the opening the sound that it takes began.
+    opened: Vec<(CaptureId, Duration)>,
     partial: Vec<(CaptureId, String)>,
     said: Vec<(CaptureId, String)>,
+    /// What it was told, in the order that it was told: `opened`, `partial` or `said`.
+    order: Vec<&'static str>,
 }
 
 /// It takes the last words that are one of `words`, and no others.
@@ -20,12 +27,23 @@ struct Takes {
 }
 
 impl Overhear for Takes {
+    fn opened(&mut self, id: CaptureId, ago: Duration) {
+        let mut told = self.told.borrow_mut();
+        told.opened.push((id, ago));
+        told.order.push("opened");
+    }
+
     fn partial(&mut self, id: CaptureId, words: &str) {
-        self.told.borrow_mut().partial.push((id, words.to_string()));
+        let mut told = self.told.borrow_mut();
+        told.partial.push((id, words.to_string()));
+        told.order.push("partial");
     }
 
     fn said(&mut self, id: CaptureId, words: &str) -> bool {
-        self.told.borrow_mut().said.push((id, words.to_string()));
+        let mut told = self.told.borrow_mut();
+        told.said.push((id, words.to_string()));
+        told.order.push("said");
+        drop(told);
         self.words.iter().any(|one| *one == words)
     }
 }
@@ -106,4 +124,44 @@ fn a_conversation_that_is_over_has_no_ears_and_the_next_one_none_until_it_is_giv
     let sent = talk(&mut rig, 300, "stop").expect("with no ears every word is the conversation's");
     assert_eq!(sent.text, "stop");
     assert!(told.borrow().partial.is_empty() && told.borrow().said.is_empty());
+}
+
+#[test]
+fn the_ears_are_told_that_the_microphone_opened_before_any_word_of_its_talk() {
+    let (mut rig, told) = rig_that_takes(Config::default(), &[]);
+    talk(&mut rig, 0, "Fix the parser.").expect("the words go");
+    let id = rig.mic.borrow().last();
+    assert_eq!(told.borrow().opened, [(id, Duration::ZERO)], "the sound of a talk that the key began is from the opening");
+    assert_eq!(told.borrow().order, ["opened", "partial", "said"]);
+}
+
+#[test]
+fn each_talk_is_a_new_opening_and_each_is_told() {
+    let (mut rig, told) = rig_that_takes(Config::default(), &["stop"]);
+    assert!(talk(&mut rig, 0, "stop").is_none());
+    let first = rig.mic.borrow().last();
+    assert!(talk(&mut rig, 5000, "stop").is_none());
+    let second = rig.mic.borrow().last();
+    assert_ne!(first, second);
+    assert_eq!(told.borrow().opened, [(first, Duration::ZERO), (second, Duration::ZERO)]);
+}
+
+#[test]
+fn a_talk_that_began_by_speaking_over_the_voice_is_told_with_the_sound_that_it_took_from_before() {
+    let mut s = stage(asked(), Route::Headset);
+    let told = Rc::new(RefCell::new(Told::default()));
+    s.rig.turns.overhear(Some(Box::new(Takes { told: told.clone(), words: &[] })));
+    s.speaking();
+    let watch = *s.watches.borrow().opened.last().expect("a watch");
+    let mut at = 4000;
+    for level in quiet(1000).into_iter().chain(SPEECH) {
+        at += FRAME;
+        s.rig.mic.borrow_mut().events.push(MicEvent::Heard(watch, Heard::Level(level)));
+        s.rig.turns.tick(s.rig.at(at));
+    }
+    let (_, talk, preroll) = *s.watches.borrow().adopted.first().expect("the voice was cut");
+    assert!(preroll > Duration::ZERO, "the first word is inside the sound that is asked for");
+    let told = told.borrow();
+    assert_eq!(told.opened.last(), Some(&(talk, preroll)), "the ears are told what the microphone is told");
+    assert!(told.opened.iter().filter(|(id, _)| *id == talk).count() == 1, "once");
 }

@@ -66,6 +66,12 @@ impl Session {
         self.rig.controller.hear(&*self.front, "t1", &utterance, mic.as_ref())
     }
 
+    /// The microphone is opened for the person's next talk, and the host tells the controller so: words let go of a hold only if the talk they are of was opened after it began.
+    fn opens(&mut self) {
+        self.rig.wait(400);
+        self.rig.controller.talk_began("t1", self.capture, 0);
+    }
+
     /// What came of each thing in `script`.
     fn play(&mut self, script: &[Spoke]) -> Vec<String> {
         script.iter().map(|spoke| tag(&self.hear(*spoke))).collect()
@@ -147,7 +153,8 @@ fn speaking_over_the_agent_a_clarification_and_a_word_to_go_on() {
     let refused = session.rig.click("t1", &session.grant, &looked["frame"], "Save");
     assert_eq!(refused["code"], json!("paused"), "{refused}");
 
-    // Only the person's word lets it go on.
+    // Only the person's word lets it go on, and it is the word of a talk that was opened after the hold: words of one that was open when the hold began are older than it.
+    session.opens();
     assert_eq!(tag(&session.hear(Spoke::Final("Продолжай"))), "asked:only:ok");
     assert!(!session.held());
     assert_eq!(session.rig.fake.resumes(), 1);

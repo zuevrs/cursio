@@ -347,7 +347,13 @@ impl Turns {
     /// Opens the microphone for capture `id`, as the system lets it, and says what follows from it where it does not open: the system's question, or why it cannot be.
     fn begin_capture(&mut self, id: CaptureId) -> Option<Input> {
         match self.mic.access() {
-            Access::Ready => self.mic.open(id, &self.language, self.on_device).err().map(|why| Input::OpenFailed { capture: id, why }),
+            Access::Ready => {
+                // The sound of the talk begins from here, and not from when the key was pressed or the voice went quiet: the ears are told, before any word of it, that it is no older.
+                if let Some(ears) = self.ears.as_mut() {
+                    ears.opened(id, Duration::ZERO);
+                }
+                self.mic.open(id, &self.language, self.on_device).err().map(|why| Input::OpenFailed { capture: id, why })
+            }
             Access::Undecided => {
                 self.mic.ask();
                 Some(Input::AccessAsked { capture: id })
@@ -429,6 +435,10 @@ impl Turns {
                     },
                     Effect::Unwatch(id) => self.mic.unwatch(id),
                     Effect::Adopt { watch, id, preroll } => {
+                        // The talk has the sound from `preroll` before now, which is where its words may begin.
+                        if let Some(ears) = self.ears.as_mut() {
+                            ears.opened(id, preroll);
+                        }
                         if let Err(why) = self.mic.adopt(watch, id, preroll) {
                             queue.push_back(Input::OpenFailed { capture: id, why });
                         }

@@ -62,7 +62,7 @@ impl Controller {
                 return false;
             }
             let thread = lease.thread.clone();
-            desk.hold(why);
+            desk.hold(why, now);
             thread
         };
         (self.log)(&format!("attended: held back ({what})"));

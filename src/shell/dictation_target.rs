@@ -27,6 +27,10 @@ impl Shell {
         let Some(workspace) = self.workspace() else { return };
         let seat = workspace.update(cx, |workspace, cx| workspace.dictation_begins(talk, window, cx));
         self.dictating = Some(Begun { workspace: workspace.downgrade(), computers: self.computers_moved, seat });
+        // The words of this talk are no older than its key: what the screen control holds back after this is newer than they are, and they let go of none of it.
+        if let Some(mut ears) = Self::dictation_ears(self.dictating.as_ref()) {
+            ears.opened(&format!("dictation-{talk}"), std::time::Duration::ZERO);
+        }
     }
 
     /// The talk is over without its words: the place that was kept for them is let go of.

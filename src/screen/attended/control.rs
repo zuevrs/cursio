@@ -15,7 +15,7 @@ pub use spoken::{Heard, Mic};
 
 use super::approval::{self, APPROVAL_MS, Declined, Fingerprint, Pending, Ticket};
 use super::budget::{self, Stats, Used};
-use super::lease::{Desk, Ended, Lease, Pause, Seen};
+use super::lease::{Desk, Ended, Lease, Pause, Seen, Talk};
 use super::route::{Event, Intent, Target};
 use super::state::{Asking, Lent, State};
 use super::{
@@ -281,6 +281,7 @@ impl Controller {
             granted_ms: now,
             expires_ms: now.saturating_add(ttl),
             pause: None,
+            held_ms: 0,
             used: Used::default(),
             seen: None,
         };
@@ -405,9 +406,10 @@ impl Controller {
     }
 
     fn pause_by(&self, asker: &Asker, request: &Request) -> Response {
+        let now = self.now();
         let held = {
             let mut desk = self.desk.locked();
-            desk.expire(self.now());
+            desk.expire(now);
             let Some(lease) = &desk.lease else { return Response::yes("nothing was lent") };
             if !Controller::owns(asker, lease) {
                 return Refusal::new(Code::WrongThread, "the lease is another Thread's").into();
@@ -415,7 +417,7 @@ impl Controller {
             if request.lease.as_ref().is_some_and(|claimed| *claimed != lease.id) {
                 return Refusal::new(Code::WrongLease, "that is not the lease the host holds").into();
             }
-            desk.hold(if asker.caller == Caller::Person { Pause::Person } else { Pause::Agent })
+            desk.hold(if asker.caller == Caller::Person { Pause::Person } else { Pause::Agent }, now)
         };
         if held {
             self.tell_adapter("pause", asker);
@@ -477,6 +479,7 @@ impl Controller {
         match desk.lease.as_mut() {
             Some(live) if live.id == lease.id && desk.epoch == epoch => {
                 live.pause = None;
+                live.held_ms = 0;
                 // The screen was the person's meanwhile: what the agent saw is not what is there.
                 live.frame = None;
                 desk.epoch += 1;

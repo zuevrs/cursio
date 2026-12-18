@@ -7,7 +7,7 @@
 //! and what it asks is checked as an agent's request would be: the Thread, the lease and the frame against what the host holds. Words that are talk to the agent hold the lease
 //! back, since the person is talking to it while it works; words that tell it to go on or to work leave the lease as it is.
 
-use super::{Adapter, Asker, Caller, Code, Controller, Host, Signal, Target};
+use super::{Adapter, Asker, Caller, Code, Controller, Host, Signal, Talk, Target};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Map, Value, json};
 
@@ -66,9 +66,14 @@ impl Controller {
                 _ => return self.talk(thread),
             }
             let Some(request) = said.get("request").filter(|request| request.is_object()) else { return needs(&said) };
-            if !WORDS_MAY.contains(&request["op"].as_str().unwrap_or_default()) {
+            let op = request["op"].as_str().unwrap_or_default();
+            if !WORDS_MAY.contains(&op) {
                 let reason = "a word looks, points, holds back, goes on or stops: it does not work a window";
                 return Heard::Refused { code: Code::Denied.word().to_string(), reason: reason.to_string() };
+            }
+            if op == "resume" && !self.is_newer_than_the_hold(thread, utterance, mic) {
+                // Said before the hold began, or with nothing to say when: the hold stands, and the words are no word for the screen.
+                return Heard::Ignore;
             }
             let reply = self.handle(&person, request);
             if said["next"].as_str() == Some("ask_again") && round + 1 < ROUNDS && reply["ok"] == true {
@@ -129,6 +134,32 @@ impl Controller {
     fn try_front(&self, front: &dyn Adapter, utterance: &Value, host: Value) -> Option<Value> {
         let request = json!({ "v": 1, "utterance": utterance, "host": host });
         crate::window_log::catch_quietly(std::panic::AssertUnwindSafe(|| front.handle(&request))).ok()
+    }
+
+    /// The host opened the microphone for `capture` to listen for `thread`, and the sound that it takes began `ago_ms` before now (a talk that began by speaking over the voice has some
+    /// from before it was opened). It is the opening that the Thread's ears listen to from now on, and what the controller knows of when its words began: words are never newer than it.
+    /// Nothing is kept for a Thread that is not open.
+    pub fn talk_began(&self, thread: &str, capture: &str, ago_ms: u64) {
+        let opened_ms = self.now().saturating_sub(ago_ms);
+        let mut desk = self.desk.locked();
+        if desk.threads.contains(thread) {
+            desk.talks.insert(thread.to_string(), Talk { capture: capture.to_string(), opened_ms });
+        }
+    }
+
+    /// Whether words may let go of the hold that the Thread's lease is under: only words that began after the hold did. A hold is the person's newest word to the window, and what they said
+    /// before it, in a talk that was open when it began, is older than it however late the recognizer gives it. Typed words are made when they come. Voice is known to be newer only by the
+    /// opening that the host told (`talk_began`): words with no such opening, or of another opening than the one listened to, or with no microphone to say it, have no age and are taken as old.
+    /// Where nothing is held there is nothing to let go of, and the request is let through to say so.
+    fn is_newer_than_the_hold(&self, thread: &str, utterance: &Value, mic: Option<&Mic>) -> bool {
+        let desk = self.desk.locked();
+        let held = desk.lease.as_ref().filter(|lease| lease.thread == thread && lease.pause.is_some());
+        let Some(held_ms) = held.map(|lease| lease.held_ms) else { return true };
+        match (utterance["source"].as_str(), mic) {
+            (Some("typed"), None) => true,
+            (Some("voice") | None, Some(mic)) => desk.talks.get(thread).is_some_and(|talk| talk.capture == mic.capture && talk.opened_ms > held_ms),
+            _ => false,
+        }
     }
 
     /// Words that are talk to the agent: the person is talking to it while it works the window, so the lease is held back until they say to go on.

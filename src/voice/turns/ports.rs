@@ -70,6 +70,9 @@ pub trait Microphone {
 /// What hears the person's words before the conversation takes them: the screen control of the Thread, which a person may tell to stop while the agent works a window, or may speak
 /// over. The conversation does not depend on it: with none, every word is the conversation's, as ever.
 pub trait Overhear {
+    /// The microphone was opened for the talk `id`, and the sound that it takes began `ago` before now: a talk that began by speaking over the voice has some from before it was opened. The words of
+    /// the talk are never older than this, and what hears them may keep it to tell them from what was done after it. It is told before any word of the talk, and nothing is asked of it.
+    fn opened(&mut self, _id: CaptureId, _ago: Duration) {}
     /// The words so far of the talk `id`, which may still change. Nothing is taken by them.
     fn partial(&mut self, id: CaptureId, words: &str);
     /// The last words of the talk `id`. True says that they were for something else and that has done with them: the conversation does not take them for a message.

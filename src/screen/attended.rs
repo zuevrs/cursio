@@ -175,6 +175,8 @@ mod ears_tests;
 #[cfg(test)]
 mod garbage_tests;
 #[cfg(test)]
+mod late_words_tests;
+#[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]
 mod live_tests;

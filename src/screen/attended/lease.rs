@@ -117,6 +117,8 @@ pub(super) struct Lease {
     pub granted_ms: u64,
     pub expires_ms: u64,
     pub pause: Option<Pause>,
+    /// When the hold that stands began, on the controller's clock: what was said before it is older than it and does not let the lease go on. Nothing while `pause` is none.
+    pub held_ms: u64,
     /// How much of its looks and pictures the yes has used.
     pub used: Used,
     /// The last tree that was handed out, and the frame it was of.
@@ -168,6 +170,13 @@ impl Recipe {
     }
 }
 
+/// The opening of the microphone that a Thread's ears listen to now, as the host told it: its name, and when the sound it takes began, on the controller's clock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Talk {
+    pub capture: String,
+    pub opened_ms: u64,
+}
+
 /// What the controller holds of leases: the live one, and how the last one ended, so that an agent that comes back with it is told why.
 #[derive(Debug, Default)]
 pub(super) struct Desk {
@@ -187,6 +196,8 @@ pub(super) struct Desk {
     pub last_escape: Option<u64>,
     /// What each open Thread has worked, to be done again.
     pub recipes: BTreeMap<String, Recipe>,
+    /// The newest opening of the microphone that each open Thread's ears listen to.
+    pub talks: BTreeMap<String, Talk>,
 }
 
 impl Desk {
@@ -195,6 +206,7 @@ impl Desk {
         self.threads.remove(thread);
         self.stats.remove(thread);
         self.recipes.remove(thread);
+        self.talks.remove(thread);
         if self.lease.as_ref().is_some_and(|lease| lease.thread == thread) { self.end(Ended::ThreadEnded) } else { None }
     }
 
@@ -217,12 +229,13 @@ impl Desk {
         Some(lease)
     }
 
-    /// Holds the lease back, the first reason standing: a second does not hide the first.
-    pub fn hold(&mut self, why: Pause) -> bool {
+    /// Holds the lease back, the first reason standing: a second does not hide the first, and the hold is as old as the first.
+    pub fn hold(&mut self, why: Pause, now_ms: u64) -> bool {
         match self.lease.as_mut() {
             Some(lease) => {
                 if lease.pause.is_none() {
                     lease.pause = Some(why);
+                    lease.held_ms = now_ms;
                     self.slate.clear(&lease.thread, &mut self.outbox);
                     self.outbox.push(Event::Held { thread: lease.thread.clone(), why });
                 }

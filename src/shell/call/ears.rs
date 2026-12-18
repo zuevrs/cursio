@@ -27,6 +27,10 @@ struct ScreenEars {
 }
 
 impl Overhear for ScreenEars {
+    fn opened(&mut self, id: CaptureId, ago: std::time::Duration) {
+        self.ears.opened(&opening(id), ago);
+    }
+
     fn partial(&mut self, id: CaptureId, words: &str) {
         self.ears.partial(&opening(id), words);
     }

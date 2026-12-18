@@ -149,10 +149,15 @@ impl Shell {
         };
         let language = self.call_language();
         let first = !self.call_intro_seen();
+        // A person who chose the recognizer on this computer is told at once, on every system, that it does not hear calls yet: nothing of the system is read, opened or asked for them, since its
+        // recognizer (Apple's servers, or Microsoft's) is not the one they chose.
+        let chosen = crate::voice::turns::chosen_lack(self.config.voice.recognizer);
         // A system that has to be read before anyone can say what it can hear (Windows: the microphone, the languages installed, the setting that keeps the voice on the PC) is read first, in
         // a moment of its own that the strip shows; a Mac's recognizer is asked at the first word, and its explanation is the first conversation's only.
-        let reading = self.call_reading();
-        let intro = if reading.is_some() {
+        let reading = if chosen.is_some() { None } else { self.call_reading() };
+        let intro = if let Some(lack) = chosen {
+            Some(Intro { place: Where::Nowhere, input: None, language: language.clone(), hands_free, lack: Some(lack), first })
+        } else if reading.is_some() {
             Some(Intro { place: Where::Checking, input: None, language: language.clone(), hands_free, lack: None, first })
         } else {
             first.then(|| {
@@ -192,8 +197,7 @@ impl Shell {
     /// What the conversation reads of the system before it begins, where the system has to be read (Windows), or nothing where it is not (a Mac asks at the first word).
     fn call_reading(&self) -> Option<Reading> {
         // A person who chose the recognizer on this computer is told that it does not hear calls yet, and the system is not read for them: no recognizer of it and no network takes its place.
-        #[cfg(any(windows, test))]
-        if self.config.voice.recognizer == crate::config::VoiceRecognizer::Local {
+        if crate::voice::turns::chosen_lack(self.config.voice.recognizer).is_some() {
             return Some(crate::voice::turns::local_reading());
         }
         #[cfg(test)]
@@ -238,6 +242,19 @@ impl Shell {
         cx.notify();
     }
 
+    /// What is missing is said in the strip, in the place of the explanation or of the reading of the system that was there, and nothing begins on it: the one thing that mends it is the strip's own button.
+    fn call_say_lack(&mut self, lack: Lack, cx: &mut Context<Self>) {
+        self.talk.checking = None;
+        let language = self.call_language();
+        if let Some(seat) = self.talk.seat.as_mut() {
+            let (hands_free, first) = (seat.hands_free, seat.intro.as_ref().is_some_and(|intro| intro.first));
+            seat.intro = Some(Intro { place: Where::Nowhere, input: None, language, hands_free, lack: Some(lack), first });
+        }
+        let now = self.call_clock();
+        self.call_refresh(now, cx);
+        cx.notify();
+    }
+
     /// The person said yes to hearing through the online dictation of Windows, in the words that ask for it (`Fix::Consent`): it is given for this run of the window and written nowhere, the engine is
     /// told, and the system is read again under it.
     fn call_allow_online(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -276,6 +293,12 @@ impl Shell {
     /// The conversation begins: its engine is tied to the Thread that was found, and the Thread starts to keep what its agent says.
     fn call_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((workspace, pane)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane)) else { return };
+        // However a conversation comes to begin (a system that was read, an explanation that was answered), it never begins over the system's recognizer for a person who chose the one on this
+        // computer, which may have been chosen since. Nothing below is made or opened before this.
+        if let Some(lack) = crate::voice::turns::chosen_lack(self.config.voice.recognizer) {
+            self.call_say_lack(lack, cx);
+            return;
+        }
         let now = self.call_clock();
         let target = match workspace.read(cx).voice_target(pane, cx) {
             Ok(target) => target,
@@ -377,9 +400,8 @@ impl Shell {
             return;
         }
         // The recognizer on this computer may have been chosen while the explanation stood: what was read of the system is no longer what the call would hear with, and the person is told as at the first press.
-        #[cfg(any(windows, test))]
-        if self.config.voice.recognizer == crate::config::VoiceRecognizer::Local {
-            self.call_system_read(Err(crate::voice::turns::local_lack()), window, cx);
+        if let Some(lack) = crate::voice::turns::chosen_lack(self.config.voice.recognizer) {
+            self.call_say_lack(lack, cx);
             return;
         }
         self.call_mark_intro_seen();

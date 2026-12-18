@@ -54,7 +54,7 @@ pub struct Lack {
 
 /// What the strip offers for a `Lack`: the way to where it is mended, or the one thing that a button of the strip can do itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(any(windows, test)), expect(dead_code, reason = "a Lack is made where Windows is read (`lack_of`): the strip names every way to mend one, and a Mac makes none"))]
+#[cfg_attr(not(any(windows, test)), expect(dead_code, reason = "a Lack is made where Windows is read (`lack_of`): the strip names every way to mend one, and a Mac makes only `OwnSettings`, for a recognizer that it has not"))]
 pub enum Fix {
     /// No button does it: the words say what to do, and the strip can only be put away.
     Words,
@@ -133,8 +133,7 @@ pub fn lack_of(missing: &Missing) -> Lack {
 }
 
 /// What a person who chose the recognizer on this computer (`voice.recognizer`, `local`) is told when they ask for a call: it does not hear calls yet, and what they chose is not quietly taken by the
-/// system's recognizer or by a network. The way out is the choice itself, in Cursio's own settings.
-#[cfg(any(windows, test))]
+/// system's recognizer or by a network. The way out is the choice itself, in Cursio's own settings. It is built on every system, a Mac's included: that choice is the person's wherever the setting is read.
 pub fn local_lack() -> Lack {
     let words = tr!("The recognizer on this computer does not hear calls yet, and the system's is not used in its place. To talk here, choose System in Settings, Dictation, Recognizer.");
     Lack { words: words.to_string(), fix: Fix::OwnSettings }
@@ -142,9 +141,14 @@ pub fn local_lack() -> Lack {
 
 /// The reading of a person who chose the recognizer on this computer: `local_lack`, whatever was asked or allowed, and nothing of the system is read for it (its recognizers, its online dictation and
 /// the permission of its microphone are for a person who did not choose otherwise).
-#[cfg(any(windows, test))]
 pub fn local_reading() -> Reading {
     Arc::new(|_, _, _| Err(local_lack()))
+}
+
+/// What stands between a call and the person who chose `recognizer`: the lack of `local_lack` for the one on this computer, which hears no call yet, and nothing for the system's, whose own limits are
+/// read where it is used. A conversation asks this before it reads, opens or listens to anything, on every system, so that a choice that was made is never answered by the other recognizer.
+pub fn chosen_lack(recognizer: crate::config::VoiceRecognizer) -> Option<Lack> {
+    (recognizer == crate::config::VoiceRecognizer::Local).then(local_lack)
 }
 
 impl Limits {

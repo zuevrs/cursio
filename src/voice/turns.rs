@@ -54,9 +54,9 @@ pub use barge::{CutIn, Limit, PROVEN, Platform, Processing, Proven, Route, Sound
 pub use clean::{LeftOut, Speakable, speakable};
 pub use driver::{Refused, Submission, Turns};
 pub use ids::{Agent, Binding, Call, CaptureId, SpeechId, TurnId};
-pub use limits::{Fix, Lack, Limits, Place, Ready, Reading, reading, recognition};
+pub use limits::{Fix, Lack, Limits, Place, Ready, Reading, chosen_lack, local_lack, local_reading, reading, recognition};
 #[cfg(any(windows, test))]
-pub use limits::{lack_of, local_lack, local_reading, ready_from};
+pub use limits::{lack_of, ready_from};
 pub use machine::{Effect, Input, Machine};
 pub use mic::SenseMic;
 #[cfg(any(windows, test))]

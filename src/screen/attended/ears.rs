@@ -11,6 +11,7 @@
 use super::{Adapter, Controller, Heard, Mic};
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// What the window does with words after the screen has heard them.
 #[derive(Clone, Debug, PartialEq)]
@@ -77,6 +78,13 @@ impl Ears {
 
     pub fn thread(&self) -> &str {
         &self.thread
+    }
+
+    /// The microphone was opened for `capture`, and the sound that it takes began `ago` before now. Words of an opening are as old as it: a hold that began after it is newer than they
+    /// are, and they do not let go of it. Only the newest opening that was told here can let go of one.
+    pub fn opened(&mut self, capture: &str, ago: Duration) {
+        self.open(capture);
+        self.controller.talk_began(&self.thread, capture, u64::try_from(ago.as_millis()).unwrap_or(u64::MAX));
     }
 
     /// The words so far of opening `capture` of the microphone, which may still change. Nothing is taken by them and nothing is told of them: where the agent works a window and the
