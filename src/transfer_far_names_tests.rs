@@ -38,6 +38,19 @@ fn a_name_with_a_backslash_or_a_colon_is_one_name_on_a_mac_and_a_place_or_a_stre
 }
 
 #[test]
+fn a_name_that_ends_in_a_dot_or_a_blank_is_one_name_on_a_mac_and_the_name_of_another_file_on_windows() {
+    // Windows takes the dots and the blanks off the end of a name (`a.` is `a`), so a file put in place under such a name would be another file, at a place that was not said.
+    let windows = cfg!(windows);
+    for name in ["report.", "report ", "x.y.", "...", "a. ", "\u{6570}."] {
+        assert_eq!(is_file_name(name), !windows, "{name:?}");
+    }
+    // A dot or a blank anywhere else in a name is one of its letters on both.
+    for name in ["report.txt", ".env", "a b", "a .b", " a", "\u{6570}.bin"] {
+        assert!(is_file_name(name), "{name:?}");
+    }
+}
+
+#[test]
 fn a_file_whose_name_is_a_place_here_is_not_fetched_and_one_whose_name_is_one_name_here_is() {
     let scratch = Scratch::new("transfer-far-names");
     let folder = scratch.create().to_path_buf();

@@ -380,13 +380,14 @@ fn folder_there(path: &str) -> String {
 
 /// Whether what a far end called a file is a name that can be a file here: one name, not a place, nothing in it that is
 /// a control. What parts the names of a place here is a separator of this system (a `\` on Windows, which reads it as a `/`), and a colon makes a name a
-/// drive or a stream of another file on Windows (`C:x`, `a:b`): a name with one of them is a place, as it is where the far end said it.
+/// drive or a stream of another file on Windows (`C:x`, `a:b`): a name with one of them is a place, as it is where the far end said it. A Windows also takes the dots and the spaces off the end of
+/// a name (`a.` is `a`): a file put in place under such a name would be another file there, and the person told that it is at a place that it is not.
 pub fn is_file_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."
         && name != ".."
         && !name.contains(crate::os_paths::separators())
-        && !(cfg!(windows) && name.contains(':'))
+        && !(cfg!(windows) && (name.contains(':') || name.ends_with(['.', ' '])))
         && !name.chars().any(char::is_control)
         && name.len() <= 255
 }
@@ -837,26 +838,38 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
     fetch_onto(ssh, host, plan, cancel, tell, &|file| -> Box<dyn Write> { Box::new(file) })
 }
 
+/// What the name of a part leaves room for after the head of the file's name: the dot before it, `.cursio-part-`, the number of the process (ten digits at most), a dash and the number of the part (twenty at
+/// most), and a few to spare. The longest name that a disk takes is 255 bytes and a file may have it, and the part beside it carries the same name and more: a name with less room than this left is cut short
+/// in the part's name (`atomic_file::piece_stem`), where the whole of it was refused as `the name is not allowed` for a file that had a good name.
+const PART_ROOM: usize = 48;
+
+/// Makes the part of a fetch: a file under a name that begins with `start` and is free, beside the place. The part is this fetch's alone: one that a program still held when an earlier fetch of the file
+/// gave up is taken away later (`atomic_file::take_away`), and a name that this process used before would refuse every fetch of the file until then, so each part has a number. A name is taken all the same
+/// when a process that was cut off in the middle of a fetch had the number of this one (a Windows gives the number of a process that has ended to the next one that starts): what that one left is not
+/// taken away, for the parts of a process that runs are its own, so the name is stepped over and the person is not told of it. What comes from another computer is the person's, and is private until they
+/// say otherwise: the file that is made for it is not readable by others while it comes, nor after.
+fn make_part(folder: &Path, start: &str) -> io::Result<(PathBuf, File)> {
+    static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut taken = 0;
+    loop {
+        let part = folder.join(format!("{start}{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
+        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&part) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && taken < 1_000 => taken += 1,
+            opened => return opened.map(|file| (part, file)),
+        }
+    }
+}
+
 /// `fetch` with what the part of the file is written to: the file that was made for it, or a stand-in for a disk that has no room left (a test's).
 fn fetch_onto(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64), disk: &dyn Fn(File) -> Box<dyn Write>) -> Result<(), Failure> {
     let target = PathBuf::from(&plan.to);
     let (Some(folder), Some(name)) = (target.parent(), target.file_name().and_then(|name| name.to_str())) else {
         return Err(Failure::Said(tr_f!("{path} is not a place a file can go to.", path = plan.to)));
     };
-    // The part is this fetch's alone: one that a program still held when an earlier fetch of the file gave up is taken away later (`atomic_file::take_away`), and a name that this process
-    // used before would refuse every fetch of the file until then.
-    static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let part = folder.join(format!(".{name}.cursio-part-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
     // The part of an earlier fetch of this file that was cut off with its process (a kill, a crash, a power cut) is nobody's now, and stays in the person's folder for good.
-    crate::atomic_file::clear_pieces_of_dead(folder, &format!(".{name}.cursio-part-"));
-    // What comes from another computer is the person's, and is private until they say otherwise: the file that is made for it is
-    // not readable by others while it comes, nor after.
-    let mode = 0o600;
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(mode)
-        .open(&part)
+    let start = format!(".{}.cursio-part-", crate::atomic_file::piece_stem(name, PART_ROOM));
+    crate::atomic_file::clear_pieces_of_dead(folder, &start);
+    let (part, file) = make_part(folder, &start)
         .map_err(|error| Failure::Said(tr_f!("cannot write in {folder}: {why}", folder = folder.display(), why = crate::io_words::why(&error))))?;
     // A Windows does not take away a part that a program holds (a virus scanner that is looking at it): it is kept for the next write of the process to ask for again.
     let gone = |failure: Failure| {

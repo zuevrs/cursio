@@ -446,3 +446,105 @@ fn fetches_that_fail_over_and_over_under_a_holding_program_leave_no_handle_and_n
     assert!(after <= before + ROOM, "{line}: handles were left by {ROUNDS} rounds of fetches that failed");
     assert_eq!(parts, 0, "{line}: parts were left beside the file by {ROUNDS} rounds of fetches that failed");
 }
+
+/// The variable that says that a process of the test below is the one that has a number which an earlier process left parts under.
+const NUMBER: &str = "CURSIO_TRANSFER_HELD_PART_NUMBER";
+
+/// The work of the test below, in a process of its own, so that the first part it makes is the first of its number: it leaves in the folder of a fetch the parts that an earlier process with its
+/// number would have left (under the first numbers that a part has), fetches the file once, and says how that went.
+fn the_work_under_a_number_that_an_earlier_process_had() {
+    let world = World::new("fetch-held-number");
+    let number = std::process::id();
+    for part in 0..2 {
+        std::fs::write(world.dir().join(format!(".data.bin.cursio-part-{number}-{part}")), b"half of a file").unwrap();
+    }
+    let done = world.fetch(NEW, NEW.len(), &|| {}, Ends::Whole, &AtomicBool::new(false));
+    let put = std::fs::read(&world.target).ok().as_deref() == Some(NEW);
+    println!("FETCH {done:?} put {put}");
+}
+
+#[test]
+fn a_part_that_an_earlier_process_left_under_the_number_of_this_one_does_not_refuse_its_first_fetch() {
+    // Windows gives the number of a process that has ended to the next one that starts, so a process can have the number of one that was cut off in the middle of a fetch: what that one left is
+    // not taken away (the parts of a process that runs are its own), and its names are the first that this one makes.
+    if std::env::var_os(NUMBER).is_some() {
+        return the_work_under_a_number_that_an_earlier_process_had();
+    }
+    let module = module_path!().split_once("::").map_or(module_path!(), |(_, rest)| rest);
+    let program = std::env::current_exe().expect("the test program's own path");
+    let output = Command::new(program)
+        .env(NUMBER, "1")
+        .args([
+            "--exact",
+            &format!("{module}::a_part_that_an_earlier_process_left_under_the_number_of_this_one_does_not_refuse_its_first_fetch"),
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .output()
+        .expect("the test program runs itself");
+    let said = String::from_utf8_lossy(&output.stdout).to_string();
+    assert!(output.status.success(), "the child failed:\n{said}\n{}", String::from_utf8_lossy(&output.stderr));
+    let line = said.lines().find_map(|line| line.find("FETCH ").map(|at| &line[at..])).unwrap_or_else(|| panic!("no word of the fetch in:\n{said}"));
+    assert_eq!(line, "FETCH Ok(()) put true", "the first fetch of a process whose number an earlier one left parts under");
+}
+
+#[test]
+fn a_name_that_a_disk_takes_is_fetched_though_the_part_that_goes_with_it_has_a_longer_one() {
+    // The longest name is 255 bytes, and the part of a fetch carries the file's name with some more after it: a file of more than 233 letters was refused for `the name is not allowed`.
+    let gone = 2_000_000_001_u32;
+    let names = [
+        format!("{}.bin", "a".repeat(203)),
+        format!("{}.bin", "a".repeat(204)),
+        format!("{}.bin", "a".repeat(236)),
+        format!("{}.bin", "a".repeat(251)),
+        "\u{6570}".repeat(85),
+    ];
+    for name in names {
+        let mut world = World::empty("fetch-held-long");
+        world.target = world.dir().join(&name);
+        // What a process that was cut off left of a fetch of this file: the part that has the head of the name that a part has room for. The next fetch takes it away like any other.
+        let left = world.dir().join(format!(".{}.cursio-part-{gone}-3", crate::atomic_file::piece_stem(&name, PART_ROOM)));
+        std::fs::write(&left, b"half").unwrap();
+        let done = world.fetch(NEW, NEW.len(), &|| {}, Ends::Whole, &AtomicBool::new(false));
+        assert_eq!(done, Ok(()), "a name of {} bytes", name.len());
+        assert_eq!(std::fs::read(&world.target).unwrap(), NEW, "a name of {} bytes", name.len());
+        let mut every: Vec<String> = World::neighbours().into_iter().map(|(file, _)| file).collect();
+        every.push(name.clone());
+        every.sort();
+        assert_eq!(names_in(world.dir()), every, "a name of {} bytes: the file under its name, and of the fetch nothing beside it", name.len());
+    }
+}
+
+/// A far end that says there is a file at the place it is asked about, and does nothing else.
+struct Has(&'static str);
+
+impl Ssh for Has {
+    fn run(&self, _: &str) -> Result<Executed, String> {
+        Ok(Executed { code: 0, stdout: format!("file 12\nparent folder\npath {}\n{FAR_FACTS}", self.0), stderr: String::new() })
+    }
+
+    fn put(&self, _: &str, _: &mut dyn Read) -> Result<Executed, String> {
+        Err("nothing is sent".into())
+    }
+
+    fn get(&self, _: &str, _: &mut dyn Write) -> Result<Executed, String> {
+        Err("nothing is fetched".into())
+    }
+}
+
+#[test]
+fn a_far_name_that_windows_reads_as_another_name_is_refused_before_anything_is_fetched() {
+    // Windows takes the dots and the spaces off the end of a name: a file called `report.` there was put in place as `report` here, and said to be where `report.` is.
+    let world = World::empty("fetch-held-names");
+    for (path, can_be_planned) in [("/home/me/report.", false), ("/home/me/x.y.", false), ("/home/me/.env", true), ("/home/me/report.txt", true)] {
+        let planned = prepare_fetch(&Has(path), "me@devbox", path, world.dir());
+        match (can_be_planned, planned) {
+            (true, Ok(plan)) => assert_eq!(Path::new(&plan.to), world.dir().join(path.rsplit('/').next().unwrap()), "{path}"),
+            (false, Err(said)) => assert!(said.contains("has a name that cannot be a file here"), "{path}: {said}"),
+            (_, planned) => panic!("{path}: a plan that {} be made, and what was made: {planned:?}", if can_be_planned { "can" } else { "cannot" }),
+        }
+    }
+    let mut every: Vec<String> = World::neighbours().into_iter().map(|(file, _)| file).collect();
+    every.sort();
+    assert_eq!(names_in(world.dir()), every, "nothing was made in the folder");
+}
