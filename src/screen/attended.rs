@@ -129,6 +129,12 @@
 //!
 //! The module is built for tests until the window and the agent's door call it; the gate comes off with the first caller.
 
+// Until the window and the agent's door call the controller, only the tests read most of this, and a door that nothing opens does nothing.
+#![cfg_attr(
+    not(test),
+    expect(dead_code, unused_imports, reason = "the Thread's screen control and the agent's door call this when they are wired in; until then its tests read it")
+)]
+
 use crate::unpoisoned::Locked as _;
 use serde_json::{Map, Value, json};
 use std::sync::{Arc, Mutex};

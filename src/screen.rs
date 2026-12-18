@@ -21,8 +21,7 @@ mod tree;
 use tree::{AxNode, MOST_TREE_DEPTH, TreeSnapshot};
 
 // Attended window control: the one lease of the desktop, its controller, and the version-1 boundary that every adapter speaks (`screen/attended.rs`).
-// Built for the tests until the window and the agent's door call it; the gate comes off with the first caller.
-#[cfg(test)]
+// Nothing is lent until the host installs the one controller, so until then every door of it is closed.
 pub mod attended;
 
 pub const USAGE: &str = "\
