@@ -100,4 +100,6 @@ fn call(relay: &Relay, mut stream: UnixStream) {
 }
 
 #[cfg(test)]
+mod cli_tests;
+#[cfg(test)]
 mod tests;
