@@ -1,11 +1,12 @@
-//! A level of effort that only the model that is being changed to offers (`engine/model_wait.rs`). Droid says of its own model that `Changing this may also change the available Reasoning Effort
-//! options` (SEEN in its `session/new` of 2026-12-10, `src/vendors/traces/droid/droid_read.jsonl`, whose levels follow the model: `auto` has `none`, the other three), and it answers a change of
-//! the model with the whole new `configOptions`. A start by a profile (`--model B --effort max`) judged `max` against the levels of the model that the agent began in, A, which has only `low` and
-//! `high`: the level was left out with a line that said B does not offer it, and the Thread began at the agent's own level. Now the level waits for B's answer, is judged against the list that
-//! answer brings, and is asked before the first turn; the same for a Thread that is woken, which is asked for the model it had and then for its level. A refusal of the model, no answer, and an
-//! answer that lists nothing (Gemini's `{}`: it says that the call was taken, and nothing of what the model offers) leave the level judged against the list that there is, and no chip says a level
-//! that nobody offered. The stand-ins are the frames of those agents as the notes and recordings of this tree have them; no agent runs, so what a real server does with the next request in the
-//! model that was asked for is not shown here, only what is sent to it and what the Thread says.
+//! A level of effort that only the model that is being changed to offers (`engine/model_wait.rs`). Droid says of its model that `Changing this may also change the available Reasoning Effort
+//! options`, and lists the levels of each model (the recorded `session/new` in `src/vendors/traces/droid/droid_read.jsonl`: `auto` has `none`, `custom:Local-Flash-0` has `low`, `high` and
+//! `max`). The protocol answers `session/set_config_option` with the whole new `configOptions`; no recording of Droid has that answer yet, so it is the shape that the stand-ins here give it.
+//! A start by a profile (`--model B --effort max`) judged `max` against the levels of the model that the agent began in, A, which has only `low` and `high`: the level was left out with a line
+//! that said so, and the Thread began at the agent's own level. Now the level waits for B's answer, is judged against the list that answer brings, and is asked before the first turn; the same
+//! for a Thread that is woken, or begun again on another account, which is asked for the model it had and then for its level. A refusal of the model, no answer, and an answer that lists nothing
+//! (Gemini's `{}`: it says that the call was taken, and nothing of what the model offers) leave the level judged against the list that there is, and no chip says a level that nobody offered.
+//! The stand-ins are the frames of those agents as the recordings of this tree have them; no agent runs, so what a real server does with the next request in the model that was asked for is not
+//! shown here, only what is sent to it and what the Thread says.
 
 use super::dialect_helpers::{ends_turn, say, setting, thread_of, values};
 use super::gemini_dialect;
