@@ -1229,9 +1229,9 @@ impl Workspace {
             };
             let terminal = terminal.read(cx);
             let Some(log) = terminal.chat() else { continue };
-            // The last turn that was lived in the Thread, as its footer says how it came out: a turn that was too short to be seen at work is seen by it.
-            let last = log.items.iter().rev().find_map(|item| if let chat::Item::Footer { how, .. } = item { Some(*how) } else { None });
-            if log.working.is_some() || last.is_some() {
+            // The last turn of the Thread, as its own footer says how it came out: a turn that was too short to be seen at work is seen by it. The footer of a turn before it is not its end.
+            let turn = last_turn::last_turn(&log.items, log.history);
+            if log.working.is_some() || turn.how.is_some() {
                 one.worked = true;
             }
             let asking = log.asked().map(|ask| (ask.id.to_string(), ask.title.clone()));
@@ -1246,14 +1246,15 @@ impl Workspace {
                 }
                 _ => {}
             }
-            // How it ended: a turn that came out well is done, one that failed failed, one that was stopped could not go on, and a Thread that is over with no turn lived said nothing of its work.
-            let how = match last {
+            // How it ended: a turn that came out well is done, one that failed failed, one that was stopped could not go on, and a Thread that is over with no turn that ended (one that was cut says what it had said, and is
+            // no success) said nothing of its work. The words are those of that turn alone.
+            let how = match turn.how {
                 Some(chat::How::Fine) => Some(Ending::Done),
                 Some(chat::How::Failed) => Some(Ending::Failed),
                 Some(chat::How::Stopped) => Some(Ending::Blocked),
                 None => None,
             };
-            let said = log.items.last_said();
+            let said = turn.said(&log.items);
             if log.over {
                 one.ended = true;
                 match how {
@@ -1395,5 +1396,6 @@ fn delegate_piece(item: &Piece) -> DelegatePiece {
 // What the card of an assistant's background work asks of the triggers and the tasks (`assistant_notes_background.rs`).
 pub(super) mod wake;
 mod evidence;
+mod last_turn;
 #[cfg(all(test, feature = "offscreen"))]
 mod tests;

@@ -20,6 +20,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 mod background;
 mod evidence;
+mod late_turn;
 mod withdraw;
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.

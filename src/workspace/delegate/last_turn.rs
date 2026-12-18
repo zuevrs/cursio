@@ -1,0 +1,62 @@
+//! How the last turn of the Thread of a task stands, as the rows of the Thread say it (`Workspace::delegate_look_after`).
+//!
+//! A Thread that does a task can hold more than one turn: the one that it was given the task in, and those that come after it (a follow-up, a message that a person typed into it, a turn that a restart or the
+//! end of the program cut short). A look asks about the LAST of them only: whether a footer of its own ends it, and what it said. The footer of a turn before is no end of a turn that was begun after that footer
+//! and has none yet, and the words of a turn before are not the words of one that said nothing. Taken from the whole of the rows they made a turn that was cut look as if it came out well, and gave it the words
+//! of the turn before.
+//!
+//! A message of the person's that the agent has taken (`Item::User` that is not queued) is what begins a turn here, as it does for `chat::run_of`. A message that still waits for its turn begins nothing, so a turn
+//! that ended with another waiting behind it is told as it ended. What a replayed session told has no footers (`ChatLog::history`): its last turn is what comes after the last message of the person's in it.
+
+use crate::chat::{self, How, Item};
+
+/// The last turn of a Thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct LastTurn {
+    /// The first row of the turn.
+    pub(super) from: usize,
+    /// How a footer of its own says that it came out. None for a turn that was begun and has no footer yet (it goes on, it was cut, or the rows were told again after a restart), and in a Thread where no turn
+    /// was lived.
+    pub(super) how: Option<How>,
+}
+
+/// A message that the agent took: the turn that it answers has begun.
+fn is_taken(item: &Item) -> bool {
+    matches!(item, Item::User { queued: false, .. })
+}
+
+fn is_footer(item: &Item) -> bool {
+    matches!(item, Item::Footer { .. })
+}
+
+/// The last turn of the rows `items`, of which the first `history` were told again from a session (`ChatLog::history`).
+pub(super) fn last_turn(items: &[Item], history: usize) -> LastTurn {
+    let history = history.min(items.len());
+    // A turn that goes on begins after the last footer and after what was told again. A message that the agent took from there on began it, and the footer before it ended the turn before.
+    let after = chat::run_start(items, history);
+    if let Some(taken) = items[after..].iter().position(is_taken) {
+        return LastTurn { from: after + taken, how: None };
+    }
+    match after.checked_sub(1).map(|at| (at, &items[at])) {
+        // No message was taken after the last footer: it ends the last turn, which began after the footer before it.
+        Some((at, Item::Footer { how, .. })) => {
+            let from = items[..at].iter().rposition(is_footer).map_or(0, |before| before + 1).max(history.min(at));
+            LastTurn { from, how: Some(*how) }
+        }
+        // No turn was lived here: what a session told again is the Thread, and its last turn begins at the last message of the person's in it.
+        _ => LastTurn { from: items[..history].iter().rposition(is_taken).unwrap_or(0), how: None },
+    }
+}
+
+impl LastTurn {
+    /// What the turn said last, in words that are not blank: nothing that a turn before it said.
+    pub(super) fn said(&self, items: &[Item]) -> Option<String> {
+        items.get(self.from..)?.iter().rev().find_map(|item| match item {
+            Item::Said(text) if !text.trim().is_empty() => Some(text.clone()),
+            _ => None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;
