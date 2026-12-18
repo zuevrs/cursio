@@ -181,6 +181,16 @@ impl WindowsVoice {
         self.shared.want(0);
     }
 
+    /// What is being said, or waits to be, is let go of and silenced.
+    fn cut(&mut self) {
+        self.let_go();
+        // The room silences on its own thread and takes a moment to: until it has, what was said may still be heard (`audible`).
+        self.shared.silence_asked();
+        if self.send(Command::Silence).is_err() {
+            self.shared.silenced();
+        }
+    }
+
     /// A handle that a test waits on (`tests::Probe::settle`) for the room to have handled all that was asked.
     #[cfg(test)]
     fn probe(&mut self) -> tests::Probe {
@@ -211,7 +221,16 @@ impl Speaker for WindowsVoice {
     fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
         // What the person chose is read here, on the window's own thread, where it was set.
         let prefs = preferences();
-        let choice = self.choice(&prefs, text, language)?;
+        let choice = match self.choice(&prefs, text, language) {
+            Ok(choice) => choice,
+            Err(no) => {
+                // A text that no voice speaks takes the place of what is being said all the same: that does not go on, where nothing that knows of it is left to stop it.
+                if !self.shared.relay.is_quiet() {
+                    self.cut();
+                }
+                return Err(no);
+            }
+        };
         self.asked += 1;
         let seq = self.asked;
         self.shared.relay.begin(seq, id);
@@ -224,14 +243,8 @@ impl Speaker for WindowsVoice {
     }
 
     fn stop(&mut self, id: SpeechId) {
-        if !self.shared.relay.is_live(id) {
-            return;
-        }
-        self.let_go();
-        // The room silences on its own thread and takes a moment to: until it has, what was said may still be heard (`audible`).
-        self.shared.silence_asked();
-        if self.send(Command::Silence).is_err() {
-            self.shared.silenced();
+        if self.shared.relay.is_live(id) {
+            self.cut();
         }
     }
 

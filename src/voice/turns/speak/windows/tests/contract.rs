@@ -208,3 +208,77 @@ fn a_text_that_replaces_another_is_the_only_one_that_ends() {
     probe.settle();
     assert_eq!(voice.poll(), [(second, Spoke::Finished)]);
 }
+
+#[test]
+fn a_text_that_no_voice_speaks_still_ends_the_one_it_was_to_replace() {
+    let fake = Fake::default();
+    fake.lists(only_english());
+    let (mut voice, probe) = ready_over(&fake);
+    let (first, second, third) = (id(1), id(2), id(3));
+    voice.speak(first, "The build was checked first.", "").expect("a voice for it");
+    probe.settle();
+    let stream = fake.live().expect("being said");
+    // The room is held, as it is when the system is slow: the silence that is asked of it waits.
+    fake.hold_the_list();
+    voice.prepare();
+    fake.wait_until_listing();
+    assert_eq!(voice.speak(second, "Сначала проверили сборку.", ""), Err(NoVoice::Language("ru".into())));
+    assert!(!voice.busy(), "what was being said is let go of at once");
+    assert!(voice.audible(), "and it may be heard until the room has silenced it");
+    assert!(fake.live().is_some());
+    fake.release();
+    probe.settle();
+    assert!(fake.live().is_none(), "nothing goes on being said that nobody who knows of it is left to stop");
+    assert_eq!(fake.silences(), 1);
+    assert!(!voice.audible());
+    // What the engine tells late of it is nothing, then and after a text that is said.
+    fake.tell_late(stream);
+    probe.settle();
+    assert!(voice.poll().is_empty());
+    voice.speak(third, "The tests were run again.", "").expect("a voice for it");
+    probe.settle();
+    fake.tell_late(stream);
+    probe.settle();
+    assert!(voice.poll().is_empty());
+    assert!(voice.busy());
+    fake.finish();
+    probe.settle();
+    assert_eq!(voice.poll(), [(third, Spoke::Finished)]);
+}
+
+#[test]
+fn a_text_that_no_voice_speaks_is_not_followed_by_the_one_that_the_room_had_not_yet_begun() {
+    let fake = Fake::default();
+    fake.lists(only_english());
+    let (mut voice, probe) = ready_over(&fake);
+    // The room is held, as it is when the system is slow: the first text waits for it.
+    fake.hold_the_list();
+    voice.prepare();
+    fake.wait_until_listing();
+    let (first, second) = (id(1), id(2));
+    voice.speak(first, "The build was checked first.", "").expect("a voice for it");
+    assert_eq!(voice.speak(second, "Сначала проверили сборку.", ""), Err(NoVoice::Language("ru".into())));
+    assert!(!voice.busy());
+    fake.release();
+    probe.settle();
+    assert!(fake.said().is_empty(), "the text that waited is not said after the one that replaced it was refused");
+    assert!(voice.poll().is_empty());
+    assert!(!voice.audible());
+}
+
+#[test]
+fn a_text_that_no_voice_speaks_leaves_the_engine_alone_when_nothing_is_being_said() {
+    let fake = Fake::default();
+    fake.lists(only_english());
+    let (mut voice, probe) = ready_over(&fake);
+    let (first, second) = (id(1), id(2));
+    voice.speak(first, "The build was checked first.", "").expect("a voice for it");
+    probe.settle();
+    fake.finish();
+    probe.settle();
+    assert_eq!(voice.speak(second, "Сначала проверили сборку.", ""), Err(NoVoice::Language("ru".into())));
+    assert!(!voice.audible(), "nothing was being said, so nothing is waited for");
+    probe.settle();
+    assert_eq!(fake.silences(), 0);
+    assert_eq!(voice.poll(), [(first, Spoke::Finished)], "the end that was told is still told, once");
+}
