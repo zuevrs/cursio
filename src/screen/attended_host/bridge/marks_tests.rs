@@ -1,9 +1,10 @@
 //! What the strip rings of what the controller points at: the element of the request that is going on now, on the strip of the Thread that made it, and nothing else.
 //!
-//! Four layers, each over the one before. First `tell` on events made by hand, for every rule of it. Then the real controller over a fake window, joined to a strip the way the bridge
-//! joins it, so that the places and the order of the events are the controller's own. Then the whole bridge over an open assembly with a stand-in platform. Last the app's own wiring: the
-//! strip of the program, the press that the screen button makes, the station that takes it and the bridge that the station opens. There is no window, no input and no capture in any of
-//! them. The link to a Mac names no place for an element yet, so what a real Mac rings for a point is not shown here: the places are the fake window's.
+//! Five layers, each over the one before. First `tell` on events made by hand, for every rule of it. Then the real controller over a fake window, joined to a strip the way the bridge
+//! joins it, so that the places and the order of the events are the controller's own. Then the whole bridge over an open assembly with a stand-in platform. Then the app's own wiring: the
+//! strip of the program, the press that the screen button makes, the station that takes it and the bridge that the station opens. Last the Mac's own adapter, over a made-up window, under
+//! the same bridge (`real_mac`): the place that is rung for a point and the word for how a share ended are the adapter's own there, and the places in the layers before it are a stand-in's.
+//! There is no window, no input and no capture of this Mac in any of them.
 
 use super::*;
 use crate::screen::attended::fake::{Element, Fake};
@@ -932,7 +933,7 @@ fn a_share_from_its_yes_to_its_stop_is_told_to_the_strip_in_the_order_the_contro
     let scene = guarded();
     scene.bridge.request(scene.share());
     scene.point("Save");
-    // The link to a Mac does not carry the place of an element yet, so nothing is rung in this chain. When it does, this is the line to mend: the ring is then at the place the link named.
+    // The stand-in platform names no place for a point, so nothing is rung in this chain: where a real Mac's mark is rung is `real_mac`, below.
     assert_eq!(scene.marking(), None);
     scene.press("Save");
     scene.answers(true);
@@ -1061,30 +1062,32 @@ fn the_persons_hands_on_the_window_hold_the_share_and_drop_what_stood_and_going_
     assert_eq!(scene.given("act"), 0);
 }
 
+// A share that the platform let go of used to come to the strip as the person's stop whichever way it was taken back: `Standing` had no word for Escape twice. It has now, so the
+// two are told apart: a lease the platform says Escape took back is worded as that (`EndWhy::DoubleEscape`), and one it let go of any other way is still the person's stop.
 #[test]
-fn a_double_escape_comes_to_the_strip_as_the_platform_saying_the_lease_is_revoked_and_it_is_worded_as_the_persons_stop() {
-    let scene = guarded();
-    scene.bridge.request(scene.share());
-    scene.press("Save");
-    scene.answers(true);
-    scene.press("Save");
-    scene.bridge.heard(&pointed(THREAD, &button("Save", Some(place(10.0, 20.0, 80.0, 24.0)))));
-    assert!(scene.strip.live().asking.is_some() && scene.marking().is_some());
+fn a_lease_the_platform_lets_go_of_comes_to_the_strip_as_the_persons_stop_and_one_that_escape_twice_took_back_as_that() {
+    for (standing, why) in [(Standing::Revoked, ui::EndWhy::Person), (Standing::Escaped, ui::EndWhy::DoubleEscape)] {
+        let scene = guarded();
+        scene.bridge.request(scene.share());
+        scene.press("Save");
+        scene.answers(true);
+        scene.press("Save");
+        scene.bridge.heard(&pointed(THREAD, &button("Save", Some(place(10.0, 20.0, 80.0, 24.0)))));
+        assert!(scene.strip.live().asking.is_some() && scene.marking().is_some(), "{standing:?}");
 
-    // The platform says only that the lease was revoked, as it does for the stop button too: `Standing` has no word for which it was. The controller is told a stop, and the strip words it
-    // as the person's own. The words for Escape twice (`EndWhy::DoubleEscape`) are what the controller's own `Signal::Escape` comes to, and nothing of the app sends that yet: when it does, this
-    // is the line to mend.
-    scene.open.machine.stands(Standing::Revoked);
-    scene.open.live.poll();
-    assert!(matches!(scene.strip.step(), ui::Step::Ended(ref over) if over.why == ui::EndWhy::Person), "{:?}", scene.strip.step());
-    assert!(scene.open.live.controller().lease_of(THREAD).is_none());
-    assert!(scene.bridge.asks.locked().open.is_empty());
-    assert_eq!(scene.given("act"), 0);
-    // What waited for the person is taken back first, and the end is told once.
-    let told = scene.told.locked().clone();
-    let last_two: Vec<&str> = told.iter().rev().take(2).map(|(word, _)| *word).collect();
-    assert_eq!(last_two, ["ended", "withdrawn"], "{told:?}");
-    assert_eq!(told.iter().filter(|(_, shape)| shape == "ended Person").count(), 1, "{told:?}");
+        scene.open.machine.stands(standing);
+        scene.open.live.poll();
+        assert!(matches!(scene.strip.step(), ui::Step::Ended(ref over) if over.why == why), "{standing:?}: {:?}", scene.strip.step());
+        assert!(scene.open.live.controller().lease_of(THREAD).is_none(), "{standing:?}");
+        assert!(scene.bridge.asks.locked().open.is_empty(), "{standing:?}");
+        assert_eq!(scene.given("act"), 0, "{standing:?}");
+        // What waited for the person is taken back first, and the end is told once, whichever way it was.
+        let told = scene.told.locked().clone();
+        let last_two: Vec<&str> = told.iter().rev().take(2).map(|(word, _)| *word).collect();
+        assert_eq!(last_two, ["ended", "withdrawn"], "{standing:?}: {told:?}");
+        let ends = told.iter().filter(|(_, shape)| shape.starts_with("ended ")).count();
+        assert_eq!(ends, 1, "{standing:?}: {told:?}");
+    }
 }
 
 /// What brings a share to one of the states that a stop is pressed in.
@@ -1234,4 +1237,161 @@ fn a_press_on_the_screen_button_goes_by_the_connected_station_and_the_bridge_to_
     assert!(!wired.station.is_open(), "the lease is over and so is what the Go opened");
     assert!(ui::connected(), "the strip stays joined for the next Go");
     assert!(!wired.press(ui::Intent::Stop), "a stop of a share that is over asks nothing");
+}
+
+// ---- the Mac's own adapter, over a made-up window, under the same bridge ------------------------------------------------------------------
+
+/// The one test that has the Mac's adapter itself under the strip. Everything between them is the app's own: the platform of the host over the adapter (its session, its interlock and its
+/// takeover are the real ones; the window, the keys and the accessibility tree are made up), the link, the controller, the agent's adapter, the bridge and the model of the strip. What is
+/// not in it is the operating system: no window, key, screen or permission of this Mac is touched, and nothing is drawn.
+#[cfg(target_os = "macos")]
+mod real_mac {
+    use super::*;
+    use crate::screen::attended_host::mac::Staged;
+    use crate::screen::attended_host::tests::opened_over;
+    use crate::screen::attended_mac::tests::{STAGE_WINDOW, Stage};
+
+    struct Over {
+        live: Arc<attended::Live>,
+        stage: Arc<Stage>,
+        strip: Arc<Own>,
+        bridge: Arc<Bridge>,
+        _alone: MutexGuard<'static, ()>,
+    }
+
+    impl Drop for Over {
+        fn drop(&mut self) {
+            uninstall();
+        }
+    }
+
+    fn over() -> Over {
+        let stage = Arc::new(Stage::new());
+        let policy: Arc<dyn Adapter> = Arc::new(|_: &Value| Response::yes("allowed").to_value());
+        let (live, alone) = opened_over(Arc::new(Staged(stage.clone())), policy);
+        live.thread_began(THREAD, "claude", &initialize(), true).expect("the Thread is bound");
+        let strip = Arc::new(Own(Mutex::new(ui::Ui::new())));
+        let bridge = Bridge::new(live.clone(), strip.clone(), inline());
+        Over { live, stage, strip, bridge, _alone: alone }
+    }
+
+    /// The handle, in what the agent was given, of the element called `name` wherever it stands in the tree.
+    fn handle_of(node: &Value, name: &str) -> Option<Value> {
+        if node["name"] == name {
+            return Some(node["id"].clone());
+        }
+        node["children"].as_array()?.iter().find_map(|child| handle_of(child, name))
+    }
+
+    impl Over {
+        /// The person chooses the window and presses Show.
+        fn share(&self) {
+            let request = {
+                let mut strip = self.strip.0.locked();
+                let scope = ui::Scope::Window { id: STAGE_WINDOW, app: "Fixture App".to_string(), title: "Fixture Window".to_string() };
+                strip.choose(THREAD, recipient(), scope, ui::Asked::Person).expect("a window may be chosen");
+                strip.intend(ui::Intent::Share).expect("the share asks")
+            };
+            self.bridge.request(request);
+        }
+
+        fn call(&self, arguments: Value) -> (Value, bool) {
+            said(&self.live.call(THREAD, &arguments))
+        }
+
+        /// The agent looks: the frame it was given, and the handle of the element called `name`.
+        fn look(&self, name: &str) -> (Value, Value) {
+            let (looked, was_error) = self.call(json!({ "op": "preview" }));
+            assert!(!was_error, "{looked}");
+            let id = handle_of(&looked["tree"]["root"], name).unwrap_or_else(|| panic!("{name} is in the tree: {looked}"));
+            (looked["tree"]["frame"].clone(), id)
+        }
+
+        fn show(&self, frame: &Value, id: &Value) -> (Value, bool) {
+            self.call(json!({ "op": "show", "frame": frame, "selector": { "id": id } }))
+        }
+
+        fn marking(&self) -> Option<ui::Highlight> {
+            self.strip.live().marking
+        }
+
+        fn ended(&self) -> Option<ui::EndWhy> {
+            match self.strip.step() {
+                ui::Step::Ended(over) => Some(over.why),
+                _ => None,
+            }
+        }
+    }
+
+    #[test]
+    fn the_macs_own_place_for_a_point_is_rung_and_its_own_word_for_how_a_share_ended_reaches_the_strip() {
+        let over = over();
+        over.share();
+
+        // A window that changed since the agent looked is not pointed at from the old look: the adapter refuses and nothing is rung.
+        let (old, save) = over.look("Save");
+        over.stage.rename("Save", "Save as");
+        let (refused, _) = over.show(&old, &save);
+        assert_eq!((refused["ok"].clone(), refused["evidence"]["code"].clone()), (json!(false), json!("stale")), "{refused}");
+        assert_eq!(over.marking(), None);
+        over.stage.rename("Save as", "Save");
+
+        // The point after a look is rung where the Mac put its mark: the place of the element on the screens, in points, and the same one that the adapter gave.
+        let (frame, save) = over.look("Save");
+        let (pointed, was_error) = over.show(&frame, &save);
+        assert!(!was_error && pointed["ok"] == true, "{pointed}");
+        assert_eq!(over.marking(), Some(ring((120.0, 240.0, 80.0, 28.0), "Save")));
+        let told = pointed.to_string();
+        assert!(!told.contains("120") && !told.contains("240") && !told.contains("rect"), "the agent is not told where: {told}");
+
+        // A person who drags the window while the ring is on: the next point is rung where the element is now, not where it was.
+        over.stage.move_window(30.0);
+        let (frame, save) = over.look("Save");
+        assert_eq!(over.show(&frame, &save).0["ok"], true);
+        assert_eq!(over.marking(), Some(ring((150.0, 240.0, 80.0, 28.0), "Save")));
+
+        // A press on a lease for looking asks the person once for the right to work; their yes replaces the lease, and the press is then the adapter's own and takes the ring off.
+        let press = |frame: &Value, save: &Value| over.call(json!({ "op": "act", "frame": frame, "selector": { "id": save }, "action": { "kind": "press" } }));
+        let (frame, save) = over.look("Save");
+        assert_eq!(press(&frame, &save).0["ok"], false);
+        let ask = over.strip.live().asking.expect("the person is asked for the right to work");
+        over.bridge.request(over.strip.press(ui::Intent::Allow(ask.id)).expect("an answer asks"));
+        let (frame, save) = over.look("Save");
+        let (done, _) = press(&frame, &save);
+        assert_eq!(done["ok"], true, "{done}");
+        assert_eq!(over.marking(), None);
+
+        // No place is asked of the Mac, and none is given to it, for anything that was done: not for a look, a point or a press.
+        assert!(over.stage.asked().iter().any(|request| request["op"] == "act"), "the press reached the adapter");
+        for request in over.stage.asked() {
+            let carried = request.to_string();
+            for place in ["\"x\"", "\"y\"", "\"at\"", "\"rect\"", "\"point\"", "\"screen\""] {
+                assert!(!carried.contains(place), "{place}: {carried}");
+            }
+        }
+
+        // Escape twice, heard by the adapter's own takeover, is a share that ended as that. Nothing of the ring or of a question is left.
+        over.stage.press_escape();
+        over.stage.wait(100);
+        over.stage.press_escape();
+        assert_eq!(over.stage.state_and_cause(), (crate::screen::attended_mac::State::Revoked, true));
+        over.live.poll();
+        assert_eq!(over.ended(), Some(ui::EndWhy::DoubleEscape), "{:?}", over.strip.step());
+        assert!(over.live.controller().lease_of(THREAD).is_none());
+        let (late, _) = over.call(json!({ "op": "preview" }));
+        assert_eq!(late["ok"], false, "{late}");
+
+        // The stop button of the strip is the person's stop, and it is not Escape.
+        over.strip.0.locked().dismiss();
+        over.share();
+        let (frame, save) = over.look("Save");
+        assert_eq!(over.show(&frame, &save).0["ok"], true);
+        assert!(over.marking().is_some());
+        let stop = over.strip.press(ui::Intent::Stop).expect("a stop asks while it goes on");
+        over.bridge.request(stop);
+        assert_eq!(over.ended(), Some(ui::EndWhy::Person), "{:?}", over.strip.step());
+        assert!(!over.stage.state_and_cause().1, "the adapter holds no Escape for what the stop button did: {:?}", over.stage.state_and_cause());
+        over.live.poll();
+        assert_eq!(over.ended(), Some(ui::EndWhy::Person), "the poll that follows does not make it Escape: {:?}", over.strip.step());
+    }
 }

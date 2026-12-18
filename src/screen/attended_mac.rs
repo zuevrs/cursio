@@ -436,11 +436,14 @@ struct Cell {
     may_resume: bool,
     /// When the lease began to run (it was armed, or went on), on the clock of the module.
     since_ms: u64,
+    /// Whether it was Esc twice that took the lease back (and not the stop button), kept beside `Revoked` so that the person's own word for it can be told. Only a lease that was
+    /// taken back has it, and the first way it was taken back is the one that stays.
+    escaped: bool,
 }
 
 impl Interlock {
     fn new() -> Interlock {
-        Interlock { cell: Mutex::new(Cell { state: State::Idle, epoch: 0, may_resume: false, since_ms: 0 }) }
+        Interlock { cell: Mutex::new(Cell { state: State::Idle, epoch: 0, may_resume: false, since_ms: 0, escaped: false }) }
     }
 
     fn cell(&self) -> MutexGuard<'_, Cell> {
@@ -453,6 +456,12 @@ impl Interlock {
         (cell.state, cell.epoch)
     }
 
+    /// Where the lease stands, and whether it was Esc twice that took it back: both in one look, so that a new lease cannot come between them.
+    fn read_with_cause(&self) -> (State, bool) {
+        let cell = self.cell();
+        (cell.state, cell.state == State::Revoked && cell.escaped)
+    }
+
     /// A new lease. Only from nothing, or from one that the person took back (and so said yes again).
     fn arm(&self, now_ms: u64) -> Result<(), State> {
         let mut cell = self.cell();
@@ -462,6 +471,7 @@ impl Interlock {
                 cell.epoch += 1;
                 cell.may_resume = false;
                 cell.since_ms = now_ms;
+                cell.escaped = false;
                 Ok(())
             }
             other => Err(other),
@@ -484,6 +494,7 @@ impl Interlock {
             cell.state = State::Idle;
             cell.epoch += 1;
             cell.may_resume = false;
+            cell.escaped = false;
         }
         cell.state
     }
@@ -492,6 +503,18 @@ impl Interlock {
     fn revoke(&self) -> State {
         let mut cell = self.cell();
         if cell.state != State::Idle {
+            cell.state = State::Revoked;
+            cell.epoch += 1;
+            cell.may_resume = false;
+        }
+        cell.state
+    }
+
+    /// The person pressed Esc twice: taken back for good exactly as `revoke` does it, and the way it was done is kept. A lease that was taken back already keeps the way it was.
+    fn revoke_by_escape(&self) -> State {
+        let mut cell = self.cell();
+        if cell.state != State::Idle {
+            cell.escaped = cell.escaped || cell.state != State::Revoked;
             cell.state = State::Revoked;
             cell.epoch += 1;
             cell.may_resume = false;
@@ -616,7 +639,7 @@ impl Takeover {
         }
         // Esc twice takes everything back, from a lease that runs and from one that waits, in the first moments too, and whichever
         // program has the keyboard: it is asked before anything else, and nothing about the window or the focus is.
-        if input.kind == Kind::KeyDown && input.key == KEY_ESCAPE && self.is_second_escape(now_ms) && interlock.revoke() == State::Revoked {
+        if input.kind == Kind::KeyDown && input.key == KEY_ESCAPE && self.is_second_escape(now_ms) && interlock.revoke_by_escape() == State::Revoked {
             return Heard::Revoked;
         }
         let Some(since) = interlock.running_since() else {
@@ -990,6 +1013,11 @@ pub(crate) fn disarm() {
 /// Where the lease stands, for the mark that tells the person.
 pub(crate) fn state() -> State {
     INTERLOCK.read().0
+}
+
+/// Where the lease stands, and whether it was Esc twice that took it back: the host says which of its words the person is told.
+pub(crate) fn state_and_cause() -> (State, bool) {
+    INTERLOCK.read_with_cause()
 }
 
 /// The person takes the control back for good (a stop button, say): nothing is served until the host arms a new lease. It never waits for
@@ -1709,6 +1737,11 @@ fn show(session: &mut Session, mac: &impl Mac, request: &Request) -> Result<Valu
     let (_, epoch) = interlock.read();
     let window = live_window(&armed, mac, &session.registry)?;
     let seen = look(&armed, mac, &window, epoch)?;
+    // A point is at the element of the look the agent read, as a press is: a window that has changed since is not pointed at from the old look, and what the host rings is
+    // what the host was asked to ring.
+    if request.frame.as_deref() != Some(seen.frame.as_str()) {
+        return Err(Refusal::Stale);
+    }
     let (entry, node) = find(&seen, selector)?;
     let now = scene(mac)?;
     seeable(&window, &seen, entry, &now)?;
@@ -2204,7 +2237,7 @@ fn process_started(pid: i32) -> Option<u64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The names and words of the fixture are made up: no window, name or text of a person is in any of it.
@@ -2214,7 +2247,7 @@ mod tests {
     const FIXTURE_STARTED: u64 = 1_700_000_000_000_000;
 
     /// A change of the made-up app that a test lets happen at a moment of its choosing.
-    type Change = Box<dyn FnOnce(&mut Fixture)>;
+    type Change = Box<dyn FnOnce(&mut Fixture) + Send>;
 
     /// A window of an app that does not exist, with a small form in it, and a record of what was done to it.
     struct Fixture {
@@ -2640,6 +2673,115 @@ mod tests {
             let frame = self.frame();
             let request = self.request("act", json!({ "frame": frame, "selector": selector, "action": "press" }));
             self.ask(request)
+        }
+
+        /// A show of the element `selector` names, on the look that has just been taken: the frame the agent would have to point with.
+        fn show(&mut self, selector: Value) -> Value {
+            let frame = self.frame();
+            let request = self.request("show", json!({ "frame": frame, "selector": selector }));
+            self.ask(request)
+        }
+    }
+
+    /// The adapter over the made-up window, with a session of its own and a lock on the person's hands of its own (not the app's): for the tests of whatever is joined to the adapter,
+    /// so that they ask the adapter as the app does, and hear the keys as its tap does, with no real window, key, screen or session of the app anywhere in it.
+    pub(crate) struct Stage {
+        run: Mutex<(Session, Fixture)>,
+        interlock: Arc<Interlock>,
+        takeover: Mutex<Takeover>,
+        /// Every request the door was given, as the host wrote it.
+        asked: Mutex<Vec<Value>>,
+    }
+
+    /// The window of the made-up app, by the number that the host picks it with.
+    pub(crate) const STAGE_WINDOW: u32 = FIXTURE_WINDOW;
+
+    impl Stage {
+        pub(crate) fn new() -> Stage {
+            let interlock = Arc::new(Interlock::new());
+            let fixture = Fixture::new();
+            let takeover = Takeover::new(i64::from(fixture.own_pid));
+            Stage { run: Mutex::new((Session::new(interlock.clone()), fixture)), interlock, takeover: Mutex::new(takeover), asked: Mutex::new(Vec::new()) }
+        }
+
+        fn run(&self) -> MutexGuard<'_, (Session, Fixture)> {
+            self.run.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        /// One request, served as the door of the app serves it.
+        pub(crate) fn call(&self, request: &Value) -> Value {
+            self.asked.lock().unwrap_or_else(PoisonError::into_inner).push(request.clone());
+            let mut run = self.run();
+            let (session, fixture) = &mut *run;
+            guarded(session, fixture, request)
+        }
+
+        /// What the door was given, in order.
+        pub(crate) fn asked(&self) -> Vec<Value> {
+            self.asked.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        }
+
+        pub(crate) fn pick(&self, window: u32) -> Result<Bound, String> {
+            let mut run = self.run();
+            let (session, fixture) = &mut *run;
+            bind_in(session, fixture, window).map_err(|why| why.words())
+        }
+
+        pub(crate) fn arm(&self, grant: Grant) -> Result<(), String> {
+            let mut run = self.run();
+            let (session, fixture) = &mut *run;
+            arm_in(session, fixture, grant).map_err(|why| why.words())
+        }
+
+        pub(crate) fn disarm(&self) {
+            self.interlock.stop();
+            let mut run = self.run();
+            let (session, fixture) = &mut *run;
+            stop_in(session, fixture);
+        }
+
+        pub(crate) fn revoke(&self) -> State {
+            self.interlock.revoke()
+        }
+
+        pub(crate) fn allow_resume(&self) {
+            self.interlock.allow_resume();
+        }
+
+        pub(crate) fn state_and_cause(&self) -> (State, bool) {
+            self.interlock.read_with_cause()
+        }
+
+        /// An Esc of the person's, down, on the hardware: the tap that watches the keys hears it at the time the made-up window has now.
+        pub(crate) fn press_escape(&self) {
+            let now = self.run().1.clock;
+            let key = Input { kind: Kind::KeyDown, from_pid: 0, mark: 0, key: KEY_ESCAPE, moved: 0.0 };
+            self.takeover.lock().unwrap_or_else(PoisonError::into_inner).hear(key, now, &self.interlock);
+        }
+
+        /// Time goes on for the made-up window, and so for the keys that are counted against each other.
+        pub(crate) fn wait(&self, ms: u64) {
+            self.run().1.clock += ms;
+        }
+
+        /// A new build of the app calls the element `from` by another name: what was seen of the window is old, and what the agent holds of it points at something else.
+        pub(crate) fn rename(&self, from: &str, to: &str) {
+            fn retitle(nodes: &mut [AxNode], from: &str, to: &str) {
+                for node in nodes {
+                    if node.title == from {
+                        node.title = to.into();
+                    }
+                    retitle(&mut node.children, from, to);
+                }
+            }
+            for tree in self.run().1.trees.values_mut() {
+                retitle(tree, from, to);
+            }
+        }
+
+        /// The person drags the window `dx` points to the right: its elements go with it, and nothing about them is changed in the window.
+        pub(crate) fn move_window(&self, dx: f64) {
+            self.run().1.move_window(FIXTURE_WINDOW, dx);
         }
     }
 
@@ -3411,8 +3553,7 @@ mod tests {
         // A lease for looking only is enough.
         let mut rig = Rig::armed(false);
         assert_eq!(highlight(), None, "nothing is shown by an adapter that was not armed");
-        let request = rig.request("show", json!({ "selector": { "role": "AXButton", "label": "Save" } }));
-        let reply = rig.ask(request);
+        let reply = rig.show(json!({ "role": "AXButton", "label": "Save" }));
         assert_eq!(reply["ok"], true, "{reply}");
         let shown = &reply["evidence"]["highlight"];
         assert_eq!(shown["screen"], json!([120.0, 240.0, 80.0, 28.0]));
@@ -3433,8 +3574,7 @@ mod tests {
     fn a_highlight_goes_when_the_lease_is_paused_stopped_or_taken_back() {
         for end in ["pause", "stop", "revoke"] {
             let mut rig = Rig::armed(true);
-            let request = rig.request("show", json!({ "selector": { "ref": 5 } }));
-            assert_eq!(rig.ask(request)["ok"], true);
+            assert_eq!(rig.show(json!({ "ref": 5 }))["ok"], true);
             assert!(highlight_in(&rig.session, &rig.fixture).is_some());
             if end == "revoke" {
                 rig.session.interlock.revoke();
@@ -3446,8 +3586,7 @@ mod tests {
         // A new one takes the place of the old.
         let mut rig = Rig::armed(true);
         for label in [5, 6] {
-            let request = rig.request("show", json!({ "selector": { "ref": label } }));
-            rig.ask(request);
+            rig.show(json!({ "ref": label }));
         }
         assert_eq!(highlight_in(&rig.session, &rig.fixture).map(|mark| mark.label), Some("Remove".to_string()));
     }
@@ -3456,9 +3595,10 @@ mod tests {
     fn a_show_needs_a_selector_and_an_element_that_can_be_seen() {
         let mut rig = Rig::armed(false);
         assert_eq!(code(&rig.ask(rig.request("show", json!({})))), "bad_request");
-        assert_eq!(code(&rig.ask(rig.request("show", json!({ "selector": { "ref": 99 } })))), "no_element");
+        assert_eq!(code(&rig.show(json!({ "ref": 99 }))), "no_element");
         rig.fixture.put_in_front(90, (100.0, 200.0, 300.0, 100.0), 1.0);
-        let covered = rig.request("show", json!({ "selector": { "ref": 5 } }));
+        let frame = rig.frame();
+        let covered = rig.request("show", json!({ "frame": frame, "selector": { "ref": 5 } }));
         assert_eq!(code(&rig.ask(covered.clone())), "occluded");
         assert_eq!(highlight_in(&rig.session, &rig.fixture), None);
         // A window that does not have the keyboard can still be shown where it is seen, and is not paused for it.
@@ -3468,6 +3608,29 @@ mod tests {
         assert_eq!(state_of(&rig), State::Running);
         rig.ask(rig.request("pause", json!({})));
         assert_eq!(code(&rig.ask(covered)), "paused");
+    }
+
+    #[test]
+    fn a_show_tells_its_place_in_points_of_the_screens_as_one_whatever_the_screen_or_its_scale_and_refuses_a_scale_that_is_not_known() {
+        for scale in [1.0, 2.0, 3.0] {
+            // A screen to the left of the main one, with the window dragged onto it: the places there are negative, and the scale is the screen's own.
+            let mut rig = Rig::armed(false);
+            rig.fixture.displays.push(Display { id: 2, x: -2400.0, y: 0.0, width: 2400.0, height: 1080.0, scale });
+            rig.fixture.move_window(FIXTURE_WINDOW, -2000.0);
+            let reply = rig.show(json!({ "ref": 5 }));
+            assert_eq!(reply["ok"], true, "scale {scale}: {reply}");
+            let shown = &reply["evidence"]["highlight"];
+            assert_eq!(shown["screen"], json!([-1880.0, 240.0, 80.0, 28.0]), "scale {scale}: points are points, whatever the pixels");
+            assert_eq!(shown["at"], json!([20.0, 160.0, 80.0, 28.0]), "scale {scale}: its place in its window goes with the window");
+        }
+        // A screen whose scale the system cannot tell is not one that anything is pointed at on.
+        let mut rig = Rig::armed(false);
+        rig.fixture.displays.push(Display { id: 2, x: -2400.0, y: 0.0, width: 2400.0, height: 1080.0, scale: 0.0 });
+        rig.fixture.move_window(FIXTURE_WINDOW, -2000.0);
+        let frame = rig.frame();
+        let reply = rig.ask(rig.request("show", json!({ "frame": frame, "selector": { "ref": 5 } })));
+        assert_eq!((reply["ok"].clone(), code(&reply)), (json!(false), Refusal::DisplayChanged.code()), "{reply}");
+        assert_eq!(highlight_in(&rig.session, &rig.fixture), None);
     }
 
     #[test]
@@ -3995,6 +4158,41 @@ mod tests {
     }
 
     #[test]
+    fn how_the_lease_was_taken_back_stays_with_it_so_that_esc_twice_and_the_stop_button_are_told_apart() {
+        let mut rig = Rig::armed(true);
+        let interlock = rig.session.interlock.clone();
+        assert_eq!(interlock.read_with_cause(), (State::Running, false));
+        interlock.pause(Why::Manual);
+        assert_eq!(interlock.read_with_cause(), (State::Paused(Why::Manual), false), "a hold is not a way of being taken back");
+
+        let mut takeover = settled(&mut rig);
+        let at = rig.fixture.clock;
+        takeover.hear(escape(), at, &interlock);
+        assert_eq!(takeover.hear(escape(), at + 100, &interlock), Heard::Revoked);
+        assert_eq!(interlock.read_with_cause(), (State::Revoked, true), "Esc twice");
+        interlock.revoke();
+        assert_eq!(interlock.read_with_cause(), (State::Revoked, true), "the first way it was taken back is the one that stays");
+
+        // A new yes is a new lease with no cause, and the stop button takes that one back as the stop button.
+        arm_in(&mut rig.session, &mut rig.fixture, grant(&rig.bound, true)).expect("a new yes arms it again");
+        assert_eq!(interlock.read_with_cause(), (State::Running, false));
+        assert_eq!(interlock.revoke(), State::Revoked);
+        assert_eq!(interlock.read_with_cause(), (State::Revoked, false), "the stop button");
+        assert_eq!(interlock.revoke_by_escape(), State::Revoked);
+        assert_eq!(interlock.read_with_cause(), (State::Revoked, false), "Esc twice after the stop button does not make it one");
+
+        // Ending the lease takes the cause away with it, and with nothing armed there is nothing to be taken back.
+        let mut rig = Rig::armed(true);
+        let interlock = rig.session.interlock.clone();
+        assert_eq!(interlock.revoke_by_escape(), State::Revoked);
+        rig.ask(rig.request("stop", json!({})));
+        assert_eq!(interlock.read_with_cause(), (State::Idle, false));
+        let idle = Interlock::new();
+        assert_eq!(idle.revoke_by_escape(), State::Idle);
+        assert_eq!(idle.read_with_cause(), (State::Idle, false));
+    }
+
+    #[test]
     fn esc_twice_works_for_any_pause_in_the_first_moments_and_whichever_app_has_the_keyboard() {
         for why in [Why::Asked, Why::Manual, Why::Focus] {
             let mut rig = Rig::armed(true);
@@ -4030,7 +4228,7 @@ mod tests {
     fn what_was_asked_and_is_waiting_is_dropped_when_everything_is_taken_back() {
         let mut rig = Rig::armed(true);
         let frame = rig.frame();
-        let shown = rig.request("show", json!({ "selector": { "ref": 5 } }));
+        let shown = rig.request("show", json!({ "frame": frame.clone(), "selector": { "ref": 5 } }));
         assert_eq!(rig.ask(shown)["ok"], true);
         assert!(highlight_in(&rig.session, &rig.fixture).is_some());
         let queued: Vec<Value> = (0..3)
@@ -4133,7 +4331,7 @@ mod tests {
         let save = json!({ "role": "AXButton", "label": "Save" });
         vec![
             ("preview", rig.request("preview", json!({}))),
-            ("show", rig.request("show", json!({ "selector": { "ref": 5 } }))),
+            ("show", rig.request("show", json!({ "frame": frame, "selector": { "ref": 5 } }))),
             ("act", rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }))),
             ("replay", rig.request("replay", json!({ "frame": frame, "selector": save, "action": "press" }))),
         ]
@@ -4258,7 +4456,8 @@ mod tests {
                 |f| f.front = Some(Front { name: "Other App".into(), bundle: None, pid: Some(9999) }),
                 ["", "", "paused"],
             ),
-            ("the screens were set up again", |f| f.displays[0].scale = 1.0, ["", "", "stale_frame"]),
+            // A point is of the look that was read, as a press is: the screens that are not the ones of that look are refused for both.
+            ("the screens were set up again", |f| f.displays[0].scale = 1.0, ["", "stale_frame", "stale_frame"]),
         ];
         for (what, change, wanted) in cases {
             let mut rig = Rig::armed(true);

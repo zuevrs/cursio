@@ -56,6 +56,8 @@ pub enum Standing {
     Running,
     Paused(PausedBy),
     Revoked,
+    /// Taken back by the person pressing Escape twice, which the platform counted itself, and not by the stop button: the lease is just as gone, and it is told as what it was.
+    Escaped,
 }
 
 /// Who held the platform's lease back.
@@ -305,6 +307,7 @@ impl Live {
             Standing::Paused(PausedBy::Manual) => self.controller.signal(Signal::ManualInput),
             Standing::Paused(PausedBy::Focus) => self.controller.signal(Signal::FocusLost),
             Standing::Revoked | Standing::Idle => self.controller.signal(Signal::Stop),
+            Standing::Escaped => self.controller.signal(Signal::EscapeTwice),
             Standing::Paused(PausedBy::Asked) | Standing::Running => false,
         };
     }

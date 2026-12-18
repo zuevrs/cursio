@@ -106,6 +106,24 @@ fn a_request_in_the_middle_of_things_is_not_carried_out_after_the_person_acted()
 }
 
 #[test]
+fn two_escapes_the_platform_counted_take_the_lease_away_as_firmly_as_the_stop_button_and_are_told_as_what_they_were() {
+    for (signal, ended_as, logged) in [(Signal::EscapeTwice, "Escape", "double Escape"), (Signal::Stop, "Stopped", "stop")] {
+        let rig = Rig::new();
+        let grant = rig.grant(THREAD, Authority::Do);
+        let seen = rig.look(THREAD, &grant);
+        assert!(rig.controller.signal(signal.clone()), "{signal:?}");
+        assert!(!rig.controller.signal(signal.clone()), "{signal:?}: a lease that is over is not taken away twice");
+        assert_eq!(rig.fake.stops(), 1, "{signal:?}: the backend dropped what it had queued");
+        let refused = rig.click(THREAD, &grant, &seen["frame"], "Save");
+        assert_eq!(code(&refused), "revoked", "{signal:?}: {refused}");
+        assert!(rig.fake.clicks().is_empty(), "{signal:?}: nothing was done after it");
+        let ends: Vec<String> = rig.told().iter().filter_map(|event| if let Event::Ended { why, .. } = event { Some(format!("{why:?}")) } else { None }).collect();
+        assert_eq!(ends, [ended_as], "{signal:?}: told once, as what it was");
+        assert!(rig.logged().contains(&format!("lease taken away ({logged})")), "{signal:?}: {}", rig.logged());
+    }
+}
+
+#[test]
 fn two_escapes_in_quick_succession_take_the_lease_away_and_one_does_not() {
     let rig = Rig::new();
     let grant = rig.grant(THREAD, Authority::Do);

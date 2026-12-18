@@ -222,15 +222,114 @@ fn a_press_says_which_element_it_pressed() {
     assert!(said.get("frame").is_none(), "what was seen before the press is not what the window shows now");
 }
 
-#[test]
-fn pointing_is_said_and_the_place_to_draw_is_not() {
-    let (mac, _) = mac_that_says(json!({ "ok": true, "reason": "", "evidence": { "state": "running", "highlight": { "x": 123.0, "y": 456.0, "label": "Save" } } }));
+/// A point at the Save button of a window that stands at 100,200: the Mac names the element, where it is in its window (`at`) and where its mark is on the screens (`screen`).
+fn pointed_to(screen: Value, secure: Option<bool>) -> Value {
+    let mut mark = json!({
+        "ref": 2, "role": "AXButton", "label": "Save", "enabled": true, "can_press": true, "at": [10, 8, 60, 24], "screen": screen, "for_ms": 5000,
+    });
+    if let Some(secure) = secure {
+        mark["secure"] = json!(secure);
+    }
+    json!({ "ok": true, "reason": "", "evidence": { "state": "running", "highlight": mark } })
+}
+
+fn point_at(reply: Value) -> Value {
+    let (mac, asked) = mac_that_says(reply);
     let request = json!({ "v": 1, "op": "show", "lease": "lease-1", "window": "w1", "generation": "g1", "frame": "f1.0", "selector": { "ref": "2" } });
     let said = mac.handle(&call(request, &host(Caller::Agent, true)));
+    assert_eq!(asked.locked().len(), 1, "one point is one question to the Mac");
+    said
+}
+
+// The place of a point was not given on, and the person was not shown where the agent pointed; now it is, with the element it is of, and only so.
+#[test]
+fn pointing_is_said_with_the_element_and_where_its_mark_is_and_with_no_other_place() {
+    let said = point_at(pointed_to(json!([110.0, 208.0, 60.0, 24.0]), Some(false)));
     assert_eq!(said["ok"], true, "{said}");
     assert_eq!(said["evidence"]["pointed"], true);
+    assert_eq!(
+        said["evidence"]["target"],
+        json!({ "ref": "2", "role": "AXButton", "name": "Save", "enabled": true, "secure": false, "rect": { "x": 110.0, "y": 208.0, "w": 60.0, "h": 24.0 } }),
+        "the place is the screen's (the window's own 100,200 and the element's 10,8 in it), not the element's place in its window"
+    );
     let carried = said.to_string();
-    assert!(!carried.contains("123") && !carried.contains("456") && !carried.contains("highlight"), "{carried}");
+    for never in ["\"at\"", "[10", "\"screen\"", "\"highlight\"", "for_ms", "can_press"] {
+        assert!(!carried.contains(never), "{never}: {carried}");
+    }
+}
+
+#[test]
+fn the_place_of_a_mark_is_in_points_of_the_screens_as_one_and_is_not_changed_on_its_way() {
+    // The Mac gives points, whole ones, from the top left of the main screen: a screen to the left or above has a negative origin, and a screen of two pixels to a point is no
+    // different from one of one. Nothing here knows a scale to multiply with or a screen to subtract from.
+    for screen in [
+        [-1_700.0, 140.0, 80.0, 28.0],
+        [2_559.0, -1_079.0, 1.0, 1.0],
+        [0.0, 0.0, 3_456.0, 2_234.0],
+        [-0.0, 1_439.0, 60.0, 24.0],
+    ] {
+        let said = point_at(pointed_to(json!(screen), Some(false)));
+        let [x, y, w, h] = screen;
+        assert_eq!(said["evidence"]["target"]["rect"], json!({ "x": x, "y": y, "w": w, "h": h }), "{screen:?}: {said}");
+    }
+}
+
+#[test]
+fn a_place_that_cannot_be_believed_is_not_given_on_and_what_cannot_be_ringed_is_still_pointed_at() {
+    let numbers = |list: &[f64]| json!(list);
+    for (why, screen) in [
+        ("nothing", Value::Null),
+        ("not a list", json!({ "x": 1.0, "y": 2.0, "w": 3.0, "h": 4.0 })),
+        ("three numbers", numbers(&[1.0, 2.0, 3.0])),
+        ("five numbers", numbers(&[1.0, 2.0, 3.0, 4.0, 5.0])),
+        ("words", json!(["1", "2", "3", "4"])),
+        ("a hole in it", json!([1.0, null, 3.0, 4.0])),
+        ("no width", numbers(&[1.0, 2.0, 0.0, 4.0])),
+        ("no height", numbers(&[1.0, 2.0, 3.0, 0.0])),
+        ("a width below nothing", numbers(&[1.0, 2.0, -3.0, 4.0])),
+        ("a place far beyond any desk", numbers(&[1.0e12, 2.0, 3.0, 4.0])),
+        ("a size far beyond any desk", numbers(&[1.0, 2.0, 3.0, 4.0e9])),
+        ("a place left of any desk", numbers(&[-1.0e12, 2.0, 3.0, 4.0])),
+    ] {
+        let said = point_at(pointed_to(screen, Some(false)));
+        assert_eq!(said["ok"], true, "{why}: the point itself was done: {said}");
+        assert_eq!(said["evidence"]["pointed"], true, "{why}");
+        assert!(said["evidence"]["target"].get("rect").is_none(), "{why}: {said}");
+        assert_eq!(said["evidence"]["target"]["name"], "Save", "{why}: the element is still told");
+    }
+}
+
+#[test]
+fn the_mark_of_a_secret_or_of_an_element_that_is_not_said_to_be_plain_is_not_ringed() {
+    for (why, secure) in [("a secret field", Some(true)), ("the Mac did not say", None)] {
+        let said = point_at(pointed_to(json!([110.0, 208.0, 60.0, 24.0]), secure));
+        assert_eq!(said["ok"], true, "{why}: {said}");
+        assert!(said["evidence"]["target"].get("rect").is_none(), "{why}: {said}");
+        assert!(!said.to_string().contains("208"), "{why}: no place goes on: {said}");
+    }
+}
+
+#[test]
+fn a_look_and_a_press_name_no_place_even_when_the_mac_gives_one() {
+    // Where an element is that was looked at or pressed is never carried, whatever the Mac says of it: the controller works an element by what it is.
+    let mut looked = looked();
+    looked["evidence"]["element"]["screen"] = json!([110.0, 208.0, 60.0, 24.0]);
+    let (mac, _) = mac_that_says(looked);
+    let said = mac.handle(&call(json!({ "v": 1, "op": "preview", "lease": "lease-1", "window": "w1", "generation": "g1" }), &host(Caller::Agent, true)));
+    assert!(said["evidence"]["target"].get("rect").is_none(), "{said}");
+
+    let pressed = json!({
+        "ok": true, "reason": "",
+        "evidence": {
+            "state": "running",
+            "acted": { "action": "press", "replay": false, "element": { "ref": 5, "role": "AXButton", "label": "Save", "enabled": true, "secure": false, "screen": [110.0, 208.0, 60.0, 24.0] } },
+        },
+    });
+    let (mac, _) = mac_that_says(pressed);
+    let said = mac.handle(&call(act(json!({ "ref": "5" }), json!({ "kind": "click" })), &host(Caller::Agent, true)));
+    assert_eq!(said["ok"], true, "{said}");
+    assert!(said["evidence"]["target"].get("rect").is_none(), "{said}");
+    assert!(!said.to_string().contains("208"), "{said}");
 }
 
 #[test]

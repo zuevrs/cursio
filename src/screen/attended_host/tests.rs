@@ -3,7 +3,7 @@
 use super::*;
 use crate::screen::attended::rig::ALONE;
 use crate::screen::attended::stand_in::Machine;
-use crate::screen::attended::{Adapter, Authority, Code, Consent, Live, Response, uninstall};
+use crate::screen::attended::{Adapter, Authority, Code, Consent, Live, Platform, Response, uninstall};
 use crate::unpoisoned::Locked as _;
 use serde_json::json;
 use std::sync::MutexGuard;
@@ -44,6 +44,16 @@ pub(super) fn opened_with(policy: Arc<dyn Adapter>) -> Opened {
     let agent = Arc::new(AgentAdapter::standing_in(Arc::new(Attended::new())));
     let live = Live::open(Consent::when(true), Some(policy), machine.clone(), agent).expect("it opens");
     Opened { live, machine, _alone: alone }
+}
+
+/// An assembly over a platform of the test's own, in place of the stand-in, with the lock that keeps the one controller of the process for the test. The test calls `uninstall` when it is done.
+#[cfg(target_os = "macos")]
+pub(super) fn opened_over(platform: Arc<dyn Platform>, policy: Arc<dyn Adapter>) -> (Arc<Live>, MutexGuard<'static, ()>) {
+    let alone = ALONE.locked();
+    uninstall();
+    let agent = Arc::new(AgentAdapter::standing_in(Arc::new(Attended::new())));
+    let live = Live::open(Consent::when(true), Some(policy), platform, agent).expect("it opens");
+    (live, alone)
 }
 
 /// The answer of boundary v1 that a call of the tool carries, and whether the call was an error.

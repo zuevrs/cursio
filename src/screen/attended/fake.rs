@@ -50,6 +50,8 @@ struct Inner {
     tree: Option<Value>,
     /// The picture it puts into every look, asked for or not.
     picture: Option<Value>,
+    /// What it says of the element it marked, `evidence.target` of the reply to a point, as a window that draws its own mark does.
+    marked: Option<Value>,
     seen: Vec<Value>,
     clicks: Vec<String>,
     shown: Vec<String>,
@@ -94,6 +96,7 @@ impl Fake {
                 steady: false,
                 tree: None,
                 picture: None,
+                marked: None,
                 seen: Vec::new(),
                 clicks: Vec::new(),
                 shown: Vec::new(),
@@ -136,6 +139,12 @@ impl Fake {
     /// A backend that puts a picture of `chars` characters into every look, as a careless one does.
     pub fn with_picture(self, chars: usize) -> Fake {
         locked(&self.inner).picture = Some(json!({ "mime": "image/png", "width": 4, "height": 3, "data": "A".repeat(chars), "note": "extra" }));
+        self
+    }
+
+    /// A backend that answers a point with this word of the element it marked, and where.
+    pub fn with_mark(self, facts: Value) -> Fake {
+        locked(&self.inner).marked = Some(facts);
         self
     }
 
@@ -364,7 +373,10 @@ impl Adapter for Fake {
                     Ok(element) => {
                         let name = element.name.clone();
                         me.shown.push(name);
-                        json!({ "v": 1, "ok": true, "reason": "pointed at it" })
+                        match &me.marked {
+                            Some(facts) => json!({ "v": 1, "ok": true, "reason": "pointed at it", "evidence": { "target": facts } }),
+                            None => json!({ "v": 1, "ok": true, "reason": "pointed at it" }),
+                        }
                     }
                     Err(refusal) => refusal,
                 }

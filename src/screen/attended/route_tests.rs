@@ -1,5 +1,6 @@
 //! Showing is not doing: what each kind of request reaches the backend as, and what the person's window is told of it.
 
+use super::fake::Fake;
 use super::rig::Rig;
 use super::route::Intent;
 use super::{Action, Authority, Code, Ended, Event, Op, Pause, Rect, Request, Target};
@@ -213,6 +214,59 @@ fn a_target_is_what_the_backend_said_and_a_silence_is_not_safe() {
     assert!(silent.secure, "a backend that does not say a field is plain has not said so");
     assert_eq!(silent.rect, None, "half a rect is none");
     assert_eq!(Target::of(&json!(null)), Target { secure: true, ..Target::default() });
+}
+
+/// What the strip is told to ring for a point at Save in a window that says `said` of the element it marked (nothing, if it says nothing), and what the agent was answered.
+fn rung_for(said: Option<Value>) -> (Option<Rect>, Value) {
+    let fake = Fake::new("Fixture");
+    let rig = Rig::over(match said {
+        Some(facts) => fake.with_mark(facts),
+        None => fake,
+    });
+    let grant = rig.grant("thread-1", Authority::View);
+    let frame = rig.look("thread-1", &grant)["frame"].clone();
+    let shown = rig.ask(&Rig::agent("thread-1"), aimed("show", &grant, &frame, "Save", None));
+    assert_eq!(shown["ok"], true, "{shown}");
+    let ringed = rig.told().into_iter().rev().find_map(|event| match event {
+        Event::Pointed { target, .. } => Some(target.rect),
+        _ => None,
+    });
+    (ringed.expect("the point was told"), shown)
+}
+
+fn mark(role: &str, name: &str, secure: Option<bool>, rect: Option<Value>) -> Value {
+    let mut facts = json!({ "role": role, "name": name });
+    if let Some(secure) = secure {
+        facts["secure"] = json!(secure);
+    }
+    if let Some(rect) = rect {
+        facts["rect"] = rect;
+    }
+    facts
+}
+
+#[test]
+fn a_point_is_rung_where_the_window_drew_its_mark_and_only_for_the_element_that_was_let_through() {
+    let there = json!({ "x": 2468.0, "y": 1357.0, "w": 60.0, "h": 22.0 });
+    let moved = Rect { x: 2468.0, y: 1357.0, w: 60.0, h: 22.0 };
+    let looked = Rect { x: 10.0, y: 20.0, w: 80.0, h: 24.0 };
+
+    assert_eq!(rung_for(None).0, Some(looked), "a window that says nothing of its mark leaves what the lookup named");
+    let (ringed, answered) = rung_for(Some(mark("button", "Save", Some(false), Some(there.clone()))));
+    assert_eq!(ringed, Some(moved), "the place of the mark is the window's word, and it replaces the lookup's");
+    let text = answered.to_string();
+    assert!(!text.contains("2468") && !text.contains("1357") && !text.contains("rect"), "the agent is not told where: {text}");
+
+    for (why, facts) in [
+        ("another element", mark("button", "Delete", Some(false), Some(there.clone()))),
+        ("another kind of element", mark("textfield", "Save", Some(false), Some(there.clone()))),
+        ("one that holds a secret", mark("button", "Save", Some(true), Some(there.clone()))),
+        ("one that does not say whether it does", mark("button", "Save", None, Some(there.clone()))),
+        ("no place", mark("button", "Save", Some(false), None)),
+        ("half a place", mark("button", "Save", Some(false), Some(json!({ "x": 2468.0, "y": 1357.0 })))),
+    ] {
+        assert_eq!(rung_for(Some(facts)).0, None, "{why}: nothing is rung, and not where the lookup said either");
+    }
 }
 
 #[test]

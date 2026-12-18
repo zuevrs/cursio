@@ -86,6 +86,16 @@ impl Target {
             rect,
         }
     }
+
+    /// The element as the host rings it for a point: what the lookup named, with the place that the window says it drew its mark at (`facts` is `evidence.target` of the reply to the
+    /// point, if there is one). The place is believed only when the reply is of the same element that was found and let through, of the same kind, the same name and the same
+    /// secrecy; a reply of another element, or one that gives no place, takes the place away, and a reply that says nothing of an element leaves what the lookup named.
+    pub fn marked_by(self, facts: Option<&Value>) -> Target {
+        let Some(facts) = facts else { return self };
+        let said = Target::of(facts);
+        let same = said.role == self.role && said.name == self.name && said.secure == self.secure;
+        Target { rect: if same { said.rect } else { None }, ..self }
+    }
 }
 
 /// What happened to the person's window, as the host's own parts are told. Nothing typed is in one.

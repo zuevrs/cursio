@@ -8,7 +8,9 @@
 //! The Thread, the lease, the window and its generation are the host's: they are taken from the lease the controller holds, never from what the agent said.
 //! What the Mac cannot do is refused here and never guessed at: it presses, so a `type`, a `key`, a `scroll` or a `focus` is `failed`; it does not look at what is
 //! around an element, so a selector with `within` is `failed`; it keeps its own pictures in a folder of its own, and a path is not a picture that the controller can
-//! give on, so they are not carried: the tree is the way to look.
+//! give on, so they are not carried: the tree is the way to look. A place on the screen is the one thing of that kind that is carried, and only one: where the Mac drew its mark for a
+//! point (`Op::Show`), in the points of the screens taken as one, for the host to ring the same element on the strip. A look names no place and a press names none: the controller never
+//! works an element by where it is.
 //!
 //! One order differs. The controller looks at a window before it lends it (the first look of a grant has no lease yet), and the Mac looks only once a lease is armed,
 //! which needs the id of the lease that the controller makes when it lends. The window the person picked and the host bound (`Picked`) answers that first look,
@@ -165,8 +167,8 @@ fn told(op: Op, reply: &Value) -> Value {
     response.to_value()
 }
 
-/// What the controller reads of what the Mac saw or did: the window's app and title, the element, and where the lease stands. A place on the screen, the path of a
-/// picture and a mark to draw are not given on.
+/// What the controller reads of what the Mac saw or did: the window's app and title, the element, and where the lease stands. The path of a picture is not given on, nor is
+/// the place of an element that was looked at or worked; the place of the mark that the Mac drew for a point is, with the element it was drawn for (`target_of`).
 fn facts_of(evidence: Option<&Map<String, Value>>) -> Map<String, Value> {
     let mut out = Map::new();
     let Some(evidence) = evidence else { return out };
@@ -176,7 +178,10 @@ fn facts_of(evidence: Option<&Map<String, Value>>) -> Map<String, Value> {
     }
     let element = evidence.get("element").or_else(|| evidence.get("acted").and_then(|acted| acted.get("element")));
     if let Some(element) = element.and_then(Value::as_object) {
-        out.insert("target".to_string(), target_of(element));
+        out.insert("target".to_string(), target_of(element, false));
+    } else if let Some(mark) = evidence.get("highlight").and_then(Value::as_object) {
+        // A point is answered with the element that was marked and where.
+        out.insert("target".to_string(), target_of(mark, true));
     }
     if let Some(state) = text("state") {
         out.insert("state".to_string(), json!(state));
@@ -187,7 +192,9 @@ fn facts_of(evidence: Option<&Map<String, Value>>) -> Map<String, Value> {
     out
 }
 
-fn target_of(element: &Map<String, Value>) -> Value {
+/// The element as the controller reads it. `marked` is for the element of a mark that the Mac drew, which is the one that has a place: the Mac's `screen` (the left, the top, the
+/// width and the height, in points of the screens taken as one) becomes `rect`, when it can be believed (`place_of`). What an element is is read the same in every answer.
+fn target_of(element: &Map<String, Value>, marked: bool) -> Value {
     let mut out = Map::new();
     if let Some(number) = element.get("ref").and_then(Value::as_u64) {
         out.insert("ref".to_string(), json!(number.to_string()));
@@ -205,7 +212,25 @@ fn target_of(element: &Map<String, Value>) -> Value {
     if let Some(secure) = element.get("secure").and_then(Value::as_bool) {
         out.insert("secure".to_string(), json!(secure));
     }
+    if marked && let Some(place) = place_of(element) {
+        out.insert("rect".to_string(), place);
+    }
     Value::Object(out)
+}
+
+/// The farthest from the origin that a place, or a size, may be in points: far beyond the screens of any desk, so that only a number that is not a place at all is out of it.
+const FARTHEST_POINT: f64 = 100_000.0;
+
+/// Where the Mac drew a mark, as a place the host may ring: four numbers that are finite and within a desk, with a size. A field that holds a secret has none, and neither has an
+/// element of which the Mac did not say that it holds none: a ring over a place where a secret is typed tells where it is, and nothing is lost by not drawing one.
+fn place_of(element: &Map<String, Value>) -> Option<Value> {
+    if element.get("secure").and_then(Value::as_bool) != Some(false) {
+        return None;
+    }
+    let numbers: Vec<f64> = element.get("screen")?.as_array()?.iter().map(Value::as_f64).collect::<Option<_>>()?;
+    let [x, y, w, h] = numbers[..] else { return None };
+    let within = |number: f64| number.is_finite() && number.abs() <= FARTHEST_POINT;
+    (within(x) && within(y) && within(w) && within(h) && w > 0.0 && h > 0.0).then(|| json!({ "x": x, "y": y, "w": w, "h": h }))
 }
 
 fn no(code: Code, reason: &str) -> Value {

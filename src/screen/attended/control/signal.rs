@@ -28,6 +28,9 @@ pub enum Signal {
     Resume,
     /// The window under the lease is gone (closed, or another one now): the lease is over.
     WindowGone,
+    /// The platform counted two Escapes of the person's and took the lease back itself, as the Mac's takeover does: it hears the keys and the controller does not. The lease is over,
+    /// and it is told as a double Escape; it is taken away as firmly as by the stop button, and no less.
+    EscapeTwice,
 }
 
 impl Controller {
@@ -41,6 +44,7 @@ impl Controller {
             Signal::Escape => self.escape(),
             Signal::Stop => self.take_away("stop", Ended::Stopped),
             Signal::WindowGone => self.take_away("window gone", Ended::WindowGone),
+            Signal::EscapeTwice => self.take_away("double Escape", Ended::Escape),
             Signal::Resume => self.go_on(),
         };
         self.flush();

@@ -228,6 +228,26 @@ fn what_the_platform_says_of_the_lease_goes_into_the_controller() {
     assert_eq!(after(Standing::Paused(PausedBy::Focus)), (Some(Pause::Focus), true));
     assert_eq!(after(Standing::Revoked), (None, false), "the platform let go, so the lease is over");
     assert_eq!(after(Standing::Idle), (None, false), "the platform has nothing armed, so the lease is over");
+    assert_eq!(after(Standing::Escaped), (None, false), "the platform counted two Escapes and let go, so the lease is over");
+}
+
+#[test]
+fn a_lease_the_platform_says_escape_took_back_ends_as_a_double_escape_and_every_other_one_it_let_go_of_as_a_stop() {
+    for (standing, ended_as) in [(Standing::Escaped, "Escape"), (Standing::Revoked, "Stopped"), (Standing::Idle, "Stopped")] {
+        let open = lent();
+        let told = Arc::new(Mutex::new(Vec::<Event>::new()));
+        open.live.controller().subscribe({
+            let told = told.clone();
+            move |event| told.locked().push(event.clone())
+        });
+        open.machine.stands(standing);
+        open.live.poll();
+        open.live.poll();
+        let ends: Vec<String> = told.locked().iter().filter_map(|event| if let Event::Ended { why, .. } = event { Some(format!("{why:?}")) } else { None }).collect();
+        assert_eq!(ends, [ended_as], "{standing:?}: told once, as what it was");
+        assert!(lease_of(&open).is_none(), "{standing:?}");
+        assert!(open.machine.said().iter().any(|line| line == "call stop"), "{standing:?}: the platform was told to drop what it had queued: {:?}", open.machine.said());
+    }
 }
 
 #[test]
