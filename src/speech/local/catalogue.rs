@@ -120,6 +120,17 @@ pub fn base_language(text: &str) -> Option<String> {
     ((2..=3).contains(&first.len()) && first.bytes().all(|byte| byte.is_ascii_alphabetic()) && !first.eq_ignore_ascii_case("auto")).then(|| first.to_ascii_lowercase())
 }
 
+/// The language that the recognizer on this computer is asked for, from `setting` (what a person chose, or what a talk was begun in) and, only where it is wanted, what the system is set to. A setting
+/// that names no language (none, or `auto`, which has no keyboard to go by here) is the system's, and the model takes a language by its name: "the system's" is none, so it is turned into the system's
+/// own. The card in Settings and the second try at a kept sound both ask this, so that they cannot say different things of one setting.
+pub fn asked_language(setting: &str, system: impl FnOnce() -> Option<String>) -> String {
+    let setting = setting.trim();
+    if setting.is_empty() || setting.eq_ignore_ascii_case("auto") {
+        return system().unwrap_or_default();
+    }
+    setting.to_string()
+}
+
 /// Whether the engine is offered for `language` on `platform`, where the system has `system` for it and the program is `staged` (it has a pinned digest) for that kind of computer. The reasons come in
 /// the order of what is most basic: the computer, the evidence, the language, the gap, and last the program.
 pub fn offer(platform: Platform, language: &str, system: System, staged: bool) -> Offer {
@@ -272,6 +283,22 @@ mod tests {
         assert_eq!(base_language("auto"), None);
         assert_eq!(base_language(""), None);
         assert_eq!(base_language("-"), None);
+    }
+
+    /// The model takes a language by the name that `base_language` reads, so a setting that names none (the default one is empty) must become the system's own name before the engine is asked, or
+    /// the second try at a kept sound could only ever end in "does not take the language" while the card in Settings has already said that it does.
+    #[test]
+    fn a_setting_that_names_no_language_is_the_systems_and_a_named_one_is_kept_as_it_is() {
+        let system = || Some("ru-RU".to_string());
+        for none in ["", "  ", "auto", "AUTO", " Auto "] {
+            assert_eq!(base_language(none), None, "{none:?} names no language to the model");
+            assert_eq!(asked_language(none, system), "ru-RU", "{none:?}");
+            assert_eq!(base_language(&asked_language(none, system)).as_deref(), Some("ru"), "{none:?}: what is asked is a language that the model can be asked for");
+        }
+        assert_eq!(asked_language(" en-US ", || panic!("a language that was named does not ask the system")), "en-US");
+        assert_eq!(asked_language("ru", || panic!("nor does a bare one")), "ru");
+        assert_eq!(asked_language("", || None), "", "where the system says none, none is asked and the engine says that it does not take it");
+        assert_eq!(asked_language("auto", || None), "");
     }
 
     #[test]

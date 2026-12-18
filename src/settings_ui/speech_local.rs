@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use crate::speech::local::{
     cancel::Cancel,
-    catalogue::{Platform, System},
+    catalogue::{self, Platform, System},
     disk,
     fetch::{self, Event, Outcome, Transport},
     pins::{self, Model},
@@ -270,13 +270,9 @@ impl SettingsView {
         self.local_speech.env.borrow_mut().get_or_insert_with(Env::real).clone()
     }
 
-    /// The language that the recognizer is asked for: the setting, and for `auto` or none the system's own.
+    /// The language that the recognizer is asked for: the setting, and for `auto` or none the system's own. The second try at a kept sound asks the same (`catalogue::asked_language`).
     fn local_language(&self, env: &Env) -> String {
-        let setting = self.config.voice.language.trim();
-        if setting.is_empty() || setting.eq_ignore_ascii_case(crate::voice::AUTO) {
-            return env.system_language.clone().unwrap_or_default();
-        }
-        setting.to_string()
+        catalogue::asked_language(&self.config.voice.language, || env.system_language.clone())
     }
 
     /// What the computer says, read at the first drawing and again after what may have changed it.
