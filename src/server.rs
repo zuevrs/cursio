@@ -8814,6 +8814,8 @@ pub struct Line {
     reads: Vec<String>,
     /// The build that the server said it is (`Welcome::build`).
     build: Option<String>,
+    /// The server that said the welcome (`Welcome::server_id`): the numbers of its panes mean something only to it, and a server that was started again gives the same numbers again.
+    server: u64,
 }
 
 /// Whether `reply` is the answer to `request`, rather than news.
@@ -8899,6 +8901,7 @@ impl Line {
             stream,
             reads: Vec::new(),
             build: None,
+            server: 0,
         };
         line.stream.write_all(&wire::control(&Request::Hello {
             version: wire::VERSION,
@@ -8909,9 +8912,10 @@ impl Line {
         // The welcome, or the refusal of a server of another build.
         loop {
             match wire::read_raw(&mut line.reader)?.into_outgoing()? {
-                wire::Outgoing::Reply(Reply::Welcome { reads, build, .. }) => {
+                wire::Outgoing::Reply(Reply::Welcome { reads, build, server_id, .. }) => {
                     line.reads = reads;
                     line.build = build;
+                    line.server = server_id;
                     return Ok(line);
                 }
                 wire::Outgoing::Reply(Reply::Error { message, .. }) => {
@@ -8920,6 +8924,11 @@ impl Line {
                 _ => {}
             }
         }
+    }
+
+    /// The server that this line is to, as its welcome said it. A pane's number is its own only on that server: one that was started again is another, and gives the numbers again to other panes.
+    pub fn server_id(&self) -> u64 {
+        self.server
     }
 
     /// Whether the server said, in its welcome, that it reads the later request of this word (`Request::needs_read`). One of an older build
