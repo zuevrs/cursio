@@ -6,6 +6,11 @@
 //! (`Said::old`); the first read and the first answer of each agent put what is new in its place (`limits::poll`), and a window that has reset since is never shown (`Limits::live`). Claude Code needs none
 //! of this, its file is the file (`read_claude_for`). It is one small write (`atomic_file`), made when the numbers differ from what the file says and not otherwise.
 //!
+//! SEVERAL WINDOWS. A second window of the same data folder (a trial build beside the one in use) keeps this file as well, and a window that was in the back has what it told some time ago. So the file is read
+//! again at the moment of the write, and an agent that is in it stays as it is when it was told later on the same login (`keep`); what only the other window has of the agents, and any word that a newer
+//! build wrote and this one does not know, stays too. Numbers of a login that moved while the read went on are not kept at all (`unmoved`). Two windows that write in the very same instant can still lose
+//! one reading: the next look of the window that has it keeps it again.
+//!
 //! WHOSE. Each entry says the login it was told on (`login`: the name of the profile, or the person's own), and a run that is on another login does not take it: a plan that two logins share says the
 //! same words for both, and the numbers of the one that was left must not stand under the other's name. What was kept before logins were named has no such word, and is the person's own login's. Nothing
 //! but that name is kept of an account.
@@ -60,14 +65,18 @@ fn told_of(one: &Value, now: i64, in_use: Option<&str>) -> Option<Limits> {
     Limits { five_hour: window("five_hour"), week: window("seven_day"), month: window("month"), seen_at, plan }.live(now)
 }
 
-/// The text that keeps what `shown` says of the agents that are asked, each with the login it is of (`logins`). Nothing where none of them has told.
+/// What `shown` says of each agent that is asked and has told: the word of its entry, the numbers, and the login they are of (`logins`).
+fn told_by<'a>(shown: &'a Shown, logins: &'a Logins) -> impl Iterator<Item = (&'static str, &'a Limits, Option<&'a str>)> {
+    asked().filter_map(move |teller| {
+        let name = teller.product.name();
+        Some((teller.product.key(), shown.of(name)?, logins.of(name)))
+    })
+}
+
+/// The text that keeps what `shown` says of the agents that are asked, each with the login it is of (`logins`), as a file that nothing else has put anything in. Nothing where none of them has told.
+#[cfg(test)]
 pub(super) fn text_of(shown: &Shown, logins: &Logins) -> Option<String> {
-    let kept: Map<String, Value> = asked()
-        .filter_map(|teller| {
-            let name = teller.product.name();
-            Some((teller.product.key().to_string(), entry(shown.of(name)?, logins.of(name))))
-        })
-        .collect();
+    let kept: Map<String, Value> = told_by(shown, logins).map(|(key, told, login)| (key.to_string(), entry(told, login))).collect();
     if kept.is_empty() {
         return None;
     }
@@ -94,13 +103,77 @@ pub(super) fn kept(usage: &Path, now: i64, logins: &Logins) -> Shown {
     read_text(&std::fs::read_to_string(usage.join(FILE)).unwrap_or_default(), now, logins)
 }
 
-/// Keeps what `shown` says of the agents that are asked, in the folder `usage`: one small write, made only where the file says something else, and none where no agent has told.
-pub(super) fn keep(usage: &Path, shown: &Shown, logins: &Logins) -> std::io::Result<()> {
-    let Some(text) = text_of(shown, logins) else { return Ok(()) };
-    let target = usage.join(FILE);
-    if std::fs::read_to_string(&target).is_ok_and(|kept| kept == text) {
+/// How far ahead of the clock a reading may say that it was told before its time is no longer taken as it is: a clock that stepped back (a person set it, a computer woke with a wrong one) leaves what it
+/// told in the future, and that must not stand over what the clock tells next. Within this a time is taken as it is, so a clock that is a little behind another window's does not turn its readings away.
+const AHEAD: i64 = 600;
+
+/// When a reading was told, as far as it puts readings in order: a time that is further ahead of the clock than `AHEAD` comes after no time that the clock could have told, and among such times the later is
+/// the later one, as they were told by the same clock before it stepped.
+fn told_when(seen_at: i64, now: i64) -> (bool, i64) {
+    (seen_at <= now.saturating_add(AHEAD), seen_at)
+}
+
+/// Whether the entry that the file has of an agent stays in the place of `told`, which this window has of it (on `login`): it is of the same login, it can still be read (`told_of`: it has an age and a window
+/// that has not reset), and it was told later (`told_when`), or `told` has no window left to tell with. What is of another login is no one's to read under this one (`login::belongs`), and what was told in
+/// the same second is taken from the one that writes last.
+fn stays(on_disk: &Value, told: &Limits, login: Option<&str>, now: i64) -> bool {
+    if !login::belongs(on_disk.get("login").and_then(Value::as_str), login) {
+        return false;
+    }
+    let Some(there) = told_of(on_disk, now, None) else { return false };
+    told.live(now).is_none() || told_when(there.seen_at, now) > told_when(told.seen_at, now)
+}
+
+/// What `shown` says of the agents whose login is the same in `then` (the logins that the read of it began with) and in `now` (the logins as the store of accounts says at the moment of the write). A login
+/// that moved meanwhile (an account was switched in another window while this one was reading) left numbers that no one reads under the new login, and they are not to take the place of what it told.
+pub(super) fn unmoved(shown: &Shown, then: &Logins, now: &Logins) -> Shown {
+    let mut kept = Shown::default();
+    for teller in asked() {
+        let name = teller.product.name();
+        if let Some(told) = shown.of(name).filter(|_| then.of(name) == now.of(name)) {
+            kept.put(name, told.clone());
+        }
+    }
+    kept
+}
+
+/// Keeps what `shown` says of the agents that are asked, in the folder `usage`, as of the time `now`: the file is read at the moment of the write and put right (`stays`), so that what another window kept of an
+/// agent that was told later stays, and so do the agents that this window has not told and the words that this build does not know. One small write, made only where that is not what the file says, and none
+/// where no agent has told.
+pub(super) fn keep_at(usage: &Path, shown: &Shown, logins: &Logins, now: i64) -> std::io::Result<()> {
+    let _turn = super::writing();
+    keep_unlocked(usage, shown, logins, now)
+}
+
+/// `keep_at` with no turn taken (`limits::writing`): for a test that stands for another program of the computer writing in the middle of it.
+pub(super) fn keep_unlocked(usage: &Path, shown: &Shown, logins: &Logins, now: i64) -> std::io::Result<()> {
+    let told: Vec<_> = told_by(shown, logins).collect();
+    if told.is_empty() {
         return Ok(());
     }
+    let target = usage.join(FILE);
+    let before = std::fs::read_to_string(&target).ok();
+    let mut kept = match before.as_deref().map(serde_json::from_str::<Value>) {
+        Some(Ok(Value::Object(kept))) => kept,
+        _ => Map::new(),
+    };
+    for (key, limits, login) in told {
+        if !kept.get(key).is_some_and(|there| stays(there, limits, login, now)) {
+            kept.insert(key.to_string(), entry(limits, login));
+        }
+    }
+    let mut text = Value::Object(kept).to_string();
+    text.push('\n');
+    if before.as_deref() == Some(text.as_str()) {
+        return Ok(());
+    }
+    #[cfg(test)]
+    super::in_the_gap();
     std::fs::create_dir_all(usage)?;
     super::write_private(&target, &text)
+}
+
+/// `keep_at` for now, by the clock of the window.
+pub(super) fn keep(usage: &Path, shown: &Shown, logins: &Logins) -> std::io::Result<()> {
+    keep_at(usage, shown, logins, super::now())
 }

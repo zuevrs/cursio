@@ -564,15 +564,50 @@ pub(crate) fn save_claude(usage: &Path, told: &Limits, now: i64) -> std::io::Res
 /// stays, and so does a window that this reading left out) would give one account the other's 5 hours or week, so the reading of the account that told last takes the file whole. A writer that does not say
 /// whose it is is neither the same account nor another: it adds to a file that does not say whose it holds, as before accounts were told apart, and it leaves a file that names an account to that account,
 /// since what it tells may be any login's and would be put in the windows of one that it is not. Only where nothing is live in such a file (every window it told is past its reset) is there no reading
-/// left for it to spoil, and the unnamed reading takes the file, which then says nobody's.
+/// left for it to spoil, and the unnamed reading takes the file, which then says nobody's. The reading and the writing of the file are one step among the threads of this program (`writing`): the Threads of
+/// several Claude Code runs tell their limits from their own threads, and one that read the file before another had kept its reading would put back a file without it.
 pub(crate) fn save_claude_as(usage: &Path, told: &Limits, account: Option<&str>, now: i64) -> std::io::Result<()> {
+    let _turn = writing();
+    save_claude_unlocked(usage, told, account, now)
+}
+
+/// `save_claude_as` with no turn taken. For a test that stands for another program of the computer (a window of another process, the status line command) writing in the middle of it, which no turn of
+/// this program's holds back (`in_the_gap`).
+fn save_claude_unlocked(usage: &Path, told: &Limits, account: Option<&str>, now: i64) -> std::io::Result<()> {
     let target = usage.join(CLAUDE_FILE);
     let (kept, whose) = match read_saved_of(&target) {
         Some((old, held)) if held.is_none() || held.as_deref() == account => (merge(&old, told.clone(), now), account.map(str::to_string).or(held)),
         Some((old, Some(_))) if account.is_none() && old.live(now).is_some() => return Ok(()),
         _ => (told.clone(), account.map(str::to_string)),
     };
+    #[cfg(test)]
+    in_the_gap();
     write_private(&target, &saved_text(&kept, whose.as_deref()))
+}
+
+/// The turn of a writer of what the status line and the agents that are asked keep in the `usage` folder (`save_claude_as`, `last::keep`): each reads its file, puts what it has told into it and
+/// replaces it, and that is one step at a time among the threads of this program. Another program of the computer is not held back by it, nor does anything here wait for one: a window of another
+/// process that writes in the very instant loses one reading, which the next report of the agent that told it keeps again. A turn is taken also when a thread that had it panicked: a file is replaced
+/// whole or not at all, so nothing is left half done.
+static WRITING: Mutex<()> = Mutex::new(());
+
+fn writing() -> std::sync::MutexGuard<'static, ()> {
+    WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What a test does once in the middle of a keeping of a file (after the file was read and before it is replaced), for the thread of the test alone: the moment that another program of the computer writes in.
+    static IN_THE_GAP: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Does what a test left for the moment between the reading and the writing of a file, once.
+#[cfg(test)]
+fn in_the_gap() {
+    let step = IN_THE_GAP.with(|gap| gap.borrow_mut().take());
+    if let Some(step) = step {
+        step();
+    }
 }
 
 /// Keeps what Claude Code told as the reading of the login it ran on: `account` is the folder of the profile of the store that it ran on (the file says the folder's name), none for one that ran on no
@@ -1187,9 +1222,10 @@ pub fn shown_on(who: &str, account: Option<&str>) -> Option<Limits> {
 pub fn poll() -> Option<Shown> {
     let logins = Logins::now();
     let found = poll_for(&FEED, in_front(), &logins, || read(now(), &logins))?;
-    // What the agents that are asked said is kept for the first look of the next run (`last`), with the login each was told on; a file that cannot be written is no harm.
+    // What the agents that are asked said is kept for the first look of the next run (`last`), with the login each was told on; a file that cannot be written is no harm. A login that moved while the read
+    // went on (an account was switched in another window) has its numbers left out: they are not kept beside what the new login told.
     #[cfg(not(test))]
-    let _ = last::keep(&usage_dir(), &found, &logins);
+    let _ = last::keep(&usage_dir(), &last::unmoved(&found, &logins, &Logins::now()), &logins);
     Some(found)
 }
 
@@ -2716,3 +2752,8 @@ mod thread_account_tests;
 /// Whatever moves the account in use tells the feed, an order that moves none leaves the login, and after a rotation at a limit the feed shows nothing of the account that was left.
 #[cfg(test)]
 mod moved_tests;
+
+/// Two windows, or two threads, that keep the same files: the newest reading of an agent stays whichever writes last, and a switch of the account, a clock that steps, a write that stops or a file that is
+/// taken away in the middle leave neither a wrong figure nor a half-written file.
+#[cfg(test)]
+mod writers_tests;
