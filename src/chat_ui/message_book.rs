@@ -1,6 +1,6 @@
 //! The messages that a plugin draws, as the Thread reaches them (`plugin_message`).
 //!
-//! The window says which plugin draws the messages of Threads (`set_provider`) and how a message is asked of it (`install`); the Thread asks here, when it draws a message that is complete, for the
+//! The window says which plugin draws the messages of Threads (`set_provider`) and how a message is asked of the half that it has of its own (`install`, and `leave` when it is closed); the Thread asks here, when it draws a message that is complete, for the
 //! tree of that message, and gets the plugin's tree or Cursio's own drawing (`said_tree`, `user_tree`). The book is a thread-local, as the one of the blocks that plugins draw is (`visual::fence`): the
 //! rows of the list are drawn by functions that know no window, and the answers come back to the window and not to a row.
 //!
@@ -12,6 +12,7 @@ use super::*;
 use crate::plugin_message::Role;
 use crate::plugin_message::book::{Ask, Book, Key, Look, Moved};
 use crate::plugin_message::choice::Provider;
+use crate::plugin_message::routes::{self, Routes};
 use crate::plugin_message::subject::{self, BlockFact, BlockKind, Facts};
 use crate::plugin_message::tree::Tree;
 use std::cell::RefCell;
@@ -31,22 +32,32 @@ impl PartialEq for Watcher {
     }
 }
 
-/// How the window asks a plugin for the trees of messages: it sends them, and keeps the time that each has.
-pub(crate) type Sender = Rc<dyn Fn(Vec<Ask>)>;
+/// How a window asks a plugin for the tree of a message: it gives the ask to its own half and keeps the time that the ask has, and says whether the half took it. It is called while the book is
+/// borrowed, so it never calls back into this file.
+pub(crate) type Route = Rc<dyn Fn(&Ask) -> bool>;
 
 #[derive(Default)]
 struct State {
     book: Book<Watcher>,
-    sender: Option<Sender>,
+    routes: Routes<Route>,
 }
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
 
-/// The window says how a message is asked of the plugin that draws.
-pub(crate) fn install(sender: Sender) {
-    STATE.with(|state| state.borrow_mut().sender = Some(sender));
+/// A window says how a message is asked of the plugin that draws, through the half that it has of its own. Each window has its own, and the window that came last is asked first.
+pub(crate) fn install(window: u64, route: Route) {
+    STATE.with(|state| state.borrow_mut().routes.install(window, route));
+}
+
+/// A window is closed. What was asked through its half is never answered, so it is taken back with no fault for the plugin, and the rows that waited for it draw again; the asks that can go now are
+/// for `send`. With no window left nobody draws.
+pub(crate) fn leave(window: u64) -> Moved<Watcher> {
+    STATE.with(|state| {
+        let State { book, routes } = &mut *state.borrow_mut();
+        routes::leave(book, routes, window, Instant::now())
+    })
 }
 
 /// The window says which plugin draws now (none when Cursio does). Whether that is another than before, which is when the rows are made again.
@@ -54,20 +65,20 @@ pub(crate) fn set_provider(provider: Option<Provider>) -> bool {
     STATE.with(|state| state.borrow_mut().book.set_provider(provider))
 }
 
-/// Sends the asks that can go now.
+/// Sends the asks that can go now, each to the half of the window that came last and has one.
 pub(crate) fn send(asks: Vec<Ask>) {
     if asks.is_empty() {
         return;
     }
-    let sender = STATE.with(|state| state.borrow().sender.clone());
-    if let Some(send) = sender {
-        send(asks);
-    }
+    STATE.with(|state| {
+        let State { book, routes } = &mut *state.borrow_mut();
+        routes::send(book, routes, asks, Instant::now(), |route, ask| route(ask));
+    });
 }
 
-/// What came back from the plugin for the ask `ticket`: a tree, or why there is none.
-pub(crate) fn answered(ticket: u64, tree: Result<Tree, String>) -> Moved<Watcher> {
-    STATE.with(|state| state.borrow_mut().book.answered(ticket, tree, Instant::now()))
+/// What came back from the plugin for the ask `ticket`, from the half of window `window`: a tree, or why there is none. What the half of another window says of the ask is not taken.
+pub(crate) fn answered(window: u64, ticket: u64, tree: Result<Tree, String>) -> Moved<Watcher> {
+    STATE.with(|state| state.borrow_mut().book.answered_by(window, ticket, tree, Instant::now()))
 }
 
 /// The little while of the ask `ticket` has passed.
@@ -236,3 +247,7 @@ impl ChatView {
         self.set_rows_again(cx);
     }
 }
+
+#[cfg(test)]
+#[path = "message_book_tests.rs"]
+mod routes_tests;

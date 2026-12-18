@@ -16,11 +16,12 @@
 //! Nothing is drawn by a plugin until a person turns it on for messages (the switch `messages` of its card in Settings, which is the one choice of which plugin draws, `choice`), and a
 //! person turns it off the same way. With none chosen, a Thread is what it always was.
 //!
-//! The pieces: `tree` is the contract (the nodes, their words and the limits), `subject` is what a plugin is told of a message, `choice` says which plugin draws, and `book` keeps what
-//! was asked of it and what it answered, for the window.
+//! The pieces: `tree` is the contract (the nodes, their words and the limits), `subject` is what a plugin is told of a message, `choice` says which plugin draws, `book` keeps what
+//! was asked of it and what it answered, for the window, and `routes` says which window's half is asked and what becomes of an ask when that window is closed.
 
 pub(crate) mod book;
 pub(crate) mod choice;
+pub(crate) mod routes;
 pub(crate) mod subject;
 pub(crate) mod tree;
 
@@ -39,6 +40,10 @@ mod subject_tests;
 #[cfg(test)]
 #[path = "plugin_message/book_tests.rs"]
 mod book_tests;
+
+#[cfg(test)]
+#[path = "plugin_message/routes_tests.rs"]
+mod routes_tests;
 
 #[cfg(test)]
 #[path = "plugin_message/guide_tests.rs"]

@@ -104,14 +104,17 @@ impl Workspace {
                 }
             }
         }));
-        // The Thread asks for the tree of a message through the half, and each ask has a little while: what is not drawn by then stays what Cursio draws.
-        let (orders, weak, asyncly) = (self.plugin_state.luau.orders.clone(), cx.entity().downgrade(), cx.to_async());
-        crate::chat_ui::message_book::install(std::rc::Rc::new(move |asks| {
-            for ask in asks {
+        // The Thread asks for the tree of a message through the half of the window that came last, and each ask has a little while: what is not drawn by then stays what Cursio draws. A window whose half
+        // is not there, or has stopped, does not take the ask, and the one before it is asked. When this window is closed what was asked through its half is never answered: the book takes it back.
+        let (orders, weak, asyncly, number) = (self.plugin_state.luau.orders.clone(), cx.entity().downgrade(), cx.to_async(), cx.entity_id().as_u64());
+        crate::chat_ui::message_book::install(
+            number,
+            std::rc::Rc::new(move |ask| {
+                let Some(orders) = orders.borrow().as_ref().cloned() else { return false };
                 let ticket = ask.id;
-                if let Some(orders) = orders.borrow().as_ref() {
-                    let by = std::time::Instant::now() + crate::plugin_message::book::WAIT;
-                    let _ = orders.send(Order::Render { plugin: ask.plugin, ticket, subject: ask.subject, blocks: ask.blocks, by });
+                let by = std::time::Instant::now() + crate::plugin_message::book::WAIT;
+                if orders.send(Order::Render { plugin: ask.plugin.clone(), ticket, subject: ask.subject.clone(), blocks: ask.blocks, by }).is_err() {
+                    return false;
                 }
                 let weak = weak.clone();
                 asyncly
@@ -120,8 +123,15 @@ impl Workspace {
                         weak.update(cx, |this, cx| this.plugin_message_due(ticket, cx)).ok();
                     })
                     .detach();
-            }
-        }));
+                true
+            }),
+        );
+        cx.on_release(move |_, cx| {
+            let moved = crate::chat_ui::message_book::leave(number);
+            crate::chat_ui::message_book::send(moved.asks);
+            crate::chat_ui::message_book::remeasure(moved.watchers, cx);
+        })
+        .detach();
         self.luau_follow();
     }
 

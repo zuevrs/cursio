@@ -23,9 +23,10 @@ impl Workspace {
         }
     }
 
-    /// What the plugin made for the ask `ticket`, or why there is nothing. The Threads that waited for it measure the row again; an ask that waited behind it goes out.
+    /// What the plugin made, in the half of this window, for the ask `ticket`, or why there is nothing. The Threads that waited for it measure the row again; an ask that waited behind it goes out. An
+    /// ask that was given to the half of another window is not answered here.
     pub(super) fn plugin_message_answer(&mut self, ticket: u64, tree: Result<Tree, String>, cx: &mut Context<Self>) {
-        let moved = message_book::answered(ticket, tree);
+        let moved = message_book::answered(cx.entity_id().as_u64(), ticket, tree);
         self.plugin_messages_moved(moved, cx);
     }
 

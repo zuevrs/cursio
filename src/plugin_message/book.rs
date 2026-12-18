@@ -83,6 +83,12 @@ struct Entry<W> {
     stamp: u64,
 }
 
+/// An ask that is out: the message it is for, and the window whose half it was given to (none until it is given to one, `routed`).
+struct Out {
+    key: Key,
+    to: Option<u64>,
+}
+
 /// What a change of the book asks of the window: the windows that were waiting for a tree that has come (they measure the message again), the asks that can go now, and whether the plugin
 /// is held down (every message is Cursio's again, and the rows are made again).
 pub struct Moved<W> {
@@ -105,7 +111,7 @@ pub struct Book<W> {
     entries: HashMap<Key, Entry<W>>,
     queue: VecDeque<Key>,
     /// The asks that are out, by their number.
-    waiting: HashMap<u64, Key>,
+    waiting: HashMap<u64, Out>,
     next: u64,
     clock: u64,
     faults: Vec<Instant>,
@@ -238,7 +244,7 @@ impl<W: Clone + PartialEq> Book<W> {
             self.next += 1;
             let id = self.next;
             let State::Queued { subject, blocks } = std::mem::replace(&mut entry.state, State::Waiting { id, since: now }) else { continue };
-            self.waiting.insert(id, key);
+            self.waiting.insert(id, Out { key, to: None });
             asks.push(Ask { id, plugin: plugin.clone(), key, rev: entry.rev, subject, blocks });
         }
         asks
@@ -259,7 +265,7 @@ impl<W: Clone + PartialEq> Book<W> {
     /// The plugin answered the ask `id`, with a tree or with why it has none. An answer to an ask that is not out any more (its little while was over, the words changed, another plugin draws now)
     /// is dropped, and never counts for anything.
     pub fn answered(&mut self, id: u64, answer: Result<Tree, String>, now: Instant) -> Moved<W> {
-        let Some(key) = self.waiting.remove(&id) else { return Moved::none() };
+        let Some(Out { key, .. }) = self.waiting.remove(&id) else { return Moved::none() };
         let mut moved = Moved::none();
         let Some(entry) = self.entries.get_mut(&key) else { return moved };
         // An answer after the little while is late even if the window's timer has not said so yet: the message may have been drawn as Cursio's already.
@@ -282,7 +288,7 @@ impl<W: Clone + PartialEq> Book<W> {
 
     /// The little while of the ask `id` has passed (the window's timer says so): a message that still waits is Cursio's, and the plugin is late. Before the time is up this is nothing.
     pub fn expired(&mut self, id: u64, now: Instant) -> Moved<W> {
-        let Some(key) = self.waiting.get(&id).copied() else { return Moved::none() };
+        let Some(key) = self.waiting.get(&id).map(|out| out.key) else { return Moved::none() };
         let Some(entry) = self.entries.get_mut(&key) else { return Moved::none() };
         let State::Waiting { since, .. } = entry.state else { return Moved::none() };
         if now.saturating_duration_since(since) < WAIT {
@@ -293,6 +299,48 @@ impl<W: Clone + PartialEq> Book<W> {
         entry.watchers.clear();
         let mut moved = Moved::none();
         moved.down = self.fault(now, "it did not answer in time");
+        moved.asks = self.pump(now);
+        moved
+    }
+
+    /// The ask `id` was given to the half of window `window`: only that window's answer to it is taken (`answered_by`), and it is taken back when that window goes (`withdraw_from`).
+    pub fn routed(&mut self, id: u64, window: u64) {
+        if let Some(out) = self.waiting.get_mut(&id) {
+            out.to = Some(window);
+        }
+    }
+
+    /// What window `window` answered for the ask `id`. An answer that is not from the window that the ask was given to (or for an ask that was given to none) is not taken: the ask stays out for the
+    /// answer that it is to get, and nothing is counted against anybody.
+    pub fn answered_by(&mut self, window: u64, id: u64, answer: Result<Tree, String>, now: Instant) -> Moved<W> {
+        if self.waiting.get(&id).is_none_or(|out| out.to != Some(window)) {
+            return Moved::none();
+        }
+        self.answered(id, answer, now)
+    }
+
+    /// The asks that were given to window `window` are never answered, for the window is gone: they are taken back, and the messages they were for are asked for again the next time they are drawn,
+    /// through a window that is left. The plugin has no fault for it. What comes back is the windows that drew those messages (to draw them again) and the asks that can go now.
+    pub fn withdraw_from(&mut self, window: u64, now: Instant) -> Moved<W> {
+        self.withdraw(now, |out, _| out.to == Some(window))
+    }
+
+    /// The asks `ids` were given to no window (none took them), so they are never answered either: they are taken back as above.
+    pub fn give_up(&mut self, ids: &[u64], now: Instant) -> Moved<W> {
+        self.withdraw(now, |_, id| ids.contains(&id))
+    }
+
+    fn withdraw(&mut self, now: Instant, gone: impl Fn(&Out, u64) -> bool) -> Moved<W> {
+        let mut taken: Vec<(u64, Key)> = self.waiting.iter().filter(|(id, out)| gone(out, **id)).map(|(id, out)| (*id, out.key)).collect();
+        taken.sort_by_key(|(id, _)| *id);
+        let mut moved = Moved::none();
+        for (id, key) in taken {
+            self.waiting.remove(&id);
+            if let Some(entry) = self.entries.get_mut(&key) {
+                moved.watchers.append(&mut entry.watchers);
+            }
+            self.drop_entry(key);
+        }
         moved.asks = self.pump(now);
         moved
     }
