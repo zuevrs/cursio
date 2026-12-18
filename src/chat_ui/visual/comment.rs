@@ -9,8 +9,13 @@
 //! The picture is asked for only after the page has said that it hid them all (`picker::shot_verdict`): a page too big to look through in its budget, or a script that failed, gets no picture, and
 //! the element stays a chip that can be commented on without one.
 //!
-//! The pick is of THIS page, as it is now. It ends where the card does not show the page any more (scrolled out, another tab, the page replaced or stopped, its view let go of), and at the
-//! click of a person who does not hold Shift. A picture that comes after the pick ended is let go of, and nothing of it is kept.
+//! The pick is of THIS page, as it is now. It ends where the card does not show the page any more (scrolled out, another tab, the page replaced or stopped, its view let go of), at the
+//! click of a person who does not hold Shift, and at Escape in the page or a second press of the pill, whatever is awaited then. A picture that comes after the pick ended is let go of, and nothing
+//! of it is kept.
+//!
+//! What is awaited (the page's word that it hid its fields, then the picture) has no timer of its own. A page that cannot say is cut by the watch of the page (`inline::tick`: it says nothing for
+//! as long as it may, or its process ended) and the pick goes with it; a page that is alive and does not say asks for no picture, so the wait leaves nothing in one, only its fields hidden until the
+//! person ends the pick.
 
 use super::html::{Event, MOST_PICK};
 use super::inline::{self, Key};
@@ -100,24 +105,22 @@ pub(super) fn heard(window: u64, key: Key, event: Event, cx: &mut App) {
             if json.len() > MOST_PICK {
                 return;
             }
-            // While the page is asked whether it hid its fields, its answer is the one thing that is read: a click that comes then is let go of, as one that comes while the picture is awaited.
-            if let Some(part) = masking {
-                if let Some(hidden) = picker::decode_masked(&json, &nonce) {
-                    masked(window, key, part, hidden, &view, cx);
-                }
-                return;
-            }
-            // One picture at a time: a second click while the first picture is awaited is let go of, so that one pick is one picture.
-            if shooting {
+            // While the page is asked whether it hid its fields, its answer is what is waited for.
+            if let Some(part) = masking
+                && let Some(hidden) = picker::decode_masked(&json, &nonce)
+            {
+                masked(window, key, part, hidden, &view, cx);
                 return;
             }
             match picker::decode(&json, &nonce) {
+                // Escape in the page ends the pick whatever is awaited, as a second press of the pill does: the page has stopped pointing by then, and a pick that went on would be lit with nothing to click.
                 Some(picker::Said::End) => {
                     inline::end_pick(window, key);
                     redraw(&view, cx);
                 }
-                Some(picker::Said::Picked(picked)) => picked_element(window, key, &nonce, *picked, &view, cx),
-                None => {}
+                // One picture at a time: a click while the page is asked about its fields, or while the first picture is awaited, is let go of, so that one pick is one picture.
+                Some(picker::Said::Picked(picked)) if !shooting => picked_element(window, key, &nonce, *picked, &view, cx),
+                _ => {}
             }
         }
         // A picture is of the pick that asked for it, and it is asked for after the page said that its fields are hidden: one that comes before that, or when none was asked for, is none of this pick's.

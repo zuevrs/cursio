@@ -10,6 +10,9 @@ use crate::browser::native::pick as picker;
 use crate::inline_media;
 use serde_json::json;
 
+// A pick that is cut short while the fields are asked about or the picture is awaited: Escape, a page that goes silent or ends, a pick that is stopped and begun again, a card that is resized or leaves.
+mod interrupted;
+
 const PNG: [u8; 6] = [0x89, b'P', b'N', b'G', 1, 2];
 
 fn pill_of(id: usize) -> String {
