@@ -25,16 +25,17 @@
 //! Once it is open, `live()` hands it to code that has no handle of its own.
 //!
 //! What the person's presses on the Thread's strip are here: a yes to a look is `share` with `Authority::View`; the right to work the same window is `share` again with
-//! `Authority::Do` (a second yes of a Thread ends its first lease before another window is bound); Pause holds the lease back as the person's hands do
-//! (`controller().signal(Signal::ManualInput)`); Resume is `go_on`; Stop is `take_back`; an answer to a question that the controller put is `controller().approve` or
+//! `Authority::Do` (a second yes of a Thread ends its first lease before another window is bound); Pause is `hold`, the person's own word, which only the person lets go
+//! on from; Resume is `go_on`; Stop is `take_back`; an answer to a question that the controller put is `controller().approve` or
 //! `decline`, with the id of the approval. A display is not offered: no call here lends one. What the strip shows comes from the controller's events (`subscribe`): `Lent`
 //! begins a share, `Held` and `Resumed` hold it back and let it go on, `Pointed` and `Worked` mark an element, `Approval` asks and `Approved`, `Declined` or `Withdrawn`
-//! closes the question, and `Ended` ends it (an end by `Replaced` is followed at once by the `Lent` that replaced it).
+//! closes the question, and `Ended` ends it (an end by `Replaced` is followed at once by the `Lent` that replaced it). `close` is the person's switch turned off again.
 
-use super::{Adapter, Authority, Code, Controller, Door, Grant, Mac, Picked, Refusal, Scope, Signal, install};
+use super::{Adapter, Asker, Authority, Caller, Code, Controller, Door, Grant, Mac, Picked, Refusal, Scope, Signal, install, uninstall};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// The person's own switch for window control. It exists only where they switched it on.
@@ -116,8 +117,7 @@ pub fn live() -> Option<Arc<Live>> {
     OPEN.locked().clone()
 }
 
-/// Lets go of it, for the tests that stand one in (`uninstall` does it with the controller).
-#[cfg(test)]
+/// Lets go of it (`uninstall` does it with the controller): nothing finds the assembly through `live()` any more.
 pub(super) fn forget() {
     *OPEN.locked() = None;
 }
@@ -133,6 +133,8 @@ pub struct Live {
     bound: Mutex<HashSet<String>>,
     /// A yes in the making: the controller has the lease and the platform is not yet armed, which a look at the platform's word must not take for a lease that ended.
     making: Mutex<()>,
+    /// The person's switch was turned off (`close`): nothing is lent or bound again by this assembly.
+    closed: AtomicBool,
 }
 
 impl Live {
@@ -160,7 +162,7 @@ impl Live {
         install(controller.clone()).map_err(|_| Refusal::new(Code::Busy, "window control is already open"))?;
         let door = Arc::new(Door::new(controller.clone()));
         agent.connect(door.clone());
-        let live = Arc::new(Live { controller, door, mac, platform, agent, bound: Mutex::new(HashSet::new()), making: Mutex::new(()) });
+        let live = Arc::new(Live { controller, door, mac, platform, agent, bound: Mutex::new(HashSet::new()), making: Mutex::new(()), closed: AtomicBool::new(false) });
         *OPEN.locked() = Some(live.clone());
         Ok(live)
     }
@@ -176,6 +178,9 @@ impl Live {
     /// agent started, which looks and prepares and never acts). A Thread whose agent cannot be bound is not open. A Thread that begins again is one whose agent was
     /// switched: what the person lent was lent to the agent that went, so the lease ends with it.
     pub fn thread_began(&self, thread: &str, agent: &str, initialize: &Value, a_person_is_at_it: bool) -> Result<(), Refusal> {
+        if self.is_closed() {
+            return Err(switched_off());
+        }
         if self.offers(thread) {
             self.thread_ended(thread);
         }
@@ -208,6 +213,9 @@ impl Live {
     /// does not come to be, nothing is left lent.
     pub fn share(&self, thread: &str, window: u32, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
         let _making = self.making.locked();
+        if self.is_closed() {
+            return Err(switched_off());
+        }
         if self.controller.lent_to_another(thread) {
             return Err(Refusal::new(Code::Busy, "another Thread is using the screen: stop it first"));
         }
@@ -253,9 +261,37 @@ impl Live {
         self.controller.signal(Signal::Stop);
     }
 
+    /// The person's Pause: the lease of `thread` is held back as the person's own word, and only the person lets it go on (`go_on`). It is the controller's own `pause`, asked as
+    /// the person: an agent's would hold the lease back as its own and say so (`Pause::Agent`).
+    pub fn hold(&self, thread: &str) {
+        let _ = self.controller.handle(&Asker::new(thread, Caller::Person), &json!({ "v": 1, "op": "pause" }));
+    }
+
+    /// The person's switch is turned off, or the app ends: what was lent is taken back, every Thread is let go of, the platform lets go, and the controller is taken out of the
+    /// process, so that every door of window control is closed as it was before the switch. The same call again is nothing, and another `open` makes a new assembly.
+    pub fn close(&self) {
+        let _making = self.making.locked();
+        self.closed.store(true, Ordering::SeqCst);
+        self.take_back();
+        let bound: Vec<String> = self.bound.locked().iter().cloned().collect();
+        for thread in bound {
+            self.thread_ended(&thread);
+        }
+        self.platform.disarm();
+        self.mac.forget();
+        // Only the assembly that is the process's own is let go of: a second one that was refused never stood in it.
+        let ours = OPEN.locked().as_ref().is_some_and(|open| std::ptr::eq(Arc::as_ptr(open), self));
+        if ours {
+            uninstall();
+        }
+    }
+
     /// The person's go on, after the lease was held back: the platform lets one resume through, then the controller asks for it. A lease that is not held back has
     /// nothing to go on from: the platform is asked to allow nothing for it, and the controller says what it says.
     pub fn go_on(&self, thread: &str) -> Result<(), Refusal> {
+        if self.is_closed() {
+            return Err(switched_off());
+        }
         if self.controller.state(thread).lent.is_some_and(|lent| lent.held.is_some()) {
             self.platform.allow_resume();
         }
@@ -277,7 +313,12 @@ impl Live {
 
     /// Whether the tool is offered to this Thread: it is bound, and the assembly is open.
     pub fn offers(&self, thread: &str) -> bool {
-        self.bound.locked().contains(thread)
+        !self.is_closed() && self.bound.locked().contains(thread)
+    }
+
+    /// Whether the person's switch was turned off after this assembly was opened.
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
     }
 
     /// The tool, as an MCP server lists it for `thread`: none for a Thread that is not offered it, so that a host that lists what this gives never lists it by mistake.
@@ -296,6 +337,11 @@ impl Live {
         let window = (facts.scope == Scope::Window).then_some(facts.window.as_str());
         self.agent.call(thread, &facts.id, window, &facts.generation, arguments)
     }
+}
+
+/// What a call of an assembly that was closed is told.
+fn switched_off() -> Refusal {
+    Refusal::new(Code::NotConnected, "window control was switched off")
 }
 
 /// A call of the tool that was not made: the answer is the one a refused call has.

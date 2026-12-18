@@ -5,7 +5,7 @@
 //! What the table does not hold and an attended action needs is read from the same answer: the doors for a tool server that the agent says
 //! it takes, and whether it takes a word in the middle of a turn (the way to tell it that the window was paused or taken back).
 
-use crate::vendors::thread_caps::{Run, Which};
+use crate::vendors::thread_caps::{Cap, Run, Which};
 use crate::vendors::{ToolsDoor, VendorId};
 use serde_json::{Value, json};
 
@@ -81,7 +81,7 @@ pub(crate) fn discover(id: VendorId, initialize: &Value) -> Result<Capabilities,
     }
     let mut run = Run::of_card(Some(id));
     run.at_initialize(initialize);
-    let images = run.get(Which::Images).is_yes();
+    let images = matches!(run.get(Which::Images), Cap::Yes(_));
     let can = initialize.get("agentCapabilities").unwrap_or(&Value::Null);
     let door = |name: &str| can.get("mcpCapabilities").and_then(|doors| doors.get(name)).and_then(Value::as_bool).unwrap_or(false);
     Ok(Capabilities {

@@ -1092,8 +1092,7 @@ pub fn door(asker: &Asker, request: &Value) -> Value {
     }
 }
 
-/// Takes the controller back, for the tests that stand one in.
-#[cfg(test)]
+/// Takes the controller back: every door of window control is closed again (`Live::close` is how the host turns the switch off), and a test that stood one in lets go of it.
 pub fn uninstall() {
     *SHARED.locked() = None;
     live::forget();

@@ -1,0 +1,332 @@
+//! The one path between the Thread's strip and window control: what the screen button and the strip ask for reaches the assembly (`attended::Live`), and what the controller
+//! tells comes back to the strip as the strip's own events (`attended_ui`).
+//!
+//! Nothing else joins them. The strip's own boundary (`attended_ui::handle`) is not installed, so what an agent says reaches the strip only through the controller, which has
+//! checked it already; and the strip decides nothing of authority: a press is a request here, and the controller says yes or no. Where the controller cannot do what the strip asks, the
+//! strip is told it did not happen (a share that did not begin ends as one that was refused), never that it did.
+//!
+//! What waits on the platform (a yes, a stop, a go-on) runs off the interface thread, one thread for each press, so that a stop never queues behind a yes that is still being made:
+//! a stop is counted first, and a yes that began before it takes back what it made as soon as it is made.
+
+use super::risk::{Risk, risk_of};
+use crate::screen::attended::{self, Authority, Code, Live};
+use crate::screen::attended_ui as ui;
+use crate::unpoisoned::Locked as _;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+
+/// How long one yes lasts: what the guard allows at the most. A person who wants longer says yes again.
+pub const LEASE_MS: u64 = crate::screen::attended_guard::MOST_LEASE_MS;
+
+/// The number that the first question of the controller is given on the strip. The strip numbers its own questions from one, and the two never meet.
+const FIRST_ASK: u64 = 1 << 32;
+
+/// The most characters of an element's name that the strip is told.
+const MOST_LABEL: usize = 80;
+
+/// Where the strip is reached: the one strip of the app in the program (`Desktop`), one of its own in a test.
+pub trait Face: Send + Sync {
+    fn with(&self, change: &mut dyn FnMut(&mut ui::Ui));
+}
+
+/// The strip of the app: what the windows draw from.
+pub struct Desktop;
+
+impl Face for Desktop {
+    fn with(&self, change: &mut dyn FnMut(&mut ui::Ui)) {
+        ui::with(|strip| change(strip));
+    }
+}
+
+/// Where what waits on the platform is run.
+pub type Runner = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
+
+/// A thread for each job, so that the interface thread is never held.
+pub fn threads() -> Runner {
+    Arc::new(|job| {
+        if std::thread::Builder::new().name("window-control".to_string()).spawn(job).is_err() {
+            crate::window_log::note("window control could not start a thread for a press of the person");
+        }
+    })
+}
+
+/// The questions that stand on the strip: the number the strip knows each by, the Thread it is of and the controller's own id for it.
+#[derive(Default)]
+struct Asks {
+    last: u64,
+    open: Vec<(u64, String, String)>,
+    /// The right to work was asked of the person once for this lease, because an agent that only looks tried to work: it is not asked for again until another lease.
+    work_asked: bool,
+}
+
+impl Asks {
+    fn put(&mut self, thread: &str, id: &str) -> u64 {
+        if let Some((number, ..)) = self.open.iter().find(|(_, _, held)| held == id) {
+            return *number;
+        }
+        self.last = self.last.max(FIRST_ASK - 1) + 1;
+        self.open.push((self.last, thread.to_string(), id.to_string()));
+        // The controller has one question at a time; a few more than that is a fault elsewhere, and the oldest goes.
+        if self.open.len() > 4 {
+            self.open.remove(0);
+        }
+        self.last
+    }
+
+    fn take(&mut self, number: u64) -> Option<(String, String)> {
+        let at = self.open.iter().position(|(held, ..)| *held == number)?;
+        let (_, thread, id) = self.open.remove(at);
+        Some((thread, id))
+    }
+
+    fn forget(&mut self, id: &str) -> Option<u64> {
+        let at = self.open.iter().position(|(_, _, held)| held == id)?;
+        Some(self.open.remove(at).0)
+    }
+
+    fn forget_thread(&mut self, thread: &str) {
+        self.open.retain(|(_, held, _)| held != thread);
+    }
+}
+
+/// The reach that the controller's authority is, as the strip words it.
+fn reach_of(authority: Authority) -> ui::Reach {
+    match authority {
+        Authority::View => ui::Reach::Look,
+        Authority::Do => ui::Reach::Work,
+    }
+}
+
+/// Why a lease is held back, as the strip words it.
+fn pause_of(pause: attended::Pause) -> ui::PauseWhy {
+    match pause {
+        attended::Pause::Manual => ui::PauseWhy::Typing,
+        attended::Pause::Question => ui::PauseWhy::Speaking,
+        attended::Pause::Focus => ui::PauseWhy::Away,
+        attended::Pause::Agent => ui::PauseWhy::Agent,
+        attended::Pause::Person => ui::PauseWhy::Person,
+    }
+}
+
+/// How a lease ended, as the strip words it. An end by `Replaced` is none: it is followed at once by the lease that replaced it.
+fn end_of(why: attended::Ended) -> Option<ui::EndWhy> {
+    Some(match why {
+        attended::Ended::Stopped => ui::EndWhy::Person,
+        attended::Ended::Expired => ui::EndWhy::Lost("the time that was given is over".to_string()),
+        attended::Ended::ThreadEnded => ui::EndWhy::ThreadClosed,
+        attended::Ended::Replaced => return None,
+        attended::Ended::WindowGone => ui::EndWhy::WindowGone,
+        attended::Ended::Escape => ui::EndWhy::DoubleEscape,
+        attended::Ended::Agent => ui::EndWhy::Agent,
+    })
+}
+
+fn rect_of(rect: attended::Rect) -> ui::Rect {
+    ui::Rect::new(rect.x, rect.y, rect.w, rect.h)
+}
+
+/// What an element is called to the person: its name, or what kind of element it is where it has none.
+fn label_of(target: &attended::Target) -> String {
+    let name = target.name.trim();
+    let said = if name.is_empty() { target.role.trim() } else { name };
+    crate::graphemes::head(said, MOST_LABEL).to_string()
+}
+
+/// The question that a step is, as the strip puts it: one of the kinds that cannot be taken back, or the step on its own.
+fn question_of(target: &attended::Target) -> ui::AskKind {
+    match risk_of(&target.role, &target.name) {
+        Some(Risk::Send) => ui::AskKind::Risky(ui::Risk::Send),
+        Some(Risk::Delete) => ui::AskKind::Risky(ui::Risk::Delete),
+        Some(Risk::Permission) => ui::AskKind::Risky(ui::Risk::Permission),
+        Some(Risk::Payment) => ui::AskKind::Risky(ui::Risk::Payment),
+        None => ui::AskKind::Target,
+    }
+}
+
+/// What the controller told, as the strip's own events, applied to the strip. What is told of a Thread that does not hold the strip's share is none of the strip's business, and the
+/// questions that were asked for it are forgotten.
+fn tell(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event) {
+    use attended::Event as Heard;
+    let thread = event.thread();
+    if !strip.is_of(thread) {
+        asks.forget_thread(thread);
+        return;
+    }
+    match event {
+        Heard::Lent { authority, .. } => {
+            asks.forget_thread(thread);
+            asks.work_asked = false;
+            let reach = reach_of(*authority);
+            let (starting, going) = (matches!(strip.step(), ui::Step::Starting(_)), matches!(strip.step(), ui::Step::Live(_)));
+            if starting {
+                strip.apply(ui::Event::Granted { frame: None });
+            }
+            if (starting && reach == ui::Reach::Work) || going {
+                strip.apply(ui::Event::Reach(reach));
+            }
+        }
+        Heard::Held { why, .. } => strip.apply(ui::Event::Paused(pause_of(*why))),
+        Heard::Resumed { .. } => strip.apply(ui::Event::Resumed),
+        Heard::Ended { why, .. } => {
+            if let Some(why) = end_of(*why) {
+                asks.forget_thread(thread);
+                asks.work_asked = false;
+                strip.apply(ui::Event::Ended(why));
+            }
+        }
+        Heard::Pointed { target, .. } => {
+            if let Some(rect) = target.rect {
+                strip.apply(ui::Event::Marked(ui::Highlight { rect: rect_of(rect), label: label_of(target), says: String::new(), doing: false }));
+            }
+        }
+        Heard::Worked { .. } => strip.apply(ui::Event::Unmarked),
+        Heard::Approval { id, target, kind, .. } => {
+            let number = asks.put(thread, id);
+            let rect = target.rect.map(rect_of).unwrap_or_default();
+            let step = ui::Target { selector: String::new(), label: label_of(target), action: (*kind).to_string(), rect };
+            strip.apply(ui::Event::Asks(ui::Ask { id: number, kind: question_of(target), target: step }));
+        }
+        Heard::Approved { id, .. } | Heard::Declined { id, .. } | Heard::Withdrawn { id, .. } => {
+            if let Some(number) = asks.forget(id) {
+                strip.apply(ui::Event::Unasked(number));
+            }
+        }
+        // An agent that only looks tried to work: the person is asked once whether it may, as a person's words that wait for the same right are.
+        Heard::Refused { code: Code::ViewOnly, .. } => {
+            if !asks.work_asked {
+                asks.work_asked = true;
+                strip.needs(ui::Needs { authority: true, approval: false });
+            }
+        }
+        Heard::Looked { .. } | Heard::Refused { .. } => {}
+    }
+}
+
+/// The strip's controller: what the person presses goes to window control, and what window control tells goes to the strip.
+pub struct Bridge {
+    me: Weak<Bridge>,
+    live: Arc<Live>,
+    face: Arc<dyn Face>,
+    run: Runner,
+    asks: Mutex<Asks>,
+    /// Counts the person's stops: a yes that began before the latest one is taken back as soon as it has been made.
+    stops: AtomicU64,
+}
+
+impl Bridge {
+    /// The bridge over an open assembly, listening to its controller. It joins nothing to the app's strip until `plug` does.
+    pub fn new(live: Arc<Live>, face: Arc<dyn Face>, run: Runner) -> Arc<Bridge> {
+        let bridge = Arc::new_cyclic(|me| Bridge { me: me.clone(), live, face, run, asks: Mutex::new(Asks::default()), stops: AtomicU64::new(0) });
+        let weak = Arc::downgrade(&bridge);
+        bridge.live.controller().subscribe(move |event| {
+            if let Some(bridge) = weak.upgrade() {
+                bridge.heard(event);
+            }
+        });
+        bridge
+    }
+
+    /// The strip of the app is joined to it: the screen button is offered, and what the person presses reaches the controller.
+    pub fn plug(self: &Arc<Self>) {
+        ui::connect(self.clone());
+    }
+
+    /// The switch is turned off: the strip is told that nothing is shown any more and is not offered the button, and window control closes.
+    pub fn close(&self) {
+        ui::disconnect();
+        self.live.close();
+    }
+
+    fn heard(&self, event: &attended::Event) {
+        let mut asks = self.asks.locked();
+        self.face.with(&mut |strip| tell(strip, &mut asks, event));
+    }
+
+    /// Runs `work` where the platform may be waited for.
+    fn job(&self, work: impl FnOnce(&Bridge) + Send + 'static) {
+        let Some(bridge) = self.me.upgrade() else { return };
+        (self.run)(Box::new(move || work(&bridge)));
+    }
+
+    /// The Thread that holds the strip's share, as the strip names it.
+    fn owner(&self) -> Option<String> {
+        let mut owner = None;
+        self.face.with(&mut |strip| owner = strip.owner().map(str::to_string));
+        owner
+    }
+
+    /// The share did not begin, or is not what the person asked for: the strip is told, in the words the controller has.
+    fn ended(&self, owner: &str, why: ui::EndWhy) {
+        self.face.with(&mut |strip| {
+            if strip.is_of(owner) {
+                strip.apply(ui::Event::Ended(why.clone()));
+            }
+        });
+    }
+
+    /// The person's yes to a window, for a look or for work: the one lease of the desktop is made for it, and a stop that came while it was being made undoes it.
+    fn lend(&self, owner: String, scope: ui::Scope, authority: Authority) {
+        let ui::Scope::Window { id, .. } = scope else {
+            return self.ended(&owner, ui::EndWhy::Refused("a whole display is not shown: choose one window".to_string()));
+        };
+        let began = self.stops.load(Ordering::SeqCst);
+        self.job(move |bridge| match bridge.live.share(&owner, id, authority, LEASE_MS) {
+            Ok(_) => {
+                if bridge.stops.load(Ordering::SeqCst) != began {
+                    bridge.live.take_back();
+                }
+            }
+            Err(refusal) => bridge.ended(&owner, ui::EndWhy::Refused(refusal.reason)),
+        });
+    }
+
+    fn answer(&self, number: u64, allow: bool) {
+        let Some((thread, id)) = self.asks.locked().take(number) else { return };
+        self.job(move |bridge| {
+            let controller = bridge.live.controller();
+            let said = if allow { controller.approve(&thread, &id) } else { controller.decline(&thread, &id) };
+            if let Err(refusal) = said {
+                crate::window_log::note(&format!("window control: the person's answer was not taken ({})", refusal.code.word()));
+            }
+        });
+    }
+}
+
+impl ui::Controller for Bridge {
+    fn request(&self, request: ui::Request) {
+        match request {
+            ui::Request::Grant { owner, scope, .. } => self.lend(owner, scope, Authority::View),
+            ui::Request::Work { scope } => {
+                let Some(owner) = self.owner() else { return };
+                self.lend(owner, scope, Authority::Do);
+            }
+            ui::Request::Pause => {
+                let Some(owner) = self.owner() else { return };
+                self.job(move |bridge| bridge.live.hold(&owner));
+            }
+            ui::Request::Resume => {
+                let Some(owner) = self.owner() else { return };
+                self.job(move |bridge| {
+                    if let Err(refusal) = bridge.live.go_on(&owner) {
+                        crate::window_log::note(&format!("window control: it was not let go on ({})", refusal.code.word()));
+                    }
+                });
+            }
+            ui::Request::Stop(_) => {
+                self.stops.fetch_add(1, Ordering::SeqCst);
+                self.job(|bridge| bridge.live.take_back());
+            }
+            ui::Request::Answer { ask, allow } => self.answer(ask, allow),
+            // The strip's microphone is the voice's, which is not joined here: nothing is heard, and the strip is told so, not left lit.
+            ui::Request::Listen(_) => self.face.with(&mut |strip| strip.apply(ui::Event::Listening(false))),
+        }
+    }
+
+    // No display is offered: a whole screen is not lent by window control, so the strip's list of displays is empty.
+    fn displays(&self) -> Vec<ui::Scope> {
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests;

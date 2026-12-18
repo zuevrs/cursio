@@ -325,6 +325,8 @@ pub enum Event {
     Asks(Ask),
     Ended(EndWhy),
     Listening(bool),
+    /// The question with this number is not asked any more: it ran out, or the controller took it back. Added at the end.
+    Unasked(u64),
 }
 
 /// What a press of the person can mean, before it is a request.
@@ -650,6 +652,7 @@ impl Ui {
                 self.with_live(|live| live.asking = Some(ask));
             }
             (Event::Listening(on), Step::Live(_)) => self.with_live(|live| live.listening = on),
+            (Event::Unasked(number), Step::Live(live)) if live.asking.as_ref().is_some_and(|asked| asked.id == number) => self.with_live(|live| live.asking = None),
             _ => {}
         }
     }

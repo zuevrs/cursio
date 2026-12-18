@@ -332,3 +332,55 @@ fn an_agent_looks_and_presses_through_the_tool_down_to_the_platform_and_back() {
     let after = open.live.call(THREAD, &json!({ "op": "preview" }));
     assert_eq!(after["isError"], true, "{after}");
 }
+
+#[test]
+fn the_persons_pause_holds_the_lease_as_theirs_and_the_agents_own_is_another_word() {
+    let open = lent();
+    open.live.hold(THREAD);
+    assert_eq!(held(&open), Some(Pause::Person));
+    assert!(open.machine.asked.locked().iter().any(|request| request["op"] == "pause"), "the platform was told to hold");
+
+    open.live.go_on(THREAD).expect("the person lets it go on");
+    assert_eq!(held(&open), None);
+
+    // An agent that holds itself back is held as the agent's own, and does not let itself go on.
+    let said = open.live.call(THREAD, &json!({ "op": "pause" }));
+    assert_eq!(said["isError"], false, "{said}");
+    assert_eq!(held(&open), Some(Pause::Agent));
+}
+
+#[test]
+fn turning_the_switch_off_takes_back_what_was_lent_lets_every_thread_go_and_closes_every_door() {
+    let open = lent();
+    open.live.thread_began("thread-2", "claude-code", &json!({}), true).expect("a second Thread is bound");
+    open.live.close();
+
+    assert!(lease_of(&open).is_none(), "nothing is lent");
+    assert!(!open.live.offers(THREAD) && !open.live.offers("thread-2"), "no Thread is offered the tool");
+    assert!(open.live.tool(THREAD).is_none());
+    assert!(live().is_none() && shared().is_none(), "nothing of it stands in the process");
+    let said = open.machine.said();
+    assert!(said.iter().any(|line| line == "revoke") && said.iter().any(|line| line == "disarm"), "{said:?}");
+
+    // What was kept by the assembly that was closed lends and binds nothing, and the door of the process is shut.
+    let refusal = open.live.share(THREAD, 7, Authority::View, 60_000).expect_err("a closed assembly lends nothing");
+    assert_eq!(refusal.code, Code::NotConnected);
+    assert!(open.live.thread_began(THREAD, "claude-code", &json!({}), true).is_err());
+    assert!(open.live.go_on(THREAD).is_err());
+    let asker = super::Asker::new(THREAD, super::Caller::Agent);
+    let door = super::door(&asker, &json!({ "v": 1, "op": "preview" }));
+    assert_eq!(door["ok"], false, "{door}");
+    open.live.close();
+}
+
+#[test]
+fn a_switch_that_is_turned_on_again_makes_a_new_assembly_that_lends_again() {
+    let open = lent();
+    open.live.close();
+    let (machine, port) = (Arc::new(Machine::new()), Arc::new(Port::new()));
+    let again = Live::open(Consent::when(true), Some(policy()), machine, port).expect("it opens again");
+    again.thread_began(THREAD, "claude-code", &json!({}), true).expect("bound");
+    again.share(THREAD, 7, Authority::View, 60_000).expect("lent again");
+    assert!(again.controller().lease_of(THREAD).is_some());
+    assert!(!again.is_closed() && open.live.is_closed());
+}

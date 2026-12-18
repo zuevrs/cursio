@@ -21,18 +21,22 @@ mod tree;
 #[cfg(test)]
 mod attended_win;
 use tree::{AxNode, MOST_TREE_DEPTH, TreeSnapshot};
-// The deny-by-default policy for every action an agent takes on a person's screen (`screen/attended_guard.rs`). Nothing calls it yet, so only the tests build it; whatever connects it first takes the condition off.
-#[cfg(test)]
+// The deny-by-default policy for every action an agent takes on a person's screen (`screen/attended_guard.rs`). The host asks it through `attended_host`; what that does not reach yet is only read by its tests.
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
 pub(crate) mod attended_guard;
 
 // Attended window control: the one lease of the desktop, its controller, and the version-1 boundary that every adapter speaks (`screen/attended.rs`).
 // Nothing is lent until the host installs the one controller, so until then every door of it is closed.
 pub mod attended;
 /// What the agent of a Thread may ask of a window that a person has given it, and what it
-/// is told back. Built for the tests until the core that lends the window is connected:
-/// with no core every ask is refused.
-#[cfg(test)]
+/// is told back: with no core connected every ask is refused, and the host (`attended_host`)
+/// connects the controller to it.
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
 pub(crate) mod attended_agent;
+/// The joins of the core's assembly (`attended::Live`) to the adapters of the agent and of this system, and to the Thread's own strip (`attended_ui`). Nothing opens the assembly
+/// until a person has switched window control on.
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
+pub(crate) mod attended_host;
 
 // The proof of it against an app that is not Cursio: a fixture in two builds, a stand-in for the agent, and that controller as it is (`screen/attended_proof.rs`).
 #[cfg(test)]
@@ -2166,10 +2170,10 @@ mod mac {
     }
 }
 
-/// The adapter for one approved Mac window (boundary v1: a JSON object in, a JSON object out). Nothing of the app calls it yet, so
-/// it is built for the tests only, and it answers "not armed" to everything until the host that wires it arms a lease. Whoever adds the
-/// first caller changes this gate to `target_os = "macos"` alone.
-#[cfg(all(test, target_os = "macos"))]
+/// The adapter for one approved Mac window (boundary v1: a JSON object in, a JSON object out). It answers "not armed" to everything until the host
+/// (`attended_host::MacPlatform`) arms a lease for a window that a person has lent.
+#[cfg(target_os = "macos")]
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
 pub(crate) mod attended_mac;
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use attended_mac::handle as attended_mac_handle;
