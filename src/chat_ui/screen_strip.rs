@@ -317,8 +317,8 @@ struct Panels {
 
 impl Global for Panels {}
 
-/// The windows of the two panels as they are now (the strip's, then the marks'), for the tests that draw them.
-#[cfg(test)]
+/// The windows of the two panels as they are now (the strip's, then the marks'), for the tests that draw them and the scripted runs that take their pictures.
+#[cfg(any(test, feature = "offscreen"))]
 pub(super) fn open_panels(cx: &App) -> (Option<AnyWindowHandle>, Option<AnyWindowHandle>) {
     let Some(panels) = cx.try_global::<Panels>() else { return (None, None) };
     (panels.strip.as_ref().map(|opened| opened.handle), panels.marks.as_ref().map(|opened| opened.handle))

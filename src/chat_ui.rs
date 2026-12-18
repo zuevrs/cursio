@@ -614,6 +614,9 @@ mod screen_card;
 mod screen_choose;
 mod screen_share;
 mod screen_strip;
+// The same in a scripted run, where no station stands: a controller of the run's own and the steps that say what the lease would (an offscreen build only; `screen_script.rs`).
+#[cfg(feature = "offscreen")]
+pub(crate) mod screen_script;
 // The quiet line of tips under the field of the empty Thread, and the cross that sends it away (b3395).
 mod tips;
 // `/shell LINE`: the line is asked of the agent in words, which runs it in its own terminal by its own leave (b3392).

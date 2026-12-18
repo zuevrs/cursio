@@ -44,7 +44,7 @@ fn say(cx: &mut TestAppContext, event: share::Event) {
     cx.run_until_parked();
 }
 
-fn strip_of(cx: &mut TestAppContext) -> Option<AnyWindowHandle> {
+pub(super) fn strip_of(cx: &mut TestAppContext) -> Option<AnyWindowHandle> {
     cx.update(|cx| open_panels(cx).0)
 }
 
@@ -52,11 +52,11 @@ fn marks_of(cx: &mut TestAppContext) -> Option<AnyWindowHandle> {
     cx.update(|cx| open_panels(cx).1)
 }
 
-fn draw_in(cx: &mut TestAppContext, panel: AnyWindowHandle, width: f32) -> Drawn {
+pub(super) fn draw_in(cx: &mut TestAppContext, panel: AnyWindowHandle, width: f32) -> Drawn {
     cx.update_window(panel, |_, window, cx| drawn_in(window, cx, width)).unwrap()
 }
 
-fn draw_thread(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
+pub(super) fn draw_thread(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
     cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 860.0)).unwrap()
 }
 
@@ -68,7 +68,7 @@ fn mark(doing: bool) -> share::Highlight {
     share::Highlight { rect: share::Rect::new(100.0, 100.0, 80.0, 24.0), label: "Save".into(), says: if doing { "click".into() } else { "this saves the list".into() }, doing }
 }
 
-fn clicked(cx: &mut TestAppContext, panel: AnyWindowHandle, name: &str) {
+pub(super) fn clicked(cx: &mut TestAppContext, panel: AnyWindowHandle, name: &str) {
     cx.update_window(panel, |_, window, cx| click_on(window, cx, name)).unwrap();
     cx.run_until_parked();
 }

@@ -204,6 +204,7 @@ mod call_message;
 mod voice_wave;
 mod screen_share;
 mod screen_preview;
+mod screen_station;
 mod screen_strip;
 mod screen_typed;
 // A conversation's words are handed to the session that is in front at the moment they are, and not to one that the account in use would replace.

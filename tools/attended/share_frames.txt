@@ -1,0 +1,64 @@
+# The screen share's whole way through the app's own window and panels, with stand-ins for everything outside it: the stand-in agent, the sample windows that a scripted run is told of
+# (it never looks at the screen) and the controller of the run (`share on`), which answers the person's presses as the station does and says what the script tells it. No agent, no
+# screen, no input of the system and nothing of a person's is touched. Run it with `share_frames.sh` (the placeholders @B@, @FAKE@ and @OUT@ are filled in there).
+#
+# Presses of the Thread (`ctl`) go through the real controls; the strip's are `sharepress`, which is the strip's own press; what the lease would say (a pause for the hands, a mark, a
+# question, a window that is gone) is `shareevent`. The pictures of the two panels are `sharepanel`; `shot` is the compositor's own picture of the screen, in which the strip is left
+# out by design where the system shares the screen, so a strip that is missing from a `shot` is the sign that it is.
+wait 1500
+resize 830 900
+wait 500
+chatstart @B@ acp --name "Claude Code" -- python3 @FAKE@
+wait_for chat 30000 ready: yes
+share on
+waitctl chat-screen 10000
+render @OUT@/01_thread_button.png
+shot @OUT@/01_thread_button_native.png
+ctl chat-screen
+waitctl chat-screen-window 5000
+render @OUT@/02_list.png
+ctl chat-screen-window
+waitctl chat-screen-go 5000
+render @OUT@/03_card.png
+ctl chat-screen-go
+wait 600
+render @OUT@/04_thread_sharing.png
+sharepanel strip @OUT@/04_strip_looking.png
+shot @OUT@/04_sharing_native.png
+shareevent moved 120 120 900 600
+shareevent paused typing
+sharepanel strip @OUT@/05_strip_hands_on.png
+shareevent resumed
+sharepress pause
+sharepanel strip @OUT@/06_strip_paused.png
+sharepress resume
+shareevent marked 300 260 140 36 Save "saves the list"
+sharepanel strip @OUT@/07_strip_marking.png
+sharepanel marks @OUT@/07_marks.png
+shareevent unmarked
+shareevent asks 7 target Save click 300 260 140 36
+sharepanel strip @OUT@/08_strip_asking.png
+render @OUT@/08_thread_asking.png
+shot @OUT@/08_asking_native.png
+sharepress allow 7
+sharepanel strip @OUT@/09_strip_answered.png
+shareevent ended window_gone
+wait 400
+render @OUT@/10_thread_ended.png
+shot @OUT@/10_ended_native.png
+waitctl chat-screen-dismiss 5000
+ctl chat-screen-dismiss
+wait 400
+render @OUT@/11_thread_dismissed.png
+ctl chat-screen
+waitctl chat-screen-window 5000
+ctl chat-screen-window
+waitctl chat-screen-go 5000
+ctl chat-screen-go
+wait 600
+sharepress stop
+wait 400
+render @OUT@/12_thread_stopped.png
+sharelog @OUT@/asked.txt
+share off
+quit

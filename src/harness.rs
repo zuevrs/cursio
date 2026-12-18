@@ -35,6 +35,13 @@
 //! sshanswer hunter2   type in the card of a question that ssh asks while a computer is reached (`ssh_ask_ui`; a yes or a no has its buttons)
 //! recall /tmp/n.json  the notes that a switch of agent is told were written down for the work are the JSON list in the file (an offscreen build; `recall_file.rs` has its
 //!                     shape), read again at each look at them, so that the file may change between the card and the press; `recall off` is no notes
+//! share on|off        a controller of the run's own is connected to the screen share (an offscreen build; no station stands in a scripted run), so that the screen button of a
+//!                     Thread's bar is drawn and a Go is answered as the station answers it; `share_stand_in.rs` has the rest of what follows
+//! shareevent paused typing   what the lease would say, one event to a line: `granted [X Y W H]`, `moved X Y W H`, `paused person|typing|speaking|away|changed|agent`, `resumed`,
+//!                     `reach look|work`, `marked X Y W H LABEL SAYS [doing]`, `unmarked`, `asks ID KIND LABEL ACTION X Y W H`, `unasked ID`, `listening yes|no`, `ended window_gone`
+//! sharepress pause    a press of the strip, as its own button makes it: `pause`, `resume`, `stop`, `escape`, `allow ID`, `refuse ID`, `listen yes|no`
+//! sharepanel strip /tmp/s.png [backdrop]   a picture of the panel of the strip, or of the marks (`marks`), while a share goes on, drawn as `qtermshot` draws the quick terminal's
+//! sharelog /tmp/l.txt   what the person's presses asked of the controller of the run, a line to a request, oldest first
 //! ctl theme-1 [first] tap the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are;
 //!                     `CURSIO_PLAIN_CLICK=1` uses a plain press-release). A name that is not drawn is told on stderr, and where the harness knows
@@ -1100,6 +1107,46 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             workspace.update(cx, |workspace, _| workspace.keep_notes_with(recall_file::keeper(rest.trim())));
                         }
                     });
+                }
+                // The screen share where no station stands: a controller of the run's own, what the lease would say, and the strip's presses (`share_stand_in.rs`).
+                #[cfg(feature = "offscreen")]
+                "share" => {
+                    match rest.trim() {
+                        "on" => cx.update(|cx| share_stand_in::on(cx)),
+                        "off" => cx.update(|cx| share_stand_in::off(cx)),
+                        other => eprintln!("cursio: share: `on` or `off`, not `{other}`"),
+                    }
+                    settle(&window, cx).await;
+                }
+                #[cfg(feature = "offscreen")]
+                "shareevent" | "sharepress" => {
+                    let words = split_words(rest);
+                    let said = cx.update(|cx| match command {
+                        "shareevent" => share_stand_in::say(&words, cx),
+                        _ => share_stand_in::press(&words, cx),
+                    });
+                    if let Err(why) = said {
+                        eprintln!("cursio: {command}: {why}");
+                    }
+                    settle(&window, cx).await;
+                }
+                #[cfg(feature = "offscreen")]
+                "sharepanel" => {
+                    let mut parts = rest.split_whitespace();
+                    let which = parts.next().unwrap_or("").to_string();
+                    let path = parts.next().map_or_else(|| script_file("cursio-share-panel.png"), str::to_string);
+                    let backdrop = parts.next().and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()).unwrap_or(0xd7dae0);
+                    match cx.update(|cx| share_stand_in::panel(&which, cx)) {
+                        Some(handle) => take_picture(&handle, cx, &path, backdrop, None).await,
+                        None => eprintln!("cursio: sharepanel: no `{which}` panel is open (`strip` or `marks`, while a share goes on)"),
+                    }
+                }
+                #[cfg(feature = "offscreen")]
+                "sharelog" => {
+                    let path = rest.trim();
+                    if let Err(error) = std::fs::write(path, share_stand_in::log()) {
+                        eprintln!("cursio: cannot write {path}: {}", crate::io_words::why(&error));
+                    }
                 }
                 // Files put on the message being written to the agent in front, as if they were dropped there.
                 "attach" => {
@@ -4877,6 +4924,8 @@ mod controls_scope_tests;
 mod waitctl;
 #[cfg(feature = "offscreen")]
 mod recall_file;
+#[cfg(feature = "offscreen")]
+mod share_stand_in;
 mod waitfile;
 mod windows_step;
 #[cfg(test)]
