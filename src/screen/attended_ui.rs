@@ -1,0 +1,1002 @@
+//! What a person sees and presses while an agent is shown their screen, as plain data with no window in it.
+//!
+//! An attended share is a lease on the desktop that one Thread holds, for one window or one display, that the person can see and end at any
+//! moment. The share itself (which window is bound, what a click does, the one lease) belongs to a controller. This is the other side of it:
+//! what the Thread's composer, the strip and the marks over the screen show of the share, and what a press of the person asks for. It decides
+//! nothing about authority:
+//!
+//! - a press becomes a [`Request`], and what the controller answers comes back as an [`Event`];
+//! - a display is only ever looked at: no request can give one more (`Preview::new`, `Ui::apply`);
+//! - what an agent writes in a request is never consent: the only consent is a press of the person, kept as an approval that is used once
+//!   (`Ui::take_approval`);
+//! - until a host is installed ([`install`]) every request that reaches [`handle`] is refused, and until a controller is connected ([`connect`]) a press
+//!   begins nothing and the screen's button is not offered.
+//!
+//! The boundary of the first version is [`handle`]: one JSON object in, one out. Keys in: `v` (1), `op` (`preview`, `show`, `act`, `pause`,
+//! `stop`, `resume` or `replay`), `thread`, `lease`, `window`, `generation`, `frame` (opaque strings that are only compared with what the
+//! controller holds, never used to find anything), `selector` and `action`, and `scope` (`window` or `display`). Keys out: `ok`, `reason`
+//! and, where there is something to tell, `evidence`. The words of the window are not here: the Thread turns these facts into its own text.
+
+// The Thread's button, the strip and the marks are connected to this one piece at a time; until the last of them is, some of it is reached by
+// its tests alone.
+#![allow(dead_code)]
+
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+/// The version of the boundary that [`handle`] speaks.
+pub const VERSION: u64 = 1;
+
+/// A rectangle on the screen, in points, with y going down as the windows of `screen` are counted.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    pub const fn new(x: f64, y: f64, w: f64, h: f64) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    pub fn right(&self) -> f64 {
+        self.x + self.w
+    }
+
+    pub fn bottom(&self) -> f64 {
+        self.y + self.h
+    }
+
+    /// Whether the point is inside it.
+    pub fn holds(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x < self.right() && y >= self.y && y < self.bottom()
+    }
+
+    /// The part of it that lies inside `bounds`: none where they do not meet.
+    pub fn within(&self, bounds: &Rect) -> Option<Rect> {
+        let (left, top) = (self.x.max(bounds.x), self.y.max(bounds.y));
+        let (right, bottom) = (self.right().min(bounds.right()), self.bottom().min(bounds.bottom()));
+        (right > left && bottom > top).then(|| Rect::new(left, top, right - left, bottom - top))
+    }
+
+    /// This rectangle moved, and no smaller, so that it lies inside `bounds`; one that is bigger than `bounds` is put at its corner.
+    pub fn kept_inside(&self, bounds: &Rect) -> Rect {
+        let x = self.x.min(bounds.right() - self.w).max(bounds.x);
+        let y = self.y.min(bounds.bottom() - self.h).max(bounds.y);
+        Rect::new(x, y, self.w, self.h)
+    }
+}
+
+/// What a share is aimed at: one window, or one display.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Scope {
+    Window { id: u32, app: String, title: String },
+    Display { id: u32, name: String },
+}
+
+impl Scope {
+    /// `window` or `display`, as the boundary says it.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Scope::Window { .. } => "window",
+            Scope::Display { .. } => "display",
+        }
+    }
+
+    pub fn is_display(&self) -> bool {
+        matches!(self, Scope::Display { .. })
+    }
+}
+
+/// What the agent may do with what it is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// It looks (pictures, the elements of the window) and marks things for the person to see. It never clicks or types.
+    Look,
+    /// It also works the one window, which the person said yes to, and never a display.
+    Work,
+}
+
+impl Reach {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Reach::Look => "look",
+            Reach::Work => "work",
+        }
+    }
+}
+
+/// Who gets the pictures: the agent of the Thread, and the computer it runs on (none: this one).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recipient {
+    pub agent: String,
+    pub computer: Option<String>,
+}
+
+/// Who asked for the share: the person pressed the screen button, or the agent asked to see something and the person is asked to allow it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asked {
+    Person,
+    Agent,
+}
+
+/// A thing the person is told before anything is given, besides who gets what.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Note {
+    /// The whole display is seen: every app on it and what its notifications say.
+    WholeDisplay,
+    /// The agent looks and marks, and clicks or types nothing.
+    ViewOnly,
+    /// The agent may work this one window, each step shown first.
+    WorksOneWindow,
+    /// Pictures of it reach the model through the agent.
+    PicturesLeave,
+    /// Passwords and protected fields are left to the person.
+    PasswordsManual,
+}
+
+/// What the person is shown before a share begins: who gets it, what of the screen, how far it reaches, and the things to know. New kinds of note are added at the end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Preview {
+    pub recipient: Recipient,
+    pub scope: Scope,
+    pub reach: Reach,
+    pub by: Asked,
+    pub notes: Vec<Note>,
+}
+
+impl Preview {
+    /// The preview of a share of `scope` that is to reach as far as `wants`. A display never reaches further than a look, whatever is asked.
+    pub fn new(recipient: Recipient, scope: Scope, wants: Reach, by: Asked) -> Preview {
+        let reach = if scope.is_display() { Reach::Look } else { wants };
+        let mut notes = Vec::new();
+        if scope.is_display() {
+            notes.push(Note::WholeDisplay);
+        }
+        notes.push(if reach == Reach::Work { Note::WorksOneWindow } else { Note::ViewOnly });
+        notes.push(Note::PicturesLeave);
+        if reach == Reach::Work {
+            notes.push(Note::PasswordsManual);
+        }
+        Preview { recipient, scope, reach, by, notes }
+    }
+}
+
+/// Why a share stands still. It is the person who goes on, never the agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PauseWhy {
+    /// The person pressed Pause.
+    Person,
+    /// The person's hands are on the mouse or the keyboard.
+    Typing,
+    /// The person is talking to the agent, asking what it meant.
+    Speaking,
+    /// The shared window is no longer in front, or Cursio left the front.
+    Away,
+    /// The window moved or changed, and what the agent saw is no longer what is there.
+    Changed,
+    /// The agent asked to wait, so that the person can look or answer.
+    Agent,
+}
+
+/// Why a share is over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EndWhy {
+    /// The person pressed Stop.
+    Person,
+    /// The person pressed Escape twice.
+    DoubleEscape,
+    /// The shared window is closed.
+    WindowGone,
+    /// The Thread was closed.
+    ThreadClosed,
+    /// Cursio quit.
+    Quit,
+    /// It did not begin: what the controller said.
+    Refused(String),
+    /// The controller lost its hold of the window or the display: what it said.
+    Lost(String),
+    /// The agent said it is done.
+    Agent,
+}
+
+/// An element the agent points at: where it is in the shared window, what it is called, and what is said about it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Highlight {
+    pub rect: Rect,
+    pub label: String,
+    pub says: String,
+    /// The agent is about to do something to it (what is in `says` is the action) and does not only point at it.
+    pub doing: bool,
+}
+
+/// An element the agent wants to do something to, as the person is told before it is done.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Target {
+    pub selector: String,
+    pub label: String,
+    pub action: String,
+    pub rect: Rect,
+}
+
+/// What may not be done without a separate, fresh yes of the person on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Risk {
+    Send,
+    Delete,
+    Permission,
+    Payment,
+}
+
+/// What the person does with their own hands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Manual {
+    Password,
+    Protected,
+}
+
+/// What a question to the person is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AskKind {
+    /// Let the agent work this window, beginning with this element.
+    Target,
+    /// One step that may not be taken without its own yes.
+    Risky(Risk),
+    /// A step that only the person takes.
+    Manual(Manual),
+    /// The right to work this window, with no step in it: the words of the person waited for it. New kinds are added at the end.
+    Work,
+}
+
+/// A question on the screen that waits for the person.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ask {
+    pub id: u64,
+    pub kind: AskKind,
+    pub target: Target,
+}
+
+/// A share that goes on: what it is of, how far it reaches, and what it shows now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Live {
+    /// Who is shown it, by the name the Thread gave when the share was begun.
+    pub agent: String,
+    pub scope: Scope,
+    pub reach: Reach,
+    /// Where the shared window or display is on the screen, as far as is known.
+    pub frame: Option<Rect>,
+    pub paused: Option<PauseWhy>,
+    /// Whether the agent's microphone, the person's voice to it, is open.
+    pub listening: bool,
+    pub marking: Option<Highlight>,
+    pub asking: Option<Ask>,
+}
+
+/// How a share ended, until the person has seen it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ended {
+    pub why: EndWhy,
+    pub scope: Option<Scope>,
+    /// Who was to be shown it.
+    pub agent: String,
+}
+
+/// Where a share stands.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    /// Nothing is shared.
+    Idle,
+    /// The person has seen who gets what and has not said yes.
+    Preview(Preview),
+    /// The person said yes and the controller has not answered.
+    Starting(Preview),
+    Live(Live),
+    /// It is over, and the person is told so, clearly, until they have seen it (`Ui::dismiss`).
+    Ended(Ended),
+}
+
+/// What a press asks of the controller. Nothing here is done by the press itself.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    Grant { owner: String, recipient: Recipient, scope: Scope },
+    Pause,
+    Resume,
+    Stop(EndWhy),
+    /// The person's answer to a question on the screen.
+    Answer { ask: u64, allow: bool },
+    /// The microphone of the strip, opened or shut.
+    Listen(bool),
+    /// The person gives the agent the right to work the window that is shown, which was given for a look. It is no yes to any step: each is asked for on its own.
+    Work { scope: Scope },
+}
+
+/// What the controller tells the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    Granted { frame: Option<Rect> },
+    Moved(Rect),
+    Paused(PauseWhy),
+    Resumed,
+    Reach(Reach),
+    Marked(Highlight),
+    Unmarked,
+    Asks(Ask),
+    Ended(EndWhy),
+    Listening(bool),
+}
+
+/// What a press of the person can mean, before it is a request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Intent {
+    Share,
+    Cancel,
+    Pause,
+    Resume,
+    Stop,
+    DoubleEscape,
+    Allow(u64),
+    Refuse(u64),
+    Listen(bool),
+    /// The Thread that holds the share is closed: nothing is shown to an agent that no Thread holds, and nobody is left to be told how it ended.
+    Close,
+}
+
+/// Why the screen button begins nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Cannot {
+    /// Another Thread holds the one share.
+    Busy,
+    /// The Thread's agent is on another computer, which cannot be shown this one.
+    Remote,
+    /// The Thread has no agent to show it to.
+    NoAgent,
+}
+
+/// What words, said or typed, wait for before anything is done: what only the person gives, on the screen and by hand.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Needs {
+    /// The right to work the window: the share was given for a look only.
+    pub authority: bool,
+    /// The yes to the one step that waits.
+    pub approval: bool,
+}
+
+impl Needs {
+    /// What an answer of the controller to words says they wait for (`evidence.needs`), or none where it says nothing of the kind. Only that a thing is waited for is read: no word of the
+    /// answer is taken as it came, and none of it is a yes.
+    pub fn of(reply: &Value) -> Option<Needs> {
+        let said = reply.get("evidence")?.get("needs")?.as_object()?;
+        let needs = Needs { authority: said.contains_key("authority"), approval: said.contains_key("approval") };
+        (needs.authority || needs.approval).then_some(needs)
+    }
+}
+
+/// Two presses of Escape close together: how a person takes a share back without looking for a button.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EscapeTwice {
+    last: Option<u64>,
+}
+
+impl EscapeTwice {
+    /// How close the two presses are, in milliseconds.
+    pub const WITHIN_MS: u64 = 700;
+
+    /// A press of Escape at `at_ms`, on any clock that only goes forward. True for the second of two that are close together; the pair is then used
+    /// up, so that a third press begins a new one.
+    pub fn press(&mut self, at_ms: u64) -> bool {
+        match self.last.take() {
+            Some(before) if at_ms.saturating_sub(before) <= Self::WITHIN_MS => true,
+            _ => {
+                self.last = Some(at_ms);
+                false
+            }
+        }
+    }
+
+    /// Any other key or click between the two presses makes them two separate ones.
+    pub fn reset(&mut self) {
+        self.last = None;
+    }
+}
+
+/// What the controller last observed of the shared window, so that what an agent points at can be told from what is there. Every selector that
+/// the agent may name is one of these, in the frame that is current.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Observed {
+    pub window: String,
+    pub generation: String,
+    pub frame: String,
+    pub elements: Vec<Element>,
+}
+
+/// One element of an observation.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Element {
+    pub selector: String,
+    pub label: String,
+    pub rect: Rect,
+    /// A field that only the person fills (a password).
+    pub protected: bool,
+    /// What the guard says taking this step is, where it is one of the risky kinds.
+    pub risk: Option<Risk>,
+}
+
+/// A yes of the person for one element and one action, in the frame it was given in. It is used once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Approval {
+    frame: String,
+    selector: String,
+    action: String,
+}
+
+/// The screen's side of one share. One at a time: there is one lease on the desktop.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ui {
+    step: Step,
+    owner: Option<String>,
+    revision: u64,
+    observed: Option<Observed>,
+    approvals: Vec<Approval>,
+    next_ask: u64,
+    /// The person pressed Resume and the controller has not been heard from: an agent's `resume` is only ever the answer to this.
+    resume_wanted: bool,
+}
+
+impl Default for Ui {
+    fn default() -> Self {
+        Ui::new()
+    }
+}
+
+impl Ui {
+    pub fn new() -> Ui {
+        Ui { step: Step::Idle, owner: None, revision: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false }
+    }
+
+    pub fn step(&self) -> &Step {
+        &self.step
+    }
+
+    /// The Thread that holds the share, as the Thread called itself when it began one.
+    pub fn owner(&self) -> Option<&str> {
+        self.owner.as_deref()
+    }
+
+    /// A number that grows with every change, for a window that draws from this to see that it must draw again.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn live(&self) -> Option<&Live> {
+        match &self.step {
+            Step::Live(live) => Some(live),
+            _ => None,
+        }
+    }
+
+    /// Whether `owner` is the Thread that holds the share.
+    pub fn is_of(&self, owner: &str) -> bool {
+        self.owner.as_deref() == Some(owner)
+    }
+
+    fn set(&mut self, step: Step) {
+        self.step = step;
+        self.revision += 1;
+    }
+
+    fn touch(&mut self) {
+        self.revision += 1;
+    }
+
+    /// The person chose what to show: the preview comes, and nothing is given yet. Refused while another Thread holds the share, and for what is
+    /// not to be shown.
+    pub fn choose(&mut self, owner: &str, recipient: Recipient, scope: Scope, by: Asked) -> Result<(), Cannot> {
+        if recipient.agent.trim().is_empty() {
+            return Err(Cannot::NoAgent);
+        }
+        if recipient.computer.is_some() {
+            return Err(Cannot::Remote);
+        }
+        match &self.step {
+            Step::Idle | Step::Ended(_) => {}
+            Step::Preview(_) if self.is_of(owner) => {}
+            _ => return Err(Cannot::Busy),
+        }
+        self.owner = Some(owner.to_string());
+        self.set(Step::Preview(Preview::new(recipient, scope, Reach::Look, by)));
+        Ok(())
+    }
+
+    /// What a press of the person means now, as a request for the controller, or none where it means nothing. A stop takes effect here at once and is
+    /// then asked for: the screen never shows a share as going on that the person has ended.
+    pub fn intend(&mut self, intent: Intent) -> Option<Request> {
+        match (intent, &self.step) {
+            (Intent::Share, Step::Preview(preview)) => {
+                let preview = preview.clone();
+                let request = Request::Grant {
+                    owner: self.owner.clone().unwrap_or_default(),
+                    recipient: preview.recipient.clone(),
+                    scope: preview.scope.clone(),
+                };
+                self.set(Step::Starting(preview));
+                Some(request)
+            }
+            (Intent::Cancel, Step::Preview(_)) => {
+                self.owner = None;
+                self.set(Step::Idle);
+                None
+            }
+            (Intent::Stop, Step::Live(_) | Step::Starting(_)) => Some(self.end(EndWhy::Person)),
+            (Intent::DoubleEscape, Step::Live(_) | Step::Starting(_)) => Some(self.end(EndWhy::DoubleEscape)),
+            (Intent::Pause, Step::Live(live)) if live.paused.is_none() => {
+                self.flush();
+                self.with_live(|live| live.paused = Some(PauseWhy::Person));
+                Some(Request::Pause)
+            }
+            (Intent::Resume, Step::Live(live)) if live.paused.is_some() => {
+                self.resume_wanted = true;
+                self.touch();
+                Some(Request::Resume)
+            }
+            (Intent::Allow(ask), Step::Live(live)) | (Intent::Refuse(ask), Step::Live(live)) => {
+                let allow = matches!(intent, Intent::Allow(_));
+                let asked = live.asking.clone().filter(|asked| asked.id == ask)?;
+                let scope = live.scope.clone();
+                // The question is answered where it stands, so that a second press cannot answer it again.
+                self.with_live(|live| live.asking = None);
+                // The right to work was asked with no step in it: a yes is that right and no yes to any step, and a no asks nothing of the controller.
+                if asked.kind == AskKind::Work {
+                    return allow.then_some(Request::Work { scope });
+                }
+                if allow && !matches!(asked.kind, AskKind::Manual(_)) {
+                    let frame = self.observed.as_ref().map(|seen| seen.frame.clone()).unwrap_or_default();
+                    self.approvals.push(Approval { frame, selector: asked.target.selector, action: asked.target.action });
+                }
+                Some(Request::Answer { ask, allow })
+            }
+            (Intent::Listen(on), Step::Live(_)) => {
+                self.with_live(|live| live.listening = on);
+                Some(Request::Listen(on))
+            }
+            (Intent::Close, Step::Preview(_)) => {
+                self.owner = None;
+                self.set(Step::Idle);
+                None
+            }
+            (Intent::Close, Step::Live(_) | Step::Starting(_)) => {
+                let request = self.end(EndWhy::ThreadClosed);
+                self.dismiss();
+                Some(request)
+            }
+            (Intent::Close, Step::Ended(_)) => {
+                self.dismiss();
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// The share is over at this end, now.
+    fn end(&mut self, why: EndWhy) -> Request {
+        let (scope, agent) = match &self.step {
+            Step::Live(live) => (Some(live.scope.clone()), live.agent.clone()),
+            Step::Starting(preview) | Step::Preview(preview) => (Some(preview.scope.clone()), preview.recipient.agent.clone()),
+            _ => (None, String::new()),
+        };
+        self.approvals.clear();
+        self.observed = None;
+        self.resume_wanted = false;
+        self.set(Step::Ended(Ended { why: why.clone(), scope, agent }));
+        Request::Stop(why)
+    }
+
+    fn with_live(&mut self, change: impl FnOnce(&mut Live)) {
+        if let Step::Live(live) = &mut self.step {
+            change(live);
+            self.touch();
+        }
+    }
+
+    /// What was in flight when the person's hands came back is dropped: the mark, the question, and a yes that was not used. After a pause the
+    /// agent starts from what it is told again, never from what it was about to do.
+    fn flush(&mut self) {
+        self.approvals.clear();
+        self.with_live(|live| {
+            live.marking = None;
+            live.asking = None;
+        });
+    }
+
+    /// What the controller said. A share that is not going on takes nothing but its end: a late word of one that was stopped changes nothing.
+    pub fn apply(&mut self, event: Event) {
+        if let Event::Ended(why) = event {
+            if matches!(self.step, Step::Live(_) | Step::Starting(_) | Step::Preview(_)) {
+                self.end(why);
+            }
+            return;
+        }
+        match (event, &self.step) {
+            (Event::Granted { frame }, Step::Starting(preview)) => {
+                let agent = preview.recipient.agent.clone();
+                let live = Live { agent, scope: preview.scope.clone(), reach: preview.reach, frame, paused: None, listening: false, marking: None, asking: None };
+                self.set(Step::Live(live));
+            }
+            (Event::Moved(frame), Step::Live(_)) => self.with_live(|live| live.frame = Some(frame)),
+            (Event::Paused(why), Step::Live(_)) => {
+                self.resume_wanted = false;
+                self.flush();
+                self.with_live(|live| live.paused = Some(why));
+            }
+            (Event::Resumed, Step::Live(_)) => {
+                self.resume_wanted = false;
+                // What was seen before the pause is not known to be there now: the controller looks again, and until it has, nothing is marked or done.
+                self.observed = None;
+                self.with_live(|live| live.paused = None);
+            }
+            // A display is looked at and nothing more, whatever the controller says.
+            (Event::Reach(reach), Step::Live(live)) if !(live.scope.is_display() && reach == Reach::Work) => self.with_live(|live| {
+                live.reach = reach;
+                // What was asked is answered by the controller itself when the window may be worked.
+                if reach == Reach::Work && live.asking.as_ref().is_some_and(|asked| asked.kind == AskKind::Work) {
+                    live.asking = None;
+                }
+            }),
+            (Event::Marked(highlight), Step::Live(live)) if live.paused.is_none() => self.with_live(|live| live.marking = Some(highlight)),
+            (Event::Unmarked, Step::Live(_)) => self.with_live(|live| live.marking = None),
+            (Event::Asks(ask), Step::Live(live)) if live.paused.is_none() => {
+                self.next_ask = self.next_ask.max(ask.id + 1);
+                self.with_live(|live| live.asking = Some(ask));
+            }
+            (Event::Listening(on), Step::Live(_)) => self.with_live(|live| live.listening = on),
+            _ => {}
+        }
+    }
+
+    /// The person has seen how it ended.
+    pub fn dismiss(&mut self) {
+        if matches!(self.step, Step::Ended(_)) {
+            self.owner = None;
+            self.set(Step::Idle);
+        }
+    }
+
+    /// What the controller saw of the shared window, in the frame now current. A new frame forgets every yes given in the old one.
+    pub fn observed(&mut self, seen: Observed) {
+        if self.observed.as_ref().is_some_and(|old| old.frame != seen.frame || old.generation != seen.generation) {
+            self.approvals.clear();
+            // A step that was about to be taken has been taken, or the window changed under it: its ring has nothing left to ring.
+            self.with_live(|live| {
+                if live.marking.as_ref().is_some_and(|mark| mark.doing) {
+                    live.marking = None;
+                }
+            });
+        }
+        self.observed = Some(seen);
+        self.touch();
+    }
+
+    /// Uses the person's yes for this element and action, if they gave one in the current frame. It is gone once used.
+    pub fn take_approval(&mut self, selector: &str, action: &str) -> bool {
+        let frame = self.observed.as_ref().map(|seen| seen.frame.as_str()).unwrap_or_default();
+        let found = self.approvals.iter().position(|each| each.frame == frame && each.selector == selector && each.action == action);
+        found.map(|at| self.approvals.remove(at)).is_some()
+    }
+
+    fn element(&self, selector: &str) -> Option<&Element> {
+        self.observed.as_ref()?.elements.iter().find(|element| element.selector == selector)
+    }
+
+    /// Words that were said or typed wait for the person's hand (`Needs::of` an answer of the controller): what they wait for is asked on the screen. The right to work is asked as the question of
+    /// letting the agent work in the window, with no step in it; the yes to a step is the question that already stands, and none is asked in its place. A share that is not going on, that is held
+    /// back, that is of a whole screen or that may work already asks nothing, and what stands asked is not asked again. Whether a question stands after it.
+    pub fn needs(&mut self, needs: Needs) -> bool {
+        let frame = match &self.step {
+            Step::Live(live) if live.asking.is_some() => return true,
+            Step::Live(live) if needs.authority && live.paused.is_none() && live.reach == Reach::Look && !live.scope.is_display() => live.frame,
+            _ => return false,
+        };
+        let id = self.fresh_ask();
+        let target = Target { selector: String::new(), label: String::new(), action: String::new(), rect: frame.unwrap_or_default() };
+        self.with_live(|live| live.asking = Some(Ask { id, kind: AskKind::Work, target }));
+        true
+    }
+
+    /// Whether `owner` holds a share of one window, being asked about, starting or going on: something that the agent may be given the right to work.
+    pub fn shows_window(&self, owner: &str) -> bool {
+        self.is_of(owner)
+            && match &self.step {
+                Step::Preview(preview) | Step::Starting(preview) => !preview.scope.is_display(),
+                Step::Live(live) => !live.scope.is_display(),
+                Step::Idle | Step::Ended(_) => false,
+            }
+    }
+
+    fn fresh_ask(&mut self) -> u64 {
+        let id = self.next_ask;
+        self.next_ask += 1;
+        id
+    }
+}
+
+/// The host that the boundary serves: the Thread and the lease it holds. Only the host that owns the share makes one, and an agent's request is
+/// only ever compared with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trusted {
+    pub thread: String,
+    pub lease: String,
+}
+
+/// Whoever holds the lease on the desktop and does what the person asks of the screen: it begins and ends the share, binds the window and works it. The
+/// screen hands it a [`Request`] (`send`) and hears its answer as [`Event`]s, which it applies with [`with`] before asking the windows to draw. A request
+/// that nobody answers is a share that did not happen.
+pub trait Controller: Send + Sync {
+    fn request(&self, request: Request);
+
+    /// The monitors that can be shown, each a `Scope::Display`, the main one first. A controller that cannot say lists none, and the list offers no monitor.
+    fn displays(&self) -> Vec<Scope> {
+        Vec::new()
+    }
+}
+
+/// What the windows hand over to be told that the share changed (`on_change`).
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+struct Shared {
+    trusted: Option<Trusted>,
+    controller: Option<Arc<dyn Controller>>,
+    ui: Ui,
+    wake: Option<Wake>,
+}
+
+impl Shared {
+    fn new() -> Shared {
+        Shared { trusted: None, controller: None, ui: Ui::new(), wake: None }
+    }
+}
+
+/// The one state of the share, which the windows draw from and the boundary serves. It is never held while the controller is called: one that answers at
+/// once would wait for itself.
+#[cfg(not(test))]
+fn locked<R>(use_it: impl FnOnce(&mut Shared) -> R) -> R {
+    use std::sync::Mutex;
+    static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
+    let mut shared = SHARED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    use_it(shared.get_or_insert_with(Shared::new))
+}
+
+/// In a test the state is that of the test's own thread: tests run side by side, and a share that one of them began is not another's to see.
+#[cfg(test)]
+fn locked<R>(use_it: impl FnOnce(&mut Shared) -> R) -> R {
+    thread_local! {
+        static SHARED: std::cell::RefCell<Shared> = std::cell::RefCell::new(Shared::new());
+    }
+    SHARED.with(|shared| use_it(&mut shared.borrow_mut()))
+}
+
+/// The host says whom the boundary serves. Without it every request is refused.
+pub fn install(trusted: Trusted) {
+    locked(|shared| shared.trusted = Some(trusted));
+}
+
+/// The host lets go: requests are refused again.
+pub fn uninstall() {
+    locked(|shared| shared.trusted = None);
+}
+
+/// A test of a window starts from a desktop where nothing is connected, nothing is shared and no host is named, and leaves it so.
+#[cfg(test)]
+pub(crate) fn reset() {
+    locked(|shared| *shared = Shared::new());
+}
+
+/// The windows are told, by this, that the share changed from somewhere that is not a window: the controller answered, or an agent asked through the boundary. It is called with no state
+/// held, on the thread that changed it, and must only hand the news on.
+pub fn on_change(wake: Wake) {
+    locked(|shared| shared.wake = Some(wake));
+}
+
+/// Reads or changes the one `Ui` that the windows draw from. What changes it tells the windows (`on_change`); what only reads it does not.
+pub fn with<R>(use_it: impl FnOnce(&mut Ui) -> R) -> R {
+    let (out, wake) = locked(|shared| {
+        let before = shared.ui.revision();
+        let out = use_it(&mut shared.ui);
+        (out, if shared.ui.revision() != before { shared.wake.clone() } else { None })
+    });
+    if let Some(wake) = wake {
+        wake();
+    }
+    out
+}
+
+/// The controller is there: the screen's button is offered, and what the person asks reaches it. Until one is, nothing of the share can begin.
+pub fn connect(controller: Arc<dyn Controller>) {
+    locked(|shared| shared.controller = Some(controller));
+}
+
+/// The controller is gone. A share that was going on is over, and the person is told so: nothing is shown to an agent that nobody holds a lease for.
+pub fn disconnect() {
+    let wake = locked(|shared| {
+        shared.controller = None;
+        shared.ui.apply(Event::Ended(EndWhy::Lost("sharing stopped".to_string())));
+        shared.wake.clone()
+    });
+    if let Some(wake) = wake {
+        wake();
+    }
+}
+
+/// Whether a controller is connected.
+pub fn connected() -> bool {
+    locked(|shared| shared.controller.is_some())
+}
+
+/// The monitors that the connected controller says can be shown, as `Scope::Display` (none where it says none or none is connected). Asked when a list opens, never in a frame, and never
+/// with the state held.
+pub fn displays() -> Vec<Scope> {
+    let controller = locked(|shared| shared.controller.clone());
+    controller.map(|controller| controller.displays().into_iter().filter(Scope::is_display).collect()).unwrap_or_default()
+}
+
+/// Hands what the person asked for to the controller. With none connected a grant is refused at once, so that the person is told and nothing begins; any other
+/// request has nothing to act on.
+pub fn send(request: Request) {
+    let controller = locked(|shared| shared.controller.clone());
+    match controller {
+        Some(controller) => controller.request(request),
+        None if matches!(request, Request::Grant { .. }) => with(|ui| ui.apply(Event::Ended(EndWhy::Refused("not connected".to_string())))),
+        None => {}
+    }
+}
+
+/// The boundary, version 1: one request in, one answer out, for the share that [`install`] named. A request that is not an object of this version, names an
+/// operation that is not known or is of another Thread or lease than the host's is refused, and so is every request while no host is installed.
+pub(crate) fn handle(request: &Value) -> Value {
+    let (answer, wake) = locked(|shared| match shared.trusted.clone() {
+        Some(trusted) => {
+            let before = shared.ui.revision();
+            let answer = handle_with(&mut shared.ui, &trusted, request);
+            (answer, if shared.ui.revision() != before { shared.wake.clone() } else { None })
+        }
+        None => (refuse("not connected"), None),
+    });
+    if let Some(wake) = wake {
+        wake();
+    }
+    answer
+}
+
+/// `handle` for the `Ui` and the host that are given.
+pub(crate) fn handle_with(ui: &mut Ui, trusted: &Trusted, request: &Value) -> Value {
+    let Some(object) = request.as_object() else { return refuse("the request is not an object") };
+    if object.get("v").and_then(Value::as_u64) != Some(VERSION) {
+        return refuse("the version is not 1");
+    }
+    let text = |key: &str| object.get(key).and_then(Value::as_str).unwrap_or_default();
+    if text("thread").is_empty() || text("lease").is_empty() || text("thread") != trusted.thread || text("lease") != trusted.lease {
+        return refuse("the request is not for this share");
+    }
+    // What an agent says of consent is never read: only a press on the screen is a yes.
+    match text("op") {
+        "preview" => match ui.step() {
+            Step::Live(live) => answer(true, "", Some(json!({ "scope": live.scope.kind(), "reach": live.reach.as_str() }))),
+            _ => refuse("waiting for the person"),
+        },
+        "show" => show(ui, request),
+        "act" => act(ui, request),
+        "pause" => match ui.live() {
+            Some(live) if live.paused.is_none() => {
+                ui.apply(Event::Paused(PauseWhy::Agent));
+                answer(true, "", None)
+            }
+            Some(_) => answer(true, "already paused", None),
+            None => refuse("nothing is shared"),
+        },
+        "resume" => {
+            if ui.live().is_none() {
+                return refuse("nothing is shared");
+            }
+            if !ui.resume_wanted {
+                return refuse("only the person goes on");
+            }
+            ui.apply(Event::Resumed);
+            answer(true, "", None)
+        }
+        "stop" => {
+            if matches!(ui.step(), Step::Live(_) | Step::Starting(_) | Step::Preview(_)) {
+                ui.end(EndWhy::Agent);
+            }
+            answer(true, "", None)
+        }
+        "replay" => refuse("a repeat is a new share"),
+        _ => refuse("the operation is not known"),
+    }
+}
+
+/// The checks that `show` and `act` have in common: a share that goes on and is not paused, the frame and the generation that the host holds, and an
+/// element that was seen in them. The element is what is found, never what the request says it looks like.
+fn seen<'a>(ui: &'a Ui, request: &Value) -> Result<&'a Element, &'static str> {
+    let Some(live) = ui.live() else { return Err("nothing is shared") };
+    if live.paused.is_some() {
+        return Err("paused");
+    }
+    let Some(observed) = &ui.observed else { return Err("nothing was seen yet") };
+    let text = |key: &str| request.get(key).and_then(Value::as_str).unwrap_or_default();
+    if text("frame") != observed.frame || text("generation") != observed.generation || text("window") != observed.window {
+        return Err("stale: look again");
+    }
+    ui.element(text("selector")).ok_or("no such element in what was seen")
+}
+
+fn show(ui: &mut Ui, request: &Value) -> Value {
+    let element = match seen(ui, request) {
+        Ok(element) => element.clone(),
+        Err(why) => return refuse(why),
+    };
+    let says = request.get("action").and_then(Value::as_str).unwrap_or_default().to_string();
+    ui.apply(Event::Marked(Highlight { rect: element.rect, label: element.label.clone(), says, doing: false }));
+    answer(true, "", Some(json!({ "selector": element.selector, "marked": true })))
+}
+
+fn act(ui: &mut Ui, request: &Value) -> Value {
+    let element = match seen(ui, request) {
+        Ok(element) => element.clone(),
+        Err(why) => return refuse(why),
+    };
+    let action = request.get("action").and_then(Value::as_str).unwrap_or_default().to_string();
+    if action.is_empty() {
+        return refuse("no action");
+    }
+    if ui.live().is_some_and(|live| live.scope.is_display()) {
+        return refuse("a display is only looked at");
+    }
+    let target = Target { selector: element.selector.clone(), label: element.label.clone(), action: action.clone(), rect: element.rect };
+    // A field that only the person fills is never filled by anyone else, whatever was said yes to.
+    if element.protected {
+        let kind = AskKind::Manual(Manual::Password);
+        return ask(ui, kind, target, "the person does this themselves");
+    }
+    if let Some(risk) = element.risk {
+        if ui.take_approval(&element.selector, &action) {
+            ui.apply(Event::Marked(Highlight { rect: element.rect, label: element.label.clone(), says: action, doing: true }));
+            return answer(true, "", Some(json!({ "selector": element.selector })));
+        }
+        return ask(ui, AskKind::Risky(risk), target, "waiting for the person");
+    }
+    let works = ui.live().is_some_and(|live| live.reach == Reach::Work);
+    if works || ui.take_approval(&element.selector, &action) {
+        ui.apply(Event::Marked(Highlight { rect: element.rect, label: element.label.clone(), says: action, doing: true }));
+        return answer(true, "", Some(json!({ "selector": element.selector })));
+    }
+    ask(ui, AskKind::Target, target, "waiting for the person")
+}
+
+/// Puts a question to the person, once: asking again for what is already asked changes nothing.
+fn ask(ui: &mut Ui, kind: AskKind, target: Target, reason: &str) -> Value {
+    let pending = ui.live().and_then(|live| live.asking.clone());
+    let id = match pending {
+        Some(asked) if asked.kind == kind && asked.target == target => asked.id,
+        _ => {
+            let id = ui.fresh_ask();
+            ui.apply(Event::Asks(Ask { id, kind, target }));
+            id
+        }
+    };
+    answer(false, reason, Some(json!({ "ask": id })))
+}
+
+fn answer(ok: bool, reason: &str, evidence: Option<Value>) -> Value {
+    let mut out = json!({ "ok": ok, "reason": reason });
+    if let (Some(evidence), Some(out)) = (evidence, out.as_object_mut()) {
+        out.insert("evidence".to_string(), evidence);
+    }
+    out
+}
+
+fn refuse(reason: &str) -> Value {
+    answer(false, reason, None)
+}
+
+#[cfg(test)]
+mod tests;

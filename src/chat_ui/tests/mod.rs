@@ -216,6 +216,12 @@ mod thread_backdrops;
 mod tray_own;
 // What stands over the field in the flow is one thing at a time, in an order (his A1146).
 mod over_order;
+// What the card of a window or a screen shown to the Thread's agent says before anything is given: each thing to know a sentence of its own, and only a whole screen a warning (`screen_card.rs`).
+mod screen_card;
+// What a share that goes on asks of the person and says once it is over, in words (`screen_ask.rs`).
+mod screen_ask;
+// What the screen holds for a share that goes on: its strip and its marks, where they stand and what the strip says (`screen_strip.rs`).
+mod screen_strip;
 // The choice `Hide calls`: which calls have no row, and how the rows round them are set (`hide_calls`).
 mod calls_hidden;
 // The fence `visual`: a page of HTML only where the switch is on, and what the card says of it that needs no window.

@@ -837,6 +837,8 @@ impl ChatView {
         let voice = voice.map(|mic| self.mic_with_menu(mic, theme, cx)).or_else(|| (coming && (written || !dictation)).then(room));
         // The wave, where a conversation can be held with this Thread's agent: beside the microphone, quiet as it is (`wave_button`).
         let wave = self.wave_button(theme, signs.1, cx);
+        // The screen button, beside the microphone where a controller of the desktop is connected (`screen_entry`): its place is kept while the agent is on its way, as the microphone's is.
+        let screen = self.screen_entry(theme, signs.1, usable, coming, cx);
         let files = self.files_row(cx);
         // What the card is in this frame: one row, or the stacked card that it was before the row (`field::shape`, from what is written,
         // what is attached and what the bar measured last).
@@ -1227,7 +1229,7 @@ impl ChatView {
         let one_row = shape == field::Shape::OneRow;
         let (inside, stacked_text) = if one_row { (Some(self.row_text(input, usable, cx)), None) } else { (None, Some(input)) };
         let frame = self.footer_frame(cx);
-        let bar = self.bar(clip, voice, wave, action.into_any_element(), inside, &frame, cx);
+        let bar = self.bar(clip, voice, wave, screen, action.into_any_element(), inside, &frame, cx);
         let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).when(!one_row, |this| this.pb(px(field::BOTTOM))).child(bar);
         // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
         // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
@@ -1431,10 +1433,12 @@ impl ChatView {
         // The field of the message that the conversation puts together follows what the conversation holds, before the strip is made (`call_field.rs`).
         self.call_field_follow(window, cx);
         let calling = self.call_strip(window, cx).map(clear);
+        // The question that a window or a screen shown to this Thread's agent asks before anything is given, and the line that holds its place while the share starts (`screen_card.rs`): the person's own yes.
+        let sharing = self.screen_strip(cx).map(clear);
         // What stands over the field takes its room from the list over it and none from the field. Where the field stands in the middle of the pane (an empty Thread) there is no list over it
         // that could give the room, and a card in the flow would move the field by half its height: the cards hang over the field's top edge instead, out of the flow, so that the field
         // stays where it is whether a card stands or not.
-        let over_the_field: Vec<AnyElement> = asking.map(clear).into_iter().chain(stands).chain(cache).chain(changing).chain(handing).chain(later).chain(calling).chain(hearing).collect();
+        let over_the_field: Vec<AnyElement> = asking.map(clear).into_iter().chain(stands).chain(cache).chain(changing).chain(handing).chain(later).chain(calling).chain(sharing).chain(hearing).collect();
         let (in_flow, hung) = if middle { (Vec::new(), over_the_field) } else { (over_the_field, Vec::new()) };
         let hung = (!hung.is_empty()).then(|| div().absolute().left(px(0.0)).w_full().bottom(relative(1.0)).flex().flex_col().children(hung).into_any_element());
         let composer = in_column(

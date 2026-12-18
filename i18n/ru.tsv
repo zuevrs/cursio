@@ -7645,6 +7645,72 @@ Show all {} lines	Показать все строки ({})
 Show {} of {} lines	Показать строки: {} из {}
 # src/chat_ui/running_card.rs
 Left running by the agent	Оставлено агентом запущенным
+# src/chat_ui/screen_card.rs
+a window	окно
+the whole screen	весь экран
+Show {what} to {agent}?	Показать {what} агенту {agent}?
+Show the whole screen to {agent}?	Показать весь экран агенту {agent}?
+This is the whole screen, not one window: everything open on it is shown, other apps and notifications too.	Это весь экран, а не одно окно: показано всё, что на нём открыто, в том числе другие приложения и уведомления.
+{agent} can look and point things out. It clicks and types nothing.	{agent} может смотреть и показывать на экране. Он ничего не нажимает и не вводит.
+{agent} can work this one window, and shows each step first.	{agent} может работать в этом окне и заранее показывает каждый шаг.
+Pictures go to {agent}, and through it to the company that runs its model, for as long as you share.	Снимки уходят агенту {agent} и через него — компании, которая запускает его модель, пока вы показываете экран.
+Passwords are always typed by you.	Пароли вы всегда вводите сами.
+Starting to show {what} to {agent}	Начинаем показывать {what} агенту {agent}
+Start showing	Начать показ
+# src/chat_ui/screen_choose.rs
+Show {app} to {agent}	Показать {app} агенту {agent}
+Show a window to {agent}	Показать окно агенту {agent}
+Show the whole screen ({name}) to {agent}	Показать весь экран ({name}) агенту {agent}
+Show the whole screen to {agent}	Показать весь экран агенту {agent}
+Another Thread is showing its screen	Другой Тред показывает свой экран
+Screen recording is off for Cursio	Запись экрана для Cursio выключена
+No window to show	Нет окна, которое можно показать
+Shows everything on that screen, not one window	Показывает всё, что есть на этом экране, а не одно окно
+# src/chat_ui/screen_share.rs
+A window cannot be shown from this Thread	Из этого Треда нельзя показать окно
+Stop showing	Перестать показывать
+# src/chat_ui/screen_ask.rs
+a step in the window	шаг в окне
+Let {agent} work in this window?	Разрешить {agent} работать в этом окне?
+Its next step: {step}. It works only in this window, and you can take control back at any time.	Его следующий шаг: {step}. Он работает только в этом окне, а управление вы можете забрать в любой момент.
+It shows each step before it takes it and works only in this window. You can take control back at any time.	Он показывает каждый шаг, прежде чем сделать его, и работает только в этом окне. Управление вы можете забрать в любой момент.
+Show a window first, with the screen button beside the microphone: then it can work in it.	Сначала покажите окно кнопкой экрана рядом с микрофоном: тогда он сможет работать в нём.
+Let {agent} send this?	Разрешить {agent} отправить это?
+Let {agent} delete this?	Разрешить {agent} удалить это?
+Let {agent} change a permission?	Разрешить {agent} изменить разрешение?
+Let {agent} pay?	Разрешить {agent} оплатить?
+Its step: {step}. Your yes is for this step only, and it asks again for the next.	Шаг: {step}. Ваше «да» относится только к этому шагу, для следующего агент спросит снова.
+{agent} cannot type a password	{agent} не может ввести пароль
+{agent} cannot use a protected field	{agent} не может работать с защищённым полем
+Type it yourself in the window. {agent} does not see it, and waits.	Введите его сами в окне. {agent} его не видит и ждёт.
+Only you can use this field. {agent} waits.	Это поле доступно только вам. {agent} ждёт.
+You stopped it.	Вы остановили показ.
+Escape was pressed twice.	Дважды нажата Escape.
+The window was closed.	Окно закрыто.
+This Thread was closed.	Этот Тред закрыт.
+Cursio was quit.	Cursio завершил работу.
+It could not begin.	Показ не начался.
+It could not begin: {why}	Показ не начался: {why}
+The hold on it was lost.	Доступ к нему потерян.
+The hold on it was lost: {why}	Доступ к нему потерян: {why}
+{agent} said it is done.	{agent} сообщил, что закончил.
+the screen	экран
+Showing {what} to {agent} did not begin	Показ {what} агенту {agent} не начался
+{agent} can no longer see {what}	{agent} больше не видит {what}
+Don't allow	Не разрешать
+# src/chat_ui/screen_strip.rs
+you paused it	вы поставили на паузу
+you are typing	вы печатаете
+you are speaking	вы говорите
+you are in another window	вы в другом окне
+the window changed	окно изменилось
+{agent} paused it	{agent} поставил на паузу
+Paused: {why}	Пауза: {why}
+{agent} is working in {what}	{agent} работает в {what}
+{agent} sees the whole screen	{agent} видит весь экран
+{agent} sees {what}	{agent} видит {what}
+Turn the microphone off	Выключить микрофон
+Speak to the agent	Говорить с агентом
 # src/chat_ui/scroller.rs
 Jump to latest	К последнему
 # src/chat_ui/selection.rs

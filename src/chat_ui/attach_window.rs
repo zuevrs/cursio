@@ -13,7 +13,7 @@ use crate::window_capture::{self, Eyes};
 use std::sync::Arc;
 
 /// The most windows that the two rows offer between them: a screen may have a hundred, and a list is no place to look for one among so many.
-const MOST_OFFERED: usize = 13;
+pub(super) const MOST_OFFERED: usize = 13;
 
 /// What the file says of the capture: whether it is on, and whether the words of the window go along with its picture.
 fn setting() -> (bool, bool) {
@@ -50,7 +50,7 @@ pub(super) fn eyes_in_test(eyes: Option<Arc<dyn Eyes>>) {
 
 /// What the capture asks of the system: the Mac, or in a test and in a run that a script drives a screen that is not there (`window_capture::eyes_of_the_run`): a script never takes
 /// a picture of the real screen.
-fn eyes() -> Arc<dyn Eyes> {
+pub(super) fn eyes() -> Arc<dyn Eyes> {
     #[cfg(test)]
     if let Some(eyes) = EYES_IN_TEST.with(|cell| cell.borrow().clone()) {
         return eyes;

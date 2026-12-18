@@ -1,0 +1,125 @@
+//! Typed words are heard by the screen control of the Thread before they are said to the agent, as spoken ones are (`screen_share.rs`: `hear_typed`): words that it takes are no message to the
+//! agent and leave the field, every other word goes on as it always did, and what the words wait for from the person is asked on the screen. The controller is the rig's own, one for the whole
+//! process (`testkit::screen::attended::ALONE`), and the windows are those of a screen that is not there.
+
+use super::composer_axis::drawn_in;
+use super::mentions_and_drafts::click_on;
+use super::screen_share::{Connected, hello, redraw};
+use super::*;
+use crate::screen::attended::{Authority, Scope, Signal, install, thread_name};
+use crate::screen::attended_ui as share;
+use crate::testkit::screen::attended::{ALONE, Rig as Screen, uninstall};
+use crate::unpoisoned::Locked as _;
+
+/// The controller is the host's until this is dropped, whatever the test came to.
+struct Installed;
+
+impl Installed {
+    fn by(screen: &Screen) -> Installed {
+        assert!(install(screen.controller.clone()).is_ok(), "no other controller was installed");
+        Installed
+    }
+}
+
+impl Drop for Installed {
+    fn drop(&mut self) {
+        uninstall();
+    }
+}
+
+/// Words written in the field of the Thread and sent as Return sends them.
+fn type_and_send(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, words: &str) {
+    let words = words.to_string();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value(words, window, cx)));
+        view.update(cx, |view, cx| view.send(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_stop_that_the_screen_control_takes_is_no_message_to_the_agent_and_leaves_the_field(cx: &mut TestAppContext) {
+    let _alone = ALONE.locked();
+    let screen = Screen::new();
+    let _installed = Installed::by(&screen);
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+    let thread = thread_name(view.entity_id().as_u64());
+    screen.open(&thread);
+    let grant = screen.grant_for(&thread, Authority::Do, 600_000);
+    forget_told();
+    type_and_send(cx, handle, &view, "stop");
+    assert_eq!(screen.controller.lease_of(&thread), None, "the word reached the controller, which took the lease back");
+    assert_eq!(screen.look(&thread, &grant)["code"], "revoked");
+    assert!(said_so().is_empty(), "no message went to the agent: {:?}", said_so());
+    assert!(cx.update(|cx| view.read(cx).draft(cx).is_empty()), "and the word is not left in the field");
+    assert!(cx.update(|cx| notes(&terminal, cx)).is_empty(), "what the screen did is no failure of the Thread");
+}
+
+#[gpui_kit::test]
+fn other_words_go_to_the_agent_as_ever_and_hold_it_back_from_the_window_while_the_person_talks(cx: &mut TestAppContext) {
+    let _alone = ALONE.locked();
+    let screen = Screen::new();
+    let _installed = Installed::by(&screen);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+    let thread = thread_name(view.entity_id().as_u64());
+    screen.open(&thread);
+    let grant = screen.grant_for(&thread, Authority::Do, 600_000);
+    assert_eq!(screen.look(&thread, &grant)["ok"], true);
+    forget_told();
+    type_and_send(cx, handle, &view, "wait why did you click that");
+    assert!(
+        matches!(said_so().as_slice(), [chat::Input::Say { text, .. }] if text == "wait why did you click that"),
+        "the words are the person's to the agent: {:?}",
+        said_so()
+    );
+    assert_eq!(screen.look(&thread, &grant)["code"], "paused", "held back while the person talks: nobody is worked over");
+    assert!(screen.controller.lease_of(&thread).is_some(), "held back, not ended");
+}
+
+#[gpui_kit::test]
+fn a_thread_the_screen_control_does_not_know_says_what_it_always_said(cx: &mut TestAppContext) {
+    let _alone = ALONE.locked();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+    forget_told();
+    type_and_send(cx, handle, &view, "stop");
+    assert!(matches!(said_so().as_slice(), [chat::Input::Say { text, .. }] if text == "stop"), "no controller is installed, so the word is the agent's: {:?}", said_so());
+}
+
+#[gpui_kit::test]
+fn words_that_wait_for_the_persons_hand_are_asked_on_the_screen_and_are_no_message_to_the_agent(cx: &mut TestAppContext) {
+    let _alone = ALONE.locked();
+    let screen = Screen::new();
+    let _installed = Installed::by(&screen);
+    let held = Connected::held();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+    let thread = thread_name(view.entity_id().as_u64());
+    // The agent worked the window and kept what it did; the right to work was then taken back and only a look was given.
+    screen.open(&thread);
+    let grant = screen.grant_for(&thread, Authority::Do, 600_000);
+    let frame = screen.look(&thread, &grant)["frame"].clone();
+    assert_eq!(screen.click(&thread, &grant, &frame, "Save")["ok"], true);
+    screen.controller.signal(Signal::Stop);
+    screen.controller.grant(&thread, "w1", Scope::Window, Authority::View, 600_000).expect("a lease only to look");
+    // The screen's side shows the window to this Thread's agent, as a press of its button does.
+    share::with(|ui| {
+        let agent = share::Recipient { agent: "Codex".into(), computer: None };
+        ui.choose(&thread, agent, share::Scope::Window { id: 102, app: "Notes".into(), title: "Shopping list".into() }, share::Asked::Person).expect("it is asked about");
+        ui.intend(share::Intent::Share);
+        ui.apply(share::Event::Granted { frame: Some(share::Rect::new(40.0, 40.0, 800.0, 600.0)) });
+    });
+    redraw(cx);
+    forget_told();
+    type_and_send(cx, handle, &view, "replay on the new build");
+    assert!(said_so().is_empty(), "words that wait for the person are no message: {:?}", said_so());
+    assert_eq!(share::with(|ui| ui.live().and_then(|live| live.asking.as_ref().map(|ask| ask.kind))), Some(share::AskKind::Work), "the right to work is asked on the screen");
+    // The person's yes in the Thread gives the controller the right to work, and no yes to any step.
+    cx.update_window(handle, |_, window, cx| {
+        drawn_in(window, cx, 860.0);
+        click_on(window, cx, "chat-screen-allow");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(matches!(held.asked().last(), Some(share::Request::Work { scope: share::Scope::Window { id: 102, .. } })), "{:?}", held.asked());
+    assert!(!share::with(|ui| ui.take_approval("save", "click")), "no step was said yes to");
+}

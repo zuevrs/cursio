@@ -1520,6 +1520,10 @@ impl ChatView {
         if self.files.is_empty() && self.run_typed(&text, window, cx) {
             return;
         }
+        // The screen control of this Thread hears typed words first, as it hears spoken ones: what it takes (a stop, a point at the error) is no message to the agent (`screen_share.rs`).
+        if ready && self.files.is_empty() && self.hear_typed(&text, window, cx) {
+            return;
+        }
         // A command of the agent's screen with files in the message is not words for the model either (`hold_screen_command`).
         if !self.files.is_empty() && self.hold_screen_command(&text, window, cx) {
             return;

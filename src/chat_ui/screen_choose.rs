@@ -1,0 +1,150 @@
+//! The list that the screen button opens: what to show to this Thread's agent.
+//!
+//! The first row is the window that lies behind Cursio (the one the person was last in), so that the usual case is one press; the other windows of the screen are behind `Choose another window`.
+//! The whole screen is under them and says so in its words and in its tip: it is not one window, and everything open on it is shown. A press on a row only chooses: the card that says who gets
+//! what comes next (`screen_card`), and nothing is given until the person says yes there. The windows are what `attach_window` lists for the `+`: an app's own window, big enough to be one, never
+//! Cursio's. Every row names the agent that would be shown it. Where macOS has not let Cursio record the screen the list says so and offers nothing.
+
+use super::screen_share::Stand;
+use super::*;
+use crate::glimpse::Glimpse;
+use crate::screen::Window as Seen;
+use crate::screen::attended_ui as share;
+#[cfg(not(all(windows, not(test))))]
+use crate::window_capture;
+
+/// How wide the list is at the least: its rows are short, and a list that is no wider than they are looks cut.
+const LIST_LEAST: f32 = 220.0;
+
+/// What the row of the window behind Cursio says: `Show Notes to Codex`.
+fn show_words(seen: &Seen, agent: &str) -> String {
+    let app = Glimpse::new(&seen.app, "", None).label();
+    if app.is_empty() { tr_f!("Show a window to {agent}", agent = agent) } else { tr_f!("Show {app} to {agent}", app = app, agent = agent) }
+}
+
+/// What the row of a whole screen says: the screen is named where there are several.
+fn display_words(scope: &share::Scope, several: bool, agent: &str) -> String {
+    match scope {
+        share::Scope::Display { name, .. } if several && !name.trim().is_empty() => tr_f!("Show the whole screen ({name}) to {agent}", name = name, agent = agent),
+        _ => tr_f!("Show the whole screen to {agent}", agent = agent),
+    }
+}
+
+/// What the row of a window in the list of the others says: its app and its title, as the chip is called.
+fn choice_words(seen: &Seen) -> String {
+    let label = Glimpse::new(&seen.app, &seen.title, None).label();
+    if label.is_empty() { tr!("A window").to_string() } else { label }
+}
+
+/// The window as what a share is of.
+fn scope_of(seen: &Seen) -> share::Scope {
+    share::Scope::Window { id: seen.id, app: seen.app.clone(), title: seen.title.clone() }
+}
+
+/// One row of the list: the words, the name that a script presses it by, what it chooses (nothing for a row that is only there, dimmed) and what it says when it is pointed at.
+fn row(view: &WeakEntity<ChatView>, words: String, name: String, pick: Option<share::Scope>, tip: Option<(String, Theme)>) -> PopupMenuItem {
+    let (shown, view) = (SharedString::from(words), view.clone());
+    crate::controls::menu_item(move |_, _| {
+        let name = name.clone();
+        let mut words = div().id(SharedString::from(name.clone())).w_full().text_size(px(MENU_WORDS)).child(shown.clone());
+        if let Some((tip, theme)) = tip.clone() {
+            words = words.tooltip(widgets::tip_of(tip, None, theme));
+        }
+        named(words, move || name)
+    })
+    .on_click(move |_, _, cx| {
+        if let Some(scope) = pick.clone() {
+            view.update(cx, |this, cx| this.pick_to_show(scope, cx)).ok();
+        }
+    })
+}
+
+/// The line of the list that says another Thread has the share, dimmed: there is one share at a time.
+fn taken_row(view: &WeakEntity<ChatView>, name: &str) -> PopupMenuItem {
+    row(view, tr!("Another Thread is showing its screen").to_string(), name.to_string(), None, None).disabled(true)
+}
+
+/// The windows of the screen that the list offers, front to back, or the dimmed line that says why there are none to choose from: where macOS has not let Cursio record the screen, the line says
+/// so and its tip says what to do.
+#[cfg(not(all(windows, not(test))))]
+fn windows_to_offer(view: &WeakEntity<ChatView>, theme: Theme) -> Result<Vec<Seen>, PopupMenuItem> {
+    let eyes = attach_window::eyes();
+    if !eyes.may_record() {
+        let why = window_capture::Refusal::NeedsRecording.words();
+        return Err(row(view, tr!("Screen recording is off for Cursio").to_string(), "chat-screen-blind".to_string(), None, Some((why, theme))).disabled(true));
+    }
+    Ok(window_capture::choices(&*eyes, attach_window::MOST_OFFERED))
+}
+
+/// A PC has no list of windows here (it has no capture of them): what it can show is the screens that its controller names.
+#[cfg(all(windows, not(test)))]
+fn windows_to_offer(_: &WeakEntity<ChatView>, _: Theme) -> Result<Vec<Seen>, PopupMenuItem> {
+    Ok(Vec::new())
+}
+
+/// The rows of the list: the window behind Cursio, `Choose another window` where there is another, and the whole screens under them. Where macOS has not let Cursio record the screen, one
+/// dimmed line says so (its tip says what to do), and where there is nothing at all to show another does.
+pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, theme: Theme, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+    let windows = match windows_to_offer(view, theme) {
+        Ok(windows) => windows,
+        Err(line) => return menu.item(line),
+    };
+    let displays = share::displays();
+    if windows.is_empty() && displays.is_empty() {
+        return menu.item(row(view, tr!("No window to show").to_string(), "chat-screen-none".to_string(), None, None).disabled(true));
+    }
+    let mut menu = menu;
+    if let Some((first, rest)) = windows.split_first() {
+        menu = menu.item(row(view, show_words(first, agent), "chat-screen-window".to_string(), Some(scope_of(first)), None));
+        if !rest.is_empty() {
+            let (rest, view) = (rest.to_vec(), view.clone());
+            menu = menu.submenu(tr!("Choose another window"), window, cx, move |sub, _, _| {
+                rest.iter().fold(sub, |sub, seen| sub.item(row(&view, choice_words(seen), format!("chat-screen-window-{}", seen.id), Some(scope_of(seen)), None)))
+            });
+        }
+    }
+    if !windows.is_empty() && !displays.is_empty() {
+        menu = menu.separator();
+    }
+    let several = displays.len() > 1;
+    for display in displays {
+        let name = match &display {
+            share::Scope::Display { id, .. } => format!("chat-screen-display-{id}"),
+            share::Scope::Window { .. } => continue,
+        };
+        let warning = (tr!("Shows everything on that screen, not one window").to_string(), theme);
+        menu = menu.item(row(view, display_words(&display, several, agent), name, Some(display), Some(warning)));
+    }
+    menu
+}
+
+/// What the button opens, as the list of its own state: the choice of what to show where nothing is shared, and the line that says so where another Thread holds the share. (A Thread that
+/// holds the share has no list: its button takes the share back.)
+pub(super) fn list(view: WeakEntity<ChatView>, agent: String, theme: Theme, stand: Stand) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, window, cx| {
+        let menu = match stand {
+            Stand::Free => rows(menu, &view, &agent, theme, window, cx),
+            Stand::Taken => menu.item(taken_row(&view, "chat-screen-taken")),
+            Stand::Mine => menu,
+        };
+        menu.min_w(px(LIST_LEAST))
+    }
+}
+
+/// The button as rows of the overflow's list, for a bar that has no room for it: the same rows, or the one thing to do where this Thread holds the share.
+pub(super) fn listed(view: WeakEntity<ChatView>, agent: String, theme: Theme, stand: Stand, asking: bool) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, window, cx| match stand {
+        Stand::Free => rows(menu, &view, &agent, theme, window, cx),
+        Stand::Taken => menu.item(taken_row(&view, "chat-more-screen")),
+        Stand::Mine => {
+            let (words, intent) = if asking { (tr!("Cancel").to_string(), share::Intent::Cancel) } else { (tr!("Stop showing").to_string(), share::Intent::Stop) };
+            let view = view.clone();
+            let shown = SharedString::from(words);
+            let item = crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(shown.clone()), || "chat-more-screen".to_string()))
+                .on_click(move |_, _, cx| {
+                    view.update(cx, |this, cx| this.press_share(intent, cx)).ok();
+                });
+            menu.item(item)
+        }
+    }
+}

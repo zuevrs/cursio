@@ -1,0 +1,207 @@
+//! The screen button of the field's bar: it stands beside the microphone, and begins showing a window of this computer to this Thread's agent.
+//!
+//! Where a controller holds the lease on the desktop (`attended_ui::connect`) the button is in every Thread of this computer, at rest and while a share goes on, in the same box, so that
+//! nothing in the bar moves when a share begins or ends; where none does, it is not drawn and the bar is what it was. What it opens is the list of `screen_choose`.
+//!
+//! What a share is lives in `screen::attended_ui` as plain data. This file is the part of it that is the Thread's: which Thread holds the share (`share_owner`), what a press asks of it
+//! (`press_share`), and the button in its three states: free (the list of windows opens), the Thread's own (lit, and a press takes the share back) and another Thread's (a list that says so).
+
+use super::slots::{Entry, Slot};
+use super::*;
+use crate::screen::attended_ui as share;
+
+/// How this Thread stands to the one share that the desktop has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stand {
+    /// Nothing is shared, or a share is over: the list of what to show opens.
+    Free,
+    /// This Thread holds the share: it is being asked about, it is starting or it goes on.
+    Mine,
+    /// Another Thread holds it.
+    Taken,
+}
+
+/// How the Thread called `owner` stands to the share `ui` holds.
+pub(super) fn stand(ui: &share::Ui, owner: &str) -> Stand {
+    match ui.step() {
+        share::Step::Idle | share::Step::Ended(_) => Stand::Free,
+        _ if ui.is_of(owner) => Stand::Mine,
+        _ => Stand::Taken,
+    }
+}
+
+/// What the person is told where a share cannot begin, in the words of a line of the Thread.
+fn cannot_words(why: &share::Cannot) -> String {
+    match why {
+        share::Cannot::Busy => tr!("Another Thread is showing its screen").to_string(),
+        share::Cannot::Remote | share::Cannot::NoAgent => tr!("A window cannot be shown from this Thread").to_string(),
+    }
+}
+
+/// The windows are asked to draw again: a share changed, and every Thread, the strip and the marks read it. The panels over the screen follow it once the window that changed it is done
+/// being updated (`screen_strip::sync`).
+pub(crate) fn changed(cx: &mut App) {
+    cx.refresh_windows();
+    cx.defer(super::screen_strip::sync);
+}
+
+/// A press of the person on the share, asked of the screen's state first and, where it means something to the controller, handed to it. The share's state is never held while the controller
+/// is called (`attended_ui::send`). The Thread's own controls and the strip's are the same press.
+pub(super) fn press(intent: share::Intent, cx: &mut App) {
+    if let Some(request) = share::with(|ui| ui.intend(intent)) {
+        share::send(request);
+    }
+    changed(cx);
+}
+
+/// The Thread called `owner` is closed: a share it holds is over with it, and the controller is told to let go.
+pub(super) fn let_go(owner: &str, cx: &mut App) {
+    let request = share::with(|ui| if ui.is_of(owner) { ui.intend(share::Intent::Close) } else { None });
+    if let Some(request) = request {
+        share::send(request);
+    }
+    changed(cx);
+}
+
+/// A Thread that is closed takes its share with it: nothing is shown to an agent that no Thread holds.
+pub(super) fn stop_when_let_go(cx: &mut Context<ChatView>) {
+    let owner = crate::screen::attended::thread_name(cx.entity_id().as_u64());
+    cx.on_release(move |_, cx| let_go(&owner, cx)).detach();
+}
+
+impl ChatView {
+    /// What this Thread is called to the share: the desktop has one share at a time, and the Thread that holds it is told apart from the others by this. It is the name that the screen control
+    /// knows the Thread by, so that what it hears and lends for this Thread is the same Thread's.
+    pub(super) fn share_owner(&self, cx: &Context<Self>) -> String {
+        crate::screen::attended::thread_name(cx.entity_id().as_u64())
+    }
+
+    /// Who gets the pictures: the agent of this Thread by the name it is shown under, none where the Thread has no agent yet.
+    pub(super) fn share_agent(&self, cx: &App) -> Option<String> {
+        let who = self.terminal.read(cx).chat().map(|log| log.who.clone())?;
+        Some(crate::vendors::by_name(&who).map_or(who, |id| id.spec().display_name.to_string()))
+    }
+
+    /// The control of the bar: a round button, a quiet one like the microphone beside it, whose press opens the list of what to show, and the rows that the overflow lists for it where it
+    /// did not fit. While this Thread holds a share the button is lit and a press takes the share back (asking is ended, a share is stopped); while another Thread holds one its list says so.
+    /// Its place is kept while the agent is on its way (`coming`), so that the words of the field are as wide when it is up as before. None where this Thread is not on this computer (it
+    /// cannot be shown this one) and where no controller is connected.
+    pub(super) fn screen_entry(&mut self, theme: Theme, ink: gpui_kit::Hsla, usable: bool, coming: bool, cx: &mut Context<Self>) -> Option<Entry> {
+        if !self.local || !share::connected() {
+            return None;
+        }
+        if !usable {
+            return coming.then(|| Entry::new(Slot::Screen, div().flex_none().size(px(slots::HEIGHT)).into_any_element()));
+        }
+        let agent = self.share_agent(cx)?;
+        let owner = self.share_owner(cx);
+        let view = cx.entity().downgrade();
+        let (stand, asking) = share::with(|ui| (stand(ui, &owner), matches!(ui.step(), share::Step::Preview(_))));
+        let rows = screen_choose::listed(view.clone(), agent.clone(), theme, stand, asking);
+        let name = || "chat-screen".to_string();
+        let button = if stand == Stand::Mine {
+            let words = if asking { tr!("Cancel").to_string() } else { tr!("Stop showing").to_string() };
+            let intent = if asking { share::Intent::Cancel } else { share::Intent::Stop };
+            let lit = round_button("chat-screen", assets::DESKTOP, Theme { text_dim: theme.text, ..theme }, slots::HEIGHT)
+                .stop("chat-screen")
+                .tooltip(move |window, cx| widgets::tip_of(words.clone(), None, theme)(window, cx))
+                .bg(theme.pill_hover)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.press_share(intent, cx)));
+            named(lit, name).into_any_element()
+        } else {
+            let none = gpui_kit::transparent_black();
+            let look = ButtonCustomVariant::new(cx).color(none).foreground(ink).hover(design::hover(&theme, Tone::Raised)).active(design::pressed(&theme, Tone::Raised));
+            let tip = widgets::tip_of(tr_f!("Show a window to {agent}", agent = agent), None, theme);
+            let list = screen_choose::list(view, agent, theme, stand);
+            named(widgets::list_button("chat-screen-list", screen_base().custom(look), Anchor::BottomRight, list, tip), name).into_any_element()
+        };
+        Some(Entry::new(Slot::Screen, button).listed(rows))
+    }
+
+    /// A press of the person on this Thread's controls of the share (`press`), and the screen follows how this Thread looks from now on.
+    pub(super) fn press_share(&mut self, intent: share::Intent, cx: &mut Context<Self>) {
+        super::screen_strip::follow(self.theme, cx);
+        press(intent, cx);
+        cx.notify();
+    }
+
+    /// The person has read how a share ended: the card goes, and the button is free again.
+    pub(super) fn dismiss_share(&mut self, cx: &mut Context<Self>) {
+        let owner = self.share_owner(cx);
+        share::with(|ui| {
+            if ui.is_of(&owner) {
+                ui.dismiss();
+            }
+        });
+        changed(cx);
+        cx.notify();
+    }
+
+    /// Words that were said or typed wait for the person (`share::Needs::of` the answer of the screen control to them): what they wait for is asked on the screen, by hand. Where this Thread shows no
+    /// window yet, a line says that one is to be shown first, since there is none to be given the right to work. The words are not heard again after a yes: they are said again. What the screen
+    /// control did or said is told as a plain note, as any thing that happened is: none of it is a failure.
+    pub(super) fn screen_needs(&mut self, needs: share::Needs, cx: &mut Context<Self>) {
+        let owner = self.share_owner(cx);
+        let (asked, shown) = share::with(|ui| (ui.is_of(&owner) && ui.needs(needs), ui.shows_window(&owner)));
+        if needs.authority && !asked && !shown {
+            self.terminal.update(cx, |terminal, cx| terminal.note_plainly(tr!("Show a window first, with the screen button beside the microphone: then it can work in it."), cx));
+        }
+        changed(cx);
+        cx.notify();
+    }
+
+    /// Typed words are heard by the screen control of this Thread before they are said to the agent, as spoken ones are (`attended::Ears`: the same words and the same rules). Words that it takes
+    /// (a stop, a point at the error) are no message to the agent: they leave the field, what came of them is said in a line, and what they wait for is asked on the screen (`screen_needs`). Words that
+    /// it would not carry out go on to the agent as they always did, with the reason said in a line. Where the host has no screen control, nothing is heard and nothing is changed. Whether the words
+    /// were taken.
+    pub(super) fn hear_typed(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        use crate::screen::attended::{Ears, Hearing, thread_name};
+        let Some(ears) = Ears::shared(thread_name(cx.entity_id().as_u64())) else { return false };
+        match ears.typed(text) {
+            Hearing::Go => false,
+            Hearing::Refused { reason, .. } => {
+                self.terminal.update(cx, |terminal, cx| terminal.note_plainly(&reason, cx));
+                false
+            }
+            Hearing::Taken(told) => {
+                self.leave_the_command(window, cx);
+                let says = told.says().to_string();
+                if !says.trim().is_empty() {
+                    self.terminal.update(cx, |terminal, cx| terminal.note_plainly(&says, cx));
+                }
+                if let Some(needs) = share::Needs::of(&told.reply) {
+                    self.screen_needs(needs, cx);
+                }
+                true
+            }
+        }
+    }
+
+    /// The person chose what to show: the card that says who gets what comes next, and nothing is given until they say yes there. Where the share cannot begin the Thread says why in a line.
+    pub(super) fn pick_to_show(&mut self, scope: share::Scope, cx: &mut Context<Self>) {
+        let Some(agent) = self.share_agent(cx) else { return };
+        super::screen_strip::follow(self.theme, cx);
+        let owner = self.share_owner(cx);
+        let chosen = share::with(|ui| ui.choose(&owner, share::Recipient { agent, computer: None }, scope, share::Asked::Person));
+        if let Err(why) = chosen {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&why), cx));
+        }
+        changed(cx);
+        cx.notify();
+    }
+}
+
+/// The library's round button as the bar draws it, in the box of every control of the bar and with no fill of its own: what the list button of the screen is made of. It is a stop of the Tab
+/// key (Enter and Space press it), as the `+` is.
+fn screen_base() -> Button {
+    Button::new("chat-screen-button")
+        .icon(Icon::empty().path(assets::DESKTOP))
+        // The library draws the picture at three quarters of the size it is given: this makes it one of the sizes of a picture, as `widgets::round_button` does.
+        .with_size(Size::Size(px(crate::controls::round_picture(slots::HEIGHT) * 4.0 / 3.0)))
+        .shaped(Form::Round)
+        .size(px(slots::HEIGHT))
+        .p_0()
+        .cursor_pointer()
+        .tab_stop(true)
+        .key_context(crate::controls::stop_context("chat-screen"))
+}

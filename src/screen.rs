@@ -33,6 +33,9 @@ pub mod attended;
 #[cfg(test)]
 mod attended_proof;
 
+// What the Thread shows and asks while an agent is shown the screen: plain data, no window and no capture in it.
+pub mod attended_ui;
+
 pub const USAGE: &str = "\
 usage: cursio screen windows [--app NAME] [--all] [--json]
                               the windows on the screen, front to back

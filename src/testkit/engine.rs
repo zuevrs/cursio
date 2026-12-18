@@ -207,6 +207,9 @@ pub(crate) mod screen {
         pub(crate) use crate::screen::attended::rig::{ALONE, Rig};
         pub(crate) use crate::screen::attended::uninstall;
     }
+    pub(crate) mod attended_ui {
+        pub(crate) use crate::screen::attended_ui::reset;
+    }
 }
 pub(crate) mod scrollsave {
     pub(crate) use crate::scrollsave::use_test_draft_dir;

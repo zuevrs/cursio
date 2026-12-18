@@ -596,6 +596,13 @@ mod reply_say;
 pub(crate) use reply_say::{reply_file, Handover as ReplyHandover};
 #[cfg(test)]
 pub(crate) use voice_call::{forget_spoken, spoken};
+// The screen button of the field's bar and what it asks before anything is given: a window or a whole screen shown to this Thread's agent, on the person's yes (`screen_share.rs`, `screen_choose.rs`,
+// `screen_card.rs`; the state of a share is `screen::attended_ui`, which holds no window).
+mod screen_ask;
+mod screen_card;
+mod screen_choose;
+mod screen_share;
+mod screen_strip;
 // The quiet line of tips under the field of the empty Thread, and the cross that sends it away (b3395).
 mod tips;
 // `/shell LINE`: the line is asked of the agent in words, which runs it in its own terminal by its own leave (b3392).
@@ -2967,6 +2974,7 @@ impl ChatView {
         view.forget_fields_when_let_go(window, cx);
         file_chip::forget_when_let_go(cx);
         picture_watch::forget_when_let_go(cx);
+        screen_share::stop_when_let_go(cx);
         view
     }
 }

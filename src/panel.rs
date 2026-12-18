@@ -352,6 +352,26 @@ impl Native {
         let _ = out_of_sharing;
     }
 
+    /// The panel takes no press and no move of the pointer: they go to what is under it. What is drawn over another app's window to point at something in it is so.
+    pub fn click_through(&self, through: bool) {
+        #[cfg(target_os = "macos")]
+        crate::macos::click_through(&self.window, through);
+        #[cfg(not(target_os = "macos"))]
+        let _ = through;
+    }
+
+    /// Where the panel is now, in the system's coordinates: a panel that the person moves is the system's to move, and this is where it was left.
+    pub fn frame(&self) -> Option<Frame> {
+        #[cfg(target_os = "macos")]
+        {
+            Some(crate::macos::native_frame(&self.window))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
+    }
+
     /// What the panel asks of the system (which Spaces, how high) is asked again, as when `rail_everywhere` was changed.
     pub fn apply_plan(&self) {
         #[cfg(target_os = "macos")]

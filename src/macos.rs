@@ -810,6 +810,16 @@ pub fn set_sharing(native: &NSWindow, out_of_sharing: bool) {
     native.setSharingType(if out_of_sharing { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly });
 }
 
+/// Lets every press and every move of the pointer go through a window to what is under it, or takes them again.
+pub fn click_through(native: &NSWindow, through: bool) {
+    native.setIgnoresMouseEvents(through);
+}
+
+/// Where a window is now, in the system's coordinates.
+pub fn native_frame(native: &NSWindow) -> Frame {
+    frame_of(native.frame())
+}
+
 /// Every display, as the quick terminal chooses among them: the one with the menu bar first, each with all of it and the part that windows may take.
 pub fn displays() -> Vec<crate::quick_terminal::Display> {
     let Some(mtm) = MainThreadMarker::new() else {
