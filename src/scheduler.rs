@@ -408,6 +408,8 @@ pub struct Engine {
     /// The time limit (`max_minutes`) that each Automation had when the config last named it, so that a run which goes on when its Automation is taken out of the config (removed, renamed, a line
     /// half written) keeps the limit it was given and is not timed out at an hour. In memory only.
     limits: HashMap<String, u32>,
+    /// For a run that this engine began for a moment (`at ...`) by its time or as a catch-up: the instant of that moment. A run by hand is no run of the moment. In memory only (`as_written`).
+    moments: HashMap<u64, Unix>,
 }
 
 impl Engine {
@@ -445,6 +447,7 @@ impl Engine {
             slept: HashMap::new(),
             switched_off: Vec::new(),
             limits: HashMap::new(),
+            moments: HashMap::new(),
         };
         engine.arm(config, now, true);
         (engine, recovered)
@@ -524,7 +527,7 @@ impl Engine {
     }
 
     /// The clock went back by `by` seconds: what the runs that go on hold of it goes back with it (when each began, and when its panes are ended). A run would otherwise stand at a negative age
-    /// until the clock caught up, and its time-out, and the sight that a seat has ended, would be put off for that long.
+    /// until the clock caught up, and its time-out, and the sight that a seat has ended, would be put off for that long. The history is written otherwise for the run of a moment (`as_written`).
     fn put_back(&mut self, by: i64) {
         let mut going = Vec::new();
         for run in self.runs.iter_mut().filter(|run| !run.status.over()) {
@@ -616,6 +619,24 @@ impl Engine {
             self.chains.retain(|id, _| kept.contains(id));
             self.slept.retain(|id, _| kept.contains(id));
         }
+        if !self.moments.is_empty() {
+            let kept: HashSet<u64> = self.runs.iter().map(|run| run.id).collect();
+            self.moments.retain(|id, _| kept.contains(id));
+        }
+    }
+
+    /// A run as the history is to have it. A clock that is put back takes the start of a run that goes on back with it (`put_back`), and the run of a moment then begins before its moment: its line could no
+    /// longer say whose run it is, and a start of the server that finds neither the key of the entry (a config that cannot be written never has it) nor another line would make the moment again
+    /// (`once_ran`). The run of a moment is written as begun at its moment at the earliest and as long as it went on, so that its line goes on saying whose it is. Any other run is written as it is.
+    fn as_written(&self, mut run: Run) -> Run {
+        if let Some(&at) = self.moments.get(&run.id)
+            && run.started < at
+        {
+            let by = at - run.started;
+            run.started = at;
+            run.finished = run.finished.map(|end| end + by);
+        }
+        run
     }
 
     /// The Automations that led to a pane, when a run of an Automation is its seat: the chain that a run which its agent's turn starts belongs to. Any other pane is where a chain begins.
@@ -657,6 +678,11 @@ impl Engine {
         self.next_id += 1;
         let schedule = self.slots[i].schedule.clone();
         self.slots[i].changed = None;
+        if matches!(why, "schedule" | "catch-up")
+            && let Some(at) = schedule::instant_of(&self.slots[i].spec, &self.slots[i].zone)
+        {
+            self.moments.insert(id, at);
+        }
         let mut run = Run {
             id,
             schedule: schedule.name.clone(),
@@ -1693,6 +1719,11 @@ const RETRY_EVERY: i64 = 15;
 
 /// What the thread has decided and could not write yet. A run is kept as its newest state, which is all that the history takes of it (the last line of a run is the run); the two marks of the config are each
 /// written only into the entry that they were decided for, so that a try that comes late never writes over a word that the person has put there since (`Thread::save_marks`).
+///
+/// A moment is kept from running twice by three things that each stand alone: the thread's own memory (`Slot::used`), the key of its entry and the line of its run in the history. The key and the line outlast a start
+/// of the server, and one of them is enough. When neither can be written, only the memory is left, which holds for as long as the thread lives: a start of the server after that finds nothing that says the moment
+/// ran, and runs it again, at its time when that is still ahead (a clock that was put back) and at once when it is not more than `CATCH_UP` behind. There is no way round that: what could not be saved cannot be
+/// found again, and the thread keeps trying until it can.
 #[derive(Default)]
 struct Unsaved {
     /// The runs by their numbers, as they stood when they last changed.
@@ -1790,6 +1821,7 @@ impl Thread {
     /// kept and tried again (`RETRY_EVERY`), and what is written is not written again.
     fn save(&mut self, now: Unix) {
         for run in self.engine.take_changed() {
+            let run = self.engine.as_written(run);
             self.unsaved.runs.insert(run.id, run);
         }
         while self.unsaved.runs.len() > runs::MOST_RUNS {
