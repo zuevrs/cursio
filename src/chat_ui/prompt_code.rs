@@ -123,7 +123,8 @@ pub(crate) fn code_tab(text: &str, sel: Range<usize>, outdent: bool) -> Option<E
             (0, step.as_str())
         };
         if row > first {
-            new.push('\n');
+            // The break between the two lines is the one that stood there (`\n`, or the `\r\n` of a Windows text): no byte of the code but its indent is rewritten.
+            new.push_str(&text[held.lines[row - 1].end..line.start]);
         }
         let new_start = held.lines[first].start + new.len();
         moved.push((line.start, cut, put.len(), new_start));

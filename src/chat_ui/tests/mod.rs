@@ -274,6 +274,8 @@ mod prompt_link_address;
 mod prompt_lists_continue;
 // What Return, Tab and Shift and Tab do to the words of the field inside a block of code, as pure edits: the indentation is kept, lines go in and out by a step, fences are no code.
 mod prompt_code_keys;
+// The same edits, and the same drawing, for words with the `\r\n` breaks of a Windows paste as for words with `\n`: no edit ends between the two bytes of a break, and no break of the words is changed.
+mod draft_windows_breaks;
 // The way in for a quote that is written into the draft: behind `> `, held apart by blank lines, no byte of the words changed, the caret where the comment goes.
 mod prompt_quote_in;
 // What a chip inside the words of the field is, apart from the window: which offers are chips, the name and the words of each, the token that tells it again, its tip (b3282).

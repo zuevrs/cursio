@@ -137,7 +137,7 @@ impl Styled {
         let mut bands = Vec::new();
         for quote in &found.quotes {
             inks.push((quote.clone(), Ink::QUIET));
-            let end = text[quote.end..].find('\n').map_or(text.len(), |at| quote.end + at);
+            let end = prompt_marks::line_end(text, quote.end);
             bands.push(Band { range: quote.start..end, shape: Shape::Quote });
         }
         for item in &found.items {

@@ -1041,9 +1041,10 @@ fn end_of(text: &str) -> Position {
 
 /// What goes on the end of a draft for `text` to be added to it: the text, with what is needed before it for it to stand
 /// apart from what is written, as a paragraph does: a blank line, of which as much as the draft ends with already is
-/// not made again. A draft with nothing in it takes the text as it is.
+/// not made again. A draft with nothing in it takes the text as it is. A break that the draft ends with is a `\n`, or the `\r\n` of words that came from Windows: either is one.
 fn added(draft: &str, text: &str) -> String {
-    let breaks = if draft.trim().is_empty() { 0 } else { 2usize.saturating_sub(draft.len() - draft.trim_end_matches('\n').len()) };
+    let ended = draft[draft.trim_end_matches(['\r', '\n']).len()..].matches('\n').count();
+    let breaks = if draft.trim().is_empty() { 0 } else { 2usize.saturating_sub(ended) };
     format!("{}{text}", "\n".repeat(breaks))
 }
 

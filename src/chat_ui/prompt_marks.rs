@@ -108,11 +108,15 @@ pub(crate) struct Link {
 
 // ---- lines ----------------------------------------------------------------------------------------------------------------
 
-/// The selection with its ends in order, inside the text and on the edge of a character.
+/// The selection with its ends in order, inside the text and on the edge of a character, and never between the two bytes of a Windows line break (`\r\n`): the kit puts a caret that is
+/// asked to stand there before the `\r`, so an edit that began or ended between them would replace one byte less than it says.
 pub(super) fn clean(text: &str, sel: &Range<usize>) -> Range<usize> {
     let snap = |at: usize| {
         let mut at = at.min(text.len());
         while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        if text[..at].ends_with('\r') && text[at..].starts_with('\n') {
             at -= 1;
         }
         at
@@ -121,18 +125,28 @@ pub(super) fn clean(text: &str, sel: &Range<usize>) -> Range<usize> {
     a.min(b)..a.max(b)
 }
 
-/// Every line of the text by its bytes, without the break after it. An empty text is one empty line, and a text that ends in a break ends in an empty line.
+/// Every line of the text by its bytes, without the break after it: the `\n`, or the `\r\n` that a Windows text has, whose two bytes are no place of a line and no edit may end between them.
+/// An empty text is one empty line, and a text that ends in a break ends in an empty line.
 pub(super) fn line_ranges(text: &str) -> Vec<Range<usize>> {
+    let bytes = text.as_bytes();
     let mut lines = Vec::new();
     let mut start = 0;
-    for (at, byte) in text.bytes().enumerate() {
-        if byte == b'\n' {
-            lines.push(start..at);
+    for (at, byte) in bytes.iter().enumerate() {
+        if *byte == b'\n' {
+            let end = if at > start && bytes[at - 1] == b'\r' { at - 1 } else { at };
+            lines.push(start..end);
             start = at + 1;
         }
     }
     lines.push(start..text.len());
     lines
+}
+
+/// Where the line that byte `from` is in ends: before its break (`\n`, or `\r\n`), or at the end of the text.
+pub(super) fn line_end(text: &str, from: usize) -> usize {
+    let Some(rel) = text[from..].find('\n') else { return text.len() };
+    let end = from + rel;
+    if end > from && text.as_bytes()[end - 1] == b'\r' { end - 1 } else { end }
 }
 
 /// The line that a byte is in: the break after a line is the last place of that line.
@@ -894,7 +908,8 @@ pub(crate) fn toggle_block(text: &str, sel: Range<usize>, block: Block) -> Optio
     let mut number = 1;
     for (at, line) in lines.iter().enumerate().take(rows.1 + 1).skip(rows.0) {
         if at > rows.0 {
-            new_text.push('\n');
+            // The break that stood between the two lines stays what it was: `\n`, or the `\r\n` of a Windows text.
+            new_text.push_str(&text[lines[at - 1].end..line.start]);
         }
         let new_start = region.start + new_text.len();
         if !counted.contains(&at) {
