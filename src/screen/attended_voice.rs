@@ -24,8 +24,9 @@
 //! made after a fix ask for the authority to work one window first (waited for on the screen and never taken from the answer), and then the words are the agent's, which finds each
 //! step's element again by what it is. After a fix the old lease ended with the old window, and nothing of that window is carried over.
 //!
-//! The controller calls `handle` through `Controller::hear`, and carries out what it asks as far as a word goes. Until the window's speech calls `hear` no word reaches the screen,
-//! and the voice that is there already (the conversation in `voice`, which sends final words to the Thread) is not touched: a screen that nothing is wired to listens to nobody.
+//! The controller calls `handle` through `Controller::hear`, and carries out what it asks as far as a word goes. The window's speech asks it through `attended::Ears`: the conversation
+//! in `voice` (`Turns::overhear`) and the dictation of a Thread hear each word before the Thread does, and words that the screen took (`consume`) are not also sent to the agent. Until the
+//! host installs the controller (`attended::install`) there are no ears, and a screen that nothing is wired to listens to nobody.
 
 // Until the window's speech calls the controller's `hear`, only the tests read this door, and a door that nothing opens does nothing.
 #![cfg_attr(

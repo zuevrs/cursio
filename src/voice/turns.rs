@@ -61,7 +61,7 @@ pub use mic::SenseMic;
 #[cfg(any(windows, test))]
 pub use mic::WindowsInput;
 pub use onset::Tuning;
-pub use ports::{MicEvent, Microphone, Mute, Routes, Speaker};
+pub use ports::{MicEvent, Microphone, Mute, Overhear, Routes, Speaker};
 pub use reply::{Lost, ReplyTap, Seen};
 pub use route::{NoRoutes, SystemRoutes};
 pub use state::{

@@ -18,7 +18,7 @@
 use super::barge::Sound;
 use super::ids::{Binding, CaptureId, Call, TurnId};
 use super::machine::{Effect, Input, Machine};
-use super::ports::{MicEvent, Microphone, Mute, Routes, Speaker};
+use super::ports::{MicEvent, Microphone, Mute, Overhear, Routes, Speaker};
 use super::route::{NoRoutes, SystemRoutes};
 use super::reply::ReplyTap;
 use super::state::{Config, Delivery, Look, Snapshot, Spoke, Submitted};
@@ -59,11 +59,13 @@ pub struct Turns {
     on_device: bool,
     /// Captures that the conversation asked to open while the voice could still be heard, with when they were asked: each is opened the moment the voice is quiet, and none while it is not.
     parked: Vec<(CaptureId, Instant)>,
+    /// What hears the person's words before the conversation takes them, for as long as this conversation is (`overhear`).
+    ears: Option<Box<dyn Overhear>>,
 }
 
 impl Turns {
     pub fn new(mic: Box<dyn Microphone>, speaker: Box<dyn Speaker>) -> Turns {
-        Turns { mic, speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new() }
+        Turns { mic, speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None }
     }
 
     /// A conversation by the system's own microphone and recognizer, and, where the build has one, its voice.
@@ -87,6 +89,12 @@ impl Turns {
     /// devices are, and nothing is heard through a service that is not on this computer before it is given.
     pub fn allow_online(&mut self, yes: bool) {
         self.mic.allow_online(yes);
+    }
+
+    /// What hears the words of the person before the conversation takes them (`Overhear`), for as long as this conversation is: it is let go of when the conversation ends, and one that is
+    /// not begun has none. The words that it takes are not a message, and nothing is told of them.
+    pub fn overhear(&mut self, ears: Option<Box<dyn Overhear>>) {
+        self.ears = ears;
     }
 
     /// A conversation with no voice: replies are shown and not read.
@@ -121,6 +129,7 @@ impl Turns {
         self.tap.disarm();
         self.machine = None;
         self.parked.clear();
+        self.ears = None;
     }
 
     /// The window is closing or quitting.
@@ -129,6 +138,7 @@ impl Turns {
         self.tap.disarm();
         self.machine = None;
         self.parked.clear();
+        self.ears = None;
     }
 
     pub fn active(&self) -> bool {
@@ -309,7 +319,7 @@ impl Turns {
         }
         for event in self.mic.poll() {
             inputs.push(match event {
-                MicEvent::Heard(capture, heard) => Input::Heard { capture, heard },
+                MicEvent::Heard(capture, heard) => self.overheard(capture, heard),
                 MicEvent::Access(answer) => Input::Access(answer),
             });
         }
@@ -318,6 +328,20 @@ impl Turns {
         }
         inputs.push(Input::Tick);
         self.run(inputs, now)
+    }
+
+    /// What the recognizer said, after what hears the person has heard it: the words so far of the talk that is listened to, and its last words, which are not the conversation's when they
+    /// were taken. Words of any other opening, and words that are not words, are the conversation's to tell apart as they always were.
+    fn overheard(&mut self, capture: CaptureId, heard: Heard) -> Input {
+        let talk = self.machine.as_ref().is_some_and(|machine| machine.is_talk(capture));
+        if let (true, Some(ears)) = (talk, self.ears.as_mut()) {
+            match &heard {
+                Heard::Words(words) => ears.partial(capture, words),
+                Heard::Said(words) if ears.said(capture, words) => return Input::Overheard { capture },
+                _ => {}
+            }
+        }
+        Input::Heard { capture, heard }
     }
 
     /// Opens the microphone for capture `id`, as the system lets it, and says what follows from it where it does not open: the system's question, or why it cannot be.

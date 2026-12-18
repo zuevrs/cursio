@@ -203,6 +203,10 @@ pub(crate) mod remote {
 }
 pub(crate) mod screen {
     pub(crate) use crate::screen::{asked, pretend_access};
+    pub(crate) mod attended {
+        pub(crate) use crate::screen::attended::rig::{ALONE, Rig};
+        pub(crate) use crate::screen::attended::uninstall;
+    }
 }
 pub(crate) mod scrollsave {
     pub(crate) use crate::scrollsave::use_test_draft_dir;

@@ -10,6 +10,8 @@
 //! The conversation is tied to ONE Thread, and its strip stands in that Thread and nowhere else. A conversation whose Thread is not in front (another tab, another computer, the Terminal of the pane,
 //! another window) stands still, as one does when the window leaves the front: the microphone is not open where the person cannot see that it is.
 
+mod ears;
+
 use super::*;
 use crate::call_panel::{CallPanelEvent, Model, What};
 use crate::layout::PaneId;
@@ -293,6 +295,8 @@ impl Shell {
                 return;
             }
         }
+        // What is said is heard by the screen control of the Thread first, where the host has one (`ears.rs`).
+        turns.overhear(self.call_ears(&workspace, pane, cx));
         workspace.update(cx, |workspace, cx| workspace.voice_tap(pane, true, cx));
         // The engine begins in hands-free when it is allowed it, so a conversation that the person did not ask to be hands-free is put back to push to talk: the key that is held is
         // their turn, and the microphone is not opened by anything but the key.

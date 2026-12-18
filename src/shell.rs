@@ -5074,6 +5074,10 @@ impl Shell {
         if matches!(heard, crate::speech::Heard::Failed(_)) && self.quick_has_the_talk() {
             self.voice.forget_sound();
         }
+        // The screen control of the Thread where the talk began hears what is said as it is said (`dictation_target.rs`).
+        if let crate::speech::Heard::Words(words) = &heard {
+            self.dictation_partial(words);
+        }
         let typed = self.voice.heard(heard, Instant::now());
         self.voice_moved(typed, window, cx);
         if answer {
@@ -5165,6 +5169,11 @@ impl Shell {
             Self::dictation_let_go(began, cx);
             return;
         };
+        // The screen control of the Thread hears them first: what it takes is no message to the agent and is not typed (`dictation_target.rs`).
+        if self.dictation_taken(began.as_ref(), words) {
+            Self::dictation_let_go(began, cx);
+            return;
+        }
         // A send word that ends what was said is not typed, and Return follows in its place (`voice.send_words`).
         let typing = self.voice.typing(words);
         let said = crate::chat_ui::Dictated { words: typing.text, literal: crate::dictation::tidy(words), send: typing.send };

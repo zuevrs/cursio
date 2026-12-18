@@ -58,6 +58,16 @@ fn form_of(pane: &Pane) -> Form {
     }
 }
 
+impl Seat {
+    /// The number of the Thread's entity where the talk began, when it began in one: the screen control knows a Thread by it (`attended::thread_name`).
+    pub(crate) fn thread(&self) -> Option<u64> {
+        match self.form {
+            Form::Thread { chat, .. } => Some(chat.as_u64()),
+            Form::Screen { .. } | Form::Nowhere => None,
+        }
+    }
+}
+
 impl Workspace {
     /// A talk begins with the keyboard in the pane in front: it is the pane that the words are for. A Thread is told, so that it keeps the place in its draft.
     pub(crate) fn dictation_begins(&mut self, talk: u64, window: &mut Window, cx: &mut Context<Self>) -> Option<Seat> {

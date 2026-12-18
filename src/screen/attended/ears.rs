@@ -1,0 +1,132 @@
+//! What the window's speech asks of the screen control for each word that a person says or types where a microphone would have been.
+//!
+//! The recognizer gives words that may still change and then its last words of a talk. Each goes to the spoken front through the one controller, as the person's own
+//! (`Controller::hear`), and what comes back says what the window does with them: they go on as they always did (`Hearing::Go`), or they were for the screen, were carried out as
+//! far as a word goes, and are not also a message to the agent (`Hearing::Taken`). Partial words are never taken and never sent on by anyone: they only hold a lease back from a
+//! person who has begun to speak over the agent at work.
+//!
+//! Nothing listens until the host has installed the controller (`attended::install`): `Ears::shared` gives none then, and a window that has none goes on as it always did. A Thread is
+//! called by the host (`thread_name`): the same name it gives `thread_began`, so that what is heard is heard for the Thread whose lease it is.
+
+use super::{Adapter, Controller, Heard, Mic};
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+/// What the window does with words after the screen has heard them.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Hearing {
+    /// The words go on as they always did: they are not for the screen, or they mean nothing to it now, or nobody listens for it. Where they were talk to the agent, a lease that the
+    /// Thread holds was held back by them.
+    Go,
+    /// The words were for the screen, which would not do what they ask, and why. They go on as they always did, and the person is told why nothing was done.
+    Refused { code: String, reason: String },
+    /// The words were for the screen and are not also a message to the agent: what they asked is done, or waits for the person's hand on the screen (`Told::needs`).
+    Taken(Told),
+}
+
+impl Hearing {
+    /// Whether the words go on to where they would have gone, the agent or the field. Only words that the screen took do not.
+    pub fn goes_on(&self) -> bool {
+        !matches!(self, Hearing::Taken(_))
+    }
+}
+
+/// What the screen made of words that were for it: the boundary's answer, as the controller gave it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Told {
+    pub reply: Value,
+}
+
+impl Told {
+    /// What was done or said, in words for a person.
+    pub fn says(&self) -> &str {
+        self.reply["reason"].as_str().unwrap_or_default()
+    }
+
+    /// What only the person gives, on the screen and by hand, before the words can be carried out: `authority` (to work one window) and `approval` (the yes to one step), and
+    /// `within_ms`, how long the same words may be heard again after it was given. None where the words were carried out.
+    pub fn needs(&self) -> Option<&Value> {
+        self.reply["evidence"].get("needs").filter(|needs| needs.is_object())
+    }
+}
+
+/// The name of the Thread that the window's entity number stands for: the one name the host uses for it everywhere, whether it opens the Thread, gives it a lease or has its words heard.
+pub fn thread_name(number: u64) -> String {
+    format!("thread-{number}")
+}
+
+/// The ears of one Thread: they know which opening of the microphone is listened to and the place of its newest partial words, which the front needs to tell old words from new.
+pub struct Ears {
+    controller: Arc<Controller>,
+    front: Arc<dyn Adapter>,
+    thread: String,
+    capture: String,
+    latest: u32,
+}
+
+impl Ears {
+    pub fn new(controller: Arc<Controller>, front: Arc<dyn Adapter>, thread: impl Into<String>) -> Ears {
+        Ears { controller, front, thread: thread.into(), capture: String::new(), latest: 0 }
+    }
+
+    /// The ears of `thread` on the controller that the host installed and the spoken front of the app, or none where the host has not installed one.
+    pub fn shared(thread: impl Into<String>) -> Option<Ears> {
+        let controller = super::shared()?;
+        Some(Ears::new(controller, Arc::new(crate::screen::attended_voice::handle), thread))
+    }
+
+    pub fn thread(&self) -> &str {
+        &self.thread
+    }
+
+    /// The words so far of opening `capture` of the microphone, which may still change. Nothing is taken by them and nothing is told of them: where the agent works a window and the
+    /// words are not on their way to being a command, the lease is held back, so that nobody is worked over.
+    pub fn partial(&mut self, capture: &str, words: &str) {
+        if words.trim().is_empty() {
+            return;
+        }
+        self.open(capture);
+        self.latest = self.latest.saturating_add(1);
+        let said = json!({ "kind": "partial", "source": "voice", "text": words, "capture": capture, "seq": self.latest });
+        let _ = self.controller.hear(&*self.front, &self.thread, &said, Some(&self.mic()));
+    }
+
+    /// The last words of opening `capture` of the microphone. Nothing said is nothing to hear: it holds nothing back and is not asked of the front.
+    pub fn said(&mut self, capture: &str, words: &str) -> Hearing {
+        if words.trim().is_empty() {
+            return Hearing::Go;
+        }
+        self.open(capture);
+        let said = json!({ "kind": "final", "source": "voice", "text": words, "capture": capture });
+        self.carry(&said, Some(&self.mic()))
+    }
+
+    /// Words typed where a microphone would have been: the same words and the same rules.
+    pub fn typed(&self, words: &str) -> Hearing {
+        if words.trim().is_empty() {
+            return Hearing::Go;
+        }
+        self.carry(&json!({ "kind": "final", "source": "typed", "text": words }), None)
+    }
+
+    fn carry(&self, said: &Value, mic: Option<&Mic>) -> Hearing {
+        match self.controller.hear(&*self.front, &self.thread, said, mic) {
+            Heard::Pass | Heard::Ignore => Hearing::Go,
+            Heard::Refused { code, reason } => Hearing::Refused { code, reason },
+            Heard::Asked { consume: true, reply } => Hearing::Taken(Told { reply }),
+            Heard::Asked { consume: false, .. } => Hearing::Go,
+        }
+    }
+
+    /// A new opening of the microphone begins its partial words again from the first.
+    fn open(&mut self, capture: &str) {
+        if self.capture != capture {
+            self.capture = capture.to_string();
+            self.latest = 0;
+        }
+    }
+
+    fn mic(&self) -> Mic {
+        Mic { capture: self.capture.clone(), latest: self.latest }
+    }
+}

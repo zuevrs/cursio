@@ -106,7 +106,10 @@
 //! else, and none calls another:
 //!
 //! - the agent's door: `door(&Asker::new(thread, Caller::Agent), &request)`, with the Thread the host authenticated; a bot's is the same with `Caller::Bot`;
-//! - the person's words: `hear(front, thread, utterance, mic)`; the front only asks;
+//! - the person's words: `hear(front, thread, utterance, mic)`; the front only asks. The window's speech does not call it by hand but through `Ears::shared(thread_name(n))`, the
+//!   ears of one Thread: a spoken conversation (`Turns::overhear`) and a dictation hold them for the Thread where the talk began, and every word of the talk goes through them
+//!   before it is a message or is typed. `Hearing::Taken` says the screen took the words, so they are not also sent; any other is the agent's, as it always was. With no controller
+//!   installed there are no ears, and nothing is changed;
 //! - the person's hands: `signal(Signal)` from the monitors of the native layers; `grant`, `resume`, `approve` and `decline` from the strip, which are the person's alone;
 //! - the strip: `subscribe(listener)` for `Event`s, `state(thread)` for what to draw when it opens, and `State::apply` to keep it up to date;
 //! - the Threads: `thread_began` and `thread_ended`, from the window that owns them.
@@ -127,7 +130,7 @@
 //! Nothing is kept on disk: a lease, an approval and a recipe live and die with the process and with the Thread they were given for. What was done
 //! is told to `screen.log` (the kind of thing and the app, never typed words).
 //!
-//! The module is built for tests until the window and the agent's door call it; the gate comes off with the first caller.
+//! The module is built in every build, and nothing is lent or heard until the host installs the controller (`install`): every door of it is closed before that.
 
 // Until the window and the agent's door call the controller, only the tests read most of this, and a door that nothing opens does nothing.
 #![cfg_attr(
@@ -142,6 +145,7 @@ use std::sync::{Arc, Mutex};
 mod approval;
 mod budget;
 mod control;
+mod ears;
 mod lease;
 mod route;
 mod state;
@@ -157,6 +161,8 @@ mod budget_tests;
 mod door_tests;
 #[cfg(test)]
 mod e2e_tests;
+#[cfg(test)]
+mod ears_tests;
 #[cfg(test)]
 mod garbage_tests;
 #[cfg(test)]
@@ -177,6 +183,7 @@ mod tests;
 pub use approval::APPROVAL_MS;
 pub use budget::{MOST_IMAGE_BYTES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Stats};
 pub use control::{Controller, DOUBLE_ESC_MS, Grant, Heard, Mic, Signal};
+pub use ears::{Ears, Hearing, Told, thread_name};
 pub use lease::{Ended, Pause};
 pub use route::{Event, Rect, Target};
 pub use state::{Asking, Doing, Lent, State};

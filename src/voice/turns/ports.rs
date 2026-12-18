@@ -67,6 +67,15 @@ pub trait Microphone {
     }
 }
 
+/// What hears the person's words before the conversation takes them: the screen control of the Thread, which a person may tell to stop while the agent works a window, or may speak
+/// over. The conversation does not depend on it: with none, every word is the conversation's, as ever.
+pub trait Overhear {
+    /// The words so far of the talk `id`, which may still change. Nothing is taken by them.
+    fn partial(&mut self, id: CaptureId, words: &str);
+    /// The last words of the talk `id`. True says that they were for something else and that has done with them: the conversation does not take them for a message.
+    fn said(&mut self, id: CaptureId, words: &str) -> bool;
+}
+
 /// What says where the voice goes. It reads the system's answer and opens nothing, so it can be asked on every beat of a conversation.
 pub trait Routes {
     fn route(&mut self) -> Route;

@@ -100,6 +100,8 @@ pub enum Input {
     Edited { text: String, caret: usize, composing: bool },
     /// Send the message that was put together, once.
     Send,
+    /// The last words of the talk were for something else and that has done with them (`Overhear`): the talk ends as one that sent nothing, and the person is told nothing of it.
+    Overheard { capture: CaptureId },
 }
 
 /// What the conversation asks for.
@@ -409,6 +411,7 @@ impl Machine {
             Input::Edit => self.begin_edit(now, &mut fx),
             Input::Edited { text, caret, composing } => self.edited(&text, caret, composing),
             Input::Send => self.send(now, &mut fx),
+            Input::Overheard { capture } => self.overheard(capture, now, &mut fx),
         }
         self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
@@ -492,6 +495,22 @@ impl Machine {
             // The agent is not stopped from here.
             _ => {}
         }
+    }
+
+    /// The words of the talk were for something else, which did what they asked: nothing goes, and nothing is said of it. Hands-free listens again, as after any talk, and a message that
+    /// is put together is where it was.
+    fn overheard(&mut self, id: CaptureId, now: Instant, fx: &mut Vec<Effect>) {
+        if !self.is_talk(id) {
+            self.ignored += 1;
+            return;
+        }
+        self.drop_capture(fx);
+        self.rest(now, Duration::ZERO);
+    }
+
+    /// Whether `id` is the opening of the microphone that the person is talking into now.
+    pub fn is_talk(&self, id: CaptureId) -> bool {
+        self.cap.as_ref().is_some_and(|cap| cap.id == id)
     }
 
     fn interrupt(&mut self, now: Instant, fx: &mut Vec<Effect>) {

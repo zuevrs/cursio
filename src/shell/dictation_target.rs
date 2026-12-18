@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::chat_ui::Dictated;
+use crate::screen::attended::{Ears, thread_name};
 use crate::workspace::DictationSeat;
 use gpui_kit::WeakEntity;
 
@@ -47,6 +48,32 @@ impl Shell {
         let (Some(workspace), Some(seat)) = (began.workspace.upgrade(), began.seat) else { return };
         let same_computer = self.workspace().as_ref() == Some(&workspace) && began.computers == self.computers_moved;
         workspace.update(cx, |workspace, cx| workspace.dictation_arrives(&seat, same_computer, said, window, cx));
+    }
+}
+
+impl Shell {
+    /// The screen control of the Thread that the talk began in, when the talk began in one and the host has a screen control to hear it (`attended::Ears`).
+    fn dictation_ears(began: Option<&Begun>) -> Option<Ears> {
+        let thread = began?.seat.as_ref()?.thread()?;
+        Ears::shared(thread_name(thread))
+    }
+
+    /// The words so far of the talk are heard by the screen control of its Thread: a person who speaks over an agent at work holds it back before the sentence is over.
+    pub(super) fn dictation_partial(&self, words: &str) {
+        if let Some(mut ears) = Self::dictation_ears(self.dictating.as_ref()) {
+            ears.partial(&format!("dictation-{}", self.voice.talks()), words);
+        }
+    }
+
+    /// Whether the screen control of the Thread took the words of the talk that `began` (a stop, a point at the error): they are then no message to the agent, nothing is typed and no
+    /// Return follows. Where the talk was not in a Thread, or the host has no screen control, they are not taken.
+    pub(super) fn dictation_taken(&mut self, began: Option<&Begun>, words: &str) -> bool {
+        let Some(mut ears) = Self::dictation_ears(began) else { return false };
+        if ears.said(&format!("dictation-{}", self.voice.talks()), words).goes_on() {
+            return false;
+        }
+        self.voice.cancel(Instant::now());
+        true
     }
 }
 

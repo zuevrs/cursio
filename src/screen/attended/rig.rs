@@ -8,6 +8,9 @@ use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// The tests that stand a controller in for the whole process (`install`) are one at a time: it is one controller for all of it, whichever file of tests stands it in.
+pub static ALONE: Mutex<()> = Mutex::new(());
+
 /// What the guard does as it is asked, before it answers: the person's hand, a Thread that closes, a window that changes.
 pub type Hook = Arc<dyn Fn() + Send + Sync>;
 
