@@ -150,3 +150,31 @@ fn with_no_original_to_set_it_against_a_good_copy_waits_for_the_review() {
     fs::remove_file(pair.original.join("plugin.toml")).expect("the original's manifest is taken away");
     assert_eq!(pair.judge(), Verdict::Review(vec![Because::NoOriginal]), "an original that does not read is as good as none");
 }
+
+/// A plugin that only draws files (`[[file_viewers]]`), called `demo`, and a copy of it, as an agent finds the copy before it has changed anything.
+fn viewer_pair(name: &str) -> Pair {
+    let home = home(name);
+    let original = home.places.plugins_dir.join("demo");
+    fs::create_dir_all(&original).expect("the plugin's folder");
+    let manifest = format!(
+        "id = \"demo\"\nname = \"Demo\"\nversion = \"0.1.0\"\nkind = \"luau\"\ncapabilities = [\"file_viewers\"]\n\n[engines]\ncursio = \"{}\"\n\n[[file_viewers]]\nid = \"table\"\ntitle = \"Table\"\nextensions = [\"csv\"]\n",
+        crate::plugin_proto::FILE_VIEWERS_SINCE
+    );
+    fs::write(original.join("plugin.toml"), manifest).expect("the manifest");
+    fs::write(original.join("init.luau"), "function view_table(input) return ui.text(input.file.name) end\n").expect("the code");
+    let copied = make(&original, "demo", &home.places).expect("a copy is made");
+    Pair { copy_id: copied.id, copy: copied.dir, original, _home: home }
+}
+
+#[test]
+fn a_copy_that_draws_files_waits_for_the_review_when_the_files_it_is_given_or_its_code_change() {
+    let untouched = viewer_pair("verdict-viewer-same");
+    assert_eq!(untouched.judge(), Verdict::Same);
+    let wider = viewer_pair("verdict-viewer-wider");
+    wider.edit(|text| text.replace("extensions = [\"csv\"]", "extensions = [\"csv\", \"log\"]"));
+    assert_eq!(wider.judge(), Verdict::Review(vec![Because::Declares]), "more kinds of file would be handed to the code");
+    assert!(!wider.judge().offers_preview(), "and a viewer has no scene to put beside the other before the review");
+    let recoded = viewer_pair("verdict-viewer-code");
+    fs::write(recoded.copy.join("init.luau"), "function view_table(input) return ui.text(input.file.text) end\n").expect("the code is written");
+    assert_eq!(recoded.judge(), Verdict::Review(vec![Because::Code]));
+}

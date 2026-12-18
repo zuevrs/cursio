@@ -130,6 +130,9 @@ mod picture_card_tests;
 // A file whose read never ends says so after a while, and Try again asks for it once more.
 #[cfg(all(test, feature = "offscreen"))]
 mod stalled_tests;
+// A file that a plugin's viewer is asked to draw: what is not given, what falls back to the file, Escape, and a file that is asked again.
+#[cfg(all(test, feature = "offscreen"))]
+mod viewer_window_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {

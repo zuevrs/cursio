@@ -21,6 +21,8 @@ pub(crate) enum Source {
     Program,
     /// A program that is only built: its file is there and nothing that it was made from. What can still be changed is what the manifest and the scenes hold.
     Built { file: String },
+    /// Luau code that also draws a file for the menu `Open with` (`[[file_viewers]]`): all that `Luau` is, and the functions `view_ID` that the manifest names, which are given the one file that is opened.
+    LuauViewers,
 }
 
 /// Whether the start of a file is the start of a program that a system runs by itself (an ELF, a Mach-O or a Windows program), and no script and no text.
@@ -44,7 +46,7 @@ fn has_source(dir: &Path, depth: usize) -> bool {
 /// What the plugin whose manifest is `manifest` and whose folder is `dir` is made of.
 pub(crate) fn source_of(manifest: &PluginManifest, dir: &Path) -> Source {
     if manifest.is_luau() {
-        return Source::Luau;
+        return if manifest.file_viewers.is_empty() { Source::Luau } else { Source::LuauViewers };
     }
     let Some(program) = manifest.run.first() else { return Source::Scenes };
     let file = dir.join(program);
@@ -60,10 +62,16 @@ pub(crate) fn source_of(manifest: &PluginManifest, dir: &Path) -> Source {
     Source::Program
 }
 
-/// What a plugin that runs in the window may use, from the tables that the host holds, and what it may not.
-fn luau_line(places: &[&str]) -> String {
+/// What a plugin that runs in the window may use, from the tables that the host holds, and what it may not. A plugin that already draws files with viewers may go on with them: the one file that is
+/// opened with a viewer is given to it, and no other file is.
+fn luau_line(places: &[&str], viewers: bool) -> String {
+    let (own, files) = if viewers {
+        ("the file viewers it already has (`[[file_viewers]]`, the functions `view_ID`, each given the one file that the person opens), ", "other files")
+    } else {
+        ("", "files")
+    };
     format!(
-        "Read `cursio plugin --skill` first and use only what it lists: scenes in `[[backgrounds]]` with pictures from the folder, the places {} (`cursio.place`), `cursio.panel`, and nothing that reads files, the network, a shell, a transcript or another agent.",
+        "Read `cursio plugin --skill` first and use only what it lists: scenes in `[[backgrounds]]` with pictures from the folder, the places {} (`cursio.place`), `cursio.panel`, {own}and nothing that reads {files}, the network, a shell, a transcript or another agent.",
         places.join(", ")
     )
 }
@@ -73,7 +81,7 @@ pub(crate) fn new_look(name: &str, dir: &Path) -> String {
     let places: Vec<&str> = places::TABLE.iter().map(|place| place.id).collect();
     [
         format!("Make the Cursio plugin \"{name}\" in `{}` into the look for the window that I describe. It works already, as a template: read its `README.md` first. Change files in that folder only.", dir.display()),
-        luau_line(&places),
+        luau_line(&places, false),
         format!("Check it with `cursio plugin check {}` (it starts no program). I will look at it and turn it on myself.", dir.display()),
         "I want it to ".to_string(),
     ]
@@ -88,7 +96,8 @@ pub(crate) fn prompt(name: &str, dir: &Path, original: &str, source: &Source, le
         dir.display()
     )];
     lines.push(match source {
-        Source::Luau | Source::Scenes => luau_line(&places),
+        Source::Luau | Source::Scenes => luau_line(&places, false),
+        Source::LuauViewers => luau_line(&places, true),
         Source::Program | Source::Built { .. } => "Read `cursio plugin --skill` first and use only what it lists: the plugin's manifest, its scenes, and its protocol over standard input and output.".to_string(),
     });
     lines.push(format!("Check it with `cursio plugin check {}` (it starts no program). I will look at it and turn it on myself.", dir.display()));
@@ -97,7 +106,7 @@ pub(crate) fn prompt(name: &str, dir: &Path, original: &str, source: &Source, le
             "The program `{file}` is built and has no source in this folder, so leave it as it is and change only what `plugin.toml` and the files you can read hold."
         )),
         Source::Program => lines.push("A change to the program only runs after I review it and turn the plugin on.".to_string()),
-        Source::Luau | Source::Scenes => {}
+        Source::Luau | Source::LuauViewers | Source::Scenes => {}
     }
     if let Some(first) = &left_out.first {
         lines.push(format!("{} file(s) were not copied (links, secrets and build output stay behind), the first is `{first}`.", left_out.count));

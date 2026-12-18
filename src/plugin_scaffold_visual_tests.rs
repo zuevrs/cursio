@@ -100,6 +100,31 @@ fn the_readme_of_the_template_and_the_whole_guide_say_the_same_of_a_visual_plugi
 }
 
 #[test]
+fn the_guide_says_what_a_file_viewer_is_given_in_the_numbers_that_the_host_holds_and_the_template_says_it_too() {
+    use crate::plugin_host::file_viewers::{MAX_KEYS, MAX_TITLE_LETTERS, MAX_VIEWERS};
+    use crate::plugin_host::viewer_grant::MAX_BYTES;
+    let (_root, dir) = made("visual-viewer", "my-look");
+    let readme = fs::read_to_string(dir.join("README.md")).unwrap();
+    // The page is read as words: where a line of it breaks does not matter.
+    let one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for (place, text) in [("the guide", one_line(crate::plugin_scaffold::plugin_authoring_guide_md())), ("the README of the template", one_line(&readme))] {
+        for needle in [
+            format!("lists up to {MAX_VIEWERS} `[[file_viewers]]` tables"),
+            format!("`title` ({MAX_TITLE_LETTERS} letters)"),
+            format!("{MAX_KEYS} of each at most"),
+            format!("({} KiB at most", MAX_BYTES / 1024),
+            format!("`engines = {{ cursio = \"{}\" }}`", crate::plugin_proto::FILE_VIEWERS_SINCE),
+            "`capabilities = [\"file_viewers\"]`".to_string(),
+            "`view_ID(input)`".to_string(),
+            "`cursio plugin check <dir> --call view_ID --with JSON`".to_string(),
+        ] {
+            assert!(text.contains(&needle), "{place} does not say: {needle}");
+        }
+        assert!(!text.contains("no files of the person's, no shell"), "{place} still says that the code gets no file of the person's, where a viewer is given the one that is opened");
+    }
+}
+
+#[test]
 fn the_command_takes_one_language_and_the_skill_and_the_help_name_the_visual_one() {
     let new = crate::plugin_cmd::SUBCOMMANDS.iter().find(|(name, _)| *name == "new").map(|(_, handler)| *handler).expect("the subcommand new");
     for flags in [["--luau", "--rust"], ["--python", "--luau"], ["--node", "--luau"]] {
