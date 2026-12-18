@@ -149,7 +149,7 @@ pub(crate) fn counted_run(own_run: bool, home_moved: bool, safe: bool) -> bool {
 }
 
 /// The file: the data folder's `launches`.
-fn path() -> PathBuf {
+pub(crate) fn path() -> PathBuf {
     crate::config::data_dir().join(FILE)
 }
 
@@ -188,13 +188,46 @@ pub(crate) fn begin() -> Begin {
     if !counted_run(crate::update_check::own_run(), home_moved, safe) {
         return Begin::Normal;
     }
-    begin_at(&path(), crate::build_stamp::build(), std::process::id() as Pid, crate::os_process::is_alive)
+    begin_since_at(&path(), crate::build_stamp::build(), std::process::id() as Pid, |pid, written| is_the_window(pid, written, crate::os_process::is_alive, began_secs))
 }
 
-/// `begin` for the file at `path`, this `build` and this process `own`: what a test gives its own.
+/// Whether the process `pid` is the window that wrote the latest start into the record, which was written at `written` (seconds since 1970): it is there (`alive`), and it did not begin after that
+/// (`began`, where the system says when). A Windows gives the number of a process that has ended to the next program that it starts, and soon: the number that a start which failed left in the record is
+/// then a program that has nothing to do with it and that may stay for hours, and a start that took it for the first window that still goes counted nothing, as did each start after it until that
+/// program ended, so that no way out was offered for a build that never got to a window.
+pub(crate) fn is_the_window(pid: Pid, written: Option<u64>, alive: impl Fn(Pid) -> bool, began: impl Fn(Pid) -> Option<u64>) -> bool {
+    alive(pid) && !matches!((began(pid), written), (Some(started), Some(wrote)) if started > wrote)
+}
+
+/// When the process `pid` began, in seconds since 1970, as the system counts it: none where the system will not say.
+#[cfg(windows)]
+fn began_secs(pid: Pid) -> Option<u64> {
+    crate::procinfo::started_secs(pid)
+}
+
+/// A Unix gives the number of a process that has ended to another one only after all the others have been given out, so it has no need to ask.
+#[cfg(not(windows))]
+fn began_secs(_: Pid) -> Option<u64> {
+    None
+}
+
+/// When the file at `path` was last written, in seconds since 1970: none for a file that is not there or whose time cannot be told.
+fn written_secs(path: &Path) -> Option<u64> {
+    let at = std::fs::metadata(path).and_then(|meta| meta.modified()).ok()?;
+    at.duration_since(std::time::UNIX_EPOCH).ok().map(|since| since.as_secs())
+}
+
+/// `begin` for the file at `path`, this `build` and this process `own`, where what a test says of a process is only whether it is there: what a test gives its own.
+#[cfg(test)]
 pub(crate) fn begin_at(path: &Path, build: &str, own: Pid, runs: impl Fn(Pid) -> bool) -> Begin {
+    begin_since_at(path, build, own, |pid, _| runs(pid))
+}
+
+/// `begin_at` where `runs` is asked after a process with the time at which the record was written: whether that process is the window that wrote it (`is_the_window`).
+pub(crate) fn begin_since_at(path: &Path, build: &str, own: Pid, runs: impl Fn(Pid, Option<u64>) -> bool) -> Begin {
     let build = token(build);
-    match begin_step(&read_at(path), &build, own, runs) {
+    let written = written_secs(path);
+    match begin_step(&read_at(path), &build, own, |pid| runs(pid, written)) {
         Step::Leave => Begin::Normal,
         Step::Count(next) => {
             // A record that cannot be written counts nothing: a person is never held back for a disk that refuses a small file.
@@ -250,6 +283,16 @@ pub(crate) fn quit_at(path: &Path, build: &str, own: Pid) {
     if let Some(next) = quit_step(&read_at(path), &build, own) {
         let _ = write_at(path, &next);
     }
+}
+
+/// The build that the person went back to is not named as working any more, for the file at `path`: the build that was left did not get to a window, and what failed it may fail this one too, so the
+/// starts of this one are counted as those of a build that was never seen to work, and a way out is offered when they do not get to a window either. The record as it was is given back so that it can be put
+/// back where the going back is not done; none where no build was named as working, or the record could not be written: nothing has changed then.
+pub(crate) fn unproven_at(path: &Path) -> Option<Record> {
+    let record = read_at(path);
+    record.healthy.as_ref()?;
+    write_at(path, &Record { healthy: None, ..record.clone() }).ok()?;
+    Some(record)
 }
 
 #[cfg(test)]
@@ -433,5 +476,68 @@ mod tests {
         assert!(matches!(begin_at(&path, "b1", OWN, nobody), Begin::Normal));
         quit_at(&path, "b1", OWN);
         assert_eq!(read_at(&path).attempts, 1);
+    }
+
+    /// What a system says of when a process began: at `at`, whatever its number.
+    fn began_at(at: Option<u64>) -> impl Fn(Pid) -> Option<u64> {
+        move |_| at
+    }
+
+    #[test]
+    fn a_number_that_a_program_took_after_the_start_was_written_is_not_the_window_that_wrote_it() {
+        // The line was written at second 1000 by the window of OTHER.
+        assert!(is_the_window(OTHER, Some(1000), everybody, began_at(Some(990))), "it began before the line was written: it is the window that wrote it");
+        assert!(is_the_window(OTHER, Some(1000), everybody, began_at(Some(1000))), "within the second the two cannot be told apart, and the window is believed, as it always was");
+        assert!(!is_the_window(OTHER, Some(1000), everybody, began_at(Some(1001))), "it began after: that window is gone, and its number is another program's");
+        assert!(is_the_window(OTHER, Some(1000), everybody, began_at(None)), "a system that will not say when a process began is believed, as before");
+        assert!(is_the_window(OTHER, None, everybody, began_at(Some(5000))), "so is a file whose time cannot be told");
+        assert!(!is_the_window(OTHER, Some(1000), nobody, began_at(Some(990))), "a program that is not there is no window, whenever it began");
+    }
+
+    #[test]
+    fn the_time_the_record_was_written_is_what_a_process_is_asked_about_and_a_taken_number_does_not_hide_a_failed_start() {
+        let scratch = Scratch::new("launch-record-taken");
+        let path = scratch.path().join(FILE);
+        assert!(matches!(begin_since_at(&path, "b1", OTHER, |_, _| false), Begin::Normal));
+        // Say that the line was written at second 1000 (a file keeps the time that it is given).
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1000)).unwrap();
+        let told = std::cell::Cell::new(None);
+        let there = |pid: Pid, written: Option<u64>| {
+            told.set(written);
+            is_the_window(pid, written, everybody, began_at(Some(990)))
+        };
+        assert!(matches!(begin_since_at(&path, "b1", OWN, there), Begin::Normal));
+        assert_eq!(told.get(), Some(1000), "the process is asked about with the second in which the line was written");
+        assert_eq!(read_at(&path).attempts, 1, "the window that began before it is a first window that still goes: nothing is counted");
+        // The window of OTHER has ended and its number is now a program that began a minute after the line was written, and stays.
+        let taken = |pid: Pid, written: Option<u64>| is_the_window(pid, written, everybody, began_at(Some(1060)));
+        assert!(matches!(begin_since_at(&path, "b1", OWN, taken), Begin::Normal));
+        assert_eq!(read_at(&path), Record { healthy: None, trying: Some("b1".into()), attempts: 2, pid: OWN }, "the start is counted: what answers to that number is not the window that wrote the line");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_tells_when_this_program_began_and_it_is_not_after_the_line_that_it_writes_now() {
+        let own = std::process::id() as Pid;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock after 1970").as_secs();
+        assert!(is_the_window(own, Some(now + 1), crate::os_process::is_alive, began_secs), "a line that this program writes now is one that it is the window of");
+        assert!(!is_the_window(own, Some(1), crate::os_process::is_alive, began_secs), "a line written in 1970 was written before this program began");
+    }
+
+    #[test]
+    fn a_build_that_is_gone_back_to_is_no_longer_named_as_working_and_the_record_it_had_can_be_put_back() {
+        let scratch = Scratch::new("launch-record-unproven");
+        let path = scratch.path().join(FILE);
+        assert_eq!(unproven_at(&path), None, "no file: no build is named as working, and nothing is written");
+        assert!(!path.exists());
+        let before = Record { healthy: Some("a0".into()), trying: Some("b1".into()), attempts: 2, pid: 77 };
+        write_at(&path, &before).unwrap();
+        assert_eq!(unproven_at(&path), Some(before.clone()), "the record as it was is what comes back");
+        assert_eq!(read_at(&path), Record { healthy: None, ..before.clone() }, "the build is no longer named, and the count of the other build is left as it is");
+        assert!(matches!(begin_at(&path, "a0", OWN, nobody), Begin::Normal));
+        assert_eq!(read_at(&path), Record { healthy: None, trying: Some("a0".into()), attempts: 1, pid: OWN }, "the build that was gone back to is counted from one, as a build that was never seen to work is");
+        assert_eq!(unproven_at(&path), None, "where no build is named as working there is nothing to change");
+        write_at(&path, &before).unwrap();
+        assert_eq!(read_at(&path), before, "and the record that was given back is the one that can be put back");
     }
 }

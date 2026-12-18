@@ -229,7 +229,28 @@ pub(crate) fn go(back: &Back) -> Result<(), String> {
         Some(again) if again.version == back.version => {}
         _ => return Err(tr!("the earlier version can no longer be checked").to_string()),
     }
-    go_with(back, &|app| mac_install::open_again(&mac_install::Programs::system(), app), &win_install::beside::start)
+    go_recorded(back, &|app| mac_install::open_again(&mac_install::Programs::system(), app), &win_install::beside::start, &crate::launch_record::path())
+}
+
+/// `go_with` where the record of the starts is the file at `record`: on a Windows the build that is gone back to is no longer named there as one that works (`launch_record::unproven_at`), so that its own starts
+/// are counted and a way out is offered when it does not get to a window either. The record changes just before the small program is started, so that the start finds it so, and is put back where that start is
+/// not made. A Mac's record is left alone (`reopen`).
+pub(crate) fn go_recorded(
+    back: &Back,
+    reopen: &dyn Fn(&Path) -> Result<(), String>,
+    start: &dyn Fn(&Install) -> Result<(), String>,
+    record: &Path,
+) -> Result<(), String> {
+    go_with(back, reopen, &|install| {
+        let before = crate::launch_record::unproven_at(record);
+        let started = start(install);
+        if started.is_err()
+            && let Some(before) = before
+        {
+            let _ = crate::launch_record::write_at(record, &before);
+        }
+        started
+    })
 }
 
 /// `go` without the look, with the two ways of starting that a test gives its own: the one that opens the app of a Mac, and the one that starts the build that a Windows names current.

@@ -78,23 +78,40 @@ pub(crate) fn sweep_in(base: &Path, now: SystemTime) -> usize {
 /// Where the new program starts, this does not come back on a Unix; the words are what went wrong, and nothing was started then.
 pub(crate) fn start() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|error| crate::io_words::why(&error))?;
-    let base = crate::os_paths::temp_dir();
-    let now = SystemTime::now();
-    sweep_in(&base, now);
+    start_in(&exe, &crate::os_paths::temp_dir(), std::process::id(), SystemTime::now(), crate::welcome::seen(), &run)
+}
+
+/// `start` for the program, the temporary folder, the process, the time and the welcome that the caller gives, and its own way of starting the program (`run` is the real one): a test's writes down the
+/// command that it is given and starts nothing.
+pub(crate) fn start_in(
+    exe: &Path,
+    base: &Path,
+    process: u32,
+    now: SystemTime,
+    welcomed: bool,
+    run: &dyn Fn(&mut std::process::Command) -> std::io::Result<()>,
+) -> Result<(), String> {
+    sweep_in(base, now);
     let unix = now.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs());
-    let scratch = prepare(&base, std::process::id(), unix, crate::welcome::seen()).map_err(|error| crate::io_words::why(&error))?;
-    let mut command = crate::os_exec::command(&exe);
-    command.stdin(std::process::Stdio::null());
-    // The offer's own line is not for the program that comes after it.
-    command.env_remove(super::choice::VAR);
-    for (name, value) in environment(&scratch) {
-        command.env(name, value);
-    }
-    let started = run(&mut command);
+    let scratch = prepare(base, process, unix, welcomed).map_err(|error| crate::io_words::why(&error))?;
+    let started = run(&mut plan(exe, &scratch));
     if started.is_err() {
         let _ = std::fs::remove_dir_all(&scratch);
     }
     started.map_err(|error| crate::io_words::not_started("Cursio", &error))
+}
+
+/// The program of the safe start, made ready and not started: the program that is asked for (the build that runs now, by its own file and never through the small program beside the builds, which would
+/// start whatever `current` names), the environment of `environment` and none of the offer's, and nothing else: no word on its line, so that no name of a folder is ever spliced into one.
+pub(crate) fn plan(exe: &Path, scratch: &Path) -> std::process::Command {
+    let mut command = crate::os_exec::command(exe);
+    command.stdin(std::process::Stdio::null());
+    // The offer's own line is not for the program that comes after it.
+    command.env_remove(super::choice::VAR);
+    for (name, value) in environment(scratch) {
+        command.env(name, value);
+    }
+    command
 }
 
 /// Where this process can be replaced by the new program (a Unix) it is, and the new one is the same process; on Windows the program is started beside this one.

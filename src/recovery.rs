@@ -40,20 +40,34 @@ pub(crate) fn offer(offer: Offer) -> Then {
     // A Mac's update waits for the new build to say that it came up, and puts the old app back when it does not. A build that offers the person a choice is up, and nothing is swapped under the card.
     #[cfg(target_os = "macos")]
     crate::mac_install::came_up(&crate::config::data_dir(), env!("CARGO_PKG_VERSION"));
+    offer_with(offer, &Ways { show: &show, find: &back::find, go: &back::go, safe: &safe::start })
+}
+
+/// What the offer asks of the world outside it: the card, the look for the way back, going back, and the safe start. `offer` gives the real ones; a test gives its own, so that no program is
+/// run, no window is opened and nothing of the person's is read.
+struct Ways<'a> {
+    show: &'a dyn Fn(&Facts) -> Chosen,
+    find: &'a dyn Fn() -> Option<back::Back>,
+    go: &'a dyn Fn(&back::Back) -> Result<(), String>,
+    safe: &'a dyn Fn() -> Result<(), String>,
+}
+
+/// The cards of the offer, one after the other, until the person's choice ends them: what a choice that did not work came to is said on the card that follows it.
+fn offer_with(offer: Offer, ways: &Ways) -> Then {
     let mut note = None;
     loop {
         // Looked at again for every card: what the saved tabs and the server are can change while a card is up.
-        let back = back::find();
+        let back = (ways.find)();
         let facts = Facts { failed: offer.failed, back: back.as_ref().map(|back| back.version.clone()), note: note.take() };
-        match show(&facts) {
+        match (ways.show)(&facts) {
             Chosen::Nothing => return Then::End,
             Chosen::Start => return Then::Start,
-            Chosen::Safe => match safe::start() {
+            Chosen::Safe => match (ways.safe)() {
                 Ok(()) => return Then::End,
                 Err(words) => note = Some(words),
             },
             Chosen::Back => match back {
-                Some(back) => match back::go(&back) {
+                Some(back) => match (ways.go)(&back) {
                     Ok(()) => return Then::End,
                     Err(words) => note = Some(words),
                 },
@@ -76,3 +90,6 @@ fn show(facts: &Facts) -> Chosen {
         }
     }
 }
+
+#[cfg(test)]
+mod failed_start_tests;
