@@ -19,6 +19,9 @@ use std::path::{Path, PathBuf};
 
 mod tree;
 use tree::{AxNode, MOST_TREE_DEPTH, TreeSnapshot};
+// The deny-by-default policy for every action an agent takes on a person's screen (`screen/attended_guard.rs`). Nothing calls it yet, so only the tests build it; whatever connects it first takes the condition off.
+#[cfg(test)]
+pub(crate) mod attended_guard;
 
 // Attended window control: the one lease of the desktop, its controller, and the version-1 boundary that every adapter speaks (`screen/attended.rs`).
 // Nothing is lent until the host installs the one controller, so until then every door of it is closed.

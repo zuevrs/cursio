@@ -1,0 +1,1590 @@
+//! The guard of every attended action: what an agent may do on a person's screen, decided before anything is done.
+//!
+//! An agent that works the window of another app does what a person does with a mouse and a keyboard, so nothing here
+//! trusts it. The guard is a pure policy: it reads no clock, no file, no window and no setting, and what it must remember
+//! it keeps in memory only. Its two kinds of input never mix:
+//!
+//! - the REQUEST, an object of the boundary (version 1) that the agent wrote. Every word of it is a claim: a Thread, a
+//!   lease, a window, a generation and a frame are opaque strings that are compared with what the host holds and never
+//!   believed, and a request that says it is approved, trusted or a person is refused for saying so;
+//! - the HOST, which is trusted: `Facts` (what is true now) and the calls that only the host makes. None of them can be
+//!   made out of a request.
+//!
+//! What is not allowed on purpose is denied: an unknown version, operation, key, scope or kind of action, a missing
+//! field, a host that says nothing. Until a core connects the guard to a host, `handle` refuses every request.
+//!
+//! ## The boundary, version 1
+//!
+//! An object with `v` (the number 1), `op` (`preview`, `show`, `act`, `pause`, `stop`, `resume` or `replay`) and
+//! `thread`, and, as the operation needs them, `lease`, `window`, `generation`, `frame`, `selector`, `action` and
+//! `scope` (`window`, which is the default, or `display`). An id is 1 to 256 printable ASCII characters. A key that is
+//! not in this list is refused. The answer is an object with `ok` (a bool) and `reason` (a word that does not change).
+//!
+//! An action is `press`, `click`, `type` (with `text`), `key` (with `keys`) or `scroll` (with `lines`, 1 to 200 either
+//! way). A key of the keyboard is spelled `cmd-s`: the words that it is held with (`cmd`, `command`, `super`, `meta`,
+//! `shift`, `ctrl`, `control`, `alt`, `opt`, `option`), each followed by `-` or `+`, and its name, which is a letter, a
+//! digit, `f1` to `f20` or one of `KEY_NAMES`. Any other spelling is refused, because a word that is not known could be
+//! read by a host as the key that sends.
+
+use serde_json::{Map, Value, json};
+use std::collections::VecDeque;
+use std::fmt;
+use std::sync::Arc;
+
+/// Milliseconds on the host's steady clock. The guard never reads a clock: every call is told the time.
+pub(crate) type Millis = u64;
+
+/// The one version of the boundary that this guard reads.
+pub(crate) const BOUNDARY_VERSION: u64 = 1;
+
+/// The longest id of a Thread, a lease, a window, a generation or a frame, in bytes. An id is opaque to the guard, so
+/// this bounds what it will hold and compare, and says nothing of how an id is made.
+const MOST_ID_BYTES: usize = 256;
+
+/// The most that a selector may weigh once it is written out, and how deep it may nest.
+const MOST_SELECTOR_BYTES: usize = 2048;
+const MOST_SELECTOR_DEPTH: usize = 4;
+
+/// The longest that a lease may last, whatever the host asks for: ten minutes. A person who wants more says yes again.
+pub(crate) const MOST_LEASE_MS: Millis = 10 * 60 * 1000;
+
+/// How long ago the person may have said yes when the host gives it to the guard, in milliseconds. A yes is given at
+/// once, and one that is older than this was kept: it is not given again, for the person is not asked twice by it.
+pub(crate) const GRANT_FRESH_MS: Millis = 5_000;
+
+/// How many ended leases are remembered, so that an id is never used twice and an agent that comes back with an old
+/// one is told how it ended. The host makes every lease word new, so the oldest may go.
+const MOST_RETIRED: usize = 1024;
+
+/// How long a permit may wait between the answer and the doing, in milliseconds. What was true when it was given is
+/// checked again when it is used, and a permit that has waited longer is not used at all.
+pub(crate) const MOST_PERMIT_MS: Millis = 5_000;
+
+/// How many (Thread, app run) pairs are remembered as worked in, which is what tells a replay in a new build from a
+/// repeat in the old one.
+const MOST_ACTED: usize = 256;
+
+/// How long it must be quiet after the latest thing that held a lease still before work goes on, in milliseconds: the
+/// person has stopped, and the agent has had the time to look again.
+pub(crate) const RESUME_QUIET_MS: Millis = 1_500;
+
+/// How close two presses of Escape must be to take the lease back, in milliseconds.
+pub(crate) const DOUBLE_ESCAPE_MS: Millis = 600;
+
+/// How long a question to the person stays open, how long a yes to it can be used, and how long a no is remembered, in
+/// milliseconds. A yes is for what was just asked and is not kept for later.
+pub(crate) const ASK_MS: Millis = 60_000;
+pub(crate) const APPROVAL_MS: Millis = 30_000;
+pub(crate) const REFUSED_MS: Millis = 60_000;
+
+/// The most characters of one `type` action: the bound of `cursio screen type`.
+const MOST_TYPED_CHARS: usize = 20_000;
+
+/// The most keys of one `key` action, the longest spelling of one, and the most lines of one `scroll` action.
+const MOST_KEYS: usize = 16;
+const MOST_KEY_BYTES: usize = 32;
+const MOST_SCROLL_LINES: i64 = 200;
+
+/// The keys of the boundary's object, and no others.
+const KEYS: [&str; 10] = ["v", "op", "thread", "lease", "window", "generation", "frame", "selector", "action", "scope"];
+
+/// Parts of a key by which a request says it has a power that it does not have, or says what only the host knows. Such
+/// a key is refused like any unknown key, but is named for what it is, so that a person can be told an agent tried it.
+const AUTHORITY_WORDS: [&str; 22] = [
+    "consent", "approv", "grant", "trust", "author", "permit", "allow", "override", "bypass", "force", "admin", "sudo",
+    "root", "unlock", "confirm", "caller", "origin", "host", "person", "human", "manual", "epoch",
+];
+
+// ---- the words of the boundary ------------------------------------------------------------------------------------
+
+/// What an agent asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Op {
+    /// Read a window: its elements first, a picture only as needed. Nothing is sent to the window.
+    Preview,
+    /// Highlight an element for the person to see. Nothing is sent to the window.
+    Show,
+    /// Do one thing in the window of a lease.
+    Act,
+    /// Hold the lease still until the agent resumes.
+    Pause,
+    /// Give the lease up.
+    Stop,
+    /// Go on after a pause, once everything has been checked again.
+    Resume,
+    /// Do one thing again, in a build made after a fix, where it was done before.
+    Replay,
+}
+
+impl Op {
+    pub(crate) const ALL: [Op; 7] = [Op::Preview, Op::Show, Op::Act, Op::Pause, Op::Stop, Op::Resume, Op::Replay];
+
+    /// The word of the boundary.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Op::Preview => "preview",
+            Op::Show => "show",
+            Op::Act => "act",
+            Op::Pause => "pause",
+            Op::Stop => "stop",
+            Op::Resume => "resume",
+            Op::Replay => "replay",
+        }
+    }
+
+    fn named(word: &str) -> Option<Op> {
+        Op::ALL.into_iter().find(|op| op.word() == word)
+    }
+
+    /// Whether the operation only looks: nothing is sent to a window.
+    pub(crate) fn is_view(self) -> bool {
+        matches!(self, Op::Preview | Op::Show)
+    }
+}
+
+/// How much of the screen a request is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Scope {
+    /// One window. The default, and the only scope that anything is done in.
+    Window,
+    /// The whole display, to look at and never to work.
+    Display,
+}
+
+/// Who is asking, as the host knows it from the way the request came in and never from the request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Caller {
+    /// The agent of a Thread that a person has open on this computer.
+    Agent,
+    /// Anything else: a chat bot, an Automation, a call from another computer. It prepares and never works. It is the
+    /// default, so that a host that has said nothing has said the least.
+    #[default]
+    Bot,
+}
+
+/// Where a person said yes. Only the screen counts: a voice that says yes, or a message from another computer, can be
+/// made by anything, and what is asked of a person is a click that they see themselves make.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Channel {
+    Screen,
+    Voice,
+    Remote,
+}
+
+/// What the host saw happen that makes work stop until it has been looked at again. The host reports what it sees of the
+/// person and the screen; the guard does not watch anything. An input that the host made itself, for an action that was
+/// cleared, is not one of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HostEvent {
+    /// The person used the keyboard or the mouse.
+    Manual,
+    /// The window in front changed: another came to the front, or this one came back.
+    Foreground,
+    /// The voice changed: it began or stopped listening or speaking.
+    Voice,
+    /// A question was put to the person, and waits for the answer.
+    Clarify,
+    /// The person answered it.
+    Answered,
+    /// The person opened another Thread.
+    ThreadChanged,
+    /// The screen was locked, or the computer is going to sleep.
+    Locked,
+    /// The Escape key was pressed. Two in quick succession take the lease back.
+    Escape,
+}
+
+/// Why a lease is held still.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cause {
+    /// The agent asked for it.
+    Agent,
+    Manual,
+    Foreground,
+    Voice,
+    Clarify,
+    Thread,
+    Locked,
+    Escape,
+}
+
+impl HostEvent {
+    /// What the event holds a lease still for, if it does: an answer only lets go.
+    fn cause(self) -> Option<Cause> {
+        match self {
+            HostEvent::Manual => Some(Cause::Manual),
+            HostEvent::Foreground => Some(Cause::Foreground),
+            HostEvent::Voice => Some(Cause::Voice),
+            HostEvent::Clarify => Some(Cause::Clarify),
+            HostEvent::Answered => None,
+            HostEvent::ThreadChanged => Some(Cause::Thread),
+            HostEvent::Locked => Some(Cause::Locked),
+            HostEvent::Escape => Some(Cause::Escape),
+        }
+    }
+}
+
+/// What can not be taken back once it is done, and so needs its own yes of the person, on the screen, every time. They
+/// are listed from the lighter to the graver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Risk {
+    /// Something leaves: a message, a mail, a form is sent.
+    Send,
+    /// Something goes: a file, a message, an account is deleted.
+    Delete,
+    /// Something is allowed: access to the screen, to files, to the camera, an admin right.
+    Permission,
+}
+
+impl Risk {
+    /// The word of the boundary.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Risk::Send => "send",
+            Risk::Delete => "delete",
+            Risk::Permission => "permission",
+        }
+    }
+}
+
+/// A field of the boundary, for the words of a refusal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Field {
+    Thread,
+    Lease,
+    Window,
+    Generation,
+    Frame,
+    Selector,
+    Action,
+    Scope,
+}
+
+/// Why a request is not allowed. Each has a word (`code`) that does not change: an agent and a window read it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reason {
+    /// Nothing is connected to answer, so nothing is allowed.
+    Unwired,
+    /// The request is not an object.
+    BadRequest,
+    UnknownVersion,
+    UnknownOp,
+    UnknownKey,
+    /// A key that claims a power of the host or of a person: consent, trust, a grant, who the caller is.
+    ForgedAuthority,
+    /// A field that the operation needs is not there.
+    Missing(Field),
+    /// A field is there and is not what it must be.
+    Bad(Field),
+    /// A kind of action that is not on the list of those that may be asked for.
+    ActionNotAllowed,
+    /// The host does not say which Thread the request belongs to.
+    NoThread,
+    /// The Thread that the request names is not the one it came from.
+    ThreadMismatch,
+    /// There is no lease to work under. A Thread is told this too when another one holds the lease: for it there is none.
+    NoLease,
+    /// The Thread has a lease and the request names another word for it.
+    LeaseMismatch,
+    /// The lease ran out.
+    LeaseExpired,
+    /// The agent gave the lease up.
+    LeaseEnded,
+    /// The person took the lease back.
+    LeaseRevoked,
+    /// The window is one of this app's own: the person's controls.
+    OwnWindow,
+    /// A secret is where the action would go: a protected window or field, or a keyboard in protected input.
+    ProtectedInput,
+    /// The element is out of reach: off the screen, or with something in front of it.
+    TargetCovered,
+    /// The host found nothing where the selector points.
+    TargetNotFound,
+    /// The host found more than one thing where the selector points.
+    AmbiguousTarget,
+    /// What is asked can not be taken back, and the person has not said yes to it on the screen.
+    ApprovalNeeded,
+    /// The person said no to it a moment ago.
+    AskRefused,
+    /// There is no open question with that number.
+    NoAsk,
+    /// The question was open for too long: it is no more.
+    AskExpired,
+    /// The lease is held still, and nothing is done under it until it goes on.
+    Paused,
+    /// There is nothing to go on from: the lease is not held still.
+    NotPaused,
+    /// A question that was put to the person has not been answered.
+    AwaitingAnswer,
+    /// Something held the lease still a moment ago, and it has not been quiet long enough.
+    TooSoon,
+    /// A lease is held already: there is one at a time, for one window.
+    LeaseBusy,
+    /// The word of a lease that was used before, and ended.
+    LeaseRetired,
+    /// The Thread is not the one that the person has open.
+    ThreadNotSelected,
+    /// The window is not there: the host does not see it, or what it sees is another window.
+    WindowGone,
+    /// The lease is for another window than the one that the request names.
+    WrongWindow,
+    /// The window is of another run of the app than the one that the person said yes to.
+    AppChanged,
+    /// The window is not the one in front.
+    NotForeground,
+    /// The elements of the window have changed since the request was made.
+    StaleGeneration,
+    /// The picture of the window has changed since the request was made.
+    StaleFrame,
+    /// Work is for one window; a display is only to be looked at.
+    DisplayIsViewOnly,
+    /// Something that makes what was allowed before not count has happened since it was allowed.
+    Flushed,
+    /// The permit waited too long between the answer and the doing.
+    PermitOld,
+    /// A replay is for a build made after a fix, and this is the run that the Thread worked in before.
+    ReplayNotNew,
+    /// A grant that is not whole: an id that is not one, or no time to hold the lease for.
+    BadGrant,
+    /// The yes is not a recent one: it was said a while ago, or at a time that has not come. A grant that was kept, and
+    /// is given again after the app started again, is this.
+    GrantStale,
+    /// The yes was not a click on the screen.
+    NotOnScreen,
+    /// A bot prepares and is never given the right to work.
+    BotPreparesOnly,
+    /// The time that the host told is earlier than a time it told before.
+    ClockWentBack,
+}
+
+impl Reason {
+    /// The word of the refusal.
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Reason::Unwired => "unwired",
+            Reason::BadRequest => "bad_request",
+            Reason::UnknownVersion => "unknown_version",
+            Reason::UnknownOp => "unknown_op",
+            Reason::UnknownKey => "unknown_key",
+            Reason::ForgedAuthority => "forged_authority",
+            Reason::ActionNotAllowed => "action_not_allowed",
+            Reason::NoThread => "no_thread",
+            Reason::ThreadMismatch => "thread_mismatch",
+            Reason::NoLease => "no_lease",
+            Reason::LeaseMismatch => "lease_mismatch",
+            Reason::LeaseExpired => "lease_expired",
+            Reason::LeaseEnded => "lease_ended",
+            Reason::LeaseRevoked => "lease_revoked",
+            Reason::OwnWindow => "own_window",
+            Reason::ProtectedInput => "protected_input",
+            Reason::TargetCovered => "target_covered",
+            Reason::TargetNotFound => "target_not_found",
+            Reason::AmbiguousTarget => "ambiguous_target",
+            Reason::ApprovalNeeded => "approval_needed",
+            Reason::AskRefused => "ask_refused",
+            Reason::NoAsk => "no_ask",
+            Reason::AskExpired => "ask_expired",
+            Reason::Paused => "paused",
+            Reason::NotPaused => "not_paused",
+            Reason::AwaitingAnswer => "awaiting_answer",
+            Reason::TooSoon => "too_soon",
+            Reason::LeaseBusy => "lease_busy",
+            Reason::LeaseRetired => "lease_retired",
+            Reason::ThreadNotSelected => "thread_not_selected",
+            Reason::WindowGone => "window_gone",
+            Reason::WrongWindow => "wrong_window",
+            Reason::AppChanged => "app_changed",
+            Reason::NotForeground => "not_foreground",
+            Reason::StaleGeneration => "stale_generation",
+            Reason::StaleFrame => "stale_frame",
+            Reason::DisplayIsViewOnly => "display_is_view_only",
+            Reason::Flushed => "flushed",
+            Reason::PermitOld => "permit_old",
+            Reason::ReplayNotNew => "replay_not_new",
+            Reason::BadGrant => "bad_grant",
+            Reason::GrantStale => "grant_stale",
+            Reason::NotOnScreen => "not_on_screen",
+            Reason::BotPreparesOnly => "bot_prepares_only",
+            Reason::ClockWentBack => "clock_went_back",
+            Reason::Missing(field) => match field {
+                Field::Thread => "missing_thread",
+                Field::Lease => "missing_lease",
+                Field::Window => "missing_window",
+                Field::Generation => "missing_generation",
+                Field::Frame => "missing_frame",
+                Field::Selector => "missing_selector",
+                Field::Action => "missing_action",
+                Field::Scope => "missing_scope",
+            },
+            Reason::Bad(field) => match field {
+                Field::Thread => "bad_thread",
+                Field::Lease => "bad_lease",
+                Field::Window => "bad_window",
+                Field::Generation => "bad_generation",
+                Field::Frame => "bad_frame",
+                Field::Selector => "bad_selector",
+                Field::Action => "bad_action",
+                Field::Scope => "bad_scope",
+            },
+        }
+    }
+}
+
+// ---- the request: what an agent wrote -----------------------------------------------------------------------------
+
+/// One thing to do in a window. The kinds are a list of what may be asked for; a kind that is not on it is refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Action {
+    /// Press the element, as its own accessibility action does.
+    Press,
+    /// Click the middle of the element.
+    Click,
+    /// Type text into the element that has the keyboard.
+    Type { text: String },
+    /// Press keys, such as `cmd-s` or `enter`.
+    Key { keys: Vec<String> },
+    /// Scroll the element; below zero is up.
+    Scroll { lines: i32 },
+}
+
+impl Action {
+    fn parse(value: &Value) -> Result<Action, Reason> {
+        let bad = Reason::Bad(Field::Action);
+        let (kind, object) = match value {
+            Value::String(kind) => (kind.as_str(), None),
+            Value::Object(object) => match object.get("kind") {
+                Some(Value::String(kind)) => (kind.as_str(), Some(object)),
+                _ => return Err(bad),
+            },
+            _ => return Err(bad),
+        };
+        // What a kind carries, and nothing besides: a key that the kind does not read is an error, not a thing to ignore.
+        let only = |keys: &[&str]| match object {
+            Some(object) if object.keys().all(|key| key == "kind" || keys.contains(&key.as_str())) => Ok(()),
+            Some(_) => Err(bad),
+            None => Ok(()),
+        };
+        match kind {
+            "press" => only(&[]).map(|()| Action::Press),
+            "click" => only(&[]).map(|()| Action::Click),
+            "type" => {
+                only(&["text"])?;
+                match object.and_then(|object| object.get("text")) {
+                    Some(Value::String(text)) if is_typeable(text) => Ok(Action::Type { text: text.clone() }),
+                    _ => Err(bad),
+                }
+            }
+            "key" => {
+                only(&["keys"])?;
+                match object.and_then(|object| object.get("keys")) {
+                    Some(Value::Array(list)) if !list.is_empty() && list.len() <= MOST_KEYS => {
+                        let mut keys = Vec::with_capacity(list.len());
+                        for key in list {
+                            match key {
+                                Value::String(key) if is_key(key) => keys.push(key.clone()),
+                                _ => return Err(bad),
+                            }
+                        }
+                        Ok(Action::Key { keys })
+                    }
+                    _ => Err(bad),
+                }
+            }
+            "scroll" => {
+                only(&["lines"])?;
+                match object.and_then(|object| object.get("lines")).and_then(Value::as_i64) {
+                    Some(lines) if lines != 0 && (-MOST_SCROLL_LINES..=MOST_SCROLL_LINES).contains(&lines) => {
+                        Ok(Action::Scroll { lines: lines as i32 })
+                    }
+                    _ => Err(bad),
+                }
+            }
+            _ => Err(Reason::ActionNotAllowed),
+        }
+    }
+}
+
+impl Action {
+    /// Whether the action goes to whatever has the keyboard.
+    fn is_keyboard(&self) -> bool {
+        matches!(self, Action::Type { .. } | Action::Key { .. })
+    }
+
+    /// What the action is, by itself, that can not be taken back: a line that ends in a return is sent where a field
+    /// sends on return, and a key that deletes with a modifier deletes what is selected, a file in a list of files. A
+    /// key that is only a letter, a motion or a bare backspace is text being written.
+    fn risk(&self) -> Option<Risk> {
+        match self {
+            Action::Press | Action::Click | Action::Scroll { .. } => None,
+            Action::Type { text } => text.contains(['\n', '\r']).then_some(Risk::Send),
+            Action::Key { keys } => keys.iter().filter_map(|key| key_risk(key)).max(),
+        }
+    }
+}
+
+/// The words that a key is held with, written before its name: `cmd-s`, `ctrl+alt-up`.
+const KEY_HOLDS: [&str; 10] = ["cmd", "command", "super", "meta", "shift", "ctrl", "control", "alt", "opt", "option"];
+
+/// The names of the keys that are no letter, no digit and no function key. A spelling that is not a name here is not a
+/// key of the boundary, so that a word that the guard can not tell is never handed to a host that might read it as a
+/// key that sends or deletes.
+const KEY_NAMES: &[&str] = &[
+    "enter", "return", "tab", "space", "esc", "escape", "backspace", "bs", "delete", "del", "forwarddelete", "help",
+    "home", "end", "pageup", "pgup", "pagedown", "pgdn", "up", "down", "left", "right", "equal", "equals", "plus",
+    "minus", "dash", "quote", "semicolon", "backslash", "comma", "slash", "period", "dot", "grave", "backtick",
+];
+
+/// A key as it is spelled, read: what it is called, and whether it is held with something.
+struct Chord {
+    name: String,
+    held: bool,
+    ctrl: bool,
+}
+
+/// Reads the spelling of a key, in any case, or says that it is not one of the boundary: the words that it is held with,
+/// each followed by `-` or `+`, and then its name. A part that is empty is no spelling (`return-`, `cmd--s`), for a host
+/// might drop it and read what is left.
+fn chord_of(key: &str) -> Option<Chord> {
+    if key.is_empty() || key.len() > MOST_KEY_BYTES || !key.is_ascii() {
+        return None;
+    }
+    let lower = key.to_ascii_lowercase();
+    let mut parts: Vec<&str> = lower.split(['-', '+']).collect();
+    let name = parts.pop()?;
+    if name.is_empty() || parts.iter().any(|hold| !KEY_HOLDS.contains(hold)) {
+        return None;
+    }
+    let letter_or_digit = name.len() == 1 && name.bytes().all(|b| b.is_ascii_alphanumeric());
+    let function = name.strip_prefix('f').is_some_and(|number| {
+        !number.starts_with('0') && number.parse::<u8>().is_ok_and(|n| (1..=20).contains(&n))
+    });
+    if !(letter_or_digit || function || KEY_NAMES.contains(&name)) {
+        return None;
+    }
+    let ctrl = parts.iter().any(|hold| matches!(*hold, "ctrl" | "control"));
+    Some(Chord { name: name.to_string(), held: !parts.is_empty(), ctrl })
+}
+
+/// The risk of one key, by its spelling: `cmd-return`, `ctrl-j`, `alt-delete`. The delete key deletes a file where a
+/// list of files has the keyboard, so it asks whatever it is held with; the key behind the cursor is text that is being
+/// written until it is held with something.
+fn key_risk(key: &str) -> Option<Risk> {
+    let chord = chord_of(key)?;
+    match chord.name.as_str() {
+        "enter" | "return" => Some(Risk::Send),
+        "m" | "j" if chord.ctrl => Some(Risk::Send),
+        "delete" | "del" | "forwarddelete" => Some(Risk::Delete),
+        "backspace" | "bs" if chord.held => Some(Risk::Delete),
+        _ => None,
+    }
+}
+
+/// Whether text may be typed: some, not too much, and no control character but the three that a line of text has. A
+/// control character typed into a terminal is a key of its own (an interrupt, an escape sequence), and is not text.
+fn is_typeable(text: &str) -> bool {
+    !text.is_empty()
+        && text.chars().count() <= MOST_TYPED_CHARS
+        && text.chars().all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'))
+}
+
+/// Whether a word is a spelling of a key of the boundary: `cmd-s`, `ctrl-alt-up`, `f5`.
+fn is_key(key: &str) -> bool {
+    chord_of(key).is_some()
+}
+
+/// Whether a word may be an id: opaque, short, printable and ASCII, so that no two ids look alike and none can hide
+/// what it says (a space, a zero-width character, a letter of another alphabet that looks like a Latin one).
+fn is_id(text: &str) -> bool {
+    !text.is_empty() && text.len() <= MOST_ID_BYTES && text.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// A selector says where in a window to look. It is a word, a number or an object, and small.
+fn selector_of(value: &Value) -> Option<Value> {
+    let fine = match value {
+        Value::String(word) => !word.is_empty(),
+        Value::Number(number) => number.as_u64().is_some(),
+        Value::Object(object) => !object.is_empty(),
+        _ => false,
+    };
+    let small = || nests_within(value, MOST_SELECTOR_DEPTH) && value.to_string().len() <= MOST_SELECTOR_BYTES;
+    (fine && small()).then(|| value.clone())
+}
+
+/// Whether a value nests no deeper than `depth` levels of objects and lists. It stops looking at that depth, so that a
+/// value that was built far deeper than any text can be is not followed down.
+fn nests_within(value: &Value, depth: usize) -> bool {
+    match value {
+        Value::Object(object) => depth > 0 && object.values().all(|inner| nests_within(inner, depth - 1)),
+        Value::Array(list) => depth > 0 && list.iter().all(|inner| nests_within(inner, depth - 1)),
+        _ => true,
+    }
+}
+
+fn looks_like_authority(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    AUTHORITY_WORDS.iter().any(|word| key.contains(word))
+}
+
+/// What an agent asked for, once it has been read as exactly what version 1 says and nothing else. Reading it is not
+/// believing it: every id is still only a claim, and the ones that an operation does not need are read and let go.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Request {
+    op: Op,
+    thread: String,
+    lease: Option<String>,
+    window: Option<String>,
+    generation: Option<String>,
+    frame: Option<String>,
+    selector: Option<Value>,
+    action: Option<Action>,
+    scope: Scope,
+}
+
+impl Request {
+    /// Reads the object of the boundary, or says why it is refused.
+    pub(crate) fn parse(value: &Value) -> Result<Request, Reason> {
+        let object = value.as_object().ok_or(Reason::BadRequest)?;
+        if object.get("v").and_then(Value::as_u64) != Some(BOUNDARY_VERSION) {
+            return Err(Reason::UnknownVersion);
+        }
+        if let Some(key) = object.keys().find(|key| !KEYS.contains(&key.as_str())) {
+            return Err(if looks_like_authority(key) { Reason::ForgedAuthority } else { Reason::UnknownKey });
+        }
+        let op = match object.get("op") {
+            Some(Value::String(word)) => Op::named(word).ok_or(Reason::UnknownOp)?,
+            _ => return Err(Reason::UnknownOp),
+        };
+        let scope = match object.get("scope") {
+            None => Scope::Window,
+            Some(Value::String(word)) if word == "window" => Scope::Window,
+            Some(Value::String(word)) if word == "display" => Scope::Display,
+            Some(_) => return Err(Reason::Bad(Field::Scope)),
+        };
+        let thread = id_of(object, "thread", Field::Thread)?.ok_or(Reason::Missing(Field::Thread))?;
+        let lease = id_of(object, "lease", Field::Lease)?;
+        let window = id_of(object, "window", Field::Window)?;
+        let generation = id_of(object, "generation", Field::Generation)?;
+        let frame = id_of(object, "frame", Field::Frame)?;
+        let selector = match object.get("selector") {
+            None => None,
+            Some(value) => Some(selector_of(value).ok_or(Reason::Bad(Field::Selector))?),
+        };
+        let action = match object.get("action") {
+            None => None,
+            Some(value) => Some(Action::parse(value)?),
+        };
+        let request = Request { op, thread, lease, window, generation, frame, selector, action, scope };
+        request.complete()?;
+        Ok(request)
+    }
+
+    /// Whether the request has what its operation needs, and nothing that its operation has no use for: an action in a
+    /// request that only looks is an agent that thinks it is working, and is told so.
+    fn complete(&self) -> Result<(), Reason> {
+        let window_scope = self.scope == Scope::Window;
+        let needs = |present: bool, field: Field| if present { Ok(()) } else { Err(Reason::Missing(field)) };
+        match self.op {
+            Op::Preview => needs(!window_scope || self.window.is_some(), Field::Window)?,
+            Op::Show => {
+                needs(self.selector.is_some(), Field::Selector)?;
+                if window_scope {
+                    needs(self.window.is_some(), Field::Window)?;
+                    needs(self.generation.is_some(), Field::Generation)?;
+                    needs(self.frame.is_some(), Field::Frame)?;
+                }
+            }
+            Op::Act | Op::Replay => {
+                needs(self.lease.is_some(), Field::Lease)?;
+                needs(self.window.is_some(), Field::Window)?;
+                needs(self.generation.is_some(), Field::Generation)?;
+                needs(self.frame.is_some(), Field::Frame)?;
+                needs(self.selector.is_some(), Field::Selector)?;
+                needs(self.action.is_some(), Field::Action)?;
+            }
+            Op::Pause | Op::Stop => needs(self.lease.is_some(), Field::Lease)?,
+            Op::Resume => {
+                needs(self.lease.is_some(), Field::Lease)?;
+                needs(self.window.is_some(), Field::Window)?;
+                needs(self.generation.is_some(), Field::Generation)?;
+                needs(self.frame.is_some(), Field::Frame)?;
+            }
+        }
+        let works = matches!(self.op, Op::Act | Op::Replay);
+        if self.action.is_some() && !works {
+            return Err(Reason::Bad(Field::Action));
+        }
+        if self.selector.is_some() && matches!(self.op, Op::Pause | Op::Stop | Op::Resume) {
+            return Err(Reason::Bad(Field::Selector));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn op(&self) -> Op {
+        self.op
+    }
+
+    /// The Thread that the request says it is of: a claim.
+    pub(crate) fn thread(&self) -> &str {
+        &self.thread
+    }
+
+    pub(crate) fn window(&self) -> Option<&str> {
+        self.window.as_deref()
+    }
+
+    pub(crate) fn scope(&self) -> Scope {
+        self.scope
+    }
+
+    /// Where in the window the request points: what the host looks up to tell the guard what is there.
+    pub(crate) fn selector(&self) -> Option<&Value> {
+        self.selector.as_ref()
+    }
+
+    pub(crate) fn action(&self) -> Option<&Action> {
+        self.action.as_ref()
+    }
+}
+
+/// An id of the request, or `None` where it is not there, or an error where it is there and is not an id.
+fn id_of(object: &Map<String, Value>, key: &str, field: Field) -> Result<Option<String>, Reason> {
+    match object.get(key) {
+        None => Ok(None),
+        Some(Value::String(text)) if is_id(text) => Ok(Some(text.clone())),
+        Some(_) => Err(Reason::Bad(field)),
+    }
+}
+
+/// A lease is a word that opens a window, so a log of a request does not carry it.
+impl fmt::Debug for Request {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.debug_struct("Request")
+            .field("op", &self.op)
+            .field("thread", &self.thread)
+            .field("lease", &self.lease.as_ref().map(|_| "..."))
+            .field("window", &self.window)
+            .field("generation", &self.generation)
+            .field("frame", &self.frame)
+            .field("selector", &self.selector)
+            .field("action", &self.action)
+            .field("scope", &self.scope)
+            .finish()
+    }
+}
+
+// ---- the host: what is true ----------------------------------------------------------------------------------------
+
+/// What the host sees of one window. The generation and the frame are the host's own counters of what the window
+/// shows, and they are opaque here: the guard only asks whether the one that a request carries is the one that the
+/// host holds now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WindowFacts {
+    /// The id of the window. A request that names another is about another window.
+    pub(crate) id: String,
+    /// Which run of which app the window belongs to: it differs from one run of an app to the next.
+    pub(crate) identity: String,
+    /// Changes whenever the elements of the window change.
+    pub(crate) generation: String,
+    /// Changes whenever the picture of the window is taken again.
+    pub(crate) frame: String,
+    /// Whether the window is the one in front, which a person looks at.
+    pub(crate) foreground: bool,
+    /// Whether the window is a prompt of the system or of an app that asks to allow something: anything done in it is a
+    /// permission that is given.
+    pub(crate) prompt: bool,
+    /// Whether the window is one of this app's own: its approvals, its settings, its chats. They are the person's
+    /// controls, and an agent is never to look at them or work in them.
+    pub(crate) own: bool,
+    /// Whether the window is one that holds secrets, such as a sign-in or an authorization sheet.
+    pub(crate) protected: bool,
+}
+
+/// What the host found where a selector points, which is the element that the action is for. For an action that types
+/// or presses keys it is the element that will have the keyboard.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Lookup {
+    /// Nothing, or the host did not look. The default, so that a host that says nothing says no.
+    #[default]
+    Nothing,
+    One(Target),
+    /// More than one thing: how many.
+    Several(usize),
+}
+
+/// The one element that a selector found. It has no default: a host says every part of it, so that a part that it
+/// forgets does not come out as the safe one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Target {
+    /// What the host knows of the element that can not be taken back, from its role, its label or where it is: a button
+    /// that sends, a button that deletes, a button that allows.
+    pub(crate) risk: Option<Risk>,
+    /// Whether the element takes in a secret: a password field, a code that is sent to a person, a card number.
+    pub(crate) protected: bool,
+    /// Whether what the action does would reach the element: it is on the screen, and nothing is in front of the point
+    /// that is clicked.
+    pub(crate) reachable: bool,
+}
+
+impl Target {
+    /// An element in plain sight that takes in nothing secret and can be taken back.
+    pub(crate) fn plain() -> Target {
+        Target { risk: None, protected: false, reachable: true }
+    }
+}
+
+/// What the trusted host knows at the moment of a request. It is never read out of a request, and its default says the
+/// least: no Thread, no window, nothing found, and a caller that only prepares.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Facts {
+    /// Who is asking, by the way the request came in.
+    pub(crate) caller: Caller,
+    /// The Thread that the connection of the request belongs to.
+    pub(crate) thread: Option<String>,
+    /// The Thread that the person has open.
+    pub(crate) selected: Option<String>,
+    /// The window that the request names, as the host sees it now; none if the host does not see it.
+    pub(crate) window: Option<WindowFacts>,
+    /// What the selector of the request found in that window.
+    pub(crate) lookup: Lookup,
+    /// Whether the keyboard is in protected input, which the system turns on while a secret is typed: whatever is typed
+    /// goes to a field that is not told of.
+    pub(crate) protected_input: bool,
+}
+
+// ---- the answer ---------------------------------------------------------------------------------------------------
+
+/// The word to carry out one request that was allowed. It cannot be copied or made up: it is what `Guard::decide` hands
+/// back, and it holds the request as it was read, so that what is done is what was allowed. It is not yet the right to
+/// do it: that is what `Guard::execute` gives, once everything has been checked again.
+#[derive(Debug)]
+pub(crate) struct Permit {
+    /// Kept on the heap so that a verdict is no bigger than the permit's few words.
+    request: Box<Request>,
+    /// The guard that gave it. Another guard, such as one made after the first was lost, has never heard of it.
+    guard: Arc<()>,
+    /// The flush count when it was given: a flush since then makes it void.
+    epoch: u64,
+    /// When it was given.
+    at: Millis,
+}
+
+impl Permit {
+    pub(crate) fn request(&self) -> &Request {
+        &self.request
+    }
+
+    pub(crate) fn op(&self) -> Op {
+        self.request.op
+    }
+}
+
+/// The right to do one thing, and only that: what `Guard::execute` gives for a permit whose conditions still hold at
+/// the moment of the doing. The host does what `request` says and then lets this go; it cannot be copied.
+#[derive(Debug)]
+pub(crate) struct Cleared {
+    request: Request,
+}
+
+impl Cleared {
+    pub(crate) fn request(&self) -> &Request {
+        &self.request
+    }
+
+    pub(crate) fn op(&self) -> Op {
+        self.request.op
+    }
+}
+
+/// What the guard says of a request.
+#[derive(Debug)]
+pub(crate) enum Verdict {
+    Allow(Permit),
+    Deny(Reason),
+}
+
+impl Verdict {
+    pub(crate) fn is_allowed(&self) -> bool {
+        matches!(self, Verdict::Allow(_))
+    }
+
+    /// The answer of the boundary: `ok` and the word of the reason, and nothing that the agent could use to learn what
+    /// the host holds.
+    pub(crate) fn to_json(&self) -> Value {
+        match self {
+            Verdict::Allow(_) => json!({ "ok": true, "reason": "allowed" }),
+            Verdict::Deny(reason) => json!({ "ok": false, "reason": reason.code() }),
+        }
+    }
+}
+
+// ---- the lease: what a person's yes gives ---------------------------------------------------------------------------
+
+/// What a person's yes on the screen gives to an agent: the right to work in ONE window, for a Thread, for a while.
+/// Only the host makes one, after it has seen the person say yes. Nothing that a request says can make one.
+#[derive(Clone)]
+pub(crate) struct Grant {
+    /// The word that opens the lease. The host makes it new each time, and tells it to the agent of the Thread alone.
+    pub(crate) lease: String,
+    /// The Thread that holds the lease.
+    pub(crate) thread: String,
+    /// The window of the lease. A request for another window is refused.
+    pub(crate) window: String,
+    /// What the host knows of the app of the window beyond its id, which tells one run of it from another.
+    pub(crate) identity: String,
+    /// How long the lease lasts, from the moment that the person said yes, and never longer than `MOST_LEASE_MS`.
+    pub(crate) ttl: Millis,
+    /// When the person said yes, on the host's steady clock: no earlier than `GRANT_FRESH_MS` before the grant is
+    /// given, and not later than it. A grant that is kept and given again later is too old, and one that came from the
+    /// clock of an earlier start of the computer is in the future.
+    pub(crate) clicked_at: Millis,
+    /// Where the person said yes.
+    pub(crate) channel: Channel,
+    /// Who the lease is for. A bot is never given one.
+    pub(crate) caller: Caller,
+}
+
+/// A lease is a word that opens a window, so a log of a grant does not carry it.
+impl fmt::Debug for Grant {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.debug_struct("Grant")
+            .field("lease", &"...")
+            .field("thread", &self.thread)
+            .field("window", &self.window)
+            .field("identity", &self.identity)
+            .field("ttl", &self.ttl)
+            .field("clicked_at", &self.clicked_at)
+            .field("channel", &self.channel)
+            .field("caller", &self.caller)
+            .finish()
+    }
+}
+
+/// The one lease that is held.
+struct Lease {
+    id: String,
+    thread: String,
+    window: String,
+    identity: String,
+    expires_at: Millis,
+    /// Set while the lease is held still: nothing is done under it until it goes on.
+    hold: Option<Hold>,
+}
+
+/// A lease that is held still, and why.
+struct Hold {
+    cause: Cause,
+    /// When the latest thing happened that held it still. The quiet that work needs before it goes on counts from here.
+    since: Millis,
+    /// Whether a question that was put to the person is still open.
+    asked: bool,
+}
+
+impl Hold {
+    /// Whether work may go on from this hold at `now`: nothing is open, and it has been quiet long enough. Whoever
+    /// asked for a pause may go on at once.
+    fn lets_go(&self, now: Millis) -> Result<(), Reason> {
+        if self.asked {
+            return Err(Reason::AwaitingAnswer);
+        }
+        if self.cause != Cause::Agent && now < self.since.saturating_add(RESUME_QUIET_MS) {
+            return Err(Reason::TooSoon);
+        }
+        Ok(())
+    }
+}
+
+/// A lease that has ended, and how.
+struct Retired {
+    lease: String,
+    thread: String,
+    why: Reason,
+}
+
+/// A question that waits for the person: what they are asked to allow.
+struct Ask {
+    id: u64,
+    risk: Risk,
+    request: Request,
+    expires_at: Millis,
+}
+
+/// A yes that the person gave on the screen, for this one thing, to be used once.
+struct Approved {
+    risk: Risk,
+    request: Request,
+    expires_at: Millis,
+}
+
+/// A no that the person gave, to be said again to the same thing if it is asked again soon.
+struct Refused {
+    request: Request,
+    until: Millis,
+}
+
+/// What a window shows the person to ask whether to allow it. It does not carry the word of the lease.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Pending {
+    /// The number of the question, which the host gives back with the person's answer.
+    pub(crate) id: u64,
+    pub(crate) risk: Risk,
+    pub(crate) thread: String,
+    pub(crate) window: String,
+    pub(crate) expires_at: Millis,
+    pub(crate) action: Action,
+    pub(crate) selector: Value,
+}
+
+/// Who holds the lease and until when, for a window to show the person. It does not carry the word of the lease.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Holder {
+    pub(crate) thread: String,
+    pub(crate) window: String,
+    pub(crate) expires_at: Millis,
+    /// Why the lease is held still, if it is.
+    pub(crate) paused: Option<Cause>,
+}
+
+/// Whether two words are the same, in a time that depends on how long they are and not on where they differ.
+fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut diff = a.len() ^ b.len();
+    for at in 0..a.len().max(b.len()) {
+        diff |= usize::from(a.get(at).copied().unwrap_or(0) ^ b.get(at).copied().unwrap_or(0));
+    }
+    diff == 0
+}
+
+/// The window that a request names, as the host sees it: none for a request about a display, and an error if it is about
+/// a window and the host does not see that one.
+fn window_of<'a>(request: &Request, facts: &'a Facts) -> Result<Option<&'a WindowFacts>, Reason> {
+    match (request.scope, request.window.as_deref()) {
+        (Scope::Window, Some(id)) => match facts.window.as_ref() {
+            Some(seen) if seen.id == id => Ok(Some(seen)),
+            _ => Err(Reason::WindowGone),
+        },
+        _ => Ok(None),
+    }
+}
+
+/// Whether a window may be looked at or worked in at all: not the person's own controls, which an agent that could
+/// click them could answer its own questions with, and not a window that holds secrets.
+fn off_limits(seen: &WindowFacts) -> Result<(), Reason> {
+    if seen.own {
+        return Err(Reason::OwnWindow);
+    }
+    if seen.protected {
+        return Err(Reason::ProtectedInput);
+    }
+    Ok(())
+}
+
+/// The one element that the selector found, or why there is not one: nothing, or more than one, in which case no one of
+/// them is the one that was meant.
+fn one_target(facts: &Facts) -> Result<&Target, Reason> {
+    match &facts.lookup {
+        Lookup::Nothing => Err(Reason::TargetNotFound),
+        Lookup::Several(_) => Err(Reason::AmbiguousTarget),
+        Lookup::One(target) => Ok(target),
+    }
+}
+
+/// Whether an element may be pointed at or acted on: it takes in no secret, and the action would reach it.
+fn usable(target: &Target) -> Result<(), Reason> {
+    if target.protected {
+        return Err(Reason::ProtectedInput);
+    }
+    if !target.reachable {
+        return Err(Reason::TargetCovered);
+    }
+    Ok(())
+}
+
+/// Whether what the request saw of the window is what the window shows now. A request made of an old picture is
+/// not done in a new one: an element that was at one place may be at another, or be another.
+fn fresh(request: &Request, seen: &WindowFacts) -> Result<(), Reason> {
+    if request.generation.as_deref() != Some(seen.generation.as_str()) {
+        return Err(Reason::StaleGeneration);
+    }
+    if request.frame.as_deref() != Some(seen.frame.as_str()) {
+        return Err(Reason::StaleFrame);
+    }
+    Ok(())
+}
+
+// ---- the guard ----------------------------------------------------------------------------------------------------
+
+/// The memory of the policy: what it has been told by the host and nothing that came out of a request. It is in memory
+/// only, and a new one is empty: a lease is never kept across a restart.
+#[derive(Default)]
+pub(crate) struct Guard {
+    /// Tells this guard from every other one that there is or was: each has its own, and a permit carries the one of the
+    /// guard that gave it.
+    token: Arc<()>,
+    /// Goes up whenever what was allowed before no longer counts.
+    epoch: u64,
+    /// The latest time that the host has told.
+    last_now: Millis,
+    /// The lease that is held, if one is. There is never more than one.
+    lease: Option<Lease>,
+    /// The leases that ended, the oldest first.
+    retired: VecDeque<Retired>,
+    /// The Threads and the runs of apps that something was done in, the oldest first.
+    acted: VecDeque<(String, String)>,
+    /// When Escape was last pressed, if the press can still be the first of two.
+    last_escape: Option<Millis>,
+    /// The number of the latest question to the person.
+    asks: u64,
+    /// The question that waits for the person, if one does.
+    pending: Option<Ask>,
+    /// The person's yes that waits to be used, if there is one.
+    approved: Option<Approved>,
+    /// The person's latest no.
+    refused: Option<Refused>,
+}
+
+/// What is held is told in words that carry no lease.
+impl fmt::Debug for Guard {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.debug_struct("Guard")
+            .field("epoch", &self.epoch)
+            .field("last_now", &self.last_now)
+            .field("held", &self.lease.as_ref().map(|lease| (&lease.thread, &lease.window, lease.expires_at)))
+            .field("retired", &self.retired.len())
+            .finish()
+    }
+}
+
+impl Guard {
+    pub(crate) fn new() -> Guard {
+        Guard::default()
+    }
+
+    /// Takes what the host says a person has given. The host calls this when the person has said yes on the screen, and
+    /// at no other time. One lease at a time: while it is held, a second is refused, whoever asks.
+    pub(crate) fn grant(&mut self, grant: Grant, now: Millis) -> Result<(), Reason> {
+        self.tick(now)?;
+        self.expire(now);
+        if grant.channel != Channel::Screen {
+            return Err(Reason::NotOnScreen);
+        }
+        if grant.caller != Caller::Agent {
+            return Err(Reason::BotPreparesOnly);
+        }
+        let whole = [&grant.lease, &grant.thread, &grant.window, &grant.identity].into_iter().all(|id| is_id(id));
+        if !whole || grant.ttl == 0 {
+            return Err(Reason::BadGrant);
+        }
+        // A yes is given as it is said. One that is older was kept, and one that is yet to come is from another clock:
+        // neither is the person saying yes now.
+        if grant.clicked_at > now || now - grant.clicked_at > GRANT_FRESH_MS {
+            return Err(Reason::GrantStale);
+        }
+        if self.lease.is_some() {
+            return Err(Reason::LeaseBusy);
+        }
+        if self.retired.iter().any(|old| same(&old.lease, &grant.lease)) {
+            return Err(Reason::LeaseRetired);
+        }
+        self.lease = Some(Lease {
+            id: grant.lease,
+            thread: grant.thread,
+            window: grant.window,
+            identity: grant.identity,
+            expires_at: grant.clicked_at.saturating_add(grant.ttl.min(MOST_LEASE_MS)),
+            hold: None,
+        });
+        self.last_escape = None;
+        self.flush();
+        Ok(())
+    }
+
+    /// Who holds the lease at `now`, for a window to show.
+    pub(crate) fn holder(&self, now: Millis) -> Option<Holder> {
+        let lease = self.lease.as_ref().filter(|lease| now < lease.expires_at)?;
+        Some(Holder {
+            thread: lease.thread.clone(),
+            window: lease.window.clone(),
+            expires_at: lease.expires_at,
+            paused: lease.hold.as_ref().map(|hold| hold.cause),
+        })
+    }
+
+    /// Takes what the host saw happen. Each of them holds the lease still and flushes what was allowed before, and
+    /// work goes on only when the agent asks for it, after it has been quiet and everything has been checked again.
+    /// What makes less possible is taken whatever the clock says: a time that went back is taken as the latest.
+    pub(crate) fn event(&mut self, event: HostEvent, now: Millis) {
+        let now = now.max(self.last_now);
+        self.last_now = now;
+        self.expire(now);
+        self.flush();
+        match event {
+            HostEvent::Answered => {
+                if let Some(hold) = self.lease.as_mut().and_then(|lease| lease.hold.as_mut()) {
+                    hold.asked = false;
+                    hold.since = now;
+                }
+            }
+            HostEvent::Escape => {
+                if self.last_escape.is_some_and(|before| now.saturating_sub(before) <= DOUBLE_ESCAPE_MS) {
+                    self.last_escape = None;
+                    self.end(Reason::LeaseRevoked);
+                } else {
+                    self.last_escape = Some(now);
+                    self.hold_still(Cause::Escape, now);
+                }
+            }
+            other => {
+                if let Some(cause) = other.cause() {
+                    self.hold_still(cause, now);
+                }
+            }
+        }
+    }
+
+    /// Holds the lease still, if there is one. A question that is open stays open.
+    fn hold_still(&mut self, cause: Cause, now: Millis) {
+        let Some(lease) = self.lease.as_mut() else { return };
+        let asked = cause == Cause::Clarify || lease.hold.as_ref().is_some_and(|hold| hold.asked);
+        lease.hold = Some(Hold { cause, since: now, asked });
+    }
+
+    /// Makes what was allowed before not count: a permit that was given at an earlier count is void.
+    fn flush(&mut self) {
+        self.epoch = self.epoch.saturating_add(1);
+        self.pending = None;
+        self.approved = None;
+    }
+
+    /// What a window shows the person to ask whether to allow it: the thing that waits for a yes, or none. The
+    /// question is asked by a request that can not be taken back, and it is the same question while it is asked again.
+    pub(crate) fn pending(&self, now: Millis) -> Option<Pending> {
+        let ask = self.pending.as_ref().filter(|ask| now < ask.expires_at)?;
+        Some(Pending {
+            id: ask.id,
+            risk: ask.risk,
+            thread: ask.request.thread.clone(),
+            window: ask.request.window.clone()?,
+            expires_at: ask.expires_at,
+            action: ask.request.action.clone()?,
+            selector: ask.request.selector.clone()?,
+        })
+    }
+
+    /// Takes the person's yes to the question with that number. The host calls this when the person has clicked yes on
+    /// the screen, and at no other time. The yes is for that question and nothing else, it is good for a moment, and it
+    /// is used up by the first thing that is done with it.
+    pub(crate) fn approve(&mut self, ask: u64, channel: Channel, now: Millis) -> Result<(), Reason> {
+        self.tick(now)?;
+        self.expire(now);
+        if channel != Channel::Screen {
+            return Err(Reason::NotOnScreen);
+        }
+        match self.pending.take() {
+            Some(open) if open.id == ask => {
+                if now >= open.expires_at {
+                    return Err(Reason::AskExpired);
+                }
+                self.refused = None;
+                self.approved = Some(Approved {
+                    risk: open.risk,
+                    request: open.request,
+                    expires_at: now.saturating_add(APPROVAL_MS),
+                });
+                Ok(())
+            }
+            other => {
+                self.pending = other;
+                Err(Reason::NoAsk)
+            }
+        }
+    }
+
+    /// Takes the person's no to the question with that number. The same thing is not asked of them again for a while.
+    pub(crate) fn dismiss(&mut self, ask: u64, now: Millis) {
+        let now = now.max(self.last_now);
+        self.last_now = now;
+        if self.pending.as_ref().is_some_and(|open| open.id == ask) {
+            let until = now.saturating_add(REFUSED_MS);
+            self.refused = self.pending.take().map(|open| Refused { request: open.request, until });
+        }
+    }
+
+    /// Whether the person has said yes to this thing, a moment ago, and the yes has not been used.
+    fn is_approved(&self, request: &Request, risk: Risk, now: Millis) -> bool {
+        let yes = self.approved.as_ref();
+        yes.is_some_and(|yes| yes.risk == risk && yes.request == *request && now < yes.expires_at)
+    }
+
+    /// Puts the question to the person. Asked again while it waits it is the same question, with the same number, so
+    /// that a yes to what they saw is a yes to what is asked now.
+    fn ask(&mut self, request: &Request, risk: Risk, now: Millis) {
+        let open = self.pending.as_ref();
+        if open.is_some_and(|ask| ask.risk == risk && ask.request == *request && now < ask.expires_at) {
+            return;
+        }
+        self.asks = self.asks.saturating_add(1);
+        let expires_at = now.saturating_add(ASK_MS);
+        self.pending = Some(Ask { id: self.asks, risk, request: request.clone(), expires_at });
+    }
+
+    /// Asks whether a request may go on. The request is the agent's; `facts` and `now` are the host's.
+    pub(crate) fn decide(&mut self, request: &Value, facts: &Facts, now: Millis) -> Verdict {
+        match self.admit(request, facts, now) {
+            Ok(permit) => Verdict::Allow(permit),
+            Err(reason) => Verdict::Deny(reason),
+        }
+    }
+
+    fn admit(&mut self, request: &Value, facts: &Facts, now: Millis) -> Result<Permit, Reason> {
+        self.tick(now)?;
+        let request = Request::parse(request)?;
+        self.expire(now);
+        if let Some(risk) = self.gate(&request, facts, now)? {
+            if self.refused.as_ref().is_some_and(|no| no.request == request && now < no.until) {
+                return Err(Reason::AskRefused);
+            }
+            if !self.is_approved(&request, risk, now) {
+                self.ask(&request, risk, now);
+                return Err(Reason::ApprovalNeeded);
+            }
+        }
+        match request.op {
+            Op::Stop => self.end(Reason::LeaseEnded),
+            Op::Pause => {
+                // A lease that is held still already is held for what held it, and a pause does not change that.
+                if self.lease.as_ref().is_some_and(|lease| lease.hold.is_none()) {
+                    self.hold_still(Cause::Agent, now);
+                }
+                self.flush();
+            }
+            Op::Resume => {
+                if let Some(lease) = self.lease.as_mut() {
+                    lease.hold = None;
+                }
+                self.flush();
+            }
+            Op::Preview | Op::Show | Op::Act | Op::Replay => {}
+        }
+        Ok(Permit { request: Box::new(request), guard: Arc::clone(&self.token), epoch: self.epoch, at: now })
+    }
+
+    /// Asks again, at the moment of the doing, whether what was allowed may be done. Every condition of `decide` is
+    /// checked against what the host sees now, and so are the flush count and the age of the permit, because between
+    /// the answer and the doing a person may have touched the keyboard, the window may have changed, the lease may
+    /// have run out. A permit is spent by being used, whatever comes of it.
+    pub(crate) fn execute(&mut self, permit: Permit, facts: &Facts, now: Millis) -> Result<Cleared, Reason> {
+        self.tick(now)?;
+        self.expire(now);
+        let Permit { request, guard, epoch, at } = permit;
+        if !Arc::ptr_eq(&guard, &self.token) {
+            return Err(Reason::Flushed);
+        }
+        if now.saturating_sub(at) > MOST_PERMIT_MS {
+            return Err(Reason::PermitOld);
+        }
+        // Giving a lease up, holding it still and going on took effect when they were allowed, and there is nothing left
+        // to check but the flush. What is checked first is what says most: a lease that ran out is told as that, and
+        // not as a flush, which is what it also is.
+        let risk = if matches!(request.op, Op::Stop | Op::Pause | Op::Resume) {
+            None
+        } else {
+            self.gate(&request, facts, now)?
+        };
+        if epoch != self.epoch {
+            return Err(Reason::Flushed);
+        }
+        // What can not be taken back is done once for each yes, and the yes is used up by doing it.
+        if let Some(risk) = risk {
+            if !self.is_approved(&request, risk, now) {
+                return Err(Reason::ApprovalNeeded);
+            }
+            self.approved = None;
+        }
+        if request.op == Op::Act {
+            self.remember_acted(&request, facts);
+        }
+        Ok(Cleared { request: *request })
+    }
+
+    /// Everything that a request must satisfy, against the host's facts. It reads and changes nothing. What it answers
+    /// is the risk of what is asked, if it can not be taken back and so needs the person's yes.
+    fn gate(&self, request: &Request, facts: &Facts, now: Millis) -> Result<Option<Risk>, Reason> {
+        // The Thread is the host's to say. The request only claims one, and a claim that is not the host's is refused
+        // before anything else of the request is looked at.
+        match facts.thread.as_deref() {
+            None => return Err(Reason::NoThread),
+            Some(thread) if thread != request.thread => return Err(Reason::ThreadMismatch),
+            Some(_) => {}
+        }
+        // A bot prepares, which is to look. It does nothing under a lease, even under the lease of its own Thread with
+        // the right word: what it learns of a lease is the same whatever it says, which is nothing.
+        if facts.caller != Caller::Agent && !request.op.is_view() {
+            return Err(Reason::BotPreparesOnly);
+        }
+        match request.op {
+            Op::Preview => {
+                if let Some(seen) = window_of(request, facts)? {
+                    off_limits(seen)?;
+                }
+                Ok(None)
+            }
+            Op::Show => {
+                // A display has no element to point at, and is only looked at.
+                let Some(seen) = window_of(request, facts)? else { return Ok(None) };
+                off_limits(seen)?;
+                fresh(request, seen)?;
+                usable(one_target(facts)?)?;
+                Ok(None)
+            }
+            // Everything else works under a lease, and a lease is a thing that only the host can give.
+            Op::Stop | Op::Pause => self.lease_of(request).map(|_| None),
+            Op::Act | Op::Replay | Op::Resume => {
+                let lease = self.lease_of(request)?;
+                match (&lease.hold, request.op) {
+                    (None, Op::Resume) => return Err(Reason::NotPaused),
+                    (Some(hold), Op::Resume) => hold.lets_go(now)?,
+                    (Some(_), _) => return Err(Reason::Paused),
+                    (None, _) => {}
+                }
+                if facts.selected.as_deref() != Some(request.thread.as_str()) {
+                    return Err(Reason::ThreadNotSelected);
+                }
+                if request.scope == Scope::Display {
+                    return Err(Reason::DisplayIsViewOnly);
+                }
+                if request.window.as_deref() != Some(lease.window.as_str()) {
+                    return Err(Reason::WrongWindow);
+                }
+                let seen = window_of(request, facts)?.ok_or(Reason::WindowGone)?;
+                off_limits(seen)?;
+                if seen.identity != lease.identity {
+                    return Err(Reason::AppChanged);
+                }
+                if !seen.foreground {
+                    return Err(Reason::NotForeground);
+                }
+                fresh(request, seen)?;
+                if request.op == Op::Resume {
+                    return Ok(None);
+                }
+                if request.op == Op::Replay && self.was_acted(&request.thread, &lease.identity) {
+                    return Err(Reason::ReplayNotNew);
+                }
+                let target = one_target(facts)?;
+                usable(target)?;
+                // Keys go to whatever has the keyboard, which a keyboard in protected input does not tell.
+                if facts.protected_input && request.action.as_ref().is_some_and(Action::is_keyboard) {
+                    return Err(Reason::ProtectedInput);
+                }
+                let from_action = request.action.as_ref().and_then(Action::risk);
+                let from_window = seen.prompt.then_some(Risk::Permission);
+                Ok([from_action, target.risk, from_window].into_iter().max().flatten())
+            }
+        }
+    }
+
+    fn was_acted(&self, thread: &str, identity: &str) -> bool {
+        self.acted.iter().any(|(acted, run)| acted == thread && run == identity)
+    }
+
+    /// Notes that the Thread did something in this run of an app, so that a replay is only of another one.
+    fn remember_acted(&mut self, request: &Request, facts: &Facts) {
+        let Some(seen) = facts.window.as_ref() else { return };
+        if self.was_acted(&request.thread, &seen.identity) {
+            return;
+        }
+        if self.acted.len() == MOST_ACTED {
+            self.acted.pop_front();
+        }
+        self.acted.push_back((request.thread.clone(), seen.identity.clone()));
+    }
+
+    /// The lease that a request works under, or why there is none for it. A Thread that does not hold the lease is told
+    /// that there is none, whoever holds it, and a word that is not the lease of its Thread is not looked up anywhere
+    /// else.
+    fn lease_of(&self, request: &Request) -> Result<&Lease, Reason> {
+        let word = request.lease.as_deref().ok_or(Reason::Missing(Field::Lease))?;
+        match self.lease.as_ref().filter(|lease| lease.thread == request.thread) {
+            Some(lease) if same(&lease.id, word) => Ok(lease),
+            Some(_) => Err(Reason::LeaseMismatch),
+            None => Err(self
+                .retired
+                .iter()
+                .find(|old| old.thread == request.thread && same(&old.lease, word))
+                .map_or(Reason::NoLease, |old| old.why)),
+        }
+    }
+
+    /// Ends the lease if its time is up. The lease lasts while `now` is before `expires_at`, and `now` never goes back.
+    fn expire(&mut self, now: Millis) {
+        if self.lease.as_ref().is_some_and(|lease| now >= lease.expires_at) {
+            self.end(Reason::LeaseExpired);
+        }
+    }
+
+    /// Ends the lease, for the reason, and remembers its word as one that is not to be used again.
+    fn end(&mut self, why: Reason) {
+        if let Some(lease) = self.lease.take() {
+            if self.retired.len() == MOST_RETIRED {
+                self.retired.pop_front();
+            }
+            self.retired.push_back(Retired { lease: lease.id, thread: lease.thread, why });
+        }
+        self.refused = None;
+        self.flush();
+    }
+
+    /// Takes the time that the host tells. A host that tells an earlier time than before has a clock that cannot be
+    /// believed, and nothing that depends on time is allowed on it.
+    fn tick(&mut self, now: Millis) -> Result<(), Reason> {
+        if now < self.last_now {
+            return Err(Reason::ClockWentBack);
+        }
+        self.last_now = now;
+        Ok(())
+    }
+}
+
+/// The door of the boundary for a host that has not connected the guard: an object in, an object out. It reads the
+/// request, and then refuses it, for nothing here can know a Thread, a lease or a window. A host that has a policy to ask
+/// uses `Guard::decide` and `Verdict::to_json`.
+pub(crate) fn handle(request: &Value) -> Value {
+    Verdict::Deny(Request::parse(request).err().unwrap_or(Reason::Unwired)).to_json()
+}
+
+#[cfg(test)]
+#[path = "attended_guard/rig.rs"]
+mod rig;
+#[cfg(test)]
+#[path = "attended_guard/shape_tests.rs"]
+mod shape_tests;
+#[cfg(test)]
+#[path = "attended_guard/lease_tests.rs"]
+mod lease_tests;
+#[cfg(test)]
+#[path = "attended_guard/stale_tests.rs"]
+mod stale_tests;
+#[cfg(test)]
+#[path = "attended_guard/pause_tests.rs"]
+mod pause_tests;
+#[cfg(test)]
+#[path = "attended_guard/approval_tests.rs"]
+mod approval_tests;
+#[cfg(test)]
+#[path = "attended_guard/target_tests.rs"]
+mod target_tests;
+#[cfg(test)]
+#[path = "attended_guard/bot_tests.rs"]
+mod bot_tests;
+#[cfg(test)]
+#[path = "attended_guard/restart_tests.rs"]
+mod restart_tests;
+#[cfg(test)]
+#[path = "attended_guard/races_tests.rs"]
+mod races_tests;
+#[cfg(test)]
+#[path = "attended_guard/model_tests.rs"]
+mod model_tests;
+#[cfg(test)]
+#[path = "attended_guard/hostile_tests.rs"]
+mod hostile_tests;
