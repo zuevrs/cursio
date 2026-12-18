@@ -9,11 +9,14 @@ use super::super::words;
 use crate::testkit::dispatch_sim::{Sim, ask, store};
 use std::sync::Mutex;
 
+/// What is done to the simulated world once.
+type Hook<'a> = Box<dyn FnOnce() + Send + 'a>;
+
 /// A world that does something to the simulated one right after the `n`th look at a Computer: the way a Computer changes between a look and the start that was decided from it.
 struct Racy<'a> {
     sim: &'a Sim,
     looks: Mutex<u32>,
-    hooks: Mutex<Vec<(u32, Box<dyn FnOnce() + Send + 'a>)>>,
+    hooks: Mutex<Vec<(u32, Hook<'a>)>>,
 }
 
 impl<'a> Racy<'a> {

@@ -36,6 +36,8 @@ pub enum Verdict {
 }
 
 impl Verdict {
+    /// Whether it fits. Only the tests ask it this way: the code matches on the two words.
+    #[cfg(test)]
     pub fn fits(&self) -> bool {
         matches!(self, Verdict::Fits { .. })
     }

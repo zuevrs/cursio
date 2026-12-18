@@ -7,7 +7,7 @@ use super::super::judge::Why;
 use super::super::ledger::State;
 use crate::testkit::dispatch_sim::{FIRST, Sim, ask, store};
 
-fn started_on<'a>(state: &'a State) -> Option<&'a str> {
+fn started_on(state: &State) -> Option<&str> {
     match state {
         State::Started { computer, .. } => Some(computer.as_deref().unwrap_or("this computer")),
         _ => None,

@@ -32,6 +32,12 @@ pub const MOST_PROMPT: usize = 64 * 1024;
 const FOLDER: &str = "dispatch";
 const NAME: &str = "assignments.json";
 
+/// Why each Computer does not take an assignment (`None` is this Computer), in the order that they were looked at.
+type Refusals = Vec<(Option<String>, Why)>;
+
+/// The Computer that was chosen (`None` is this Computer) and the folder to start in there.
+type Pick = Option<(Option<String>, Option<String>)>;
+
 /// Where the file lies under `data`: in a folder of its own, so that the turn to change it is on a folder that holds nothing else.
 pub fn place_in(data: &Path) -> PathBuf {
     data.join(FOLDER).join(NAME)
@@ -344,7 +350,7 @@ impl Ledger {
     }
 
     /// The reasons that each Computer has not to take the assignment at position `at`, and the first that fits, as things stand with it counted for nowhere.
-    fn look(&self, at: usize, inputs: &Inputs<'_>) -> (Vec<(Option<String>, Why)>, Option<(Option<String>, Option<String>)>) {
+    fn look(&self, at: usize, inputs: &Inputs<'_>) -> (Refusals, Pick) {
         let item = &self.items[at];
         let candidates = candidates(inputs.allowed);
         let at_work = self.at_work_of(item.manager, Some(&item.id)) + inputs.elsewhere;
