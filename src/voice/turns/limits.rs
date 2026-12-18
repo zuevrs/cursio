@@ -132,6 +132,21 @@ pub fn lack_of(missing: &Missing) -> Lack {
     Lack { words, fix }
 }
 
+/// What a person who chose the recognizer on this computer (`voice.recognizer`, `local`) is told when they ask for a call: it does not hear calls yet, and what they chose is not quietly taken by the
+/// system's recognizer or by a network. The way out is the choice itself, in Cursio's own settings.
+#[cfg(any(windows, test))]
+pub fn local_lack() -> Lack {
+    let words = tr!("The recognizer on this computer does not hear calls yet, and the system's is not used in its place. To talk here, choose System in Settings, Dictation, Recognizer.");
+    Lack { words: words.to_string(), fix: Fix::OwnSettings }
+}
+
+/// The reading of a person who chose the recognizer on this computer: `local_lack`, whatever was asked or allowed, and nothing of the system is read for it (its recognizers, its online dictation and
+/// the permission of its microphone are for a person who did not choose otherwise).
+#[cfg(any(windows, test))]
+pub fn local_reading() -> Reading {
+    Arc::new(|_, _, _| Err(local_lack()))
+}
+
 impl Limits {
     /// Where the words are recognized when the person asked to stay on this Mac (`Config::on_device`) or did not. A language without a model here goes
     /// to Apple's servers whatever was asked: that is the system's own way, and the window can say so before the first word.

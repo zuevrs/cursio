@@ -189,6 +189,11 @@ impl Shell {
 
     /// What the conversation reads of the system before it begins, where the system has to be read (Windows), or nothing where it is not (a Mac asks at the first word).
     fn call_reading(&self) -> Option<Reading> {
+        // A person who chose the recognizer on this computer is told that it does not hear calls yet, and the system is not read for them: no recognizer of it and no network takes its place.
+        #[cfg(any(windows, test))]
+        if self.config.voice.recognizer == crate::config::VoiceRecognizer::Local {
+            return Some(crate::voice::turns::local_reading());
+        }
         #[cfg(test)]
         if let Some(reading) = &self.talk.reading {
             return Some(reading.clone());
@@ -363,6 +368,12 @@ impl Shell {
         }
         // Where the system is still being read, or said what is missing, nothing begins on a press that came for the explanation: the strip offers no such button then.
         if self.talk.seat.as_ref().and_then(|seat| seat.intro.as_ref()).is_some_and(|intro| intro.place == Where::Checking || intro.lack.is_some()) {
+            return;
+        }
+        // The recognizer on this computer may have been chosen while the explanation stood: what was read of the system is no longer what the call would hear with, and the person is told as at the first press.
+        #[cfg(any(windows, test))]
+        if self.config.voice.recognizer == crate::config::VoiceRecognizer::Local {
+            self.call_system_read(Err(crate::voice::turns::local_lack()), window, cx);
             return;
         }
         self.call_mark_intro_seen();
