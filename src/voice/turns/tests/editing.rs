@@ -534,6 +534,8 @@ fn a_talk_that_nothing_is_said_in_ends_with_a_word_and_the_message_stays() {
     let id = b.id();
     assert_eq!(b.phase(), Phase::Editing, "the stage stays what it is: a message is put together");
     assert!(b.snap(30).listening);
+    // MENDED TO THE NEW FACT: the notice is told by what the microphone gave over the stretch (`evidence`), and a room that is alive and has nobody speaking in it is `Silence`.
+    b.at(100, level(id, 0.05));
     assert_eq!(b.at(30_100, Input::Tick), vec![Effect::Cancel(id)]);
     assert_eq!(b.snap(30_100).notice, Some(Notice::Silence));
     assert_eq!(message(&b, 30_100), "typed");

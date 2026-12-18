@@ -1573,6 +1573,7 @@ mod list_limits_window_tests;
 // The standing agents at the foot of the tab list, a line `Talk to NAME` for each Automation that starts an agent, made as the strip of the limits is: its rule and the action of a press.
 mod standing_strip;
 // The assistants a person keeps (`crate::assistants`): what the window holds of them, the lines under the tabs, and what a press on one does; the sheet that makes or changes one; the strip that lists them.
+mod assistant_allow;
 mod assistant_sheet;
 mod assistant_strip;
 mod assistants;
@@ -1582,6 +1583,8 @@ mod automate;
 mod assistants_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod assistants_like_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod assistant_allow_tests;
 // The work that an assistant hands to another agent: the preview a person says yes to, the Thread it is begun in and the result that comes back (`delegate.rs`).
 mod delegate;
 // What an assistant keeps in mind and what it did in the background, on a card.
@@ -4794,6 +4797,10 @@ impl Render for Workspace {
         // The sheet that makes an assistant or changes one (`assistant_sheet.rs`): over the panes, under the menus.
         if let Some(sheet) = self.render_assistant_sheet((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
             root = root.child(sheet);
+        }
+        // The card that asks which Project an assistant may work in (`assistant_allow.rs`): over the panes, under the menus.
+        if let Some(card) = self.render_assistant_allow((f32::from(viewport.width), f32::from(viewport.height)), cx) {
+            root = root.child(card);
         }
         // The card of what an assistant keeps in mind and what it did (`assistant_notes.rs`): over the panes, under the menus.
         if let Some(card) = self.render_assistant_notes((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {

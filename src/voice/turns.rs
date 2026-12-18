@@ -36,6 +36,7 @@ mod barge;
 mod clean;
 mod driver;
 mod echo;
+mod evidence;
 mod ids;
 mod limits;
 mod machine;

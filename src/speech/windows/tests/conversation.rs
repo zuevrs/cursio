@@ -140,6 +140,8 @@ fn a_person_who_says_nothing_is_told_that_nothing_was_heard_and_nothing_is_sent(
     assert_eq!(talk.turns.key_down(false, false, at), None);
     wait_until("the recognizer is open", || talk.fake.opened().len() == 1);
     talk.fake.tell(Event::Listening);
+    // MENDED TO THE NEW FACT: a talk with no words is told by what the microphone gave, and here the microphone hands on a reading of ordinary loudness, so sound reached the recognizer.
+    talk.fake.tell(Event::Level(0.2));
     talk.jump(900);
     let at = talk.at();
     talk.fake.when_finished(vec![Event::Ended]);
@@ -151,6 +153,27 @@ fn a_person_who_says_nothing_is_told_that_nothing_was_heard_and_nothing_is_sent(
     });
     assert_eq!(sent, None);
     assert_eq!(notice, Some(Notice::HeardNothing));
+    wait_until("the recognizer is dropped", || talk.fake.released() == 1);
+}
+
+#[test]
+fn a_microphone_that_hands_on_no_reading_is_told_as_no_sound_and_nothing_is_sent() {
+    let mut talk = Talk::new(english(), Config::default());
+    let at = talk.at();
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    wait_until("the recognizer is open", || talk.fake.opened().len() == 1);
+    talk.fake.tell(Event::Listening);
+    talk.jump(900);
+    let at = talk.at();
+    talk.fake.when_finished(vec![Event::Ended]);
+    assert_eq!(talk.turns.key_up(at), None);
+    let mut notice = None;
+    let sent = talk.until("the conversation says what happened", |snapshot| {
+        notice = snapshot.notice.clone();
+        notice.is_some()
+    });
+    assert_eq!(sent, None);
+    assert_eq!(notice, Some(Notice::NoSound), "a recognizer that was open for almost a second and heard no loudness at all is not blamed on the person's voice");
     wait_until("the recognizer is dropped", || talk.fake.released() == 1);
 }
 

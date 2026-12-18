@@ -37,24 +37,28 @@ impl ChatView {
         self.assistants_source.as_ref().map(|source| source(typed, cx)).unwrap_or_default()
     }
 
-    /// An assistant was chosen in the list, for the word at `range` of the field (in bytes). A row that cannot be chosen says why in the corner of the pane and does nothing else. The field keeps its
-    /// words, its caret and the keyboard; the window is told what it would hand over (`ChatEvent::HandOver`).
+    /// An assistant was chosen in the list, for the word at `range` of the field (in bytes). A row that cannot be chosen says why in the corner of the pane and does nothing else, where something
+    /// would go with it. The field keeps its words, its caret and the keyboard; the window is told what it would hand over (`ChatEvent::HandOver`).
     pub(super) fn hand_over(&mut self, row: &chat_offer::AssistantRow, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
-        if let Some(why) = &row.cannot {
-            self.terminal.update(cx, |terminal, cx| terminal.note(why, cx));
-            return;
-        }
         let draft = self.composer.read(cx).value().to_string();
         let (Some(typed), Some(before)) = (draft.get(range.clone()), draft.get(..range.start)) else { return };
         // The word and one space after it go; a line that is not the word's own is as it was.
         let end = range.end + draft.get(range.end..).map_or(0, |rest| usize::from(rest.starts_with([' ', '\t'])));
         let words = format!("{before}{}", draft.get(end..).unwrap_or_default()).trim().to_string();
+        let (selection, files) = (self.bar_words().unwrap_or_default(), self.attached());
+        // Where something would go with the name, a row that cannot be chosen here says why. Where only the name was written nothing goes: it asks for the conversation with the assistant, which
+        // is held in the assistant's own Project, so that the folder of this Thread is no reason to refuse it, and the window says what is the matter where the assistant itself cannot be opened.
+        let nothing_goes = words.is_empty() && selection.is_empty() && files.is_empty();
+        if let Some(why) = row.cannot.as_ref().filter(|_| !nothing_goes) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(why, cx));
+            return;
+        }
         cx.emit(ChatEvent::HandOver(Box::new(Handing {
             assistant: row.id.clone(),
             words,
-            selection: self.bar_words().unwrap_or_default(),
-            files: self.attached(),
+            selection,
+            files,
             typed: typed.to_string(),
             at: range.start,
             draft: draft.clone(),

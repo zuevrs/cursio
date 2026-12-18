@@ -140,6 +140,23 @@ fn a_row_that_cannot_be_chosen_says_why_and_tells_the_window_nothing(cx: &mut Te
 }
 
 #[gpui_kit::test]
+fn a_name_alone_asks_for_the_conversation_where_the_assistant_cannot_be_handed_to_and_a_name_with_words_does_not(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = window_with_assistants(cx, "at-assistant-alone");
+    let (heard, _subscription) = told(cx, &view);
+    // Nothing would go: the folder of this Thread is no reason to refuse the conversation, which is held in the assistant's own Project. The window is told, and it says what is the matter, if any.
+    type_all(cx, handle, &view, "@kit");
+    choose(cx, handle, &view, "Kit");
+    let alone = heard.borrow().clone();
+    assert_eq!(alone.len(), 1, "the window is asked for the conversation");
+    assert_eq!((alone[0].assistant.as_str(), alone[0].words.as_str(), alone[0].selection.as_str(), alone[0].files.len()), ("a-kit", "", "", 0), "and nothing is handed over");
+    cx.update(|cx| assert_eq!(view.read(cx).draft(cx), "@kit", "the field is as it was until the conversation is open"));
+    // Where words go with the name, the refusal stands.
+    type_all(cx, handle, &view, "ask @kit");
+    choose(cx, handle, &view, "Kit");
+    assert_eq!(heard.borrow().len(), 1, "words that would go to an assistant that cannot be handed to from here still hand nothing over");
+}
+
+#[gpui_kit::test]
 fn the_word_that_named_the_assistant_leaves_only_where_the_field_still_says_what_it_said(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = window_with_assistants(cx, "at-assistant-done");
     let (heard, _subscription) = told(cx, &view);

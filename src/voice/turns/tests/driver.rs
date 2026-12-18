@@ -488,7 +488,9 @@ fn a_refused_permission_says_so_and_opens_nothing() {
     assert!(rig.turns.key_down(false, false, rig.at(0)).is_none());
     assert!(rig.mic.borrow().opened.is_empty());
     assert_eq!(rig.snap(0).notice, Some(Notice::Failed("Speech recognition is turned off in System Settings".into())));
-    assert_eq!(rig.snap(0).phase, Phase::Idle);
+    // MENDED TO THE NEW FACT: a refused permission used to leave the conversation at `Idle`, ready to be held again, so that its head said `Ready` over the refusal. It stands still at
+    // `Paused(Permission)` now, which is where the way to the system's settings and the way that goes on are offered, and the stage never says ready where listening cannot be done.
+    assert_eq!(rig.snap(0).phase, Phase::Paused(Pause::Permission));
 }
 
 #[test]

@@ -38,6 +38,8 @@ pub(super) fn height(lines: usize) -> f32 {
 const MARK: f32 = 12.0;
 /// How large the dot of a row that asks, finished or failed is.
 const DOT: f32 = 7.0;
+/// How wide the room is that a row keeps at its end for the `...` that its menu opens.
+const MORE: f32 = 20.0;
 
 impl Workspace {
     /// The strip under the tabs: a line for each of `lines`, named `side-assistants` and, for each, `side-assistant-NAME`. None where there is no line, and then no name is left behind.
@@ -93,8 +95,33 @@ impl Workspace {
         };
         let (id, repair) = (line.id.clone(), line.repair.as_ref().map(|blocked| blocked.next));
         let (menu_id, revision) = (line.id.clone(), line.revision);
+        // The `...` that opens the same menu as a right press does, shown while the pointer is on the row: where the menu is, and that it is there, is no secret of the right button. Its room is
+        // kept at rest, so that nothing of the row moves when it comes.
+        let more = {
+            let (more_id, button) = (line.id.clone(), SharedString::from(format!("{stem}-more")));
+            let button = controls::small_button(button, assets::MORE, theme)
+                .on(Tone::Ground)
+                .tip_said(tr!("More"), None)
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_assistant_menu(more_id.clone(), revision, event.position(), window, cx);
+                }));
+            let held = div()
+                .flex_none()
+                .w(px(MORE))
+                .h(px(LINE))
+                .flex()
+                .items_center()
+                .justify_end()
+                .opacity(0.0)
+                .group_hover(stem.clone(), |style| style.opacity(1.0))
+                .child(button);
+            let slug = probe::slug(&title, || "assistant".to_string());
+            probe::named(held, move || format!("assistant-more-{slug}"))
+        };
         let row = div()
             .id(SharedString::from(stem.clone()))
+            .group(stem.clone())
             .w_full()
             .h(px(LINE))
             .flex()
@@ -106,13 +133,16 @@ impl Workspace {
             .child(self.assistant_mark(line.pulse, &stem))
             .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_dim).child(SharedString::from(title.clone())))
             .child(div().flex_none().max_w(px(96.0)).truncate().text_size(px(WORDS)).text_color(ink).child(SharedString::from(right)))
+            .child(more)
             .tooltip(widgets::tip_with(title, tip, theme))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 match repair {
                     Some(next) => this.assistant_press_repair(&id, next, window, cx),
                     None => {
+                        this.assistants.asked_at = Some(event.position());
                         this.talk_to_assistant(id.as_str(), window, cx);
+                        this.assistants.asked_at = None;
                     }
                 }
             }))

@@ -352,7 +352,7 @@ impl Turns {
                 self.mic.ask();
                 Some(Input::AccessAsked { capture: id })
             }
-            Access::Refused(why) => Some(Input::OpenFailed { capture: id, why }),
+            Access::Refused(why) => Some(Input::Refused { capture: id, why }),
         }
     }
 
@@ -386,7 +386,7 @@ impl Turns {
                     Effect::Stop(id) => {
                         // A capture that was never opened has no last words to give: it ends as one that heard nothing.
                         if self.unpark(id) {
-                            queue.push_back(Input::Heard { capture: id, heard: Heard::Said(String::new()) });
+                            queue.push_back(Input::Unheard { capture: id });
                         } else {
                             self.mic.stop(id);
                         }

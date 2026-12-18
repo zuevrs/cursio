@@ -248,9 +248,12 @@ impl Machine {
             return self.finalize(now, fx);
         }
         if self.mode == Mode::HandsFree && !spoke && self.listening_since.is_some_and(|since| now.saturating_duration_since(since) >= t.silence_limit) {
+            // What it comes to is what the microphone gave over the stretch, as it is outside a message (`evidence`).
+            let open = self.listening_since.map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+            let notice = self.stretch.without_speech(open);
             self.drop_capture(fx);
             self.armed = false;
-            self.tell(Notice::Silence, now);
+            self.tell(notice, now);
             self.rest(now, Duration::ZERO);
         }
     }

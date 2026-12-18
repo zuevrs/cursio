@@ -181,8 +181,9 @@ const MAC_COMPUTER_WORDS: Table = Table {
     places: mac_computer_words,
     rows: &[
         ("src/chat/closed_folder.rs", 1, "`KEPT_BY_MACOS` is the note of a folder that macOS keeps from the app: `acp::engine::folder` says it only where `macos` is true (the refusal EPERM), and no other system gives it"),
-        // Mended to the NEW fact: the way to where System Settings allows the microphone is said once for each system now (`os_words::by_system`), so the one string left that says this Mac is the line about where the voice is recognized.
-        ("src/chat_ui/call_strip.rs", 1, "the Mac's words of the strip of a spoken call: where the voice is recognized; a PC's strip says the words of Windows (`voice::call::windows_pane`)"),
+        // Mended to the NEW fact: the way to where System Settings allows the microphone is said once for each system now (`os_words::by_system`), so the strings left that say this Mac are the line about where the voice is recognized
+        // and the note of the first screen that says where the sound goes (`where_words`), whose PC's words stand beside it.
+        ("src/chat_ui/call_strip.rs", 2, "the Mac's words of the strip of a spoken call: where the voice is recognized, and the note that says where it goes; a PC's strip says the words of Windows (`voice::call::windows_pane`, `where_words`)"),
         ("src/chat_ui/notes/closed_folder.rs", 1, "`OPEN_SETTINGS` is the one button of that note, which only a Mac is ever shown"),
         ("src/empty_steps.rs", 1, "`Empty::ThreadNoAgent` holds the first screen's key of the sentence that the field of a Thread with no agent says: `welcome::plan::none_found` says it once for each system (a PC's is `this PC`), and the copy here is what the tests of the table read"),
         ("src/import.rs", 2, "`Source::Terminal` is named `Terminal.app` as the Mac's own program is called, and the line that says no settings were found lists the programs that were looked for as each is named, Windows Terminal among them"),

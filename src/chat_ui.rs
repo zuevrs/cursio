@@ -1858,6 +1858,8 @@ pub struct ChatView {
     call_field: Option<call_field::CallField>,
     /// The press on Edit asked for the keyboard in that field, which is there when the conversation has answered.
     call_focus_pending: bool,
+    /// The explanation before a first call is open: it is behind a press on `Details`, and one row without it.
+    call_details: bool,
     /// When the words of the field last changed: a Backspace on the empty field that comes at once after the one that emptied it is the repeat of that held key, and does not
     /// take a chip off the row (`take_back_chip`).
     last_typed: Option<Instant>,
@@ -2803,6 +2805,7 @@ impl ChatView {
             call_held: std::rc::Rc::new(std::cell::Cell::new(false)),
             call_field: None,
             call_focus_pending: false,
+            call_details: false,
             last_typed: None,
             field_as_text: false,
             fold_refused: false,

@@ -52,6 +52,11 @@ pub fn said(capture: CaptureId, words: &str) -> Input {
     Input::Heard { capture, heard: Heard::Said(words.into()) }
 }
 
+/// A reading of the microphone's loudness, which the tap hands on about fifteen times a second.
+pub fn level(capture: CaptureId, level: f32) -> Input {
+    Input::Heard { capture, heard: Heard::Level(level) }
+}
+
 /// The order of a conversation, run against a clock of its own.
 pub struct Bench {
     pub m: Machine,

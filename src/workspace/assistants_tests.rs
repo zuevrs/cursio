@@ -165,8 +165,10 @@ fn a_person_with_no_assistant_has_no_row_no_list_and_no_agent_started(cx: &mut T
     assert_eq!(counts(cx, &ws), before, "looking opened no tab and started no agent");
 }
 
+// MENDED TO THE NEW FACT: the sheet used to open nothing when it made an assistant. `Create & open` is what the person presses now, and it opens the new assistant's Thread (one more tab and pane, no
+// message sent); the agent that is ready and the one Project that the window knows are chosen before the person has touched the sheet.
 #[gpui_kit::test]
-fn the_sheet_makes_a_personal_assistant_and_one_of_a_project_and_opens_nothing(cx: &mut TestAppContext) {
+fn the_sheet_makes_a_personal_assistant_and_one_of_a_project_and_opens_its_thread_with_nothing_sent(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (opened, store) = scene(cx, "sheet", &[(TAB, "one")]);
     let (_guard, handle, ws, _clock) = opened;
@@ -180,7 +182,8 @@ fn the_sheet_makes_a_personal_assistant_and_one_of_a_project_and_opens_nothing(c
     assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.is_some()), "the sheet is open");
     assert_eq!(store.read().active().count(), 0, "nothing is made by opening it");
     arrived(cx, handle, "assistant-sheet");
-    click(cx, handle, "assistant-sheet", "assistant-sheet-agent-claude");
+    let chosen = ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().map(|sheet| (sheet.fields.agent.clone(), sheet.fields.folders.clone())));
+    assert_eq!(chosen, Some(("claude".to_string(), vec![root.clone()])), "the one agent that is ready and the one Project that the window knows are already chosen");
     with(cx, handle, &ws, |ws, window, cx| {
         let name = ws.assistants.sheet.as_ref().expect("the sheet is open").name.clone();
         name.update(cx, |field, cx| field.type_text("Mira", window, cx));
@@ -192,15 +195,17 @@ fn the_sheet_makes_a_personal_assistant_and_one_of_a_project_and_opens_nothing(c
     let kept = store.read();
     let mira = kept.active().find(|one| one.name == "Mira").expect("Mira is kept");
     assert!(matches!(mira.scope, Scope::Personal) && mira.talks.agent == "claude", "a personal assistant that talks with the agent that was chosen");
+    assert_eq!(mira.allowed.iter().map(|allowed| allowed.root.clone()).collect::<Vec<_>>(), [root.to_string_lossy().to_string()], "allowed in the one Project that was shown, and in no other");
+    assert!(mira.bindings.is_empty(), "no conversation is tied before the agent has named its own");
     assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.is_none()), "the sheet is gone");
-    assert_eq!(counts(cx, &ws), before, "saving opened no Thread and started no agent");
+    assert_eq!(counts(cx, &ws), (before.0 + 1, before.1 + 1), "Create & open opens its Thread: one tab, one pane");
+    assert_eq!(ws.read_with(cx, |ws, cx| ws.assistant_in_front(cx)), Some(mira.id.clone()), "and the Thread in front is the assistant's own");
 
-    // One Project's own: the Project is chosen from the list, and it is the only one it opens in.
+    // One Project's own: the details say so, and the Project is the one that was chosen.
     with(cx, handle, &ws, |ws, window, cx| ws.run_command(crate::palette::Command::NewAssistant, window, cx));
     arrived(cx, handle, "assistant-sheet");
-    click(cx, handle, "assistant-sheet", "assistant-sheet-agent-claude");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-more");
     click(cx, handle, "assistant-sheet", "assistant-sheet-project");
-    click(cx, handle, "assistant-sheet", "assistant-sheet-folder-0");
     with(cx, handle, &ws, |ws, window, cx| {
         let name = ws.assistants.sheet.as_ref().expect("the sheet is open").name.clone();
         name.update(cx, |field, cx| field.type_text("Kit", window, cx));
@@ -210,7 +215,7 @@ fn the_sheet_makes_a_personal_assistant_and_one_of_a_project_and_opens_nothing(c
     let kept = store.read();
     let kit = kept.active().find(|one| one.name == "Kit").expect("Kit is kept");
     assert!(matches!(kit.scope, Scope::Project { .. }) && kit.allowed.len() == 1, "an assistant of one Project, allowed in that one");
-    assert_eq!(counts(cx, &ws), before, "and still nothing opened");
+    assert_eq!(counts(cx, &ws), (before.0 + 2, before.1 + 2), "and its Thread is opened as well");
 }
 
 #[gpui_kit::test]
@@ -346,7 +351,8 @@ fn an_assistant_that_is_allowed_in_no_project_asks_for_one_and_a_stale_sheet_is_
     let (_guard, handle, ws, _clock) = opened;
     let id = store.create(personal("Wren")).expect("made");
     changed(cx, &ws);
-    assert_eq!(decided(cx, &ws, id.as_str()), "allow", "a personal assistant works in the Projects that are allowed to it: with none, the sheet is where one is allowed");
+    // MENDED: the press used to open the sheet, where one was allowed among everything else. It opens the card that asks which Project, and nothing is allowed until the person says so.
+    assert_eq!(decided(cx, &ws, id.as_str()), "allow", "a personal assistant works in the Projects that are allowed to it: with none, the card asks which one");
 
     // A sheet that was opened, and an assistant that was changed from somewhere else meanwhile: the save is refused and nothing of the other change is lost.
     with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(id.clone()), window, cx));

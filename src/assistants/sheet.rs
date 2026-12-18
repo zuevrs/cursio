@@ -14,7 +14,7 @@ use super::names;
 use super::record::{Allowed, Assistant, Draft, Scope, Seat};
 use super::snapshot::Snapshot;
 use super::store::Store;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Which assistant a sheet is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +110,12 @@ impl Fields {
         }
     }
 
+    /// The first thing that is missing for what `form` saves: what `missing` says, and for a NEW assistant of either kind a Project too, for one that is allowed nowhere cannot be opened and the
+    /// person would have to find that out afterwards. A change of one that has none is not refused for it: taking every Project back is a thing a person may mean.
+    pub fn missing_in(&self, form: &Form) -> Option<Missing> {
+        self.missing().or_else(|| (matches!(form, Form::New) && self.folders.is_empty()).then_some(Missing::Project))
+    }
+
     /// The agent that it talks with and the one that does its work, where that is another one: the same agent with the same model is the one agent.
     fn seats(&self) -> (Seat, Option<Seat>) {
         let talks = seat_of(&self.agent, &self.model);
@@ -150,6 +156,26 @@ pub fn save(store: &Store, form: &Form, fields: &Fields, host: &str) -> Result<A
     store.change(|snapshot, now| match form {
         Form::New => snapshot.create(fields.draft(host, now)?, now),
         Form::Edit { id, seen } => change(snapshot, id, *seen, fields, now).map(|()| id.clone()),
+    })
+}
+
+/// Allows ONE Project to a personal assistant that is kept, and changes nothing else of it: the answer to "choose a Project for it" where it has none. The folder is looked at now
+/// (`boundary::grant`), and an assistant that is already allowed there is left as it is. A Project's own assistant has its one Project for good, and one that was put away is not allowed
+/// anything until it is brought back.
+pub fn allow(store: &Store, id: &AssistantId, folder: &Path) -> Result<AssistantId, Fault> {
+    store.change(|snapshot, now| {
+        let before = snapshot.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?.clone();
+        if !before.is_active() {
+            return Err(Fault::Archived(id.clone()));
+        }
+        if before.scope != Scope::Personal {
+            return Err(Fault::Scope("a Project's assistant has its one Project: it is not allowed in another"));
+        }
+        let want = boundary::grant(&before.host, folder, now).map_err(Fault::Place)?;
+        if !before.allowed.iter().any(|have| have.project == want.project) {
+            snapshot.grant(id, before.revision, want, now)?;
+        }
+        Ok(id.clone())
     })
 }
 

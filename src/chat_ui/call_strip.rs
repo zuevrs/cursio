@@ -45,7 +45,7 @@ pub(super) struct Plan {
     pub(super) sign: Sign,
     /// The sentence of the head: the stage the conversation is at.
     pub(super) title: String,
-    /// The quiet line after it: whom the conversation is with.
+    /// The quiet line after it: whom the conversation is with. A head that says what went wrong has none: its words and its ways have the room, and the agent is named in the field beside it.
     pub(super) note: String,
     /// The line under the head: what is heard, what is read, what did not go, or what to do now. Empty for a call that is ready and is talked to by a held key or button: one row.
     pub(super) said: String,
@@ -113,6 +113,27 @@ fn editable(snapshot: &Snapshot) -> bool {
     }
 }
 
+/// The notice of a talk that did not work, while the conversation is ready for the next one and holds no words that did not go. It is the head of the strip in place of the stage word, so that
+/// the stage and what happened never disagree (`Ready` over `Nothing was heard`); the way that talks again says that it tries again, and what the microphone gave, where it gave nothing, comes with
+/// the way to look at it.
+fn talk_trouble(snapshot: &Snapshot) -> Option<&Notice> {
+    match (&snapshot.notice, snapshot.phase) {
+        (
+            Some(notice @ (Notice::NoSound | Notice::Faint | Notice::HeardNothing | Notice::Silence | Notice::TooShort | Notice::DidNotFinish | Notice::Failed(_))),
+            Phase::Idle,
+        ) if snapshot.kept.is_none() && !snapshot.ask_waits => Some(notice),
+        _ => None,
+    }
+}
+
+/// What the head says of a talk that did not work, and the line under it where there is more to say than the head can: a failure says what failed.
+fn trouble_words(notice: &Notice, agent: &str) -> (String, String) {
+    match notice {
+        Notice::Failed(why) if !why.trim().is_empty() => (tr!("Listening failed").to_string(), why.trim().to_string()),
+        other => (call_panel::notice_words(other, agent), String::new()),
+    }
+}
+
 /// The ways on while a conversation goes: what the stage asks for, the one that goes on, and the end last.
 fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
     let ended = matches!(snapshot.phase, Phase::Ended(_));
@@ -158,7 +179,12 @@ fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
         ways.push(way("call-open-access", by_system(|| tr!("Allow in System Settings"), || tr!("Allow in Settings")), CallPanelEvent::OpenAccess));
     }
     let main = call::main_of(snapshot);
-    let words = call_panel::main_words(main, snapshot.mode);
+    // After a talk that did not work the way that talks again says that it tries again, and where the microphone gave nothing there stands beside it the way to look at it.
+    let trouble = talk_trouble(snapshot).filter(|_| matches!(main, Main::HoldToTalk | Main::Listen));
+    if matches!(trouble, Some(Notice::NoSound | Notice::Faint)) {
+        ways.push(way("call-check-mic", tr!("Check mic"), CallPanelEvent::OpenAccess));
+    }
+    let words = if trouble.is_some() { tr!("Try again") } else { call_panel::main_words(main, snapshot.mode) };
     // While a message is put together the way that goes on is the one that sends it: the microphone is a quiet way beside it.
     let goes_on = |event: Option<CallPanelEvent>| Pressing { probe: "call-main", label: words, event, main: !editing, danger: false };
     match main {
@@ -294,6 +320,31 @@ fn draft_words() -> &'static str {
     tr!("What you have typed in the field stays as it is.")
 }
 
+/// Where the voice is recognized, in a few words, for the row that begins a call: the sound goes there, and the words go to the Thread as a message.
+fn where_words(place: Where) -> Option<&'static str> {
+    match place {
+        Where::OnThisMac => Some(tr!("On this Mac")),
+        Where::AppleServers => Some(tr!("Apple servers")),
+        // The two places that only Windows makes (`Place::OnThisPc`, `Place::Microsoft`) stand where the build has them.
+        #[cfg(any(windows, test))]
+        Where::OnThisPc => Some(tr!("On this PC")),
+        #[cfg(any(windows, test))]
+        Where::Microsoft => Some(tr!("Microsoft online")),
+        Where::Nowhere | Where::Checking => None,
+    }
+}
+
+/// The row that begins a call says whom it is with and, in a few words, where the voice is recognized and in which language: what a person looks for before they speak. The rest is behind
+/// `Details`.
+fn intro_note(model: &Model, place: Where, language: &str) -> String {
+    let mut parts = vec![place_of(model)];
+    parts.extend(where_words(place).map(str::to_string));
+    if !language.trim().is_empty() {
+        parts.push(language.trim().to_string());
+    }
+    parts.join(" \u{b7} ")
+}
+
 /// What the strip is made of for this conversation at this width.
 pub(super) fn plan(model: &Model, width: f32) -> Plan {
     match &model.what {
@@ -332,12 +383,12 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
             Plan {
                 sign: Sign::Wave,
                 title: tr_f!("Talk with {agent}", agent = model.agent),
-                note: place_of(model),
+                note: intro_note(model, *place, language),
                 said,
                 warn: false,
                 ways: vec![
                     Pressing { probe: "call-not-now", label: tr!("Not now"), event: Some(CallPanelEvent::NotNow), main: false, danger: false },
-                    Pressing { probe: "call-begin", label: tr!("Begin"), event: Some(CallPanelEvent::Begin), main: true, danger: false },
+                    Pressing { probe: "call-begin", label: tr!("Start"), event: Some(CallPanelEvent::Begin), main: true, danger: false },
                 ],
                 levels: Vec::new(),
                 live: false,
@@ -345,11 +396,25 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
             }
         }
         What::Call { snapshot } => {
-            let (said, warn) = said_of(model, snapshot, width);
+            let trouble = talk_trouble(snapshot).map(|notice| trouble_words(notice, &model.agent));
+            let (said, warn) = match &trouble {
+                Some((_, why)) => (why.clone(), !why.is_empty()),
+                None => said_of(model, snapshot, width),
+            };
+            let troubled = trouble.is_some();
             Plan {
-                sign: if snapshot.listening && !snapshot.muted { Sign::WaveLive } else { Sign::Wave },
-                title: call_panel::stage_word(snapshot).to_string(),
-                note: whom(model),
+                sign: if troubled {
+                    Sign::Warn
+                } else if snapshot.listening && !snapshot.muted {
+                    Sign::WaveLive
+                } else {
+                    Sign::Wave
+                },
+                title: match trouble {
+                    Some((head, _)) => head,
+                    None => call_panel::stage_word(snapshot).to_string(),
+                },
+                note: if troubled { String::new() } else { whom(model) },
                 said,
                 warn,
                 ways: ways_of(snapshot),
@@ -376,6 +441,10 @@ impl ChatView {
         // A button that was held while the conversation moved on is let go of: nothing is held for a stage that is gone.
         if !holds_to_talk(model.as_ref()) {
             self.call_held.set(false);
+        }
+        // The explanation of a first call is open for that call only: the next one begins as one row again.
+        if !matches!(model.as_ref().map(|model| &model.what), Some(What::Intro { .. })) {
+            self.call_details = false;
         }
         self.call = model;
         cx.notify();
@@ -438,6 +507,8 @@ impl ChatView {
             "call-discard",
             "call-open-access",
             "call-begin",
+            "call-details",
+            "call-check-mic",
             "call-not-now",
             "call-edit",
             "call-send",
@@ -449,6 +520,10 @@ impl ChatView {
         let theme = self.theme;
         let width = self.foot_width();
         let Plan { sign, title, note, said, warn, ways, levels, live, field } = plan(model, width);
+        // Before a first call the row says whom it is with and where the voice goes, and has one way on; the rest of the explanation is one press away, under `Details`. Where the voice cannot be
+        // recognized, or the system is still being read, the words are the whole of the card and are shown.
+        let ready_to_begin = matches!(&model.what, What::Intro { place, .. } if !matches!(place, Where::Checking | Where::Nowhere));
+        let said = if ready_to_begin && !self.call_details { String::new() } else { said };
         let view = cx.entity().downgrade();
         let tell = |event: CallPanelEvent| {
             let view = view.clone();
@@ -456,10 +531,26 @@ impl ChatView {
                 view.update(cx, |this, cx| this.call_pressed(event.clone(), window, cx)).ok();
             }
         };
-        let ways: Vec<Way> = ways
+        let details = ready_to_begin.then(|| {
+            let view = view.clone();
+            let label = if self.call_details { tr!("Hide details") } else { tr!("Details") };
+            Way::new("call-details", label, move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.call_details = !this.call_details;
+                    cx.notify();
+                })
+                .ok();
+            })
+        });
+        let ways: Vec<Way> = details
             .into_iter()
-            .map(|pressing| {
+            .chain(ways.into_iter().map(|pressing| {
                 let way = match pressing.event {
+                    // Before a call the way to put the strip away is the cross, as the dictation's is: the words say it when it is rested on.
+                    Some(event) if ready_to_begin && pressing.probe == "call-not-now" => {
+                        let say = tell(event);
+                        return Way::icon(pressing.probe, assets::CLOSE, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx));
+                    }
                     // The button that talks: the key goes down on the press and up on the release, once each, by the pointer or by Space and Return.
                     None => Way::held(pressing.probe, pressing.label, self.call_held.clone(), tell(CallPanelEvent::TalkDown), tell(CallPanelEvent::TalkUp)),
                     Some(event) => {
@@ -472,7 +563,7 @@ impl ChatView {
                     (_, true) => way.danger(),
                     _ => way,
                 }
-            })
+            }))
             .collect();
         // The chart of the microphone is for a call that is on: the explanation before the first one has nothing to measure, and the room it would take goes to its words.
         let on = matches!(model.what, What::Call { .. });
@@ -485,7 +576,10 @@ impl ChatView {
         });
         // What stands before the head's sentence takes room that the shape of the head does not count: the card is told it is narrower by so much.
         let chart_room = if on { BARS as f32 * dictation_bar::BAR_WIDTH + (BARS - 1) as f32 * dictation_bar::BAR_GAP + thread_card::GAP } else { 0.0 };
-        let mut card = FootCard::new(theme, "chat-call", sign, title).note(note).note_named("chat-call-note").ways(ways).width((width - chart_room).max(0.0));
+        let mut card = FootCard::new(theme, "chat-call", sign, title).ways(ways).width((width - chart_room).max(0.0));
+        if !note.is_empty() {
+            card = card.note(note).note_named("chat-call-note");
+        }
         if let Some(chart) = chart {
             card = card.before(chart);
         }
@@ -505,3 +599,5 @@ impl ChatView {
 mod tests;
 #[cfg(test)]
 mod message_tests;
+#[cfg(test)]
+mod trouble_tests;

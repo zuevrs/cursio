@@ -87,16 +87,20 @@ fn choosing_an_assistant_shows_a_card_of_what_would_go_and_nothing_is_started_or
     assert!(store.read().get(&id).is_some_and(|one| one.bindings.is_empty()), "no conversation was tied to it");
 }
 
+// MENDED TO THE NEW FACT: `@Mira` with nothing else written used to be refused with `There is nothing to hand over`. It asks for the conversation with her now: no card, nothing handed over, and her
+// Thread is opened as a press on her line opens it.
 #[gpui_kit::test]
-fn nothing_to_hand_over_shows_no_card_and_says_so(cx: &mut TestAppContext) {
+fn naming_an_assistant_with_nothing_else_written_goes_to_its_conversation_and_hands_nothing_over(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
-    let (opened, _store, _root, id) = world(cx, "empty");
+    let (opened, store, _root, id) = world(cx, "empty");
     let (_guard, handle, ws, _clock) = opened;
     let before = counts(cx, &ws);
     let said = handing(&id, "  ", "", &[]);
     with(cx, handle, &ws, |ws, window, cx| ws.show_handover(SOURCE, said.clone(), window, cx));
     assert!(!card_is_open(cx, &ws), "an empty message has nothing to show");
-    assert_eq!(counts(cx, &ws), before);
+    assert_eq!(counts(cx, &ws), (before.0 + 1, before.1 + 1), "her conversation is opened");
+    assert_eq!(ws.read_with(cx, |ws, cx| ws.assistant_in_front(cx)), Some(id.clone()), "and it is in front");
+    assert!(store.read().get(&id).is_some_and(|one| one.bindings.is_empty()), "nothing was tied to her by that");
 }
 
 #[gpui_kit::test]

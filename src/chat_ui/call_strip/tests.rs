@@ -202,13 +202,20 @@ fn what_waits_on_the_screen_is_shown_as_a_warning_with_no_way_that_answers_it() 
     }
 }
 
+// MENDED TO THE NEW FACT: a notice of a talk that did not work used to stand under a head that still said `Ready`. At rest it is the head now, in place of the stage word (`call_strip::talk_trouble`);
+// where the conversation is at another stage (the agent at work) it is still a warning under the head.
 #[test]
 fn a_notice_is_shown_as_a_warning_in_the_words_of_the_window() {
     let mut told = snapshot(Phase::Idle);
     told.notice = Some(Notice::HeardNothing);
-    let plan = plan(&model(told), 780.0);
-    assert!(plan.warn);
-    assert_eq!(plan.said, call_panel::notice_words(&Notice::HeardNothing, "Codex"));
+    let at_rest = plan(&model(told), 780.0);
+    assert_eq!(at_rest.title, call_panel::notice_words(&Notice::HeardNothing, "Codex"));
+    assert!(at_rest.said.is_empty() && at_rest.sign == Sign::Warn, "the head says what happened and nothing is said under it");
+    let mut at_work = snapshot(Phase::Waiting);
+    at_work.notice = Some(Notice::HeardNothing);
+    let at_work = plan(&model(at_work), 780.0);
+    assert!(at_work.warn);
+    assert_eq!(at_work.said, call_panel::notice_words(&Notice::HeardNothing, "Codex"));
 }
 
 #[test]

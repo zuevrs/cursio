@@ -114,6 +114,10 @@ pub enum Notice {
     /// Nothing is listened to, because what is said could not be sent: the Thread would refuse it for this reason. A question of the agent that
     /// waits on the screen is one of them: what is said does not answer it.
     Cannot(Refusal),
+    /// The microphone gave no sound while the talk was open: nothing came from it, or all of it was silence. A fact about the microphone and what stands between it and Cursio, not about the person.
+    NoSound,
+    /// There was sound, and so little of it that a recognizer takes no words from it.
+    Faint,
 }
 
 /// How a turn that had no reply to read ended.

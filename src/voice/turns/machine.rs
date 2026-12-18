@@ -19,12 +19,13 @@
 use super::barge::{Limit, Sound};
 use super::clean;
 use super::echo;
+use super::evidence::Evidence;
 use super::ids::{Binding, CaptureId, Call, SpeechId, TurnId};
 use super::message::Message;
 use super::reply::Seen;
 use super::state::*;
 use super::thread::{listen_verdict, offered, verdict, verdict_by};
-use crate::speech::Heard;
+use crate::speech::{Heard, Trouble};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -102,6 +103,10 @@ pub enum Input {
     Send,
     /// The last words of the talk were for something else and that has done with them (`Overhear`): the talk ends as one that sent nothing, and the person is told nothing of it.
     Overheard { capture: CaptureId },
+    /// The system will not let Cursio listen, and says why: nothing was opened. The conversation stands still, where the leave can be given, until the person goes on.
+    Refused { capture: CaptureId, why: String },
+    /// The talk was ended before its microphone was ever opened (the voice was still being said): it ends as one that heard nothing, and nothing is told of the microphone.
+    Unheard { capture: CaptureId },
 }
 
 /// What the conversation asks for.
@@ -151,6 +156,10 @@ struct Cap {
     stopped: Option<Instant>,
     /// Hands-free: when the phrase goes if it is not cancelled or gone on with, and what it was when it began to wait.
     grace: Option<(Instant, String)>,
+    /// What the microphone's loudness was while this talk was open: what a talk that ends with no words is told by (`evidence`).
+    evidence: Evidence,
+    /// The microphone was never opened for this talk, so what it gave is not known to be anything.
+    unopened: bool,
 }
 
 /// The message that was handed to the Thread, and what is known of it.
@@ -202,6 +211,8 @@ pub struct Machine {
     reopen_at: Option<Instant>,
     /// When this stretch of hands-free listening began, for the silence that ends it.
     listening_since: Option<Instant>,
+    /// What the microphone gave over that stretch, which runs through the talks that the recognizer ends by itself and is begun again.
+    stretch: Evidence,
     cap: Option<Cap>,
     levels: VecDeque<f32>,
     captures: u32,
@@ -258,6 +269,7 @@ impl Machine {
             armed: false,
             reopen_at: None,
             listening_since: None,
+            stretch: Evidence::default(),
             cap: None,
             levels: VecDeque::new(),
             captures: 0,
@@ -412,6 +424,8 @@ impl Machine {
             Input::Edited { text, caret, composing } => self.edited(&text, caret, composing),
             Input::Send => self.send(now, &mut fx),
             Input::Overheard { capture } => self.overheard(capture, now, &mut fx),
+            Input::Refused { capture, why } => self.refused(capture, why, now, &mut fx),
+            Input::Unheard { capture } => self.unheard(capture, now, &mut fx),
         }
         self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
@@ -687,10 +701,16 @@ impl Machine {
     fn begin_capture(&mut self, held: bool, now: Instant) -> CaptureId {
         self.captures += 1;
         let id = CaptureId::new(self.call, self.captures);
-        self.cap = Some(Cap { id, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None });
+        self.cap = Some(Cap { id, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false });
         self.levels.clear();
         self.reopen_at = None;
-        self.listening_since.get_or_insert(now);
+        if matches!(self.notice, Some((Notice::NoSound | Notice::Faint, _))) {
+            self.notice = None;
+        }
+        if self.listening_since.is_none() {
+            self.listening_since = Some(now);
+            self.stretch = Evidence::default();
+        }
         self.listening_phase();
         id
     }
@@ -738,7 +758,9 @@ impl Machine {
                 self.commit(text, now, fx)
             }
             None => {
-                self.tell(Notice::HeardNothing, now);
+                // What it comes to is what the microphone gave, and nothing is guessed: no sound, too little of it, or sound and no words (`evidence`). A microphone that was never opened gave nothing to read.
+                let notice = if cap.unopened { Notice::HeardNothing } else { cap.evidence.without_words(now.saturating_duration_since(cap.opened)) };
+                self.tell(notice, now);
                 self.rest(now, Duration::ZERO);
             }
         }
@@ -758,6 +780,10 @@ impl Machine {
                     self.levels.pop_front();
                 }
                 self.levels.push_back(level.clamp(0.0, 1.0));
+                self.stretch.note(level);
+                if let Some(cap) = self.cap.as_mut() {
+                    cap.evidence.note(level);
+                }
             }
             Heard::Words(words) => self.words(words, now),
             Heard::Said(text) => self.said(text, now, fx),
@@ -771,6 +797,10 @@ impl Machine {
         let words = squeezed(&words);
         if words == cap.words {
             return;
+        }
+        if !words.is_empty() {
+            cap.evidence.note_words();
+            self.stretch.note_words();
         }
         cap.words = words;
         cap.words_at = now;
@@ -822,7 +852,11 @@ impl Machine {
         };
         // A recognizer that gave up on silence says so as a failure. Hands-free, with nothing heard in a stretch that was long enough to be a wait
         // and not a fault, that is only the quiet that it listens through: it begins again.
-        let quiet = self.mode == Mode::HandsFree && cap.words.is_empty() && now.saturating_duration_since(cap.opened) >= Duration::from_secs(2);
+        let open = now.saturating_duration_since(cap.opened);
+        let quiet = self.mode == Mode::HandsFree && cap.words.is_empty() && open >= Duration::from_secs(2);
+        // A recognizer that heard no speech says so as a failure: it is no fault of the Mac, and it is told by what the microphone gave (`evidence`), as a talk that ended with no words is.
+        let nothing_said = cap.words.is_empty() && Trouble::told(&why) == Trouble::NoSpeech;
+        let evidence = cap.evidence;
         self.adopted_failed(id, &why);
         self.drop_capture(fx);
         if quiet && self.phase == Phase::Listening {
@@ -830,9 +864,32 @@ impl Machine {
             self.reopen_at = Some(now);
             return;
         }
-        self.tell(Notice::Failed(why), now);
+        self.tell(if nothing_said { evidence.without_words(open) } else { Notice::Failed(why) }, now);
         self.armed = false;
         self.rest(now, Duration::ZERO);
+    }
+
+    /// The talk was ended before its microphone was opened: it ends as one that heard nothing, and the microphone is not blamed.
+    fn unheard(&mut self, id: CaptureId, now: Instant, fx: &mut Vec<Effect>) {
+        if let Some(cap) = self.cap.as_mut().filter(|cap| cap.id == id) {
+            cap.unopened = true;
+        }
+        self.heard(id, Heard::Said(String::new()), now, fx);
+    }
+
+    /// The system will not let Cursio listen, and said why in its own words: they are what is told, nothing was opened, and the conversation stands still where the leave can be given
+    /// (`Pause::Permission`, whose strip has the way to it) until the person goes on. It is not a fault of the microphone and it is not a talk that heard nothing.
+    fn refused(&mut self, id: CaptureId, why: String, now: Instant, fx: &mut Vec<Effect>) {
+        if self.is_watch(id) {
+            return self.watch_lost(why, fx);
+        }
+        if self.cap.as_ref().is_none_or(|cap| cap.id != id) {
+            self.ignored += 1;
+            return;
+        }
+        self.adopted_failed(id, &why);
+        self.tell(Notice::Failed(why), now);
+        self.pause(Pause::Permission, now, fx);
     }
 
     fn access_asked(&mut self, id: CaptureId, now: Instant) {
@@ -1283,9 +1340,11 @@ impl Machine {
                     }
                     self.phase = Phase::Pending;
                 } else if !spoke && self.listening_since.is_some_and(|since| now.saturating_duration_since(since) >= t.silence_limit) {
+                    let open = self.listening_since.map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+                    let notice = self.stretch.without_speech(open);
                     self.drop_capture(fx);
                     self.armed = false;
-                    self.tell(Notice::Silence, now);
+                    self.tell(notice, now);
                     self.rest(now, Duration::ZERO);
                 }
             }
@@ -1372,7 +1431,8 @@ impl Machine {
     }
 
     fn tell(&mut self, notice: Notice, now: Instant) {
-        let sticky = matches!(notice, Notice::NotSent(_) | Notice::Uncertain);
+        // Words that were kept wait for the person, and so does a microphone that gave nothing to hear: what to do about it is not taken away after a few seconds. The next talk clears it.
+        let sticky = matches!(notice, Notice::NotSent(_) | Notice::Uncertain | Notice::NoSound | Notice::Faint);
         let until = (!sticky).then_some(now + self.cfg.timing.notice);
         self.notice = Some((notice, until));
     }

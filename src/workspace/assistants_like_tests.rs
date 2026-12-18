@@ -57,9 +57,18 @@ fn a_sheet_made_like_an_assistant_has_its_role_and_agent_and_none_of_its_ties_an
     with(cx, handle, &ws, |ws, window, cx| ws.save_assistant_sheet(window, cx));
     assert!(held(cx, &ws).is_some(), "a Project's assistant with no Project is refused, and the sheet stays");
     assert_eq!(store.read().all().len(), 1, "nothing was made by the refusal");
+    // MENDED TO THE NEW FACT: a personal assistant with no Project used to be made, and it could not be opened anywhere. A new assistant of either kind needs a Project now, so the same
+    // refusal stands for it, and what is made is made with the one Project that the person chose.
     with(cx, handle, &ws, |ws, window, cx| {
         let sheet = ws.assistants.sheet.as_mut().expect("the sheet is open");
         sheet.fields.reach = Reach::Personal;
+        ws.save_assistant_sheet(window, cx);
+    });
+    assert!(held(cx, &ws).is_some(), "a personal assistant with no Project is refused as well, and the sheet stays");
+    assert_eq!(store.read().all().len(), 1, "nothing was made by that refusal either");
+    with(cx, handle, &ws, |ws, window, cx| {
+        let sheet = ws.assistants.sheet.as_mut().expect("the sheet is open");
+        sheet.fields.folders = vec![root.clone()];
         ws.save_assistant_sheet(window, cx);
     });
     assert!(held(cx, &ws).is_none(), "made: the sheet is gone");
@@ -68,9 +77,13 @@ fn a_sheet_made_like_an_assistant_has_its_role_and_agent_and_none_of_its_ties_an
     let wren = after.active().find(|one| one.name == "Wren").expect("Wren is kept");
     assert_ne!(wren.id, source, "an identity of its own");
     assert_eq!((wren.role.as_str(), wren.talks.agent.as_str()), ("reviews diffs", "claude"));
-    assert!(wren.bindings.is_empty() && wren.allowed.is_empty(), "no conversation of the source's and no Project: nothing was given to it that the person did not give");
+    assert!(wren.bindings.is_empty(), "no conversation of the source's: nothing was given to it that the person did not give");
+    assert_eq!(wren.allowed.iter().map(|allowed| allowed.root.clone()).collect::<Vec<_>>(), [root_text], "and the one Project that the person chose");
     assert_eq!(after.get(&source), before.get(&source), "the source is as it was");
-    assert_eq!(counts(cx, &ws), panes, "and nothing was opened or started");
+    // MENDED TO THE NEW FACT: Create & open opens the Thread of what it made where its agent can start on the Mac that runs this test: one tab and one pane, or none where it cannot. The test does not
+    // decide which Mac that is, and in neither case is anything sent.
+    let (tabs, here) = counts(cx, &ws);
+    assert!((tabs, here) == panes || (tabs, here) == (panes.0 + 1, panes.1 + 1), "at most the one Thread of what was made: {:?} from {panes:?}", (tabs, here));
 }
 
 #[gpui_kit::test]
@@ -82,7 +95,9 @@ fn a_sheet_from_picked_messages_has_the_proposed_role_and_chooses_nothing_else_a
     with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet_from_messages("triages bug reports".into(), 2, window, cx));
     let (fields, began) = held(cx, &ws).expect("the sheet is open");
     assert_eq!(fields.role, "triages bug reports");
-    assert!(fields.name.is_empty() && fields.agent.is_empty() && fields.model.is_empty() && fields.works_agent.is_empty(), "no name and no agent are chosen for the person");
+    // MENDED TO THE NEW FACT: the sheet used to choose no agent at all. Where an agent is ready here the sheet now starts with it chosen (the one of the Thread in front, else the first that is ready),
+    // so that Create has nothing to ask but a name; what the person did not choose is still the name, the model and the agent that does the work.
+    assert!(fields.name.is_empty() && fields.model.is_empty() && fields.works_agent.is_empty(), "no name and no model are chosen for the person");
     assert_eq!(began, Some(Began::Messages { picked: 2 }));
 
     // Create without a name or an agent says what is missing and makes nothing.

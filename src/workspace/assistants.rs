@@ -54,7 +54,7 @@ pub(super) enum Act {
     Begin { name: String, id: AssistantId, entry: catalogue::Entry, line: String, cleared: Cleared, talks: Seat },
     /// It was put away: it is brought back, and nothing opens.
     Restore { id: AssistantId, revision: u64 },
-    /// It is allowed in no Project: the sheet is where one is allowed.
+    /// It is allowed in no Project: the card asks which one, and the Thread opens once it is allowed.
     Allow(AssistantId),
     /// Its agent cannot be used: what is the matter, and the one thing to do about it.
     Repair { words: String, id: AssistantId, next: Next, key: String },
@@ -85,6 +85,10 @@ pub(super) struct Here {
     seen: RefCell<Seen>,
     /// The sheet that makes or changes one, while it is open (`assistant_sheet.rs`).
     pub(super) sheet: Option<super::assistant_sheet::Sheet>,
+    /// The card that asks which Project an assistant that has none may work in, while it is open (`assistant_allow.rs`).
+    pub(super) allow: Option<super::assistant_allow::Card>,
+    /// Where the press on a line of the sidebar was, for as long as what it asked is being decided: a card that the press opens stands over it.
+    pub(super) asked_at: Option<gpui_kit::Point<gpui_kit::Pixels>>,
     /// The card of what would be handed to an assistant, while it is open (`handover_card.rs`).
     pub(super) handing: Option<super::handover_card::Card>,
     /// The card of what an assistant keeps in mind and what it did in the background, while it is open (`assistant_notes.rs`).
@@ -103,6 +107,8 @@ impl Here {
             store: Store::here(),
             seen: RefCell::default(),
             sheet: None,
+            allow: None,
+            asked_at: None,
             handing: None,
             notes: super::assistant_notes::Notes::new(),
             pending: Vec::new(),
@@ -483,13 +489,14 @@ impl Workspace {
                 Said::Shown
             }
             Act::Allow(id) => {
-                // It has no Project to work in: the sheet is where one is allowed.
-                self.open_assistant_sheet(Some(id), window, cx);
-                let words = tr!("It can work only in a Project that you allow: choose one").to_string();
-                if let Some(sheet) = self.assistants.sheet.as_mut() {
-                    sheet.fault = Some(words.clone());
+                // It has no Project to work in: a card over the line that was pressed asks which one, and its Thread opens once the person has allowed it. The sheet that changes it is not opened: the
+                // person asked for the conversation and not for a change. Where the window lists no Project there is nothing to choose, and that is said.
+                let anchor = self.assistants.asked_at.take();
+                if self.open_assistant_allow(id, anchor, window, cx) {
+                    Said::Shown
+                } else {
+                    self.assistant_cannot(tr!("No Project yet: open a folder first").to_string(), cx)
                 }
-                Said::Refused(words)
             }
             Act::Repair { words, id, next, key } => {
                 let said = self.assistant_cannot(words, cx);

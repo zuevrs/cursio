@@ -136,7 +136,13 @@ impl Workspace {
         let Some(id) = AssistantId::parse(&handing.assistant) else { return };
         let parcel = parcel_of(&handing);
         if parcel.is_empty() {
-            self.say_here(stop_words(&Stop::Empty, "", ""), true, cx);
+            // Only the name was written: `@ada` asks for the conversation with it, and nothing is handed over. It opens as a press on its line opens it (a Project to allow is asked, an agent
+            // that cannot be used is mended), and the word that named it leaves the field that it was typed in, where that field still says what it said. What else was written there stays.
+            if matches!(self.talk_to_assistant(&handing.assistant, window, cx), Said::Opened | Said::Went)
+                && let Some(from) = self.panes.get(&pane).and_then(|found| found.chat.clone())
+            {
+                from.update(cx, |from, cx| from.hand_over_done(&handing, window, cx));
+            }
             return;
         }
         match self.handover_now(pane, &id, cx, |snapshot, folder, facts| handover::show(snapshot, &id, "", folder, parcel, facts)) {

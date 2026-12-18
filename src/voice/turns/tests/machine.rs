@@ -326,6 +326,8 @@ fn hands_free_gives_up_after_a_stretch_of_silence() {
     let mut b = Bench::new(hands_free_config());
     b.at(0, Input::Listen);
     let id = b.id();
+    // MENDED TO THE NEW FACT: a stretch in which the microphone gave no reading at all is told as no sound (`evidence`), not as a quiet room. The room here is alive and nobody speaks in it.
+    b.at(500, level(id, 0.05));
     for ms in (1000..30_000).step_by(1000) {
         assert!(b.at(ms, Input::Tick).is_empty());
     }

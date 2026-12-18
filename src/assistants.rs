@@ -68,6 +68,8 @@ pub mod store;
 #[cfg(test)]
 mod agent_tests;
 #[cfg(test)]
+mod allow_tests;
+#[cfg(test)]
 mod binding_tests;
 #[cfg(test)]
 mod boundary_tests;

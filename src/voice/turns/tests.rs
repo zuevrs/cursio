@@ -11,6 +11,7 @@ mod cut_in;
 mod cut_over;
 mod driver;
 mod editing;
+mod evidence;
 pub(crate) mod fixtures;
 mod interplay;
 mod follow_up;
