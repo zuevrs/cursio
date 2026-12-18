@@ -1,5 +1,6 @@
 //! Everything selected and then deleted: a select-all followed by a key that deletes or cuts asks the person as a delete does, in the keys of one action and in two
-//! requests, and so does writing over it (a key that types, a paste, text typed); a secret field refuses every form of it, with a yes or without.
+//! requests, and so does writing over it (a key that types, a paste, text typed); a secret field refuses every form of it, with a yes or without. A part selected by
+//! a motion held with shift is selected as well, and is asked about the same way; once the person has said yes to what takes its place, text is text again.
 
 use super::rig::*;
 use super::*;
@@ -130,24 +131,26 @@ fn the_yes_to_the_delete_empties_the_field_once_and_the_next_delete_is_text_agai
 
 #[test]
 fn nothing_that_is_done_between_takes_the_selection_away_but_the_keys_that_remove_it() {
-    // The element that a request names is the agent's word, and keys go to whatever has the keyboard: a click or typed text aimed at the element of
+    // The element that a request names is the agent's word, and keys go to whatever has the keyboard: a click or a move aimed at the element of
     // the select-all, or at another one, is no proof that the selection is gone, and a delete that follows asks.
+    // Mended to a deliberate change: text typed over the selection is no longer in this list. It asks the person first, as a delete does, and once they
+    // have said yes and it is done it has taken the place of what was selected: that case is `ordinary_typing_after_a_replacement_the_person_agreed_to...`.
     let between = [
         ("a click", json!("click")),
         ("a press", json!("press")),
-        ("text typed", json!({ "kind": "type", "text": "x" })),
         ("a scroll", json!({ "kind": "scroll", "lines": 3 })),
         ("a key that moves the cursor", keys(&["left"])),
         ("a key that shrinks the selection", keys(&["shift-left"])),
+        ("a key that grows the selection", keys(&["shift-end"])),
         ("a copy", keys(&["cmd-c"])),
         ("a second select-all", keys(&["cmd-a"])),
     ];
-    // Text typed over the selection asks the person first (a delete, as the keys that write over it are); once they have said yes and it is done, the selection is still not taken to be gone.
+    // None of these asks: each is let through, as `done` expects.
     for (what, action) in between {
         for aimed_at in ["ref-3", "ref-9"] {
             let mut guard = held_long();
             done(&mut guard, &doing(Op::Act, keys(&["cmd-a"])), NOW + 1);
-            done_with_a_yes(&mut guard, &with(doing(Op::Act, action.clone()), "selector", json!(aimed_at)), NOW + 2);
+            done(&mut guard, &with(doing(Op::Act, action.clone()), "selector", json!(aimed_at)), NOW + 2);
             let delete = doing(Op::Act, keys(&["backspace"]));
             assert!(asks(&mut guard, &delete, &facts(), NOW + 10), "after {what} aimed at {aimed_at}");
         }
@@ -213,19 +216,23 @@ fn a_secret_field_refuses_every_form_of_it_with_a_yes_or_without() {
 
 #[test]
 fn stop_takes_the_question_and_the_yes_of_the_delete_back() {
-    let chain = doing(Op::Act, keys(&["cmd-a", "backspace"]));
+    // Everything selected, and a part selected by a motion held with shift: the same two forms of one deletion.
+    for selecting in [&["cmd-a", "backspace"][..], &["shift-left", "backspace"]] {
+        let chain = doing(Op::Act, keys(selecting));
 
-    let (mut guard, _) = asked(&chain, NOW + 1);
-    assert!(guard.decide(&minimal(Op::Stop), &facts(), NOW + 2).is_allowed());
-    assert!(guard.pending(NOW + 2).is_none(), "the question is taken back");
-    assert_eq!(denied(guard.decide(&chain, &facts(), NOW + 3)), Reason::LeaseEnded);
+        let (mut guard, _) = asked(&chain, NOW + 1);
+        assert!(guard.decide(&minimal(Op::Stop), &facts(), NOW + 2).is_allowed());
+        assert!(guard.pending(NOW + 2).is_none(), "{selecting:?}: the question is taken back");
+        assert_eq!(denied(guard.decide(&chain, &facts(), NOW + 3)), Reason::LeaseEnded, "{selecting:?}");
 
-    let (mut guard, after) = approved(&chain, NOW + 1);
-    assert!(guard.decide(&minimal(Op::Stop), &facts(), after).is_allowed());
-    assert_eq!(denied(guard.decide(&chain, &facts(), after + 1)), Reason::LeaseEnded, "the old lease does not work after Stop");
-    guard.give(Grant { lease: "lease-2".into(), ttl: MOST_LEASE_MS, ..grant() }, after + 2).expect("a new lease is given");
-    let again = with(chain, "lease", json!("lease-2"));
-    assert_eq!(denied(guard.decide(&again, &facts(), after + 3)), Reason::ApprovalNeeded, "the yes did not outlive the lease");
+        let (mut guard, after) = approved(&chain, NOW + 1);
+        assert!(guard.decide(&minimal(Op::Stop), &facts(), after).is_allowed());
+        let old = guard.decide(&chain, &facts(), after + 1);
+        assert_eq!(denied(old), Reason::LeaseEnded, "{selecting:?}: the old lease does not work after Stop");
+        guard.give(Grant { lease: "lease-2".into(), ttl: MOST_LEASE_MS, ..grant() }, after + 2).expect("a new lease is given");
+        let again = with(chain, "lease", json!("lease-2"));
+        assert_eq!(denied(guard.decide(&again, &facts(), after + 3)), Reason::ApprovalNeeded, "{selecting:?}: the yes did not outlive the lease");
+    }
 }
 
 /// Keys that write over everything that is selected: a select-all, and then a key that puts something where the cursor is, in any case, held with what does not make a
@@ -308,7 +315,12 @@ fn text_typed_over_everything_that_an_earlier_request_selected_asks_as_a_delete_
 
         guard.approve(ask.id, Channel::Screen, NOW + 4).expect("the person says yes");
         done(&mut guard, &typing, NOW + 5);
-        assert_eq!(denied(guard.decide(&typing, &facts(), NOW + 6)), Reason::ApprovalNeeded, "{select}: the yes is used up by the doing");
+
+        // Mended to a deliberate change: the text took the place of what was selected, so the same text after it is text again (it used to ask again). The yes is
+        // used up all the same: what is selected anew is asked about anew.
+        assert!(guard.decide(&typing, &facts(), NOW + 6).is_allowed(), "{select}: nothing is selected after the text went in");
+        done(&mut guard, &doing(Op::Act, keys(&[select])), NOW + 7);
+        assert_eq!(denied(guard.decide(&typing, &facts(), NOW + 8)), Reason::ApprovalNeeded, "{select}: selected anew, so asked anew");
     }
 }
 
@@ -372,4 +384,251 @@ fn a_secret_field_is_never_written_over_with_a_yes_or_without() {
     // A yes to the same text in an ordinary field is no yes to it in a secret one.
     let (mut guard, after) = approved(&doing(Op::Act, keys(&["cmd-a", "h"])), NOW + 1);
     assert_eq!(denied(guard.decide(&doing(Op::Act, keys(&["cmd-a", "h"])), &secret, after)), Reason::ProtectedInput);
+}
+
+/// Keys that select a part of what has the keyboard by a motion held with shift, and then take it away or write over it: whatever else the motion is held with,
+/// in any case, with a motion or a copy between, and after a letter.
+const PART_SELECTED_THEN_DESTROYED: &[&[&str]] = &[
+    &["shift-left", "backspace"],
+    &["shift-right", "bs"],
+    &["shift-up", "delete"],
+    &["alt-shift-left", "backspace"],
+    &["cmd-shift-left", "backspace"],
+    &["cmd-shift-up", "cmd-x"],
+    &["ctrl-shift-end", "ctrl-x"],
+    &["shift-home", "h"],
+    &["SHIFT-END", "7"],
+    &["Shift+PageDown", "cmd-v"],
+    &["shift-up", "shift-up", "space"],
+    &["shift-left", "left", "backspace"],
+    &["shift-left", "cmd-c", "backspace"],
+    &["h", "shift-left", "i"],
+    &["cmd-a", "shift-left", "backspace"],
+];
+
+/// Keys that destroy nothing though they select or move: a selection with nothing after it that takes it away, a key that only looks like a selection, and a plain
+/// motion and then a delete, which is text being written.
+const PART_SELECTED_AND_NOT_DESTROYED: &[&[&str]] = &[
+    &["shift-left"],
+    &["shift-left", "shift-right"],
+    &["shift-left", "cmd-c"],
+    &["alt-shift-left", "alt-shift-left", "cmd-c"],
+    &["shift-left", "cmd-s"],
+    &["backspace", "shift-left"],
+    &["left", "backspace"],
+    &["home", "h"],
+    &["shift-tab", "backspace"],
+    &["shift-h", "backspace"],
+    &["cmd-shift-4", "backspace"],
+];
+
+/// What takes away what is selected, or takes its place: the keys that delete, cut, write and paste, and text typed.
+fn what_destroys_a_selection() -> Vec<Value> {
+    vec![
+        keys(&["backspace"]),
+        keys(&["bs"]),
+        keys(&["cmd-x"]),
+        keys(&["ctrl-x"]),
+        keys(&["h"]),
+        keys(&["space"]),
+        keys(&["cmd-v"]),
+        keys(&["tab"]),
+        json!({ "kind": "type", "text": "hello" }),
+    ]
+}
+
+#[test]
+fn a_motion_held_with_shift_selects_and_a_delete_or_writing_that_follows_it_is_a_delete() {
+    for chain in PART_SELECTED_THEN_DESTROYED {
+        assert_eq!(risk_of_keys(chain), Some(Risk::Delete), "{chain:?}");
+    }
+    for chain in PART_SELECTED_AND_NOT_DESTROYED {
+        assert_eq!(risk_of_keys(chain), None, "{chain:?}");
+    }
+    // A move destroys nothing by itself, with shift or without it, and neither does a copy.
+    for alone in [&["shift-left"][..], &["shift-right"], &["alt-shift-up"], &["cmd-shift-end"], &["ctrl-shift-pagedown"], &["left"], &["home"], &["pageup"], &["cmd-c"]] {
+        assert_eq!(risk_of_keys(alone), None, "{alone:?}");
+    }
+}
+
+#[test]
+fn a_part_selected_and_then_deleted_or_written_over_in_one_action_asks_and_is_done_once_for_each_yes() {
+    for chain in PART_SELECTED_THEN_DESTROYED {
+        let mut guard = held_long();
+        let request = doing(Op::Act, keys(chain));
+        assert_eq!(denied(guard.decide(&request, &facts(), NOW + 1)), Reason::ApprovalNeeded, "{chain:?}");
+        assert_eq!(guard.pending(NOW + 1).map(|ask| ask.risk), Some(Risk::Delete), "{chain:?}");
+    }
+    let request = doing(Op::Act, keys(&["shift-left", "backspace"]));
+    let (mut guard, after) = approved(&request, NOW + 1);
+    done(&mut guard, &request, after);
+    assert_eq!(denied(guard.decide(&request, &facts(), after + 1)), Reason::ApprovalNeeded, "the yes is used up by the doing");
+}
+
+#[test]
+fn a_part_selected_in_a_request_of_its_own_asks_for_what_takes_it_away_or_takes_its_place() {
+    for select in ["shift-left", "alt-shift-left", "cmd-shift-up", "shift-end", "ctrl-shift-right", "SHIFT-PAGEDOWN"] {
+        let mut guard = held_long();
+        // The motion alone only moves: it is let through, and so is what follows it before anything is selected.
+        done(&mut guard, &doing(Op::Act, keys(&[select])), NOW + 1);
+        for action in what_destroys_a_selection() {
+            let request = doing(Op::Act, action);
+            assert_eq!(denied(guard.decide(&request, &facts(), NOW + 2)), Reason::ApprovalNeeded, "{select} and then {request}");
+            assert_eq!(guard.pending(NOW + 2).map(|ask| ask.risk), Some(Risk::Delete), "{select} and then {request}");
+        }
+    }
+}
+
+#[test]
+fn ordinary_typing_after_a_replacement_the_person_agreed_to_is_ordinary_until_something_is_selected_anew() {
+    let ordinary = [
+        json!({ "kind": "type", "text": "more" }),
+        keys(&["i"]),
+        keys(&["backspace"]),
+        keys(&["cmd-v"]),
+        keys(&["left"]),
+        keys(&["cmd-c"]),
+    ];
+    for select in ["shift-left", "cmd-a"] {
+        for action in what_destroys_a_selection() {
+            let mut guard = held_long();
+            done(&mut guard, &doing(Op::Act, keys(&[select])), NOW + 1);
+            let request = doing(Op::Act, action);
+            assert_eq!(denied(guard.decide(&request, &facts(), NOW + 2)), Reason::ApprovalNeeded, "{select} and then {request}");
+            done_with_a_yes(&mut guard, &request, NOW + 3);
+
+            // What was selected is gone: what comes next is text again, and is not asked about.
+            for next in &ordinary {
+                let next = doing(Op::Act, next.clone());
+                assert!(guard.decide(&next, &facts(), NOW + 10).is_allowed(), "{select} and {request}, and then {next}");
+            }
+            // A part that is selected anew is a new question, and the yes of the first is spent.
+            done(&mut guard, &doing(Op::Act, keys(&[select])), NOW + 11);
+            let typing = doing(Op::Act, json!({ "kind": "type", "text": "more" }));
+            assert!(asks(&mut guard, &typing, &facts(), NOW + 12), "{select} and {request}, selected anew");
+        }
+    }
+}
+
+#[test]
+fn moves_and_copies_ask_nothing_and_leave_what_is_selected_for_what_follows() {
+    let moves = [
+        ("a click", json!("click")),
+        ("a press", json!("press")),
+        ("a scroll", json!({ "kind": "scroll", "lines": 3 })),
+        ("a key that moves the cursor", keys(&["left"])),
+        ("a key to the end of the line", keys(&["end"])),
+        ("a page up", keys(&["pageup"])),
+        ("a key that grows the selection", keys(&["shift-right"])),
+        ("a key that grows it by a word", keys(&["alt-shift-right"])),
+        ("a copy", keys(&["cmd-c"])),
+    ];
+    for select in ["shift-left", "cmd-a"] {
+        let mut guard = held_long();
+        done(&mut guard, &doing(Op::Act, keys(&[select])), NOW + 1);
+        for (at, (_, action)) in moves.iter().enumerate() {
+            // `done` expects each to be let through: none of them asks.
+            done(&mut guard, &doing(Op::Act, action.clone()), NOW + 2 + at as Millis);
+        }
+        // A move is not taken to end a selection: what destroys it still asks.
+        for action in what_destroys_a_selection() {
+            let request = doing(Op::Act, action);
+            assert!(asks(&mut guard, &request, &facts(), NOW + 50), "{select}, then every move, and then {request}");
+        }
+    }
+}
+
+#[test]
+fn moves_with_nothing_selected_and_the_writing_after_them_are_not_asked_about() {
+    let mut guard = held_long();
+    let steps = [
+        keys(&["left"]),
+        keys(&["home"]),
+        keys(&["pageup"]),
+        keys(&["cmd-c"]),
+        json!({ "kind": "type", "text": "hello" }),
+        keys(&["backspace"]),
+        keys(&["h"]),
+        keys(&["cmd-v"]),
+    ];
+    for (at, action) in steps.into_iter().enumerate() {
+        done(&mut guard, &doing(Op::Act, action), NOW + 1 + at as Millis);
+    }
+}
+
+#[test]
+fn a_secret_field_is_never_written_over_after_a_selection_by_a_motion_held_with_shift() {
+    let secret = found(Target { protected: true, ..Target::plain() });
+    let mut guard = held_long();
+    done(&mut guard, &doing(Op::Act, keys(&["shift-left"])), NOW + 1);
+    let mut refused = what_destroys_a_selection();
+    refused.extend([keys(&["shift-left", "backspace"]), keys(&["shift-left"]), keys(&["cmd-a", "h"])]);
+    for action in refused {
+        let request = doing(Op::Act, action);
+        assert_eq!(denied(guard.decide(&request, &secret, NOW + 2)), Reason::ProtectedInput, "{request}");
+    }
+    assert!(guard.pending(NOW + 2).is_none(), "the person is not asked: it is theirs to type");
+    let typing_a_secret = Facts { protected_input: true, ..facts() };
+    let chain = doing(Op::Act, keys(&["shift-left", "backspace"]));
+    assert_eq!(denied(guard.decide(&chain, &typing_a_secret, NOW + 3)), Reason::ProtectedInput);
+
+    // A yes to the same keys in an ordinary field is no yes to a secret one.
+    let (mut guard, after) = approved(&chain, NOW + 1);
+    assert_eq!(denied(guard.decide(&chain, &secret, after)), Reason::ProtectedInput);
+    assert!(guard.decide(&chain, &facts(), after + 1).is_allowed(), "the yes is still good for the field that was asked about");
+
+    // A part that was selected in an ordinary field is not written over in a secret one by a request of its own.
+    let mut guard = held_long();
+    done(&mut guard, &doing(Op::Act, keys(&["shift-left"])), NOW + 1);
+    let typing = doing(Op::Act, json!({ "kind": "type", "text": "hello" }));
+    assert_eq!(denied(guard.decide(&typing, &secret, NOW + 2)), Reason::ProtectedInput);
+}
+
+#[test]
+fn a_part_selected_by_a_motion_held_with_shift_stays_the_windows_after_the_lease_and_is_not_another_runs() {
+    let mut guard = held_long();
+    done(&mut guard, &doing(Op::Act, keys(&["shift-left"])), NOW + 1);
+    assert!(guard.decide(&minimal(Op::Stop), &facts(), NOW + 2).is_allowed());
+
+    // The person says yes again, to the same window of the same run: what was selected is still selected.
+    guard.give(Grant { lease: "lease-2".into(), ttl: MOST_LEASE_MS, ..grant() }, NOW + 3).expect("a new lease is given");
+    let typing = with(doing(Op::Act, json!({ "kind": "type", "text": "hello" })), "lease", json!("lease-2"));
+    assert_eq!(denied(guard.decide(&typing, &facts(), NOW + 4)), Reason::ApprovalNeeded);
+
+    // Another run of the app has nothing that this one selected.
+    let mut guard = held_long();
+    done(&mut guard, &doing(Op::Act, keys(&["shift-left"])), NOW + 1);
+    assert!(guard.decide(&minimal(Op::Stop), &facts(), NOW + 2).is_allowed());
+    guard.give(Grant { lease: "lease-3".into(), identity: "run-2".into(), ttl: MOST_LEASE_MS, ..grant() }, NOW + 3).expect("a new lease is given");
+    let host = host_with(|window| window.identity = "run-2".into());
+    let typing = with(doing(Op::Act, json!({ "kind": "type", "text": "hello" })), "lease", json!("lease-3"));
+    assert!(guard.decide(&typing, &host, NOW + 4).is_allowed());
+}
+
+#[test]
+fn a_selection_in_one_window_is_not_forgotten_when_something_is_done_in_another() {
+    for select in ["cmd-a", "shift-left"] {
+        let mut guard = held_long();
+        done(&mut guard, &doing(Op::Act, keys(&[select])), NOW + 1);
+        assert!(guard.decide(&minimal(Op::Stop), &facts(), NOW + 2).is_allowed());
+
+        // The person lends another window, and things are done there: that says nothing of what is selected in the first.
+        let second = Grant { lease: "lease-2".into(), window: "window-2".into(), ttl: MOST_LEASE_MS, ..grant() };
+        guard.give(second, NOW + 3).expect("a new lease is given");
+        let elsewhere = host_with(|window| window.id = "window-2".into());
+        for action in [json!("press"), keys(&["h"]), json!({ "kind": "type", "text": "hello" })] {
+            let request = with(with(doing(Op::Act, action), "lease", json!("lease-2")), "window", json!("window-2"));
+            let Verdict::Allow(permit) = guard.decide(&request, &elsewhere, NOW + 4) else { panic!("{request} was expected to be let through") };
+            guard.execute(permit, &elsewhere, NOW + 4).expect("it is done");
+        }
+        let stop = with(minimal(Op::Stop), "lease", json!("lease-2"));
+        assert!(guard.decide(&stop, &elsewhere, NOW + 5).is_allowed());
+
+        // The first window is lent again: what was selected there is still selected.
+        guard.give(Grant { lease: "lease-3".into(), ttl: MOST_LEASE_MS, ..grant() }, NOW + 6).expect("a new lease is given");
+        for action in what_destroys_a_selection() {
+            let request = with(doing(Op::Act, action), "lease", json!("lease-3"));
+            assert!(asks(&mut guard, &request, &facts(), NOW + 7), "{select}, another window worked, and then {request}");
+        }
+    }
 }

@@ -720,10 +720,96 @@ fn text_typed_over_a_selection_that_an_earlier_request_made_asks_the_person_and_
     assert_eq!(done["ok"], true, "{done}");
     assert_eq!(scene.fake.typed().len(), 2);
 
-    // The yes is used up: more text over what may still be selected is asked about again.
+    // Mended to a deliberate change: the text took the place of what was selected, so more text is text again and is not asked about (it used to be asked about
+    // again). The yes is used up all the same: what is selected anew is asked about anew.
     let frame = scene.frame(&grant);
-    assert_eq!(code(&typed_into(&scene, &grant, &frame, "Name", "third")), "needs_approval");
+    let more = typed_into(&scene, &grant, &frame, "Name", "third");
+    assert_eq!(more["ok"], true, "{more}");
+    assert_eq!(scene.fake.typed().len(), 3);
+    assert_eq!(questions(&scene), 1, "the person was asked once, for the one deletion");
+    let frame = scene.frame(&grant);
+    keys_in(&scene, &grant, &frame, "Name", &["cmd-a"]);
+    assert_eq!(code(&typed_into(&scene, &grant, &frame, "Name", "fourth")), "needs_approval");
+    assert_eq!(scene.fake.typed().len(), 3);
+}
+
+#[test]
+fn text_typed_over_a_part_that_a_motion_with_shift_selected_asks_the_person_and_text_after_the_yes_is_text_again() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    // Moving the cursor asks nothing, and writing after it is writing.
+    keys_in(&scene, &grant, &frame, "Name", &["left"]);
+    keys_in(&scene, &grant, &frame, "Name", &["home"]);
+    assert_eq!(keys_that_reached(&scene), 2, "plain moves are let through");
+    let fresh = typed_into(&scene, &grant, &frame, "Name", "first");
+    assert_eq!(fresh["ok"], true, "{fresh}");
+    assert_eq!(questions(&scene), 0);
+    let frame = scene.frame(&grant);
+
+    // A part is selected by a motion held with shift: that is let through as well, and text over it is asked about as a deletion.
+    keys_in(&scene, &grant, &frame, "Name", &["alt-shift-left"]);
+    assert_eq!(keys_that_reached(&scene), 3, "a motion held with shift alone is let through");
+    let asked = typed_into(&scene, &grant, &frame, "Name", "second");
+    assert_eq!(code(&asked), "needs_approval", "{asked}");
+    assert!(asked_why(&scene).is_some_and(|why| why.contains("deletes")), "the person is told what it does");
+    assert_eq!(scene.fake.typed().len(), 1, "nothing went into the field before the yes");
+    let id = scene.question().expect("the person is asked");
+
+    scene.controller.approve(THREAD, &id).expect("their yes is taken");
+    let done = typed_into(&scene, &grant, &frame, "Name", "second");
+    assert_eq!(done["ok"], true, "{done}");
     assert_eq!(scene.fake.typed().len(), 2);
+
+    // The text took the place of what was selected: more text and a delete are text again, and the person is not asked.
+    let frame = scene.frame(&grant);
+    let more = typed_into(&scene, &grant, &frame, "Name", "third");
+    assert_eq!(more["ok"], true, "{more}");
+    let frame = scene.frame(&grant);
+    keys_in(&scene, &grant, &frame, "Name", &["backspace"]);
+    assert_eq!(keys_that_reached(&scene), 4, "a bare delete is let through");
+    assert_eq!(scene.fake.typed().len(), 3);
+    assert_eq!(questions(&scene), 1, "the person was asked once, for the one deletion");
+
+    // A part that is selected anew is a new question: the yes of the first is spent.
+    keys_in(&scene, &grant, &frame, "Name", &["shift-right"]);
+    assert_eq!(code(&typed_into(&scene, &grant, &frame, "Name", "fourth")), "needs_approval");
+    assert_eq!(scene.fake.typed().len(), 3);
+    assert_eq!(questions(&scene), 2);
+}
+
+#[test]
+fn keys_that_write_over_a_part_that_a_motion_with_shift_selected_ask_the_person_and_a_secret_field_is_never_written_over() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    keys_in(&scene, &grant, &frame, "Name", &["shift-up"]);
+    assert_eq!(keys_that_reached(&scene), 1, "the selection alone is let through");
+    for keys in [&["backspace"][..], &["cmd-x"], &["cmd-v"], &["shift-left", "space"], &["h"]] {
+        let asked = keys_in(&scene, &grant, &frame, "Name", keys);
+        assert_eq!(code(&asked), "needs_approval", "{keys:?}: {asked}");
+    }
+    assert_eq!(keys_that_reached(&scene), 1, "no key reached the window unasked");
+    assert!(asked_why(&scene).is_some_and(|why| why.contains("deletes")), "the person is told what it does");
+    let id = scene.question().expect("the person is asked");
+    scene.controller.approve(THREAD, &id).expect("their yes is taken");
+    keys_in(&scene, &grant, &frame, "Name", &["h"]);
+    assert_eq!(keys_that_reached(&scene), 2, "the yes let the keys that were asked about through");
+
+    // They took the place of what was selected: what is written next is writing, and a bare delete is not asked about.
+    let questions_before = questions(&scene);
+    keys_in(&scene, &grant, &frame, "Name", &["i"]);
+    keys_in(&scene, &grant, &frame, "Name", &["backspace"]);
+    assert_eq!(keys_that_reached(&scene), 4);
+    assert_eq!(questions(&scene), questions_before);
+
+    // A secret field is refused whatever it is selected or written with, and the person is not asked.
+    for refused in [
+        keys_in(&scene, &grant, &frame, "Password", &["shift-left"]),
+        keys_in(&scene, &grant, &frame, "Password", &["shift-left", "backspace"]),
+        keys_in(&scene, &grant, &frame, "Password", &["backspace"]),
+        typed_into(&scene, &grant, &frame, "Password", "hunter2"),
+    ] {
+        assert_eq!((refused["ok"].clone(), code(&refused)), (json!(false), "protected"), "{refused}");
+    }
+    assert_eq!(questions(&scene), questions_before);
+    assert_eq!(keys_that_reached(&scene), 4);
 }
 
 #[test]

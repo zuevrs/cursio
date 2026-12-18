@@ -3,7 +3,7 @@
 # and says nothing is lent before the person's yes, the contract that `--help` prints, the program of a pane that calls it (from the Go to a press, the window that is the Thread's own, the
 # person's pause and own input, the Stop and the revoked leave), the person's WORDS, said or typed, which the Thread's screen control hears and tells the Thread of (before the Go, after a
 # Stop or a window that is gone, a refusal, words that wait for the person's hand, another Thread's words) and the refusals that keep a yes to what it was given for (the same place filled by
-# another element, an answer that is not to the question, everything selected and then deleted or written over, a secret field, the Stop) and the folder of the pictures. Everything outside the code under test is a stand-in: the screen is one sample window
+# another element, an answer that is not to the question, everything or a part selected and then deleted or written over, a secret field, the Stop) and the folder of the pictures. Everything outside the code under test is a stand-in: the screen is one sample window
 # kept in memory, the agent's adapter is a stand-in, the controller is the test rig's, and the programs of the panes are shells that the tests keep. No app window opens, no real agent runs,
 # no microphone is opened, nothing is captured or typed, and the person's own door is never looked for: `CURSIO_HOME` names a profile of this run's own, and so does `TMPDIR`.
 #
@@ -66,7 +66,17 @@ an_answer_that_is_not_to_the_question_asked_is_not_taken_and_the_right_one_is_ta
 a_question_is_taken_back_by_stop_and_the_answer_that_comes_late_is_not_taken a_no_that_comes_after_a_yes_that_was_not_yet_used_takes_the_yes_back \
 an_answer_to_a_screen_that_has_changed_or_to_a_question_that_ran_out_is_not_taken the_agents_own_words_cannot_carry_the_persons_yes_to_the_policy \
 a_yes_to_what_sends_is_not_spent_when_the_same_text_would_now_take_the_place_of_a_selection a_yes_through_the_guard_is_not_spent_on_a_twin_that_the_layout_put_in_another_place \
-text_typed_over_a_selection_that_an_earlier_request_made_asks_the_person_and_is_typed_once_for_each_yes keys_that_write_over_a_selection_ask_the_person_and_a_secret_field_is_never_written_over"
+text_typed_over_a_selection_that_an_earlier_request_made_asks_the_person_and_is_typed_once_for_each_yes keys_that_write_over_a_selection_ask_the_person_and_a_secret_field_is_never_written_over \
+a_motion_held_with_shift_selects_and_a_delete_or_writing_that_follows_it_is_a_delete \
+a_part_selected_and_then_deleted_or_written_over_in_one_action_asks_and_is_done_once_for_each_yes \
+a_part_selected_in_a_request_of_its_own_asks_for_what_takes_it_away_or_takes_its_place \
+ordinary_typing_after_a_replacement_the_person_agreed_to_is_ordinary_until_something_is_selected_anew \
+moves_and_copies_ask_nothing_and_leave_what_is_selected_for_what_follows moves_with_nothing_selected_and_the_writing_after_them_are_not_asked_about \
+a_secret_field_is_never_written_over_after_a_selection_by_a_motion_held_with_shift \
+a_part_selected_by_a_motion_held_with_shift_stays_the_windows_after_the_lease_and_is_not_another_runs \
+a_selection_in_one_window_is_not_forgotten_when_something_is_done_in_another \
+text_typed_over_a_part_that_a_motion_with_shift_selected_asks_the_person_and_text_after_the_yes_is_text_again \
+keys_that_write_over_a_part_that_a_motion_with_shift_selected_ask_the_person_and_a_secret_field_is_never_written_over"
 (
   cd "$root" || exit 2
   clean CURSIO_HOME="$T/home" TMPDIR="$T/tmp" RUST_MIN_STACK=67108864 \

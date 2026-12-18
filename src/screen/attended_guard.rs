@@ -24,9 +24,12 @@
 //! way). A key of the keyboard is spelled `cmd-s`: the words that it is held with (`cmd`, `command`, `super`, `meta`,
 //! `shift`, `ctrl`, `control`, `alt`, `opt`, `option`), each followed by `-` or `+`, and its name, which is a letter, a
 //! digit, `f1` to `f20` or one of `KEY_NAMES`. Any other spelling is refused, because a word that is not known could be
-//! read by a host as the key that sends. Everything selected (`cmd-a`, `ctrl-a`) and then deleted, cut or written over
-//! (a key that types, a paste, text typed), by keys of the one action or by a request that follows under the same lease,
-//! asks the person as a delete does.
+//! read by a host as the key that sends. Everything selected (`cmd-a`, `ctrl-a`), or a part selected by a motion held with
+//! shift (`shift-left`, `alt-shift-end`), and then deleted, cut or written over (a key that types, a paste, text typed),
+//! by keys of the one action or by a request that follows under the same lease, asks the person as a delete does. What
+//! the guard knows of a selection is only what the keys that it cleared made, for no host tells it more: a selection
+//! that a menu, a click that selects (two or three in a row, with shift, a drag), a field that selects its text when it
+//! takes the focus, the person or the app made is not known to it, and is not asked about.
 
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
@@ -65,6 +68,10 @@ pub(crate) const MOST_PERMIT_MS: Millis = 5_000;
 /// How many (Thread, app run) pairs are remembered as worked in, which is what tells a replay in a new build from a
 /// repeat in the old one.
 const MOST_ACTED: usize = 256;
+
+/// How many (window, app run) pairs are remembered as having something selected in them by keys. No one lends an agent
+/// so many windows between two restarts, so the oldest may go.
+const MOST_SELECTED: usize = 256;
 
 /// How long it must be quiet after the latest thing that held a lease still before work goes on, in milliseconds: the
 /// person has stopped, and the agent has had the time to look again.
@@ -514,8 +521,9 @@ impl Action {
 
     /// What the action is, by itself, that can not be taken back: a line that ends in a return is sent where a field
     /// sends on return, and a key that deletes with a modifier deletes what is selected, a file in a list of files. A
-    /// key that is only a letter, a motion or a bare backspace is text being written, unless everything was selected
-    /// first: a select-all and then a key that deletes or that writes over it, in the one action, empties the field.
+    /// key that is only a letter, a motion or a bare backspace is text being written, unless something was selected
+    /// first: a select-all, or a motion held with shift, and then a key that deletes or that writes over it, in the one
+    /// action, takes away what was selected.
     fn risk(&self) -> Option<Risk> {
         match self {
             Action::Press | Action::Click | Action::Scroll { .. } => None,
@@ -527,43 +535,48 @@ impl Action {
         }
     }
 
-    /// Whether everything is still selected after the action, if it was or was not before it. A bare delete in a later
-    /// request is held against this, for it would empty what the first selected. Only keys that remove it end it, and
-    /// the keys that write over it do, for they go where the keys of the select-all went. A press, a click or text typed
-    /// is aimed at the element that the request names, which is the agent's word and not where the keys of the
-    /// select-all went (they go to whatever has the keyboard), so what it did to one element is not taken to have
-    /// undone the selection of another. A key that only moves the cursor is not taken to end it, and neither is a
-    /// scroll: a question that was not needed costs a press, and one that was left out costs the text.
-    fn leaves_everything_selected(&self, selected: bool) -> bool {
+    /// Whether something is still selected after the action, if it was or was not before it: everything, by a
+    /// select-all, or the part that a motion held with shift reached. A bare delete in a later request is held against
+    /// this, for it would remove what the first selected. Only keys that remove it end it, and the keys that write over
+    /// it do, for they go where the keys that selected it went. So does text typed: it is only done once the person has
+    /// said yes to it (it asks as a delete does, while something is selected), and then it has taken the place of what
+    /// was selected, so what is typed next is text again. A press, a click or a scroll is aimed at the element that the
+    /// request names, which is the agent's word and not where the keys went (they go to whatever has the keyboard), so
+    /// what it did to one element is not taken to have undone the selection of another. A key that only moves the
+    /// cursor is not taken to end it either: a question that was not needed costs a press, and one that was left out
+    /// costs the text.
+    fn leaves_something_selected(&self, selected: bool) -> bool {
         match self {
-            Action::Press | Action::Click | Action::Type { .. } | Action::Scroll { .. } => selected,
+            Action::Press | Action::Click | Action::Scroll { .. } => selected,
+            Action::Type { .. } => false,
             Action::Key { keys } => {
-                let mut all = selected;
+                let mut any = selected;
                 for key in keys {
-                    if selects_all(key) {
-                        all = true;
+                    if selects(key) {
+                        any = true;
                     } else if removes_selection(key) || inserts_text(key) {
-                        all = false;
+                        any = false;
                     }
                 }
-                all
+                any
             }
         }
     }
 
-    /// `Delete` if the action takes away what is selected, and everything was selected before it: keys of which one
-    /// deletes, cuts or writes over it, after a select-all earlier in the same keys or, when `selected` says so, in a
-    /// request before; or text typed, when `selected` says so, for it goes where the keyboard is and takes the place of
-    /// what is selected there. The text of a typing is not looked at: whatever it says, it empties the field.
+    /// `Delete` if the action takes away what is selected, and something was selected before it: keys of which one
+    /// deletes, cuts or writes over it, after a select-all or a motion held with shift earlier in the same keys or, when
+    /// `selected` says so, in a request before; or text typed, when `selected` says so, for it goes where the keyboard
+    /// is and takes the place of what is selected there. The text of a typing is not looked at: whatever it says, it
+    /// takes the place of what was selected.
     fn deletes_what_is_selected(&self, selected: bool) -> Option<Risk> {
         match self {
             Action::Type { .. } => selected.then_some(Risk::Delete),
             Action::Key { keys } => {
-                let mut all = selected;
+                let mut any = selected;
                 for key in keys {
-                    if selects_all(key) {
-                        all = true;
-                    } else if all && (removes_selection(key) || inserts_text(key)) {
+                    if selects(key) {
+                        any = true;
+                    } else if any && (removes_selection(key) || inserts_text(key)) {
                         return Some(Risk::Delete);
                     }
                 }
@@ -593,6 +606,8 @@ struct Chord {
     ctrl: bool,
     /// Held with the command key, which a keyboard that has no such key calls super or meta.
     command: bool,
+    /// Held with shift, which together with a motion grows a selection.
+    shift: bool,
 }
 
 /// Reads the spelling of a key, in any case, or says that it is not one of the boundary: the words that it is held with,
@@ -617,7 +632,8 @@ fn chord_of(key: &str) -> Option<Chord> {
     }
     let ctrl = parts.iter().any(|hold| matches!(*hold, "ctrl" | "control"));
     let command = parts.iter().any(|hold| matches!(*hold, "cmd" | "command" | "super" | "meta"));
-    Some(Chord { name: name.to_string(), held: !parts.is_empty(), ctrl, command })
+    let shift = parts.contains(&"shift");
+    Some(Chord { name: name.to_string(), held: !parts.is_empty(), ctrl, command, shift })
 }
 
 /// Whether a key selects everything in what has the keyboard: `a` held with the command key or with control. Control and
@@ -625,6 +641,26 @@ fn chord_of(key: &str) -> Option<Chord> {
 /// needed costs a press, and one that was left out costs what was in the field.
 fn selects_all(key: &str) -> bool {
     chord_of(key).is_some_and(|chord| chord.name == "a" && (chord.command || chord.ctrl))
+}
+
+/// Whether a key selects a part of what has the keyboard: a motion held with shift (`shift-left`, `alt-shift-right`,
+/// `cmd-shift-up`, `shift-end`), which takes in what the cursor passes over, whatever else it is held with. At the
+/// start or the end of a field it may take in nothing, and the guard asks as if it did: a question that was not needed
+/// costs a press, and one that was left out costs the text. A click held with shift and a drag select as well, but a
+/// click of this boundary has nothing held with it and there is no drag, so no request can ask for either.
+fn extends_selection(key: &str) -> bool {
+    chord_of(key).is_some_and(|chord| {
+        chord.shift
+            && matches!(
+                chord.name.as_str(),
+                "left" | "right" | "up" | "down" | "home" | "end" | "pageup" | "pgup" | "pagedown" | "pgdn"
+            )
+    })
+}
+
+/// Whether a key leaves something selected in what has the keyboard, all of it or a part.
+fn selects(key: &str) -> bool {
+    selects_all(key) || extends_selection(key)
 }
 
 /// Whether a key removes what is selected, whatever it is held with: the keys that delete, and cut, which is `x` held
@@ -1221,10 +1257,11 @@ pub(crate) struct Guard {
     retired: VecDeque<Retired>,
     /// The Threads and the runs of apps that something was done in, the oldest first.
     acted: VecDeque<(String, String)>,
-    /// The window (and the run of its app) where everything was selected by keys and no key has removed it since: a
-    /// delete there, or text written over it, in a request of its own, empties what was selected, so it asks as a delete
-    /// does. It outlives a lease, for the selection is the window's and not the lease's.
-    selected_all: Option<(String, String)>,
+    /// The windows (each with the run of its app) where something was selected by keys, everything or a part of it, and
+    /// no key has removed it since, the oldest first: a delete there, or text written over it, in a request of its own,
+    /// takes away what was selected, so it asks as a delete does. It outlives a lease, for the selection is the window's
+    /// and not the lease's, and what is done in another window leaves it as it is.
+    selected: VecDeque<(String, String)>,
     /// When Escape was last pressed, if the press can still be the first of two.
     last_escape: Option<Millis>,
     /// The number of the latest question to the person.
@@ -1574,8 +1611,8 @@ impl Guard {
                 if facts.protected_input && request.action.as_ref().is_some_and(Action::is_keyboard) {
                     return Err(Reason::ProtectedInput);
                 }
-                // A delete is held against a select-all that an earlier request made in this window and nothing has undone.
-                let selected = self.selected_all.as_ref().is_some_and(|(window, run)| *window == lease.window && *run == lease.identity);
+                // A delete is held against a selection that an earlier request made in this window and nothing has undone.
+                let selected = self.selected.iter().any(|(window, run)| *window == lease.window && *run == lease.identity);
                 let from_action = request.action.as_ref().and_then(|action| action.risk().max(action.deletes_what_is_selected(selected)));
                 let from_window = seen.prompt.then_some(Risk::Permission);
                 Ok([from_action, target.risk, from_window].into_iter().max().flatten())
@@ -1587,13 +1624,24 @@ impl Guard {
         self.acted.iter().any(|(acted, run)| acted == thread && run == identity)
     }
 
-    /// Notes whether what was just cleared leaves everything selected in the window of the lease, or takes the note away.
+    /// Notes whether what was just cleared leaves something selected in the window of the lease, or takes the note away.
+    /// The note of another window stays as it is: nothing done here says what is selected there.
     fn remember_selection(&mut self, request: &Request) {
         let Some(lease) = self.lease.as_ref() else { return };
         let here = (lease.window.clone(), lease.identity.clone());
-        let before = self.selected_all.as_ref() == Some(&here);
-        let after = request.action.as_ref().is_some_and(|action| action.leaves_everything_selected(before));
-        self.selected_all = after.then_some(here);
+        let before = self.selected.contains(&here);
+        let after = request.action.as_ref().is_some_and(|action| action.leaves_something_selected(before));
+        if before == after {
+            return;
+        }
+        if before {
+            self.selected.retain(|one| *one != here);
+            return;
+        }
+        if self.selected.len() == MOST_SELECTED {
+            self.selected.pop_front();
+        }
+        self.selected.push_back(here);
     }
 
     /// Notes that the Thread did something in this run of an app, so that a replay is only of another one.
