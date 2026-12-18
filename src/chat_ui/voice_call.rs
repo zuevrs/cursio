@@ -102,7 +102,9 @@ impl ChatView {
             Some(view) => session_actions::way_of_saying(&view, words, delivery)?,
             None => delivery,
         };
-        let words = words.trim();
+        // The words go as the typed way sends them, with the indent of their first line kept (`with_indent`): `trim` took it off that line and left it on the others.
+        let words = super::view_draft::with_indent(words);
+        let words = words.as_str();
         // The brief of a restart goes with the first message that is told, as the typed way has it, and goes back where it was if the line did not take the message.
         let saved_prelude = self.restart_prelude.clone();
         let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, words);

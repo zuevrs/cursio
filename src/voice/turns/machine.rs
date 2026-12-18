@@ -1165,8 +1165,9 @@ impl Machine {
 
     /// Hands words that were said to the Thread, when it takes them.
     fn commit(&mut self, text: String, now: Instant, fx: &mut Vec<Effect>) {
-        // The line breaks of a message that was put together are the person's: the words that were said are one line already (`words`, `said`).
-        let text = text.trim().to_string();
+        // What goes is what the message hands over (`Message::to_send`): the blank lines at its ends and the blanks after its last word are taken off, and nothing inside it is changed, the
+        // indentation of its first line too. The words that were said are one line already (`words`, `said`).
+        let text = Message::of(&text).to_send();
         if text.is_empty() {
             self.tell(Notice::HeardNothing, now);
             self.rest(now, Duration::ZERO);
@@ -1177,9 +1178,10 @@ impl Machine {
             self.rest(now, Duration::ZERO);
             return;
         }
-        // What was said before for an agent at work and was not handed over is the first half of what is said now: both are the person's, in the order they came, and neither is lost.
+        // What was said before for an agent at work and was not handed over is the first half of what is said now: both are the person's, in the order they came, and neither is lost or changed
+        // (a message that was kept keeps its lines, and the words go on after its last).
         let text = match &self.kept {
-            Some(Kept { text: before, why: KeptWhy::NotSent(Refusal::Busy) }) => squeezed(&format!("{before} {text}")),
+            Some(Kept { text: before, why: KeptWhy::NotSent(Refusal::Busy) }) => format!("{before} {text}"),
             _ => text,
         };
         let Some(look) = self.look.clone() else {

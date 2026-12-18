@@ -7,6 +7,9 @@ use crate::voice::turns::{Notice, Refusal};
 /// A path, as a person pastes it into the field.
 const PATH: &str = "/Users/me/app/src/lib.rs";
 
+/// A block of code, as a person pastes it from the middle of a file: its first line is indented as the lines under it are, and a line break ends it.
+const CODE: &str = "    fn main() {\n        println!(\"hi\");\n    }\n";
+
 /// What the field tells after a stroke or a paste that leaves `text` in it with the caret at its end.
 fn edited(text: &str) -> CallPanelEvent {
     CallPanelEvent::Edited { text: text.to_string(), caret: text.len(), composing: false }
@@ -299,4 +302,14 @@ fn throwing_away_a_message_in_hand_and_ending_the_call_send_nothing_and_a_script
     s.at(cx, 2000);
     assert!(spoken().is_empty(), "nothing of it was sent");
     assert_eq!(s.seat_is(cx), None);
+}
+
+#[gpui_kit::test]
+fn code_pasted_into_the_message_goes_to_the_thread_with_the_indent_of_its_first_line_as_the_typed_way_sends_it(cx: &mut TestAppContext) {
+    let s = scene(cx, "Claude Code", true);
+    s.begin(cx, false);
+    s.press(cx, 500, CallPanelEvent::Edit);
+    s.press(cx, 600, edited(CODE));
+    s.press(cx, 700, CallPanelEvent::Send);
+    assert_eq!(spoken(), vec!["    fn main() {\n        println!(\"hi\");\n    }".to_string()], "the first line keeps its four spaces and the line break at the end is gone");
 }

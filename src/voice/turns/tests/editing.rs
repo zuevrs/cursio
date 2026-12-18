@@ -692,3 +692,100 @@ fn a_message_that_went_through_the_driver_is_armed_for_its_reply_and_a_refusal_g
     assert_eq!(rig.snap(50).phase, Phase::Editing);
     assert!(rig.voice.borrow().said.is_empty());
 }
+
+// What the person wrote is theirs, the indentation of the first line too.
+
+#[test]
+fn a_pasted_message_goes_with_the_indentation_of_its_first_line_as_the_lines_under_it_do() {
+    // Code from the middle of a file, as the clipboards of a Mac and of Windows give it, and the blank lines that come before it.
+    let cases = [
+        ("    fn main() {\n        println!(\"hi\");\n    }\n", "    fn main() {\n        println!(\"hi\");\n    }"),
+        ("\tif x {\r\n\t\ty();\r\n\t}\r\n", "\tif x {\r\n\t\ty();\r\n\t}"),
+        ("\n  \n    code\n      more\n", "    code\n      more"),
+        ("  - one\n  - two", "  - one\n  - two"),
+    ];
+    for (pasted, goes) in cases {
+        let mut b = Bench::new(Config::default());
+        b.at(0, Input::Edit);
+        b.at(10, edited(pasted, pasted.len()));
+        assert_eq!(sends(&b.at(20, Input::Send)), vec![goes], "{pasted:?}");
+    }
+}
+
+#[test]
+fn a_message_that_may_have_gone_is_kept_and_comes_back_as_the_person_wrote_it() {
+    let code = "    fn main() {\n        println!(\"hi\");\n    }";
+    let mut b = Bench::new(Config::default());
+    b.at(0, Input::Edit);
+    b.at(10, edited(code, code.len()));
+    let turn = turn_in(&b.at(20, Input::Send));
+    b.at(30, Input::Sent { turn, outcome: Submitted::Uncertain });
+    assert_eq!(b.snap(30).kept.map(|kept| kept.text), Some(code.to_string()), "the words are kept as they went");
+    // The person takes it back to mend it: it is the text they wrote, and left as it is and sent again, it goes as they wrote it.
+    b.at(40, Input::Edit);
+    assert_eq!(message(&b, 40), code);
+    assert_eq!(sends(&b.at(50, Input::Send)), vec![code]);
+    // The words that were kept go again by the person's press, as they were written.
+    let mut b = Bench::new(Config::default());
+    b.at(0, Input::Edit);
+    b.at(10, edited(code, code.len()));
+    let turn = turn_in(&b.at(20, Input::Send));
+    b.at(30, Input::Sent { turn, outcome: Submitted::Uncertain });
+    assert_eq!(sends(&b.at(40, Input::Resend)), vec![code]);
+}
+
+#[test]
+fn what_is_said_after_a_message_that_was_kept_for_a_turn_at_work_goes_after_its_last_line_and_its_lines_stay() {
+    let code = "    fn main() {\n        println!(\"hi\");\n    }";
+    let mut b = Bench::new(Config::default());
+    b.at(0, Input::Edit);
+    b.at(10, edited(code, code.len()));
+    let turn = turn_in(&b.at(20, Input::Send));
+    b.at(30, Input::Sent { turn, outcome: Submitted::Uncertain });
+    // The agent has gone to work since, and the person sends the words again: they are kept for the turn at work, as they were.
+    b.at(40, Input::Look(look_with(Agent::Claude, Facts { working: true, ..Facts::open() })));
+    assert!(sends(&b.at(50, Input::Resend)).is_empty());
+    assert_eq!(b.snap(50).kept.map(|kept| kept.text), Some(code.to_string()));
+    // More is said: it comes after the last line, and the lines are not made into one.
+    b.at(100, down());
+    let id = b.id();
+    b.at(200, words(id, "and add a test"));
+    b.at(900, Input::KeyUp);
+    b.at(1000, said(id, "And add a test."));
+    assert_eq!(b.snap(1000).kept.map(|kept| kept.text), Some(format!("{code} And add a test.")));
+    assert_eq!(b.submitted().len(), 1, "nothing went but the first message");
+}
+
+#[test]
+fn code_pasted_over_what_was_said_for_a_turn_at_work_goes_as_it_was_pasted_once_the_thread_is_free() {
+    let code = "    if ok {\n        run();\n    }";
+    let mut b = Bench::new(Config::default());
+    b.at(0, Input::Look(look_with(Agent::Claude, Facts { working: true, ..Facts::open() })));
+    b.at(100, down());
+    let id = b.id();
+    b.at(300, words(id, "fix the first one"));
+    b.at(1000, Input::KeyUp);
+    b.at(1100, said(id, "Fix the first one."));
+    assert_eq!(b.snap(1100).kept.map(|kept| kept.text), Some("Fix the first one.".to_string()));
+    // The person takes the words back to mend them, and pastes the code in their place.
+    b.at(1200, Input::Edit);
+    assert_eq!(message(&b, 1200), "Fix the first one.");
+    b.at(1300, edited(code, code.len()));
+    b.at(1400, Input::Look(open_look(Agent::Claude)));
+    assert_eq!(sends(&b.at(1500, Input::Send)), vec![code]);
+    assert_eq!(b.submitted().len(), 1);
+    assert_eq!(b.snap(1500).kept, None);
+}
+
+#[test]
+fn a_message_of_blanks_is_not_sent_whatever_it_is_made_of() {
+    for blank in ["", " ", "  \n \n", "\t\r\n\t", "\u{a0}\u{2003}"] {
+        let mut b = Bench::new(Config::default());
+        b.at(0, Input::Edit);
+        b.at(10, edited(blank, blank.len()));
+        assert!(b.at(20, Input::Send).is_empty(), "{blank:?}");
+        assert_eq!(b.phase(), Phase::Editing, "{blank:?}");
+        assert_eq!(message(&b, 20), blank, "{blank:?}: the field is as it was written");
+        assert!(b.submitted().is_empty(), "{blank:?}");
+    }
+}
