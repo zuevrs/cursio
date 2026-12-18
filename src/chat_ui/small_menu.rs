@@ -29,6 +29,8 @@ impl Line {
 pub(super) struct Shown {
     id: &'static str,
     at: (f32, f32),
+    /// The corner of the menu that stands at `at`: the upper left one hangs the menu from the point, a lower one stands it on the point and lets it rise (`controls::popup_layer_from`).
+    corner: gpui_kit::Anchor,
     popup: Entity<PopupMenu>,
     back_to: Option<FocusHandle>,
     /// That a key opened the menu and its first line is not lit yet: `small_menu_layer` lights it once the menu has stood in a frame that was drawn, as the menu of a message does.
@@ -85,6 +87,19 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_popup_from(id, at, gpui_kit::Anchor::TopLeft, fill, window, cx);
+    }
+
+    /// `open_popup` for a menu whose `corner` stands at `at`: a menu of a button at the foot of the window stands on the button's top and rises, as the other menus of the field do.
+    pub(super) fn open_popup_from(
+        &mut self,
+        id: &'static str,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        corner: gpui_kit::Anchor,
+        fill: impl FnOnce(PopupMenu, WeakEntity<ChatView>, Theme) -> PopupMenu + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_msg_menu(window, cx);
         // The keyboard comes back to where it was before the first menu, also when this one is opened over another of its kind.
         let back_to = match self.small_menu.take() {
@@ -109,7 +124,7 @@ impl ChatView {
         // A key that opened the menu lights its first line, so that Enter takes a line and the arrow keys go on from it; a pointer that opened it lights none until it is over one. A key that is sent
         // now goes to the node that had the keyboard in the frame that is on the screen, and the menu is in none (it used to be sent here twice, and lit nothing).
         let light_first = std::cell::Cell::new(window.last_input_was_keyboard());
-        self.small_menu = Some(Shown { id, at: (f32::from(at.x), f32::from(at.y)), popup, back_to, light_first, _let_go: let_go });
+        self.small_menu = Some(Shown { id, at: (f32::from(at.x), f32::from(at.y)), corner, popup, back_to, light_first, _let_go: let_go });
         cx.notify();
     }
 
@@ -140,7 +155,7 @@ impl ChatView {
         let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_small_menu(window, cx));
         });
-        Some(crate::controls::popup_layer(menu.id, &menu.popup, menu.at, away))
+        Some(crate::controls::popup_layer_from(menu.id, &menu.popup, menu.at, menu.corner, away))
     }
 
     /// Says the menu of the Thread's small things is let go when the look changes: its rows are made in the old inks (as the message's).

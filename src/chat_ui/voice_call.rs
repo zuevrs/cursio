@@ -153,25 +153,36 @@ impl ChatView {
 /// How wide the rows of the microphone's menu are at least, in points.
 const MENU_LEAST: f32 = 220.0;
 
+/// How much room the menu that the menu key opens needs over the button to rise there, in points: two rows and the menu's edge.
+const MENU_HIGH: f32 = 72.0;
+
 /// The rows of the microphone's menu: the two ways to begin a conversation with the agent of this Thread. Each asks the window and does nothing else; no microphone is opened by the menu, and nothing
-/// is heard until the person holds the key or the button of the conversation's panel.
+/// is heard until the person holds the key or the button of the conversation's panel. The menu of the right button and the one that the menu key opens (`open_voice_menu_by_key`) are made of these.
 fn menu_rows(view: WeakEntity<ChatView>, agent: String, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    move |menu, _, _| {
-        let row = |words: String, name: &'static str, hands_free: bool| {
-            let view = view.clone();
-            crate::controls::menu_item(move |_, _| {
-                let words = div().id(name).w_full().text_size(px(MENU_WORDS)).child(SharedString::from(words.clone()));
-                named(words, move || name.to_string())
+    let _ = theme;
+    move |menu, _, _| rows_in(menu, &view, &agent)
+}
+
+/// The two rows, put in `menu`.
+fn rows_in(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str) -> PopupMenu {
+    let row = |words: String, name: &'static str, hands_free: bool| {
+        let view = view.clone();
+        crate::controls::menu_item(move |_, _| {
+            let words = div().id(name).w_full().text_size(px(MENU_WORDS)).child(SharedString::from(words.clone()));
+            named(words, move || name.to_string())
+        })
+        .on_click(move |_, window, cx| {
+            // The menu that a key opened is a small menu of the Thread: it goes, and the keyboard goes back to the button, before the window is asked. The menu of the right button has none of that to put away.
+            view.update(cx, |this, cx| {
+                this.close_small_menu(window, cx);
+                this.converse(hands_free, cx);
             })
-            .on_click(move |_, _, cx| {
-                view.update(cx, |this, cx| this.converse(hands_free, cx)).ok();
-            })
-        };
-        let _ = theme;
-        menu.item(row(tr_f!("Talk with {agent}", agent = agent), "chat-voice-converse", false))
-            .item(row(tr_f!("Talk with {agent}, hands-free", agent = agent), "chat-voice-converse-free", true))
-            .min_w(px(MENU_LEAST))
-    }
+            .ok();
+        })
+    };
+    menu.item(row(tr_f!("Talk with {agent}", agent = agent), "chat-voice-converse", false))
+        .item(row(tr_f!("Talk with {agent}, hands-free", agent = agent), "chat-voice-converse-free", true))
+        .min_w(px(MENU_LEAST))
 }
 
 #[cfg(test)]
@@ -222,11 +233,47 @@ impl ChatView {
     }
 
     /// The microphone with the menu of its right button where a conversation can be held with this Thread's agent. The left button is dictation as it always was; the menu has the two ways to begin
-    /// a conversation. An agent that a conversation is not held with has no menu, and its microphone is untouched.
+    /// a conversation. An agent that a conversation is not held with has no menu, and its microphone is untouched. The same menu is opened by the menu key (Shift-F10, Menu) while the keyboard is on the
+    /// button, which is the one way to the hands-free row that needs no pointer (`open_voice_menu_by_key`).
     pub(super) fn mic_with_menu(&self, mic: impl IntoElement, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let Some(agent) = self.voice_menu_agent(cx) else { return mic.into_any_element() };
         let view = cx.entity().downgrade();
-        div().id("chat-voice-menu").flex_none().context_menu(menu_rows(view, agent, theme)).child(mic).into_any_element()
+        // The frame that draws the button writes down where it stands, so that the menu hangs from it: a build for people has no table of where the controls are (`probe`).
+        let seen: std::rc::Rc<std::cell::Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>> = Default::default();
+        let (stands, keyed) = (seen.clone(), agent.clone());
+        div()
+            .id("chat-voice-menu")
+            .flex_none()
+            .relative()
+            // The keyboard is in this element only when it is on the microphone or on the wave. A key that opened nothing goes on to the window, whose menu key would open the menu of the pane.
+            .on_action(cx.listener(move |this, _: &crate::actions::ContextMenu, window, cx| {
+                if !this.open_voice_menu_by_key(&keyed, stands.get(), window, cx) {
+                    cx.propagate();
+                }
+            }))
+            .context_menu(menu_rows(view, agent, theme))
+            .child(gpui_kit::canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .child(mic)
+            .into_any_element()
+    }
+
+    /// The menu key (`ContextMenu`: Shift-F10 and Menu) with the keyboard on the microphone or on the wave opens the menu that their right button opens, with its first row lit (`open_popup_from`): Down
+    /// and Up choose, Enter takes the row, and Escape or a pick gives the keyboard back to the button. It stands on the button's top and rises, right edge to right edge, as the menus of the other
+    /// buttons at the end of the field do, and hangs from the button's foot where the window has no room over it. `seen` is where the button was drawn; with none there is nothing to put the menu
+    /// at, and the key is not taken. Nothing is opened for the person by this: the rows only ask the window, as they do for the pointer.
+    fn open_voice_menu_by_key(&mut self, agent: &str, seen: Option<gpui_kit::Bounds<gpui_kit::Pixels>>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(bounds) = seen else { return false };
+        let high = f32::from(window.viewport_size().height);
+        let up = f32::from(bounds.origin.y) > MENU_HIGH.min(high / 2.0);
+        let right = bounds.origin.x + bounds.size.width;
+        let (corner, at) = if up {
+            (gpui_kit::Anchor::BottomRight, gpui_kit::point(right, bounds.origin.y - px(S1)))
+        } else {
+            (gpui_kit::Anchor::TopRight, gpui_kit::point(right, bounds.origin.y + bounds.size.height + px(S1)))
+        };
+        let agent = agent.to_string();
+        self.open_popup_from("chat-voice-popup", at, corner, move |menu, view, _| rows_in(menu, &view, &agent), window, cx);
+        true
     }
 
     /// What the agent is called in the menu, when a conversation can be held with it in this build.

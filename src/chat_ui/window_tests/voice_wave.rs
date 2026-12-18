@@ -5,7 +5,7 @@
 
 use super::composer_and_bar::setting;
 use super::composer_axis::drawn_in;
-use super::menus_and_slash::{drawn_again, names_with};
+use super::menus_and_slash::{drawn_again, lit_row, names_with};
 use super::mentions_and_drafts::click_on;
 use super::*;
 use std::cell::RefCell;
@@ -176,4 +176,149 @@ fn a_bar_with_no_room_for_the_wave_lists_it_and_the_row_begins_the_conversation(
     .unwrap();
     cx.run_until_parked();
     assert_eq!(*asked.borrow(), [false], "the row of the list does what the button does: one conversation, push to talk");
+}
+
+// ---- the menu of the microphone and of the wave has a way in that needs no pointer: the menu key ----
+
+const DRAFT: &str = "half of a thought that is not for the agent yet";
+
+/// The field has these words in it, and its flag of being empty is set as its change would set it (`set_value` makes no change that the view hears).
+fn write_draft(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, words: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value(words, window, cx));
+            view.empty = words.trim().is_empty();
+        });
+    })
+    .expect("the window is open");
+}
+
+/// Tab is pressed from the field until the keyboard is on the stop `name`.
+fn tab_until(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, name: &str) {
+    let field = view.read(cx).focus.clone();
+    window.focus(&field, cx);
+    window.render_frame(cx);
+    for _ in 0..60 {
+        window.press("tab", cx);
+        window.render_frame(cx);
+        if crate::controls::stop_here(window).as_deref() == Some(name) {
+            return;
+        }
+    }
+    panic!("Tab does not reach {name}");
+}
+
+/// The menu key (`ContextMenu`: what Shift-F10 and the Menu key come to) is pressed where the keyboard is, and the window draws the frames that follow: the one that has the menu in it, and the
+/// one after the key that lights its first row.
+fn menu_key(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| window.dispatch_action(Box::new(crate::actions::ContextMenu), cx)).unwrap();
+    cx.run_until_parked();
+    for _ in 0..2 {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.simulate_next_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+fn voice_menu_is_open(cx: &mut TestAppContext, view: &Entity<ChatView>) -> bool {
+    view.read_with(cx, |view, _| view.small_menu.as_ref().is_some_and(|menu| menu.is("chat-voice-popup")))
+}
+
+#[gpui_kit::test]
+fn the_menu_key_on_the_microphone_or_the_wave_opens_the_two_rows_of_the_menu_of_the_right_button(cx: &mut TestAppContext) {
+    let _wave = WaveOn::held();
+    // With words written the bare microphone stands beside the wave and Send's arrow; with none the microphone stands in Send's place. The stop of the microphone is `chat-voice` in both.
+    for (stop, written) in [("chat-voice-call", true), ("chat-voice", true), ("chat-voice", false)] {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+        if written {
+            write_draft(cx, handle, &view, DRAFT);
+        }
+        cx.update_window(handle, |_, window, cx| {
+            let boxes = drawn_in(window, cx, 860.0);
+            assert_eq!(boxes.contains_key("chat-voice-circle"), !written, "{stop}: the microphone is in Send's place when nothing is written, and not otherwise: {:?}", names_with(&boxes, "chat-"));
+            tab_until(window, cx, &view, stop);
+        })
+        .unwrap();
+        menu_key(cx, handle);
+        cx.update_window(handle, |_, window, cx| {
+            let drawn = frames_of(window, cx);
+            assert!(drawn.contains_key("chat-voice-converse") && drawn.contains_key("chat-voice-converse-free"), "{stop}: both rows of the menu are drawn: {:?}", names_with(&drawn, "chat-voice"));
+            assert!(view.read(cx).small_menu.as_ref().is_some_and(|menu| menu.is("chat-voice-popup")), "{stop}: it is the one small menu of the Thread");
+            assert_eq!(lit_row(window), Some(0), "{stop}: the first row is lit, so that Enter takes it and the arrow keys go on from it");
+            window.press("escape", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(view.read(cx).small_menu.is_none(), "{stop}: Escape puts the menu away");
+            assert_eq!(crate::controls::stop_here(window).as_deref(), Some(stop), "{stop}: and the keyboard is back on the button that it was taken from");
+            assert_eq!(view.read(cx).draft(cx), if written { DRAFT } else { "" }, "{stop}: the field is as the person left it");
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn a_row_of_the_menu_that_the_key_opened_begins_that_conversation_by_its_way_and_leaves_the_draft_alone(cx: &mut TestAppContext) {
+    let _wave = WaveOn::held();
+    for (downs, hands_free) in [(0, false), (1, true)] {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+        let asked = asked_for(cx, &view);
+        write_draft(cx, handle, &view, DRAFT);
+        cx.update_window(handle, |_, window, cx| {
+            drawn_in(window, cx, 860.0);
+            tab_until(window, cx, &view, "chat-voice-call");
+        })
+        .unwrap();
+        menu_key(cx, handle);
+        cx.update_window(handle, |_, window, cx| {
+            for _ in 0..downs {
+                window.press("down", cx);
+                window.render_frame(cx);
+            }
+            assert_eq!(lit_row(window), Some(downs), "{hands_free}: the row that Enter takes is the one that the arrow keys went to");
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(*asked.borrow(), [hands_free], "{hands_free}: the row asks the window for its conversation, and for nothing more");
+            assert!(view.read(cx).small_menu.is_none(), "{hands_free}: the pick puts the menu away");
+            assert_eq!(crate::controls::stop_here(window).as_deref(), Some("chat-voice-call"), "{hands_free}: and the keyboard goes back to the wave");
+            assert_eq!(view.read(cx).draft(cx), DRAFT, "{hands_free}: the draft is as the person left it");
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn the_menu_key_opens_no_menu_of_the_microphone_off_its_buttons_or_for_an_agent_that_has_no_conversation(cx: &mut TestAppContext) {
+    let _wave = WaveOn::held();
+    // In the field the key is not the microphone's. The first window is let go of before the second is opened (a window opened under a window waits for itself).
+    {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+        cx.update_window(handle, |_, window, cx| {
+            drawn_in(window, cx, 860.0);
+            let field = view.read(cx).focus.clone();
+            window.focus(&field, cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        menu_key(cx, handle);
+        assert!(!voice_menu_is_open(cx, &view), "the keyboard is in the field, and the menu key is not the microphone's there");
+    }
+    // An agent that no conversation is held with has no menu on its microphone: the button is as it was.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("OpenCode")]);
+    cx.update_window(handle, |_, window, cx| {
+        drawn_in(window, cx, 860.0);
+        tab_until(window, cx, &view, "chat-voice");
+    })
+    .unwrap();
+    menu_key(cx, handle);
+    assert!(!voice_menu_is_open(cx, &view), "no conversation can be held with this agent, so its microphone has no menu to open");
 }

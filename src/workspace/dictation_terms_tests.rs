@@ -24,10 +24,18 @@ fn here_in(project: &str) -> Here<'_> {
     Here { project: Some(project), ..Here::default() }
 }
 
-/// The Thread of `pane` is in the project at `folder`.
+/// The Thread of `pane` is in the project at `folder`. The window finds the project of a pane by the pane's folder on the disk (`follow_projects`, in every frame), and the folders of these
+/// projects are not on this computer, so a pane that kept its folder would have the project given here taken off again by the first frame that follows. A pane that has no folder is not
+/// looked at, and keeps the project that it was given.
 fn in_project(cx: &mut TestAppContext, s: &Scene, pane: PaneId, folder: &str) {
     let found = crate::projects::Found::new(folder.into(), None);
-    cx.update(|cx| s.workspace.update(cx, |ws, _| ws.panes.get_mut(&pane).expect("the pane").project = Some(found)));
+    cx.update(|cx| {
+        s.workspace.update(cx, |ws, cx| {
+            let pane = ws.panes.get_mut(&pane).expect("the pane");
+            pane.project = Some(found);
+            pane.terminal.update(cx, |terminal, _| terminal.cwd = None);
+        })
+    });
 }
 
 /// The settings of the person are these words of the file.
