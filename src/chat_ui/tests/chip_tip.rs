@@ -34,6 +34,22 @@ fn named(name: &str) -> ModelControl {
     chat_options::footer("Claude", &fixtures::learned(&said)).model.expect("the agent has a model control")
 }
 
+/// The model control of a Thread whose agent lists its models under providers, the one in use called `name` under the provider `group`.
+fn under(group: &str, name: &str) -> ModelControl {
+    let said = json!({
+        "sessionId": "grouped-s1",
+        "configOptions": [
+            {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "p/m", "options": [
+                {"group": "p", "name": group, "options": [
+                    {"value": "p/m", "name": name},
+                    {"value": "p/n", "name": "Another model"},
+                ]},
+            ]},
+        ]
+    });
+    chat_options::footer("Claude", &fixtures::learned(&said)).model.expect("the agent has a model control")
+}
+
 /// The rows of a tip as plain words and keys.
 fn said(rows: &[(gpui_kit::SharedString, Option<gpui_kit::SharedString>)]) -> Vec<(String, Option<String>)> {
     rows.iter().map(|(words, key)| (words.to_string(), key.as_ref().map(ToString::to_string))).collect()
@@ -104,4 +120,22 @@ fn the_name_of_a_model_that_is_the_persons_own_is_a_mask_in_the_tip_while_the_wi
     assert_eq!(says, vec!["Zorblax Prime".to_string()]);
     let (_, says) = chip_tip_lines(&named("Zorblax Prime"), OPEN, None, false, true);
     assert_eq!(says, vec![crate::privacy::custom_word().to_string()], "no hint of the name: {says:?}");
+}
+
+#[test]
+fn a_model_that_the_agent_lists_under_a_provider_has_the_provider_before_its_whole_name_in_the_tip() {
+    // The chip says the short name and nothing of whose it is, so the tip is where both are read, in the agent's own words.
+    let (_, says) = chip_tip_lines(&under("OpenCode Go", "Hy4 flash"), OPEN, None, true, false);
+    assert_eq!(says, vec!["OpenCode Go \u{b7} Hy4 flash".to_string()], "{says:?}");
+    // A name that says the provider already is not given it twice, and a model that no provider holds is said as it was.
+    let (_, says) = chip_tip_lines(&under("OpenCode Go", "OpenCode Go Hy4 flash and a long tail of words"), OPEN, None, true, false);
+    assert!(says.iter().all(|line| !line.starts_with("OpenCode Go \u{b7}")), "the provider is not said twice: {says:?}");
+    let (_, says) = chip_tip_lines(&named("Opus 4.5"), OPEN, None, false, false);
+    assert_eq!(says, vec!["Opus 4.5".to_string()], "no provider is made up for a model that has none: {says:?}");
+}
+
+#[test]
+fn the_provider_of_a_model_that_is_the_persons_own_is_masked_with_its_name_while_the_window_hides_what_is_private() {
+    let (_, says) = chip_tip_lines(&under("Zorblax Co", "Zorblax Prime"), OPEN, None, false, true);
+    assert_eq!(says, vec![crate::privacy::custom_word().to_string()], "no hint of the name or of the provider: {says:?}");
 }

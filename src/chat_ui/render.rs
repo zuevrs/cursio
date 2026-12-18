@@ -130,8 +130,9 @@ pub(super) fn doing_parts(doing: &str) -> (&str, &str) {
     }
 }
 
-/// What the `+` of the field's bar is filled with at rest, pointed at and pressed. The field is itself lit a step over the pane (`field_ground`), so the plain quiet fill would be
-/// the very colour of what it stands on and read as a bare sign (3 of 256 apart in Cursio Dark); the quiet button on a lit thing is the step further that the ladder keeps for it.
+/// What the `+` of the field's bar is filled with when it is pointed at (or has the keyboard) and when it is pressed; at rest it has none, a bare sign. The field is itself lit a step over the pane
+/// (`field_ground`), so the plain quiet fill would be the very colour of what it stands on and read as no fill at all (3 of 256 apart in Cursio Dark); the quiet button on a lit thing is the step
+/// further that the ladder keeps for it.
 pub(super) fn attach_fills(theme: &Theme) -> design::Fills {
     design::quiet_on_picked(theme)
 }
@@ -139,8 +140,10 @@ pub(super) fn attach_fills(theme: &Theme) -> design::Fills {
 /// The `+` of the field's bar before it opens its list (his A810, as Cursor's): the bar's round button with the same picture at the same size, a box of `slots::HEIGHT`. The mic beside it
 /// stays bare. It is the library's button, which is what a list hangs from (`plus_button`), and it is a stop of the Tab key. It is the click box and the picture and has no fill of its
 /// own: the disc that is seen is behind it (`attach_circle`), the whole box, 24 points and 0.60 of the one row (`field::PLUS_CIRCLE`; his A964e asked for 0.61, which does not fit).
-pub(super) fn plus_base() -> Button {
+pub(super) fn plus_base(stop: &gpui_kit::FocusHandle) -> Button {
     Button::new("chat-attach-button")
+        // The stop of the Tab key is the Thread's own handle (`ChatView::stop_handle`), so that the frame that draws the disc behind the button knows whether the keyboard is on it.
+        .track_focus(stop)
         .icon(Icon::empty().path(assets::PLUS))
         // The library draws the picture at three quarters of the size it is given: this makes it one of the three sizes of a picture (as `widgets::round_button` does).
         .with_size(Size::Size(px(crate::controls::round_picture(slots::HEIGHT) * 4.0 / 3.0)))
@@ -192,19 +195,20 @@ fn plus_list(view: WeakEntity<ChatView>, theme: Theme) -> impl Fn(PopupMenu, &mu
 
 /// The `+` as a button that opens its list from its top left corner, upward over itself as the overflow's does: the button of `plus_base` with its picture in `ink` (the quiet words' ink at
 /// rest, a quieter one while the agent works: `field::working::signs`), with the tip that it has always had, which is not drawn over the list (`widgets::list_button`). It draws nothing at
-/// rest and nothing under the pointer: those two fills (`attach_fills`) are the disc's, which stands behind it and takes the second from the box that the pointer is on (`attach_circle`).
+/// rest and nothing under the pointer: the fill of a `+` that is pointed at (`attach_fills`) is the disc's, which stands behind it and takes it from the box that the pointer is on (`attach_circle`).
 /// Its pressed fill (`attach_fills`) is the button's own, as it was before the disc: the library's button says `prevent_default` at the press, which keeps a group that stands behind it
 /// from being pressed through it, and the library's popover opens the list on the press itself. The names are the old ones, so nothing that finds the button moves: a script presses
 /// `chat-attach` and then the row it wants.
-fn plus_button(theme: Theme, ink: gpui_kit::Hsla, view: WeakEntity<ChatView>, cx: &mut App) -> widgets::ListButton {
+fn plus_button(theme: Theme, ink: gpui_kit::Hsla, stop: &gpui_kit::FocusHandle, view: WeakEntity<ChatView>, cx: &mut App) -> widgets::ListButton {
     let none = gpui_kit::transparent_black();
     let look = ButtonCustomVariant::new(cx).color(none).foreground(ink).hover(none).active(attach_fills(&theme).pressed);
-    widgets::list_button("chat-attach-list", plus_base().custom(look), Anchor::BottomLeft, plus_list(view, theme), widgets::tip(tr!("Attach files"), None, None, theme))
+    widgets::list_button("chat-attach-list", plus_base(stop).custom(look), Anchor::BottomLeft, plus_list(view, theme), widgets::tip(tr!("Attach files"), None, None, theme))
 }
 
-/// The disc of the `+` that is seen: `field::PLUS_CIRCLE` across, in the middle of the button's box, in the fill that the `+` has at rest and the one it has when it is pointed at
-/// (`attach_fills`), which it takes from the `group` that the box is, because the button above it is the one that the pointer is on.
-pub(super) fn attach_circle(theme: Theme, group: &'static str) -> impl IntoElement {
+/// The disc of the `+` that is seen: `field::PLUS_CIRCLE` across, in the middle of the button's box. It has no fill at rest, so the `+` is a bare sign (the field's own hover, focus ring and
+/// the model's chip are as they were, and nothing here lights a second thing); it takes the fill of a `+` that is pointed at (`attach_fills`) from the `group` that the box is, because the
+/// button above it is the one that the pointer is on, and the same fill where the keyboard is on the button (`keyed`: the stop of the Tab key has the focus and the last input was a key).
+pub(super) fn attach_circle(theme: Theme, group: &'static str, keyed: bool) -> impl IntoElement {
     let fills = attach_fills(&theme);
     let room = (slots::HEIGHT - field::PLUS_CIRCLE) / 2.0;
     named(
@@ -215,7 +219,7 @@ pub(super) fn attach_circle(theme: Theme, group: &'static str) -> impl IntoEleme
             .left(px(room))
             .size(px(field::PLUS_CIRCLE))
             .shaped(Form::Press)
-            .bg(fills.fill)
+            .bg(if keyed { fills.hover } else { gpui_kit::transparent_black() })
             .group_hover(group, move |style| style.bg(fills.hover)),
         || "chat-attach-circle".to_string(),
     )
@@ -798,8 +802,11 @@ impl ChatView {
             // The box that is clicked is `slots::HEIGHT` as it was, and it is the library's button that opens the list of the `+` (`plus_button`); the disc that is seen in it is
             // `field::PLUS_CIRCLE` and stands behind the button's picture, in the box that the pointer is on (`attach_circle`).
             let group = "chat-attach-group";
-            let button = plus_button(theme, signs.0, cx.entity().downgrade(), cx);
-            named(div().group(group).relative().flex_none().size(px(slots::HEIGHT)).child(attach_circle(theme, group)).child(button), || "chat-attach".to_string())
+            // The keyboard lights the `+` as the pointer does, and only where the last input was a key (the rule of GPUI's own `focus_visible`, `controls::ring_shown`).
+            let stop = self.stop_handle("chat-attach", cx);
+            let keyed = crate::controls::ring_shown(stop.is_focused(window), window.last_input_was_keyboard());
+            let button = plus_button(theme, signs.0, &stop, cx.entity().downgrade(), cx);
+            named(div().group(group).relative().flex_none().size(px(slots::HEIGHT)).child(attach_circle(theme, group, keyed)).child(button), || "chat-attach".to_string())
         });
         let clip = clip.map(|clip| named(clip, || "chat-attach-menu".to_string()));
         // While the agent is on its way and the field takes no words the `+` and the bare microphone are not offered, but each has its place kept: a box as wide as the button, empty, so that the

@@ -1649,7 +1649,8 @@ pub(super) fn edit_row(
             .items_center()
             .justify_center()
             .shaped(Form::Press)
-            .bg(fills.fill)
+            // A bare sign at rest, as the field's `+` is: the fill comes with the pointer, and the key's own ring (`key_stop`) says where the keyboard is.
+            .bg(gpui_kit::transparent_black())
             .group_hover(group.clone(), move |style| style.bg(fills.hover))
             .group_active(group.clone(), move |style| style.bg(fills.pressed))
             .child(glyph(assets::PLUS, crate::controls::ICON, signs.0));

@@ -20,17 +20,31 @@ fn chip_tip(control: &chat_options::ModelControl, mark: Option<&access::Mark>, k
 
 /// The rows and the quiet lines of that tip (`widgets::tip_stack_of`), given the keys that go to the next level where the agent has such keys (`next_keys`), and whether the chip says the
 /// name in its own words (`names`: not the mark alone, nor the chip that the layout cuts, which say none of it or not all). The name of a model that is the person's own is a mask while the
-/// window hides what is private (`hide`), here as in the chip.
+/// window hides what is private (`hide`), here as in the chip. Where the agent lists the model under a provider the tip says it with the name, whole, whatever the chip says (`OpenCode Go \u{b7} Hy4 flash`).
 pub(super) fn chip_tip_lines(control: &chat_options::ModelControl, key: &str, next_keys: Option<String>, names: bool, hide: bool) -> (Vec<widgets::TipRow>, Vec<String>) {
     let mut says = Vec::new();
     // Where another model of the agent has the name of the one in use, the chip says where it comes from after the name (`chip_route`) and the tip says all of that, as far as it is safe to say.
     let route = model_menu::chip_route(control);
+    // Where the agent lists the model in use under a provider (`ModelRow::group`: the agent's own groups, or the provider that an id `provider/model` names, and nothing that a name suggests) the tip
+    // says it before the name (`OpenCode Go \u{b7} Hy4 flash`), unless the name says it already or a route says where the model comes from. What is sent is the row's value, which this never touches.
+    let name = control.name_in_use();
+    let provider = if route.is_some() {
+        None
+    } else {
+        control.rows.iter().find(|row| row.current).map(|row| row.group.trim()).filter(|group| !group.is_empty() && !crate::fold::lower(name).contains(&crate::fold::lower(group)))
+    };
     let (shown, whole) = match &route {
         Some(route) => (format!("{} \u{b7} {}", control.chip, route.short), format!("{} \u{b7} {}", control.name_in_use(), route.whole)),
-        None => (control.chip.clone(), control.name_in_use().to_string()),
+        None => (control.chip.clone(), name.to_string()),
     };
-    if !names || whole != shown {
-        says.push(crate::privacy::chip_words(hide, control, whole));
+    if !names || whole != shown || provider.is_some() {
+        // The name is masked as it was (by itself, so that a provider that is a known family does not make a model of the person's own look like one), and the provider goes before it only where the name is shown.
+        let words = crate::privacy::chip_words(hide, control, whole);
+        let masked = hide && words == crate::privacy::custom_word();
+        says.push(match provider {
+            Some(provider) if !masked => format!("{} \u{b7} {words}", if hide { crate::privacy::hide_emails(provider) } else { std::borrow::Cow::Borrowed(provider) }),
+            _ => words,
+        });
     }
     let mut rows = vec![(SharedString::from(tr!("Switch model")), Some(SharedString::from(key.to_string())))];
     // The words of a switch (`Thinking off`) stand alone; a level is said under the name of the option that it is a level of (`Effort: High`).

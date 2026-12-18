@@ -48,12 +48,12 @@ fn alike(a: gpui_kit::Rgba, b: gpui_kit::Rgba) -> bool {
     (a.r - b.r).abs() <= 0.01 && (a.g - b.g).abs() <= 0.01 && (a.b - b.b).abs() <= 0.01 && (a.a - b.a).abs() <= 0.01
 }
 
-/// One round control as it is looked at: its click box, its disc, how big the disc is to be and what it is to be painted with.
+/// One round control as it is looked at: its click box, its disc, how big the disc is to be and what it is to be painted with (none: it is a bare sign, and nothing that shows is painted where the disc is).
 struct Round<'a> {
     control: &'a str,
     disc: &'a str,
     across: f32,
-    fill: gpui_kit::Hsla,
+    fill: Option<gpui_kit::Hsla>,
 }
 
 /// What is wrong with one round control in this frame: its click box is 24 by 24, its disc is `across` points and in the middle of the box, and a quad of `fill` that is round
@@ -75,6 +75,13 @@ fn read(window: &Window, seen: &std::collections::BTreeMap<String, Box4>, round:
     if dx.abs() > PIXEL || dy.abs() > PIXEL {
         faults.push(format!("{when}: the disc `{disc}` is not in the middle of its box: {circle:?} in {boxed:?}"));
     }
+    let Some(fill) = fill else {
+        // MENDED to the new fact: the `+` is a bare sign at rest, so no quad that shows is painted where its disc is (it was the quiet fill of the ladder).
+        if let Some((_, Some(painted))) = quad_at(window, circle).filter(|(_, painted)| painted.is_some_and(|painted| painted.a > 0.0)) {
+            faults.push(format!("{when}: the disc `{disc}` is to be bare and {painted:?} is painted where it is"));
+        }
+        return;
+    };
     match quad_at(window, circle) {
         None => faults.push(format!("{when}: nothing is painted where the disc `{disc}` is: {circle:?}")),
         Some((radius, painted)) => {
@@ -108,8 +115,8 @@ fn look_at(window: &mut Window, cx: &mut App, theme: Theme, width: f32, state: &
     let when = format!("{width} points, {state}");
     assert_eq!(field.3, field::ONE_ROW, "{when}: the field is the one row");
     let as_stop = send == "chat-stop";
-    read(window, &seen, Round { control: "chat-attach", disc: "chat-attach-circle", across: field::PLUS_CIRCLE, fill: attach_fills(&theme).fill }, &when, faults);
-    read(window, &seen, Round { control: send, disc: &format!("{send}-circle"), across: field::SEND_CIRCLE, fill: send_colours(theme, lit, as_stop).fill }, &when, faults);
+    read(window, &seen, Round { control: "chat-attach", disc: "chat-attach-circle", across: field::PLUS_CIRCLE, fill: None }, &when, faults);
+    read(window, &seen, Round { control: send, disc: &format!("{send}-circle"), across: field::SEND_CIRCLE, fill: Some(send_colours(theme, lit, as_stop).fill) }, &when, faults);
     // The shares of the one row's height, mended to the new fact (his A1028, and the composer's new numbers): both discs are the box's 24, 0.60 of the row of 40 (they were 0.61 of 44), and the places of the discs from the card's edges.
     let (plus_disc, send_disc) = (seen["chat-attach-circle"], seen[&format!("{send}-circle")]);
     assert!((plus_disc.2 / field.3 - 0.60).abs() < 0.015, "{when}: the `+`'s disc is {} of the height", plus_disc.2 / field.3);
@@ -190,6 +197,13 @@ fn want(faults: &mut Vec<String>, window: &Window, at: Box4, fill: gpui_kit::Hsl
     }
 }
 
+/// Says in `faults` that something that shows is painted where `at` is, which is to be bare.
+fn bare(faults: &mut Vec<String>, window: &Window, at: Box4, what: &str) {
+    if let Some((_, Some(painted))) = quad_at(window, at).filter(|(_, painted)| painted.is_some_and(|painted| painted.a > 0.0)) {
+        faults.push(format!("{what}: painted {painted:?}, and it is to be bare"));
+    }
+}
+
 /// Holds the left button down on the middle of the box that is named `name`, and draws a frame.
 fn press_on(window: &mut Window, cx: &mut App, name: &str) {
     let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
@@ -224,7 +238,8 @@ fn the_discs_take_the_fills_of_the_pointer_from_the_boxes_that_are_clicked(cx: &
         let seen = drawn_in(window, cx, 900.0);
         let (plus, mic) = (seen["chat-attach-circle"], seen["chat-voice-circle"]);
         let (plus_fills, mic_fills) = (attach_fills(&theme), send_colours(theme, true, false));
-        want(&mut faults, window, plus, plus_fills.fill, "the `+` at rest");
+        // MENDED to the new fact: the `+` is a bare sign at rest and takes its fill only from the pointer (or the keyboard), where it had the quiet fill of the ladder at rest.
+        bare(&mut faults, window, plus, "the `+` at rest");
         want(&mut faults, window, mic, mic_fills.fill, "the microphone at rest");
 
         // Pointed at, over the middle of the box that the window names for each.
@@ -233,7 +248,7 @@ fn the_discs_take_the_fills_of_the_pointer_from_the_boxes_that_are_clicked(cx: &
         want(&mut faults, window, mic, mic_fills.fill, "the microphone while the pointer is on the `+`");
         point_at(window, cx, "chat-voice");
         want(&mut faults, window, mic, mic_fills.hover, "the microphone pointed at");
-        want(&mut faults, window, plus, plus_fills.fill, "the `+` once the pointer has left it");
+        bare(&mut faults, window, plus, "the `+` once the pointer has left it");
 
         // Pressed: the microphone's disc takes it from its box.
         press_on(window, cx, "chat-voice");
