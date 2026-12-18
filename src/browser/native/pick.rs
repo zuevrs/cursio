@@ -282,23 +282,50 @@ pub const STOP: &str = "(function(){var s=window.__cursioPickState;if(s&&s.alive
 /// What is run in the page's world before the picture of an element of the page is made (`chat_ui::visual::comment`): every field that could hold a secret (a password, a card, a one-time code, a key or a token, by its type, its
 /// `autocomplete` and its words) is hidden, and so is what the pick itself draws over the page (its outline stays on while Shift is held), and what was hidden is kept to give back. A field
 /// is never read here, only hidden; the script keeps nothing in the page's own world.
+///
+/// The whole page is looked through, one element after another and with no cap on how many fields it may have, and so is every open shadow root in it. A frame, an object and an embed
+/// are hidden whole, since what is in them cannot be looked through from here (a closed shadow root cannot even be told from an element with none). The look has a budget, `left` elements
+/// and `t0` plus 400 ms, so that a page of millions of them costs what a small one does: a page that is over it, and a step that fails, leave `hit.ok` false, which `shot_verdict` tells the
+/// window, and the window makes no picture. What was hidden up to then is given back all the same.
 #[cfg(any(target_os = "macos", test))]
-pub const SHOT_MASK: &str = r#"(function(){var W=window,S='__cursioShotMask';if(W[S]){return;}var hit=[];
+pub const SHOT_MASK: &str = r#"(function(){var W=window,S='__cursioShotMask';if(W[S]){return;}var hit=[];hit.ok=false;W[S]=hit;
 var re=/pass|secret|token|api[-_ ]?key|otp|one[-_ ]?time|card|cvv|cvc|ssn|iban|account[-_ ]?number|private/i;
 var sensitive=function(el){var t=String(el.getAttribute('type')||'').toLowerCase(),a=String(el.getAttribute('autocomplete')||'').toLowerCase();
 if(t==='password'||t==='hidden'){return true;}
 if(/^(cc-|one-time-code|new-password|current-password)/.test(a)){return true;}
-return re.test([el.name,el.id,el.getAttribute('aria-label'),el.getAttribute('placeholder')].join(' '));};
-var list=[];try{list=document.querySelectorAll('input,textarea,select,[contenteditable]');}catch(e){}
-for(var i=0;i<list.length&&i<400;i++){var el=list[i];if(sensitive(el)){hit.push([el,el.style.getPropertyValue('visibility'),el.style.getPropertyPriority('visibility')]);el.style.setProperty('visibility','hidden','important');}}
-var P=W.__cursioPickState;if(P&&P.host){hit.push([P.host,P.host.style.getPropertyValue('visibility'),P.host.style.getPropertyPriority('visibility')]);P.host.style.setProperty('visibility','hidden','important');}
-W[S]=hit;})();"#;
+var words=[el.name,el.id,el.getAttribute('aria-label'),el.getAttribute('placeholder')].join(' ');
+return words.length>2000||re.test(words);};
+var hide=function(el){hit.push([el,el.style.getPropertyValue('visibility'),el.style.getPropertyPriority('visibility'),el.hasAttribute('style')]);el.style.setProperty('visibility','hidden','important');};
+try{var left=50000,t0=Date.now(),roots=[document];
+for(var r=0;r<roots.length;r++){var stack=[roots[r].firstElementChild];
+while(stack.length){var el=stack.pop();if(!el){continue;}
+if(--left<0||(left%256===0&&Date.now()-t0>400)){throw 0;}
+stack.push(el.nextElementSibling);
+var tag=el.localName;
+if(tag==='iframe'||tag==='frame'||tag==='object'||tag==='embed'){hide(el);continue;}
+if((tag==='input'||tag==='textarea'||tag==='select'||el.hasAttribute('contenteditable'))&&sensitive(el)){hide(el);}
+if(el.shadowRoot){roots.push(el.shadowRoot);}
+stack.push(el.firstElementChild);}}
+var P=W.__cursioPickState;if(P&&P.host){hide(P.host);}
+hit.ok=true;}catch(e){hit.ok=false;}})();"#;
 
-/// What gives back what `SHOT_MASK` hid.
+/// What gives back what `SHOT_MASK` hid, each element its own visibility and the priority it had (an element that had no style of its own has none again).
 #[cfg(any(target_os = "macos", test))]
 pub const SHOT_UNMASK: &str = r#"(function(){var W=window,S='__cursioShotMask',hit=W[S];if(!hit){return;}
-for(var i=0;i<hit.length;i++){try{hit[i][0].style.setProperty('visibility',hit[i][1],hit[i][2]);}catch(e){}}
+for(var i=0;i<hit.length;i++){try{var el=hit[i][0];el.style.setProperty('visibility',hit[i][1],hit[i][2]);if(!hit[i][3]&&el.getAttribute('style')===''){el.removeAttribute('style');}}catch(e){}}
 W[S]=null;})();"#;
+
+/// The script that says whether `SHOT_MASK` got to the end: `{k: "masked", ok, nonce}` by the call of the system, as a script of its own that is run right after the mask, so that a mask that
+/// fails in the middle still says so. A mask that is not there says no. The window asks for the picture when it hears yes, and not before.
+#[cfg(any(target_os = "macos", test))]
+const VERDICT_JS: &str = r#"(function(){var W=window,h=W.__cursioShotMask,ok=false;try{ok=!!(h&&h.ok===true);}catch(e){}
+try{__POST__(JSON.stringify({k:'masked',ok:ok,nonce:__NONCE__}));}catch(e){}})();"#;
+
+/// `VERDICT_JS` for the pick of the session `nonce`, with the call that this system's web view gives the script's world.
+#[cfg(any(target_os = "macos", test))]
+pub fn shot_verdict(nonce: &str) -> String {
+    VERDICT_JS.replace("__POST__", POST).replace("__NONCE__", &json!(nonce).to_string())
+}
 
 /// The script that numbers the element picked last (the chip it went to the prompt as).
 #[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
@@ -390,6 +417,20 @@ pub fn decode(json: &str, nonce: &str) -> Option<Said> {
         }
         _ => None,
     }
+}
+
+/// What `shot_verdict` said, or nothing when it is not a word of this session (`nonce`), is too big, or is not that: whether the page got to the end of `SHOT_MASK`, which is the only thing
+/// that lets the window ask for a picture.
+#[cfg(any(target_os = "macos", test))]
+pub fn decode_masked(json: &str, nonce: &str) -> Option<bool> {
+    if json.len() > MOST_BYTES {
+        return None;
+    }
+    let value: Value = serde_json::from_str(json).ok()?;
+    if value.get("nonce").and_then(Value::as_str) != Some(nonce) || value.get("k").and_then(Value::as_str) != Some("masked") {
+        return None;
+    }
+    value.get("ok").and_then(Value::as_bool)
 }
 
 /// The annotation and the outline of what was pointed at, read as the agent's browser is read: `url` and `title` are where the page stands.
@@ -639,6 +680,61 @@ mod tests {
         assert_eq!(mac.replace(MAC_POST, "@"), windows.replace(WINDOWS_POST, "@"), "the two scripts differ in that call and in nothing else");
         assert_eq!(start_script("n", "e", "f", "i"), if cfg!(target_os = "macos") { mac } else { windows }, "the script of a system is the one with its call");
         assert_eq!(WINDOWS_POST, format!("W.{HANDLER}"), "the function that the window's binding makes has the handler's name, which is the name that it is added by");
+    }
+
+    #[test]
+    fn the_word_that_the_fields_were_hidden_is_heard_with_the_sessions_word_only_and_as_a_yes_or_a_no() {
+        let said = |ok: Value| json!({"k": "masked", "nonce": NONCE, "ok": ok}).to_string();
+        assert_eq!(decode_masked(&said(json!(true)), NONCE), Some(true));
+        assert_eq!(decode_masked(&said(json!(false)), NONCE), Some(false));
+        assert_eq!(decode_masked(&said(json!(true)), "another"), None, "another session's word");
+        assert_eq!(decode_masked(&json!({"k": "masked", "ok": true}).to_string(), NONCE), None, "no word");
+        assert_eq!(decode_masked(&said(json!("yes")), NONCE), None, "what is neither a yes nor a no is nothing");
+        assert_eq!(decode_masked(&said(json!(1)), NONCE), None);
+        assert_eq!(decode_masked(&json!({"k": "masked", "nonce": NONCE}).to_string(), NONCE), None, "no yes, no no");
+        assert_eq!(decode_masked(&json!({"k": "pick", "nonce": NONCE, "ok": true}).to_string(), NONCE), None, "a message of another kind");
+        assert_eq!(decode_masked("not json", NONCE), None);
+        assert_eq!(decode_masked(&json!({"k": "masked", "nonce": NONCE, "ok": true, "pad": "x".repeat(MOST_BYTES)}).to_string(), NONCE), None, "more than a word weighs");
+        assert!(decode(&said(json!(true)), NONCE).is_none(), "the word of the mask is no pick, and no end of one");
+    }
+
+    #[test]
+    fn the_script_that_says_whether_the_mask_got_to_the_end_carries_the_sessions_word_whole_and_the_call_of_the_system() {
+        let word = "w\"o</script>rd\n";
+        let script = shot_verdict(word);
+        assert!(!script.contains("__POST__") && !script.contains("__NONCE__"), "nothing is left to fill");
+        assert!(script.contains(&json!(word).to_string()), "the word is written as JSON writes it, so no character of it ends the string");
+        assert!(!script.contains("w\"o"), "an unescaped quote");
+        assert!(script.contains(POST), "it says what it says by the call that this system's view gives the script's world");
+        // It says yes of a mask that got to the end and of no other: the flag that the mask sets as its last step is what it asks, and it is set in one place.
+        assert!(script.contains("h.ok===true"));
+        assert_eq!(SHOT_MASK.matches("hit.ok=true").count(), 1, "one way to a yes");
+        assert!(SHOT_MASK.contains("hit.ok=false;W[S]=hit;"), "and a mask that is begun says no until it is done");
+    }
+
+    /// The picture of an element was made once with a cap of 400 on the fields that were looked at, and a secret beyond it was in the picture that went to an agent. The logic of the script is run
+    /// against a model of a page, in node, in the run's own tools (a page of a thousand fields, open shadow roots, frames, a page over its budget); what a real web view does with it is looked at
+    /// in a real one, which the kit cannot show. These say what the script must be made of, so that none of that goes back.
+    #[test]
+    fn the_mask_looks_through_the_whole_page_within_a_budget_and_says_no_where_it_could_not() {
+        assert!(!SHOT_MASK.contains("i<400") && !SHOT_MASK.contains("querySelectorAll"), "the fields are not a list that is cut at a number: every element is met, in order");
+        assert!(SHOT_MASK.contains("--left<0") && SHOT_MASK.contains("Date.now()-t0>"), "the look has a budget of elements and one of time");
+        assert!(SHOT_MASK.contains("throw 0"), "and a page that is over either is not a page that was looked through");
+        assert!(SHOT_MASK.contains("catch(e){hit.ok=false;}"), "a step that fails is a no");
+        assert!(SHOT_MASK.contains("el.shadowRoot") && SHOT_MASK.contains("roots.push(el.shadowRoot)"), "the open shadow roots are looked through too");
+        for kind in ["iframe", "frame", "object", "embed"] {
+            assert!(SHOT_MASK.contains(&format!("tag==='{kind}'")), "{kind} is hidden whole: what is in it cannot be looked through from here");
+        }
+    }
+
+    #[test]
+    fn what_was_hidden_is_given_back_as_it_was() {
+        // Each element has the visibility and the priority that it had, and the style that it had (none, where it had none).
+        assert!(SHOT_MASK.contains("el.style.getPropertyValue('visibility'),el.style.getPropertyPriority('visibility'),el.hasAttribute('style')"));
+        assert!(SHOT_UNMASK.contains("setProperty('visibility',hit[i][1],hit[i][2])"));
+        assert!(SHOT_UNMASK.contains("!hit[i][3]") && SHOT_UNMASK.contains("removeAttribute('style')"));
+        // One element that cannot be given back is not a reason to leave the others hidden.
+        assert!(SHOT_UNMASK.contains("try{") && SHOT_UNMASK.contains("catch(e){}"));
     }
 
     #[test]

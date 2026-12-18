@@ -6,6 +6,8 @@
 //! What is picked is read as the Browser reads it (`annotate::pick`: the value of a field, an address with a key in it and the like are left out of the words). The picture is the part of the
 //! page that the element's box covers, made by the page's own view, so it shows what the person sees there and no more: what the page holds and does not draw (a `type=hidden` field, a node
 //! that is not shown) is not in it, and a field that holds a secret is hidden for the moment that the picture is made (`picker::SHOT_MASK`, taken away by `picker::SHOT_UNMASK` when it has come).
+//! The picture is asked for only after the page has said that it hid them all (`picker::shot_verdict`): a page too big to look through in its budget, or a script that failed, gets no picture, and
+//! the element stays a chip that can be commented on without one.
 //!
 //! The pick is of THIS page, as it is now. It ends where the card does not show the page any more (scrolled out, another tab, the page replaced or stopped, its view let go of), and at the
 //! click of a person who does not hold Shift. A picture that comes after the pick ended is let go of, and nothing of it is kept.
@@ -92,11 +94,21 @@ fn window_of(number: u64, cx: &App) -> Option<AnyWindowHandle> {
 /// What the pick script of a visual said, or the picture that was asked of its view: read here, after the book was let go of. A message that is not of the pick that is on (its word is not the
 /// one that the script was given) is none; so is one that comes when there is no pick.
 pub(super) fn heard(window: u64, key: Key, event: Event, cx: &mut App) {
-    let Some((nonce, view, shooting)) = inline::with_pick(key, |pick| (pick.nonce.clone(), pick.view.clone(), pick.shooting)) else { return };
+    let Some((nonce, view, shooting, masking)) = inline::with_pick(key, |pick| (pick.nonce.clone(), pick.view.clone(), pick.shooting, pick.masking)) else { return };
     match event {
         Event::Picked(json) => {
+            if json.len() > MOST_PICK {
+                return;
+            }
+            // While the page is asked whether it hid its fields, its answer is the one thing that is read: a click that comes then is let go of, as one that comes while the picture is awaited.
+            if let Some(part) = masking {
+                if let Some(hidden) = picker::decode_masked(&json, &nonce) {
+                    masked(window, key, part, hidden, &view, cx);
+                }
+                return;
+            }
             // One picture at a time: a second click while the first picture is awaited is let go of, so that one pick is one picture.
-            if shooting || json.len() > MOST_PICK {
+            if shooting {
                 return;
             }
             match picker::decode(&json, &nonce) {
@@ -104,11 +116,12 @@ pub(super) fn heard(window: u64, key: Key, event: Event, cx: &mut App) {
                     inline::end_pick(window, key);
                     redraw(&view, cx);
                 }
-                Some(picker::Said::Picked(picked)) => picked_element(window, key, *picked, &view, cx),
+                Some(picker::Said::Picked(picked)) => picked_element(window, key, &nonce, *picked, &view, cx),
                 None => {}
             }
         }
-        Event::Shot(png) => shot_came(window, key, png, &view, cx),
+        // A picture is of the pick that asked for it, and it is asked for after the page said that its fields are hidden: one that comes before that, or when none was asked for, is none of this pick's.
+        Event::Shot(png) if shooting && masking.is_none() => shot_came(window, key, png, &view, cx),
         _ => {}
     }
 }
@@ -118,7 +131,7 @@ fn redraw(view: &WeakEntity<ChatView>, cx: &mut App) {
 }
 
 /// An element was clicked: it is read as the Browser reads one and goes to the draft as a chip, and the picture of the part of the page that it covers is asked for.
-fn picked_element(window: u64, key: Key, picked: picker::Picked, view: &WeakEntity<ChatView>, cx: &mut App) {
+fn picked_element(window: u64, key: Key, nonce: &str, picked: picker::Picked, view: &WeakEntity<ChatView>, cx: &mut App) {
     let keep_pointing = picked.shift;
     let (annotation, outline) = match picker::read(&picked, "", "") {
         Ok(read) => read,
@@ -150,12 +163,34 @@ fn picked_element(window: u64, key: Key, picked: picker::Picked, view: &WeakEnti
     inline::with_pick(key, |pick| {
         pick.shooting = true;
         pick.pointing = keep_pointing;
+        pick.masking = Some(part);
     });
-    inline::script_in(window, key, picker::SHOT_MASK);
-    if !inline::shoot(window, key, part) {
-        inline::script_in(window, key, picker::SHOT_UNMASK);
+    // The fields that could hold a secret are hidden first, and the picture is asked for when the page has said that they are (`masked`): a page that could not say so gets none.
+    let asked = inline::script_in(window, key, picker::SHOT_MASK) && inline::script_in(window, key, &picker::shot_verdict(nonce));
+    if !asked {
+        masked(window, key, part, false, view, cx);
+        return;
+    }
+    redraw(view, cx);
+}
+
+/// The page said whether it hid what must not be in the picture of the element. Where it did, the picture is asked for. Where it did not (a page too big to look through in its budget, a step of
+/// the script that failed), no picture is made: what was hidden is given back, the Thread says so, and the element stays a chip that can be commented on without a picture.
+fn masked(window: u64, key: Key, part: [f64; 4], hidden: bool, view: &WeakEntity<ChatView>, cx: &mut App) {
+    inline::with_pick(key, |pick| pick.masking = None);
+    if hidden && inline::shoot(window, key, part) {
+        redraw(view, cx);
+        return;
+    }
+    inline::script_in(window, key, picker::SHOT_UNMASK);
+    let pointing = inline::with_pick(key, |pick| {
+        pick.shooting = false;
+        pick.pointing
+    });
+    if pointing == Some(false) {
         inline::end_pick(window, key);
     }
+    say(view, tr!("The picture of the element could not be made").to_string(), cx);
     redraw(view, cx);
 }
 
@@ -238,6 +273,15 @@ mod tests {
         for kind in ["password", "one-time-code", "cc-", "token", "otp"] {
             assert!(picker::SHOT_MASK.contains(kind), "{kind} is hidden");
         }
+    }
+
+    #[test]
+    fn the_script_that_asks_whether_the_fields_were_hidden_reads_the_same_place_and_nothing_of_a_field() {
+        let verdict = picker::shot_verdict("cv-1");
+        // It asks the place that the mask keeps what it hid in, and says what it says by the call of the system: no value is read and nothing is built from the page's text.
+        assert!(verdict.contains("__cursioShotMask"));
+        assert!(!verdict.contains(".value") && !verdict.contains("innerHTML") && !verdict.contains("eval("), "{verdict}");
+        assert!(verdict.contains("cv-1"), "it carries the word of the pick that asked");
     }
 
     #[test]

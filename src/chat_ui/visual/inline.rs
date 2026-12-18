@@ -133,8 +133,12 @@ pub(crate) struct Picking {
     pub(crate) view: WeakEntity<ChatView>,
     /// The script is on in the page. It ends by itself at the click of a person who does not hold Shift.
     pub(crate) pointing: bool,
-    /// A picture of what was picked was asked for and has not come.
+    /// What was picked is being made into a picture, and has not been: the page's fields that could hold a secret are hidden from the click until the picture came or the pick ended, and
+    /// whatever ends the pick in between gives them back.
     pub(crate) shooting: bool,
+    /// The part of the page to take the picture of, kept while the page has not yet said that it hid what must not be in it: the picture is asked for when it has said so (`comment`), and a
+    /// page that could not say so gets none.
+    pub(crate) masking: Option<[f64; 4]>,
 }
 
 #[derive(Default)]
@@ -476,7 +480,7 @@ pub(crate) fn begin_pick(window: u64, key: Key, view: WeakEntity<ChatView>, nonc
     let Some(host) = live_host(window) else { return false };
     let begun = BOOK.with(|book| match book.borrow_mut().entries.get_mut(&key) {
         Some(entry) if entry.opened && entry.window == window && entry.live.stopped().is_none() && entry.pick.is_none() => {
-            entry.pick = Some(Picking { nonce, view, pointing: true, shooting: false });
+            entry.pick = Some(Picking { nonce, view, pointing: true, shooting: false, masking: None });
             true
         }
         _ => false,
@@ -497,20 +501,25 @@ pub(crate) fn with_pick<R>(key: Key, then: impl FnOnce(&mut Picking) -> R) -> Op
     BOOK.with(|book| book.borrow_mut().entries.get_mut(&key).and_then(|entry| entry.pick.as_mut()).map(then))
 }
 
-/// Ends the pick of a visual: its page is told to stop pointing, and a picture that comes after is not kept. Whether there was a pick.
+/// Ends the pick of a visual: its page is told to stop pointing, and a picture that comes after is not kept. A page whose fields were hidden for a picture that did not come gets them back.
+/// Whether there was a pick.
 pub(crate) fn end_pick(window: u64, key: Key) -> bool {
-    let had = BOOK.with(|book| book.borrow_mut().entries.get_mut(&key).and_then(|entry| entry.pick.take()).is_some());
-    if had && let Some(host) = live_host(window) {
+    let ended = BOOK.with(|book| book.borrow_mut().entries.get_mut(&key).and_then(|entry| entry.pick.take()));
+    let Some(pick) = ended else { return false };
+    if let Some(host) = live_host(window) {
+        if pick.shooting {
+            host.script(key, crate::browser::native::pick::SHOT_UNMASK);
+        }
         host.script(key, crate::browser::native::pick::STOP);
     }
-    had
+    true
 }
 
-/// Runs a script in a visual's view (`comment` asks).
-pub(crate) fn script_in(window: u64, key: Key, source: &str) {
-    if let Some(host) = live_host(window) {
-        host.script(key, source);
-    }
+/// Runs a script in a visual's view (`comment` asks). False where the window has no host, which ran nothing.
+pub(crate) fn script_in(window: u64, key: Key, source: &str) -> bool {
+    let Some(host) = live_host(window) else { return false };
+    host.script(key, source);
+    true
 }
 
 /// Asks a visual's view for a picture of `rect` (`comment` asks); false where the window has no host.
@@ -584,8 +593,8 @@ pub(crate) fn settle(window: &mut Window) {
         for (key, entry) in entries.iter_mut().filter(|(_, entry)| entry.window == id) {
             entry.visible = placed_now.contains(key);
             // A pick is of the page that is on the screen: a card that was scrolled away, or replaced by another page, ends it.
-            if !entry.visible && entry.pick.take().is_some() {
-                stale.push(*key);
+            if !entry.visible && let Some(pick) = entry.pick.take() {
+                stale.push((*key, pick.shooting));
             }
         }
         placed_now.retain(|key| entries.get(key).is_none_or(|entry| entry.window != id));
@@ -597,7 +606,11 @@ pub(crate) fn settle(window: &mut Window) {
             }
         }
     });
-    for key in stale {
+    for (key, hidden) in stale {
+        // The page stays in its view, hidden, and shows again when its card does: what was hidden in it for a picture is given back with the end of the pick.
+        if hidden {
+            host.script(key, crate::browser::native::pick::SHOT_UNMASK);
+        }
         host.script(key, crate::browser::native::pick::STOP);
     }
     host.settle(window);
