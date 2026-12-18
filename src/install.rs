@@ -274,6 +274,8 @@ pub(crate) struct Held {
     listed: Option<(u64, u64)>,
     #[cfg(test)]
     by_itself: bool,
+    /// The wait for the turn ended with another program still holding it (`Taken::GaveUp`).
+    gave_up: bool,
     /// The list is the thread's own: this is not for another thread to let go of.
     _one_thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
@@ -285,6 +287,7 @@ impl Held {
             listed,
             #[cfg(test)]
             by_itself: _by_itself,
+            gave_up: false,
             _one_thread: std::marker::PhantomData,
         }
     }
@@ -293,6 +296,11 @@ impl Held {
     #[cfg(test)]
     pub(crate) fn by_itself(&self) -> bool {
         self.by_itself
+    }
+
+    /// Whether the wait ended with another program still holding the turn, so that a change made now would be made without it. A folder that cannot be locked at all is not that: nobody has its turn.
+    pub(crate) fn gave_up(&self) -> bool {
+        self.gave_up
     }
 }
 
@@ -325,7 +333,7 @@ pub(crate) fn hold(file: &Path) -> Held {
 /// that has it changed (a record of the usage of a Thread was lost so, when many were written at once: the lock is asked for every 2 ms and is not given in
 /// the order that it was asked for), and nothing said that it had: `say` is told it, once, in words that name no file and no folder of a person's. A fair
 /// queue for the turn is a larger change, and is not made here.
-fn hold_for(file: &Path, wait: std::time::Duration, say: impl FnOnce(&str)) -> Held {
+pub(crate) fn hold_for(file: &Path, wait: std::time::Duration, say: impl FnOnce(&str)) -> Held {
     let Some(folder) = file.parent() else {
         return Held::made(None, None, false);
     };
@@ -334,9 +342,11 @@ fn hold_for(file: &Path, wait: std::time::Duration, say: impl FnOnce(&str)) -> H
     if id.is_some_and(|id| HELD_HERE.with(|held| held.borrow().contains(&id))) {
         return Held::made(None, None, true);
     }
+    let mut gave_up = false;
     let turn = match take_turn(folder, wait) {
         Taken::Had(turn) => Some(turn),
         Taken::GaveUp => {
+            gave_up = true;
             say(&gave_up_words(wait));
             None
         }
@@ -347,7 +357,9 @@ fn hold_for(file: &Path, wait: std::time::Duration, say: impl FnOnce(&str)) -> H
     if let Some(id) = listed {
         HELD_HERE.with(|held| held.borrow_mut().push(id));
     }
-    Held::made(turn, listed, false)
+    let mut held = Held::made(turn, listed, false);
+    held.gave_up = gave_up;
+    held
 }
 
 /// What the log says of a hold that gave up. It names no file and no folder: the log is read by a person and may be sent in a report.

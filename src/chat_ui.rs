@@ -1567,6 +1567,9 @@ pub enum ChatEvent {
     FamilyBeside(u32),
     /// `To tab` on a row of that roster: that helper stands in this Thread's tab, and the window takes it out into a tab of its own (`Workspace::break_pane_out`).
     FamilyToTab(u32),
+    /// `Stop` on the row of a start that is no pane yet (`family_bar::waiting_row`): the assignment of that id (`dispatch`) is taken back where it still waits, or let go of where it is held for the
+    /// person. A start that was sent is not touched. The window does it away from its thread and reads the rows again (`Workspace::dispatch_cancel`).
+    DispatchCancel(String),
     /// `/exit` or `/quit` typed in the Thread, or its row of the `/` menu chosen (`slash_doors`, b2399): the window closes this Thread's pane as a press on its own x does
     /// (`Workspace::request_close_pane`), asking first where the agent works or the tab is pinned. Nothing is said to the agent.
     CloseThread,

@@ -250,13 +250,15 @@ impl ChatView {
                 out.push(format!("family bar cost tip: {title} | {hint}"));
             }
         }
-        out.push(format!("family bar list: {}", if !self.family.shut && (!bar.kids.is_empty() || bar.shown_run().is_some()) { "open" } else { "shut" }));
+        out.push(format!("family bar list: {}", if !self.family.shut && (!bar.kids.is_empty() || bar.shown_run().is_some() || !bar.waiting.is_empty()) { "open" } else { "shut" }));
         if let Some(run) = bar.shown_run() {
             out.push(run_line(run));
         }
         if let Some(note) = bar.refused.as_ref().filter(|_| !bar.kids.is_empty()) {
             out.push(format!("family bar row: {}", Event::Refused(note.clone()).words()));
         }
+        // A pane's row and the row of a start that is no pane yet are said alike: the name, how it stands, and what more it says.
+        let said = |name: &str, standing: &str, more: String| format!("family bar row: {name} | {standing}{more}");
         for kin in &bar.kids {
             let event = bar.event_of(kin, latest.get(&kin.pane).copied());
             let asks = kin.said.as_deref().filter(|_| event == Event::Asking).map(|said| format!(" | asks: {said}")).unwrap_or_default();
@@ -264,8 +266,9 @@ impl ChatView {
                 let labels: Vec<&str> = offers.options().iter().map(|choice| choice.label.as_str()).collect();
                 format!(" | offers: {}", labels.join(" / "))
             });
-            out.push(format!("family bar row: {} | {}{asks}{}", kin.name, event.words(), offers.unwrap_or_default()));
+            out.push(said(&kin.name, &event.words(), format!("{asks}{}", offers.unwrap_or_default())));
         }
+        out.extend(bar.waiting.iter().map(|item| said(&item.name, &item.word, item.says.as_deref().map(|says| format!(" | {says}")).unwrap_or_default())));
         out
     }
 
@@ -298,7 +301,9 @@ impl ChatView {
         // The list is there for the panes and for the run that the agent keeps; the buttons of the run's row are drawn again as the run has them now (`Continue` only while it is cut,
         // `Stop` only while it is not over), so the names of the last frame go before it, and a list that is shut draws none.
         forget_named("chat-family-run");
-        let open = !self.family.shut && (!bar.kids.is_empty() || bar.shown_run().is_some());
+        let open = !self.family.shut && (!bar.kids.is_empty() || bar.shown_run().is_some() || !bar.waiting.is_empty());
+        // The rows of the starts that are no pane yet are drawn again as they stand now, so the names of the last frame go before it.
+        forget_named("chat-family-waiting");
         if !open {
             for kin in &bar.kids {
                 names(kin.pane).iter().for_each(|name| forget_named(name));
@@ -370,7 +375,8 @@ impl ChatView {
                     let answer = answers.iter().find(|(pane, ..)| *pane == kin.pane).map(|(_, field, focused)| (field.clone(), *focused));
                     let door = bar.door_of(kin.pane).filter(|_| door_room);
                     kin_row(kin, bar.event_of(kin, latest.get(&kin.pane).copied()), answer, door, theme, &view, room)
-                }));
+                }))
+                .children(bar.waiting.iter().enumerate().map(|(ix, item)| waiting_row(ix, item, theme, &view, room)));
             named(list, || "chat-family-list".to_string())
         });
         // `Stop all` is for two panes or more that are live, and for a card that has the room for it beside the words of the head. What it asked about is what
@@ -415,7 +421,7 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, but
     let shut = view.clone();
     let dim = dim(theme);
     // With no pane started the head is the refusal, or, where a run stands and nothing was refused, the run; it has no list to shut only where it is the refusal alone.
-    let refused_only = bar.kids.is_empty() && bar.shown_run().is_none();
+    let refused_only = bar.kids.is_empty() && bar.shown_run().is_none() && bar.waiting.is_empty();
     let refusal_head = bar.kids.is_empty() && bar.refused.is_some();
     let failed = bar.kids.iter().any(|kin| kin.look == Look::Error);
     // The words of the head say that someone waits: they take the colour of words (`warn`), as the words of the rows under them do, and not `waiting`, the colour of
@@ -740,6 +746,57 @@ fn door_button(door: family::Door, pane: u32, theme: Theme, view: &WeakEntity<Ch
             press.update(cx, |_, cx| cx.emit(event)).ok();
         });
     named(word, move || format!("{what}-{pane}")).into_any_element()
+}
+
+/// The row of a start that is no pane yet (`family::Waiting`): its name, how it stands in a word (`Waiting` for a Computer that fits, `Starting` while a start is being made, `Not sure` where
+/// a start may have been made and cannot be told) and, quiet under the name, which Computer it waits for and why, or where it is being started; and `Stop` at the end, which takes it back
+/// (`ChatEvent::DispatchCancel`). It is the one row of an agent's panel as a pane's row is, with no `Open`: there is no pane to go to yet. `ix` numbers the rows for their names.
+fn waiting_row(ix: usize, item: &family::Waiting, theme: Theme, view: &WeakEntity<ChatView>, room: f32) -> AnyElement {
+    let id = item.id.clone();
+    let stop = view.clone();
+    let stop = named(
+        agent_row::action_button(("chat-family-waiting-stop", ix), crate::controls::stop_mark, tr!("Stop"), Some(legible(theme.danger, theme)), theme).on_click(move |_: &ClickEvent, _, cx| {
+            stop.update(cx, |_, cx| cx.emit(ChatEvent::DispatchCancel(id.clone()))).ok();
+        }),
+        move || format!("chat-family-waiting-stop-{ix}"),
+    )
+    .into_any_element();
+    let mut row = agent_row::Row::standing(item.name.clone(), Look::Idle, false);
+    row.word = Some(item.word.clone());
+    row.says = item.says.clone();
+    row.dot = true;
+    // The room the words have: the row less its mark, the gaps, the dot before the word and its one button; where there is none the word gives way to the name, as in a pane's row.
+    let words_room = room - agent_row::MARK - 2.0 * anatomy::GAP - agent_row::BUTTON - agent_row::DOT_ROOM;
+    let word_shown = agent_row::lines(&row, words_room).word.is_some();
+    let tone = crate::rail_ui::tone(Look::Idle, &theme);
+    let mark = div()
+        .w(px(agent_row::MARK))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(!word_shown, |this| this.child(widgets::dot(tone, 6.0)))
+        .into_any_element();
+    let buttons = div().flex().flex_none().items_center().child(stop).into_any_element();
+    let line = agent_row::draw(
+        &row,
+        words_room,
+        theme,
+        agent_row::Parts {
+            mark,
+            tail: None,
+            actions: vec![buttons],
+            names: agent_row::Names {
+                word: Some(format!("chat-family-waiting-word-{ix}")),
+                age: None,
+                says: Some(format!("chat-family-waiting-says-{ix}")),
+                place: None,
+            },
+        },
+    )
+    .id(("chat-family-waiting-line", ix))
+    .w_full();
+    named(div().w_full().flex().flex_col().child(line), move || format!("chat-family-waiting-{ix}")).into_any_element()
 }
 
 /// The row of a pane, the one row of an agent's panel (`agent_row`): its tile (the dot where the window knows no tile), its name, how it stands

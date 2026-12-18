@@ -1,0 +1,396 @@
+//! The world as it is, against stand-ins: the settings read as the person wrote them, a folder judged by what git says of it, a start made by a program of its own that records how it was
+//! called, and another Computer that answers (or does not) through a link that a test holds. Nothing here runs an agent, reads an account or reaches a Computer.
+
+use super::super::drive::{Ask, Computers, Sent};
+use super::super::facts::{AgentFacts, Facts, Seen, Standing};
+use super::super::ledger::{Order, Sending, Store};
+use super::super::real::{self, Link, Ran, World};
+use super::super::ACK_WAIT;
+use crate::config::Config;
+use crate::far::{Question, Told};
+use crate::testkit::small::{git_ok, status};
+use crate::wire::{AgentState, PaneInfo};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+fn words(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| item.to_string()).collect()
+}
+
+fn order_in(folder: &str) -> Order {
+    Order {
+        words: words(&["claude", "--model", "x"]),
+        name: Some("rev".to_string()),
+        prompt: Some("Do it".to_string()),
+        model: Some("fast".to_string()),
+        notify: Some("stuck".to_string()),
+        same_folder: true,
+        terminal: false,
+        folder: folder.to_string(),
+    }
+}
+
+/// A project of one commit in a folder of the test's own, and its path. What is in the commit says the test's name, so that two projects made in the same second are not one commit.
+fn project(name: &str) -> PathBuf {
+    let repo = crate::testkit::scratch::fresh(&format!("dispatch-{name}")).join("app");
+    std::fs::create_dir_all(&repo).unwrap();
+    git_ok(&repo, &["init", "-q"]);
+    std::fs::write(repo.join("a.txt"), format!("one of {name}")).unwrap();
+    git_ok(&repo, &["add", "a.txt"]);
+    git_ok(&repo, &["commit", "-q", "-m", &format!("first of {name}")]);
+    repo
+}
+
+fn has_pair(args: &[String], first: &str, second: &str) -> bool {
+    args.windows(2).any(|pair| pair[0] == first && pair[1] == second)
+}
+
+fn head_of(repo: &Path) -> String {
+    git_ok(repo, &["rev-parse", "HEAD"])
+}
+
+// ---- what the person allowed -------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_computers_that_the_person_listed_are_allowed_in_the_order_written_once_each() {
+    let config = Config::parse(
+        r#"
+[[orchestration.computer]]
+name = " devbox "
+workers = 2
+folders = ["/work/app", "  "]
+
+[[orchestration.computer]]
+name = "devbox"
+workers = 9
+
+[[orchestration.computer]]
+name = "  "
+
+[[orchestration.computer]]
+name = "mini"
+"#,
+    )
+    .unwrap();
+    let allowed = real::allowances(&config);
+    let names: Vec<&str> = allowed.iter().map(|allowance| allowance.name.as_str()).collect();
+    assert_eq!(names, ["devbox", "mini"], "the first of a name counts, and one with no name is not a Computer");
+    assert_eq!((allowed[0].workers, allowed[0].folders.clone()), (2, vec!["/work/app".to_string()]));
+    assert_eq!((allowed[1].workers, allowed[1].folders.len()), (1, 0), "a Computer that does not say how many takes one");
+}
+
+#[test]
+fn a_config_that_lists_no_computer_allows_none() {
+    assert!(real::allowances(&Config::default()).is_empty());
+    assert!(real::allowances(&Config::parse("[orchestration]\nmax_children = 3\n").unwrap()).is_empty());
+}
+
+#[test]
+fn a_computer_that_is_taken_back_with_no_workers_stays_in_the_file_and_is_allowed_none() {
+    let config = Config::parse("[[orchestration.computer]]\nname = \"devbox\"\nworkers = 0\n").unwrap();
+    let allowed = real::allowances(&config);
+    assert_eq!(allowed.len(), 1);
+    assert_eq!(allowed[0].workers, 0);
+}
+
+// ---- what a folder is --------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_folder_is_known_by_the_commit_its_history_begins_with_and_not_by_its_name() {
+    let repo = project("seen");
+    let first = head_of(&repo);
+    assert_eq!(real::seen_of(&repo), Seen::Repo { first: first.clone(), head: first.clone(), dirty: false });
+    // A clone is the same project, wherever it is and whatever it is called.
+    let there = repo.parent().unwrap().join("copy");
+    git_ok(repo.parent().unwrap(), &["clone", "-q", repo.to_str().unwrap(), there.to_str().unwrap()]);
+    assert_eq!(real::seen_of(&there), real::seen_of(&repo));
+    // Another project in a folder of the same name is not it.
+    let other = project("seen-other");
+    let Seen::Repo { first: other_first, .. } = real::seen_of(&other) else { panic!("{:?}", real::seen_of(&other)) };
+    assert_eq!(other.file_name(), repo.file_name(), "the same name");
+    assert_ne!(other_first, first, "and another project");
+}
+
+#[test]
+fn a_folder_that_moved_on_or_has_changes_says_so() {
+    let repo = project("moved");
+    let first = head_of(&repo);
+    std::fs::write(repo.join("a.txt"), "two").unwrap();
+    git_ok(&repo, &["commit", "-q", "-a", "-m", "second"]);
+    let head = head_of(&repo);
+    assert_ne!(head, first);
+    assert_eq!(real::seen_of(&repo), Seen::Repo { first: first.clone(), head: head.clone(), dirty: false }, "the history begins where it did");
+    std::fs::write(repo.join("a.txt"), "three").unwrap();
+    assert_eq!(real::seen_of(&repo), Seen::Repo { first, head, dirty: true });
+}
+
+#[test]
+fn a_folder_that_is_not_there_or_is_no_project_is_told_as_that() {
+    let root = crate::testkit::scratch::fresh("dispatch-not-a-project");
+    assert_eq!(real::seen_of(&root.join("nothing")), Seen::Missing);
+    assert_eq!(real::seen_of(&root), Seen::NotRepo);
+    std::fs::write(root.join("file"), "x").unwrap();
+    assert_eq!(real::seen_of(&root.join("file")), Seen::NotRepo);
+}
+
+#[test]
+fn what_new_work_asks_is_read_from_the_folder_of_the_manager() {
+    let repo = project("need");
+    let first = head_of(&repo);
+    let need = real::need_of(&order_in(repo.to_str().unwrap()));
+    assert_eq!(need.agent, "claude");
+    assert_eq!(need.model.as_deref(), Some("fast"));
+    let project = need.project.expect("a git folder is a project");
+    assert_eq!((project.name.as_str(), project.first.as_str(), project.head.as_str(), project.dirty), ("app", first.as_str(), first.as_str(), false));
+    // A folder that is no project asks for none: no other Computer can be shown to hold it.
+    assert!(real::need_of(&order_in("/nowhere/at/all")).project.is_none());
+}
+
+#[test]
+fn a_program_is_named_by_its_first_word_without_its_folder_or_extension() {
+    assert_eq!(real::program_of(&words(&["/usr/local/bin/claude", "--x"])), "claude");
+    assert_eq!(real::program_of(&words(&["omp"])), "omp");
+    assert_eq!(real::program_of(&words(&["claude.exe", "-p"])), "claude");
+    assert_eq!(real::program_of(&[]), "");
+}
+
+#[test]
+fn an_agent_that_is_not_there_has_no_account_and_nothing_to_spend() {
+    let there = real::agent_facts_in("claude", None, &|_| true);
+    assert!(there.found && !there.spent && there.models.is_none(), "{there:?}");
+    let not_there = real::agent_facts_in("claude", None, &|_| false);
+    assert_eq!(not_there, AgentFacts { found: false, account: None, spent: false, models: None });
+}
+
+#[test]
+fn panes_stand_as_the_computer_says_and_a_pane_that_is_gone_is_in_no_list() {
+    let ended = PaneInfo { exited: Some(0), ..crate::wire::pane_info_for_test(8) };
+    let done = PaneInfo { status: Some(status(AgentState::Done)), ..crate::wire::pane_info_for_test(9) };
+    let working = PaneInfo { status: Some(status(AgentState::Working)), ..crate::wire::pane_info_for_test(7) };
+    let panes = vec![working, ended, done];
+    let standing = real::standing_among(&panes, &[7, 8, 9, 10]);
+    assert_eq!(standing, vec![(7, Standing::AtWork), (8, Standing::Over), (9, Standing::Over)]);
+}
+
+// ---- the start ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_start_here_is_the_usual_start_with_the_key_of_the_assignment_and_the_wake_of_its_manager() {
+    let sending = Sending { id: "dsp-1".to_string(), computer: None, folder: None, manager: 7, order: order_in("/home/me/app") };
+    assert_eq!(
+        real::start_args(&sending),
+        words(&[
+            "agent", "start", "--json", "--idem", "dsp-1", "--name", "rev", "--cwd", "/home/me/app", "--model", "fast", "--prompt", "Do it", "--notify", "stuck", "--same-folder", "--",
+            "claude", "--model", "x"
+        ])
+    );
+}
+
+#[test]
+fn a_start_on_another_computer_names_it_and_its_folder_and_leaves_the_wake_to_its_own_manager() {
+    let sending = Sending { id: "dsp-1".to_string(), computer: Some("devbox".to_string()), folder: Some("/work/app".to_string()), manager: 7, order: order_in("/home/me/app") };
+    let args = real::start_args(&sending);
+    assert_eq!(args[..7], words(&["agent", "start", "--json", "--idem", "dsp-1", "--machine", "devbox"])[..]);
+    assert!(has_pair(&args, "--cwd", "/work/app"), "the folder there, not the one here: {args:?}");
+    assert!(!args.iter().any(|word| word == "--notify"), "a pane there has no Manager here to wake: {args:?}");
+    assert!(!args.iter().any(|word| word == "/home/me/app"), "{args:?}");
+}
+
+#[test]
+fn what_the_work_says_after_the_dashes_stays_text_whatever_it_looks_like() {
+    let mut order = order_in("/home/me/app");
+    order.words = words(&["claude", "--machine", "elsewhere", "--anywhere"]);
+    order.prompt = Some("--help".to_string());
+    let args = real::start_args(&Sending { id: "dsp-1".to_string(), computer: None, folder: None, manager: 0, order });
+    let dashes = args.iter().position(|word| word == "--").expect("the dashes");
+    assert_eq!(args[dashes + 1..], words(&["claude", "--machine", "elsewhere", "--anywhere"])[..]);
+    assert!(has_pair(&args[..dashes], "--prompt", "--help"));
+}
+
+#[test]
+fn how_a_start_ended_says_what_it_came_to_and_only_a_clean_no_is_a_refusal() {
+    let ended = |code: Option<i32>, out: &str, err: &str| Ran::Ended { code, out: out.to_string(), err: err.to_string() };
+    assert_eq!(real::sent_from(ended(Some(0), "{\"pane\": 7}\n", "")), Sent::Pane(7));
+    assert_eq!(real::sent_from(ended(Some(0), "note: Worktree made\n12\n", "")), Sent::Pane(12), "the pane number alone, as a plain start prints it");
+    assert_eq!(real::sent_from(ended(Some(5), "", "cursio: refused: a worker may not start workers\n")), Sent::Refused("refused: a worker may not start workers".to_string()));
+    assert!(matches!(real::sent_from(Ran::NotStarted("no such file".to_string())), Sent::Refused(why) if why.contains("no such file")), "nothing was started: a clean no");
+    // Everything else may have been made before it ended: it is held, not retried.
+    assert!(matches!(real::sent_from(ended(Some(0), "", "cursio: odd")), Sent::Lost(why) if why.contains("no pane") && why.contains("odd")));
+    assert!(matches!(real::sent_from(ended(Some(1), "", "cursio: the link broke")), Sent::Lost(why) if why.contains("1") && why.contains("the link broke")));
+    assert!(matches!(real::sent_from(ended(None, "", "")), Sent::Lost(why) if why.contains("signal")));
+    assert!(matches!(real::sent_from(Ran::TimedOut), Sent::Lost(why) if why.contains("90")));
+}
+
+#[test]
+fn a_start_that_is_given_longer_than_the_ledger_waits_would_be_held_while_it_is_still_made() {
+    assert!(Duration::from_secs(ACK_WAIT) > real::SEND_WITHIN, "the program that makes a start has its answer or its end before the ledger holds the start for the person");
+}
+
+#[cfg(unix)]
+mod programs {
+    use super::*;
+    use crate::testkit::computers::Stand;
+
+    /// A world whose Cursio is the stand-in `script`: it runs where a real start would, and no Computer is reached.
+    fn world_with(stand: &Stand, script: &str) -> World {
+        let program = stand.program("cursio", script);
+        World::with(PathBuf::from(program), Store::at(crate::testkit::scratch::fresh("dispatch-world").join("assignments.json")), Box::new(Silent))
+    }
+
+    /// A link to nowhere: every Computer is out of reach.
+    struct Silent;
+
+    impl Link for Silent {
+        fn ask(&self, _: &str, _: Question) -> Result<Told, String> {
+            Err("it does not answer".to_string())
+        }
+
+        fn panes(&self, _: &str) -> Option<Vec<PaneInfo>> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_start_runs_the_program_with_the_words_of_the_start_and_the_pane_of_its_manager() {
+        let stand = Stand::new("dispatch-send");
+        let log = crate::testkit::scratch::fresh("dispatch-send-log").join("log");
+        let script = format!("printf '%s\\n' \"${{CURSIO_PANE-unset}}\" \"$@\" > {}\necho '{{\"pane\": 7}}'", log.display());
+        let world = world_with(&stand, &script);
+        let sending = Sending { id: "dsp-1".to_string(), computer: None, folder: None, manager: 4, order: order_in("/home/me/app") };
+        assert_eq!(world.send(&sending), Sent::Pane(7));
+        let said = std::fs::read_to_string(&log).unwrap();
+        let said: Vec<&str> = said.lines().collect();
+        assert_eq!(said[0], "4", "the start is made for the Manager's pane, so that its caps and its power are the ones that judge it");
+        assert_eq!(said[1..], real::start_args(&sending).iter().map(String::as_str).collect::<Vec<_>>()[..]);
+        // A caller with no pane is no Manager's: the program is not told one, whatever this process has.
+        assert_eq!(world.send(&Sending { manager: 0, ..sending }), Sent::Pane(7));
+        assert_eq!(std::fs::read_to_string(&log).unwrap().lines().next(), Some("unset"));
+    }
+
+    #[test]
+    fn a_start_that_the_program_refuses_is_a_clean_no_and_one_that_it_breaks_in_is_held() {
+        let stand = Stand::new("dispatch-refused");
+        let sending = Sending { id: "dsp-2".to_string(), computer: None, folder: None, manager: 4, order: order_in("/home/me/app") };
+        let refusing = world_with(&stand, "echo 'cursio: refused: six workers are at work' 1>&2\nexit 5");
+        assert_eq!(refusing.send(&sending), Sent::Refused("refused: six workers are at work".to_string()));
+        let breaking = world_with(&stand, "echo 'cursio: the connection broke' 1>&2\nexit 1");
+        assert!(matches!(breaking.send(&sending), Sent::Lost(why) if why.contains("the connection broke")));
+    }
+
+    #[test]
+    fn a_start_that_cannot_be_run_at_all_is_a_clean_no() {
+        let world = World::with(PathBuf::from("/nonexistent/cursio"), Store::at(crate::testkit::scratch::fresh("dispatch-nowhere").join("assignments.json")), Box::new(Silent));
+        let sending = Sending { id: "dsp-3".to_string(), computer: None, folder: None, manager: 4, order: order_in("/home/me/app") };
+        assert!(matches!(world.send(&sending), Sent::Refused(why) if why.contains("could not be run")));
+    }
+
+    #[test]
+    fn a_command_that_takes_too_long_is_ended_and_said_so() {
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "sleep 30"]);
+        let began = std::time::Instant::now();
+        assert!(matches!(real::run_child(command, Duration::from_millis(300)), Ran::TimedOut));
+        assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "it was ended, not waited for");
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "echo out; echo err 1>&2; exit 3"]);
+        assert!(matches!(real::run_child(command, Duration::from_secs(30)), Ran::Ended { code: Some(3), out, err } if out == "out\n" && err == "err\n"));
+    }
+}
+
+// ---- another Computer --------------------------------------------------------------------------------------------------------
+
+/// A link that answers as it was told, and keeps what it was asked.
+struct Canned {
+    told: Result<Told, String>,
+    panes: Option<Vec<PaneInfo>>,
+    asked: Mutex<Vec<(String, Question)>>,
+    panes_asked: Mutex<u32>,
+}
+
+impl Canned {
+    fn new(told: Result<Told, String>, panes: Option<Vec<PaneInfo>>) -> Canned {
+        Canned { told, panes, asked: Mutex::new(Vec::new()), panes_asked: Mutex::new(0) }
+    }
+}
+
+impl Link for std::sync::Arc<Canned> {
+    fn ask(&self, computer: &str, question: Question) -> Result<Told, String> {
+        self.asked.lock().unwrap().push((computer.to_string(), question));
+        self.told.clone()
+    }
+
+    fn panes(&self, _: &str) -> Option<Vec<PaneInfo>> {
+        *self.panes_asked.lock().unwrap() += 1;
+        self.panes.clone()
+    }
+}
+
+fn world_over(link: &std::sync::Arc<Canned>) -> World {
+    World::with(PathBuf::from("/nonexistent/cursio"), Store::at(crate::testkit::scratch::fresh("dispatch-link").join("assignments.json")), Box::new(link.clone()))
+}
+
+fn said(fit: Facts) -> Result<Told, String> {
+    Ok(Told { fit: Some(fit), ..Told::default() })
+}
+
+#[test]
+fn another_computer_is_asked_the_fit_question_with_the_folders_and_the_agent_and_nothing_else() {
+    let link = std::sync::Arc::new(Canned::new(said(Facts { working: Some(0), limit: Some(2), ..Facts::default() }), None));
+    let world = world_over(&link);
+    let folders = words(&["/work/app"]);
+    let facts = world.look(Some("devbox"), &Ask { folders: &folders, agent: "claude", panes: &[] });
+    assert_eq!((facts.working, facts.limit, facts.down), (Some(0), Some(2), None));
+    let asked = link.asked.lock().unwrap().clone();
+    assert_eq!(asked, vec![("devbox".to_string(), Question::Fit { dirs: folders, agent: "claude".to_string() })]);
+    assert_eq!(*link.panes_asked.lock().unwrap(), 0, "its panes are looked at only when some are asked about");
+}
+
+#[test]
+fn a_computer_that_does_not_answer_is_down_and_never_room() {
+    let link = std::sync::Arc::new(Canned::new(Err("timed out".to_string()), None));
+    let facts = world_over(&link).look(Some("devbox"), &Ask { folders: &[], agent: "claude", panes: &[] });
+    assert!(facts.down.as_deref().is_some_and(|why| why.contains("timed out")), "{facts:?}");
+    assert_eq!((facts.working, facts.limit), (None, None));
+}
+
+#[test]
+fn a_computer_of_an_older_cursio_says_it_cannot_be_asked_and_is_not_taken_for_free() {
+    let told = Told { error: Some("unknown op `fit`".to_string()), ..Told::default() };
+    let link = std::sync::Arc::new(Canned::new(Ok(told), None));
+    let facts = world_over(&link).look(Some("devbox"), &Ask { folders: &[], agent: "claude", panes: &[] });
+    assert!(facts.down.as_deref().is_some_and(|why| why.contains("newer Cursio") && why.contains("unknown op")), "{facts:?}");
+}
+
+#[test]
+fn the_panes_of_another_computer_are_asked_for_when_workers_there_are_counted() {
+    let working = PaneInfo { status: Some(status(AgentState::Working)), ..crate::wire::pane_info_for_test(7) };
+    let link = std::sync::Arc::new(Canned::new(said(Facts { working: Some(1), limit: Some(2), ..Facts::default() }), Some(vec![working])));
+    let facts = world_over(&link).look(Some("devbox"), &Ask { folders: &[], agent: "", panes: &[7, 8] });
+    assert_eq!(facts.panes, Some(vec![(7, Standing::AtWork)]), "pane 8 is gone and is in no list");
+    assert_eq!(*link.panes_asked.lock().unwrap(), 1);
+    // A Computer whose session server cannot be asked does not say how its panes stand: none of its workers is taken for over.
+    let silent = std::sync::Arc::new(Canned::new(said(Facts::default()), None));
+    assert_eq!(world_over(&silent).look(Some("devbox"), &Ask { folders: &[], agent: "", panes: &[7] }).panes, None);
+}
+
+#[test]
+fn the_fit_question_and_its_answer_cross_the_wire_and_an_older_answer_has_no_fit() {
+    let asked = Question::Fit { dirs: words(&["/work/app"]), agent: "claude".to_string() };
+    let wire = serde_json::to_string(&asked).unwrap();
+    assert!(wire.contains("\"op\":\"fit\""), "{wire}");
+    assert_eq!(serde_json::from_str::<Question>(&wire).unwrap(), asked);
+    let facts = Facts {
+        at: 0,
+        down: None,
+        working: Some(1),
+        limit: Some(2),
+        folders: vec![super::super::facts::Folder { path: "/work/app".to_string(), seen: Seen::Repo { first: "a".to_string(), head: "b".to_string(), dirty: false } }],
+        agent: Some(AgentFacts { found: true, account: Some("work".to_string()), spent: false, models: None }),
+        panes: None,
+    };
+    let told = Told { id: 3, fit: Some(facts), ..Told::default() };
+    assert_eq!(serde_json::from_str::<Told>(&serde_json::to_string(&told).unwrap()).unwrap(), told);
+    let older: Told = serde_json::from_str("{\"id\":3,\"error\":\"unknown op\"}").unwrap();
+    assert!(older.fit.is_none());
+}

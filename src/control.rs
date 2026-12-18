@@ -176,7 +176,7 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               end the panes of a tab group
        cursio agent list [--json]
                               the known agents, which are installed, version, Thread or Terminal, sign-in, and models; then the profiles of the config ([[profile]]: a name, an agent, a model, an effort, a mode, when to use it)
-       cursio agent start [--name N] [--cwd DIR] [--model MODEL] [--prompt TEXT] [--idem KEY] [--wait [--timeout SECONDS]] [--notify end|stuck|off] [--terminal] [--same-folder] [--json] [--profile NAME | [--] COMMAND...]
+       cursio agent start [--name N] [--cwd DIR] [--model MODEL] [--prompt TEXT] [--idem KEY] [--wait [--timeout SECONDS]] [--notify end|stuck|off] [--terminal] [--same-folder] [--anywhere] [--json] [--profile NAME | [--] COMMAND...]
                               start an agent in a new pane, and give it work (a plain known agent opens a Thread, or runs in its own screen with --terminal; any other command line runs in its own screen; a profile starts its agent with its model, effort and mode; exit 5 when refused).
                               A worker that asks for more power than its Manager has is refused whole: exit 5, a line that begins
                               `refused:` and says what it asked for, no pane made; the Manager's person can start the wider
@@ -187,6 +187,14 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               another Computer's panes share the Folder; one that cannot get its Worktree is refused, not started.
                               --notify says when the worker wakes its Manager: end (the default) at every end, stuck only when it asks or
                               fails, off never; the person's window shows every end of it either way
+                              --anywhere puts the worker on the first Computer that fits: this one, then the ones the person allowed
+                              under [[orchestration.computer]] in config.toml, in their order; the same project at the same commit,
+                              the agent signed in there and a place free (nothing is copied, nothing is granted); where none fits it
+                              waits and goes by itself, once, and the answer says why it waits
+       cursio agent dispatch [list [--json] | show ID [--json] | cancel ID | run [--once]]
+                              the starts made with --anywhere: where each went or why it waits (show also makes one pass at placing it),
+                              and taking one back before it is sent; run goes through the waiting ones until none is left (a window
+                              does that while it is open)
        cursio agent prompt PANE [--wait] [--interrupt] [--timeout SECONDS] [--when idle|now] [--force] [--] TEXT...
                               give the agent in a pane work; a prompt for an agent at work waits in its queue until the turn ends,
                               and --interrupt stops that turn first and runs the text as the next one (--when and --force as for send)
@@ -257,7 +265,7 @@ Cursio is an agentic development environment with a session server, and its `cur
 
 ## 4. Agent & Subagent Lifecycle (`agent`, `spawn`, `close`, `kill`)
 - `cursio agent list [--json]`: List the coding agents Cursio knows and then the agents that are no card (the ones added in the config as `[[agents]]`, and any other agent Cursio knows that is installed: for these `command` is the line that starts them, and the version, the sign-in and the models are `unknown`, since their program is never run to ask), whether each is installed on `PATH`, its version, whether `agent start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where Cursio knows them (`unknown` otherwise). The person's profiles (`[[profile]]` in the config) come after the agents: with `--json` an entry with `profile` true, a `name`, an `agent`, a `model`, an `effort` and a `mode` (`null` for the agent's own) and `when_to_use`; none, nothing is added. Call `agent list` before picking an agent or model when the user did not name one, and ask the person before choosing a stronger model than the one you run on, or a paid one when a free one will do.
-- `cursio agent start [--name <name>] [--cwd <dir>] [--model <model>] [--idem <key>] [--prompt <text>] [--wait] [--notify <end|stuck|off>] [--terminal] [--same-folder] [--json] [--profile <name> | [--] <command...>]`: Spawn a new agent pane in `--cwd` (the project's Folder). `--profile` starts a profile of the config by its name (see `agent list`): its agent as a Thread, with its model, effort and mode (`--model` says another model); the mode counts as part of the power it asks for, so a profile whose mode gives more than the Manager has is refused whole (exit `5`), and one whose agent is not installed, or opens in a Terminal while the profile sets an effort or a mode, is refused in words with no pane made. A worker that may write files (its start line asks for edits or full power) gets a Worktree of its own from a Manager in a git repository: a Task on the Board, on a branch `cursio/NAME` named from `--name` or the prompt; the answer says where it is (`note:` lines, or `worktree`, `branch` and `path` with `--json`), and a Worktree that cannot be made refuses the start (exit `5`) and never starts the worker in your Folder. `--same-folder` keeps the worker in the Folder; one that only reads shares it. A plain known agent opens a Thread (`--terminal` or a command with flags runs in its own screen); repeating the same `--idem <key>` and command within 10 minutes returns the existing pane; a different command under the same key exits `5`. When run inside an existing pane (`$CURSIO_PANE`), the new pane records `parent_pane` automatically; when the worker transitions to `waiting` (needs input) or finishes (`done`/`error`), Cursio wakes the parent pane (`[cursio] pane N (name) finished ...`) and surfaces the worker's ask. `--notify` says when that wake comes: `end` (the default) at every end, `stuck` only when the worker asks or fails, `off` never (the person's window shows every end of it either way); it needs a parent pane, and a server of an older build refuses it in words. `--prompt` for a Thread goes with its start: the call returns the pane at once, and the worker takes the prompt as its first turn the moment it is ready (a start with `--wait` or `--model` waits until the worker is up and then says it). A program in its own screen (`--terminal`) is started with the prompt in its line where its card says how the program takes a first message, and the call returns at once too; a program that has no such way is typed to once it is up.
+- `cursio agent start [--name <name>] [--cwd <dir>] [--model <model>] [--idem <key>] [--prompt <text>] [--wait] [--notify <end|stuck|off>] [--terminal] [--same-folder] [--anywhere] [--json] [--profile <name> | [--] <command...>]`: Spawn a new agent pane in `--cwd` (the project's Folder). `--profile` starts a profile of the config by its name (see `agent list`): its agent as a Thread, with its model, effort and mode (`--model` says another model); the mode counts as part of the power it asks for, so a profile whose mode gives more than the Manager has is refused whole (exit `5`), and one whose agent is not installed, or opens in a Terminal while the profile sets an effort or a mode, is refused in words with no pane made. A worker that may write files (its start line asks for edits or full power) gets a Worktree of its own from a Manager in a git repository: a Task on the Board, on a branch `cursio/NAME` named from `--name` or the prompt; the answer says where it is (`note:` lines, or `worktree`, `branch` and `path` with `--json`), and a Worktree that cannot be made refuses the start (exit `5`) and never starts the worker in your Folder. `--same-folder` keeps the worker in the Folder; one that only reads shares it. A plain known agent opens a Thread (`--terminal` or a command with flags runs in its own screen); repeating the same `--idem <key>` and command within 10 minutes returns the existing pane; a different command under the same key exits `5`. When run inside an existing pane (`$CURSIO_PANE`), the new pane records `parent_pane` automatically; when the worker transitions to `waiting` (needs input) or finishes (`done`/`error`), Cursio wakes the parent pane (`[cursio] pane N (name) finished ...`) and surfaces the worker's ask. `--notify` says when that wake comes: `end` (the default) at every end, `stuck` only when the worker asks or fails, `off` never (the person's window shows every end of it either way); it needs a parent pane, and a server of an older build refuses it in words. `--prompt` for a Thread goes with its start: the call returns the pane at once, and the worker takes the prompt as its first turn the moment it is ready (a start with `--wait` or `--model` waits until the worker is up and then says it). A program in its own screen (`--terminal`) is started with the prompt in its line where its card says how the program takes a first message, and the call returns at once too; a program that has no such way is typed to once it is up. `--anywhere` (the tool `agent_start` with `anywhere`) puts the worker on the first Computer that fits instead of the one `--machine` names: this Computer first, then the ones the person allowed under `[[orchestration.computer]]` in config.toml, in their order; there the Folder must be the same project at the same commit and clean, the agent installed and signed in, and a place free (the caps of this Manager and of that Computer both hold). Nothing is copied and nothing is granted. Where none fits, the call exits `0` with `waiting:`, the reasons and an assignment id, and the start goes by itself once, to the first that does: `cursio agent dispatch show <id>` says how it stands (the pane and the Computer, or why it waits), `cursio agent dispatch cancel <id>` takes it back before it is sent, and the same `--idem <key>` asks the same assignment again. A start whose answer was lost is held as `unknown` for the person and never sent again: the Computer may have made it. It does not go with `--machine`, `--profile` or `--wait`, and a `--model` stays on this Computer, since the models of another cannot be listed from here.
 - `cursio agent prompt <pane> [--wait] [--interrupt] [--timeout <secs>] [--] <text...>`: Send a prompt to an agent pane and optionally wait. A prompt sent without `--interrupt` to a worker at work waits in its queue until the turn ends (and stopping the worker drops it); `--interrupt` stops the current turn first and runs `<text...>` as the next turn.
 - `cursio agent stop <pane> [--json] [--timeout <secs>]`: Stop the running turn in `<pane>` without closing the pane or killing the agent (cancels a Thread's turn and drops any queued prompt, or sends Escape (`esc`) to a Terminal agent; if a subprocess in a Terminal pane ignores Escape, send `ctrl-c` with `cursio keys`).
 - `cursio agent explain [<pane>] [--json]`: Inspect the exact signals contributing to `<pane>`'s current agent state (last hook event & age, screen prompt/spinner match, active ACP turn/ask, child process tree PIDs, output silence duration; for a Thread also `thread_stage`: the stage of its start it is in (`hello`, `ready`, `composer_ready` ...) and how long ago it came).
@@ -3599,7 +3607,8 @@ fn agent(rest: &[String]) -> Done {
         Some("stop") => agent_stop(&rest[1..]),
         Some("explain") => agent_explain(&rest[1..]),
         Some("close" | "kill") => close(&rest[1..]),
-        _ => Err("cursio agent list [--json] | cursio agent start ... | cursio agent prompt PANE TEXT... | cursio agent stop PANE | cursio agent explain [PANE] [--json] (see `cursio --help`)".into()),
+        Some("dispatch") => anywhere::dispatch(&rest[1..]),
+        _ => Err("cursio agent list [--json] | cursio agent start ... | cursio agent prompt PANE TEXT... | cursio agent stop PANE | cursio agent explain [PANE] [--json] | cursio agent dispatch ... (see `cursio --help`)".into()),
     }
 }
 
@@ -4134,9 +4143,12 @@ fn say_shared_folder_note(note: Option<String>) {
 fn agent_start(rest: &[String]) -> Done {
     let args = Args::read(
         rest,
-        &["--wait", "--terminal", "--same-folder", "--json"],
+        &["--wait", "--terminal", "--same-folder", "--json", "--anywhere"],
         &["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model", "--profile", "--notify"],
     )?;
+    if args.flag(&["--anywhere"]) {
+        return anywhere::start(&args);
+    }
     let wake = wake_mode_given(args.option(&["--notify"]))?;
     let profile = args.option(&["--profile"]);
     if args.words.is_empty() && profile.is_none() {
@@ -4633,6 +4645,9 @@ mod place_queue;
 
 /// The order in which the starts of one Manager that wait for a place go: the one that asked first goes first.
 mod place_line;
+
+/// `cursio agent start --anywhere` and `cursio agent dispatch`: new work put on whichever allowed Computer fits, and how that stands.
+mod anywhere;
 
 #[cfg(test)]
 #[path = "control_roster_tests.rs"]

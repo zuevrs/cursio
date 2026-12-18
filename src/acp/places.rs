@@ -92,6 +92,27 @@ pub(crate) fn take(dir: &Path, limit: u32, beyond: bool) -> Asked {
     Asked::Full { working }
 }
 
+/// How many turns hold a place in `dir` now: none are held where the folder is not there. A place that nobody holds is locked for a moment, to be looked at, and let go of again; nothing is
+/// taken. None where the system cannot say (a disk that does not know locks).
+pub(crate) fn held_in(dir: &Path) -> Option<u32> {
+    let mut working = 0;
+    for at in 0..MOST {
+        // Places are made in order as they are needed, so the first that is not there is the end of them.
+        let Ok(file) = open(dir, at, false) else { break };
+        match os_socket::try_lock(&file) {
+            Lock::Busy => working += 1,
+            Lock::Taken => os_socket::unlock(&file),
+            Lock::Unknown => return None,
+        }
+    }
+    Some(working)
+}
+
+/// `held_in` the places of this computer.
+pub(crate) fn held_here() -> Option<u32> {
+    held_in(&crate::config::data_dir().join("places"))
+}
+
 /// Too many Threads work: how many do, and how many the limit lets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Full {
@@ -134,6 +155,8 @@ impl Places {
 // A place that is let go of is free for the next turn at once, whoever forks meanwhile.
 #[cfg(test)]
 mod fork_tests;
+#[cfg(test)]
+mod held_tests;
 
 #[cfg(test)]
 mod tests {

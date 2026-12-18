@@ -3817,6 +3817,29 @@ pub struct OrchestrationConfig {
     pub helpers_open: HelpersOpen,
     /// How long the tab of a helper that has finished and was looked at stays before the window closes it: `never` (the default), `5m`, `30m` or `1h`.
     pub helpers_close: HelpersClose,
+    /// The Computers that a Manager's NEW workers may be put on when its call says `--anywhere` (`[[orchestration.computer]]`), in the order the person wrote them. None are listed until the
+    /// person lists one: a Computer that is not here is never chosen, however well it would fit, and `--anywhere` with none listed is refused.
+    #[serde(rename = "computer", skip_serializing_if = "Vec::is_empty")]
+    pub computers: Vec<ComputerForWorkers>,
+}
+
+/// One Computer that new workers may be put on (`[[orchestration.computer]]`): the person's word that it may, how many, and where the projects are kept there. Cursio copies nothing to it
+/// and gives it no right: the agent, its account and the project must already be there, and a Computer that does not say so is not chosen (`dispatch`).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ComputerForWorkers {
+    /// The `name` of a `[[machine]]`.
+    pub name: String,
+    /// How many workers of Cursio's may be at work there at once, all Managers together (`1` when left out; `0` takes the Computer back without taking it out of the file).
+    pub workers: u32,
+    /// The folders there that each hold a clone of a project, one folder for each clone: the Computer is chosen for a project only when one of them is a clone of it.
+    pub folders: Vec<String>,
+}
+
+impl Default for ComputerForWorkers {
+    fn default() -> Self {
+        Self { name: String::new(), workers: 1, folders: Vec::new() }
+    }
 }
 
 fn default_max_tab_panes() -> u32 {
@@ -3825,7 +3848,15 @@ fn default_max_tab_panes() -> u32 {
 
 impl Default for OrchestrationConfig {
     fn default() -> Self {
-        Self { enabled: true, max_depth: 1, max_children: 6, max_tab_panes: default_max_tab_panes(), helpers_open: HelpersOpen::default(), helpers_close: HelpersClose::default() }
+        Self {
+            enabled: true,
+            max_depth: 1,
+            max_children: 6,
+            max_tab_panes: default_max_tab_panes(),
+            helpers_open: HelpersOpen::default(),
+            helpers_close: HelpersClose::default(),
+            computers: Vec::new(),
+        }
     }
 }
 
@@ -8414,6 +8445,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # [[agents]]
 # name = "Gemini (ACP)"
 # command = "cursio acp --approve read -- gemini --experimental-acp"
+
+# Computers that a Manager's NEW workers may be put on when its call says `cursio agent start --anywhere` (the tool `agent_start` with `anywhere`), under
+# [orchestration]. None until you list one. Each is the `name` of a [[machine]] below, how many workers of Cursio's may be there at once, and the folders there
+# that hold a clone of a project. A Computer is chosen only when it says it is on, has room, has the same project at the same commit, and has the agent with the
+# account the Manager uses; Cursio copies nothing to it and gives it no right. A start that fits none waits, and goes by itself to the first that does; a worker
+# that is running is never moved.
+# [[orchestration.computer]]
+# name = "devbox"
+# workers = 2
+# folders = ["/home/me/work/app"]
 
 # Other computers, over ssh. Each shows as a chip in the bar; the programs
 # run there, and keep running when the window closes or the network drops.

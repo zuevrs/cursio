@@ -1,0 +1,180 @@
+//! The window's part of choosing a Computer for new work (`dispatch`): what the roster over a Manager's field says of the starts that are no pane yet, and the timer that keeps it while the
+//! window is open.
+//!
+//! The ledger is the file `dispatch/assignments.json` of this Computer. The window never reads it as it draws: every few seconds, away from its thread, it looks at the file's date and length
+//! and reads it only when they changed (`dispatch::shown::look`), and the rows that come of it are what `chat_waiting` hands to the roster. While a start waits for a Computer or is
+//! being made, the same timer goes through what waits, once every quarter of a minute (`dispatch::drive::tick`), so that a Computer that was freed takes the work that waited for it without a
+//! command being run; the go is a start of Cursio's own that takes the same ledger turn a command line takes, and it is never made twice for one assignment.
+//!
+//! A window of another Computer has no ledger of this one to look at, and a Manager of this window is the only kind that asks (`CURSIO_PANE` names its pane). `Stop` on a row takes a start back
+//! where it still waits and lets go of one that is held for the person; it never touches a start that was sent.
+
+use super::*;
+use crate::dispatch::ledger::Store;
+use crate::dispatch::shown::{self, Stand};
+use crate::dispatch::drive::{self, Computers};
+use crate::dispatch::real;
+use crate::family;
+
+/// How long between two beats of the timer, which look at the file, and how many beats between two goes through what waits: a quarter of a minute. Beats are counted, and no clock is asked,
+/// so that a window whose time is held still (a scripted run, a test that moves the clock by hand) goes at the pace of its own timer.
+pub(super) const LOOK_EVERY: Duration = Duration::from_secs(3);
+const GO_EVERY: u32 = 5;
+
+/// What the window keeps of it: the timer, the look and the go that are out now (one of each at a time), and what the last look found.
+#[derive(Default)]
+pub(super) struct State {
+    timer: Option<Task<()>>,
+    look: Option<Task<()>>,
+    go: Option<Task<()>>,
+    /// The rows as the last look found them, and how the file stood then.
+    pub(super) rows: Vec<shown::Row>,
+    mark: Option<shown::Mark>,
+    /// How many beats ago the starts that wait were last gone through; none if they never were, so that the first go is at the first beat that finds something waiting.
+    since_go: Option<u32>,
+    /// The ledger and the Computers that a test gives in place of this Computer's own; none in a window of a person.
+    pub(super) store: Option<Store>,
+    pub(super) world: Option<Arc<dyn Computers + std::marker::Send>>,
+}
+
+impl State {
+    /// The ledger of this Computer, or the one a test gave.
+    fn store(&self) -> Store {
+        self.store.clone().unwrap_or_else(Store::here)
+    }
+
+    /// Whether the timer that looks at the ledger is started, for a test that waits for it.
+    #[cfg(test)]
+    pub(super) fn is_looking(&self) -> bool {
+        self.timer.is_some()
+    }
+}
+
+/// The row of a start that is no pane yet, in the window's own words.
+fn waiting_of(row: &shown::Row) -> family::Waiting {
+    let place = match &row.computer {
+        Some(Some(name)) => Some(crate::graphemes::head(name, 40).to_string()),
+        Some(None) => Some(tr!("this computer").to_string()),
+        None => None,
+    };
+    let (word, says) = match row.stand {
+        // The sentence is the one the command line says (`dispatch::words::why`): it begins with the Computer the work waits for.
+        Stand::Waiting => (tr!("Waiting"), Some(row.why.clone().unwrap_or_else(|| tr!("Waiting for a Computer").to_string()))),
+        Stand::Starting => (tr!("Starting"), place.map(|place| tr_f!("Starting on {}", place))),
+        Stand::Held => (
+            tr!("Not sure"),
+            Some(match place {
+                Some(place) => tr_f!("May be running on {}. It is not started again: Stop lets it go.", place),
+                None => tr!("May be running. It is not started again: Stop lets it go.").to_string(),
+            }),
+        ),
+    };
+    family::Waiting { id: row.id.clone(), name: row.name.clone(), word: word.to_string(), says, waits: row.stand == Stand::Waiting }
+}
+
+impl Workspace {
+    /// The starts of the Manager in pane `chat` that are no pane yet, in the order they were asked, as the roster over its field says them.
+    pub(in crate::workspace) fn chat_waiting(&self, chat: PaneId) -> Vec<family::Waiting> {
+        self.dispatch.rows.iter().filter(|row| row.manager == chat).map(waiting_of).collect()
+    }
+
+    /// Starts the timer that looks at the ledger while the window is open, when the window is this Computer's (the ledger of another Computer is its own window's to look at). It does nothing
+    /// to a ledger that is not there: a person who never chose a Computer for new work has no file and no cost but the date of a path every few seconds.
+    pub(super) fn start_dispatch_watch(&mut self, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        self.dispatch.timer = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LOOK_EVERY).await;
+                if this.update(cx, |this, cx| this.dispatch_beat(cx)).is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// One beat of the timer: a look at the file, and, when something waits and the last go is a quarter of a minute old, a go through what waits.
+    fn dispatch_beat(&mut self, cx: &mut Context<Self>) {
+        self.dispatch_look(cx);
+        let beats = self.dispatch.since_go.map(|beats| beats.saturating_add(1));
+        self.dispatch.since_go = beats;
+        if self.dispatch.go.is_some() || !shown::busy(&self.dispatch.rows) || beats.is_some_and(|beats| beats < GO_EVERY) {
+            return;
+        }
+        self.dispatch.since_go = Some(0);
+        let (store, stand_in) = (self.dispatch.store(), self.dispatch.world.clone());
+        self.dispatch.go = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .spawn(async move {
+                    // A Computer's answers and a start are waited for here, away from the window's thread; a pass that cannot be made (the program cannot be found, the file is busy) is made again at the
+                    // next go, and nothing it did not do is said as done.
+                    match stand_in {
+                        Some(world) => {
+                            let _ = drive::tick(&store, world.as_ref());
+                        }
+                        None => {
+                            if let Ok(world) = real::World::this() {
+                                let _ = drive::tick(&store, &world);
+                            }
+                        }
+                    }
+                })
+                .await;
+            // What the go did is read at once, not at the next beat.
+            this.update(cx, |this, cx| {
+                this.dispatch.go = None;
+                this.dispatch.mark = None;
+                this.dispatch_look(cx);
+            })
+            .ok();
+        }));
+    }
+
+    /// A look at the ledger's file, away from the window's thread, when none is out.
+    pub(super) fn dispatch_look(&mut self, cx: &mut Context<Self>) {
+        if self.dispatch.look.is_some() {
+            return;
+        }
+        let (mark, store) = (self.dispatch.mark, self.dispatch.store());
+        self.dispatch.look = Some(cx.spawn(async move |this, cx| {
+            let looked = cx.background_executor().spawn(async move { shown::look(&store, mark) }).await;
+            this.update(cx, |this, cx| {
+                this.dispatch.look = None;
+                this.dispatch_seen(looked, cx);
+            })
+            .ok();
+        }));
+    }
+
+    /// What a look found: the rows are kept, and the roster is drawn again where they changed.
+    fn dispatch_seen(&mut self, looked: shown::Looked, cx: &mut Context<Self>) {
+        self.dispatch.mark = looked.seen;
+        if let Some(rows) = looked.rows
+            && rows != self.dispatch.rows
+        {
+            self.dispatch.rows = rows;
+            cx.notify();
+        }
+    }
+
+    /// `Stop` on the row of a start: the assignment is taken back (or let go of) away from the window's thread, and the rows are read again at once. Where it was sent in the meantime it
+    /// cannot be taken back, and the row says how it stands now.
+    pub(super) fn dispatch_cancel(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        let store = self.dispatch.store();
+        cx.spawn(async move |this, cx| {
+            let looked = cx
+                .background_executor()
+                .spawn(async move {
+                    let _ = drive::cancel(&store, &id);
+                    shown::look(&store, None)
+                })
+                .await;
+            this.update(cx, |this, cx| this.dispatch_seen(looked, cx)).ok();
+        })
+        .detach();
+    }
+}

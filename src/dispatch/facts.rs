@@ -1,0 +1,124 @@
+//! What a Computer says of itself when it is asked whether new work could go there, and what the new work asks of it: the two sides that `judge` holds against each other.
+//!
+//! A Computer is never taken to be free for want of an answer. A field that it did not say is `None`, a Computer that could not be reached says why it could not be, and `judge` turns
+//! every one of those into a reason not to send work there, never into room.
+
+use serde::{Deserialize, Serialize};
+
+/// How old what a Computer said may be, in seconds, before a decision asks again.
+pub const FRESH: u64 = 20;
+
+/// What a Computer said when it was asked (`far::Question::Fit` for the folders, the agent and the Threads at work; its session server for the panes), as the asker holds it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Facts {
+    /// When it was said, in seconds since 1970. The asker puts its own clock here: a far Cursio does not know the time of the one that asks.
+    pub at: u64,
+    /// Why it could not be reached; none when it could.
+    pub down: Option<String>,
+    /// How many Threads are at work there now; none when it did not say.
+    pub working: Option<u32>,
+    /// The most Threads it lets work at once (`max_working_threads`, which is 0 where none is set); none when it did not say.
+    pub limit: Option<u32>,
+    /// The project folders that it was asked about, each as it found it.
+    pub folders: Vec<Folder>,
+    /// The agent it was asked about; none when it did not say.
+    pub agent: Option<AgentFacts>,
+    /// How the panes that Cursio started there stand, as `(pane, how)`; none when it did not say. A pane that is not in the list is gone.
+    pub panes: Option<Vec<(u32, Standing)>>,
+}
+
+impl Facts {
+    /// What is known of a Computer that could not be reached: that, and nothing else.
+    pub fn down(why: impl Into<String>, at: u64) -> Facts {
+        Facts { at, down: Some(why.into()), ..Facts::default() }
+    }
+
+    /// The same facts, said at `at` in the clock of the one that asked.
+    pub fn said_at(mut self, at: u64) -> Facts {
+        self.at = at;
+        self
+    }
+
+    /// What it said of the folder `path`, if it was asked about it and said.
+    pub fn folder(&self, path: &str) -> Option<&Seen> {
+        self.folders.iter().find(|folder| folder.path == path).map(|folder| &folder.seen)
+    }
+
+    /// How the pane `pane` stands there: none where it is gone, or where the Computer did not say how its panes stand (`None` inside: the question is not answered).
+    pub fn standing_of(&self, pane: u32) -> Option<Option<Standing>> {
+        self.panes.as_ref().map(|panes| panes.iter().find(|(number, _)| *number == pane).map(|(_, how)| *how))
+    }
+}
+
+/// One project folder as the Computer found it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Folder {
+    /// The folder, as the person listed it.
+    pub path: String,
+    pub seen: Seen,
+}
+
+/// What a project folder turned out to be.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum Seen {
+    /// A git folder: the commit that its history begins with (which no other project has, whatever it is called), the commit it stands at, and whether files in it differ from that commit.
+    Repo { first: String, head: String, dirty: bool },
+    /// There is no such folder.
+    Missing,
+    /// It is there and is no git folder.
+    NotRepo,
+    /// It could not be looked at.
+    Unreadable { why: String },
+}
+
+/// What a Computer says of one agent.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentFacts {
+    /// Whether the program is installed there.
+    pub found: bool,
+    /// The account it uses there, by its name; none: the agent's own login, which has no name.
+    pub account: Option<String>,
+    /// Whether that account has nothing left for now.
+    pub spent: bool,
+    /// The models it offers there; none when the Computer cannot say.
+    pub models: Option<Vec<String>>,
+}
+
+/// How a pane that Cursio started stands, as its Computer says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Standing {
+    /// Its agent is starting, working or waiting for the person: it takes a place.
+    AtWork,
+    /// It is still open and its agent is done or has failed: it takes none.
+    Over,
+}
+
+/// What the new work asks of a Computer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Need {
+    /// The agent that is to run, by the name of its program (`claude`, `omp`).
+    pub agent: String,
+    /// The model it is to run on, when the Manager chose one.
+    pub model: Option<String>,
+    /// The account that the Manager's own agent uses here, by its name; none: the agent's own login. The worker is to use the same one.
+    pub account: Option<String>,
+    /// The project it is to work in; none when its folder is no git folder, which no other Computer can be shown to hold.
+    pub project: Option<Project>,
+}
+
+/// The project of the new work, as this Computer has it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Project {
+    /// What the folder is called.
+    pub name: String,
+    /// The commit that the history begins with: what tells one project from another that has the same name.
+    pub first: String,
+    /// The commit it stands at.
+    pub head: String,
+    /// Whether files here differ from that commit.
+    pub dirty: bool,
+}

@@ -1,0 +1,675 @@
+//! The assignments on the disk: new work that a Manager handed out with `--anywhere`, each in one state at a time, and the steps that move it from one to the next.
+//!
+//! What is promised, and what keeps it:
+//! - An assignment has a stable id, which is also the key of its start (`--idem`). A Manager that asks again with its own key is given the assignment it made, in whatever state it is in,
+//!   and never a second one; the id of such an assignment is made from the key, so it is the same one after a restart that lost the file.
+//! - Every step is made under the turn to change the file (`install::hold_for`, shared by every program of Cursio on this Computer), on the newest copy, and is written whole or not at all. A
+//!   step that finds the assignment somewhere else than it expects does nothing, so of two programs that reserve the same place one takes it, and of two that send, one sends.
+//! - A start is written down as sent BEFORE it is made. A program that dies in between leaves `Sent`, which is held for the person once `ACK_WAIT` has passed (`Unknown`) and is never sent
+//!   again: the Computer may have made it, and sending it a second time could make a second one. A program that dies before leaves `Reserved`, whose lease runs out and which goes back to
+//!   waiting, because nothing was sent.
+//! - A place is counted for as long as an assignment may be using it: reserved, sent, started and not known to be over, or held for the person (`Unknown`). A Computer that does not say how its
+//!   panes stand keeps every started worker counted.
+//! - A file of a newer build, or one that cannot be read, is left as it is and nothing is written over it.
+
+use super::drive::Sent;
+use super::facts::{Facts, Need, Standing};
+use super::judge::{Allowance, Target, Verdict, Why, judge};
+use super::{ACK_WAIT, KEPT, LEASE, OVER_KEPT, WAIT_MOST};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// What this build writes, and the newest that it reads.
+pub const VERSION: u32 = 1;
+
+/// The longest that the file is read, and written: far more than `KEPT` assignments of `MOST_PROMPT` need.
+const READ_AT_MOST: u64 = 16 * 1024 * 1024;
+
+/// The most bytes of a first prompt that an assignment keeps. A longer one is refused at the request, never cut: work that was changed on its way is not the work that was asked for.
+pub const MOST_PROMPT: usize = 64 * 1024;
+
+const FOLDER: &str = "dispatch";
+const NAME: &str = "assignments.json";
+
+/// Where the file lies under `data`: in a folder of its own, so that the turn to change it is on a folder that holds nothing else.
+pub fn place_in(data: &Path) -> PathBuf {
+    data.join(FOLDER).join(NAME)
+}
+
+/// Where the file lies for this person on this Computer.
+pub fn place() -> PathBuf {
+    place_in(&crate::config::data_dir())
+}
+
+/// What the new work is, apart from where it goes: what a start is made from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Order {
+    /// What starts the agent, word by word as `agent start` was given it after `--` (`["claude"]`, `["omp", "--x"]`); empty is the usual agent of a Thread.
+    pub words: Vec<String>,
+    pub name: Option<String>,
+    /// Its first work, as its first turn.
+    pub prompt: Option<String>,
+    pub model: Option<String>,
+    /// When it wakes the Manager (`end`, `stuck`, `off`), as `agent start --notify` says it.
+    pub notify: Option<String>,
+    /// `--same-folder`: kept in the folder and not in a Worktree of its own.
+    pub same_folder: bool,
+    /// `--terminal`: the agent runs in the pane's own screen and not as a Thread.
+    #[serde(default)]
+    pub terminal: bool,
+    /// The project folder on this Computer that the Manager works in.
+    pub folder: String,
+}
+
+/// A request for a place for new work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    /// The pane of the Manager that asks; 0 for none.
+    pub manager: u32,
+    /// The key that the Manager gave (`--idem`): the same key asks for the same assignment.
+    pub key: Option<String>,
+    pub need: Need,
+    pub order: Order,
+}
+
+/// Where an assignment stands. Each state says what has been done and what may be done next, and never more.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum State {
+    /// No Computer fits now. `Assignment::reasons` says why not, one for each.
+    Waiting,
+    /// A place is held on `computer` (none: this one) until `until`. Nothing has been sent.
+    Reserved { computer: Option<String>, folder: Option<String>, until: u64 },
+    /// The start was written down as sent at `at` and no answer is known yet.
+    Sent { computer: Option<String>, folder: Option<String>, at: u64 },
+    /// It began, as pane `pane` of `computer`.
+    Started { computer: Option<String>, pane: u32, at: u64 },
+    /// It began and is over: its pane is gone, or its agent is done. Its place is free.
+    Over { computer: Option<String>, pane: u32, at: u64 },
+    /// It will not be sent, and why: every Computer has a reason that waiting does not change, the Computer refused the start, or it waited too long.
+    Refused { why: String },
+    /// The person or the Manager took it back before it was sent.
+    Cancelled { at: u64 },
+    /// A start was sent and what became of it cannot be told: it may be running on `computer`. It is held for the person and is never sent again.
+    Unknown { computer: Option<String>, why: String, at: u64 },
+}
+
+impl State {
+    /// Whether it is finished with one way or the other, and takes no place.
+    pub fn is_over(&self) -> bool {
+        matches!(self, State::Over { .. } | State::Refused { .. } | State::Cancelled { .. })
+    }
+
+    /// Whether something is still to be done for it: it waits for a place, a place is held for it, or its start is not answered yet.
+    pub fn in_flight(&self) -> bool {
+        matches!(self, State::Waiting | State::Reserved { .. } | State::Sent { .. })
+    }
+
+    /// The Computer whose place it takes, when it takes one (`Some(None)` is this Computer).
+    pub fn place(&self) -> Option<Option<&str>> {
+        match self {
+            State::Reserved { computer, .. } | State::Sent { computer, .. } | State::Started { computer, .. } | State::Unknown { computer, .. } => Some(computer.as_deref()),
+            State::Waiting | State::Over { .. } | State::Refused { .. } | State::Cancelled { .. } => None,
+        }
+    }
+}
+
+/// One assignment.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Assignment {
+    /// Its stable id: `dsp-` and twelve hexadecimal digits. It is the key of the start on the other Computer.
+    pub id: String,
+    pub manager: u32,
+    /// The Manager's own key, when it gave one.
+    pub key: Option<String>,
+    pub made: u64,
+    /// When its state last changed.
+    pub updated: u64,
+    pub need: Need,
+    pub order: Order,
+    pub state: State,
+    /// Why each Computer did not fit at the last look (`None` is this Computer). Empty once it is placed.
+    pub reasons: Vec<(Option<String>, Why)>,
+    /// When it was last looked at for a place.
+    pub looked: u64,
+}
+
+/// What a step of the ledger could not do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// The disk said no: the words of `io_words::why`.
+    Disk(String),
+    /// A newer build wrote the file (this is its version): it is left as it is until that build is back.
+    Newer(u64),
+    /// The file could not be read as a ledger and is left as it is (the words say why).
+    Unreadable(String),
+    /// Another program had the turn to change the file for too long.
+    Busy,
+    /// No assignment has this id.
+    Unknown(String),
+    /// The key was used for another command (the id is of the first).
+    KeyUsed(String),
+    /// The ledger holds as many assignments that are not over as it keeps.
+    Full,
+    /// The person allowed no Computer for new work, so `anywhere` has nothing to choose from.
+    NoneAllowed,
+    /// The first prompt is longer than an assignment keeps.
+    TooLong,
+    /// It cannot be taken back where it stands (`state`: how it stands, in words).
+    Cannot { id: String, state: String },
+}
+
+/// The assignments, as the file holds them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ledger {
+    #[serde(default)]
+    pub items: Vec<Assignment>,
+}
+
+/// What a decision needs to know besides the ledger.
+pub struct Inputs<'a> {
+    pub now: u64,
+    /// The Computers the person allowed, as the config says it now.
+    pub allowed: &'a [Allowance],
+    /// What each said.
+    pub looks: &'a Looks,
+    /// How many workers one Manager may have at work (`orchestration.max_children`).
+    pub cap: u32,
+    /// How many of the Manager's workers are at work that the ledger does not hold (the ones on this Computer that were started the usual way).
+    pub elsewhere: u32,
+}
+
+/// What each Computer said of itself, as a decision holds it.
+#[derive(Clone, Debug, Default)]
+pub struct Looks {
+    pub here: Option<Facts>,
+    pub there: BTreeMap<String, Facts>,
+}
+
+impl Looks {
+    /// What `computer` said (none: this Computer), if it was asked.
+    pub fn of(&self, computer: Option<&str>) -> Option<&Facts> {
+        match computer {
+            None => self.here.as_ref(),
+            Some(name) => self.there.get(name),
+        }
+    }
+}
+
+/// What reserving a place for an assignment came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reserved {
+    /// No assignment has the id.
+    Gone,
+    /// It was not waiting, so nothing was done: it stands as this says.
+    NotWaiting(State),
+    /// The place is held until the lease runs out.
+    Took { computer: Option<String>, folder: Option<String> },
+    /// No Computer fits now, and at least one may later: it goes on waiting.
+    Waits,
+    /// Every Computer has a reason that waiting does not change: it is refused.
+    Refused,
+}
+
+/// What looking again at a place that is held came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Rechecked {
+    Gone,
+    /// It is not held any more (taken back, or let go of by its lease): nothing is sent.
+    NotReserved(State),
+    /// It still fits.
+    Fits { computer: Option<String>, folder: Option<String> },
+    /// It does not any more: the place is let go of and the assignment waits again.
+    Released,
+}
+
+/// What the start of an assignment is made from, once it is written down as sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sending {
+    pub id: String,
+    pub computer: Option<String>,
+    pub folder: Option<String>,
+    pub manager: u32,
+    pub order: Order,
+}
+
+impl Ledger {
+    pub fn get(&self, id: &str) -> Option<&Assignment> {
+        self.items.iter().find(|item| item.id == id)
+    }
+
+    fn at(&self, id: &str) -> Option<usize> {
+        self.items.iter().position(|item| item.id == id)
+    }
+
+    /// The assignment that `manager` made with `key`, if it did.
+    pub fn by_key(&self, manager: u32, key: &str) -> Option<&Assignment> {
+        self.items.iter().find(|item| item.manager == manager && item.key.as_deref() == Some(key))
+    }
+
+    /// How many places on `computer` (none: this Computer) assignments are using, `apart` excepted.
+    pub fn ours_on(&self, computer: Option<&str>, apart: Option<&str>) -> u32 {
+        self.items.iter().filter(|item| Some(item.id.as_str()) != apart).filter(|item| item.state.place() == Some(computer)).count() as u32
+    }
+
+    /// The panes of this Computer that the ledger started for `manager` and still holds: the server lists them too, so a count of the live panes leaves them out and counts them here.
+    pub fn local_panes_of(&self, manager: u32) -> Vec<u32> {
+        self.items
+            .iter()
+            .filter(|item| item.manager == manager)
+            .filter_map(|item| match &item.state {
+                State::Started { computer: None, pane, .. } => Some(*pane),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// How many workers of `manager` the ledger holds that take a place, `apart` excepted.
+    pub fn at_work_of(&self, manager: u32, apart: Option<&str>) -> u32 {
+        self.items.iter().filter(|item| Some(item.id.as_str()) != apart).filter(|item| item.manager == manager && item.state.place().is_some()).count() as u32
+    }
+
+    /// The assignments that wait, the oldest first.
+    pub fn waiting(&self) -> Vec<&Assignment> {
+        let mut waiting: Vec<&Assignment> = self.items.iter().filter(|item| item.state == State::Waiting).collect();
+        waiting.sort_by_key(|item| item.made);
+        waiting
+    }
+
+    /// Makes a new assignment, waiting, or finds the one that `request` asks for again. The answer is its id and whether it is new.
+    pub fn request(&mut self, request: Request, now: u64, random: impl Fn() -> String) -> Result<(String, bool), Fault> {
+        if request.order.prompt.as_ref().is_some_and(|prompt| prompt.len() > MOST_PROMPT) {
+            return Err(Fault::TooLong);
+        }
+        if let Some(key) = &request.key
+            && let Some(first) = self.by_key(request.manager, key)
+        {
+            return if first.order.words == request.order.words { Ok((first.id.clone(), false)) } else { Err(Fault::KeyUsed(first.id.clone())) };
+        }
+        self.prune(now);
+        if self.items.iter().filter(|item| !item.state.is_over()).count() >= KEPT {
+            return Err(Fault::Full);
+        }
+        let mut id = match &request.key {
+            Some(key) => id_from(request.manager, key),
+            None => random(),
+        };
+        if self.get(&id).is_some() {
+            id = random();
+        }
+        self.items.push(Assignment {
+            id: id.clone(),
+            manager: request.manager,
+            key: request.key,
+            made: now,
+            updated: now,
+            need: request.need,
+            order: request.order,
+            state: State::Waiting,
+            reasons: Vec::new(),
+            looked: 0,
+        });
+        Ok((id, true))
+    }
+
+    /// Looks at every Computer for a place for the assignment `id`, in the order of this one and then each that the person allowed, and holds the first that fits. Of two programs that do
+    /// this for the same assignment at once, one finds it waiting and the other finds it held.
+    pub fn reserve(&mut self, id: &str, inputs: &Inputs<'_>) -> Reserved {
+        let Some(at) = self.at(id) else { return Reserved::Gone };
+        if self.items[at].state != State::Waiting {
+            return Reserved::NotWaiting(self.items[at].state.clone());
+        }
+        let (reasons, pick) = self.look(at, inputs);
+        let item = &mut self.items[at];
+        item.looked = inputs.now;
+        match pick {
+            Some((computer, folder)) => {
+                item.reasons.clear();
+                item.state = State::Reserved { computer: computer.clone(), folder: folder.clone(), until: inputs.now + LEASE };
+                item.updated = inputs.now;
+                Reserved::Took { computer, folder }
+            }
+            None if !reasons.is_empty() && reasons.iter().all(|(_, why)| !why.may_pass()) => {
+                item.state = State::Refused { why: super::words::all_refuse(&reasons) };
+                item.updated = inputs.now;
+                item.reasons = reasons;
+                Reserved::Refused
+            }
+            None => {
+                item.reasons = reasons;
+                Reserved::Waits
+            }
+        }
+    }
+
+    /// The reasons that each Computer has not to take the assignment at position `at`, and the first that fits, as things stand with it counted for nowhere.
+    fn look(&self, at: usize, inputs: &Inputs<'_>) -> (Vec<(Option<String>, Why)>, Option<(Option<String>, Option<String>)>) {
+        let item = &self.items[at];
+        let candidates = candidates(inputs.allowed);
+        let at_work = self.at_work_of(item.manager, Some(&item.id)) + inputs.elsewhere;
+        if at_work >= inputs.cap {
+            return (candidates.into_iter().map(|(name, _)| (name.map(str::to_string), Why::ManagerFull { at_work, cap: inputs.cap })).collect(), None);
+        }
+        let mut reasons = Vec::new();
+        for (name, target) in candidates {
+            let Some(facts) = inputs.looks.of(name) else {
+                reasons.push((name.map(str::to_string), Why::Unsaid { what: "anything: it was not asked".to_string() }));
+                continue;
+            };
+            match judge(target, facts, &item.need, self.ours_on(name, Some(&item.id)), inputs.now) {
+                Verdict::Fits { folder } => return (Vec::new(), Some((name.map(str::to_string), folder))),
+                Verdict::Not(why) => reasons.push((name.map(str::to_string), why)),
+            }
+        }
+        (reasons, None)
+    }
+
+    /// Looks again at the place that is held for `id`, with what its Computer says now and what the person allows now: the start is only sent when it still fits.
+    pub fn recheck(&mut self, id: &str, inputs: &Inputs<'_>) -> Rechecked {
+        let Some(at) = self.at(id) else { return Rechecked::Gone };
+        let State::Reserved { computer, .. } = self.items[at].state.clone() else {
+            return Rechecked::NotReserved(self.items[at].state.clone());
+        };
+        let item = &self.items[at];
+        let at_work = self.at_work_of(item.manager, Some(&item.id)) + inputs.elsewhere;
+        let verdict = if at_work >= inputs.cap {
+            Verdict::Not(Why::ManagerFull { at_work, cap: inputs.cap })
+        } else {
+            match (self.target_of(computer.as_deref(), inputs.allowed), inputs.looks.of(computer.as_deref())) {
+                (None, _) => Verdict::Not(Why::NotAllowed),
+                (_, None) => Verdict::Not(Why::Unsaid { what: "anything: it was not asked".to_string() }),
+                (Some(target), Some(facts)) => judge(target, facts, &item.need, self.ours_on(computer.as_deref(), Some(&item.id)), inputs.now),
+            }
+        };
+        let item = &mut self.items[at];
+        item.looked = inputs.now;
+        match verdict {
+            Verdict::Fits { folder } => {
+                item.state = State::Reserved { computer: computer.clone(), folder: folder.clone(), until: inputs.now + LEASE };
+                Rechecked::Fits { computer, folder }
+            }
+            Verdict::Not(why) => {
+                item.reasons = vec![(computer, why)];
+                item.state = State::Waiting;
+                item.updated = inputs.now;
+                Rechecked::Released
+            }
+        }
+    }
+
+    fn target_of<'a>(&self, computer: Option<&str>, allowed: &'a [Allowance]) -> Option<Target<'a>> {
+        match computer {
+            None => Some(Target::Here),
+            Some(name) => allowed.iter().find(|allowance| allowance.name == name).map(Target::There),
+        }
+    }
+
+    /// Writes the start of `id` down as sent, if the place is still held for it. Only the program that gets `Some` makes the start.
+    pub fn mark_sent(&mut self, id: &str, now: u64) -> Option<Sending> {
+        let at = self.at(id)?;
+        let item = &mut self.items[at];
+        let State::Reserved { computer, folder, .. } = item.state.clone() else { return None };
+        item.state = State::Sent { computer: computer.clone(), folder: folder.clone(), at: now };
+        item.updated = now;
+        Some(Sending { id: item.id.clone(), computer, folder, manager: item.manager, order: item.order.clone() })
+    }
+
+    /// Writes down what the start of `id` came to. An answer to something that is not sent is dropped. A start whose answer was lost is held for the person: the Computer may have made it.
+    pub fn result(&mut self, id: &str, sent: Sent, now: u64) {
+        let Some(at) = self.at(id) else { return };
+        let item = &mut self.items[at];
+        let State::Sent { computer, .. } = item.state.clone() else { return };
+        item.state = match sent {
+            Sent::Pane(pane) => State::Started { computer, pane, at: now },
+            Sent::Refused(why) => State::Refused { why },
+            Sent::Lost(why) => State::Unknown { computer, why, at: now },
+        };
+        item.updated = now;
+    }
+
+    /// Holds for the person every start that was written down as sent more than `ACK_WAIT` ago and has no answer written: the program that made it ended before it heard, and the Computer may
+    /// have made it. Nothing is sent.
+    pub fn hold_unanswered(&mut self, now: u64) -> Vec<String> {
+        let mut held = Vec::new();
+        for item in &mut self.items {
+            if let State::Sent { computer, at, .. } = &item.state
+                && now.saturating_sub(*at) > ACK_WAIT
+            {
+                item.state = State::Unknown { computer: computer.clone(), why: "the start was written down as sent and no answer was written: the program that made it ended before it heard".to_string(), at: now };
+                item.updated = now;
+                held.push(item.id.clone());
+            }
+        }
+        held
+    }
+
+    /// Takes an assignment back. A start that is sent or made is not taken back, here or anywhere: it is a Thread that may be working.
+    pub fn cancel(&mut self, id: &str, now: u64) -> Result<State, Fault> {
+        let Some(at) = self.at(id) else { return Err(Fault::Unknown(id.to_string())) };
+        let item = &mut self.items[at];
+        match &item.state {
+            State::Waiting | State::Reserved { .. } | State::Unknown { .. } => {
+                item.state = State::Cancelled { at: now };
+                item.updated = now;
+                Ok(item.state.clone())
+            }
+            State::Cancelled { .. } | State::Refused { .. } | State::Over { .. } => Ok(item.state.clone()),
+            State::Sent { .. } | State::Started { .. } => Err(Fault::Cannot { id: id.to_string(), state: super::words::state(&item.state) }),
+        }
+    }
+
+    /// Lets go of the places whose lease ran out: the program that held one died or stopped before it wrote the start down as sent, so nothing was sent and the assignment waits again.
+    pub fn release_stale(&mut self, now: u64) -> Vec<String> {
+        let mut released = Vec::new();
+        for item in &mut self.items {
+            if let State::Reserved { until, .. } = item.state
+                && until < now
+            {
+                item.state = State::Waiting;
+                item.updated = now;
+                released.push(item.id.clone());
+            }
+        }
+        released
+    }
+
+    /// Frees the places of workers that `computer` says are over or gone, among the panes that it was asked about (`asked`). A Computer that did not say how its panes stand, or could not be
+    /// reached, frees nothing; and neither does what it said before a worker began for a pane that it was not asked about: that pane is not in its list because it was not there yet.
+    pub fn reap(&mut self, computer: Option<&str>, asked: &[u32], facts: &Facts, now: u64) -> Vec<String> {
+        let mut over = Vec::new();
+        if facts.down.is_some() {
+            return over;
+        }
+        for item in &mut self.items {
+            let State::Started { computer: there, pane, .. } = &item.state else { continue };
+            if there.as_deref() != computer || !asked.contains(pane) {
+                continue;
+            }
+            let pane = *pane;
+            match facts.standing_of(pane) {
+                Some(Some(Standing::AtWork)) | None => {}
+                Some(Some(Standing::Over) | None) => {
+                    item.state = State::Over { computer: there.clone(), pane, at: now };
+                    item.updated = now;
+                    over.push(item.id.clone());
+                }
+            }
+        }
+        over
+    }
+
+    /// Lets go of what waited longer than a claim may.
+    pub fn expire(&mut self, now: u64) -> Vec<String> {
+        let mut gone = Vec::new();
+        for item in &mut self.items {
+            if item.state == State::Waiting && now.saturating_sub(item.made) > WAIT_MOST {
+                item.state = State::Refused { why: "no Computer fit for twelve hours".to_string() };
+                item.updated = now;
+                gone.push(item.id.clone());
+            }
+        }
+        gone
+    }
+
+    /// Lets go of what waits for a Manager whose pane was closed (`drive::let_go_of_closed`): nobody is left to be told of it, and it is not started for a Manager that is not there.
+    pub fn let_go_of_closed(&mut self, closed: &[u32], now: u64) -> Vec<String> {
+        let mut gone = Vec::new();
+        for item in &mut self.items {
+            if item.state == State::Waiting && item.manager != 0 && closed.contains(&item.manager) {
+                item.state = State::Refused { why: "the Manager that asked for it was closed".to_string() };
+                item.updated = now;
+                gone.push(item.id.clone());
+            }
+        }
+        gone
+    }
+
+    /// Forgets what is over and was last changed long ago, and the oldest of what is over when there are more than are kept.
+    pub fn prune(&mut self, now: u64) {
+        self.items.retain(|item| !item.state.is_over() || now.saturating_sub(item.updated) <= OVER_KEPT);
+        while self.items.len() > KEPT {
+            let Some(oldest) = self.items.iter().enumerate().filter(|(_, item)| item.state.is_over()).min_by_key(|(_, item)| item.updated).map(|(at, _)| at) else { break };
+            self.items.remove(oldest);
+        }
+    }
+}
+
+/// This Computer, then each that the person allowed, in the order of the file: the order that a decision looks in.
+pub fn candidates(allowed: &[Allowance]) -> Vec<(Option<&str>, Target<'_>)> {
+    std::iter::once((None, Target::Here)).chain(allowed.iter().map(|allowance| (Some(allowance.name.as_str()), Target::There(allowance)))).collect()
+}
+
+/// The id of the assignment that `manager` made with `key`: the same every time, so that what a lost file forgot is found again by the key.
+pub fn id_from(manager: u32, key: &str) -> String {
+    let digest = crate::sha256::hex(format!("{manager}:{key}").as_bytes());
+    format!("dsp-{}", &digest[..12])
+}
+
+/// A new id that is no key's.
+pub fn random_id() -> String {
+    let mut bytes = [0u8; 6];
+    if crate::os_fs::random_bytes(&mut bytes).is_none() {
+        // The system gave no random numbers: the moment, which two programs do not share to the nanosecond.
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_nanos()).unwrap_or_default();
+        bytes.copy_from_slice(&nanos.to_le_bytes()[..6]);
+    }
+    let mut id = String::from("dsp-");
+    for byte in bytes {
+        id.push_str(&format!("{byte:02x}"));
+    }
+    id
+}
+
+/// The file of the ledger on the disk: the one place that reads it and the one that writes it.
+#[derive(Clone)]
+pub struct Store {
+    file: PathBuf,
+    clock: std::sync::Arc<dyn Fn() -> u64 + Send + Sync>,
+}
+
+impl std::fmt::Debug for Store {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "Store({})", self.file.display())
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Doc {
+    version: u32,
+    #[serde(default)]
+    revision: u64,
+    #[serde(default)]
+    items: Vec<Assignment>,
+}
+
+impl Store {
+    /// The ledger of this person on this Computer.
+    pub fn here() -> Store {
+        Store::at(place())
+    }
+
+    /// The ledger kept in the file at `file`: how a test, or a Computer with its data elsewhere, says where.
+    pub fn at(file: PathBuf) -> Store {
+        Store { file, clock: std::sync::Arc::new(crate::manager_notes::now) }
+    }
+
+    /// The same with a clock of its own, for a test that says when things happen.
+    #[cfg(test)]
+    pub fn with_clock(self, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Store {
+        Store { clock: std::sync::Arc::new(clock), ..self }
+    }
+
+    /// The moment now, in seconds since 1970, as this handle tells it.
+    pub fn now(&self) -> u64 {
+        (self.clock)()
+    }
+
+    /// The file that the ledger is kept in.
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
+
+    /// The ledger as the file holds it now. A file of a newer build, or one that cannot be read, is a fault: it is never read as nothing.
+    pub fn read(&self) -> Result<Ledger, Fault> {
+        load(&self.file).map(|(ledger, _)| ledger)
+    }
+
+    /// Makes `change` to the newest copy of the ledger and writes the result whole, or writes nothing when `change` says no or changes nothing. It is the only way to change the file, and
+    /// it waits for the turn: where the turn is not had, nothing is changed.
+    pub fn change<T>(&self, change: impl FnOnce(&mut Ledger, u64) -> Result<T, Fault>) -> Result<T, Fault> {
+        if let Some(folder) = self.file.parent() {
+            crate::atomic_file::make_private_folders(folder).map_err(|error| Fault::Disk(crate::io_words::why(&error)))?;
+        }
+        // The wait is the usual one, and a change that would be made without the turn is not made: it might write over what another program changed a moment ago.
+        let held = crate::install::hold_for(&self.file, std::time::Duration::from_secs(10), |_| {});
+        if held.gave_up() {
+            return Err(Fault::Busy);
+        }
+        let (mut ledger, revision) = load(&self.file)?;
+        let before = ledger.clone();
+        let now = (self.clock)();
+        let made = change(&mut ledger, now)?;
+        if ledger != before {
+            ledger.prune(now);
+            save(&self.file, &ledger, revision + 1)?;
+        }
+        Ok(made)
+    }
+}
+
+/// Reads the file at `file`: nothing where there is none, and the ledger and the number of times it was written where there is one.
+fn load(file: &Path) -> Result<(Ledger, u64), Fault> {
+    use std::io::Read as _;
+    let opened = match std::fs::File::open(file) {
+        Ok(opened) => opened,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((Ledger::default(), 0)),
+        Err(error) => return Err(Fault::Unreadable(crate::io_words::why(&error))),
+    };
+    let mut bytes = Vec::new();
+    if let Err(error) = opened.take(READ_AT_MOST + 1).read_to_end(&mut bytes) {
+        return Err(Fault::Unreadable(crate::io_words::why(&error)));
+    }
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Ok((Ledger::default(), 0));
+    }
+    if bytes.len() as u64 > READ_AT_MOST {
+        return Err(Fault::Unreadable("it is larger than a ledger of this build is".to_string()));
+    }
+    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|error| Fault::Unreadable(format!("it is not JSON: {error}")))?;
+    let version = value.get("version").and_then(serde_json::Value::as_u64).ok_or_else(|| Fault::Unreadable("it says no version".to_string()))?;
+    if version > u64::from(VERSION) {
+        return Err(Fault::Newer(version));
+    }
+    let doc: Doc = serde_json::from_value(value).map_err(|error| Fault::Unreadable(format!("it holds what this build cannot read: {error}")))?;
+    Ok((Ledger { items: doc.items }, doc.revision))
+}
+
+fn save(file: &Path, ledger: &Ledger, revision: u64) -> Result<(), Fault> {
+    let doc = Doc { version: VERSION, revision, items: ledger.items.clone() };
+    let bytes = serde_json::to_vec_pretty(&doc).map_err(|error| Fault::Disk(error.to_string()))?;
+    if bytes.len() as u64 > READ_AT_MOST {
+        return Err(Fault::Full);
+    }
+    crate::atomic_file::write(file, &bytes, crate::atomic_file::PRIVATE).map_err(|error| Fault::Disk(crate::io_words::why(&error)))
+}

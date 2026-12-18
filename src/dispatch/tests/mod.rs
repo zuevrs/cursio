@@ -1,0 +1,14 @@
+//! Placing new work against Computers that are simulated one by one: each has its own reach, room, folders, agent and way of answering a start, so that what one does never decides what
+//! another says. Nothing here starts an agent, reads an account or asks the network; `testkit::dispatch_sim` is the only Computer there is. `real` is the one exception that runs anything: it runs stand-in
+//! programs of its own and reads folders that it made, to hold the world as it is against what the simulated ones were told.
+
+mod closed;
+mod freed;
+mod hosts;
+mod judging;
+mod real;
+mod reserving;
+mod restart;
+mod saying;
+mod shown;
+mod waiting;

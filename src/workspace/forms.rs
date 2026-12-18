@@ -276,6 +276,8 @@ impl Workspace {
                         this.interrupt_pane(*pane, cx);
                     }
                 }
+                // `Stop` on the row of a start that waits for a Computer: it is taken back before it is sent, and let go of where it is held for the person.
+                ChatEvent::DispatchCancel(assignment) => this.dispatch_cancel(assignment.clone(), cx),
                 // The door of a row: the helper brought beside this Thread, or taken out of its tab.
                 ChatEvent::FamilyBeside(pane) => this.bring_beside(*pane, window, cx),
                 ChatEvent::FamilyToTab(pane) => this.break_pane_out(*pane, window, cx),

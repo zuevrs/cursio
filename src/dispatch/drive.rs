@@ -1,0 +1,238 @@
+//! The steps of a placement, over what a Computer can be asked and told (`Computers`): look, hold a place, look again, write the start down, make it, write down the answer.
+//!
+//! Nothing here holds the file while it waits for a Computer: every step that changes the ledger is one short `Store::change`, and what a Computer says is asked between them. So a slow
+//! Computer holds up one placement and no other, and what is decided is decided on the newest copy of the ledger, never on one that was read before the wait.
+//!
+//! Who calls it: `cursio agent start --anywhere` (`request`, which makes one pass at placing what it asked for), `cursio agent dispatch run` and the window's timer (`tick`, which goes through
+//! everything that waits). They may run at the same moment, on the same ledger: a place is taken by one of them and a start is made by one of them.
+
+use super::facts::Facts;
+use super::judge::Allowance;
+use super::ledger::{Assignment, Fault, Inputs, Looks, Rechecked, Request, Reserved, Sending, State, Store, candidates, random_id};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// What a start came to, as the Computer that made it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sent {
+    /// It began, as this pane of that Computer.
+    Pane(u32),
+    /// The Computer said no, and nothing was started.
+    Refused(String),
+    /// No answer came (the connection broke, the time ran out): the start may or may not have been made.
+    Lost(String),
+}
+
+/// What a Computer is asked about.
+pub struct Ask<'a> {
+    /// The project folders to look at (empty: none).
+    pub folders: &'a [String],
+    /// The agent to look for, by its program (empty: none).
+    pub agent: &'a str,
+    /// The panes of workers that Cursio started there, to say how each stands.
+    pub panes: &'a [u32],
+}
+
+/// What the placement needs from the world: the person's settings, the Computers, and the start. A test gives it Computers of its own that fail in the ways that the real ones do.
+pub trait Computers: Sync {
+    /// The Computers that the person allowed new work to go to, as the config says it now. Asked again at every step that can send, so that a Computer that was taken back is not sent to.
+    fn allowed(&self) -> Vec<Allowance>;
+    /// How many workers one Manager may have at work (`orchestration.max_children`).
+    fn cap(&self) -> u32;
+    /// How many workers of `manager` are at work on this Computer that the ledger does not hold: the ones that were started the usual way.
+    fn elsewhere(&self, manager: u32) -> u32;
+    /// Which of these Managers' panes are no longer on this Computer. A server that cannot be asked, or that has no pane at all (its panes may not be back yet), says none: not knowing is not gone.
+    fn closed(&self, _managers: &[u32]) -> Vec<u32> {
+        Vec::new()
+    }
+    /// What `computer` (none: this one) says of itself. A Computer that cannot be reached is `Facts::down`; this never waits long.
+    fn look(&self, computer: Option<&str>, ask: &Ask<'_>) -> Facts;
+    /// Makes the start on the Computer, with `sending.id` as its key. It is called once for an assignment: what it does not answer is never asked for again.
+    fn send(&self, sending: &Sending) -> Sent;
+}
+
+/// How an assignment stands after a step.
+pub type Placed = Assignment;
+
+/// How old what a Computer said may be, in seconds, for the start to go on it without a second look at it.
+const RECHECK_AFTER: u64 = 5;
+
+/// What was asked of each Computer during one pass, so that many assignments that wait do not ask the same Computer many times.
+#[derive(Default)]
+pub struct Seen {
+    by_computer: BTreeMap<(Option<String>, String), Facts>,
+}
+
+/// Asks for a place for new work and makes one pass at placing it. The answer is the assignment as it stands, and whether it is new: a Manager that asks again with its key is given the one
+/// it made.
+pub fn request(store: &Store, world: &dyn Computers, request: Request) -> Result<(Placed, bool), Fault> {
+    // A Manager that asks again with its key is told how its assignment stands, whatever has been allowed since.
+    let known = request.key.as_deref().is_some_and(|key| store.read().is_ok_and(|ledger| ledger.by_key(request.manager, key).is_some()));
+    if !known && world.allowed().is_empty() {
+        return Err(Fault::NoneAllowed);
+    }
+    let (id, new) = store.change(|ledger, now| ledger.request(request, now, random_id))?;
+    Ok((place(store, world, &id, &mut Seen::default())?, new))
+}
+
+/// One pass at one assignment: if it waits, a place for it. What is further along is left as it is.
+pub fn place(store: &Store, world: &dyn Computers, id: &str, seen: &mut Seen) -> Result<Placed, Fault> {
+    let ledger = store.read()?;
+    let Some(item) = ledger.get(id) else { return Err(Fault::Unknown(id.to_string())) };
+    match item.state {
+        State::Waiting => {}
+        _ => return Ok(item.clone()),
+    }
+    let allowed = world.allowed();
+    let looks = look_everywhere(world, &allowed, item, store.now(), seen);
+    let (cap, elsewhere) = (world.cap(), world.elsewhere(item.manager));
+    let reserved = store.change(|ledger, now| Ok(ledger.reserve(id, &Inputs { now, allowed: &allowed, looks: &looks, cap, elsewhere })))?;
+    if let Reserved::Took { computer, .. } = reserved {
+        send_held(store, world, id, computer.as_deref(), &looks)?;
+    }
+    current(store, id)
+}
+
+/// Looks again at the place that is held for `id`, and when it still fits writes the start down as sent, makes it, and writes down what it came to.
+fn send_held(store: &Store, world: &dyn Computers, id: &str, computer: Option<&str>, earlier: &Looks) -> Result<(), Fault> {
+    let ledger = store.read()?;
+    let Some(item) = ledger.get(id) else { return Ok(()) };
+    let now = store.now();
+    // Looked at again, with the settings as they are now: a Computer that was taken back, or filled, or whose commit moved since the first look is not sent to.
+    let mut looks = Looks::default();
+    let folders: Vec<String> = world.allowed().iter().find(|allowance| Some(allowance.name.as_str()) == computer).map(|allowance| allowance.folders.clone()).unwrap_or_default();
+    let known = earlier.of(computer).filter(|facts| now.saturating_sub(facts.at) <= RECHECK_AFTER);
+    let facts = match known {
+        Some(facts) => facts.clone(),
+        None => world.look(computer, &Ask { folders: &folders, agent: &item.need.agent, panes: &[] }).said_at(now),
+    };
+    match computer {
+        None => looks.here = Some(facts),
+        Some(name) => {
+            looks.there.insert(name.to_string(), facts);
+        }
+    }
+    let allowed = world.allowed();
+    let (cap, elsewhere) = (world.cap(), world.elsewhere(item.manager));
+    let rechecked = store.change(|ledger, now| Ok(ledger.recheck(id, &Inputs { now, allowed: &allowed, looks: &looks, cap, elsewhere })))?;
+    if !matches!(rechecked, Rechecked::Fits { .. }) {
+        return Ok(());
+    }
+    // Written down BEFORE it is made. If this program dies from here to the answer, the assignment says `Sent`, and once `ACK_WAIT` has passed it is held for the person: it is never sent again.
+    let Some(sending) = store.change(|ledger, now| Ok(ledger.mark_sent(id, now)))? else { return Ok(()) };
+    let sent = world.send(&sending);
+    store.change(|ledger, now| {
+        ledger.result(id, sent, now);
+        Ok(())
+    })
+}
+
+fn current(store: &Store, id: &str) -> Result<Placed, Fault> {
+    store.read()?.get(id).cloned().ok_or_else(|| Fault::Unknown(id.to_string()))
+}
+
+/// What this Computer and each Computer that was allowed say, asked at the same time.
+fn look_everywhere(world: &dyn Computers, allowed: &[Allowance], item: &Assignment, now: u64, seen: &mut Seen) -> Looks {
+    let wanted: Vec<(Option<&str>, &[String])> = candidates(allowed)
+        .into_iter()
+        .map(|(name, _)| (name, allowed.iter().find(|allowance| Some(allowance.name.as_str()) == name).map_or(&[][..], |allowance| allowance.folders.as_slice())))
+        .collect();
+    let agent = item.need.agent.as_str();
+    let fresh = |name: Option<&str>| seen.by_computer.get(&(name.map(str::to_string), agent.to_string())).filter(|facts| now.saturating_sub(facts.at) <= RECHECK_AFTER).cloned();
+    let (kept, to_ask): (Vec<_>, Vec<_>) = wanted.into_iter().map(|(name, folders)| (name, folders, fresh(name))).partition(|(_, _, kept)| kept.is_some());
+    let asked: Vec<(Option<&str>, Facts)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = to_ask
+            .iter()
+            .map(|(name, folders, _)| scope.spawn(move || (*name, world.look(*name, &Ask { folders, agent, panes: &[] }).said_at(now))))
+            .collect();
+        handles.into_iter().filter_map(|handle| handle.join().ok()).collect()
+    });
+    let mut looks = Looks::default();
+    let all = kept.into_iter().filter_map(|(name, _, facts)| facts.map(|facts| (name, facts))).chain(asked);
+    for (name, facts) in all {
+        seen.by_computer.insert((name.map(str::to_string), agent.to_string()), facts.clone());
+        match name {
+            None => looks.here = Some(facts),
+            Some(name) => {
+                looks.there.insert(name.to_string(), facts);
+            }
+        }
+    }
+    looks
+}
+
+/// How long an assignment that waits is left alone between two looks, in seconds: a short while at first and a longer one the longer it has waited, up to five minutes, so that work that
+/// waits for a Computer that is gone does not ask it all day.
+pub fn pause_for(waited: u64) -> u64 {
+    (15 + waited / 10).min(300)
+}
+
+/// One pass at everything: places whose lease ran out are let go of, what waited too long is refused, starts that were never answered are held for the person, workers that are over free their
+/// places, and each assignment that waits gets a pass at a place, the oldest first. Every step that fails is left for the next pass.
+pub fn tick(store: &Store, world: &dyn Computers) -> Result<Vec<Placed>, Fault> {
+    store.change(|ledger, now| {
+        ledger.release_stale(now);
+        ledger.expire(now);
+        ledger.hold_unanswered(now);
+        Ok(())
+    })?;
+    let_go_of_closed(store, world)?;
+    reap(store, world)?;
+    let ledger = store.read()?;
+    let now = store.now();
+    let mut seen = Seen::default();
+    let mut changed = Vec::new();
+    for item in ledger.waiting() {
+        if item.looked != 0 && now.saturating_sub(item.looked) < pause_for(now.saturating_sub(item.made)) {
+            continue;
+        }
+        if let Ok(placed) = place(store, world, &item.id, &mut seen)
+            && placed.state != State::Waiting
+        {
+            changed.push(placed);
+        }
+    }
+    Ok(changed)
+}
+
+/// Lets go of the work that waits for a Manager that was closed: closing a Manager ends the workers that it started, and work that is not started yet is one of them. A start that was sent or
+/// that began is left as it is, and so is work that no Manager asked for (a person's own command).
+pub fn let_go_of_closed(store: &Store, world: &dyn Computers) -> Result<(), Fault> {
+    let managers: BTreeSet<u32> = store.read()?.waiting().iter().map(|item| item.manager).filter(|manager| *manager != 0).collect();
+    if managers.is_empty() {
+        return Ok(());
+    }
+    let closed = world.closed(&managers.into_iter().collect::<Vec<u32>>());
+    if closed.is_empty() {
+        return Ok(());
+    }
+    store.change(|ledger, now| {
+        ledger.let_go_of_closed(&closed, now);
+        Ok(())
+    })
+}
+
+/// Frees the places of workers that their Computer says are over or gone.
+fn reap(store: &Store, world: &dyn Computers) -> Result<(), Fault> {
+    let ledger = store.read()?;
+    let mut panes: BTreeMap<Option<String>, Vec<u32>> = BTreeMap::new();
+    for item in &ledger.items {
+        if let State::Started { computer, pane, .. } = &item.state {
+            panes.entry(computer.clone()).or_default().push(*pane);
+        }
+    }
+    let computers: BTreeSet<Option<String>> = panes.keys().cloned().collect();
+    for computer in computers {
+        let asked = panes.get(&computer).map(Vec::as_slice).unwrap_or_default();
+        let facts = world.look(computer.as_deref(), &Ask { folders: &[], agent: "", panes: asked }).said_at(store.now());
+        store.change(|ledger, now| {
+            ledger.reap(computer.as_deref(), asked, &facts, now);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// Takes an assignment back, if it was not sent.
+pub fn cancel(store: &Store, id: &str) -> Result<State, Fault> {
+    store.change(|ledger, now| ledger.cancel(id, now))
+}

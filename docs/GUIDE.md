@@ -154,6 +154,8 @@ A tab lies in Needs you when an agent asks or has failed, or the checks of its p
 
 A worker never starts with more power than its Manager: such a start is refused whole, with exit 5. An agent may answer a worker's question or refuse its ask, but allowing what a worker asks is yours. `[orchestration]` in the config limits how far a Manager may go ([REFERENCE.md](REFERENCE.md#a-manager-and-its-workers)).
 
+A Manager can also put new workers on another Computer of yours. List the Computers it may use under `[[orchestration.computer]]` and it starts a worker with `cursio agent start --anywhere`: the worker goes to the first Computer (this one first) that holds the same Project at the same commit, has the agent signed in, and has room. When none has, the worker waits, the Manager's Thread says why, and it goes by itself, once; closing the Manager lets go of what still waits. Nothing is copied to the Computer and no right is carried to it. Without `--anywhere` a worker starts where it always did.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/board-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="img/board-light.png">

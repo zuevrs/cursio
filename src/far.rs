@@ -164,6 +164,9 @@ pub enum Question {
     /// The files of a project that say the words, and the lines of each (`text_find`, the one search's `%`): `text`. The far end
     /// looks through its own files and says only the lines, so no file crosses the connection.
     Text { root: String, words: String },
+    /// Whether new work could go here: how many Threads work and how many are let, how each of these project folders stands (`dispatch`), and whether the agent (by its program) is installed
+    /// with the account it would run on: `fit`. Nothing is started and no agent is asked. A far end that is older does not know the word, and says so.
+    Fit { dirs: Vec<String>, agent: String },
 }
 
 /// A question and what it is to be answered by.
@@ -248,6 +251,9 @@ pub struct Told {
     /// The files that say the words of a `Question::Text`, as `text_find::find` tells them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<crate::text_find::Found>,
+    /// How the far end stands for new work (`Question::Fit`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit: Option<crate::dispatch::facts::Facts>,
 }
 
 /// Whether what a far end gave is the name of one thing in a folder: not a path (`../..`, `/etc`, `a/b`), and with no character
@@ -401,6 +407,7 @@ pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told 
                 Err(problem) => told.error = Some(problem),
             }
         }
+        Question::Fit { dirs, agent } => told.fit = Some(crate::dispatch::real::fit_here(&dirs[..dirs.len().min(MOST_ROOTS)], agent)),
         Question::Load => {
             let mut sampler = crate::loadmeter::Sampler::far();
             match sampler.sample() {

@@ -424,6 +424,24 @@ pub struct Bar {
     pub doors: Vec<(u32, Door)>,
     /// The workflow runs that the agent of this chat keeps (`cursio workflow`), newest first, as the server told them (`Bar::with_runs`).
     pub runs: Vec<WorkflowRun>,
+    /// The starts of this chat that are no pane yet: work that waits for a Computer that fits, work whose start is being made on one, and a start that may have been made and is held for the
+    /// person (`dispatch`, `Bar::with_waiting`). The list holds each as a row of its own, and the head counts them beside the panes.
+    pub waiting: Vec<Waiting>,
+}
+
+/// A start of this chat that is no pane yet, as its row says it (the words are the window's: `workspace::dispatch_rows`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    /// The assignment's id: what `Stop` on its row takes back.
+    pub id: String,
+    /// What the work is called.
+    pub name: String,
+    /// How it stands, in the one word of a row (`Waiting`, `Starting`, `Not sure`).
+    pub word: String,
+    /// Why it waits and for which Computer, or where it is being started, quiet under the name.
+    pub says: Option<String>,
+    /// Whether it still waits for a Computer (the head counts those).
+    pub waits: bool,
 }
 
 impl Bar {
@@ -431,7 +449,18 @@ impl Bar {
     /// order they were given in.
     pub fn new(mut kids: Vec<Kin>, refused: Option<String>) -> Bar {
         kids.sort_by_key(|kin| kin.look.urgency());
-        Bar { kids, refused, cost: Cost::default(), starting: Vec::new(), quiet: Vec::new(), doors: Vec::new(), runs: Vec::new() }
+        Bar { kids, refused, cost: Cost::default(), starting: Vec::new(), quiet: Vec::new(), doors: Vec::new(), runs: Vec::new(), waiting: Vec::new() }
+    }
+
+    /// The same bar with the starts of this chat that are no pane yet, in the order they were asked.
+    pub fn with_waiting(mut self, waiting: Vec<Waiting>) -> Bar {
+        self.waiting = waiting;
+        self
+    }
+
+    /// How many starts wait for a Computer that fits.
+    pub fn waits(&self) -> usize {
+        self.waiting.iter().filter(|item| item.waits).count()
     }
 
     /// The same bar with the door of each helper that has one, as `(pane, door)`.
@@ -496,7 +525,7 @@ impl Bar {
 
     /// Whether there is nothing to show over the field.
     pub fn is_empty(&self) -> bool {
-        self.kids.is_empty() && self.refused.is_none() && self.open_run().is_none()
+        self.kids.is_empty() && self.refused.is_none() && self.open_run().is_none() && self.waiting.is_empty()
     }
 
     /// How each pane stands as its row says it, with no line of the feed to ask: a helper whose Thread is on its way up (`Event::Starting`) is at work, as
@@ -509,18 +538,25 @@ impl Bar {
     /// the head, and with no refusal either, the run (`run_head`). A roster of panes that none of which works, asks, failed or finished says only how many. A helper that is
     /// starting counts as at work.
     pub fn head(&self) -> String {
+        let waits = self.waits();
         if self.kids.is_empty() {
             return match &self.refused {
                 Some(note) => note.clone(),
-                None => self.shown_run().map(run_head).unwrap_or_default(),
+                None => match self.shown_run().map(run_head) {
+                    Some(words) => words,
+                    None if waits > 0 => waits_words(waits),
+                    None => String::new(),
+                },
             };
         }
         let looks = self.standing();
+        // Where work waits for a Computer, the head says so after what the panes say: the words that tell the panes are the same as ever.
+        let with_waits = |words: String| if waits > 0 { format!("{words} \u{b7} {}", waits_words(waits)) } else { words };
         if let Some(words) = self.over_words() {
-            return words;
+            return with_waits(words);
         }
         let count = counted(&looks);
-        if count.panes() == 0 { chat_words(looks.len()) } else { format!("{} \u{b7} {}", chat_words(looks.len()), count.words()) }
+        with_waits(if count.panes() == 0 { chat_words(looks.len()) } else { format!("{} \u{b7} {}", chat_words(looks.len()), count.words()) })
     }
 
     /// What the head says once every pane it lists has ended, for two panes or more: `All 3 done`, `All 2 failed`, `All 2 stopped` or `2 done, 1 failed, 1 stopped`, in place of the
@@ -583,6 +619,11 @@ impl Bar {
         let more = if others > 0 { format!(" (+{others})") } else { String::new() };
         tr_f!("{} \u{b7} {} asks: {question}{more}", chat_words(self.kids.len()), kin.name, question = question, more = more)
     }
+}
+
+/// What the head says of the starts that wait for a Computer: `1 waiting for a Computer`.
+pub fn waits_words(count: usize) -> String {
+    tr_n!(count, "{n} start waiting for a Computer", "{n} starts waiting for a Computer")
 }
 
 /// What the window says after `Close done` closed `count` helpers: how many, and where to find them (the Board keeps each, with Bring back).
@@ -865,6 +906,8 @@ mod done_helper_tests;
 mod stopped_tests;
 #[cfg(test)]
 mod zero_tests;
+#[cfg(test)]
+mod waiting_tests;
 
 #[cfg(test)]
 mod tests {

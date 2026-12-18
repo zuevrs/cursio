@@ -1,0 +1,242 @@
+//! Computers that fail the way real ones do, one at a time: down, full, at another commit, without the agent, refusing a start, or making a start and losing the answer.
+
+use crate::dispatch::drive::{Ask, Computers, Sent};
+use crate::dispatch::facts::{AgentFacts, Facts, Folder, Need, Project, Seen, Standing};
+use crate::dispatch::judge::Allowance;
+use crate::dispatch::ledger::{Order, Request, Sending, Store};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// What a start does on a simulated Computer.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Start {
+    /// It begins, and the answer comes.
+    Works,
+    /// It is refused, and nothing begins.
+    Refuses(String),
+    /// It begins, and the answer is lost on the way back.
+    LosesAnswer,
+    /// It never arrives, and no answer comes.
+    NeverArrives,
+}
+
+/// One simulated Computer.
+#[derive(Clone, Debug)]
+pub struct Host {
+    pub up: bool,
+    pub why_down: String,
+    pub working: Option<u32>,
+    pub limit: Option<u32>,
+    pub folders: Vec<Folder>,
+    pub agent: Option<AgentFacts>,
+    pub panes: Option<Vec<(u32, Standing)>>,
+    pub start: Start,
+    /// The keys it remembers, and the pane each began.
+    pub keys: BTreeMap<String, u32>,
+    /// Every start that really began there: the key, the pane, the command and the folder it was given.
+    pub began: Vec<(String, u32, String, Option<String>)>,
+    /// The key of every start that was sent to it.
+    pub sent: Vec<String>,
+    /// How many times it was looked at.
+    pub looked: u32,
+    next: u32,
+}
+
+/// The folder that every simulated Computer holds the project in.
+pub const FOLDER: &str = "/work/app";
+pub const FIRST: &str = "1111111aaaa";
+pub const HEAD: &str = "2222222bbbb";
+
+impl Host {
+    /// A Computer that fits: up, with room, the project at the same commit, the agent on the same account, and a start that works.
+    pub fn healthy() -> Host {
+        Host {
+            up: true,
+            why_down: String::new(),
+            working: Some(0),
+            limit: Some(0),
+            folders: vec![Folder { path: FOLDER.to_string(), seen: Seen::Repo { first: FIRST.to_string(), head: HEAD.to_string(), dirty: false } }],
+            agent: Some(AgentFacts { found: true, account: None, spent: false, models: Some(vec!["fast".to_string(), "deep".to_string()]) }),
+            panes: Some(Vec::new()),
+            start: Start::Works,
+            keys: BTreeMap::new(),
+            began: Vec::new(),
+            sent: Vec::new(),
+            looked: 0,
+            next: 10,
+        }
+    }
+
+    /// Makes the pane `pane` that this Computer began stand as `how` (none: gone).
+    pub fn pane_is(&mut self, pane: u32, how: Option<Standing>) {
+        let panes = self.panes.get_or_insert_with(Vec::new);
+        panes.retain(|(number, _)| *number != pane);
+        if let Some(how) = how {
+            panes.push((pane, how));
+        }
+    }
+}
+
+/// The simulated world: Computers by name (`None` is this one), what the person allowed, and the clock.
+pub struct Sim {
+    pub hosts: Mutex<BTreeMap<Option<String>, Host>>,
+    pub allowed: Mutex<Vec<Allowance>>,
+    pub cap: Mutex<u32>,
+    pub elsewhere: Mutex<u32>,
+    /// The Managers whose panes were closed: the Computer says they are not there.
+    pub closed: Mutex<Vec<u32>>,
+    pub now: Arc<AtomicU64>,
+}
+
+impl Sim {
+    /// A world with this Computer healthy and no other.
+    pub fn new() -> Sim {
+        let mut hosts = BTreeMap::new();
+        hosts.insert(None, Host::healthy());
+        Sim { hosts: Mutex::new(hosts), allowed: Mutex::new(Vec::new()), cap: Mutex::new(6), elsewhere: Mutex::new(0), closed: Mutex::new(Vec::new()), now: Arc::new(AtomicU64::new(1_000)) }
+    }
+
+    /// Adds a Computer, healthy, and allows `workers` new workers on it.
+    pub fn add(&self, name: &str, workers: u32) -> &Sim {
+        self.hosts.lock().unwrap().insert(Some(name.to_string()), Host::healthy());
+        self.allowed.lock().unwrap().push(Allowance { name: name.to_string(), workers, folders: vec![FOLDER.to_string()] });
+        self
+    }
+
+    /// Changes one Computer (`None`: this one).
+    pub fn with(&self, name: Option<&str>, change: impl FnOnce(&mut Host)) -> &Sim {
+        let mut hosts = self.hosts.lock().unwrap();
+        change(hosts.get_mut(&name.map(str::to_string)).expect("a simulated Computer of that name"));
+        self
+    }
+
+    /// What one Computer has recorded.
+    pub fn of<T>(&self, name: Option<&str>, read: impl FnOnce(&Host) -> T) -> T {
+        read(self.hosts.lock().unwrap().get(&name.map(str::to_string)).expect("a simulated Computer of that name"))
+    }
+
+    /// Takes the allowance of a Computer back.
+    pub fn take_back(&self, name: &str) {
+        self.allowed.lock().unwrap().retain(|allowance| allowance.name != name);
+    }
+
+    pub fn tick(&self, seconds: u64) {
+        self.now.fetch_add(seconds, Ordering::SeqCst);
+    }
+
+    pub fn clock(&self) -> impl Fn() -> u64 + Send + Sync + 'static {
+        let now = self.now.clone();
+        move || now.load(Ordering::SeqCst)
+    }
+
+    /// How many real starts began on all the Computers together.
+    pub fn began(&self) -> usize {
+        self.hosts.lock().unwrap().values().map(|host| host.began.len()).sum()
+    }
+}
+
+impl Computers for Sim {
+    fn allowed(&self) -> Vec<Allowance> {
+        self.allowed.lock().unwrap().clone()
+    }
+
+    fn cap(&self) -> u32 {
+        *self.cap.lock().unwrap()
+    }
+
+    fn elsewhere(&self, _manager: u32) -> u32 {
+        *self.elsewhere.lock().unwrap()
+    }
+
+    fn closed(&self, managers: &[u32]) -> Vec<u32> {
+        let closed = self.closed.lock().unwrap();
+        managers.iter().copied().filter(|manager| closed.contains(manager)).collect()
+    }
+
+    fn look(&self, computer: Option<&str>, ask: &Ask<'_>) -> Facts {
+        let mut hosts = self.hosts.lock().unwrap();
+        let Some(host) = hosts.get_mut(&computer.map(str::to_string)) else { return Facts::down("no such Computer", 0) };
+        host.looked += 1;
+        if !host.up {
+            return Facts::down(host.why_down.clone(), 0);
+        }
+        let mut facts = Facts { working: host.working, limit: host.limit, ..Facts::default() };
+        facts.folders = ask
+            .folders
+            .iter()
+            .map(|path| host.folders.iter().find(|folder| folder.path == *path).cloned().unwrap_or(Folder { path: path.clone(), seen: Seen::Missing }))
+            .collect();
+        if !ask.agent.is_empty() {
+            facts.agent = host.agent.clone();
+        }
+        if !ask.panes.is_empty() {
+            facts.panes = host.panes.clone();
+        }
+        facts
+    }
+
+    fn send(&self, sending: &Sending) -> Sent {
+        let mut hosts = self.hosts.lock().unwrap();
+        let host = hosts.get_mut(&sending.computer).expect("a start is only sent to a Computer that exists");
+        host.sent.push(sending.id.clone());
+        match host.start.clone() {
+            Start::Works => Sent::Pane(begin(host, sending)),
+            Start::Refuses(why) => Sent::Refused(why),
+            Start::LosesAnswer => {
+                begin(host, sending);
+                Sent::Lost("the connection broke".to_string())
+            }
+            Start::NeverArrives => Sent::Lost("the connection broke".to_string()),
+        }
+    }
+}
+
+/// What a Computer does with a start: it hands back the pane of a key it remembers, and else begins one.
+fn begin(host: &mut Host, sending: &Sending) -> u32 {
+    if let Some(pane) = host.keys.get(&sending.id) {
+        return *pane;
+    }
+    let pane = host.next;
+    host.next += 1;
+    host.keys.insert(sending.id.clone(), pane);
+    host.began.push((sending.id.clone(), pane, sending.order.words.join(" "), sending.folder.clone()));
+    host.pane_is(pane, Some(Standing::AtWork));
+    pane
+}
+
+/// The work that every test hands out: the project of the Manager, and a command.
+pub fn need() -> Need {
+    Need { agent: "claude".to_string(), model: None, account: None, project: Some(Project { name: "app".to_string(), first: FIRST.to_string(), head: HEAD.to_string(), dirty: false }) }
+}
+
+pub fn order(name: &str) -> Order {
+    Order { words: vec!["claude".to_string()], name: Some(name.to_string()), prompt: Some("Do the work.".to_string()), model: None, notify: None, same_folder: false, terminal: false, folder: "/home/me/app".to_string() }
+}
+
+/// A request of the Manager in pane 7, with a key of its own.
+pub fn ask(key: &str) -> Request {
+    Request { manager: 7, key: Some(key.to_string()), need: need(), order: order(key) }
+}
+
+/// A ledger in a folder of its own (taken away when the test ends), with the clock of `sim`.
+pub fn store(sim: &Sim, name: &str) -> Store {
+    let folder = crate::testkit::scratch::fresh(&format!("dispatch-{name}"));
+    Store::at(folder.join("assignments.json")).with_clock(sim.clock())
+}
+
+/// Writes the request down and holds a place for it, as the first half of a pass does, and goes no further: what a program that stops after holding a place leaves. The id of the assignment.
+pub fn hold_a_place(sim: &Sim, store: &Store, key: &str) -> String {
+    use crate::dispatch::drive::{Ask, Computers};
+    use crate::dispatch::ledger::{Inputs, Looks, Reserved, random_id};
+    let (id, _) = store.change(|ledger, now| ledger.request(ask(key), now, random_id)).unwrap();
+    let now = sim.now.load(Ordering::SeqCst);
+    let allowed = sim.allowed();
+    let mut looks = Looks { here: Some(sim.look(None, &Ask { folders: &[], agent: "claude", panes: &[] }).said_at(now)), ..Looks::default() };
+    for allowance in &allowed {
+        looks.there.insert(allowance.name.clone(), sim.look(Some(&allowance.name), &Ask { folders: &allowance.folders, agent: "claude", panes: &[] }).said_at(now));
+    }
+    let took = store.change(|ledger, now| Ok(ledger.reserve(&id, &Inputs { now, allowed: &allowed, looks: &looks, cap: 6, elsewhere: 0 }))).unwrap();
+    assert!(matches!(took, Reserved::Took { .. }), "{took:?}");
+    id
+}

@@ -2299,6 +2299,13 @@ pub fn set_author(root: &Path, name: &str, email: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// The commit that the history of HEAD begins with, the least of them where it begins with more than one: what tells one project from another that is called the same, whatever each clone
+/// is called and wherever it lies.
+pub fn first_commit(root: &Path) -> Result<Oid, Error> {
+    let ran = git_ok(root, &["rev-list", "--max-parents=0", "HEAD"], QUICK, true, None)?;
+    ran.out().lines().map(str::trim).filter(|line| graph::is_oid(line)).min().map(str::to_string).ok_or(Error::NotARepo)
+}
+
 /// The branch that `git symbolic-ref -q HEAD` said HEAD is on (`refs/heads/main`), by its name (`main`). `--short` is not asked for: where a tag has the name of the
 /// branch git tells them apart by writing `heads/main`, which is no name that a branch can be gone to by.
 pub(crate) fn branch_said(said: &str) -> Option<String> {

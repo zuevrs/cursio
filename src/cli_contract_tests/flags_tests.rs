@@ -56,6 +56,13 @@ fn parsers() -> Vec<Parser> {
         Parser { file: "control/events_verb.rs", text: without_tests(include_str!("../control/events_verb.rs")), verb: Verb::Always("events"), own_usage: None },
         Parser { file: "control/run_verb.rs", text: without_tests(include_str!("../control/run_verb.rs")), verb: Verb::Always("run"), own_usage: None },
         Parser { file: "control/workflow_verb.rs", text: without_tests(include_str!("../control/workflow_verb.rs")), verb: Verb::Always("workflow"), own_usage: None },
+        // `control/anywhere.rs` reads the flags of `cursio agent start --anywhere` (called by `agent_start`) and of `cursio agent dispatch`, all of them of the verb `agent`.
+        Parser {
+            file: "control/anywhere.rs",
+            text: without_tests(include_str!("../control/anywhere.rs")),
+            verb: Verb::ByFunction(&[("list", "agent"), ("show", "agent"), ("cancel", "agent"), ("run", "agent")]),
+            own_usage: None,
+        },
         Parser {
             file: "control/open.rs",
             text: without_tests(include_str!("../control/open.rs")),

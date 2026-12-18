@@ -62,6 +62,7 @@ mod project_follow;
 mod project_rows;
 mod open_from_outside;
 mod auto_clean;
+mod dispatch_rows;
 mod model_reads;
 mod open_repo;
 mod prompts;
@@ -326,6 +327,9 @@ mod open_folder_tests;
 mod open_repo_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod auto_clean_tests;
+// The starts of a Manager that are no pane yet are rows of the roster over its field, are read from the ledger by a timer, and are taken back by Stop (`dispatch_rows.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+mod dispatch_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod model_reads_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3776,6 +3780,8 @@ pub struct Workspace {
     open_repo: open_repo::State,
     /// The look that cleans away the Worktree of a Task whose pull request was merged, when the setting is on (`auto_clean.rs`, b872).
     auto_clean: auto_clean::State,
+    /// The starts of Managers that are no pane yet and the timer that keeps them (`dispatch_rows.rs`).
+    dispatch: dispatch_rows::State,
     /// The loop that reads the models of the agents with a tab, soon after the first paint (`model_reads.rs`).
     model_reads: model_reads::State,
     /// What Run, Test and Build started for each Task, so that a second start goes into the same tab on the same port (`tasks/run.rs`, b1720).

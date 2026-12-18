@@ -1657,6 +1657,9 @@ mod schedule_make;
 #[cfg(any(feature = "gui", test))]
 mod reasons;
 
+// Where new work of a Manager may go when the person allowed more than one Computer: the judging of each, the assignments on disk and the steps that place them (`dispatch.rs`).
+mod dispatch;
+
 #[cfg(test)]
 mod tests {
     use super::*;

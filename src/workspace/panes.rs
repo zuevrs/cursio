@@ -390,6 +390,7 @@ impl Workspace {
             set_up_panes: HashMap::new(),
             open_repo: Default::default(),
             auto_clean: Default::default(),
+            dispatch: Default::default(),
             model_reads: Default::default(),
             task_runs: Default::default(),
             key_run: key_run::Here::from_state(&state.key_runs_allowed),

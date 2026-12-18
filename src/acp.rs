@@ -64,8 +64,9 @@ pub mod pi_rpc;
 mod omp_logout;
 mod omp_tree;
 mod options;
-// The places that the turns of the Threads of a computer take, so that no more than the person's limit of them work at once (`engine/room.rs`).
-mod places;
+// The places that the turns of the Threads of a computer take, so that no more than the person's limit of them work at once (`engine/room.rs`). `held_here` counts them for the Computer that
+// is asked whether new work fits (`dispatch::real::fit_here`).
+pub(crate) mod places;
 pub mod plan;
 mod preview;
 mod stages;

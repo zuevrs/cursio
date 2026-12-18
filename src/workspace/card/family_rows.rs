@@ -121,8 +121,10 @@ impl Workspace {
         let refused = asked::refusal_of(chat).map(|message| family::refusal_note(&message));
         // The run that the agent of this chat keeps (`cursio workflow`) is part of the same card, with the panes it started or with none.
         let runs = self.session.workflow_runs_of(chat);
+        // The starts of this chat that are no pane yet (`--anywhere`): the ones that wait for a Computer that fits, and the ones whose start is being made or is held for the person.
+        let waiting = self.chat_waiting(chat);
         if started.is_empty() {
-            return family::Bar::new(Vec::new(), refused).with_runs(runs);
+            return family::Bar::new(Vec::new(), refused).with_runs(runs).with_waiting(waiting);
         }
         let agents = self.agents(cx);
         let kids: Vec<family::Kin> = started
@@ -163,7 +165,7 @@ impl Workspace {
         let starting = self.starting_helpers(&kids, cx);
         let quiet = self.quiet_helpers(&kids, cx);
         let doors: Vec<(u32, family::Door)> = kids.iter().filter_map(|kin| Some((kin.pane, self.helper_door(kin.pane)?))).collect();
-        family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx)).with_starting(starting).with_quiet(quiet).with_doors(doors).with_runs(runs)
+        family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx)).with_starting(starting).with_quiet(quiet).with_doors(doors).with_runs(runs).with_waiting(waiting)
     }
 
     /// The helpers among `kids` that are at work and have gone quiet, with how many seconds, as the row says it: the ones whose own Thread says its agent has said nothing for longer

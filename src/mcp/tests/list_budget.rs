@@ -40,7 +40,9 @@ use crate::mcp::cost::{Served, served_by};
 /// a `machine`. They are pane tools, so `PANES` and `NEW_THREAD` move by the same bytes.
 /// MOVED from 69,724 to 69,562, DOWN, on purpose: every line above was counted from the texts of the tools that were added, and none was ever read from a run (the 69,724 stood 262 above the list). A run on
 /// 2026-12-09 gave 69,462 bytes in 75 tools, and the line stands the 100 above that, which buys a few words and no tool.
-const ALL: usize = 69_562;
+/// MOVED from 69,562 to 69,815, on purpose: `anywhere` of `agent_start` (the word that lets the work go to the first Computer that fits of the ones the person allowed) is 253 bytes of the JSON
+/// of the list, counted from its own text with its comma. The line moves by exactly those bytes, so the room above the list is what it was; it is a pane tool, so `PANES` and `NEW_THREAD` move by the same 253.
+const ALL: usize = 69_815;
 /// What the list of `--tools panes` may hold (20,227 when it was measured, 20,293 after b855 and b860; 19 tools, and 36,997 in 38 tools on 2026-12-09).
 /// MOVED from 24,000 to 24,500, on purpose, for the same 424 bytes of `helpers`: the list was 23,749 bytes and is 24,173 in 21 tools.
 /// MOVED from 24,500 to 30,600, on purpose, for the same seven tools that arrange the panes of a window, 6,046 bytes (all of them are pane tools).
@@ -48,7 +50,8 @@ const ALL: usize = 69_562;
 /// MOVED from 33,800 to 33,900, on purpose, for the 74 bytes of the answer of `pane_split` (a pane tool).
 /// MOVED from 33,900 to 37,224, on purpose, for the six tools for the later arranging verbs, 3,324 bytes (they are pane tools).
 /// MOVED from 37,224 to 37,097, DOWN, on purpose, as `ALL` was: a run on 2026-12-09 gave 36,997 bytes in 38 tools (the 37,224 stood 227 above it), and the line stands the 100 above that.
-const PANES: usize = 37_097;
+/// MOVED from 37,097 to 37,350, on purpose, for the 253 bytes of `anywhere` of `agent_start` (a pane tool).
+const PANES: usize = 37_350;
 /// What the list of `--tools read` may hold (14,423 when it was measured, 15,065 after b855 and b860; 18 tools, and 16,424 in 19 tools on 2026-12-09).
 /// MOVED from 17,000 to 16,524, DOWN, on purpose, as `ALL` was: a run on 2026-12-09 gave 16,424 bytes in 19 tools (the 17,000 stood 576 above it), and the line stands the 100 above that.
 const READ: usize = 16_524;
@@ -61,7 +64,8 @@ const READ: usize = 16_524;
 /// MOVED from 52,200 to 52,300, on purpose, for the 74 bytes of the answer of `pane_split` (a new Thread starts with every group of the usual ones).
 /// MOVED from 52,300 to 55,624, on purpose, for the same six tools, 3,324 bytes (a new Thread starts with every group of the usual ones).
 /// Read by a run on 2026-12-09: 55,335 bytes in 61 tools, 289 under the line. The line is as it was.
-const NEW_THREAD: usize = 55_624;
+/// MOVED from 55,624 to 55,877, on purpose, for the 253 bytes of `anywhere` of `agent_start` (a new Thread starts with every group of the usual ones).
+const NEW_THREAD: usize = 55_877;
 /// What `initialize` may hand a client of a NEW Thread as its `instructions`, in bytes (4,345 when it was measured). The 155 above buy a sentence, not a paragraph.
 /// MOVED from 4,500 to 4,900, on purpose, for the 316 bytes that tell an agent that a short job is for its own helpers, that a worker started through Cursio is for work that should show in the
 /// person's window, outlive the turn or need another agent's strength, and that closing a pane ends the workers it started. Fewer words were tried first: what the text says again that the list of
@@ -102,12 +106,12 @@ fn within(level: &str, most: usize) {
 }
 
 #[test]
-fn the_list_of_every_tool_is_not_more_than_69562_bytes() {
+fn the_list_of_every_tool_is_not_more_than_69815_bytes() {
     within("all", ALL);
 }
 
 #[test]
-fn the_list_of_the_pane_tools_is_not_more_than_37097_bytes() {
+fn the_list_of_the_pane_tools_is_not_more_than_37350_bytes() {
     within("panes", PANES);
 }
 
@@ -117,7 +121,7 @@ fn the_list_of_the_tools_that_only_read_is_not_more_than_16524_bytes() {
 }
 
 #[test]
-fn the_list_that_a_new_thread_starts_with_is_not_more_than_55624_bytes() {
+fn the_list_that_a_new_thread_starts_with_is_not_more_than_55877_bytes() {
     within_list("`cursio mcp`, as a new Thread starts it,", served_by(&new_thread()), NEW_THREAD);
 }
 

@@ -511,6 +511,7 @@ impl Workspace {
         self.start_update_check(cx);
         self.start_shortcut_change(cx);
         self.start_clean_merged(cx);
+        self.start_dispatch_watch(cx);
         self.start_reading_models(cx);
         self.link_command_at_first_run(cx);
     }

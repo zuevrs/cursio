@@ -2900,6 +2900,11 @@ All {ended} stopped	Все {ended} остановлены
 {done} done, {failed} failed	{done} готово, {failed} с ошибкой
 {} · {} asks: {question}{more}	{} · {} спрашивает: {question}{more}
 Closed {n} worker. Bring them back on the Board.	Закрыт {n} воркер. Вернуть его можно на Доске.	Закрыто {n} воркера. Вернуть их можно на Доске.	Закрыто {n} воркеров. Вернуть их можно на Доске.
+{n} start waiting for a Computer	{n} запуск ждёт компьютер	{n} запуска ждут компьютер	{n} запусков ждут компьютер
+Waiting for a Computer	Ждёт компьютер
+Starting on {}	Запускается на {}
+May be running on {}. It is not started again: Stop lets it go.	Возможно, уже работает на {}. Заново не запускается: «Остановить» снимает его с учёта.
+May be running. It is not started again: Stop lets it go.	Возможно, уже работает. Заново не запускается: «Остановить» снимает его с учёта.
 Started	Запущено
 Ended	Завершено
 Starting	Запуск

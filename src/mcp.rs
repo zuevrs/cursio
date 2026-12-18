@@ -951,6 +951,7 @@ fn start_call(params: &Params) -> Result<Call, String> {
         .machine(params)
         .flag("--wait", wait)
         .flag("--same-folder", params.yes("same_folder"))
+        .flag("--anywhere", params.yes("anywhere"))
         .option("--name", params.some("name"))
         .option("--cwd", params.some("cwd"))
         .option("--idem", params.some("idem"))
@@ -1004,8 +1005,10 @@ fn helper_parts(params: &Params, helpers: &[Params]) -> Result<Vec<Part>, String
                     one.0.insert(shared.to_string(), json!(value));
                 }
             }
-            if params.yes("same_folder") {
-                one.0.insert("same_folder".to_string(), json!(true));
+            for shared in ["same_folder", "anywhere"] {
+                if params.yes(shared) {
+                    one.0.insert(shared.to_string(), json!(true));
+                }
             }
             if let Some(key) = params.some("idem") {
                 one.0.insert("idem".to_string(), json!(format!("{key}-{}", at + 1)));
@@ -1301,6 +1304,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 number("timeout", "Seconds to wait at most, with wait (30 when left out)."),
                 yes("same_folder", "Keep a worker that may write in this Folder and not in a Worktree of its own (left out: it gets a Worktree)."),
                 text("notify", "When this worker wakes you: `end` (every end; the default), `stuck` (only when it asks or fails) or `off` (never). The person still sees every end."),
+                yes("anywhere", "Put it on the first Computer that fits of the ones the person allowed in config (this one first). When none does it waits and goes by itself: repeat the same `idem` to see how it stands. Not with `machine`."),
                 machine(),
                 records("helpers", HELPERS_ABOUT, HELPER_FIELDS),
                 text("model", "The model to run on: selected via session/set_config_option after session/new for a Thread worker (refused with the agent's offered list if not offered), or passed via the agent's CLI flag for a Terminal worker where its vendor card has one. Ask the person before choosing a stronger model than the one you run on, or a paid one when a free one will do."),
