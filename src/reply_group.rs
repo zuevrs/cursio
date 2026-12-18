@@ -399,7 +399,7 @@ pub struct Row {
     /// The person's choice: this Thread gets the reply. A Thread that cannot take it is listed all the same, and a press that tries it says why it did not go.
     pub ticked: bool,
     pub delivery: Delivery,
-    /// The try that the line follows for it, and the way it went.
+    /// The try that the line follows for it, and the way it went. A row that is refused after a try that never left still names that try, until another is taken in its place.
     pub attempt: Option<Attempt>,
     pub way: Option<Way>,
     /// Where the Thread will show the message of this try among the messages of the person's (`send_policy::places`), as its book had it when the message was handed over: it is what tells a
@@ -619,10 +619,13 @@ impl Group {
         }
     }
 
-    /// Row `at` was not tried, or the line refused it: known not to have arrived.
+    /// Row `at` was not tried, or the line refused it: known not to have arrived. A row that was refused before keeps the name of its try that never left: that try is still in the Thread's
+    /// book, where its card over the field offers it, and the try that follows takes its place there once the line takes it, whatever refused a try in between.
     pub fn refused(&mut self, at: usize, why: Why) {
         if let Some(row) = self.rows.get_mut(at) {
-            row.attempt = None;
+            if !matches!(row.delivery, Delivery::Refused(_)) {
+                row.attempt = None;
+            }
             row.place = None;
             row.again = false;
             row.delivery = Delivery::Refused(why);

@@ -949,6 +949,10 @@ pub(super) struct Seen {
     pub files: Vec<String>,
     pub merged: usize,
     pub skipped: usize,
+    /// The pane of each row, in the order of the rows: which Thread a row is, whatever the names of the rows say.
+    pub panes: Vec<PaneId>,
+    /// What the line that sums the sheet up counts.
+    pub counts: reply_group::Counts,
 }
 
 #[cfg(test)]
@@ -963,6 +967,8 @@ impl Workspace {
             files: sheet.files.iter().map(Held::name).collect(),
             merged: sheet.group.merged(),
             skipped: sheet.skipped,
+            panes: sheet.group.rows().iter().map(|row| row.cand.pane).collect(),
+            counts: sheet.group.counts(),
         })
     }
 

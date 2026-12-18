@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::chat::{AskKind, Input};
-use crate::reply_group::{Block, Problem, Stand, Trouble, Way, Why};
+use crate::reply_group::{Block, Problem, Seat, Stand, Told, Trouble, Way, Why};
 use crate::send_policy::{KeptFile, Moved, Origin, Standing, Who};
 use crate::session::{Attempt, Outcome};
 
@@ -241,4 +241,36 @@ fn what_the_line_says_of_a_reply_is_what_the_book_of_the_thread_keeps_by_its_att
     terminal.update(cx, |terminal, cx| terminal.hears_the_line_say(third, Outcome::NotSent, cx));
     let book = terminal.read_with(cx, |terminal, _| terminal.sends().standing_of(third).map(|(standing, _)| standing));
     assert_eq!(book, Some(Standing::NotSent), "known not to have arrived");
+}
+
+#[gpui_kit::test]
+fn a_reply_in_the_words_of_two_waiting_messages_is_told_from_them_by_its_place_and_has_its_turn_after_theirs(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let person = |text: &str, queued: bool| Event::User { text: text.into(), queued, files: Vec::new() };
+    let mut said = vec![hello("Codex", "reply-twins"), person("build it", false)];
+    said.extend(working());
+    // Two messages of the person's wait behind that turn already, in the very words that the reply has.
+    said.extend([person(WORDS, true), person(WORDS, true)]);
+    let (_guard, _handle, terminal, view) = chat_window(cx, true, said);
+    forget_told();
+    let (attempt, way) = reply(cx, &view, WORDS).expect("it went");
+    assert_eq!(way, Way::Queue, "the turn is at work");
+    assert_eq!(view.read_with(cx, |view, cx| view.reply_place(attempt, cx)), Some(4), "after the turn at work and the two that wait");
+    terminal.update(cx, |terminal, cx| terminal.hears_the_line_say(attempt, Outcome::Heard, cx));
+    // The Thread shows it as the third that waits, in the same words as the other two.
+    terminal.update(cx, |terminal, cx| terminal.hears(&[person(WORDS, true)], cx));
+    view.update(cx, |view, cx| view.sync(cx));
+    let standing = terminal.read_with(cx, |terminal, _| terminal.sends().standing_of(attempt).map(|(standing, _)| standing));
+    assert_eq!(standing, None, "the book lets go of it as the Thread shows a row for it");
+    let told = |cx: &mut TestAppContext| view.read_with(cx, |view, cx| view.reply_told(cx)).expect("the rows can be read");
+    assert_eq!(told(cx), Told { had_turn: 1, waiting: 3 });
+    assert_eq!(told(cx).seat(4), Seat::Waiting, "its words are on three rows, and it is the last of them");
+    // The turns follow one another. The reply waits for as long as a message before it waits, and has its turn with the third.
+    for (had_turn, waiting, seat) in [(2, 2, Seat::Waiting), (3, 1, Seat::Waiting), (4, 0, Seat::Turn)] {
+        let next = [Event::Done { how: crate::chat::How::Fine, words: String::new(), secs: 2 }, Event::Started, Event::Working { doing: Some("thinking".into()), secs: 1 }];
+        terminal.update(cx, |terminal, cx| terminal.hears(&next, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        assert_eq!(told(cx), Told { had_turn, waiting });
+        assert_eq!(told(cx).seat(4), seat, "{had_turn} messages have had their turn");
+    }
 }

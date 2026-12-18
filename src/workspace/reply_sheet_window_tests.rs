@@ -16,6 +16,10 @@ type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 const WORDS: &str = "use the new name from now on";
 
+// What the sheet says of each message once the Threads show it, and what a link that drops, a Thread that gives a message back and a sheet that is left leave behind.
+#[path = "reply_sheet_receipts_window_tests.rs"]
+mod receipts;
+
 /// A Thread of a window: the tab that holds it, its pane, its agent, its folder and the name of its conversation.
 #[derive(Clone, Copy)]
 struct Spec {

@@ -489,6 +489,36 @@ fn a_row_that_was_tried_again_counts_its_tries_and_keeps_only_the_last_attempt()
 }
 
 #[test]
+fn a_try_that_is_refused_between_two_tries_leaves_the_name_of_the_one_that_never_left() {
+    let mut group = Group::gather(vec![thread(1, Some("a"))]);
+    group.begin().unwrap();
+    let first = attempt();
+    group.handed(0, first, Way::Turn);
+    group.standing(0, Some(Standing::NotSent));
+    // The person picks it again, and the Thread cannot take the words just then: once, and once more. The first try is still the one in the Thread's book.
+    for _ in 0..2 {
+        assert!(group.pick_again(0, true));
+        group.again().unwrap();
+        group.refused(0, Why::Block(Block::Offline));
+        assert_eq!(group.row(0).unwrap().attempt, Some(first), "the try that never left is taken out of the book when another takes its place, so it is named until then");
+    }
+    // What the book says of that first try moves nothing: the row is known not to have arrived.
+    assert!(!group.standing(0, Some(Standing::NotSent)));
+    assert_eq!(delivery(&group, 0), Delivery::Refused(Why::Block(Block::Offline)));
+    // The try that the line takes next is the name of the row from then on.
+    let second = attempt();
+    assert!(group.pick_again(0, true));
+    group.again().unwrap();
+    group.handed(0, second, Way::Turn);
+    assert_eq!(group.row(0).unwrap().attempt, Some(second));
+    // A Thread that refused a first try has no try to name.
+    let mut fresh = Group::gather(vec![thread(1, Some("a"))]);
+    fresh.begin().unwrap();
+    fresh.refused(0, Why::Block(Block::Asking));
+    assert_eq!(fresh.row(0).unwrap().attempt, None);
+}
+
+#[test]
 fn words_that_begin_as_a_command_of_the_agents_own_screen_are_no_reply() {
     assert_eq!(problem("   "), Some(Problem::Empty));
     assert_eq!(problem(""), Some(Problem::Empty));
