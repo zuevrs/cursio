@@ -28,6 +28,8 @@
 //! - a refusal of the model, or no answer within `CHANGE_WITHIN`, is judged the same way, against the list of the model that the agent is still in, and the chip is back on it (`changed`);
 //! - the choices of a Thread that is woken (`change_again`) or begun again on another account (`change_shown`) wait in the same way: the model is asked first, and the level after the
 //!   answer, if the new list holds it;
+//! - what the person picks while a choice waits is the later word (`drop_overtaken_words`): a level picked for the setting that a choice waits for is asked at once and the older choice is let go of,
+//!   and so is every choice that waited when a model other than the one the chips show is picked; the first message still goes only when the model has answered, as it did;
 //! - a new session does not answer what was asked of the one that was left (`drop_waiting`), so nothing waits across it.
 
 use super::*;
@@ -151,6 +153,24 @@ impl Engine {
         if let Waits::Answer { later } = &mut wait.what {
             later.retain(|held| !choice.replaces(held));
             later.push(choice);
+        }
+    }
+
+    /// The person picked `value` for `id` while choices wait for the answer to the change of the model. That pick is a later word than the choices, which were made before it: a choice for
+    /// the same setting is let go of, for the level that it holds would be asked after the pick and undo it, and the chip would say a level that the person had moved off. A model other than
+    /// the one that the chips show is not the model that the waiting choices were for, so a pick of one lets every one of them go; a pick of the model that they show, or of any other setting,
+    /// leaves them. A value that the list does not hold is no pick that is asked (`change`), and leaves them too. The wait itself stands until the model has answered, so the first message goes where it did.
+    pub(super) fn drop_overtaken_words(&mut self, id: &str, value: &str) {
+        if !matches!(self.model_wait, Some(ModelWait { what: Waits::Answer { .. }, .. })) || !self.holds(id, value) {
+            return;
+        }
+        let is_level = self.settings.iter().any(|setting| setting.id == id && is_effort(setting));
+        let other_model = self.is_model_setting(id) && self.settings.iter().any(|setting| setting.id == id && setting.current != value);
+        if let Some(ModelWait { what: Waits::Answer { later }, .. }) = &mut self.model_wait {
+            later.retain(|held| match held {
+                Later::Effort(_) => !(is_level || other_model),
+                Later::Setting { id: held, .. } => held != id && !other_model,
+            });
         }
     }
 

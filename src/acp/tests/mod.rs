@@ -74,6 +74,8 @@ mod model_start;
 mod profile_start;
 // A level of effort that only the model being changed to offers is asked after that model's answer, at the start and on a wake.
 mod effort_after_model;
+// The same start against the shape of Droid's recorded session, with an old word that comes late.
+mod droid_effort_start;
 mod loaded_history;
 mod swap_session;
 mod omp_switch;

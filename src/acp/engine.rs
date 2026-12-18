@@ -2356,6 +2356,8 @@ impl Engine {
             chat::Input::Set { id, value } => {
                 // An access that the person picks is their word for what the Thread has (`scope.rs`): what waited for it goes when the agent has it, which is now where nothing had to be asked.
                 self.scope_chosen(&id, &value);
+                // A choice that waits for the answer to the model is not asked over what the person picks now (`model_wait.rs`), and it is judged by the chips as they are before the pick.
+                self.drop_overtaken_words(&id, &value);
                 self.change(&id, &value, out);
                 self.scope_followed(out);
             }

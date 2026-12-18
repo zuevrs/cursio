@@ -14,8 +14,8 @@ use super::*;
 use crate::sessions::Product;
 use crate::vendors::VendorId;
 
-const A: &str = "model-a";
-const B: &str = "model-b";
+pub(super) const A: &str = "model-a";
+pub(super) const B: &str = "model-b";
 
 fn select(id: &str, name: &str, category: &str, current: &str, choices: &[(&str, &str)]) -> Value {
     json!({
@@ -74,25 +74,25 @@ fn begun_in_a() -> Talk {
 }
 
 /// The profile `--model B --effort max`.
-fn profile_b_at_max() {
+pub(super) fn profile_b_at_max() {
     super::super::options::remember_parsed_model(Some(B.into()));
     super::super::options::remember_parsed_choices(Some("max".into()), None);
 }
 
-fn answer(talk: &mut Talk, call: u64, options: Vec<Value>) {
+pub(super) fn answer(talk: &mut Talk, call: u64, options: Vec<Value>) {
     talk.hears(json!({"jsonrpc": "2.0", "id": call, "result": {"configOptions": options}}));
 }
 
-fn refuse(talk: &mut Talk, call: u64) {
+pub(super) fn refuse(talk: &mut Talk, call: u64) {
     talk.hears(json!({"jsonrpc": "2.0", "id": call, "error": {"code": -32602, "message": "no such model"}}));
 }
 
-fn ask(id: &str, value: &str) -> (String, String) {
+pub(super) fn ask(id: &str, value: &str) -> (String, String) {
     (id.to_string(), value.to_string())
 }
 
 /// What was asked of the agent as a change of a setting, in the order it was asked.
-fn asked(talk: &Talk) -> Vec<(String, String)> {
+pub(super) fn asked(talk: &Talk) -> Vec<(String, String)> {
     talk.sent
         .iter()
         .filter(|sent| sent["method"] == "session/set_config_option")
@@ -101,19 +101,19 @@ fn asked(talk: &Talk) -> Vec<(String, String)> {
 }
 
 /// What the chip of a setting says now.
-fn chip(talk: &Talk, id: &str) -> String {
+pub(super) fn chip(talk: &Talk, id: &str) -> String {
     let items = settings_told(&talk.chat);
     setting(&items, id).current.clone()
 }
 
 /// The levels that the effort chip offers now.
-fn levels(talk: &Talk) -> Vec<String> {
+pub(super) fn levels(talk: &Talk) -> Vec<String> {
     let items = settings_told(&talk.chat);
     values(setting(&items, "reasoning_effort")).iter().map(|level| level.to_string()).collect()
 }
 
 /// The notes that a window was told, quiet or red, that name `word`.
-fn notes(talk: &Talk, red: bool, word: &str) -> Vec<String> {
+pub(super) fn notes(talk: &Talk, red: bool, word: &str) -> Vec<String> {
     talk.chat
         .iter()
         .filter_map(|event| match event {
@@ -311,4 +311,86 @@ fn an_agent_that_is_begun_again_on_another_account_is_asked_for_the_model_first_
     assert_eq!(prompts_sent(&talk), ["and then this"]);
     let methods = talk.sent_methods();
     assert_eq!(methods[methods.len() - 3..], ["session/set_config_option", "session/set_config_option", "session/prompt"], "{methods:?}");
+}
+
+// What the person picks while a choice waits for the model's answer is the later word: the choice is not asked over it. The frames are the stand-ins' own, as above.
+
+/// The person picks `value` for the setting `id`, on a chip.
+fn pick(talk: &mut Talk, id: &str, value: &str) {
+    talk.says(chat::Input::Set { id: id.into(), value: value.into() });
+}
+
+#[test]
+fn a_level_that_the_person_picks_while_the_model_is_awaited_is_not_asked_over_by_the_one_the_profile_gave() {
+    profile_b_at_max();
+    let mut talk = begun_in_a();
+    let model_call = last_id(&talk);
+    // The chip lists A's levels while the model waits, and the person moves it to `low`: that is asked at once, behind the model, and the first message still waits for the model's answer.
+    pick(&mut talk, "reasoning_effort", "low");
+    let effort_call = last_id(&talk);
+    assert_eq!(asked(&talk), [ask("model", B), ask("reasoning_effort", "low")], "{:?}", talk.sent);
+    assert!(prompts_sent(&talk).is_empty(), "{:?}", talk.sent);
+    // B's answer lists `max`, but the profile's level was said before the pick: asked after it, it would undo the pick and the chip would show a level that the person moved off.
+    answer(&mut talk, model_call, droid_lists(B, "high"));
+    assert_eq!(asked(&talk), [ask("model", B), ask("reasoning_effort", "low")], "{:?}", talk.sent);
+    assert_eq!(prompts_sent(&talk), ["first"], "what waited goes once the model has answered");
+    assert_eq!((chip(&talk, "model"), chip(&talk, "reasoning_effort")), (B.to_string(), "low".to_string()), "the chip keeps the person's level until the agent answers it");
+    answer(&mut talk, effort_call, droid_lists(B, "low"));
+    assert_eq!((chip(&talk, "model"), chip(&talk, "reasoning_effort")), (B.to_string(), "low".to_string()));
+    assert_eq!(levels(&talk), ["low", "high", "max"]);
+    assert!(notes(&talk, false, "`max`").is_empty(), "a level that was let go of is not said to be left out: {:?}", talk.chat);
+}
+
+#[test]
+fn a_level_that_the_person_picks_while_a_woken_thread_waits_for_its_model_is_not_asked_over_by_the_one_it_had() {
+    let mut talk = woken_to_a();
+    let model_call = last_id(&talk);
+    assert_eq!(asked(&talk), [ask("model", B)], "{:?}", talk.sent);
+    pick(&mut talk, "reasoning_effort", "low");
+    answer(&mut talk, model_call, droid_lists(B, "high"));
+    assert_eq!(asked(&talk), [ask("model", B), ask("reasoning_effort", "low")], "the `max` that the Thread had is not asked over the pick: {:?}", talk.sent);
+    assert_eq!(prompts_sent(&talk), ["hi", "again"], "the message that waited goes once the model has answered");
+    assert_eq!((chip(&talk, "model"), chip(&talk, "reasoning_effort")), (B.to_string(), "low".to_string()));
+}
+
+#[test]
+fn a_model_that_the_person_picks_while_the_profile_waits_for_its_model_gets_no_level_of_the_profile() {
+    profile_b_at_max();
+    let mut talk = begun_in_a();
+    let first_call = last_id(&talk);
+    // The chip shows B, the model that was asked for. The person picks A, which is not that model: the level was meant for B.
+    pick(&mut talk, "model", A);
+    let second_call = last_id(&talk);
+    assert_eq!(asked(&talk), [ask("model", B), ask("model", A)], "{:?}", talk.sent);
+    answer(&mut talk, first_call, droid_lists(B, "high"));
+    assert!(prompts_sent(&talk).is_empty(), "the first message waits for the answer to the model that was asked last: {:?}", talk.sent);
+    answer(&mut talk, second_call, droid_lists(A, "high"));
+    assert_eq!(asked(&talk), [ask("model", B), ask("model", A)], "{:?}", talk.sent);
+    assert_eq!(prompts_sent(&talk), ["first"]);
+    assert_eq!((chip(&talk, "model"), chip(&talk, "reasoning_effort")), (A.to_string(), "high".to_string()));
+    assert_eq!(levels(&talk), ["low", "high"]);
+    assert!(notes(&talk, false, "`max`").is_empty(), "no line says that A offers no level that nobody asked A for: {:?}", talk.chat);
+}
+
+#[test]
+fn a_pick_of_another_setting_while_the_model_is_awaited_leaves_the_level_of_the_profile_to_be_asked() {
+    profile_b_at_max();
+    let mut talk = begun_in_a();
+    let model_call = last_id(&talk);
+    pick(&mut talk, "autonomy_level", "auto-high");
+    answer(&mut talk, model_call, droid_lists(B, "high"));
+    assert_eq!(asked(&talk), [ask("model", B), ask("autonomy_level", "auto-high"), ask("reasoning_effort", "max")], "{:?}", talk.sent);
+    assert_eq!(prompts_sent(&talk), ["first"]);
+}
+
+#[test]
+fn a_pick_of_the_model_that_the_chip_already_shows_leaves_the_level_of_the_profile_to_be_asked() {
+    profile_b_at_max();
+    let mut talk = begun_in_a();
+    let model_call = last_id(&talk);
+    pick(&mut talk, "model", B);
+    assert_eq!(asked(&talk), [ask("model", B)], "the model is not asked twice: {:?}", talk.sent);
+    answer(&mut talk, model_call, droid_lists(B, "high"));
+    assert_eq!(asked(&talk), [ask("model", B), ask("reasoning_effort", "max")], "{:?}", talk.sent);
+    assert_eq!(prompts_sent(&talk), ["first"]);
 }
