@@ -25,6 +25,12 @@ thread_local! {
     static LOOKS: Cell<usize> = const { Cell::new(0) };
 }
 
+/// Makes the next rename of a write on this thread fail, once, with the error of the system call `code` (`libc::EXDEV`): for a test of another module that
+/// asks what its writer does when the last step of a write is refused.
+pub fn fail_next_rename(code: i32) {
+    RENAME_FAILS.with(|fails| fails.set(Some(code)));
+}
+
 /// How many writes on this thread have waited for the disk so far: a test reads it before and after, and the difference is its own.
 pub fn synced_here() -> usize {
     SYNCED.with(Cell::get)

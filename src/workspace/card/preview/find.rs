@@ -156,7 +156,7 @@ pub(super) struct Finding {
 impl Preview {
     /// Whether the find can look in what is shown: the file's own text as lines, and not a page that a Markdown file is set as.
     pub(super) fn finds_in(&self) -> bool {
-        self.page == Page::Raw && self.on_file() && matches!(self.file(), Shown::Text { rows, .. } if !rows.is_empty())
+        self.page == Page::Raw && self.on_file() && self.edit.is_none() && matches!(self.file(), Shown::Text { rows, .. } if !rows.is_empty())
     }
 
     /// The lines are looked in again for what the field says, and the look stays where it stood (the first line in view when it stood nowhere). Called when

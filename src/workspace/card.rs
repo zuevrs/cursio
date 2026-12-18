@@ -85,6 +85,8 @@ pub(in crate::workspace) mod branch_notes;
 mod ship_view;
 // The box over a long list of changes that narrows it by words, and the funnel that leaves out the deleted, the viewed and the test files.
 mod changes_filter;
+// The files that a Thread wrote, for the funnel's line that keeps only those.
+pub(in crate::workspace) mod thread_files;
 // The button that starts a repository in a folder that has none, in the Changes panel (b3402).
 mod git_init;
 // What the foot of the Changes panel says beside the commit: the stashes (and, after them, the tags and the history of a file).
@@ -242,6 +244,8 @@ pub(super) struct Card {
     pub(super) ignore_trim: bool,
     /// The file that is read in the panel (see `preview`): not at the same time as a change.
     preview: Option<preview::Preview>,
+    /// The texts that were changed and not saved in files that were put away: they come back with the file (`preview::edit`).
+    drafts: preview::Drafts,
     /// What was written about the lines of the changes of a project, to go to the agent in one message.
     pub(super) review: Option<Review>,
     /// What the files of that review and of the commit box hold, so that a crash does not end the words (`typed_keep.rs`).
@@ -410,9 +414,9 @@ struct Naming {
 }
 
 impl Card {
-    /// The file that was read in the panel is closed: a change is looked at in its place.
+    /// The file that was read in the panel is closed: a change is looked at in its place. A text of it that was changed and not saved is kept.
     pub(super) fn close_preview(&mut self) {
-        self.preview = None;
+        self.drop_preview();
     }
 
     /// The panels' views as the layout that was kept left them.
@@ -482,7 +486,7 @@ impl Card {
     /// Nothing is looked at.
     pub(super) fn put_away(&mut self) {
         self.put_pile_away();
-        self.preview = None;
+        self.drop_preview();
     }
 
     /// The panel at the right takes the page that a Tab remembered (`panel_memory`). Nothing is clicked and no window is asked, so this is

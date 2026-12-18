@@ -1121,6 +1121,10 @@ impl Workspace {
                 let at = items.iter().position(|(_, key, _)| key == "copy").unwrap_or(items.len());
                 items.insert(at, (title, "edit-named".to_string(), FilesDo::PreviewEdit));
             }
+            // The text of the file that is read can be changed where it is read, when a save could put it back as it is (`quick_edit`).
+            if !dir && self.preview_can_edit_at(&path) {
+                items.insert(0, (tr!("Edit here").to_string(), "edit-here".to_string(), FilesDo::EditHere));
+            }
         }
         // Copy, Paste and Move to Trash (`files_ops`) come after the lines that copy its path.
         items.extend(self.files_more_items(dir, far));
@@ -1270,6 +1274,7 @@ impl Workspace {
                 self.open_in_editor(crate::editor::Which::Chosen, path.clone(), line, cx)
             }
             FilesDo::PreviewEdit => self.preview_edit(window, cx),
+            FilesDo::EditHere => self.preview_edit_here(window, cx),
             FilesDo::ViewAtHead => self.preview_open_at(&path, "HEAD", window, cx),
             FilesDo::History => self.history_open(&path, window, cx),
             FilesDo::CopyPath | FilesDo::CopyRelative => {

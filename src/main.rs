@@ -354,6 +354,9 @@ mod chat_states;
 mod empty_steps;
 #[cfg(feature = "gui")]
 mod quiet_start;
+// A text file of the project, changed in place from the file panel and written back whole or not at all.
+#[cfg(feature = "gui")]
+mod quick_edit;
 #[cfg(feature = "gui")]
 mod chat_tools;
 #[cfg(feature = "gui")]

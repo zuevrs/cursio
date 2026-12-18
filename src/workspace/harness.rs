@@ -126,6 +126,10 @@ impl Workspace {
         if self.changes_filter_type(text, window, cx) {
             return;
         }
+        // The text of a file that is changed where it is read, when the keyboard is in it.
+        if self.preview_edit_type(text, window, cx) {
+            return;
+        }
         // The message of a commit and the words of a pull request, when the keyboard is there.
         if self.ship_type(text, window, cx) {
             return;

@@ -36,7 +36,7 @@ impl Preview {
     /// The lines of the file as the viewer counts them: what the bar can go to. None where the viewer shows no text (a picture, a table, a file that is not read yet, a file with no line).
     pub(super) fn line_count(&self) -> Option<usize> {
         match self.file() {
-            Shown::Text { rows, .. } if self.on_file() && !rows.is_empty() => Some(rows.len()),
+            Shown::Text { rows, .. } if self.on_file() && self.edit.is_none() && !rows.is_empty() => Some(rows.len()),
             _ => None,
         }
     }

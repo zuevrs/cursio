@@ -3,10 +3,13 @@
 //! project names. The line over the files says how many were left out, with the button that puts them all back. The same rows are what the arrow keys walk, what `Mark all as viewed` marks and what `Stage all` of a group puts in the next commit, so none of them can disagree with what is drawn.
 //! What was asked belongs to the project it was asked of: another project's list starts whole, and the first is as it was left when the person comes back to it.
 //!
+//! `Changed in this Thread` keeps the files that the Thread in front wrote (`thread_files`); no other file is taken for the Thread's, since git cannot say who changed a file.
+//!
 //! The box stands over the list and not in it: the list keeps the typed letters for its own walk (`changes_list_key`). What the head of the list counts (the files, the lines, how many are
 //! viewed) is still of every file, because it is what the agent changed; only the rows under it are cut.
 
 use super::session_rows::{SessionMenu, filter_line, funnel_caption};
+use super::thread_files::Attributed;
 use super::viewed::Face;
 use super::*;
 use crate::design::Form;
@@ -16,6 +19,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// From this many files the box is drawn over the list; over a shorter one only while something is asked of it (or while the keyboard is in the box), so that it can be taken back.
@@ -69,6 +73,10 @@ pub(in crate::workspace) struct ChangesFilter {
     hide_tests: bool,
     /// The owners whose files are kept (any of them): none chosen keeps every owner's and the files that have none.
     owners: BTreeSet<String>,
+    /// Only the files that the Thread in front wrote are kept (`thread_files`).
+    pub(in crate::workspace) only_thread: bool,
+    /// What the Thread in front wrote in this project, as the last frame (or the opening of the menu) found it: none where there is no Thread to say (`Workspace::thread_files_follow`).
+    pub(in crate::workspace) thread: Option<Arc<Attributed>>,
     /// The project that the words and the switches were asked of (`changes_filter_keep`).
     for_root: Option<PathBuf>,
     /// What was asked of the projects that are not in front: another project's list starts whole, and this one is as it was left when the person comes back to it (as the message of a commit is).
@@ -95,12 +103,13 @@ struct Asked {
     hide_viewed: bool,
     hide_tests: bool,
     owners: BTreeSet<String>,
+    only_thread: bool,
 }
 
 impl ChangesFilter {
     /// What stands asked now, with the words as they stand in the box.
     fn asked(&self, text: String) -> Asked {
-        Asked { text, hide_deleted: self.hide_deleted, hide_viewed: self.hide_viewed, hide_tests: self.hide_tests, owners: self.owners.clone() }
+        Asked { text, hide_deleted: self.hide_deleted, hide_viewed: self.hide_viewed, hide_tests: self.hide_tests, owners: self.owners.clone(), only_thread: self.only_thread }
     }
 
     /// Asks again what was asked of a project that was in front before.
@@ -110,6 +119,7 @@ impl ChangesFilter {
         self.hide_viewed = back.hide_viewed;
         self.hide_tests = back.hide_tests;
         self.owners = back.owners;
+        self.only_thread = back.only_thread;
     }
 
     fn hides(&self, kind: Hideable) -> bool {
@@ -129,9 +139,16 @@ impl ChangesFilter {
         *slot = !*slot;
     }
 
-    /// Whether the funnel leaves anything out: a kind of file, or the files of owners that were not chosen.
+    /// Whether the funnel leaves anything out: a kind of file, the files of owners that were not chosen, or the files that the Thread did not write.
     fn switched(&self) -> bool {
-        !self.owners.is_empty() || Hideable::ALL.into_iter().any(|kind| self.hides(kind))
+        !self.owners.is_empty() || self.only_thread || Hideable::ALL.into_iter().any(|kind| self.hides(kind))
+    }
+
+    /// Whether a row stays while only the Thread's files are kept: it is a file that the Thread in front wrote (a renamed one under either name). With no Thread to say, no file is, and the list
+    /// is empty; a file is never taken for a Thread's because nobody else is known to have changed it.
+    fn is_the_threads(&self, row: &Row) -> bool {
+        !self.only_thread
+            || self.thread.as_ref().is_some_and(|wrote| wrote.has(&row.file.path) || row.file.from.as_deref().is_some_and(|from| wrote.has(from)))
     }
 
     /// Whether anything is asked of the list: words in the box, or a kind of file left out.
@@ -165,9 +182,10 @@ impl ChangesFilter {
     }
 
     /// Everything is listed again and the box is empty; the box itself is emptied by whoever calls (`changes_filter_reset`).
-    fn put_back(&mut self) {
+    pub(in crate::workspace) fn put_back(&mut self) {
         self.words.clear();
         self.owners.clear();
+        self.only_thread = false;
         self.hide_deleted = false;
         self.hide_viewed = false;
         self.hide_tests = false;
@@ -227,6 +245,9 @@ impl Workspace {
                 }
             }
         }
+        if self.files.card.changes_filter.only_thread {
+            self.thread_files_follow(cx);
+        }
         if !self.files.open || self.files.card.view != super::View::Changes || self.files.card.changes_filter.field.is_some() {
             return;
         }
@@ -264,7 +285,7 @@ impl Workspace {
                     self.viewed_face(&row.file.path, scope) == Face::Viewed
                 };
                 let owned = owners.as_ref().is_none_or(|owners| owners.of(&row.file.path).iter().any(|owner| filter.owners.contains(owner)));
-                filter.keeps(row, viewed, owned)
+                filter.keeps(row, viewed, owned) && filter.is_the_threads(row)
             })
             .collect();
         let hidden = before - kept.len();
@@ -356,7 +377,14 @@ impl Workspace {
         }
         let left: Vec<&str> = Hideable::ALL.into_iter().filter(|kind| filter.hides(*kind)).map(Hideable::key).collect();
         let owners: Vec<&str> = filter.owners.iter().map(String::as_str).collect();
-        out.push_str(&format!("changes filter: words {:?}, left out [{}], {hidden} of {total} files hidden, owners [{}]\n", filter.words.join(" "), left.join(", "), owners.join(", ")));
+        let wrote = filter.thread.as_ref().map_or(0, |wrote| wrote.len());
+        out.push_str(&format!(
+            "changes filter: words {:?}, left out [{}], {hidden} of {total} files hidden, owners [{}], only the Thread's files {}, {wrote} written by the Thread\n",
+            filter.words.join(" "),
+            left.join(", "),
+            owners.join(", "),
+            filter.only_thread
+        ));
     }
 
     /// Whether the box is over the list this frame (`changes_filter_bar` draws it, and a script asks).
@@ -496,6 +524,15 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Only the files that the Thread in front wrote are kept, or every file is listed again.
+    pub(in crate::workspace) fn changes_filter_flip_thread(&mut self, cx: &mut Context<Self>) {
+        let filter = &mut self.files.card.changes_filter;
+        filter.only_thread = !filter.only_thread;
+        self.files.card.change_pick = 0;
+        self.thread_files_follow(cx);
+        cx.notify();
+    }
+
     /// An owner's files are kept, or every owner's are again.
     fn changes_filter_flip_owner(&mut self, owner: String, cx: &mut Context<Self>) {
         let owners = &mut self.files.card.changes_filter.owners;
@@ -533,6 +570,14 @@ impl Workspace {
         let shown = Hideable::ALL.map(|kind| !self.files.card.changes_filter.hides(kind));
         // The owners that the files of the list have, where the project names any (a CODEOWNERS file): the ones whose files are kept are ticked, and none ticked keeps every owner's.
         let chosen = self.files.card.changes_filter.owners.clone();
+        // The line of the Thread's files is there while there is a Thread whose files can be told, and while it is asked, so that it can be taken back.
+        self.thread_files_follow(cx);
+        let only_thread = self.files.card.changes_filter.only_thread;
+        let wrote = self.files.card.changes_filter.thread.clone();
+        let thread_line = (wrote.is_some() || only_thread).then(|| {
+            let now = wrote.as_ref().map_or(0, |wrote| self.changes_scope_rows().iter().filter(|row| wrote.has(&row.file.path)).count());
+            (only_thread, now)
+        });
         let mut owners = self.changes_owners().map(|owners| owners.counted(self.changes_scope_rows().iter().map(|row| row.file.path.as_str()))).unwrap_or_default();
         owners.truncate(MOST_OWNERS);
         let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
@@ -551,6 +596,21 @@ impl Workspace {
                             .ok();
                         },
                     ),
+                );
+            }
+            if let Some((on, count)) = thread_line {
+                let this = this.clone();
+                menu = menu.separator();
+                menu = menu.item(crate::controls::menu_item(move |_, _| probe::named(funnel_caption(tr!("Only files"), theme), || "changes-filter-thread-caption".to_string())).disabled(true));
+                menu = menu.item(
+                    crate::controls::menu_item(move |_, _| probe::named(filter_line(tr!("Changed in this Thread"), count, on, theme), || "changes-filter-thread".to_string())).on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| {
+                            this.files.card.menu = None;
+                            this.focus_current(window, cx);
+                            this.changes_filter_flip_thread(cx);
+                        })
+                        .ok();
+                    }),
                 );
             }
             if !owners.is_empty() {

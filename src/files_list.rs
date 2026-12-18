@@ -554,6 +554,53 @@ pub fn reveal_row(list: &TreeState, ix: usize) {
     reveal(list, ix, list.entry(ix).map_or(0, |entry| entry.depth()));
 }
 
+/// How tall a row of the list is, in real points: what a scroll of the list is counted in.
+pub fn pitch() -> f32 {
+    f32::from(crate::scale::px(row_height()))
+}
+
+/// The row at the top of a list that is scrolled, and how far into that row the list is, to be put back where it is after the rows are made again. The library keeps a scroll as points
+/// from the first row, so a row that comes in above the one that is looked at (a burst of files made in a folder that is higher up, or a folder read again) moves what is on the screen
+/// by as many rows as came in, and the person has lost the place.
+#[derive(Clone, Debug)]
+pub struct Anchor {
+    id: SharedString,
+    inside: f32,
+}
+
+impl Anchor {
+    /// Where the list is scrolled to now. None for a list at its top, or one that holds no row at that place: a list at its top has no place to keep, and stays there as rows come in.
+    pub fn of(list: &TreeState) -> Option<Anchor> {
+        let (top, _) = reading(list.scroll_handle());
+        if top <= 0.0 {
+            return None;
+        }
+        let pitch = pitch();
+        let at = (top / pitch).floor() as usize;
+        let entry = list.entry(at)?;
+        Some(Anchor { id: entry.item().id.clone(), inside: top - at as f32 * pitch })
+    }
+
+    /// Puts the row back at the place it was at, when the list still has it. A row that is gone leaves the scroll where it is, as the library has it.
+    pub fn keep(&self, list: &TreeState) {
+        let Some(at) = list.index_of(&self.id) else { return };
+        let top = at as f32 * pitch() + self.inside;
+        list.scroll_handle().0.borrow().base_handle.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-top)));
+    }
+
+    /// The row at the top of the list.
+    #[cfg(test)]
+    pub fn row(&self) -> &SharedString {
+        &self.id
+    }
+
+    /// How many points of that row are scrolled out of sight.
+    #[cfg(test)]
+    pub fn inside(&self) -> f32 {
+        self.inside
+    }
+}
+
 impl Sticky {
     /// What the list shows now: the scroll position as the last frame left it, and the rows as the tree holds them. A list at its top, or one that has not been drawn yet, has nothing stuck.
     fn of(state: &Entity<TreeState>, cx: &App) -> Sticky {
@@ -1013,6 +1060,8 @@ mod tip_tests;
 mod tree_click_tests;
 #[cfg(test)]
 mod id_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod anchor_tests;
 #[cfg(test)]
 mod ring_tests;
 #[cfg(test)]

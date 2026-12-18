@@ -3151,6 +3151,10 @@ struct FilesPanel {
     pub(super) list_rebuilds: std::cell::Cell<usize>,
     /// Background task refreshing the open local folders of the tree.
     refreshing_local: Option<Task<()>>,
+    /// The folders were heard to change while that task was out: what it reads began before, so they are read once more when it lands (`refresh_local_in_background`).
+    refresh_again: bool,
+    /// How many times the open folders of a local project were read in the background.
+    pub(super) local_readings: std::cell::Cell<usize>,
     /// Background tasks listing individual newly opened local folders.
     listing_tasks: Vec<Task<()>>,
     /// What was typed on the tree in the last half second (`files_view::type_ahead_pick`).
@@ -3395,6 +3399,8 @@ enum FilesDo {
     Trash,
     /// The address of the file on the site of its project's remote goes to the clipboard (`files_remote_url`): a file of this Mac that git keeps.
     CopyRemoteUrl,
+    /// The text of the file that is read is changed where it is read, in the panel (`preview_edit_here`).
+    EditHere,
 }
 
 pub struct Workspace {

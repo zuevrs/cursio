@@ -51,6 +51,11 @@ mod pages;
 mod find;
 mod moved;
 mod crumbs;
+mod edit;
+mod edit_view;
+pub(super) use edit::Drafts;
+#[cfg(all(test, feature = "offscreen"))]
+mod edit_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod moved_tests;
 #[cfg(test)]
@@ -327,6 +332,8 @@ pub(super) struct Preview {
     aids: aids::Aids,
     /// The row of the find under the head while it is open: what is looked for in the lines and where the look stands (`find.rs`).
     finding: Option<find::Finding>,
+    /// The text of the file while it is being changed here (`edit.rs`).
+    edit: Option<edit::Edit>,
 }
 
 impl Preview {
@@ -681,11 +688,14 @@ impl Workspace {
             line: None,
             aids: aids::Aids::default(),
             finding: None,
+            edit: None,
         });
         // The panel is the one place a file is read in: it is shown on its Files tab, with the tree taken to the file (`files_for_file`).
         self.files_for_file(&file, window, cx);
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
+        // A text of this file that was changed and not saved when it was put away comes back, and has the keyboard.
+        self.preview_edit_restore(window, cx);
         // A file opened is a place of its own for Back and Forward (`nav_history.rs`).
         self.note_place(true);
         cx.notify();
@@ -764,6 +774,8 @@ impl Workspace {
                     Looked::Moved { path, rel, stamp, read, note } => (Some((stamp, read, note)), Some((path, rel))),
                 };
                 let moved_now = moved_to.is_some();
+                // A text that is being changed is looked at against the disk when the file was seen to change (`edit.rs`).
+                let edited = found.is_some() && preview.edit.is_some();
                 // The viewer follows the file to its new place: what is open is that file, and its place in the history of the window is where it is now.
                 if let Some((path, rel)) = moved_to {
                     preview.path = path;
@@ -803,6 +815,9 @@ impl Workspace {
                 }
                 if moved_now {
                     this.note_place(false);
+                }
+                if edited {
+                    this.preview_edit_look(cx);
                 }
                 if stale {
                     this.preview_follow(true, cx);
@@ -883,10 +898,17 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The file is put away, and the keyboard goes back to the pane.
+    /// The file is put away, and the keyboard goes back to the pane. A text of it that was changed and not saved is kept, and the corner says so.
     pub(in crate::workspace) fn preview_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.files.card.preview.take().is_some() {
+        let kept = self.files.card.preview.as_ref().filter(|preview| preview.edit.as_ref().is_some_and(edit::Edit::worth_keeping)).map(|preview| {
+            preview.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+        });
+        if self.files.card.preview.is_some() {
+            self.files.card.drop_preview();
             self.focus_current(window, cx);
+            if let Some(name) = kept {
+                self.say_here(tr_f!("Unsaved changes in {name} are kept. Choose Edit here to go on.", name = name), false, cx);
+            }
             cx.notify();
         }
     }
@@ -980,6 +1002,11 @@ impl Workspace {
             return;
         }
         let Some(preview) = self.files.card.preview.as_ref() else { return };
+        // The text is being changed: the field has the keys, and only Command-S and Esc are the file's (`edit.rs`).
+        if preview.edit.is_some() {
+            self.preview_edit_key(event, window, cx);
+            return;
+        }
         // A bar over the file has the keyboard, the one that asks for a line or the find of a page or of the lines: what is typed in its field is not a key of the file (a space is a space there, and an arrow moves the caret).
         if self.preview_go_to_has_keyboard(window, cx) || self.page_find_has_keyboard(window, cx) || self.preview_find_in_field(window, cx) {
             return;
@@ -1074,6 +1101,11 @@ impl Workspace {
 
     /// What the harness says of the file that is looked at.
     pub(in crate::workspace) fn preview_describe(&self, out: &mut String) {
+        // The texts that were changed and not saved in files that were put away (`edit.rs`).
+        let kept: Vec<String> = self.files.card.drafts.paths().map(|path| path.display().to_string()).collect();
+        if !kept.is_empty() {
+            out.push_str(&format!("preview unsaved: {}\n", kept.join(", ")));
+        }
         let Some(preview) = self.files.card.preview.as_ref() else { return };
         let shown = match preview.file() {
             Shown::Reading | Shown::Plugin(_) => "reading".to_string(),
@@ -1093,6 +1125,7 @@ impl Workspace {
             crate::figures::size_words(preview.size),
             if preview.far { ", on another computer" } else { "" },
         ));
+        preview.edit_describe(out);
         // Where the file is read: in the panel, as wide as the last frame drew the panel, the tree and the file (the tree is 0 where the tab shows the file alone), or not drawn
         // (the panel has no room, or shows another tab, or the words of a search take the tab).
         match self.files.read_seen.get() {
@@ -1289,7 +1322,7 @@ impl Workspace {
         // The Thread that asked for the file takes the words, whichever pane has the keys now: with the file beside it that is the Thread
         // the person is looking at, and a line of another one would be a surprise.
         if let Some(asker) = self.preview_asker() {
-            self.files.card.preview = None;
+            self.files.card.drop_preview();
             self.hand_to(send::Taker::Pane(asker), asker, text, window, cx);
             cx.notify();
             return;
@@ -1305,7 +1338,7 @@ impl Workspace {
             return;
         }
         // The keyboard is left to whoever takes the text: the pane, or the list of agents.
-        self.files.card.preview = None;
+        self.files.card.drop_preview();
         self.send_to_agent(Send::Ask(text), window, cx);
         cx.notify();
     }
@@ -1525,7 +1558,7 @@ impl Workspace {
             Shown::Text { .. } if preview.page == Page::Raw && preview.on_file() => preview.picked.map(Picked::range),
             _ => None,
         };
-        let flip = (matches!(preview.file(), Shown::Text { page: Some(_), .. }) && preview.on_file()).then(|| self.preview_toggle(preview.page, cx));
+        let flip = (matches!(preview.file(), Shown::Text { page: Some(_), .. }) && preview.on_file() && preview.edit.is_none()).then(|| self.preview_toggle(preview.page, cx));
         // A file that a plugin was asked to draw: the switch between its picture and the file (once there is a picture), the quiet line
         // that says the plugin was asked or could not, and the picture itself when it is the side that is in front.
         let drawn = preview.opened().filter(|open| matches!(open.asking, Asking::Drawn { .. }));
@@ -1625,7 +1658,9 @@ impl Workspace {
                 .child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(line)))
                 .into_any_element()
         };
-        let body: gpui_kit::AnyElement = plugin_body.unwrap_or_else(|| match preview.file() {
+        // While the text is being changed the field, and the foot under it, are the body (`edit_view.rs`).
+        let edited = preview.edit.is_some().then(|| self.preview_edit_body(preview, size, &mono, window, cx));
+        let body: gpui_kit::AnyElement = edited.or(plugin_body).unwrap_or_else(|| match preview.file() {
             Shown::Reading => match preview.out.as_ref().filter(|out| out.watch.is_slow()) {
                 // A read that stands still (a disk that does not answer, a computer that does not reply) says so after a while and has `Try again`, which lets it go and asks once more.
                 Some(out) => {
@@ -2047,6 +2082,7 @@ mod tests {
             line: None,
             aids: aids::Aids::default(),
             finding: None,
+            edit: None,
         }
     }
 

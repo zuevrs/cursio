@@ -11658,3 +11658,50 @@ JetBrains	JetBrains
 # src/settings_ui/leave.rs (what the removal says before it begins, and when the app it would move is not the one that was looked at)
 On now	Сейчас включено
 another app stands in its place now, so it was left where it is	на его месте теперь другое приложение, поэтому его оставили как есть
+# src/quick_edit.rs
+This is not a regular file.	Это не обычный файл.
+This file is a link to a place outside the project.	Этот файл — ссылка на место за пределами проекта.
+This file has other names on the disk, and a save would split them.	У этого файла есть другие имена на диске, и сохранение их разделило бы.
+Another account owns this file.	Этот файл принадлежит другой учётной записи.
+This file is read-only.	Этот файл только для чтения.
+This file is too big to edit here.	Этот файл слишком большой, чтобы править его здесь.
+This file has too many lines to edit here.	В этом файле слишком много строк, чтобы править его здесь.
+This file has a line that is too long to edit here.	В этом файле есть строка, слишком длинная, чтобы править её здесь.
+This file is not text that a save would write back as it is.	Это не текст, который сохранение записало бы обратно без изменений.
+This file mixes kinds of line ends, which a save would make one.	В этом файле смешаны разные концы строк, и сохранение сделало бы их одинаковыми.
+The file could not be read: {why}	Не удалось прочитать файл: {why}
+# src/quick_edit/save.rs
+This file was deleted or moved.	Этот файл удалён или перемещён.
+There is something that is not a file at this path now.	По этому пути теперь не файл.
+# src/workspace/card/preview/edit.rs
+Unsaved changes	Есть несохранённые изменения
+The file on the disk is not text that can be changed here now.	Файл на диске теперь не текст, который можно править здесь.
+There are too many changes to choose them one by one.	Изменений слишком много, чтобы выбирать их по одному.
+The file changed while it was being saved. Nothing was written.	Файл изменился во время сохранения. Ничего не записано.
+The file was not saved: {why}. Your text is kept.	Файл не сохранён: {why}. Ваш текст остался в окне.
+Updated: the file changed on the disk.	Обновлено: файл изменился на диске.
+Carried {n} change onto the file. Undo brings your text back.	Перенесена {n} правка в файл. Отмена вернёт ваш текст.	Перенесены {n} правки в файл. Отмена вернёт ваш текст.	Перенесено {n} правок в файл. Отмена вернёт ваш текст.
+Loaded the file as it is on the disk.	Загружен файл в том виде, как он на диске.
+# src/workspace/card/preview/edit_view.rs
+Discard changes?	Отбросить изменения?
+Reload and lose my changes?	Перезагрузить и потерять мои изменения?
+This file changed on the disk after you began.	Файл изменился на диске после того, как вы начали.
+Compare	Сравнить
+Overwrite	Перезаписать
+Write it again	Записать заново
+Your text is kept.	Ваш текст остался в окне.
+Comparing…	Сравниваем…
+On the disk:	На диске:
+Nothing: the disk took these lines out.	Ничего: на диске эти строки убраны.
+Clashes with a change on the disk	Пересекается с изменением на диске
+Carry	Перенести
+Line {line}	Строка {line}
+Choose what to carry onto the file on the disk	Выберите, что перенести в файл на диске
+Carry {n} change	Перенести {n} правку	Перенести {n} правки	Перенести {n} правок
+# src/workspace/menus.rs
+Edit here	Править здесь
+# src/workspace/card/preview.rs
+Unsaved changes in {name} are kept. Choose Edit here to go on.	Несохранённые изменения в {name} сохранены. Чтобы продолжить, выберите «Править здесь».
+# src/workspace/card/changes_filter.rs
+Only files	Только файлы
+Changed in this Thread	Изменено в этом Треде

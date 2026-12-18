@@ -121,6 +121,28 @@ pub fn write_quick_in_parts(path: &Path, mode: Mode, fill: impl FnOnce(&mut dyn 
     put(path, mode, false, |file| fill(file))
 }
 
+/// `write` for a file of a person's that was read a moment ago: `still` is asked with the file's real place after the new file is whole and on the disk, and before it takes its place, and
+/// the error that it gives stops the write with the file as it was and nothing beside it. What the person's file is now is the caller's to look at in `still`; nothing here can tell that
+/// another program wrote it in the instants after. A folder that is missing is NOT made: a file whose folder was taken away is not written again into a new one.
+pub fn write_checked(path: &Path, bytes: &[u8], mode: Mode, still: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    let _timed = Timed::start(path);
+    let target = resolved(path)?;
+    if target.is_dir() {
+        return Err(found(libc::EISDIR, ErrorKind::IsADirectory));
+    }
+    let folder = target.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    if !folder.is_dir() {
+        return Err(found(libc::ENOENT, ErrorKind::NotFound));
+    }
+    clean_after_crashes(&target);
+    let staging = staging_beside(&target);
+    let written = stage(&staging, mode, true, |file| file.write_all(bytes)).and_then(|()| still(&target)).and_then(|()| take_place(&staging, &target, true));
+    if written.is_err() {
+        take_away(&staging);
+    }
+    written
+}
+
 /// `write_quick` for one of a great many files that are made one after another in a folder of Cursio's own that holds nothing of a person's (the filed outputs of a long Thread). It does not
 /// look through the folder for the pieces that a crash left of THIS file (`clean_after_crashes`): that is a visit of every name in the folder at the first write of each file, and a Thread
 /// of twenty thousand rows that files six hundred outputs at its first open visited some two hundred thousand names. The caller takes the pieces of dead writers away in one look at the

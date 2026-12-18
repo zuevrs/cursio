@@ -631,6 +631,7 @@ impl Workspace {
             self.files.reading_slow = None;
             self.files.index_failed = None;
             self.files.refreshing_local = None;
+            self.files.refresh_again = false;
             self.files.listing_tasks.clear();
             self.search_changed(cx);
             self.files.changes_at = None;
@@ -744,7 +745,13 @@ impl Workspace {
 
     /// Refreshes the open folders and branch of a local project on the background executor.
     pub(super) fn refresh_local_in_background(&mut self, cx: &mut Context<Self>) {
-        if self.machine.is_some() || self.files.refreshing_local.is_some() {
+        if self.machine.is_some() {
+            return;
+        }
+        if self.files.refreshing_local.is_some() {
+            // A wake while the folders are being read is not answered by that reading, which began before what woke it: it is read once more when it lands, so that the end of a burst of
+            // new files is never left for the slow timer.
+            self.files.refresh_again = true;
             return;
         }
         let Some(tree) = self.files.tree.as_ref() else {
@@ -753,6 +760,7 @@ impl Workspace {
         let root = tree.root().to_path_buf();
         let dirs = tree.wanted();
         let show_ignored = tree.show_ignored();
+        self.files.local_readings.set(self.files.local_readings.get() + 1);
         self.files.refreshing_local = Some(cx.spawn(async move |this, cx| {
             let root_for_work = root.clone();
             let (branch, listed, removed) = cx
@@ -774,6 +782,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.files.refreshing_local = None;
+                let again = std::mem::take(&mut this.files.refresh_again);
                 let Some(tree) = this.files.tree.as_mut() else { return };
                 if tree.root() != root {
                     return;
@@ -791,6 +800,9 @@ impl Workspace {
                 for next in chain {
                     this.list_dir_in_background(next, cx);
                 }
+                if again {
+                    this.refresh_local_in_background(cx);
+                }
             });
         }));
     }
@@ -806,6 +818,7 @@ impl Workspace {
             return;
         }
         self.files.refreshing_local = None;
+        self.files.refresh_again = false;
         self.files.listing_tasks.clear();
         self.refresh_local_in_background(cx);
         cx.notify();
@@ -851,10 +864,15 @@ impl Workspace {
         let list = self.files_list(cx);
         list.update(cx, |list, cx| {
             let kept = list.selected_item().map(|item| item.id.clone());
+            // What is looked at stays where it is on the screen when rows come in above it; the move to the folder of the pane is the one thing that takes the list somewhere else.
+            let anchor = if moved { None } else { files_list::Anchor::of(list) };
             list.set_items(items, cx);
             let picked = if moved { here_id.clone().or(kept) } else { kept.or(here_id.clone()) };
             if let Some(id) = picked {
                 list.set_selected_item(Some(&TreeItem::new(id, "")), cx);
+            }
+            if let Some(anchor) = anchor {
+                anchor.keep(list);
             }
         });
     }
@@ -1937,6 +1955,11 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "files_perf_tests.rs"]
 mod files_perf_tests;
+
+// The tree through a burst of new and renamed files: what a wake in the middle of a reading is answered with, and what stays where it was.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "files_burst_tests.rs"]
+mod files_burst_tests;
 
 // A folder that a person opens or shuts moves over a moment while the tree itself stays whole, and where motion is not wanted it opens at once.
 #[cfg(all(test, feature = "offscreen"))]
