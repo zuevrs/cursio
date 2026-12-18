@@ -352,6 +352,42 @@ fn a_card_that_leaves_the_screen_while_the_picture_is_awaited_ends_the_pick_and_
 }
 
 #[gpui_kit::test]
+fn a_card_that_comes_back_after_it_left_during_a_pick_takes_a_new_pick_with_the_first_picture_where_it_was(cx: &mut TestAppContext) {
+    let (_guard, handle, view, stub, _standing, key, id) = card_and_field(cx, "Look.", 5);
+    a_whole_pick(cx, handle, &stub, key, id, 1);
+    waiting(cx, handle, &stub, key, id, Awaiting::Picture);
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show_visual(id, true, cx))).unwrap();
+    frame(cx, handle, &view);
+    frame(cx, handle, &view);
+    assert!(!inline::picking(key), "no page, no pick");
+    // The page is shown again, and its fields were given back when the pick ended: a new pick goes through.
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show_visual(id, false, cx))).unwrap();
+    frame(cx, handle, &view);
+    frame(cx, handle, &view);
+    a_whole_pick(cx, handle, &stub, key, id, 3);
+    assert_eq!(pictures_in_words(cx, &view), 2, "the new pick's picture stands with the first");
+    assert_eq!(annotations(cx, &view).len(), 3, "and each pick's element is a chip");
+}
+
+#[gpui_kit::test]
+fn a_window_that_is_resized_while_the_picture_is_awaited_keeps_the_pick_and_the_picture(cx: &mut TestAppContext) {
+    let (_guard, handle, view, stub, _standing, key, id) = card_and_field(cx, "Look.", 5);
+    waiting(cx, handle, &stub, key, id, Awaiting::Picture);
+    let before = counts(&stub);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(700.0), px(1200.0)));
+        window.bounds_changed(cx);
+    })
+    .unwrap();
+    frame(cx, handle, &view);
+    frame(cx, handle, &view);
+    assert!(inline::picking(key), "a window that is resized still shows the page, and the pick is on");
+    assert_eq!(counts(&stub), before, "nothing is asked of the page or given back for it");
+    hear(cx, handle, &stub, key, Said::Shot(Some(picture(1))));
+    assert_eq!(pictures_in_words(cx, &view), 1, "the picture is kept");
+}
+
+#[gpui_kit::test]
 fn no_picture_is_asked_for_without_the_pages_yes_for_this_pick_and_the_fields_stay_hidden_until_it_came(cx: &mut TestAppContext) {
     let (_guard, handle, view, stub, _standing, key, id) = card_and_field(cx, "Look.", 5);
     let nonce = waiting(cx, handle, &stub, key, id, Awaiting::Word);

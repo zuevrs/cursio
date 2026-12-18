@@ -13,9 +13,9 @@
 //! click of a person who does not hold Shift, and at Escape in the page or a second press of the pill, whatever is awaited then. A picture that comes after the pick ended is let go of, and nothing
 //! of it is kept.
 //!
-//! What is awaited (the page's word that it hid its fields, then the picture) has no timer of its own. A page that cannot say is cut by the watch of the page (`inline::tick`: it says nothing for
-//! as long as it may, or its process ended) and the pick goes with it; a page that is alive and does not say asks for no picture, so the wait leaves nothing in one, only its fields hidden until the
-//! person ends the pick.
+//! What is awaited (the page's word that it hid its fields, then the picture) has no timer of its own. A page that cannot say is cut by the watch of the page (`inline::tick`: it has said nothing for
+//! as long as it may) or by the word that its process ended, and the pick goes with it; a page that is alive and does not say asks for no picture, so the wait leaves nothing in one, only its fields
+//! hidden until the person ends the pick.
 
 use super::html::{Event, MOST_PICK};
 use super::inline::{self, Key};
