@@ -1,13 +1,16 @@
 #!/bin/bash
-# The tool's own command, `cursio screen attended`, from the program of a pane to a stand-in window, as unit tests in a profile of its own: from the Go to a press, the window that is the
-# Thread's own, the person's pause and own input, the Stop and the revoked leave. Everything outside the code under test is a stand-in: the screen is one sample window kept in memory, the agent's
-# adapter is a stand-in, and the programs of the panes are shells that the tests keep. No app window opens, no real agent runs, nothing is captured or typed, and the person's own door is never
-# looked for: `CURSIO_HOME` names a profile of this run's own, and so does `TMPDIR`.
+# The tool's own command, `cursio screen attended`, from what the Thread tells its agent of it to a stand-in window, as unit tests in a profile of its own: the briefing that names the command
+# and says nothing is lent before the person's yes, the contract that `--help` prints, the program of a pane that calls it (from the Go to a press, the window that is the Thread's own, the
+# person's pause and own input, the Stop and the revoked leave) and the person's WORDS, said or typed, which the Thread's screen control hears and tells the Thread of (before the Go, after a
+# Stop or a window that is gone, a refusal, words that wait for the person's hand, another Thread's words). Everything outside the code under test is a stand-in: the screen is one sample window
+# kept in memory, the agent's adapter is a stand-in, the controller is the test rig's, and the programs of the panes are shells that the tests keep. No app window opens, no real agent runs,
+# no microphone is opened, nothing is captured or typed, and the person's own door is never looked for: `CURSIO_HOME` names a profile of this run's own, and so does `TMPDIR`.
 #
 # Usage: bash tools/attended/cli_chain.sh [OUTDIR [BINARY]]
 #   Run it in a checkout of the commit to be tested, on a computer that builds test programs. It builds and runs the tests named below (the offscreen shape, `cargo test --locked --release`); a
 #   filter that matched no test is a failure, never a pass. OUTDIR gets the tests' own output (`tests.out`) and the command's lines (`binary.out`).
-#   BINARY, if given, is a built `cursio`: its own `screen attended` is then run against an empty profile, to show what a program of a pane sees where nothing answers (status 2 and the words).
+#   BINARY, if given, is a built `cursio`: its own `screen attended` is then run against an empty profile, to show what a program of a pane sees where nothing answers (status 2 and the words),
+#   what `screen attended --help` prints (status 0, the contract, and no door looked for) and that any other word is refused.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -25,14 +28,25 @@ no() { echo "FAIL - $1"; fail=$((fail + 1)); }
 # What a program of this run is told of the person's own things: nothing.
 clean() { env -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u CURSIO_PANE -u CURSIO_SOCK -u CURSIO_BIN -u CURSIO_SCRIPT CURSIO_CONFIG=/dev/null CURSIO_PERSIST=0 "$@"; }
 
-# The chain: the command and its door, the relay and its word of who calls, the station, the strip's questions, and the window's own side of the Go and the Stop.
+# The chain: what the Thread tells the agent (`briefing::`, the field and the note of the first turn), the command and its contract, its door, the relay and its word of who calls, the station, the
+# strip's questions, the window's own side of the Go and the Stop, and the person's words through the Thread's ears (`shell::call::ears::`, `screen_heard`).
 NEW="the_command_takes_no_words a_program_of_a_pane_looks_is_not_let_work_until_the_person_says_yes_and_reaches_nothing_after_the_stop \
 the_command_reaches_the_window_only_from_the_pane_of_the_thread_that_was_lent_it the_persons_pause_refuses_the_press_that_worked_a_moment_before \
-the_persons_own_input_pauses_the_press_and_a_revoked_leave_closes_the_door_for_it the_command_says_so_when_nothing_answers_at_its_door"
+the_persons_own_input_pauses_the_press_and_a_revoked_leave_closes_the_door_for_it the_command_says_so_when_nothing_answers_at_its_door \
+help_prints_the_tool_as_it_is_offered_and_asks_nothing help_says_what_is_refused_and_what_each_status_means_and_names_nobody any_other_word_is_still_refused_before_anything_is_read_or_spoken_to \
+only_the_agents_that_window_control_is_offered_to_are_told_of_it_and_the_list_is_the_hosts_and_stays_as_it_was the_fact_comes_after_the_tools_before_the_rest_and_a_switch_does_not_take_it_out \
+the_words_name_the_command_and_the_yes_in_the_thread_and_lend_nothing \
+an_agent_that_window_control_is_offered_to_is_told_of_it_by_the_way_its_card_says_and_no_other_agent_is the_field_says_it_once_after_the_tools_and_in_the_same_bytes_every_time \
+before_the_go_every_word_goes_on_and_the_thread_is_told_nothing a_stop_is_taken_and_told_once_and_after_it_or_after_the_window_is_gone_the_words_go_on \
+words_that_cannot_be_done_go_on_with_the_reason_to_be_told_and_a_stop_is_still_taken words_that_wait_for_the_persons_hand_are_taken_and_told_with_what_they_wait_for_and_work_nothing \
+what_another_thread_says_is_nothing_to_the_thread_that_was_lent_the_window what_a_thread_that_is_gone_from_the_pane_heard_is_not_told_to_the_one_that_stands_there_now \
+nothing_said_and_talk_to_the_agent_leave_nothing_to_be_told \
+words_that_went_on_leave_no_line_and_words_that_were_refused_say_why_and_are_not_taken words_that_were_taken_say_what_came_of_them_and_words_that_wait_for_the_persons_hand_are_taken_too"
 (
   cd "$root" || exit 2
   clean CURSIO_HOME="$T/home" TMPDIR="$T/tmp" RUST_MIN_STACK=67108864 \
-    cargo test --locked --release --features offscreen -- screen::attended_host:: workspace::attended_front_tests::
+    cargo test --locked --release --features offscreen -- screen::attended_host:: workspace::attended_front_tests:: screen::attended_help_tests:: briefing:: \
+      acp::tests::system_paragraph shell::call::ears:: chat_ui::window_tests::screen_heard:: chat_ui::window_tests::screen_typed::
 ) > "$OUT/tests.out" 2>&1
 code=$?
 if [ "$code" = 0 ]; then ok "the tests ended well"; else no "the tests ended with $code (see $OUT/tests.out)"; fi
@@ -53,6 +67,16 @@ if [ -n "$BIN" ]; then
     clean HOME="$T" CURSIO_HOME="$T/empty" "$BIN" screen attended extra < /dev/null > "$OUT/binary_words.out" 2>&1
     got=$?
     if [ "$got" = 2 ] && grep -q 'takes no words' "$OUT/binary_words.out"; then ok "the binary's command takes no words (status 2)"; else no "the binary's command with a word ended with $got"; fi
+    # What an agent that was told of the command reads from it: the contract, with status 0, and no door looked for (the profile stays empty). `--help` and `-h` say the same.
+    clean HOME="$T" CURSIO_HOME="$T/empty" "$BIN" screen attended --help < /dev/null > "$OUT/binary_help.out" 2>&1
+    got=$?
+    if [ "$got" = 0 ] && grep -q 'screen_attended' "$OUT/binary_help.out" && grep -q 'says Go in your Thread' "$OUT/binary_help.out" && grep -q 'Exit 0' "$OUT/binary_help.out"; then ok "the binary's --help prints the contract (status 0)"; else no "the binary's --help ended with $got: $(head -n 1 "$OUT/binary_help.out")"; fi
+    clean HOME="$T" CURSIO_HOME="$T/empty" "$BIN" screen attended -h < /dev/null > "$OUT/binary_h.out" 2>&1
+    if [ "$?" = 0 ] && cmp -s "$OUT/binary_help.out" "$OUT/binary_h.out"; then ok "the binary's -h says the same"; else no "the binary's -h differs from --help"; fi
+    if [ -z "$(ls -A "$T/empty")" ]; then ok "no door was looked for or made by the help"; else no "the help left something in the profile: $(ls -A "$T/empty")"; fi
+    clean HOME="$T" CURSIO_HOME="$T/empty" "$BIN" screen attended --help now < /dev/null > "$OUT/binary_help_words.out" 2>&1
+    got=$?
+    if [ "$got" = 2 ] && grep -q 'takes no words' "$OUT/binary_help_words.out"; then ok "the binary's command refuses a word beside --help (status 2)"; else no "the binary's command with --help and a word ended with $got"; fi
   fi
 fi
 

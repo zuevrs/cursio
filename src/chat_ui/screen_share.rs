@@ -167,20 +167,31 @@ impl ChatView {
     }
 
     /// Typed words are heard by the screen control of this Thread before they are said to the agent, as spoken ones are (`attended::Ears`: the same words and the same rules). Words that it takes
-    /// (a stop, a point at the error) are no message to the agent: they leave the field, what came of them is said in a line, and what they wait for is asked on the screen (`screen_needs`). Words that
-    /// it would not carry out go on to the agent as they always did, with the reason said in a line. Where the host has no screen control, nothing is heard and nothing is changed. Whether the words
-    /// were taken.
+    /// (a stop, a point at the error) are no message to the agent: they leave the field, and what came of them is told here (`screen_heard`). Words that it would not carry out go on to the agent as they
+    /// always did, with the reason said in a line. Where the host has no screen control, nothing is heard and nothing is changed. Whether the words were taken.
     pub(super) fn hear_typed(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        use crate::screen::attended::{Ears, Hearing, thread_name};
+        use crate::screen::attended::{Ears, thread_name};
         let Some(ears) = Ears::shared(thread_name(cx.entity_id().as_u64())) else { return false };
-        match ears.typed(text) {
+        let hearing = ears.typed(text);
+        if !hearing.goes_on() {
+            self.leave_the_command(window, cx);
+        }
+        self.screen_heard(&hearing, cx)
+    }
+
+    /// What this Thread says and asks of words that its screen control heard, however they came to it: typed, dictated or said in a conversation (the one place that the three tell the Thread, so that a
+    /// word is answered the same way by each). Words that it would not carry out go on to the agent and a line says why; words that it took are no message to the agent, a line says what came of them
+    /// and what they wait for from the person is asked on the screen (`screen_needs`). Nothing here gives the agent anything or lends a window: a word asks, and only the person's own hand on the
+    /// screen gives. Whether the words were taken.
+    pub(crate) fn screen_heard(&mut self, hearing: &crate::screen::attended::Hearing, cx: &mut Context<Self>) -> bool {
+        use crate::screen::attended::Hearing;
+        match hearing {
             Hearing::Go => false,
             Hearing::Refused { reason, .. } => {
-                self.terminal.update(cx, |terminal, cx| terminal.note_plainly(&reason, cx));
+                self.terminal.update(cx, |terminal, cx| terminal.note_plainly(reason, cx));
                 false
             }
             Hearing::Taken(told) => {
-                self.leave_the_command(window, cx);
                 let says = told.says().to_string();
                 if !says.trim().is_empty() {
                     self.terminal.update(cx, |terminal, cx| terminal.note_plainly(&says, cx));

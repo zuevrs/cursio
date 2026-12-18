@@ -36,6 +36,8 @@ pub(super) struct Talk {
     task: Option<Task<()>>,
     /// The system is being read for what the conversation needs of it (`call_read_system`): dropped, it is not waited for any more.
     checking: Option<Task<()>>,
+    /// What the screen control made of words that it heard in this conversation and the Thread has not been told of yet (`ears.rs`).
+    overheard: ears::Overheard,
     /// The person's informed yes to hearing through the online dictation of Windows. It is kept for as long as this window is, in memory only: it is written nowhere, and a new run asks again.
     online_ok: bool,
     /// What a test puts where the system's microphone and voice would be, used by the next conversation.
@@ -348,6 +350,10 @@ impl Shell {
             turns.end(now);
             self.talk.turns = Some(turns);
         }
+        // The last words of the conversation may have been for the screen: the Thread is told before the conversation lets it go.
+        if let Some((workspace, pane)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane)) {
+            self.call_told(&workspace, pane, cx);
+        }
         if let Some(seat) = self.talk.seat.take() {
             seat.workspace.update(cx, |workspace, cx| {
                 workspace.voice_tap(seat.pane, false, cx);
@@ -636,6 +642,8 @@ impl Shell {
         if let Some(turns) = self.talk.turns.as_mut() {
             submissions.extend(turns.tick(now));
         }
+        // What the screen control made of the words that were said since the last beat, told to the Thread whose ears heard them.
+        self.call_told(&workspace, pane, cx);
         for submission in submissions {
             self.call_submit(submission, window, cx);
         }

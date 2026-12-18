@@ -209,6 +209,8 @@ mod screen_preview;
 mod screen_station;
 mod screen_strip;
 mod screen_typed;
+// What the Thread says of words that were SPOKEN and heard by its screen control, as it says it of typed ones.
+mod screen_heard;
 // A conversation's words are handed to the session that is in front at the moment they are, and not to one that the account in use would replace.
 mod session_actions_voice;
 mod plus_menu;

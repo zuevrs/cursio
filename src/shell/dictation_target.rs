@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::chat_ui::Dictated;
-use crate::screen::attended::{Ears, thread_name};
+use crate::screen::attended::{Ears, Hearing, thread_name};
 use crate::workspace::DictationSeat;
 use gpui_kit::WeakEntity;
 
@@ -66,10 +66,18 @@ impl Shell {
     }
 
     /// Whether the screen control of the Thread took the words of the talk that `began` (a stop, a point at the error): they are then no message to the agent, nothing is typed and no
-    /// Return follows. Where the talk was not in a Thread, or the host has no screen control, they are not taken.
-    pub(super) fn dictation_taken(&mut self, began: Option<&Begun>, words: &str) -> bool {
+    /// Return follows. Where the talk was not in a Thread, or the host has no screen control, they are not taken. The Thread that the talk began in is told what came of the words, as it is for typed
+    /// ones and for those said in a conversation (`ChatView::screen_heard`): a line of what was done or why not, and the question on the screen that words waiting for the person's hand ask.
+    pub(super) fn dictation_taken(&mut self, began: Option<&Begun>, words: &str, cx: &mut Context<Self>) -> bool {
         let Some(mut ears) = Self::dictation_ears(began) else { return false };
-        if ears.said(&format!("dictation-{}", self.voice.talks()), words).goes_on() {
+        let hearing = ears.said(&format!("dictation-{}", self.voice.talks()), words);
+        if hearing != Hearing::Go
+            && let Some(Begun { workspace, seat: Some(seat), .. }) = began
+            && let Some(workspace) = workspace.upgrade()
+        {
+            workspace.update(cx, |workspace, cx| workspace.dictation_heard(seat, &hearing, cx));
+        }
+        if hearing.goes_on() {
             return false;
         }
         self.voice.cancel(Instant::now());

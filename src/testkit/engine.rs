@@ -204,6 +204,7 @@ pub(crate) mod remote {
 pub(crate) mod screen {
     pub(crate) use crate::screen::{asked, pretend_access};
     pub(crate) mod attended {
+        pub(crate) use crate::screen::attended::fake::{Element, Fake};
         pub(crate) use crate::screen::attended::rig::{ALONE, Rig};
         pub(crate) use crate::screen::attended::stand_in::{Machine, Port};
         pub(crate) use crate::screen::attended::uninstall;

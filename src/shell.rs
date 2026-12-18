@@ -5195,7 +5195,7 @@ impl Shell {
             return;
         };
         // The screen control of the Thread hears them first: what it takes is no message to the agent and is not typed (`dictation_target.rs`).
-        if self.dictation_taken(began.as_ref(), words) {
+        if self.dictation_taken(began.as_ref(), words, cx) {
             Self::dictation_let_go(began, cx);
             return;
         }

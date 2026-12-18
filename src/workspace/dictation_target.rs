@@ -91,6 +91,17 @@ impl Workspace {
         }
     }
 
+    /// The screen control of the Thread that the talk which began at `seat` was said in heard its words, and the Thread says what came of them and asks for what they wait for (`ChatView::screen_heard`).
+    /// Only the Thread that the talk began in is told, though the pane may show another meanwhile: a Thread that is not that one heard nothing of it, and a talk that began in a program's screen or
+    /// in a Browser has none.
+    pub(crate) fn dictation_heard(&mut self, seat: &Seat, hearing: &crate::screen::attended::Hearing, cx: &mut Context<Self>) {
+        let Form::Thread { chat: began_in, .. } = seat.form else { return };
+        let Some(chat) = self.panes.get(&seat.pane).and_then(|pane| pane.chat.clone()).filter(|held| held.entity_id() == began_in) else { return };
+        chat.update(cx, |chat, cx| {
+            chat.screen_heard(hearing, cx);
+        });
+    }
+
     /// Whether the place that a talk's words were for is there still, for the second try that a failed talk's sound is held for: the tab and the pane where it began, the Thread it began in (the pane
     /// may be showing its program's screen meanwhile, which is the same Thread), and the agent and account that Thread had then. A talk that began in a program's screen or in a Browser has no Thread to
     /// keep words in, and no sound is held for it.
