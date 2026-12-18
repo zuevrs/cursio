@@ -24,22 +24,22 @@ fn two_commits_apart() -> diff::Diff {
 fn the_words_name_both_commits_the_file_and_the_lines_of_each_side_that_were_picked() {
     let shown = two_commits_apart();
     // The line that was taken out is a line of the first commit and the line that was put in is a line of the second: line 5 of each.
-    let told = selection_between("f.txt", &shown, &[(0, 3), (0, 4)], FROM, TO);
+    let told = selection_between("f.txt", None, &shown, &[(0, 3), (0, 4)], FROM, TO);
     assert!(told.contains(&format!("git diff {FROM} {TO}")), "both commits whole, in the order the change goes: {told}");
     assert!(told.contains("`f.txt`"), "{told}");
     assert!(told.contains(&format!("Before, in {FROM}: line 5\n")) && told.contains(&format!("After, in {TO}: line 5\n")), "{told}");
     assert!(told.contains("-line 5\n") && told.contains("+changed 5\n"), "the lines are in the block with their signs: {told}");
 
     // A run of lines is a range, and the two sides count on their own: lines 5 to 8 of the first commit, 5 to 7 of the second.
-    let told = selection_between("f.txt", &shown, &[(0, 3), (0, 4), (0, 5), (0, 6), (0, 7)], FROM, TO);
+    let told = selection_between("f.txt", None, &shown, &[(0, 3), (0, 4), (0, 5), (0, 6), (0, 7)], FROM, TO);
     assert!(told.contains(&format!("Before, in {FROM}: lines 5-8\n")) && told.contains(&format!("After, in {TO}: lines 5-7\n")), "{told}");
 
     // A line that stands has a number in each commit, and the numbers differ after a line was taken out above it.
-    let told = selection_between("f.txt", &shown, &[(0, 8)], FROM, TO);
+    let told = selection_between("f.txt", None, &shown, &[(0, 8)], FROM, TO);
     assert!(told.contains(&format!("Before, in {FROM}: line 9\n")) && told.contains(&format!("After, in {TO}: line 8\n")), "{told}");
 
     // Lines that are apart are listed apart, and a side with none picked is not said.
-    let told = selection_between("f.txt", &shown, &[(0, 3), (0, 7)], FROM, TO);
+    let told = selection_between("f.txt", None, &shown, &[(0, 3), (0, 7)], FROM, TO);
     assert!(told.contains(&format!("Before, in {FROM}: lines 5, 8\n")), "{told}");
     assert!(!told.contains("After, in"), "nothing was put in among the lines: {told}");
 }
@@ -50,8 +50,24 @@ fn the_words_for_one_commit_and_the_words_for_a_comparison_differ_and_the_first_
     let one = selection_for_agent("f.txt", &shown, &[(0, 3), (0, 4)]);
     assert!(one.starts_with("This part of a change in `f.txt` (git diff):\n"), "{one}");
     assert!(!one.contains("Before, in") && !one.contains(FROM), "a change of the working tree says no commit: {one}");
-    let two = selection_between("f.txt", &shown, &[(0, 3), (0, 4)], FROM, TO);
+    let two = selection_between("f.txt", None, &shown, &[(0, 3), (0, 4)], FROM, TO);
     assert!(two.contains(&format!("git diff {FROM} {TO}")) && !two.starts_with("This part of a change in `f.txt` (git diff):"), "{two}");
+}
+
+#[test]
+fn a_file_that_was_renamed_is_told_with_the_path_it_had_in_the_first_commit() {
+    let shown = two_commits_apart();
+    let lines = [(0, 3), (0, 4)];
+    // The first commit has the file at its old path: the numbers of that side are lines of it, and an agent that is told only the new path would look for them where they are not.
+    let told = selection_between("new/f.txt", Some("old/f.txt"), &shown, &lines, FROM, TO);
+    let side = |commit: &str| told.lines().find(|line| line.contains(commit) && line.contains("line 5")).unwrap_or_default().to_string();
+    assert!(side(FROM).contains("old/f.txt"), "the first side says where the file stood: {told}");
+    assert!(!side(TO).contains("old/f.txt") && told.lines().next().unwrap_or_default().contains("new/f.txt"), "the second side and the head are the new path's: {told}");
+
+    // A file that stayed where it was says no other path, and neither does one whose old path is not known.
+    let alone = selection_between("f.txt", None, &shown, &lines, FROM, TO);
+    assert_eq!(alone.matches("f.txt").count(), 1, "the path is said once: {alone}");
+    assert_eq!(selection_between("f.txt", Some("f.txt"), &shown, &lines, FROM, TO), alone, "the same path as before is no rename");
 }
 
 #[test]
@@ -63,7 +79,7 @@ fn only_the_lines_that_went_are_numbered_where_a_long_selection_is_cut() {
     // 500 pairs are 1000 lines; the file is read as written, and the first 400 lines are what an agent is given.
     let shown = diff::parse(&text);
     let all: Vec<(usize, usize)> = (0..shown.hunks[0].lines.len()).map(|at| (0, at)).collect();
-    let told = selection_between("big.txt", &shown, &all, FROM, TO);
+    let told = selection_between("big.txt", None, &shown, &all, FROM, TO);
     assert!(told.contains("more lines"), "what is past the cut is said as a number: {}", &told[told.len().saturating_sub(200)..]);
     assert!(told.contains(&format!("Before, in {FROM}: lines 1-200\n")) && told.contains(&format!("After, in {TO}: lines 1-200\n")), "the numbers are those of the 400 lines that went: {}", &told[..400.min(told.len())]);
 }

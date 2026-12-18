@@ -54,8 +54,9 @@ fn block_of(shown: &diff::Diff, lines: &[(usize, usize)]) -> Block {
 
 /// What an agent is told of lines picked out of what separates two commits in a file: both commits whole, in the order the change goes (`from` first), the file, and the numbers of the
 /// lines on the side they belong to: a line that was taken out is a line of the first commit, one that was put in is a line of the second, and one that stands is a line of both. Only the
-/// lines that went are numbered, and a side with none is not said.
-pub(super) fn selection_between(path: &str, shown: &diff::Diff, lines: &[(usize, usize)], from: &str, to: &str) -> String {
+/// lines that went are numbered, and a side with none is not said. A file that was renamed is at another path in the first commit: `was` is that path, and the first side says it after the
+/// commit, so that its numbers are looked for in the file where it stood and not in a path that the first commit does not have.
+pub(super) fn selection_between(path: &str, was: Option<&str>, shown: &diff::Diff, lines: &[(usize, usize)], from: &str, to: &str) -> String {
     let block = block_of(shown, lines);
     let (mut before, mut after) = (Vec::new(), Vec::new());
     for &(hunk_ix, line_ix) in &block.went {
@@ -71,8 +72,9 @@ pub(super) fn selection_between(path: &str, shown: &diff::Diff, lines: &[(usize,
         }
     }
     let mut told = format!("This part of the change in `{}` between two commits (git diff {from} {to}):\n", diff::plain(path, diff::MOST_SENT_LINE));
+    let stood = was.filter(|was| *was != path).map(|was| format!(" (`{}`)", diff::plain(was, diff::MOST_SENT_LINE))).unwrap_or_default();
     if let Some((one, runs)) = line_runs(before) {
-        told.push_str(&if one { format!("Before, in {from}: line {runs}\n") } else { format!("Before, in {from}: lines {runs}\n") });
+        told.push_str(&if one { format!("Before, in {from}{stood}: line {runs}\n") } else { format!("Before, in {from}{stood}: lines {runs}\n") });
     }
     if let Some((one, runs)) = line_runs(after) {
         told.push_str(&if one { format!("After, in {to}: line {runs}\n") } else { format!("After, in {to}: lines {runs}\n") });
@@ -338,7 +340,7 @@ impl Workspace {
             return;
         }
         let text = match peek.compare.as_ref() {
-            Some((from, to)) => selection_between(&peek.path, shown, &lines, from, to),
+            Some((from, to)) => selection_between(&peek.path, peek.from.as_deref(), shown, &lines, from, to),
             None => selection_for_agent(&peek.path, shown, &lines),
         };
         if target == Target::Agent {
