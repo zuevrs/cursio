@@ -151,7 +151,7 @@ fn the_choices_are_kept_for_the_pane_and_go_with_it_when_the_pane_is_replaced(cx
     assert_eq!(chip(cx, &scene, 65), None);
     assert_eq!(chip(cx, &scene, 66).map(|said| (said.worktree, said.base)), Some((true, 1)));
     // A pane that is gone is let go of.
-    cx.update(|cx| scene.2.update(cx, |ws, _| ws.isolation_forget(66)));
+    cx.update(|cx| scene.2.update(cx, |ws, cx| ws.isolation_forget(66, cx)));
     assert_eq!(chip(cx, &scene, 66), None);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -351,7 +351,7 @@ fn a_pane_closed_while_its_worktree_is_made_leaves_no_worktree_that_nobody_was_t
             workspace.update(cx, |ws, cx| {
                 ws.isolation_choose(70, IsolationChoice::Make { words: "fix the build".into(), files: Vec::new() }, window, cx);
                 // The pane is closed with the job at work: it is asked to stop, and it goes on alone to its end.
-                ws.isolation_forget(70);
+                ws.isolation_forget(70, cx);
                 assert!(ws.isolation_for(70).is_none(), "nothing is kept for a pane that is gone");
             })
         })
@@ -434,4 +434,5 @@ fn a_task_says_where_it_will_work(cx: &mut TestAppContext) {
 mod doors;
 mod said;
 mod made_command;
+mod halt;
 mod existing;

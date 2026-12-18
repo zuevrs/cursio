@@ -111,6 +111,10 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
   diff --commit HASH [--stat] [--max BYTES] [PATH]
                               what one commit changed against its first parent (HASH is 7 to 64 hex digits): with --stat the
                               files of it and the lines of each, else the diff of the one path, or of every file
+  diff --from HASH --to HASH [--stat] [--max BYTES] [PATH]
+                              how the second commit differs from the first, whichever two they are (HASH is 7 to 64 hex digits): the
+                              change from the tree of the first to the tree of the second, with nothing checked out or written; with
+                              --stat the files of it and the lines of each, else the diff of the one path, or of every file
   graph [--base BRANCH]       the commits of this branch and of its base since they parted, the newest first on two lanes: six
                               at most, with how many are after them (the base is the one `base` tells, unless --base names one)
   probe [--base BRANCH]       whether this branch would merge into its base, asked before anyone merges: clean, or the files
@@ -466,6 +470,73 @@ fn diff_said(text: String, most: usize) -> Said {
     told
 }
 
+/// The files of a change, a line for each (the letter of what was done to it, its name, and the lines put in and taken out), and a line for the ones that are not listed.
+fn file_lines(files: &[commit::Changed], more: usize) -> String {
+    let mut text = String::new();
+    for file in files {
+        let letter = match file.kind {
+            Kind::Added => 'A',
+            Kind::Deleted => 'D',
+            Kind::TypeChanged => 'T',
+            Kind::Renamed => 'R',
+            Kind::Copied => 'C',
+            Kind::Modified => 'M',
+        };
+        let lines = match file.count {
+            Some(count) if count.binary => " binary".to_string(),
+            Some(count) => format!(" +{} -{}", count.added, count.removed),
+            None => String::new(),
+        };
+        // A file that moved is one line with both names, the one it had first.
+        let place = match &file.from {
+            Some(from) => format!("{} -> {}", one_line(from), one_line(&file.path)),
+            None => one_line(&file.path),
+        };
+        text.push_str(&format!("{letter} {place}{lines}\n"));
+    }
+    if more > 0 {
+        text.push_str(&format!("and {more} more\n"));
+    }
+    text
+}
+
+/// `diff --from HASH --to HASH`: how the second commit differs from the first, as the change that turns the tree of the first into the tree of the second, with
+/// the options of `diff --commit` (`--stat`, `--max`, a path). Both commits are named, and in this order: one is never read as HEAD or as the folder's files.
+fn compare_said(root: &Path, from: &str, to: &str, mut line: Line) -> Result<Said, Told> {
+    let stat = line.flag("--stat");
+    let most = match line.value("--max")? {
+        Some(most) => most.parse().map_err(|_| Told::Usage(format!("diff: --max is a number of bytes, not {most}")))?,
+        None => usize::MAX,
+    };
+    let paths = line.rest()?;
+    if stat {
+        if !paths.is_empty() {
+            return Err(Told::Usage("diff: --stat lists the files of the change and names no path".to_string()));
+        }
+        let changes = compare_changes(root, from, to)?;
+        let standing = match &changes.standing {
+            Standing::Same => "the same commit",
+            Standing::After => "the first is behind the second",
+            Standing::Before => "the first is ahead of the second",
+            Standing::Parted { .. } => "the two have parted",
+        };
+        let mut text = format!(
+            "{} -> {}: {}, {standing}\n",
+            changes.from.short,
+            changes.to.short,
+            plural(changes.files.len() + changes.more, "file"),
+        );
+        text.push_str(&file_lines(&changes.files, changes.more));
+        return Ok(said(text, "compare_changes", changes));
+    }
+    let path = match paths.as_slice() {
+        [] => None,
+        [one] => Some(one.as_str()),
+        _ => return Err(Told::Usage("diff: name one path, or none for every file that differs".to_string())),
+    };
+    Ok(diff_said(compare_patch(root, from, to, path)?, most))
+}
+
 /// `diff --commit HASH`: what one commit changed against its first parent. With `--stat` the files of it and the lines of each, else the diff of the one
 /// path, or of every file; `--max` cuts a diff as it does for the project's own.
 fn commit_said(root: &Path, commit: &str, mut line: Line) -> Result<Said, Told> {
@@ -487,30 +558,7 @@ fn commit_said(root: &Path, commit: &str, mut line: Line) -> Result<Said, Told> 
             plural(changes.files.len() + changes.more, "file"),
             if changes.merge { ", what the merge brought in" } else { "" }
         );
-        for file in &changes.files {
-            let letter = match file.kind {
-                Kind::Added => 'A',
-                Kind::Deleted => 'D',
-                Kind::TypeChanged => 'T',
-                Kind::Renamed => 'R',
-                Kind::Copied => 'C',
-                Kind::Modified => 'M',
-            };
-            let lines = match file.count {
-                Some(count) if count.binary => " binary".to_string(),
-                Some(count) => format!(" +{} -{}", count.added, count.removed),
-                None => String::new(),
-            };
-            // A file that moved is one line with both names, the one it had first.
-            let place = match &file.from {
-                Some(from) => format!("{} -> {}", one_line(from), one_line(&file.path)),
-                None => one_line(&file.path),
-            };
-            text.push_str(&format!("{letter} {place}{lines}\n"));
-        }
-        if changes.more > 0 {
-            text.push_str(&format!("and {} more\n", changes.more));
-        }
+        text.push_str(&file_lines(&changes.files, changes.more));
         return Ok(said(text, "commit_changes", changes));
     }
     let path = match paths.as_slice() {
@@ -980,6 +1028,12 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             Ok(said(format!("{text}\n"), "message", text))
         }
         "diff" => {
+            // Two commits are named together, the one the change is from and the one it is to: one of them alone is not a question that is answered with HEAD or the folder.
+            match (line.value("--from")?, line.value("--to")?) {
+                (Some(from), Some(to)) => return compare_said(root, &from, &to, line),
+                (None, None) => {}
+                _ => return Err(Told::Usage("diff: --from and --to go together: name the commit the change is from and the commit it is to".to_string())),
+            }
             if let Some(commit) = line.value("--commit")? {
                 return commit_said(root, &commit, line);
             }

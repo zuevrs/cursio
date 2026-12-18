@@ -12146,3 +12146,41 @@ Explain a shortcut	Объяснить сочетание клавиш
 explain shortcut shortcuts key keys keyboard binding bound chord press what does this do conflict precedence fallback	объяснить сочетание сочетания клавиша клавиши клавиатура привязка нажатие что делает конфликт приоритет
 The computer is back. Waiting to hear from the agent	Компьютер снова на связи. Ждём ответа агента
 No word from the agent since the computer came back	С тех пор как компьютер вернулся, агент молчит
+# src/workspace/card/compare_block.rs and compare_page.rs
+From commit	От коммита
+To commit	До коммита
+Swap the two commits	Поменять коммиты местами
+Reading the commits…	Читаем коммиты…
+No file differs between them.	Файлы не отличаются.
+These are the same commit.	Это один и тот же коммит.
+The second commit builds on the first.	Второй коммит основан на первом.
+The first commit builds on the second.	Первый коммит основан на втором.
+The two commits have gone separate ways.	Эти два коммита разошлись.
+The two commits share no history.	У этих двух коммитов нет общей истории.
+# src/workspace/isolation/halt.rs and src/worktree/halt.rs
+Your command for a new Worktree stopped after {after} ({why})	Ваша команда для нового рабочего дерева остановилась через {after} ({why})
+The setup stopped after {after} ({why})	Настройка остановилась через {after} ({why})
+The folder of the Worktree is gone, so nothing was run. The project's own folder is not used in its place.	Папки рабочего дерева больше нет, поэтому ничего не запущено. Папка самого проекта вместо неё не используется.
+The Worktree does not belong to the project it was made from any more, so nothing was run.	Рабочее дерево больше не относится к проекту, из которого оно сделано, поэтому ничего не запущено.
+The Worktree is on another branch now, so nothing was run.	Рабочее дерево теперь на другой ветке, поэтому ничего не запущено.
+The Worktree is on another commit now, so nothing was run.	Рабочее дерево теперь на другом коммите, поэтому ничего не запущено.
+The line to run is not the one that failed any more, so nothing was run.	Строка для запуска уже не та, что завершилась ошибкой, поэтому ничего не запущено.
+There is nothing to run again for this step.	Для этого шага нечего запускать снова.
+The folder of the Worktree is gone, so the Thread cannot go on in it. The project's own folder is not used in its place.	Папки рабочего дерева больше нет, поэтому Тред не может в ней продолжить. Папка самого проекта вместо неё не используется.
+The folder is no whole Worktree of this task any more ({why}), so the Thread cannot go on in it.	Эта папка больше не целое рабочее дерево этой задачи ({why}), поэтому Тред не может в ней продолжить.
+The Worktree is in {folder}. Retry runs the line again there, and what it did the first time stays as it is.	Рабочее дерево в {folder}. «Повторить» снова запустит там эту строку; то, что шаг сделал в первый раз, останется как есть.
+The Worktree is in {folder}.	Рабочее дерево в {folder}.
+Nothing is left that failed.	Не осталось ничего, что завершилось ошибкой.
+The Worktree is in {folder}. Continue goes on in it.	Рабочее дерево в {folder}. «Продолжить» продолжит работу в нём.
+Your command for a new Worktree ended well on the second try.	Ваша команда для нового рабочего дерева успешно завершилась со второй попытки.
+The setup ended well on the second try.	Настройка успешно завершилась со второй попытки.
+Running {command} again	Снова запускаем {command}
+Looking at the folder of the Worktree…	Смотрим папку рабочего дерева…
+git lists the folder, but it is not there	git перечисляет эту папку, но её нет
+the folder is there, but git does not list it as a worktree of the project	папка на месте, но git не считает её рабочим деревом проекта
+git says the worktree is broken	git говорит, что рабочее дерево повреждено
+it is on {other}, not on {branch}	оно на {other}, а не на {branch}
+it is on no branch, not on {branch}	оно ни на какой ветке, а не на {branch}
+the folder has no git folder of its own	у папки нет собственной git-папки
+{folder} is a Worktree of this project already, on {branch}, and was not touched	{folder} уже рабочее дерево этого проекта на {branch}; его не трогали
+part of a Worktree is left in {folder} ({why}), and nothing was removed	в {folder} осталась часть рабочего дерева ({why}); ничего не удалено

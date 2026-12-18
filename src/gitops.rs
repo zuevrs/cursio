@@ -38,6 +38,8 @@ mod base_tip_tests;
 mod cli;
 /// What one commit changed, for the Branch view's page of a commit (`cursio git diff --commit`).
 mod commit;
+/// How one commit differs from another, whichever two a person picked: the change between their two trees, with nothing checked out (`cursio git diff --from A --to B`).
+mod compare;
 /// A repository brought to this computer by its address, and what the address may be (`Open repository...`, b873).
 pub mod clone;
 #[cfg(test)]
@@ -151,6 +153,10 @@ mod damaged_tests;
 mod odd_files_tests;
 pub use cli::command;
 pub use commit::{commit_changes, commit_patch};
+/// The two commits of a comparison and the files that differ between them, as the window draws the page of a comparison (`cursio git diff --from A --to B` says them
+/// through the command line, which names no type of them).
+#[allow(unused_imports)]
+pub use compare::{Compare, Standing, compare_changes, compare_patch};
 /// The files of a commit as the window draws its page (`cursio git diff --commit` says them through the command line, which names no type of them).
 #[allow(unused_imports)]
 pub use commit::{Changed, Changes};

@@ -442,6 +442,9 @@ mod ink;
 // field while the worktree is made (`design27_new_task_as_a_chip`). The window says what it says (`set_isolation_source`) and a press goes back as `ChatEvent::Isolation`.
 mod isolation;
 pub use isolation::{Choice as IsolationChoice, Isolation, Making as IsolationMaking, OnBranch as IsolationBranch, MAKING as ISOLATION_MAKING, STOPPING_GIT, STOPPING_SETUP};
+// The card that hangs under the field while the making of a Worktree is held at a step that did not end well: the step, the end of what it said and the ways on.
+mod isolation_halt;
+pub use isolation_halt::Halt as IsolationHalt;
 // Whether the keyboard is in a field that the Thread draws besides its line to write in, which the window asks to note the pane it is in (`Workspace::sync_focus`).
 mod keyboard_in;
 // The door from a plan to the work: `Copy plan` and `Implement in a new Thread` under a plan that was decided, and the words of the plan that they carry.

@@ -22,6 +22,8 @@ use serde_json::Value;
 pub(in crate::workspace) mod branch;
 // What the Branch view shows of one commit that a person opened, and of the base they picked to compare with: what is kept for it, and what is asked.
 pub(in crate::workspace) mod commit_view;
+// What the Branch view shows of two commits that a person picked to compare, and the reading of what separates them: what is kept for it, and what is asked.
+pub(in crate::workspace) mod compare_view;
 // What a pull request sheet held when it was closed before it did its work, kept for the next one of the same project.
 mod sheet_words;
 
@@ -138,6 +140,11 @@ pub(super) enum Do {
     /// The remotes of the project, and the GitHub repository each is (`cursio git remotes`): what tells a link of a Thread that is the project's own from another's,
     /// where the project is on another computer and its config cannot be read from here.
     Remotes,
+    /// The files that differ between two commits, from the first one's tree to the second one's (`cursio git diff --from A --to B --stat`): the page of a comparison in the Branch
+    /// view lists them. Nothing is checked out and nothing in the folder or its index is touched.
+    CompareChanges { from: String, to: String },
+    /// What separates the two commits in one file, as a diff to read (`cursio git diff --from A --to B -- FILE`): what a file of that page opens.
+    ComparePatch { from: String, to: String, path: String },
 }
 
 impl Do {
@@ -344,6 +351,21 @@ impl Do {
                 all
             }
             Do::Remotes => said(&["remotes"]),
+            Do::CompareChanges { from, to } => {
+                let mut all = said(&["diff"]);
+                opt(&mut all, "--from", from);
+                opt(&mut all, "--to", to);
+                all.push("--stat".to_string());
+                all
+            }
+            Do::ComparePatch { from, to, path } => {
+                let mut all = said(&["diff"]);
+                opt(&mut all, "--from", from);
+                opt(&mut all, "--to", to);
+                all.push("--".to_string());
+                all.push(crate::remote::safe_git_path(path));
+                all
+            }
         }
     }
 

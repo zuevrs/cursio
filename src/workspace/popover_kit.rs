@@ -180,15 +180,34 @@ mod harness {
         }
     }
 
+    /// A click on the middle of the control of this name with these keys held (Command on a Mac, Control on a PC picks a commit to compare), as the mouse would make it.
+    pub(in crate::workspace) fn click_with(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str, name: &str, modifiers: gpui_kit::Modifiers) {
+        let mut at = None;
+        for _ in 0..6 {
+            spots(cx, handle, prefix);
+            at = crate::probe::centre(name);
+            if at.is_some() {
+                break;
+            }
+        }
+        let (x, y) = at.unwrap_or_else(|| panic!("{name} is not drawn; what is: {:?}", drawn(cx, handle, prefix)));
+        click_at_with(cx, handle, x, y, modifiers);
+    }
+
     /// A click on this point of the window, in points.
     pub(in crate::workspace) fn click_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
+        click_at_with(cx, handle, x, y, Default::default());
+    }
+
+    /// A click on this point of the window with these keys held.
+    pub(in crate::workspace) fn click_at_with(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32, modifiers: gpui_kit::Modifiers) {
         let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
         cx.update_window(handle, |_, window, cx| {
             window.dispatch_event(
                 gpui_kit::MouseDownEvent {
                     button: gpui_kit::MouseButton::Left,
                     position,
-                    modifiers: Default::default(),
+                    modifiers,
                     click_count: 1,
                     first_mouse: false,
                 }
@@ -196,7 +215,7 @@ mod harness {
                 cx,
             );
             window.dispatch_event(
-                gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 1 }.to_platform_input(),
+                gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers, click_count: 1 }.to_platform_input(),
                 cx,
             );
             window.render_frame(cx);

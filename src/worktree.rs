@@ -12,6 +12,8 @@
 //! (`include`).
 
 mod include;
+// A Worktree whose making stopped at a step that did not end well, and the one step of it that may be run again.
+pub mod halt;
 #[cfg(test)]
 mod words_tests;
 #[cfg(test)]
@@ -86,6 +88,8 @@ mod held_words_tests;
 mod deep_paths_tests;
 #[cfg(test)]
 mod own_command_tests;
+#[cfg(all(test, unix))]
+mod halt_tests;
 #[cfg(test)]
 mod late_look_tests;
 #[cfg(test)]

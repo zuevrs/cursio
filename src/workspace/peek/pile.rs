@@ -24,6 +24,8 @@ pub(in crate::workspace) enum Of {
     Turn(u32),
     /// What one commit changed.
     Commit(String),
+    /// What separates two commits, from the first one's tree to the second's: the commits as they were picked.
+    Compare(String, String),
 }
 
 /// Where a card's change is read from, and how: what `card_peek`, `card_peek_past` and `card_peek_commit` each need to make the `Peek` of a file.
@@ -35,6 +37,8 @@ pub(in crate::workspace) enum Src {
     Turn(u32, super::super::card::turn_pick::TurnFile),
     /// A file of a commit, as the page of the Branch view lists it.
     Commit { oid: String, path: String, kind: gitops::Kind },
+    /// A file that differs between two commits, as the page of the comparison lists it: the commits as they were picked, and where a renamed file was (`before`).
+    Compare { from: String, to: String, path: String, kind: gitops::Kind, before: Option<String> },
 }
 
 /// What tells one card from another: the file and the part of it (the same file is two cards where it is staged and changed again).
@@ -78,6 +82,7 @@ impl Entry {
             Src::Change(change, scope) => (change.path.clone(), change.mark, change.from.clone(), *scope),
             Src::Turn(_, file) => (file.change.path.clone(), super::super::card::turn_group::mark_of(file.change.kind), file.change.from.clone(), None),
             Src::Commit { path, kind, .. } => (path.clone(), super::super::card::commit_page::mark(*kind), None, None),
+            Src::Compare { path, kind, before, .. } => (path.clone(), super::super::card::commit_page::mark(*kind), before.clone(), None),
         };
         Entry { src, path, mark, from, scope, count, folded: false, peek: None }
     }

@@ -360,6 +360,9 @@ pub(super) struct Peek {
     /// The hash of the commit that this change is of (`card_peek_commit`), none for a change of the working tree and for one of an older turn. It is read once and only read,
     /// as a turn's is: no comment goes on its lines and no piece of it goes to the index.
     pub(super) commit: Option<String>,
+    /// The two commits that this change is between (`card_peek_compare`), the first and the second as they were picked: what separates them in this file, from the first one's tree to the second's.
+    /// It is read once and only read, as a commit's is. None for every other change.
+    pub(super) compare: Option<(String, String)>,
     /// What the change that is shown comes to as one number (`Looked::print`), kept with it so that a viewed file's change is folded without
     /// its lines being read again at each frame.
     pub(super) print: Option<super::card::viewed::Print>,
@@ -380,7 +383,7 @@ pub(super) struct Peek {
 impl Peek {
     /// The change is of something that is over, an older turn or a commit, or of a file inside a submodule (its path is not a path of the project): it is only looked at.
     pub(super) fn past(&self) -> bool {
-        self.turn.is_some() || self.commit.is_some() || !self.way.outer.is_empty()
+        self.turn.is_some() || self.commit.is_some() || self.compare.is_some() || !self.way.outer.is_empty()
     }
 
     /// The folder of the project that the change is of: its own, or, for a file inside a submodule, the folder where the way in began (the change of the submodule was read there).
@@ -650,17 +653,29 @@ fn look_scoped(place: &ship::Place, root: &Path, path: &str, scope: gitops::Scop
 /// same way on another computer.
 fn look_commit(place: &ship::Place, root: &Path, oid: &str, path: &str) -> Looked {
     match ship::ask(place, root, &ship::Do::CommitPatch { oid: oid.to_string(), path: path.to_string() }) {
-        Ok(value) => {
-            let parsed = diff::parse(value.get("diff").and_then(|text| text.as_str()).unwrap_or_default());
-            if parsed.binary {
-                Looked::Said(tr!(NOT_TEXT).to_string())
-            } else if parsed.is_empty() {
-                Looked::Said(tr!(NOT_IN_LINES).to_string())
-            } else {
-                Looked::Shown(parsed)
-            }
-        }
+        Ok(value) => looked_patch(&value),
         Err(error) => Looked::Said(error.to_string()),
+    }
+}
+
+/// What separates two commits in one file, read where the project is: the lines it takes from the first one's tree to the second's. It is what `cursio git diff --from A --to B -- FILE`
+/// says, so it is read in the same way on another computer, and nothing of the folder is read or touched.
+fn look_compare(place: &ship::Place, root: &Path, from: &str, to: &str, path: &str) -> Looked {
+    match ship::ask(place, root, &ship::Do::ComparePatch { from: from.to_string(), to: to.to_string(), path: path.to_string() }) {
+        Ok(value) => looked_patch(&value),
+        Err(error) => Looked::Said(error.to_string()),
+    }
+}
+
+/// A diff that git said in `diff`, as the card shows it: the lines, or why there are none to show.
+fn looked_patch(value: &serde_json::Value) -> Looked {
+    let parsed = diff::parse(value.get("diff").and_then(|text| text.as_str()).unwrap_or_default());
+    if parsed.binary {
+        Looked::Said(tr!(NOT_TEXT).to_string())
+    } else if parsed.is_empty() {
+        Looked::Said(tr!(NOT_IN_LINES).to_string())
+    } else {
+        Looked::Shown(parsed)
     }
 }
 
@@ -1086,7 +1101,8 @@ impl Workspace {
         match self.who(cx).0 {
             Who::Here(_) if kept => Target::Agent,
             Who::One(_) | Who::Many => Target::Agent,
-            Who::Nobody if kept && self.focused_pane().is_some() => Target::Line,
+            // What separates two commits is words about commits: only the draft of an agent takes them, and no command line.
+            Who::Nobody if kept && self.focused_pane().is_some() && !self.files.card.peek.as_ref().is_some_and(|peek| peek.compare.is_some()) => Target::Line,
             _ => Target::Nowhere,
         }
     }
@@ -1501,6 +1517,7 @@ impl Workspace {
                 pile::Of::Alone => "alone".to_string(),
                 pile::Of::Turn(number) => format!("turn-{number}"),
                 pile::Of::Commit(oid) => format!("commit-{}", oid.chars().take(7).collect::<String>()),
+                pile::Of::Compare(from, to) => format!("compare-{}-{}", from.chars().take(7).collect::<String>(), to.chars().take(7).collect::<String>()),
             };
             let (read, folded) = (pile.entries.iter().filter(|entry| entry.peek.is_some()).count() + 1, pile.entries.iter().filter(|entry| entry.folded).count());
             let view = pile.view.get();
@@ -1556,6 +1573,20 @@ impl Workspace {
                         shown.hunks.len(),
                         if shown.hunks.len() == 1 { "" } else { "s" },
                         peek.commit.as_deref().unwrap_or_default().chars().take(7).collect::<String>(),
+                    )
+                }
+                // Two commits that were compared have no button, no tip and no part of the index either: only what separates them in the file.
+                Looked::Shown(shown) if peek.compare.is_some() => {
+                    let (added, removed) = shown.counts();
+                    let (from, to) = peek.compare.clone().unwrap_or_default();
+                    format!(
+                        "peek: {} {} +{added} -{removed}, {} hunk{}, compare {}..{}, read only\n",
+                        peek.path,
+                        peek.mark.letter(),
+                        shown.hunks.len(),
+                        if shown.hunks.len() == 1 { "" } else { "s" },
+                        from.chars().take(7).collect::<String>(),
+                        to.chars().take(7).collect::<String>(),
                     )
                 }
                 // A turn that is over has no button, no tip and no part of the index: only what it did to the file.
@@ -1896,6 +1927,8 @@ mod near_tests;
 // A renamed file, a change that is cut, a line that is wider than the body, and the lines that are picked and copied.
 #[cfg(all(test, feature = "offscreen"))]
 mod long_change_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod compare_add_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

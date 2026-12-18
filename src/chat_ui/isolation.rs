@@ -18,6 +18,7 @@ use super::*;
 use gpui_kit::component::Disableable as _;
 use std::rc::Rc;
 use crate::design::{Form, Shaped};
+use super::isolation_halt::{halt_lines, Halt};
 use crate::reasons::{Reason, Spot};
 
 /// The names of the two ways (the rows of the menu, and what a script reads), what the chip says of each (`Isolation::chip_words`), and the line under the
@@ -87,6 +88,8 @@ pub struct Making {
     pub stopping: bool,
     /// How long the making has gone on (`wait_ladder::Wait::Making`): the line says the seconds once they are a few.
     pub age: std::time::Duration,
+    /// The making is held at a step that did not end well: the card that says which, and the ways on, in place of the line.
+    pub halt: Option<Halt>,
 }
 
 /// What a press in the menu of the chip or under the field asks of the window.
@@ -111,6 +114,12 @@ pub enum Choice {
     /// The line that the first Task says (`COPY_NOTE`) is in a frame that the Thread draws: it was said, and the window keeps that it was. Said once for a Thread, by the first
     /// frame that has the line (the window used to count the line as said when it decided that the Thread was to say it, and a pane too low for the line never drew it).
     NoteDrawn,
+    /// `Retry` on the card of a making that is held: the step that did not end well is run again, in the same folder.
+    Retry,
+    /// `Continue` on that card: the Thread goes on in the Worktree as it is.
+    GoOn,
+    /// `Terminal` on that card: a shell of its own in the Worktree.
+    Terminal,
 }
 
 /// How the window says what the chip of a Thread says, asked at each frame: none where there is nothing to choose.
@@ -507,7 +516,15 @@ impl ChatView {
     pub(super) fn isolation_line(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let isolation = self.isolation_now(cx)?;
         match &isolation.making {
-            Some(making) => making_fits(self.starters_room()).then(|| self.isolation_making_view(making, cx)),
+            // A making that is held at a step that did not end well is a card of its own (`isolation_halt`), which gives way as the line does where the pane has no room for it; Escape then
+            // still asks for Cancel.
+            Some(making) => match &making.halt {
+                Some(halt) => {
+                    let (measure, running) = self.halt_measure(window, making, halt);
+                    halt_lines(halt, measure, running, self.starters_room()).map(|lines| self.isolation_halt_view(making, halt, lines, cx))
+                }
+                None => making_fits(self.starters_room()).then(|| self.isolation_making_view(making, cx)),
+            },
             None => {
                 let stands = isolation.note_stands() && self.note_has_room(window);
                 if stands {

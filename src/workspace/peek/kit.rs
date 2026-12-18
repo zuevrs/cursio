@@ -15,26 +15,86 @@ const MOST_SELECTED: usize = 400;
 /// What an agent is told of lines picked out of a change: the head of each hunk they are in, and the lines. Not more of them
 /// than an agent is given in one go, and of each line not more than `diff::MOST_SENT_LINE` characters.
 pub(super) fn selection_for_agent(path: &str, shown: &diff::Diff, lines: &[(usize, usize)]) -> String {
-    let mut block = String::new();
-    let (mut head, mut told, mut cut) = (None, 0, 0);
+    let block = block_of(shown, lines);
+    diff::fenced(&format!("This part of a change in `{}` (git diff):\n", diff::plain(path, diff::MOST_SENT_LINE)), block.text, block.cut)
+}
+
+/// What went into the block of a selection: its text, how many lines were cut at `diff::MOST_SENT_LINE`, and which lines (hunk and line) it holds, in order.
+struct Block {
+    text: String,
+    cut: usize,
+    went: Vec<(usize, usize)>,
+}
+
+/// The block of lines picked out of a change: the head of each hunk they are in, and the lines. Not more of them than an agent is given in one go (`MOST_SELECTED`); what is past them
+/// is said as a number.
+fn block_of(shown: &diff::Diff, lines: &[(usize, usize)]) -> Block {
+    let mut text = String::new();
+    let (mut head, mut cut) = (None, 0);
+    let mut went = Vec::new();
     for &(hunk_ix, line_ix) in lines {
         let Some(hunk) = shown.hunks.get(hunk_ix) else { continue };
         let Some(line) = hunk.lines.get(line_ix) else { continue };
-        if told == MOST_SELECTED {
+        if went.len() == MOST_SELECTED {
             break;
         }
         if head != Some(hunk_ix) {
-            block.push_str(&diff::plain(&hunk.head, diff::MOST_QUOTED));
-            block.push('\n');
+            text.push_str(&diff::plain(&hunk.head, diff::MOST_QUOTED));
+            text.push('\n');
             head = Some(hunk_ix);
         }
-        block.push_str(&diff::sent_line(line, &mut cut));
-        told += 1;
+        text.push_str(&diff::sent_line(line, &mut cut));
+        went.push((hunk_ix, line_ix));
     }
-    if lines.len() > told {
-        block.push_str(&format!("... and {} more lines\n", lines.len() - told));
+    if lines.len() > went.len() {
+        text.push_str(&format!("... and {} more lines\n", lines.len() - went.len()));
     }
-    diff::fenced(&format!("This part of a change in `{}` (git diff):\n", diff::plain(path, diff::MOST_SENT_LINE)), block, cut)
+    Block { text, cut, went }
+}
+
+/// What an agent is told of lines picked out of what separates two commits in a file: both commits whole, in the order the change goes (`from` first), the file, and the numbers of the
+/// lines on the side they belong to: a line that was taken out is a line of the first commit, one that was put in is a line of the second, and one that stands is a line of both. Only the
+/// lines that went are numbered, and a side with none is not said.
+pub(super) fn selection_between(path: &str, shown: &diff::Diff, lines: &[(usize, usize)], from: &str, to: &str) -> String {
+    let block = block_of(shown, lines);
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    for &(hunk_ix, line_ix) in &block.went {
+        let line = &shown.hunks[hunk_ix].lines[line_ix];
+        match line.side {
+            diff::Side::Context => {
+                before.extend(line.old);
+                after.extend(line.new);
+            }
+            diff::Side::Removed => before.extend(line.old),
+            diff::Side::Added => after.extend(line.new),
+            diff::Side::Note => {}
+        }
+    }
+    let mut told = format!("This part of the change in `{}` between two commits (git diff {from} {to}):\n", diff::plain(path, diff::MOST_SENT_LINE));
+    if let Some((one, runs)) = line_runs(before) {
+        told.push_str(&if one { format!("Before, in {from}: line {runs}\n") } else { format!("Before, in {from}: lines {runs}\n") });
+    }
+    if let Some((one, runs)) = line_runs(after) {
+        told.push_str(&if one { format!("After, in {to}: line {runs}\n") } else { format!("After, in {to}: lines {runs}\n") });
+    }
+    diff::fenced(&told, block.text, block.cut)
+}
+
+/// The numbers of lines as an agent reads them, in runs: `5`, `5-8`, `5, 8-9`, and whether it is one line only. None where there are none.
+fn line_runs(mut numbers: Vec<usize>) -> Option<(bool, String)> {
+    numbers.sort_unstable();
+    numbers.dedup();
+    let mut runs: Vec<String> = Vec::new();
+    let mut at = 0;
+    while at < numbers.len() {
+        let mut end = at;
+        while end + 1 < numbers.len() && numbers[end + 1] == numbers[end] + 1 {
+            end += 1;
+        }
+        runs.push(if end == at { numbers[at].to_string() } else { format!("{}-{}", numbers[at], numbers[end]) });
+        at = end + 1;
+    }
+    (!numbers.is_empty()).then(|| (numbers.len() == 1, runs.join(", ")))
 }
 
 /// What a click on a button of a card does.
@@ -277,7 +337,10 @@ impl Workspace {
         if lines.is_empty() {
             return;
         }
-        let text = selection_for_agent(&peek.path, shown, &lines);
+        let text = match peek.compare.as_ref() {
+            Some((from, to)) => selection_between(&peek.path, shown, &lines, from, to),
+            None => selection_for_agent(&peek.path, shown, &lines),
+        };
         if target == Target::Agent {
             self.send_to_agent(Send::Hunk(text), window, cx);
         } else if self.paste_into_focused_or_chat(&text, window, cx) {

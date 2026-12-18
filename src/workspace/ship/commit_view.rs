@@ -80,12 +80,14 @@ impl Workspace {
         let Some(root) = self.branch_folder_of(pane) else { return };
         if let Some(folder) = self.files.card.ship.folders.get_mut(&root) {
             folder.commit = None;
+            folder.compare = None;
+            folder.marked = None;
         }
     }
 
     /// Whether a commit is open in the Branch view of this folder.
     pub(in crate::workspace) fn branch_commit_shown(&self, root: &Path) -> bool {
-        self.files.card.ship.folders.get(root).is_some_and(|folder| folder.commit.is_some())
+        self.files.card.ship.folders.get(root).is_some_and(|folder| folder.commit.is_some() || folder.compare.is_some())
     }
 
     /// The base that a person picked to compare the branch with, for the files of the Branch scope to be read against (`Ship::picked_base`).
@@ -129,8 +131,10 @@ impl Workspace {
         if !folder.rebase(base) {
             return;
         }
-        // The page of a commit is of the commits that were shown against the old base.
+        // The page of a commit is of the commits that were shown against the old base, and so is a comparison of two.
         folder.commit = None;
+        folder.compare = None;
+        folder.marked = None;
         self.files.card.ship.stale = true;
         self.branch_tick(cx);
         cx.notify();

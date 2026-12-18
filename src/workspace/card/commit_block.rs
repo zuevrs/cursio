@@ -13,6 +13,28 @@ use crate::workspace::card::session_rows::SessionMenu;
 use crate::workspace::ship;
 use gpui_kit::Focusable as _;
 
+/// What a row of a file looks at when it is pressed in the panel: what one commit did to the file, or what separates two commits in it.
+#[derive(Clone, Copy)]
+pub(super) enum Looks<'a> {
+    Commit(&'a str),
+    Compare(&'a str, &'a str),
+}
+
+/// `Looks` kept past the frame, for the listener of a press.
+enum Opened {
+    Commit(String),
+    Compare(String, String),
+}
+
+impl Looks<'_> {
+    fn owned(self) -> Opened {
+        match self {
+            Looks::Commit(oid) => Opened::Commit(oid.to_string()),
+            Looks::Compare(from, to) => Opened::Compare(from.to_string(), to.to_string()),
+        }
+    }
+}
+
 impl Workspace {
     /// The page of the commit that a person opened in the Branch view of `root`, as the window knows it now: none where no commit is open. The head is what the graph said of the commit
     /// (a hash the graph no longer shows has its first letters and no words); `most` is how many files it lists (none: all of them).
@@ -29,7 +51,7 @@ impl Workspace {
 
     /// One file of the page: how the commit changed it (a quiet letter in the colour of its kind), its name with the folders in a fainter ink, and what it came to. In the panel
     /// a press looks at what the commit did to it (`card_peek_commit`); in the card there is no panel to look from, so the row is only a line.
-    fn commit_file_row(&self, ix: usize, file: &File, oid: &str, root: &Path, in_popover: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn commit_file_row(&self, ix: usize, file: &File, looks: Looks, root: &Path, in_popover: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let tint = match file.kind {
             Kind::Deleted => theme.danger,
@@ -43,7 +65,8 @@ impl Workspace {
         } else {
             calm::list_row(("commit-file", ix), commit_page::FILE, theme)
         };
-        let (opened_root, opened_oid, opened_path, kind) = (root.to_path_buf(), oid.to_string(), file.path.clone(), file.kind);
+        let (opened_root, opened_path, kind) = (root.to_path_buf(), file.path.clone(), file.kind);
+        let opened = looks.owned();
         let row = line
             .child(
                 div()
@@ -69,7 +92,10 @@ impl Workspace {
             )
             .children(counts_text(file.count.as_ref(), theme))
             .when(!in_popover, |row| {
-                row.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_peek_commit(&opened_root, &opened_oid, &opened_path, kind, window, cx)))
+                row.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match &opened {
+                    Opened::Commit(oid) => this.card_peek_commit(&opened_root, oid, &opened_path, kind, window, cx),
+                    Opened::Compare(from, to) => this.card_peek_compare(&opened_root, from, to, &opened_path, kind, window, cx),
+                }))
             });
         probe::named(row, move || format!("commit-file-{ix}")).into_any_element()
     }
@@ -134,7 +160,7 @@ impl Workspace {
             Body::Said(said) => block = block.child(probe::named(words(said.clone(), 11.5, theme.text_dim, edge), || "commit-said".to_string())),
             Body::Files { rows, left } => {
                 for (ix, file) in rows.iter().enumerate() {
-                    block = block.child(self.commit_file_row(ix, file, &page.oid, root, in_popover, cx));
+                    block = block.child(self.commit_file_row(ix, file, Looks::Commit(&page.oid), root, in_popover, cx));
                 }
                 if *left > 0 {
                     let text = tr_n!(*left, "{n} more file", "{n} more files");

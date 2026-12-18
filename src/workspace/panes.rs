@@ -1337,7 +1337,7 @@ impl Workspace {
     /// Forgets a pane, and its program goes the way `letting` says: ended, or kept alive by the server for a tab that was closed (`closed_kept.rs`).
     pub(super) fn drop_pane_as(&mut self, id: PaneId, letting: Letting, cx: &mut Context<Self>) {
         forget_pane_hud(&self.hud_key(id));
-        self.isolation_forget(id);
+        self.isolation_forget(id, cx);
         // A row of the update notice that follows this pane's tab says that the tab was closed (`agent_update.rs`).
         self.agent_update_pane_gone(id);
         // The tab that sets a Computer up was closed before its command ended: that end is no more waited for (`set_up_follow.rs`).

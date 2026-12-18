@@ -51,8 +51,10 @@ fn the_command_of_the_config_runs_in_the_new_worktree_before_the_thread_goes_on_
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// Mended to the new fact: a command that does not end well holds the making (`isolation/halt.rs`), and the Thread goes on in the worktree when Continue is pressed; it used to go on by
+// itself. The line that tells it, with its log, is the same.
 #[gpui_kit::test]
-fn a_command_that_does_not_end_well_is_told_with_its_log_and_the_thread_goes_on_in_the_worktree_all_the_same(cx: &mut TestAppContext) {
+fn a_command_that_does_not_end_well_is_told_with_its_log_and_the_thread_goes_on_in_the_worktree_when_it_is_told_to(cx: &mut TestAppContext) {
     let dir = world("made-command-fails");
     let app = repo(&dir.join("app"));
     let tasks = dir.join("tasks");
@@ -60,6 +62,8 @@ fn a_command_that_does_not_end_well_is_told_with_its_log_and_the_thread_goes_on_
     let said = told(cx, &scene);
     config_says(cx, &scene, "exit 3");
     make(cx, &scene, 78);
+    assert_eq!(front(cx, &scene).0, 78, "the making is held: the Thread has not gone on by itself");
+    ask(cx, &scene, 78, IsolationChoice::GoOn);
     let (pane, folder) = front(cx, &scene);
     let folder = folder.expect("the new Thread has a folder");
     assert!(pane != 78 && folder.starts_with(&tasks) && folder.join(".git").exists(), "the worktree is made and the Thread is in it: {}", folder.display());

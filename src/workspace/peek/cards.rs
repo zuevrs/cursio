@@ -35,6 +35,7 @@ fn peek_of(root: PathBuf, path: String, mark: files::Mark, state: Looked, readin
         scope,
         turn: None,
         commit: None,
+        compare: None,
         print: None,
         more: More::default(),
         find: find::Find::default(),
@@ -168,6 +169,20 @@ impl Workspace {
         self.pile_open(root.to_path_buf(), Of::Commit(oid.to_string()), entries, Some(key), window, cx);
     }
 
+    /// Opens one file of a comparison in the panel, from the page of that comparison in the Branch view: the review of what separates the two commits in each file, with the card of this file
+    /// at the top. It is read from git out of the way of the window, from the first commit's tree to the second's, and the folder is never touched. It is only looked at (see `Peek::compare`).
+    pub(in crate::workspace) fn card_peek_compare(&mut self, root: &Path, from: &str, to: &str, path: &str, kind: crate::gitops::Kind, window: &mut Window, cx: &mut Context<Self>) {
+        let key = Key { path: path.to_string(), part: 0 };
+        let entry_of = |path: &str, kind: crate::gitops::Kind, before: Option<String>| {
+            Entry::new(Src::Compare { from: from.to_string(), to: to.to_string(), path: path.to_string(), kind, before }, None)
+        };
+        let mut entries: Vec<Entry> = self.compare_files(root, from, to).map(|files| files.iter().map(|one| entry_of(&one.path, one.kind, one.from.clone())).collect()).unwrap_or_default();
+        if !entries.iter().any(|entry| entry.key() == key) {
+            entries = vec![entry_of(path, kind, None)];
+        }
+        self.pile_open(root.to_path_buf(), Of::Compare(from.to_string(), to.to_string()), entries, Some(key), window, cx);
+    }
+
     /// Opens the list `of` the project `root` with these cards, at the card with the key `target` or, with none, where the person was in it last. A list that is open already for the same
     /// project and kind is not made again: the card is only gone to. Every way into a change ends here, and the panel is where a change is looked at, so the panel is shown on its Changes tab first
     /// (`files_for_change`): a panel that is shut opens, one that shows the files turns to the changes, and the Thread beside it is covered by nothing.
@@ -288,6 +303,24 @@ impl Workspace {
                 };
                 let mut peek = peek_of(root.to_path_buf(), path.clone(), mark, state, reading, None, None);
                 peek.commit = Some(oid.clone());
+                peek
+            }
+            Src::Compare { from, to, path, kind, before } => {
+                let mark = super::super::card::commit_page::mark(*kind);
+                let (state, reading) = match self.ship_target() {
+                    Ok((place, _)) => {
+                        let (asked_root, asked_from, asked_to, asked_path) = (root.to_path_buf(), from.clone(), to.clone(), path.clone());
+                        let (kept_root, key) = (root.to_path_buf(), Key { path: path.clone(), part: 0 });
+                        let task = cx.spawn(async move |this, cx| {
+                            let looked = cx.background_executor().spawn(async move { look_compare(&place, &asked_root, &asked_from, &asked_to, &asked_path) }).await;
+                            let _ = this.update(cx, |this, cx| this.peek_read_done(&kept_root, &key, looked, cx));
+                        });
+                        (Looked::Reading, Some(task))
+                    }
+                    Err(_) => (Looked::Said(tr!(CANNOT_READ).to_string()), None),
+                };
+                let mut peek = peek_of(root.to_path_buf(), path.clone(), mark, state, reading, None, before.clone());
+                peek.compare = Some((from.clone(), to.clone()));
                 peek
             }
         }

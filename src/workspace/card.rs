@@ -106,6 +106,9 @@ pub(in crate::workspace) mod viewed;
 // The page of one commit in the Branch view (what it changed, a line for each file) and the menu of the bases that the view can be compared with: the plan, and what draws it.
 pub(in crate::workspace) mod commit_page;
 mod commit_block;
+// The page of a comparison of two commits in the Branch view: the plan, and what draws it.
+pub(in crate::workspace) mod compare_page;
+mod compare_block;
 // What a Sessions row asks of the agent that keeps the session (`Delete…`, the title), and the words that say where the agent has no method for it.
 mod session_agent;
 // The Changes tab with a diff in it: how the list and the diff share the tab, and the drawing of the two.

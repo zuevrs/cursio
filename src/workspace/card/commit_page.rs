@@ -128,11 +128,17 @@ fn age_of(time: i64, now: i64) -> Option<String> {
 
 /// What the commit came to: how many files, and how many lines where git counted them all.
 fn foot_of(changes: &Changes) -> Foot {
-    let listed = changes.files.len();
-    let counted: Vec<&Count> = changes.files.iter().filter_map(|file| file.count.as_ref()).collect();
-    let whole = changes.more == 0 && counted.len() == listed && counted.iter().all(|count| !count.binary);
+    foot_of_files(&changes.files, changes.more, changes.merge)
+}
+
+/// What a list of changed files came to, with `more` files past the ones that are listed: how many, and how many lines where git counted them all (the page of a comparison says
+/// the same as the page of a commit does).
+pub(in crate::workspace) fn foot_of_files(files: &[gitops::Changed], more: usize, merge: bool) -> Foot {
+    let listed = files.len();
+    let counted: Vec<&Count> = files.iter().filter_map(|file| file.count.as_ref()).collect();
+    let whole = more == 0 && counted.len() == listed && counted.iter().all(|count| !count.binary);
     let lines = (whole && listed > 0).then(|| counted.iter().fold((0, 0), |(added, removed), count| (added + count.added, removed + count.removed)));
-    Foot { files: listed + changes.more, lines, merge: changes.merge }
+    Foot { files: listed + more, lines, merge }
 }
 
 /// The page for a commit that was picked: the head is what the graph said of it, the rest comes from git when it has said. `most` is the number of files the page lists (none for

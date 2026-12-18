@@ -1,0 +1,217 @@
+//! A Worktree whose making stopped before its end, and the one step of it that may be tried again.
+//!
+//! The first message of a Thread that makes a Worktree (`workspace::isolation`) goes through git, the files that are carried over, the project's setup and the command that a person gave
+//! for a new Worktree. The setup and the command can fail, and so can git, and what happens next is the person's to say: nothing here runs unless it is asked to, and no step is run
+//! twice by itself. Three things are true of such a Worktree, and the window asks them of this file:
+//!
+//! * `stand` says what is at the folder where a Worktree was being made: nothing, a whole Worktree of the task, or something that git does not take for one (a making that was left
+//!   halfway). Nothing is ever removed, whichever it is.
+//! * `Seal` is what a failed step stood on: the project, the folder, the branch, the commit that the folder was on and the line that was run. `drift` says what of it is not as it was,
+//!   and `retry` runs the one step again only where nothing is: in that folder and never in another, with that line and never another, and never the steps before or after it.
+//! * `output_of` is the end of what the step said, bounded and with nothing in it that a terminal would take for a command, for the Thread to show where the step failed.
+
+use super::*;
+
+/// How many lines of what a step said are kept for the Thread to show, and how wide each is: the end of a long install is what says why it stopped.
+pub const OUTPUT_LINES: usize = 5;
+pub const OUTPUT_WIDTH: usize = 160;
+/// How much of the end of a log is read: a log of a build can be megabytes, and the last lines are all that are shown.
+const OUTPUT_READ: u64 = 16 << 10;
+
+/// Which step of the making stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// Git made the folder, or tried to. No step of it is run again from here: the first message is sent again to make a Worktree afresh.
+    Git,
+    /// The project's setup (`.cursio/worktree.toml`).
+    Setup,
+    /// The command that the person gave for a new Worktree (`worktree_made_command`).
+    Own,
+}
+
+/// What is at the folder where a Worktree was being made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stand {
+    /// Nothing is there, and git lists nothing for it.
+    Nothing,
+    /// A worktree of the project on the branch of the task: whole, and a Thread can work in it as it is. `head` is the commit it is on.
+    Whole { head: String },
+    /// Something is there that is no whole worktree of the task: a making that git did not finish, a folder that git does not list, a folder of another project or on another branch.
+    /// It is told as it is and left where it is.
+    Partial { why: String },
+}
+
+/// Whether two folders are one place, one of which may be gone: each is made whole as far as it is there (`whole`), so that a link in the path is the same on both.
+fn same_place(a: &Path, b: &Path) -> bool {
+    a == b || whole(a) == whole(b)
+}
+
+/// What stands at `path`, where a Worktree of the project `main` on `branch` was being made. Only looks: git is asked what it lists and the folder is read, and nothing is written.
+pub fn stand(main: &Path, path: &Path, branch: &str) -> Stand {
+    let there = fs::symlink_metadata(path).is_ok();
+    // The first of the worktrees is the project itself, which is no task's place.
+    let listed = list(main).ok().and_then(|all| all.into_iter().skip(1).find(|entry| same_place(&entry.path, path)));
+    let partial = |why: String| Stand::Partial { why };
+    match (there, listed) {
+        (false, None) => Stand::Nothing,
+        (false, Some(_)) => partial(tr!("git lists the folder, but it is not there").to_string()),
+        (true, None) => partial(tr!("the folder is there, but git does not list it as a worktree of the project").to_string()),
+        (true, Some(entry)) if entry.prunable => partial(tr!("git says the worktree is broken").to_string()),
+        (true, Some(entry)) if entry.branch.as_deref() != Some(branch) => match entry.branch {
+            Some(other) => partial(tr_f!("it is on {other}, not on {branch}", other = other, branch = branch)),
+            None => partial(tr_f!("it is on no branch, not on {branch}", branch = branch)),
+        },
+        (true, Some(entry)) => match git_dir_of(path) {
+            Some(_) => Stand::Whole { head: entry.head },
+            None => partial(tr!("the folder has no git folder of its own").to_string()),
+        },
+    }
+}
+
+/// What a making that git stopped left at its folder, as the end of a sentence that begins with what git said (in lower case and with no full stop, as `worktree` says things): a
+/// Worktree of this project that is there whole (the name was taken by one, and it was not touched) or what git did not finish (it was not removed). None where nothing is there.
+/// Only looks.
+pub fn left_behind(plan: &Plan, home: Option<&Path>) -> Option<String> {
+    let folder = shown(&plan.path, home);
+    match stand(&plan.project.main, &plan.path, &plan.branch) {
+        Stand::Nothing => None,
+        Stand::Whole { .. } => Some(tr_f!("{folder} is a Worktree of this project already, on {branch}, and was not touched", folder = folder, branch = plan.branch)),
+        Stand::Partial { why } => Some(tr_f!("part of a Worktree is left in {folder} ({why}), and nothing was removed", folder = folder, why = why)),
+    }
+}
+
+/// What a step that failed stood on. A retry is run only where all of it still stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seal {
+    /// The project: the first worktree of the repository.
+    pub main: PathBuf,
+    /// The checkout that the person was in, which is where the project's file of settings is read.
+    pub top: PathBuf,
+    /// The folder of the Worktree, as the system names it.
+    pub path: PathBuf,
+    pub branch: String,
+    /// The commit that the folder was on when the step failed.
+    pub head: String,
+    /// The line that was run, as the setup or the command was given.
+    pub command: String,
+    /// The name of the task.
+    pub name: String,
+}
+
+/// What a step that failed stood on, read from the Worktree as it is: none where the commit it is on cannot be read.
+pub fn seal(plan: &Plan, made: &Made, command: &str) -> Option<Seal> {
+    let head = ask(&made.path, &["rev-parse", "HEAD"]).ok()?;
+    Some(Seal {
+        main: plan.project.main.clone(),
+        top: plan.project.top.clone(),
+        path: made.path.clone(),
+        branch: made.branch.clone(),
+        head,
+        command: command.to_string(),
+        name: plan.name.clone(),
+    })
+}
+
+/// What is not as it was since a step failed. Each says that nothing is run again until it is put back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drift {
+    /// The folder of the Worktree is not there any more.
+    Folder,
+    /// The project is not the one the Worktree was made from: its folder is gone, or git does not list the Worktree among its own.
+    Project,
+    /// The folder is on another branch.
+    Branch,
+    /// The folder is on another commit.
+    Revision,
+    /// The line to run is another from the one that failed (the project's file of settings, or the command in the config, says something else now).
+    Setup,
+    /// The step that stopped has nothing to run again.
+    NoStep,
+}
+
+/// The line that `stage` would run now: the project's setup as its file says it today, or the command of the config that the window gives as `own_now`.
+fn line_now(seal: &Seal, stage: Stage, own_now: Option<&str>) -> Option<String> {
+    match stage {
+        Stage::Setup => read_settings(&seal.top).0.setup,
+        Stage::Own => own_now.map(|line| line.trim().to_string()).filter(|line| !line.is_empty()),
+        Stage::Git => None,
+    }
+}
+
+/// What is not as it was for a step of `stage` that failed on `seal`: the folder, the project, the branch, the commit and the line to run, in that order, and none where all
+/// stand. It reads and writes nothing. `own_now` is the command that the config gives for a new Worktree now.
+pub fn drift(seal: &Seal, stage: Stage, own_now: Option<&str>) -> Option<Drift> {
+    if stage == Stage::Git {
+        return Some(Drift::NoStep);
+    }
+    // The folder first: nothing else is asked of one that is gone.
+    if !fs::symlink_metadata(&seal.path).is_ok_and(|meta| meta.is_dir()) {
+        return Some(Drift::Folder);
+    }
+    if !seal.main.is_dir() || !seal.top.is_dir() {
+        return Some(Drift::Project);
+    }
+    let Ok(all) = list(&seal.main) else { return Some(Drift::Project) };
+    let Some(entry) = all.iter().skip(1).find(|entry| same_place(&entry.path, &seal.path)) else { return Some(Drift::Project) };
+    if entry.branch.as_deref() != Some(seal.branch.as_str()) {
+        return Some(Drift::Branch);
+    }
+    // The commit is asked of the folder itself, as it is now, and not of what the listing said.
+    if ask(&seal.path, &["rev-parse", "HEAD"]).map_or(true, |head| head != seal.head) {
+        return Some(Drift::Revision);
+    }
+    if line_now(seal, stage, own_now).as_deref().map(str::trim) != Some(seal.command.trim()) {
+        return Some(Drift::Setup);
+    }
+    None
+}
+
+/// Runs the step that failed again, in the folder that it failed in and with the line that it failed with: nothing is run where `drift` finds anything not as it was (the answer is
+/// that), and no other step is run. What the step did the first time stays where it is. It ends at a `Stop`, as the first run did.
+pub fn retry(seal: &Seal, stage: Stage, own_now: Option<&str>, stop: &Stop) -> Result<Setup, Drift> {
+    if let Some(moved) = drift(seal, stage, own_now) {
+        return Err(moved);
+    }
+    Ok(match stage {
+        Stage::Setup => setup(&seal.path, &seal.top, &seal.name, &seal.command, SETUP_PATIENCE, stop),
+        Stage::Own => run_own(&seal.path, &seal.top, &seal.name, &seal.command, SETUP_PATIENCE, stop),
+        Stage::Git => return Err(Drift::NoStep),
+    })
+}
+
+/// A line of what a step said, as a person reads it: no escapes of a terminal, no character that shows nothing or turns the text round, blanks trimmed, and not wider than `width`.
+/// None for a line that says nothing.
+fn clean_line(line: &str, width: usize) -> Option<String> {
+    // What a progress bar wrote before a carriage return was written over by what follows it; the escapes are found by the one grammar that the places that clean a stranger's text share
+    // (the Thread's own cleaner is not in a build without the window, which this runs in as well).
+    let written = crate::escapes::without_escapes(line);
+    let plain = written.trim_end_matches('\r').rsplit('\r').next().unwrap_or_default();
+    let shown: String = plain.chars().map(|ch| if ch == '\t' { ' ' } else { ch }).filter(|ch| !ch.is_control() && !crate::graphemes::is_unseen(*ch)).collect();
+    let shown = shown.trim();
+    (!shown.is_empty()).then(|| crate::graphemes::head(shown, width).to_string())
+}
+
+/// The last `lines` lines of what a step said, from the log that it wrote (`Setup::Failed::log`): the end of the file only is read, a line is at most `width` wide and has nothing in
+/// it that a terminal would act on, and the line that begins the log (`$ command`, which the Thread says in its own place) is left out. Where the log cannot be read there are none.
+pub fn output_of(log: &Path, lines: usize, width: usize) -> Vec<String> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let Ok(mut file) = fs::File::open(log) else { return Vec::new() };
+    let Ok(size) = file.metadata().map(|meta| meta.len()) else { return Vec::new() };
+    let cut = size > OUTPUT_READ;
+    if cut && file.seek(SeekFrom::Start(size - OUTPUT_READ)).is_err() {
+        return Vec::new();
+    }
+    let mut bytes = Vec::new();
+    if file.take(OUTPUT_READ).read_to_end(&mut bytes).is_err() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let mut all: Vec<&str> = text.lines().collect();
+    // Where the file was read from its middle, the first line is the end of one; where it was read whole, it is the command that was run.
+    if !all.is_empty() && (cut || all[0].starts_with("$ ")) {
+        all.remove(0);
+    }
+    let mut kept: Vec<String> = all.into_iter().filter_map(|line| clean_line(line, width)).collect();
+    let from = kept.len().saturating_sub(lines);
+    kept.split_off(from)
+}

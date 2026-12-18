@@ -597,6 +597,7 @@ mod left_card;
 mod list_limits_line;
 mod isolation_note;
 mod isolation_making;
+mod isolation_halt;
 mod stop_not_heard;
 mod ask_long_list;
 // A row with a line of words under its label keeps the height of both where its list scrolls (`night_ask_cards_all_agents`).

@@ -47,6 +47,10 @@ pub(in crate::workspace) struct Folder {
     turning: Option<Task<()>>,
     /// The commit that a person opened in the Branch view: its page stands in place of the view (`commit_view`).
     pub commit: Option<commit_view::Viewing>,
+    /// The two commits that a person picked to compare, the first and the second as they were picked: their page stands in place of the view (`compare_view`).
+    pub compare: Option<compare_view::Comparing>,
+    /// The commit that was picked first and waits for the second.
+    pub marked: Option<String>,
     /// The branch that a person picked to compare this one with, in place of the usual base: none where nothing was picked. A pull request has its own base, which wins.
     pub base: Option<String>,
     /// The ask for the branches of the project that the menu of the base is made from, while it is out.
@@ -71,6 +75,8 @@ impl Folder {
             armed: None,
             turning: None,
             commit: None,
+            compare: None,
+            marked: None,
             base: None,
             picking: None,
         }

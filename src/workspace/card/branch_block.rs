@@ -462,7 +462,14 @@ impl Workspace {
                 .gap(px(design::SM))
                 .cursor_pointer()
                 .lit(&theme, Lit::Chip)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.branch_commit_open(&opened_root, &opened_oid, cx)))
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    // Command (Control on a PC) picks the commit to be compared with another; a plain press opens the commit, as it always did.
+                    if crate::keymap::windows::secondary(&event.modifiers()) {
+                        this.branch_compare_press(&opened_root, &opened_oid, window, cx);
+                    } else {
+                        this.branch_commit_open(&opened_root, &opened_oid, cx);
+                    }
+                }))
                 .when(clash.is_some(), |row| row.bg(clash_tint(ground, theme)))
                 .child(gutter(plan, ix, (his_lane, theme.text_faint), dot))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(if line.fork { theme.text_faint } else { ink }).child(SharedString::from(line.subject.clone())))
@@ -481,6 +488,8 @@ impl Workspace {
                         .text_color(theme.warn)
                         .child(SharedString::from(count.to_string()))
                 }))
+                // The commit that waits for the one it is compared with says so.
+                .children((self.branch_compare_marked(root) == Some(line.oid.as_str())).then(|| probe::named(base_tag(tr!("From").to_string(), ground, theme), || "branch-compare-from".to_string())))
                 // The card says more of each commit: the base's name where the branch left it, and how long ago each was written.
                 .children(line.tag.clone().filter(|_| in_popover).map(|tag| probe::named(base_tag(tag, ground, theme), || "branch-tag".to_string())))
                 .children(line.age.clone().filter(|_| in_popover).map(|age| {
@@ -552,6 +561,10 @@ impl Workspace {
     /// laid out by that).
     pub(in crate::workspace) fn branch_panel_block(&self, root: &Path, cx: &mut Context<Self>) -> Option<(gpui_kit::AnyElement, f32)> {
         let plan = self.branch_plan_of(root, cx)?;
+        // Two commits that were picked to be compared stand in place of the view the same way, as one page of the files that differ between them (`compare_block`).
+        if let Some(page) = self.compare_page_of(root, &plan, None) {
+            return Some((self.compare_block(&page, root, false, cx), super::compare_page::height(&page)));
+        }
         // A commit that a person opened stands in place of the view, as one page that lists every file it changed (`commit_block`).
         if let Some(page) = self.commit_page_of(root, &plan, None) {
             return Some((self.commit_block(&page, root, false, cx), commit_page::height(&page)));
@@ -645,9 +658,10 @@ impl Workspace {
         let chip = (crate::scale::design(f32::from(pop.from.top())), crate::scale::design(f32::from(pop.from.bottom())));
         let tip = self.branch_conflict_tip(&root);
         // The card has the page of a commit too, with the first files of it and how many it leaves out (`commit_page::MOST_IN_CARD`).
-        let (block, high) = match self.commit_page_of(&root, &plan, Some(commit_page::MOST_IN_CARD)) {
-            Some(page) => (self.commit_block(&page, &root, true, cx), commit_page::card_height(&page)),
-            None => (self.branch_block(&plan, &root, true, tip, cx), branch_view::card_height(&plan)),
+        let (block, high) = match (self.compare_page_of(&root, &plan, Some(commit_page::MOST_IN_CARD)), self.commit_page_of(&root, &plan, Some(commit_page::MOST_IN_CARD))) {
+            (Some(page), _) => (self.compare_block(&page, &root, true, cx), super::compare_page::card_height(&page)),
+            (None, Some(page)) => (self.commit_block(&page, &root, true, cx), commit_page::card_height(&page)),
+            (None, None) => (self.branch_block(&plan, &root, true, tip, cx), branch_view::card_height(&plan)),
         };
         // A card of the anatomy (`design::card`): the corner of a panel, the floating tone and the edge, and 12 points of room all round. A
         // click on it is its own: it does not reach the layer that puts the popover away.

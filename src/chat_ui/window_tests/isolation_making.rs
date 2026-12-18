@@ -123,7 +123,7 @@ fn line_of(cx: &mut TestAppContext, isolation: Isolation) -> (f32, bool) {
 #[gpui_kit::test]
 fn the_line_of_a_worktree_in_the_making_says_its_seconds_once_they_are_a_few_and_keeps_its_cancel(cx: &mut TestAppContext) {
     let aged = |secs: u64| Isolation {
-        making: Some(IsolationMaking { words: ISOLATION_MAKING.into(), stopping: false, age: Duration::from_secs(secs) }),
+        making: Some(IsolationMaking { words: ISOLATION_MAKING.into(), stopping: false, age: Duration::from_secs(secs), halt: None }),
         ..a_project(true)
     };
     let (young, cancel_at_first) = line_of(cx, aged(0));

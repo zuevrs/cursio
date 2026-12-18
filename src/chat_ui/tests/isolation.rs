@@ -26,7 +26,7 @@ fn a_pane_with_room_has_the_chip_for_both_ways_and_a_small_one_only_for_what_is_
     assert!(!stands(&project(false, 0), true), "a Small pane has one line for the folder, the place and the agent: a Thread in the folder itself is what every Thread is");
     assert!(stands(&project(true, 0), true), "a worktree that is chosen is said even there");
     let mut making = project(false, 0);
-    making.making = Some(IsolationMaking { words: "Making the worktree".into(), stopping: false, age: std::time::Duration::ZERO });
+    making.making = Some(IsolationMaking { words: "Making the worktree".into(), stopping: false, age: std::time::Duration::ZERO, halt: None });
     assert!(stands(&making, true), "and so is a worktree that is being made");
 }
 

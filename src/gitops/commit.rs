@@ -9,7 +9,7 @@ use super::*;
 use crate::diff::Count;
 
 /// How many files one answer lists; the others are counted (`Changes::more`).
-const MOST_LISTED: usize = 400;
+pub(super) const MOST_LISTED: usize = 400;
 
 /// One file that a commit changed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,14 +50,18 @@ fn whole(root: &Path, hash: &str) -> Result<Option<Oid>, Error> {
     if ran.code == Some(1) { Ok(None) } else { Err(failure(&ran)) }
 }
 
-/// The commit that the words name, whole, and the parents it has. A hash that is no commit of the project is `NoSuchCommit`, and so is anything that is not
-/// a hash.
-fn named(root: &Path, words: &str) -> Result<(Oid, Vec<Oid>), Error> {
+/// The commit that the words name, whole. A hash that is no commit of the project is `NoSuchCommit`, and so is anything that is not a hash.
+pub(super) fn named_oid(root: &Path, words: &str) -> Result<Oid, Error> {
     let refused = || Error::NoSuchCommit { name: crate::graphemes::head(words, 200).to_string() };
     if !(7..=64).contains(&words.len()) || !words.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(refused());
     }
-    let Some(oid) = whole(root, words)? else { return Err(refused()) };
+    whole(root, words)?.ok_or_else(refused)
+}
+
+/// The commit that the words name, whole, and the parents it has (see `named_oid` for what is refused).
+fn named(root: &Path, words: &str) -> Result<(Oid, Vec<Oid>), Error> {
+    let oid = named_oid(root, words)?;
     // `OID PARENT...`: none after it is a commit with nothing before it, two or more a merge.
     let ran = git_ok(root, &["rev-list", "--parents", "-n", "1", &oid, "--"], QUICK, true, None)?;
     let parents = ran.out().split_whitespace().skip(1).map(str::to_string).collect();
@@ -78,7 +82,7 @@ fn against_first(oid: &str, parents: &[Oid], what: &[&str]) -> Vec<String> {
     args
 }
 
-fn run(root: &Path, args: &[String]) -> Result<Ran, Error> {
+pub(super) fn run(root: &Path, args: &[String]) -> Result<Ran, Error> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     git_ok(root, &args, QUICK, true, None)
 }
@@ -120,19 +124,31 @@ pub fn commit_changes(root: &Path, words: &str) -> Result<Changes, Error> {
 /// `commit_changes` with the most files it lists given: `MOST_LISTED` for the window, a few for a test of the cut.
 fn changes_within(root: &Path, words: &str, most: usize) -> Result<Changes, Error> {
     let (oid, parents) = named(root, words)?;
+    let commit = commit_of(root, &oid)?;
+    let (files, more) = files_by(root, |what| against_first(&oid, &parents, what), most)?;
+    Ok(Changes { commit, merge: parents.len() > 1, files, more })
+}
+
+/// Who made the commit `oid` (already whole, and known to be one), when, and what it says.
+pub(super) fn commit_of(root: &Path, oid: &str) -> Result<Commit, Error> {
     // The author is followed by a `<` and not by a 0x1f (`author_time_subject`).
-    let said = git_ok(root, &["log", "-n1", "--no-color", "--no-show-signature", "--encoding=UTF-8", "--format=%H%x1f%h%x1f%an%x3c%at%x1f%s%x1e", &oid, "--"], QUICK, true, None)?;
-    let commit = parse_log(&said.out()).into_iter().next().ok_or_else(|| Error::NoSuchCommit { name: oid.clone() })?;
-    let ran = run(root, &against_first(&oid, &parents, &["--name-status", "-z"]))?;
+    let said = git_ok(root, &["log", "-n1", "--no-color", "--no-show-signature", "--encoding=UTF-8", "--format=%H%x1f%h%x1f%an%x3c%at%x1f%s%x1e", oid, "--"], QUICK, true, None)?;
+    parse_log(&said.out()).into_iter().next().ok_or_else(|| Error::NoSuchCommit { name: oid.to_string() })
+}
+
+/// The files that a pair of trees differ in, by name, with the lines put in and taken out of each, and how many were left out past `most`. `command` gives the
+/// `git diff-tree` words for the form of the answer asked (`--name-status -z`, `--numstat -z`), so that what names the pair is said once.
+pub(super) fn files_by(root: &Path, command: impl Fn(&[&str]) -> Vec<String>, most: usize) -> Result<(Vec<Changed>, usize), Error> {
+    let ran = run(root, &command(&["--name-status", "-z"]))?;
     let mut all = parse_said(&ran.out());
     all.sort_by(|a, b| a.0.cmp(&b.0));
     // A list that git's output was cut in the middle of has files that nobody read: it says there are more.
     let more = all.len().saturating_sub(most).max(usize::from(ran.cut));
     all.truncate(most);
     // The lines of a file that moved are counted under the name it has now (`diff::parse_numstat`), once: the row is one.
-    let counts = if all.is_empty() { Default::default() } else { crate::diff::parse_numstat(&run(root, &against_first(&oid, &parents, &["--numstat", "-z"]))?.stdout) };
+    let counts = if all.is_empty() { Default::default() } else { crate::diff::parse_numstat(&run(root, &command(&["--numstat", "-z"]))?.stdout) };
     let files = all.into_iter().map(|(path, kind, from)| Changed { count: counts.get(&path).copied(), path, kind, from }).collect();
-    Ok(Changes { commit, merge: parents.len() > 1, files, more })
+    Ok((files, more))
 }
 
 /// The name that the file `path` had before the commit, when the commit renamed it to `path`: none for a file that was not renamed. A patch of a file that
