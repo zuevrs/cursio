@@ -26,6 +26,40 @@ const MOST_KEPT: usize = 64;
 /// The most bytes of the file that are read: what one of ours is is a few kilobytes, and a file of another kind in its place is not read to the end.
 const MOST_READ: u64 = 256 * 1024;
 
+/// What has been let go of in this process (`Versions::forget`): each program with the moment of it, counted by a clock that goes up at every one. A list that opened the file, or that began to ask a program,
+/// before that moment does not know of it, and would believe the answer that an update has made old, or put it back in the file: it asks `gone_since` before it does either.
+static LET_GO: Mutex<LetGo> = Mutex::new(LetGo { clock: 0, at: BTreeMap::new() });
+
+struct LetGo {
+    clock: u64,
+    at: BTreeMap<String, u64>,
+}
+
+/// The moment it is now, as `gone_since` counts it. A clock that cannot be read (a panic held it) says the beginning: nothing is then known to have been let go of, as before.
+fn clock() -> u64 {
+    LET_GO.lock().map_or(0, |gone| gone.clock)
+}
+
+/// Notes that `key` is let go of now. Only the latest `MOST_KEPT` are remembered: a list that began before an older one is long over.
+fn let_go(key: &str) {
+    let Ok(mut gone) = LET_GO.lock() else { return };
+    gone.clock += 1;
+    let now = gone.clock;
+    gone.at.insert(key.to_string(), now);
+    while gone.at.len() > MOST_KEPT {
+        let oldest = gone.at.iter().min_by_key(|(_, at)| **at).map(|(key, _)| key.clone());
+        match oldest {
+            Some(oldest) => gone.at.remove(&oldest),
+            None => break,
+        };
+    }
+}
+
+/// Whether `key` was let go of after the moment `since`.
+fn gone_since(key: &str, since: u64) -> bool {
+    LET_GO.lock().is_ok_and(|gone| gone.at.get(key).is_some_and(|at| *at > since))
+}
+
 /// What a program was when it said its version, and what it said.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Kept {
@@ -49,22 +83,28 @@ pub(super) struct Versions {
     file: PathBuf,
     /// What is known, and whether it is more than the file holds.
     known: Mutex<(Book, bool)>,
+    /// The moment the file was read (`clock`): what was let go of after it is not in what is known.
+    opened: u64,
 }
 
 impl Versions {
     /// What the file at `file` holds, or nothing where it is not there or is not ours to read.
     pub(super) fn open(file: &Path) -> Versions {
+        let opened = clock();
         let book = read_book(file).unwrap_or_default();
-        Versions { file: file.to_path_buf(), known: Mutex::new((book, false)) }
+        Versions { file: file.to_path_buf(), known: Mutex::new((book, false)), opened }
     }
 
     /// The version that `program` says: what was kept of it while it is still the file that said it, else what `ask` finds out (and keeps).
     /// `ask` is run with nothing held, so that the programs of one list are asked together.
     pub(super) fn version_of(&self, program: &Path, ask: impl FnOnce() -> Option<String>) -> Option<String> {
+        let asked = clock();
         let stamp = stamp_of(program);
         let key = program.to_string_lossy().into_owned();
         let now = seconds_now();
         if let Some((size, changed)) = stamp
+            // What was let go of after the file was read is not believed, whatever it held: an update has ended since.
+            && !gone_since(&key, self.opened)
             && let Ok(held) = self.known.lock()
             && let Some(kept) = held.0.programs.get(&key)
             && kept.size == size
@@ -75,7 +115,9 @@ impl Versions {
             return Some(kept.version.clone());
         }
         let version = ask();
+        // An update that ended while the program was asked may have been asked before it: the answer is told to this list and is not kept, so the next one asks again.
         if let (Some(version), Some((size, changed))) = (&version, stamp)
+            && !gone_since(&key, asked)
             && let Ok(mut held) = self.known.lock()
         {
             held.0.programs.insert(key, Kept { size, changed, asked_at: now, version: version.clone() });
@@ -95,6 +137,7 @@ impl Versions {
     /// size and the time that every version of it has), and the answer that was kept would be believed for a day.
     pub(super) fn forget(&self, program: &Path) {
         let key = program.to_string_lossy().into_owned();
+        let_go(&key);
         if let Ok(mut held) = self.known.lock()
             && held.0.programs.remove(&key).is_some()
         {
@@ -105,10 +148,12 @@ impl Versions {
     /// Puts what is known in the file when it is more than the file holds. A file that cannot be written is left as it is: the list that was
     /// just made is no worse for it.
     pub(super) fn save(&self) {
-        let Ok(held) = self.known.lock() else { return };
+        let Ok(mut held) = self.known.lock() else { return };
         if !held.1 {
             return;
         }
+        // What was let go of after the file was read is left out: this list may hold the answer that an update has made old, and the file has not got it since.
+        held.0.programs.retain(|key, _| !gone_since(key, self.opened));
         let Ok(bytes) = serde_json::to_vec(&held.0) else { return };
         let _ = crate::atomic_file::write(&self.file, &bytes, crate::atomic_file::PRIVATE);
     }
