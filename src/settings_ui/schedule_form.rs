@@ -150,7 +150,8 @@ impl Draft {
     }
 
     /// What a message makes (`schedule_make::sketch`), as the form says it: the words are what the agent is asked, the folder and the agent are the Thread's, and the time is the one that the message said. Where
-    /// it said none, the form has the time that a new Automation begins with, and holds Save until a part of When is chosen (`Drafted::time_asked`). `taken` are the names that the other Automations have.
+    /// it said none, the form has the time that a new Automation begins with, and holds Save until a part of When is chosen (`Drafted::time_asked`). `taken` are the names that the other Automations have, and the ones
+    /// that an Automation that was taken out left runs under (`SettingsView::schedule_names_held`).
     fn of_sketch(sketch: &Sketch, taken: &[String]) -> Draft {
         let agent_pick = sketch.origin.agent.clone().filter(|word| schedule_agents::is_a_binary(word)).unwrap_or_default();
         Draft {
@@ -477,10 +478,14 @@ pub(super) struct Drafted {
     pub(super) time_asked: bool,
     /// Making the message plain changed it (what shows nothing, a control character, a line break): the review says so.
     pub(super) altered: bool,
+    /// The name that the draft was given. While the field still says it, it is the form's own first draft and not the person's choice, so Save moves it clear of the names that the history holds
+    /// (`SettingsView::schedule_names_held`): the history of an Automation that was taken out is read again by a new one that is given its name.
+    pub(super) name: String,
 }
 
 impl Drafted {
-    fn of(sketch: &Sketch) -> Drafted {
+    /// What the form holds besides its fields, for the draft that `sketch` made under the name `given`.
+    fn of(sketch: &Sketch, given: &str) -> Drafted {
         let (tz, offered, unclear) = match &sketch.clock {
             Clock::Local => (None, None, None),
             Clock::Named(name) => (Some(name.clone()), Some(name.clone()), None),
@@ -494,8 +499,21 @@ impl Drafted {
             unclear,
             time_asked: sketch.asks_time(),
             altered: sketch.altered,
+            name: given.to_string(),
         }
     }
+}
+
+/// What the form held when Save was pressed, kept until the file says that it was written. A write that fails (a disk that is full, a file that cannot be changed) opens the form again as it was
+/// (`SettingsView::schedule_unsaved_back`), so that what was typed, or drafted from a message and read through, is not lost with the Save.
+pub(super) struct Unsaved {
+    editing: Option<String>,
+    draft: Draft,
+    /// What the form read when it was opened, so that a way out of it still asks `Discard what you typed?` for what no Save has kept.
+    opened: Draft,
+    zone: Zone,
+    drafted: Option<Drafted>,
+    more: bool,
 }
 
 /// What the form keeps between frames.
@@ -542,6 +560,8 @@ pub(super) struct ScheduleForm {
     opened: Draft,
     /// Whether the form asks `Discard what you typed?`: a way out of it was pressed while it held words that were not saved.
     pub(super) leaving: bool,
+    /// What the form held when Save put it away, until the write is told to have gone through or to have failed (`Unsaved`).
+    unsaved: Option<Unsaved>,
     /// What the card of the runs to come was made from and says, to be made again only when what it is made from changes (`preview`).
     card: std::cell::RefCell<Option<(preview::Made, preview::Card)>>,
     /// Each change of a field is a new frame: the lines under the time follow what is typed.
@@ -635,9 +655,15 @@ impl ScheduleForm {
             more: false,
             opened: Draft::blank(),
             leaving: false,
+            unsaved: None,
             card: std::cell::RefCell::new(None),
             _watch: watch,
         }
+    }
+
+    /// What a Save put away is let go of: the write went through (the config the window is told of is the one with the entry in it), or something else was chosen since.
+    pub(super) fn forget_unsaved(&mut self) {
+        self.unsaved = None;
     }
 
     /// Every field, for the theme to be told of.
@@ -950,17 +976,30 @@ impl SettingsView {
         if self.schedule_asks_first(cx) {
             return;
         }
-        let taken: Vec<String> = self.config.schedules.list.iter().map(|one| one.name.clone()).collect();
-        let draft = Draft::of_sketch(sketch, &taken);
+        let draft = Draft::of_sketch(sketch, &self.schedule_names_held());
         let zone = match &sketch.clock {
             Clock::Named(name) => Zone::named(name).unwrap_or_else(|_| Zone::local()),
             _ => Zone::local(),
         };
+        let given = draft.name.clone();
         self.schedules.open = None;
         self.schedule_open_form(None, draft, zone, window, cx);
-        self.schedules.form.drafted = Some(Drafted::of(sketch));
+        self.schedules.form.drafted = Some(Drafted::of(sketch, &given));
         self.bring_into_sight(Page::Schedules, "schedule-form-name");
         cx.notify();
+    }
+
+    /// The names that a new Automation is not given by a draft: those of the Automations that are there, and those of the Automations that were taken out and left runs in the history. The history is kept by
+    /// name, so a new Automation under the name of one that was taken out would be shown with that one's last run and counts, and its next time would be told from them (`Due now`, for a time that came before it
+    /// was made). The history that has not been read yet holds none.
+    fn schedule_names_held(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.config.schedules.list.iter().map(|one| one.name.clone()).collect();
+        for run in &self.schedules.history {
+            if !names.contains(&run.schedule) {
+                names.push(run.schedule.clone());
+            }
+        }
+        names
     }
 
     fn schedule_open_form(&mut self, editing: Option<String>, draft: Draft, zone: Zone, window: &mut Window, cx: &mut Context<Self>) {
@@ -971,6 +1010,8 @@ impl SettingsView {
         form.editing = editing;
         form.base = base;
         form.drafted = None;
+        // A form that is opened is the person's now: what an earlier Save put away is not put back over it.
+        form.unsaved = None;
         // The card of the runs to come that an earlier form made is not this form's: what it says of what changes is told against the entry that THIS form opened on.
         *form.card.borrow_mut() = None;
         form.zone = zone;
@@ -1077,12 +1118,38 @@ impl SettingsView {
                 if let Some(drafted) = &self.schedules.form.drafted {
                     fields.tz = drafted.tz.clone();
                     fields.machine = drafted.computer.clone();
+                    // The name that the form made is moved clear of an Automation that was taken out and left its runs under it, as the draft was where the history was read before it was made: the
+                    // history may have come after. A name that the person changed is theirs.
+                    if fields.name == drafted.name {
+                        fields.name = free_name(&fields.name, &self.schedule_names_held());
+                    }
                 }
                 Pick::AddSchedule(fields)
             }
         };
+        // The form is put away for the write, and kept until the write is told: a file that cannot be written puts it back as it was (`schedule_unsaved_back`).
+        let form = &self.schedules.form;
+        let unsaved = Unsaved { editing: form.editing.clone(), draft, opened: form.opened.clone(), zone: form.zone.clone(), drafted: form.drafted.clone(), more: form.more };
         self.schedule_close_form(window, cx);
+        self.schedules.form.unsaved = Some(unsaved);
         self.pick(pick, cx);
+    }
+
+    /// The write of a Save did not go through: the form that was put away for it is open again with what it held, the words that were typed and, for a draft from a message, what it asks and where it runs, and
+    /// a way out of it still asks before it throws them away. What the config says is as it was, and the page says why (`fail`, told by the shell right after). Nothing happens where no Save is waiting for the
+    /// write, or where a form is open already.
+    pub(crate) fn schedule_unsaved_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(unsaved) = self.schedules.form.unsaved.take() else { return };
+        if self.schedules.form.open {
+            return;
+        }
+        let Unsaved { editing, draft, opened, zone, drafted, more } = unsaved;
+        self.schedule_open_form(editing, draft, zone, window, cx);
+        let form = &mut self.schedules.form;
+        form.drafted = drafted;
+        form.opened = opened;
+        form.more = more;
+        cx.notify();
     }
 
     /// Why a Save of a change would write over what the form was not opened on: the Automation changed, or was taken out, after the form opened (a hand on the file, another window, an agent's card that was said yes

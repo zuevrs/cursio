@@ -1913,6 +1913,8 @@ impl SettingsView {
         self.browser.look_again();
         self.chosen = chosen;
         self.problem = None;
+        // The file that the window is told of was written: a Save of the form of an Automation that waited for it is done.
+        self.schedules.form.forget_unsaved();
         self.look_at_ssh_hosts(cx);
         if agent_changed {
             // A computer that the file now points somewhere else is not the one that was asked: what was known of it, and what is on its way to it, goes.
@@ -2700,6 +2702,10 @@ impl SettingsView {
 
     fn pick(&mut self, pick: Pick, cx: &mut Context<Self>) {
         self.problem = None;
+        // A choice that is no Save of the form of an Automation leaves no Save to be put back where the write of another fails.
+        if !matches!(pick, Pick::AddSchedule(_) | Pick::UpdateSchedule { .. }) {
+            self.schedules.form.forget_unsaved();
+        }
         // A look that is picked is kept by the window, which wears it: what was only tried is no more, so Escape does not come to take it off.
         if matches!(pick, Pick::Theme(_) | Pick::ThemeLight(_) | Pick::ThemeDark(_)) {
             self.tried_look = None;

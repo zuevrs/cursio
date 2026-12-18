@@ -110,6 +110,7 @@ mod computers_step;
 mod theme_try;
 // An Automation drafted from a message of a Thread, what a change shows and the history that a row counts: the form asks what the message leaves unsaid, and nothing is written but by Save.
 mod schedule_draft;
+mod schedule_save;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Spot {

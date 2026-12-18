@@ -2112,7 +2112,11 @@ impl Shell {
         if let Err(problem) = config_edit::save(changes) {
             eprintln!("cursio: {problem}");
             let said = problem.clone();
-            self.in_settings_window(cx, |settings, _, cx| settings.fail(said, cx));
+            // A Save of the form of an Automation that waited for this write is not lost with it: the form is put back as it was, under the line that says why.
+            self.in_settings_window(cx, |settings, window, cx| {
+                settings.fail(said, cx);
+                settings.schedule_unsaved_back(window, cx);
+            });
             if let Some(sheet) = &self.customize {
                 sheet.update(cx, |sheet, cx| sheet.fail(problem.clone(), cx));
             }
