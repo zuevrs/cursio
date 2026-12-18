@@ -154,6 +154,12 @@ fn one_line(text: &str) -> String {
     clean.split_whitespace().map(|word| word.chars().filter(|ch| !ch.is_control()).collect::<String>()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
+/// Whether `text` is carried whole: on the one line that it is told on it is no longer than `MOST_LETTERS` letters. A keeper that takes words in asks this before it keeps them, so that what it keeps
+/// is never what `pick` refuses, and never what it must leave out to keep a hand-off going.
+pub fn fits(text: &str) -> bool {
+    one_line(text).chars().count() <= MOST_LETTERS
+}
+
 /// What is wrong with the records that apply, in words, where something is: the keeper is held to what it promised, and nothing is mended in its place.
 fn fault_of(applying: &[Record]) -> Option<String> {
     if applying.len() > MOST_RECORDS {

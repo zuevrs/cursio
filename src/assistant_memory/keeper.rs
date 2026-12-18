@@ -9,13 +9,16 @@
 //! - WHICH: only what a person said yes to (a proposal is inert), and only what is for all of the assistant's work in the Project: a decision narrowed to one agent is left out, because a hand-off
 //!   says the account of the agent that takes the work and not which agent it is.
 //! - HOW MANY: at most `MOST_RECORDS`, rules first and then the ones changed last, and none that `recall` would refuse (empty, or longer than `MOST_LETTERS` once its words are made one line): one such
-//!   record would stop every hand-off, so it is left out here instead of being cut.
+//!   record would stop every hand-off, so it is left out here instead of being cut. A decision is not written that way (`words::clean` asks `recall::fits`), so only a file from elsewhere has one.
 //! - HOW IT BINDS: a decision that a person marked as a rule is a `Constraint` and the others are `Memory`. The number of its revision is the one that the decision has, so a changed decision is another
 //!   revision to a card that was made from the old one.
 //! - WHERE IT CAME FROM: told as the agent, the Thread's id and its name, and the link is `Stale` always: a passage of a Thread is found by what it said, which the number of a message that is kept here
 //!   is not, so no link is offered from a hand-off. The card of the assistant is where that number takes a person back.
 //!
 //! Where the assistant is gone, put away, or no longer allowed in the Project, nothing is told and nothing is removed: the decisions wait for the assistant to be back.
+//!
+//! Where the decisions cannot be read (a newer Cursio saved them, or the file is held), or the assistants cannot while something is kept for the Project, it is not known what must be kept: the keeper
+//! says why instead of an empty list, and the hand-off is stopped (`Picked::unread`), where an empty list would let a rule that was written down go untold without a word.
 
 use super::record::{Decision, Reach as Narrowed};
 use super::scope::{Standing, standing};
@@ -48,14 +51,25 @@ impl Keeper for Decided {
     fn read(&self, ask: &Ask) -> Result<Vec<Record>, Unread> {
         // A Project that is not known is never guessed: nothing of a Project applies.
         let Some(project) = ask.project.as_ref() else { return Ok(Vec::new()) };
+        // A file that cannot be read is not an empty one: what it holds may be a rule, so the hand-off says so and stops, and does not go on as if nothing were kept.
+        let book = self.memory.read();
+        if let Some(fault) = book.found().forbids_writing() {
+            return Err(Unread { why: fault.to_string() });
+        }
+        // Where nothing was said yes to for this Project there is nothing to tell, and which assistant is its own does not matter.
+        if !book.all().iter().any(|one| &one.project == project && one.is_accepted()) {
+            return Ok(Vec::new());
+        }
         let assistants = self.assistants.read();
+        if let Some(fault) = assistants.found().forbids_writing() {
+            return Err(Unread { why: fault.to_string() });
+        }
         let mut own = assistants.active().filter(|one| matches!(&one.scope, Scope::Project { project: owned } if owned == project));
         let (Some(owner), None) = (own.next(), own.next()) else { return Ok(Vec::new()) };
         let owner = owner.id.clone();
         if standing(&assistants, &owner, project) != Standing::Live {
             return Ok(Vec::new());
         }
-        let book = self.memory.read();
         let mut mine: Vec<&Decision> = book.of(&owner, project).filter(|one| one.is_accepted() && one.reach == Narrowed::Project).collect();
         mine.sort_by(|a, b| b.required.cmp(&a.required).then_with(|| b.changed.cmp(&a.changed)).then_with(|| b.made.cmp(&a.made)).then_with(|| a.id.cmp(&b.id)));
         let nothing_left_out = BTreeSet::new();

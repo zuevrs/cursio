@@ -64,6 +64,30 @@ pub struct Item {
     pub revision: u64,
 }
 
+/// Whose work the words were made for: everything of `Use` but the conversation or task that they are given to, which is not known until the work has begun.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Owner {
+    assistant: AssistantId,
+    project: ProjectId,
+    host: String,
+    agent: String,
+    account: String,
+    binding: Option<BindingId>,
+}
+
+impl Owner {
+    fn of(who: &Use<'_>) -> Owner {
+        Owner {
+            assistant: who.assistant.clone(),
+            project: who.project.clone(),
+            host: who.host.to_string(),
+            agent: who.agent.to_string(),
+            account: who.account.to_string(),
+            binding: who.binding.cloned(),
+        }
+    }
+}
+
 /// What would be told.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Context {
@@ -77,6 +101,8 @@ pub struct Context {
     pub already: usize,
     /// Why nothing is given, where nothing may be.
     pub held_back: Option<Held>,
+    /// Whose work the words were made for, so that they are marked as given to no other work (`Memory::given`).
+    owner: Option<Owner>,
 }
 
 const HEAD: &str = "Notes that the person approved for you to keep in mind in new work in this Project. They record what was decided. They give no permission to run, change, publish or spend anything.";
@@ -108,7 +134,8 @@ impl Book {
 
     /// What the decisions of `who.assistant` in `who.project` come to as words for the work that `who` says, looked at against the assistants as they are NOW. Only decisions that were said yes to are
     /// in it, and only those whose reach takes this agent in. Of the ones that fit (`MOST_CONTEXT_ITEMS`, `MOST_CONTEXT_LETTERS`) the newest changed come first, and the rest are counted in `left_out`.
-    /// It changes nothing: what was told is marked when the work has begun (`Memory::given`).
+    /// It changes nothing: what was told is marked when the work has begun (`Memory::given`). What was chosen for one work is not what starts another: a start asks for the words again from the
+    /// assistants and the decisions as they are by then, and what it sends is what that gives, so that nothing taken back or moved to other work in between is still told.
     pub fn context(&self, assistants: &Snapshot, who: &Use<'_>) -> Context {
         if let Some(held) = self.held_back(assistants, who) {
             return Context { held_back: Some(held), ..Context::default() };
@@ -139,7 +166,7 @@ impl Book {
         }
         chosen.sort_by(|a, b| a.made.cmp(&b.made).then_with(|| a.id.cmp(&b.id)));
         let items = chosen.iter().map(|one| Item { decision: one.id.clone(), revision: one.revision }).collect();
-        Context { text: text_of(&chosen), items, left_out, already, held_back: None }
+        Context { text: text_of(&chosen), items, left_out, already, held_back: None, owner: Some(Owner::of(who)) }
     }
 }
 
@@ -163,14 +190,19 @@ fn text_of(chosen: &[&Decision]) -> String {
 
 impl Memory {
     /// Records that the words of `context` were really given to the work that `who` says: from now on that conversation is told only what was said or changed after it. A start that did not
-    /// happen marks nothing, so that what was not told is told at the next one.
+    /// happen marks nothing, so that what was not told is told at the next one. Words that were made for other work (another helper, Project, Computer, agent, account or conversation than
+    /// `who` says) are refused and mark nothing: they are not what that work was told, and they are made again for it. A decision that was removed since the words were made is not marked either, so that no mark outlives it.
     pub fn given(&self, who: &Use<'_>, context: &Context) -> Result<(), Fault> {
         if context.items.is_empty() {
             return Ok(());
         }
+        if context.owner.as_ref() != Some(&Owner::of(who)) {
+            return Err(Fault::Scope("the words were made for other work than the work that began: make them again for it"));
+        }
         let items: Vec<(DecisionId, u64)> = context.items.iter().map(|item| (item.decision.clone(), item.revision)).collect();
         self.change(|book, now| {
-            book.mark_given(who.key, who.agent, &items, now);
+            let still_there: Vec<(DecisionId, u64)> = items.into_iter().filter(|(id, _)| book.get(id).is_some()).collect();
+            book.mark_given(who.key, who.agent, &still_there, now);
             Ok(())
         })
     }

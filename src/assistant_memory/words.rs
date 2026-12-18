@@ -66,6 +66,10 @@ pub fn clean(raw: &str) -> Result<String, Fault> {
     if graphemes::clusters(&text).filter(|(_, cluster)| *cluster != "\n").count() > MOST_TEXT {
         return Err(Fault::Text(format!("the words have more than {MOST_TEXT} letters")));
     }
+    // A hand-off counts what it carries as letters of one line, which is more than the clusters of a script that joins letters, and a line break between two lines is a space there.
+    if !crate::handoff::recall::fits(&text) {
+        return Err(Fault::Text(format!("the words have more than {MOST_TEXT} letters once they are on one line")));
+    }
     Ok(text)
 }
 
