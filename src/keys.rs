@@ -19,7 +19,7 @@ pub enum Event {
     Release,
 }
 
-/// The keys whose press went to the text and not to the program as a key, for a program that hears of releases. What a pane leaves to the input method (an accent that waits for its letter, the
+/// The keys whose press the program was not told of as a key, for a program that hears of releases: the press went to the text, or the pane took it for itself, or the system kept it. What a pane leaves to the input method (an accent that waits for its letter, the
 /// letter that it made, the space that ended one, what AltGr types, a letter of another alphabet) tells the program of no key, so the release of such a key is told of none either. The release says
 /// what the key says once the layout is done with the press (an `a` for the `â`, a Space for the `^`, the `q` of an AltGr that was let go before the key), and told, it would be the release of a key
 /// that the program never heard was pressed.

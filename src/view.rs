@@ -368,7 +368,7 @@ pub struct TerminalView {
     pub bar: HistoryBar,
     /// Text an input method is composing and has not committed yet.
     pub marked_text: Option<String>,
-    /// The keys whose press went to the text on a PC, for the release of each (`keys::TextKeys`).
+    /// The keys whose press the program was not told of on a PC (the text had it, the pane took it for itself, the system kept it), for the release of each (`keys::TextKeys`).
     text_keys: keys::TextKeys,
     /// Where the input method's caret is inside what it composes, in UTF-16 units (the end, when it said nothing).
     marked_caret: usize,
@@ -1056,6 +1056,12 @@ impl TerminalView {
 
     /// A key as the program is to read it (`key_down`, with the swap of Control and Command already taken back when the file says so).
     fn key_down_read(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        // A press is a key that the program was not told of, until the end of this says that it was: the pane takes keys for itself, the system keeps some and the text has the rest, and the release
+        // of a key that none of these told of is no key's to tell (`text_keys`). A repeat says nothing new of the press that it repeats.
+        let mode = self.mode(cx);
+        if !event.is_held {
+            self.remember_press(&event.keystroke, true, mode);
+        }
         // Alt-F4, Alt-Space, Alt-Escape and Control-Escape are Windows': left alone, the system closes the window, opens its menu, goes to the next window or opens the Start menu.
         if crate::keymap::windows::left_to_the_system(&event.keystroke.key, &event.keystroke.modifiers) {
             return;
@@ -1125,7 +1131,6 @@ impl TerminalView {
         }
         let keystroke = &event.keystroke;
         let modifiers = &keystroke.modifiers;
-        let mode = self.mode(cx);
 
         // While text is being composed the keys are the input method's, and the system hands them to it first: one that
         // gets here was declined by it, and is not the program's either. Escape ends the composition. A chord with
@@ -1261,8 +1266,8 @@ impl TerminalView {
         keys::option_is_alt(key, keystroke)
     }
 
-    /// What became of a press, for its release (`text_keys`): on a PC, a program that hears of releases is told of none for a key whose press went to the text, and a key that it was told of is
-    /// no longer one that went there.
+    /// What became of a press, for its release (`text_keys`): on a PC, a program that hears of releases is told of none for a key whose press it was not told of (it went to the text, the pane took it for
+    /// itself or the system kept it), and a key that it was told of is no longer one that it was not.
     fn remember_press(&mut self, keystroke: &gpui_kit::Keystroke, left_to_text: bool, mode: TermMode) {
         if crate::os_words::windows_keys() && mode.contains(TermMode::REPORT_EVENT_TYPES) {
             self.text_keys.pressed(&keystroke.key, left_to_text);

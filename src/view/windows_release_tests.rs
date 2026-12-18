@@ -221,3 +221,92 @@ fn alt_with_the_key_that_types_a_sign_is_the_escape_and_the_key_in_a_pane_of_a_p
     let told: Vec<Vec<u8>> = steps.iter().map(|(_, bytes)| bytes.as_bytes().to_vec()).collect();
     assert_eq!(sent(&pane, cx), told);
 }
+
+/// A press with no character, by the name of its key.
+fn key(name: &str, modifiers: Modifiers) -> Keystroke {
+    Keystroke { modifiers, key: name.to_string(), key_char: None }
+}
+
+/// What an input method composes (`marked_text`), or nothing when it is done: while it has text, the keys are its own.
+fn compose(pane: &Pane, cx: &mut TestAppContext, text: Option<&str>) {
+    cx.update(|cx| pane.view.update(cx, |view, _| view.marked_text = text.map(str::to_string)));
+}
+
+#[gpui_kit::test]
+fn the_release_of_a_press_that_the_pane_took_for_itself_is_told_to_nobody(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 7410, false);
+    pane.print(cx, EVERY_KEY);
+    let shift = || Modifiers { shift: true, ..Modifiers::none() };
+    let alt = || Modifiers { alt: true, ..Modifiers::none() };
+    // What the pane takes for itself is no key that the program was told of: the paging keys with Shift scroll the history, the keys of an input method that composes are its own, and Alt-F4 is the system's
+    // (the pane leaves it alone). The release of each is no key's that the program was told of either, however the pane is when the key is let go.
+    let rows = [
+        ("Shift-PageUp scrolls the history", key("pageup", shift()), true, None),
+        ("Shift-End goes to the newest row", key("end", shift()), true, None),
+        ("Escape ends what an input method composes", key("escape", Modifiers::none()), true, Some("ni")),
+        ("an input method declined a letter", typing("a", "a"), true, Some("ni")),
+        ("Alt-F4 is the system's", key("f4", alt()), false, None),
+    ];
+    for (what, keystroke, by_the_pane, composing) in &rows {
+        compose(&pane, cx, *composing);
+        assert_eq!(press(&pane, cx, keystroke, false, false), *by_the_pane, "{what}: whether the pane takes the press");
+        compose(&pane, cx, None);
+        let before = sent(&pane, cx);
+        assert!(!release(&pane, cx, keystroke), "{what}: the release is told to nobody");
+        assert_eq!(sent(&pane, cx), before, "{what}: nothing was sent for the release");
+    }
+}
+
+#[gpui_kit::test]
+fn the_keys_that_the_pane_would_take_are_told_with_their_releases_when_the_program_has_the_screen(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 7411, false);
+    // The program is on the screen of its own, where it asks for its keyboard flags again (they are those of the screen): the paging keys are its own, with the release of each.
+    pane.print(cx, "\x1b[?1049h");
+    pane.print(cx, EVERY_KEY);
+    let paging = key("pageup", Modifiers { shift: true, ..Modifiers::none() });
+    assert!(press(&pane, cx, &paging, false, false), "the pane takes the press of a key that is the program's");
+    assert!(release(&pane, cx, &paging), "and its release");
+    let told = sent(&pane, cx);
+    assert_eq!(told.len(), 2, "a press and a release, and these were: {told:?}");
+    let (pressed, released) = (String::from_utf8_lossy(&told[0]).to_string(), String::from_utf8_lossy(&told[1]).to_string());
+    assert!(!pressed.contains(":3"), "the first is the press: {pressed:?}");
+    assert!(released.contains(":3"), "the second is the release: {released:?}");
+}
+
+#[gpui_kit::test]
+fn a_dead_key_and_a_layout_switch_around_a_key_that_the_pane_takes_tell_the_program_of_the_keys_that_are_its_own_and_of_no_other(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 7412, false);
+    pane.print(cx, EVERY_KEY);
+    let paging = key("pageup", Modifiers { shift: true, ..Modifiers::none() });
+    assert!(!press(&pane, cx, &typing("^", "^"), false, true), "the dead key goes on to the text");
+    assert!(!release(&pane, cx, &typing("^", "^")), "and its release is no key's");
+    assert!(press(&pane, cx, &paging, false, false), "the pane scrolls");
+    assert!(!release(&pane, cx, &paging), "and tells of no release");
+    // The layout is switched: the key of `a` types `ф` (text), and then an `a` of English is told, with its release.
+    assert!(!press(&pane, cx, &typing("a", "\u{444}"), false, false), "ф goes to the text");
+    assert!(!release(&pane, cx, &typing("a", "a")), "and its release is no key's");
+    assert!(press(&pane, cx, &typing("a", "a"), false, false), "an `a` of English is told");
+    assert!(release(&pane, cx, &typing("a", "a")), "with its release");
+    assert_eq!(sent(&pane, cx), vec![b"\x1b[97u".to_vec(), b"\x1b[97;1:3u".to_vec()]);
+}
+
+#[gpui_kit::test]
+fn a_repeat_of_a_key_says_nothing_new_of_the_press_that_it_repeats(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 7413, false);
+    pane.print(cx, EVERY_KEY);
+    let a = typing("a", "a");
+    // A key that was told, and an input method that starts to compose while it is held: the repeat is the input method's, and the program was told of the press, so it is told of the release.
+    assert!(press(&pane, cx, &a, false, false), "the press is told");
+    compose(&pane, cx, Some("ni"));
+    assert!(press(&pane, cx, &a, true, false), "the repeat is the input method's");
+    compose(&pane, cx, None);
+    assert!(release(&pane, cx, &a), "the release of a key that the program was told of");
+    assert_eq!(sent(&pane, cx), vec![b"\x1b[97u".to_vec(), b"\x1b[97;1:3u".to_vec()]);
+    // A key that the input method took, held down and let go: told to nobody, from its press to its release.
+    compose(&pane, cx, Some("ni"));
+    assert!(press(&pane, cx, &a, false, false), "the input method has the press");
+    assert!(press(&pane, cx, &a, true, false), "and the repeat");
+    compose(&pane, cx, None);
+    assert!(!release(&pane, cx, &a), "and its release is told to nobody");
+    assert_eq!(sent(&pane, cx).len(), 2, "nothing more was sent");
+}
