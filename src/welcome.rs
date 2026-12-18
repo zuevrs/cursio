@@ -306,7 +306,8 @@ pub fn mark_seen() {
     mark_seen_in(&config::data_dir());
 }
 
-fn mark_seen_in(folder: &Path) {
+/// Notes in `folder` that it was shown (a start with a data folder of its own is told so by the one that made it).
+pub(crate) fn mark_seen_in(folder: &Path) {
     let _ = std::fs::create_dir_all(folder);
     let _ = std::fs::write(marker_in(folder), "1\n");
 }

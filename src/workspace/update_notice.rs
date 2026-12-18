@@ -525,6 +525,9 @@ pub(super) struct Notice {
     pub(super) programs: crate::mac_install::Programs,
     /// What the last start of a new build left when it did not come up: the version that was tried and the sentence of the card. It is shown once, on the row of that version (`see_stopped`).
     pub(super) stopped: Option<(String, String)>,
+    /// The version that a restart was last begun into, while no window of its build has worked since (`update_tried`): the switch does not start that version by itself again, so that a build that
+    /// does not come up is not tried over and over. A press of the card's button is the person's own word and goes on. None for a window that is no person's (a test's, a script's).
+    pub(super) tried: Option<String>,
     /// The update from the window that a press of `Update` began, and how far it has got (`update_window.rs`).
     pub(super) inside: Option<super::update_window::Inside>,
     /// The shell of the quick terminal's panel, once the shell has made one: a program that runs in it ends with the restart, so the card asks about it first (`Workspace::set_panel_shell`).
@@ -586,6 +589,7 @@ impl Default for Notice {
             mac_why: None,
             programs: crate::mac_install::Programs::system(),
             stopped: None,
+            tried: crate::update_tried::read(),
             inside: None,
             panel: None,
             in_sight: true,
@@ -1119,10 +1123,10 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Whether the window brings in and starts a new build of Cursio by itself (`update_auto`): the switch (`Config::install_updates`, on unless the file says `false`) is on and `Later` has not held
-    /// it back for this launch. What `Update when idle` asks is the person's own word and goes on whatever this says.
+    /// Whether the window brings in and starts a new build of Cursio by itself (`update_auto`): the switch (`Config::install_updates`, on unless the file says `false`) is on, `Later` has not held
+    /// it back for this launch, and the version that waits is not one that a restart was begun into and whose build has not worked since (`update_tried`). What `Update when idle` asks is the person's own word and goes on whatever this says.
     pub(super) fn update_goes_by_itself(&self) -> bool {
-        self.config.install_updates && !self.update.later
+        self.config.install_updates && !self.update.later && !self.update.tried_holds()
     }
 
     /// The button of a row: what its action does, and the card and the list are put away (the mark stays until the version that runs is

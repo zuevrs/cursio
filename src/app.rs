@@ -129,6 +129,14 @@ pub fn run() {
         // start by double-click has no console to show it in (`os_console` lets it go), so there only the log has it (`win_git`).
         crate::win_git::look_at_start();
     }
+    // Before anything of the person's is read (the settings, the layout, a plugin), this start is written down against its build. The third start of a build whose last two never got to a working
+    // window offers a way out first, and where the person chooses another start than this one, this one ends here (`launch_record`, `recovery`).
+    if let crate::launch_record::Begin::Offer(offer) = crate::launch_record::begin() {
+        match crate::recovery::offer(offer) {
+            crate::recovery::Then::End => return,
+            crate::recovery::Then::Start => crate::launch_record::begin_anyway(),
+        }
+    }
     // The looks that came from other terminals (`cursio import`) and those a person wrote by hand are read before anything is dressed in one.
     for problem in theme::custom::reload(&crate::import::schemes_dir()) {
         eprintln!("cursio: a look in the folder of looks: {problem}");
@@ -270,6 +278,9 @@ pub fn run() {
         if !scripted {
             cx.on_app_quit(|_| {
                 crate::window_log::ended();
+                // The window ends by the person's choice: a start that has not been shown to work is not held against its build, and the folder of a safe start goes (`launch_record`, `recovery`).
+                crate::launch_record::quit_by_choice();
+                crate::recovery::end_safe_start();
                 async {}
             })
             .detach();
@@ -426,6 +437,18 @@ pub fn run() {
             // The Threads are given to the index of Spotlight a little after the start, and again whenever the list has changed (`spotlight.rs`, b2583).
             #[cfg(target_os = "macos")]
             crate::spotlight::keep(cx);
+        }
+        // A window that has stood for a while and whose program still turns has worked: its build is not on trial any longer. The end of the wait is carried out by the window's own thread, so a window
+        // that hangs never gets there (`launch_record`).
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(crate::launch_record::HEALTHY_AFTER).await;
+            crate::launch_record::healthy();
+            crate::update_tried::reached();
+        })
+        .detach();
+        // A window that was started safe (`recovery`) says so once, as a line that goes away by itself.
+        if let Some(words) = crate::recovery::safe_notice() {
+            shell.update(cx, |shell, cx| shell.local().update(cx, |workspace, cx| workspace.tell_to_read(words.to_string(), cx)));
         }
         // Where the session server could not be reached the programs end with the window, and the window says so once (`connect_or_inside`).
         if let Some(why) = no_server.as_deref() {

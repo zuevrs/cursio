@@ -316,7 +316,8 @@ pub(super) fn hear<'a>(server: &Server, pane: &'a Pane, file: &pty::Master, buff
 
 // ---- the other side of the turn: the file's leftover and the flag --------------------------------------------------
 
-/// What `--resume-formats` says: which layouts of the file this build reads, the language of the wire that it speaks and its own version and build, as one line of JSON. The server that is asked to turn into a program asks it
+/// What `--resume-formats` says: which layouts of the file this build reads, the language of the wire that it speaks, the layout of the saved tabs that it reads and writes (`state_version`: a way back to
+/// a build is offered only when that build says it) and its own version and build, as one line of JSON. The server that is asked to turn into a program asks it
 /// first, and does not put a program over itself that does not answer. A build that cannot take a server over (Windows) says layout 0.
 pub fn formats_line() -> String {
     #[cfg(unix)]
@@ -326,6 +327,7 @@ pub fn formats_line() -> String {
     serde_json::json!({
         "format": format,
         "wire": wire::VERSION,
+        "state_version": crate::config::STATE_VERSION,
         "version": env!("CARGO_PKG_VERSION"),
         "build": crate::build_stamp::build(),
     })

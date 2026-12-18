@@ -92,7 +92,7 @@ const WINDOW: &[&str] = &[
     "key_repeat",
     // The repaint of the window when an answer that it keeps came in on a thread of its own.
     "kept_wake",
-    "keymap", "keys", "launch_reveal", "layers", "lines", "links",
+    "keymap", "keys", "launch_record", "launch_reveal", "layers", "lines", "links",
     "list_memory", "logging", "luau_window", "mac_install", "machines", "macos", "mark", "model_line", "mouse",
     "notices", "notify", "open_paths", "os_identity", "os_recycle", "os_sound", "os_taskbar", "palette", "panel",
     "pc_setup", "pdf_pages", "pebble", "picture_cache", "privacy", "probe", "proc_list", "progress_bar",
@@ -100,7 +100,7 @@ const WINDOW: &[&str] = &[
     "railplan", "railstatus",
     // The reads of a folder that may stand still, made on another thread so that the window keeps drawing: it takes the window's background executor (`gpui_kit`), and is built only with a window.
     "read_later",
-    "reason", "recent_paths", "region", "region_ui", "remark_picture", "remark_ui", "replay",
+    "reason", "recent_paths", "recovery", "region", "region_ui", "remark_picture", "remark_ui", "replay",
     "replay_ui", "resize_settle", "restart_impact", "row_verbs", "runs_inbox", "scale", "scroll_direction", "search", "secure_input", "selection_look",
     "services", "session", "session_notes", "session_snooze", "settings_search", "settings_ui", "shell", "sidebar", "sidebar_nest",
     "sidebar_text", "sideways", "size_note", "speech", "spelling", "spend_read", "spotlight", "ssh_ask_ui", "statusbar", "storage",
@@ -109,7 +109,7 @@ const WINDOW: &[&str] = &[
     // What the window's text system remembers of what the text engine said about lines: it stands in front of the engine that the window's platform gives (`gpui_kit`), and is built only with a window.
     "text_memo",
     "theme", "theme_editor_ui", "this_computer", "thread_title", "thumb", "tray",
-    "tsp_cards_view", "tsp_view", "uninstall", "version_info", "view", "voice", "welcome_ui", "wheel", "whole_letters", "widgets",
+    "tsp_cards_view", "tsp_view", "uninstall", "update_tried", "version_info", "view", "voice", "welcome_ui", "wheel", "whole_letters", "widgets",
     "window_capture", "windows", "words_running", "work_motion", "workspace",
 ];
 

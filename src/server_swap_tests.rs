@@ -56,6 +56,7 @@ fn what_this_build_says_it_reads_is_what_the_look_at_a_program_wants() {
     let said: serde_json::Value = serde_json::from_str(&line).expect("one line of JSON");
     assert_eq!(said["format"], FORMAT);
     assert_eq!(said["wire"], wire::VERSION);
+    assert_eq!(said["state_version"], crate::config::STATE_VERSION);
     assert_eq!(said["version"], env!("CARGO_PKG_VERSION"));
     assert!(said["build"].is_string(), "{line}");
     assert!(!line.contains('\n'), "one line");

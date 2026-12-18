@@ -126,6 +126,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/pty.rs", 1, "shell", "`spawn_shell` runs the shell that its caller chose for the pane"),
     ("src/quicklook/fetch.rs", 1, "find", "`fetch_with` asks the `curl` that `fetch` passes, which is `agents::on_path(\"curl\")`, for the one web address that a person pointed at and asked Quick Look to show, and saves the page in a folder of its own for the panel"),
     ("src/quicklook.rs", 1, "root", "`start` runs `/usr/bin/qlmanage -p` on a Mac, the system's own program for its Quick Look panel, with the absolute paths of files that are there"),
+    ("src/recovery.rs", 1, "own", "`show` runs this program itself (`current_exe`) once, with one line of what to offer in its environment, and waits for the choice that the card it shows ends with"),
+    ("src/recovery/safe.rs", 1, "own", "`start` runs this program itself (`current_exe`) once, on a data folder of its own that is empty and without plugins: in the place of this process on a Unix, beside it on Windows"),
     ("src/region.rs", 2, "root", "`ask_to_record` runs `/usr/bin/open` and `take` the `/usr/sbin/screencapture` that `capture_command` names"),
     ("src/remote.rs", 3, "remote", "`ssh_command`, `exec_with` and `connect_with` run the `program` that their callers pass, which is `remote::program()`"),
     // Mended to the new fact: `make_zip` is the zip of `write`, and where there is no `zip` a Windows PC has the `tar.exe` that it brings, which writes a zip for a name that ends in `.zip`.

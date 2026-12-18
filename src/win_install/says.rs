@@ -72,6 +72,11 @@ pub fn version_of(program: &Path) -> Result<String, String> {
     Ok(said.strip_prefix("cursio ").unwrap_or(&said).trim().to_string())
 }
 
+/// What the program at `program` says to `--resume-formats`: the one line of JSON that a session server asks of the build that it turns into (`server_swap::formats_line`).
+pub fn formats_of(program: &Path) -> Result<String, String> {
+    says(program, "--resume-formats")
+}
+
 /// What a build says of itself: which version it is, and the number of the language it speaks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Said {

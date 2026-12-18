@@ -202,6 +202,14 @@ mod mac_install;
 // What a restart of the window would end, one item at a time, and whether the person was shown each of them: the card of the update is the one caller.
 #[cfg(any(feature = "gui", test))]
 mod restart_impact;
+// Whether a build has had a window that worked, written down at each start before anything of the person's is loaded, and the way out that is offered for a build that never gets to one: `app::run` is the one caller.
+#[cfg(any(feature = "gui", test))]
+mod launch_record;
+#[cfg(any(feature = "gui", test))]
+mod recovery;
+// The version that a restart was begun into, so that a build that never worked is not started again by itself: the card of the update is the one caller.
+#[cfg(any(feature = "gui", test))]
+mod update_tried;
 mod win_git;
 mod win_help;
 mod transfer;
@@ -1411,6 +1419,11 @@ fn list_panes() {
 
 #[cfg(feature = "gui")]
 fn run_app() {
+    // The card of the offer (`recovery`) is this program started again by a start that is held back: it is no start of Cursio, takes no claim on the home and is no one's second window.
+    if recovery::is_offer_window() {
+        recovery::offer_window();
+        return;
+    }
     // Windows: a console that was made for the window alone (a double-click, a shortcut, `start`) is let go of before anything else, so that no console
     // window stands beside the app; one that a person typed the program into stays that terminal's (`os_console`). The verbs never come here.
     #[cfg(windows)]

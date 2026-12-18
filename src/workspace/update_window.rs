@@ -31,6 +31,8 @@ mod mac;
 mod mac_tests;
 #[cfg(test)]
 mod leave_tests;
+#[cfg(test)]
+mod hold_tests;
 
 use super::asleep_watch::{FromLog, from_log};
 // How long after the card asked a press is taken for the answer: the time to read the line, which every question that the same press answers has (`confirm.rs`).
@@ -218,6 +220,23 @@ impl Notice {
     /// The update from the window that is about the version of this row: none for any other row, and none for another version.
     pub(super) fn inside_of(&self, row: &Newer) -> Option<&Inside> {
         self.inside.as_ref().filter(|inside| row.action == Action::InWindow && inside.version == row.newest)
+    }
+
+    /// Whether the version that waits is the one that a restart was begun into and whose build has not had a working window since (`update_tried`): the switch leaves it to a press.
+    pub(super) fn tried_holds(&self) -> bool {
+        self.record.newer_than(&self.installed).is_some_and(|newest| crate::update_tried::blocks(self.tried.as_deref(), newest))
+    }
+
+    /// The restart into `version` is about to begin: it is written down first, so that a build that does not come up is not started again by itself.
+    pub(super) fn tried_mark(&mut self, version: &str) {
+        crate::update_tried::mark(version);
+        self.tried = crate::update_tried::read();
+    }
+
+    /// The restart did not begin after all.
+    pub(super) fn tried_clear(&mut self) {
+        crate::update_tried::clear();
+        self.tried = None;
     }
 }
 
@@ -559,9 +578,14 @@ impl Workspace {
         }
         // The new build asks the window that runs to come forward before it opens its own (Windows, b1929): this one, going, says no (`open_door::leaving`).
         crate::open_door::leaving(true);
+        // The version is written down before the new build is started, and taken out again where it does not start (`update_tried`).
+        if let Some(version) = self.update.inside.as_ref().map(|inside| inside.version.clone()) {
+            self.update.tried_mark(&version);
+        }
         match beside::start(install) {
             Ok(()) => cx.emit(WorkspaceEvent::Quit),
             Err(words) => {
+                self.update.tried_clear();
                 crate::open_door::leaving(false);
                 self.update_inside_failed(words, cx);
             }
@@ -628,6 +652,22 @@ pub(super) fn may_go(switch: bool, in_sight: bool, asked: bool, busy: bool) -> b
 
 /// How often the window looks again for a quiet moment, where something waits for one: the work that `Update when idle` waits for, and the work of a window that the switch let go of.
 const IDLE_LOOK: Duration = Duration::from_secs(2);
+
+/// How much longer than `IDLE_LOOK` the wall clock must say a wait took for the computer to have been away meanwhile (asleep, or the window frozen): a look is two seconds, so twenty is a sleep.
+const WAKE_GAP: Duration = Duration::from_secs(20);
+
+/// Whether the computer was away between `began` and `now`, by the wall clock, which goes on while it sleeps where the clock that the wait is made on does not. A clock put back says no.
+pub(super) fn woke_between(began: std::time::SystemTime, now: std::time::SystemTime) -> bool {
+    now.duration_since(began).is_ok_and(|gap| gap >= WAKE_GAP)
+}
+
+/// A look's wait that began at `began` has ended: where the computer was away meanwhile, the person is just back at it, which counts as a key pressed (`touch`), so that the new build waits out
+/// `AWAY_AFTER` again before it is started, and what holds it back is looked at anew by the look that follows.
+fn note_wake(began: std::time::SystemTime) {
+    if woke_between(began, std::time::SystemTime::now()) {
+        touch();
+    }
+}
 
 /// How long the person must have left the keys and the mouse alone before the new build is started: a person who pressed a key or clicked in the last minutes is at work in Cursio, even where this
 /// window cannot be seen (another window of Cursio, or a quick terminal over it). `Config::install_updates` and the template say it in words, and `update_busy_tests` holds the two together.
@@ -890,7 +930,9 @@ impl Workspace {
     /// The switch waits for a quiet moment and nothing says when one comes: the window looks again in a few seconds. The task is kept with the update, which lets go of it when the update starts or stops.
     fn update_auto_look_again(&mut self, cx: &mut Context<Self>) {
         let task = cx.spawn(async move |this, cx| {
+            let began = std::time::SystemTime::now();
             cx.background_executor().timer(IDLE_LOOK).await;
+            note_wake(began);
             let _ = this.update(cx, |this, cx| this.update_auto(cx));
         });
         if let Some(inside) = self.update.inside.as_mut() {
@@ -975,6 +1017,10 @@ impl Workspace {
 
     /// `Cancel` on the card while it waits: the look stops, and the card has its buttons again.
     pub(super) fn update_idle_cancel(&mut self, cx: &mut Context<Self>) {
+        // A wait that the person ends is not carried on behind their back by the switch: the start is held back for this launch, as `Later` holds it.
+        if self.update.when_idle.is_some() {
+            self.update.later = true;
+        }
         self.update.when_idle = None;
         self.update.idle_for = Quiet::Everything;
         cx.notify();
@@ -984,7 +1030,9 @@ impl Workspace {
     fn update_idle_watch(&mut self, cx: &mut Context<Self>) {
         self.update.when_idle = Some(cx.spawn(async move |this, cx| {
             loop {
+                let began = std::time::SystemTime::now();
                 cx.background_executor().timer(IDLE_LOOK).await;
+                note_wake(began);
                 if this.update(cx, |this, cx| this.update_auto(cx)).is_err() {
                     break;
                 }

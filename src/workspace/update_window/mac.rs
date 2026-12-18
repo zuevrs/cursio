@@ -117,9 +117,14 @@ impl Workspace {
         } else {
             self.save_now(cx);
         }
+        // The version is written down before the new app is opened, and taken out again where it does not start (`update_tried`).
+        self.update.tried_mark(version);
         match mac_install::start(&self.update.programs, &root, app, version, &replaced) {
             Ok(()) => cx.emit(WorkspaceEvent::Quit),
-            Err(words) => self.update_mac_put_back(&root, app, version, &replaced, words, cx),
+            Err(words) => {
+                self.update.tried_clear();
+                self.update_mac_put_back(&root, app, version, &replaced, words, cx);
+            }
         }
     }
 

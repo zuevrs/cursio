@@ -11872,3 +11872,19 @@ The same event came {n} more time and was left alone	То же событие п
 {n} run did not report its cost, and that is not the same as nothing	{n} запуск не сообщил свою стоимость, а это не то же самое, что «ничего»	{n} запуска не сообщили свою стоимость, а это не то же самое, что «ничего»	{n} запусков не сообщили свою стоимость, а это не то же самое, что «ничего»
 The card is not open	Карточка не открыта
 Nothing wakes an assistant in this window yet	В этом окне ассистентов пока ничто не будит
+# src/recovery/window.rs
+Cursio did not finish starting the last times	Cursio не успел запуститься в последние разы
+That did not work: {why}.	Не получилось: {why}.
+A plugin, or the tabs that were put back, may be the cause. Nothing that you saved has been changed.	Причиной может быть плагин или восстановленные вкладки. Ничего из сохранённого вами не изменено.
+Cursio {version} is kept on this computer and can read what you saved. Close this window to start as usual.	Cursio {version} хранится на этом компьютере и прочтёт то, что вы сохранили. Закройте это окно, чтобы запуститься как обычно.
+Close this window to start as usual.	Закройте это окно, чтобы запуститься как обычно.
+Start without plugins or tabs	Запустить без плагинов и вкладок
+Go back to the earlier version	Вернуться к прежней версии
+# src/recovery.rs
+there is no earlier version that was checked	нет проверенной прежней версии
+# src/recovery/safe.rs
+Started without plugins or your saved tabs. Quit and open Cursio again to get them back.	Запущено без плагинов и сохранённых вкладок. Выйдите и откройте Cursio снова, чтобы вернуть их.
+# src/recovery/back.rs
+the earlier version can no longer be checked	прежнюю версию больше нельзя проверить
+the earlier version could not be made current: {why}	прежняя версия не стала текущей: {why}
+{words}. The earlier version was not started	{words}. Прежняя версия не запущена
