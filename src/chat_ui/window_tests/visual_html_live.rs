@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+// A comment on an element of the page: the pill, the element that is clicked, its picture, and a pick that is stale.
+mod comment;
+
 type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
 
 /// An answer with `pages` pages of HTML in it, each a visual of its own (the sources differ, so each is a visual of its own to the window).

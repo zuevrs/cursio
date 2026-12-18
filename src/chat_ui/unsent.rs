@@ -406,8 +406,10 @@ impl ChatView {
         let again = sent.trace.again.saturating_add(1);
         let (words, chips, files) = (sent.words.clone(), sent.chips.clone(), sent.files.clone());
         let items_before = self.terminal.read(cx).chat().map_or(0, |log| log.items.len());
+        // The pictures that stood in the words go in their places again: the labels and the order of the files are told from the chips that were kept (`placing.rs`).
+        let told = placing::said_by_chips(&words, &chips, &files);
         self.keep_request(sent.trace.origin, attempt, words.clone(), chips, files.clone(), again, cx);
-        let taken = self.tell_followed(&chat::Input::Say { text: with_indent(&words), files }, attempt, cx);
+        let taken = self.tell_followed(&chat::Input::Say { text: with_indent(&told.text), files: told.files }, attempt, cx);
         if !taken {
             // The line did not take it (the Thread says why, in its own note): the old record is still the only one, and the card stays.
             self.let_go_of_request(attempt, cx);

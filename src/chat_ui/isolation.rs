@@ -556,14 +556,13 @@ impl ChatView {
     /// without measuring them, and the program drops what is too long and tells nobody, so the person would be left with a worktree and no message. The words
     /// and the files stay in the field and the choice of the worktree stays, and the Thread says why with the line that every other door says
     /// (`NotSentTooLong`), as a quiet note: a red one ends the room and the chip with it, and the cut words would then go to the agent in the folder itself.
-    pub(super) fn isolation_takes(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+    pub(super) fn isolation_takes(&mut self, text: &str, files: &[String], cx: &mut Context<Self>) -> bool {
         let Some(isolation) = self.isolation_now(cx).filter(|isolation| isolation.worktree) else { return false };
         if isolation.making.is_none() {
-            let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
-            if first_message_too_long(text, &files) {
+            if first_message_too_long(text, files) {
                 self.quiet_once(Reason::NotSentTooLong.at(Spot::Note), cx);
             } else {
-                cx.emit(ChatEvent::Isolation(Choice::Make { words: text.to_string(), files }));
+                cx.emit(ChatEvent::Isolation(Choice::Make { words: text.to_string(), files: files.to_vec() }));
             }
         }
         true

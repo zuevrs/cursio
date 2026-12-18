@@ -101,6 +101,11 @@ pub(crate) trait Host {
     fn close(&self, key: Key);
     /// What the views told since the last time.
     fn take(&self) -> Vec<(Key, Event)>;
+    /// Runs `source` in the view of `key`, in the world of its own that the page's scripts cannot see or answer (the watch's); nothing where there is no such view.
+    fn script(&self, key: Key, source: &str);
+    /// Asks the view of `key` for a picture of `rect` (the corner, then the size, in points of the view from its top left corner). It comes back as `Event::Shot`: a PNG, or nothing where the view
+    /// could not make one.
+    fn snapshot(&self, key: Key, rect: [f64; 4]);
 }
 
 /// What the book knows of one visual.
@@ -116,6 +121,20 @@ struct Entry {
     visible: bool,
     /// When the card last put its view, for choosing which hidden view is let go of first.
     seen: Instant,
+    /// A comment on an element of this page is being made (`comment`).
+    pick: Option<Picking>,
+}
+
+/// What a visual is doing for a comment on one of its elements: its page is pointed at, and the picture of what was pointed at is waited for.
+pub(crate) struct Picking {
+    /// The word that the pick script puts in each of its messages (`native::pick`): a message without it is none of this pick's.
+    pub(crate) nonce: String,
+    /// The Thread whose draft takes what is picked.
+    pub(crate) view: WeakEntity<ChatView>,
+    /// The script is on in the page. It ends by itself at the click of a person who does not hold Shift.
+    pub(crate) pointing: bool,
+    /// A picture of what was picked was asked for and has not come.
+    pub(crate) shooting: bool,
 }
 
 #[derive(Default)]
@@ -183,6 +202,7 @@ fn watch(key: Key, watcher: fence::Watcher, window: Option<u64>) {
             opening: false,
             visible: false,
             seen: Instant::now(),
+            pick: None,
         });
         if !entry.watchers.iter().any(|held| held.same(&watcher)) {
             entry.watchers.push(watcher);
@@ -306,6 +326,7 @@ fn open(host: Rc<dyn Host>, key: Key, page: &html::Page, window: &mut Window, cx
             Some(oldest) => {
                 if let Some(entry) = book.entries.get_mut(&oldest) {
                     entry.opened = false;
+                    entry.pick = None;
                 }
                 Room::Evict(oldest)
             }
@@ -410,16 +431,21 @@ pub(crate) fn pump(window: u64, cx: &mut App) {
     let Some(host) = live_host(window) else { return };
     let heard = host.take();
     if !heard.is_empty() {
-        hear(&host, heard, Instant::now(), cx);
+        hear(window, &host, heard, Instant::now(), cx);
     }
 }
 
-fn hear(host: &Rc<dyn Host>, heard: Vec<(Key, Event)>, now: Instant, cx: &mut App) {
-    let (mut measure, mut redraw, mut close) = (Vec::new(), Vec::new(), Vec::new());
+fn hear(window: u64, host: &Rc<dyn Host>, heard: Vec<(Key, Event)>, now: Instant, cx: &mut App) {
+    let (mut measure, mut redraw, mut close, mut picks) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     BOOK.with(|book| {
         let mut book = book.borrow_mut();
         for (key, event) in heard {
             let Some(entry) = book.entries.get_mut(&key) else { continue };
+            // What a pick said, and the picture of what it picked, are read after the book is let go of: they reach into a Thread's draft.
+            if matches!(event, Event::Picked(_) | Event::Shot(_)) {
+                picks.push((key, event));
+                continue;
+            }
             match entry.live.hear(event, now) {
                 Change::Nothing => {}
                 Change::Drawn => redraw.extend(entry.watchers.iter().cloned()),
@@ -427,6 +453,7 @@ fn hear(host: &Rc<dyn Host>, heard: Vec<(Key, Event)>, now: Instant, cx: &mut Ap
             }
             if entry.opened && entry.live.stopped().is_some() {
                 entry.opened = false;
+                entry.pick = None;
                 close.push(key);
             }
         }
@@ -436,6 +463,61 @@ fn hear(host: &Rc<dyn Host>, heard: Vec<(Key, Event)>, now: Instant, cx: &mut Ap
     }
     fence::remeasure(measure, cx);
     fence::redraw(redraw, cx);
+    for (key, event) in picks {
+        super::comment::heard(window, key, event, cx);
+    }
+}
+
+// ---- a comment on an element -------------------------------------------------------------------------------------------------
+
+/// Starts a pick in the visual `key` for the Thread `view`: `script` is run in the world of the page's view that its own scripts cannot see, and from then on what the script says is read (`heard`).
+/// False where the visual has no view in this window now, or one that is stopped, or already has a pick.
+pub(crate) fn begin_pick(window: u64, key: Key, view: WeakEntity<ChatView>, nonce: String, script: &str) -> bool {
+    let Some(host) = live_host(window) else { return false };
+    let begun = BOOK.with(|book| match book.borrow_mut().entries.get_mut(&key) {
+        Some(entry) if entry.opened && entry.window == window && entry.live.stopped().is_none() && entry.pick.is_none() => {
+            entry.pick = Some(Picking { nonce, view, pointing: true, shooting: false });
+            true
+        }
+        _ => false,
+    });
+    if begun {
+        host.script(key, script);
+    }
+    begun
+}
+
+/// Whether a pick is on in the visual (its card's pill is lit): the page is pointed at, or the picture of what was picked is waited for.
+pub(crate) fn picking(key: Key) -> bool {
+    BOOK.with(|book| book.borrow().entries.get(&key).is_some_and(|entry| entry.pick.is_some()))
+}
+
+/// Reads or changes what the pick of a visual holds; none where it has no pick.
+pub(crate) fn with_pick<R>(key: Key, then: impl FnOnce(&mut Picking) -> R) -> Option<R> {
+    BOOK.with(|book| book.borrow_mut().entries.get_mut(&key).and_then(|entry| entry.pick.as_mut()).map(then))
+}
+
+/// Ends the pick of a visual: its page is told to stop pointing, and a picture that comes after is not kept. Whether there was a pick.
+pub(crate) fn end_pick(window: u64, key: Key) -> bool {
+    let had = BOOK.with(|book| book.borrow_mut().entries.get_mut(&key).and_then(|entry| entry.pick.take()).is_some());
+    if had && let Some(host) = live_host(window) {
+        host.script(key, crate::browser::native::pick::STOP);
+    }
+    had
+}
+
+/// Runs a script in a visual's view (`comment` asks).
+pub(crate) fn script_in(window: u64, key: Key, source: &str) {
+    if let Some(host) = live_host(window) {
+        host.script(key, source);
+    }
+}
+
+/// Asks a visual's view for a picture of `rect` (`comment` asks); false where the window has no host.
+pub(crate) fn shoot(window: u64, key: Key, rect: [f64; 4]) -> bool {
+    let Some(host) = live_host(window) else { return false };
+    host.snapshot(key, rect);
+    true
 }
 
 /// The silence of the pages that are on the screen is looked at: a page that has said nothing for as long as it may is stopped, its view is let go of and its card says so. A
@@ -455,12 +537,14 @@ pub(crate) fn tick(window: u64, now: Instant, cx: &mut App) -> bool {
                 // process, and the card makes it again when it is shown.
                 if now.saturating_duration_since(entry.seen) > html::HIDDEN_FOR {
                     entry.opened = false;
+                    entry.pick = None;
                     close.push(*key);
                 } else {
                     entry.live.shown_again(now);
                 }
             } else if entry.live.check(now) {
                 entry.opened = false;
+                entry.pick = None;
                 close.push(*key);
                 measure.extend(entry.watchers.iter().cloned());
             }
@@ -493,11 +577,16 @@ pub(crate) fn sentinel() -> AnyElement {
 pub(crate) fn settle(window: &mut Window) {
     let id = window.window_handle().window_id().as_u64();
     let Some(host) = live_host(id) else { return };
+    let mut stale = Vec::new();
     BOOK.with(|book| {
         let mut book = book.borrow_mut();
         let Book { entries, placed_now, .. } = &mut *book;
         for (key, entry) in entries.iter_mut().filter(|(_, entry)| entry.window == id) {
             entry.visible = placed_now.contains(key);
+            // A pick is of the page that is on the screen: a card that was scrolled away, or replaced by another page, ends it.
+            if !entry.visible && entry.pick.take().is_some() {
+                stale.push(*key);
+            }
         }
         placed_now.retain(|key| entries.get(key).is_none_or(|entry| entry.window != id));
         if entries.len() > ENTRIES_MOST {
@@ -508,6 +597,9 @@ pub(crate) fn settle(window: &mut Window) {
             }
         }
     });
+    for key in stale {
+        host.script(key, crate::browser::native::pick::STOP);
+    }
     host.settle(window);
 }
 
@@ -560,6 +652,9 @@ pub(crate) mod seam {
         pub(crate) said: RefCell<Vec<(Key, Event)>>,
         /// Why the next `open` fails, when a test wants it to.
         pub(crate) refuse_open: RefCell<Option<String>>,
+        /// What was run in a view's own world, and what was asked of a view for a picture.
+        pub(crate) scripts: RefCell<Vec<(Key, String)>>,
+        pub(crate) shots: RefCell<Vec<(Key, [f64; 4])>>,
     }
 
     impl Host for Stub {
@@ -587,6 +682,14 @@ pub(crate) mod seam {
 
         fn take(&self) -> Vec<(Key, Event)> {
             self.said.borrow_mut().drain(..).collect()
+        }
+
+        fn script(&self, key: Key, source: &str) {
+            self.scripts.borrow_mut().push((key, source.to_string()));
+        }
+
+        fn snapshot(&self, key: Key, rect: [f64; 4]) {
+            self.shots.borrow_mut().push((key, rect));
         }
     }
 }

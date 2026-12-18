@@ -2108,6 +2108,14 @@ pub fn link_keeps_address(command: &[String]) -> bool {
     product_of(command) != Some(crate::sessions::Product::Omp)
 }
 
+/// Whether the agent reads the words and the pictures of a prompt in the order that they were sent, so that a picture that stands between two paragraphs reaches the model between
+/// them. Only the adapters that were read for it say yes: Claude Code's keeps the order of the blocks it is given, and so does Codex's (its prompt is turned into the model's input one
+/// block after the other). omp joins the words of the blocks and collects the pictures apart, so the order is lost there; for an agent that was not read the answer is no, and its prompt is
+/// the words with the label of each picture in them and the pictures after, in the order that the labels count.
+pub fn interleaves_media(command: &[String]) -> bool {
+    product_of(command).is_some_and(|product| product == crate::sessions::Product::Claude || product == crate::sessions::Product::Codex)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2125,6 +2133,16 @@ mod tests {
         assert_eq!(said(serde_json::json!({ "totalMatches": 1, "totalFiles": 1 })), "1 match in 1 file");
         assert_eq!(said(serde_json::json!({ "totalMatches": 12, "totalFiles": 2 })), "12 matches in 2 files");
         assert_eq!(said(serde_json::json!({ "totalDiagnostics": 1, "totalFiles": 3 })), "1 diagnostic in 3 files");
+    }
+
+    #[test]
+    fn only_the_adapters_that_were_read_for_the_order_of_their_blocks_are_given_pictures_between_words() {
+        let line = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+        assert!(interleaves_media(&line(&["claude-agent-acp"])));
+        assert!(interleaves_media(&line(&["npx", "-y", "@agentclientprotocol/codex-acp@2.13.0"])));
+        assert!(!interleaves_media(&line(&["omp", "acp"])), "omp joins the words of the blocks and takes the pictures apart");
+        assert!(!interleaves_media(&line(&["/opt/fake/agent", "--acp"])), "an agent that was not read is not guessed at");
+        assert!(!interleaves_media(&[]));
     }
 
     #[test]

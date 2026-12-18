@@ -207,7 +207,8 @@ const PICK_JS: &str = r#"(function () {
     });
     on('click', function (e) {
       swallow(e);
-      if (e.button !== 0) { return; }
+      // A click that the page made up with a script of its own is not the person's: only a real one picks.
+      if (e.button !== 0 || e.isTrusted === false) { return; }
       var el = at(e.clientX, e.clientY);
       if (!el) { return; }
       P.last = el;
@@ -277,6 +278,27 @@ fn script_saying(post: &str, nonce: &str, edge: &str, fill: &str, ink: &str) -> 
 
 /// The script that ends a pick and keeps the numbered outlines.
 pub const STOP: &str = "(function(){var s=window.__cursioPickState;if(s&&s.alive){s.stop();}})();";
+
+/// What is run in the page's world before the picture of an element of the page is made (`chat_ui::visual::comment`): every field that could hold a secret (a password, a card, a one-time code, a key or a token, by its type, its
+/// `autocomplete` and its words) is hidden, and so is what the pick itself draws over the page (its outline stays on while Shift is held), and what was hidden is kept to give back. A field
+/// is never read here, only hidden; the script keeps nothing in the page's own world.
+#[cfg(any(target_os = "macos", test))]
+pub const SHOT_MASK: &str = r#"(function(){var W=window,S='__cursioShotMask';if(W[S]){return;}var hit=[];
+var re=/pass|secret|token|api[-_ ]?key|otp|one[-_ ]?time|card|cvv|cvc|ssn|iban|account[-_ ]?number|private/i;
+var sensitive=function(el){var t=String(el.getAttribute('type')||'').toLowerCase(),a=String(el.getAttribute('autocomplete')||'').toLowerCase();
+if(t==='password'||t==='hidden'){return true;}
+if(/^(cc-|one-time-code|new-password|current-password)/.test(a)){return true;}
+return re.test([el.name,el.id,el.getAttribute('aria-label'),el.getAttribute('placeholder')].join(' '));};
+var list=[];try{list=document.querySelectorAll('input,textarea,select,[contenteditable]');}catch(e){}
+for(var i=0;i<list.length&&i<400;i++){var el=list[i];if(sensitive(el)){hit.push([el,el.style.getPropertyValue('visibility'),el.style.getPropertyPriority('visibility')]);el.style.setProperty('visibility','hidden','important');}}
+var P=W.__cursioPickState;if(P&&P.host){hit.push([P.host,P.host.style.getPropertyValue('visibility'),P.host.style.getPropertyPriority('visibility')]);P.host.style.setProperty('visibility','hidden','important');}
+W[S]=hit;})();"#;
+
+/// What gives back what `SHOT_MASK` hid.
+#[cfg(any(target_os = "macos", test))]
+pub const SHOT_UNMASK: &str = r#"(function(){var W=window,S='__cursioShotMask',hit=W[S];if(!hit){return;}
+for(var i=0;i<hit.length;i++){try{hit[i][0].style.setProperty('visibility',hit[i][1],hit[i][2]);}catch(e){}}
+W[S]=null;})();"#;
 
 /// The script that numbers the element picked last (the chip it went to the prompt as).
 #[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]

@@ -225,7 +225,7 @@ impl PictureViewer {
     }
 
     /// The point of the picture that the pointer is on, for a sheet that shows it.
-    fn point_under(&self, at: gpui_kit::Point<Pixels>) -> Option<((f32, f32), (u32, u32))> {
+    pub(super) fn point_under(&self, at: gpui_kit::Point<Pixels>) -> Option<((f32, f32), (u32, u32))> {
         let frame = self.frame()?;
         Some((at_picture(frame, self.place, self.offset_from_middle(at)), frame.pixels))
     }

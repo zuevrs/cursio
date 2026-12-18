@@ -67,13 +67,46 @@ impl ChatView {
     }
 
     /// Writes an edit of the words of the field as ONE step of undo: the range that it replaces is selected, the new words take its place, and the selection that it asks for is
-    /// made.
+    /// made. Where a picture stands in the replaced words it is left where it stands and only what lies between the chips is written (`chip_gaps`), which takes a step of undo for
+    /// each piece, since the field cannot write words with a chip between them as one.
     pub(super) fn write_edit(&mut self, edit: &prompt_marks::Edit, window: &mut Window, cx: &mut Context<Self>) {
+        let gaps = self.chip_gaps(edit, cx);
         self.composer.update(cx, |field, cx| {
-            field.set_selected_range(edit.range.clone(), cx);
-            field.replace(edit.insert.clone(), window, cx);
+            match gaps {
+                // From the end, so that the places of the pieces before are still the places that they were asked for at.
+                Some(pieces) => {
+                    for (range, words) in pieces.into_iter().rev() {
+                        field.set_selected_range(range, cx);
+                        field.replace(words, window, cx);
+                    }
+                }
+                None => {
+                    field.set_selected_range(edit.range.clone(), cx);
+                    field.replace(edit.insert.clone(), window, cx);
+                }
+            }
             field.set_selected_range(edit.select.clone(), cx);
         });
+    }
+
+    /// What `edit` writes where it does not reach the chips that stand in the words it replaces, as the places in the field and the words for each (`inline_media::pieces_around`). None where
+    /// no picture stands in them (the chip of a file or a mention is written over with the rest, and Undo gives it back), or one is cut by them, or the chips are not found again in the new
+    /// words: the whole range is replaced then.
+    fn chip_gaps(&self, edit: &prompt_marks::Edit, cx: &App) -> Option<Vec<(Range<usize>, String)>> {
+        let field = self.composer.read(cx);
+        let spans: Vec<_> = field.tokens().iter().filter(|span| span.range().start < edit.range.end && edit.range.start < span.range().end).collect();
+        if !spans.iter().any(|span| crate::inline_media::path_of(span.token().id()).is_some()) {
+            return None;
+        }
+        let chips: Vec<Range<usize>> = spans.iter().map(|span| span.range()).collect();
+        if chips.iter().any(|chip| chip.start < edit.range.start || edit.range.end < chip.end) {
+            return None;
+        }
+        let words = field.value();
+        let old = words.get(edit.range.clone())?;
+        let kept: Vec<Range<usize>> = chips.iter().map(|chip| chip.start - edit.range.start..chip.end - edit.range.start).collect();
+        let pieces = crate::inline_media::pieces_around(old, &edit.insert, &kept)?;
+        Some(pieces.into_iter().map(|(range, words)| (range.start + edit.range.start..range.end + edit.range.start, words)).collect())
     }
 
     /// The way in for a feature that quotes words into the reply (`prompt_marks::quote_in`): they go in as a quote at the end of the selection of the field, or at the end of the draft

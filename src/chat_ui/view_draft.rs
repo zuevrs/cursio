@@ -712,6 +712,7 @@ impl ChatView {
         self.taken_paste = None;
         // And not the rewrite that a plugin made of the draft: it is the last step only until the draft is written in.
         self.acts.let_go_of_change();
+        self.placing_follows(cx);
         let empty = self.composer.read(cx).value().trim().is_empty();
         if empty != self.empty {
             // A first letter put away what the agent predicted (it is not shown again for the same prediction, though the field is emptied again), and the field says
@@ -1473,7 +1474,11 @@ impl ChatView {
             }
             return;
         }
-        let text = self.composer.read(cx).value().trim().to_string();
+        // What the field says to the agent: its words, with a label where a picture of the files stands in them, and the files in the order that the labels count (`placing.rs`). Where no picture
+        // stands in the words this is the words as they are, and the files as they were put in.
+        let raw = self.composer.read(cx).value().to_string();
+        let told = self.said_now(&raw, cx);
+        let text = told.text.trim().to_string();
         // Before the agent is up the windows of its screen cannot open (they read what it has told): the Thread says so.
         if !ready && self.answer_sheet_before_up(&text, window, cx) {
             return;
@@ -1543,8 +1548,9 @@ impl ChatView {
         // The first message of a Thread that is to work in a worktree of its own is not said to the agent that is up in the folder: the window makes the
         // worktree, and the Thread goes on in it with this message (`isolation`). Until then the words stay where they are.
         // What goes on, to the worktree's Thread or to the agent that is up, keeps the indent of its first line of words (`with_indent`); the gates above read the words alone.
-        let text = with_indent(self.composer.read(cx).value().as_ref());
-        if self.isolation_takes(&text, cx) {
+        let typed = with_indent(&raw);
+        let text = with_indent(&told.text);
+        if self.isolation_takes(&text, &told.files, cx) {
             return;
         }
         // What waits for the agent to come up is in the strip and not in the conversation, as what waits for a turn is; but for the first message of
@@ -1569,8 +1575,9 @@ impl ChatView {
             None
         };
         let sent = {
-            let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
-            let said_files = files.clone();
+            // The files go in the order that the labels of the words count; the field keeps them in the order they were put in, which is what a draft or a recall brings back.
+            let files: Vec<String> = told.files.clone();
+            let said_files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
             self.take_up_the_pointer(cx);
             let saved_prelude = self.restart_prelude.clone();
             let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, &text);
@@ -1612,7 +1619,7 @@ impl ChatView {
                 self.pasted = None;
                 self.taken_paste = None;
                 self.path_offers.clear();
-                self.recall.push(&text, &said_files);
+                self.recall.push(&typed, &said_files);
                 // The chips of the words are kept with them, for the arrow to bring them back as chips.
                 let field = self.composer.read(cx);
                 self.recall.keep(field.value().as_ref(), prompt_chips::kept(field.tokens(), 0));
@@ -1661,6 +1668,8 @@ impl ChatView {
         self.recall.let_go();
         self.draft_task = None;
         self.acts.let_go_of_change();
+        // The words that a picture on its way was to go into are gone with this.
+        self.picture_places.forget();
         let held = self.composer.read(cx).value().len();
         self.composer.update(cx, |input, cx| input.set_value("", window, cx));
         // A very long message that was in the field is freed now, and the window asks the allocator for its pages a little after (`field_freed`).
@@ -1698,6 +1707,7 @@ impl ChatView {
         }
         self.recall.brought = self.attached().into_iter().filter(|path| !before.contains(path)).collect();
         if text != field {
+            self.picture_places.forget();
             let content = prompt_chips::restored(&text, self.recall.chips_of(&text));
             self.composer.update(cx, |input, cx| {
                 input.set_value(content, window, cx);

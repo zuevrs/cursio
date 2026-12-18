@@ -15,6 +15,8 @@ use std::rc::Rc;
 mod windows_bar;
 // The sheet for drawing on a picture before it goes (b3284).
 mod marking;
+// The sheet for choosing a part of a picture to comment on.
+mod region;
 // The keys of bigger and smaller text zoom the picture while the sheet has the keyboard (b3606): read in its own file.
 mod zoom_keys;
 // A zoom that a button or a key sets glides, the wheel's does not (b3409).

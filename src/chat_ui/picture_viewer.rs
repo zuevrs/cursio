@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 // Drawing on the picture before it goes with a message: the sheet's second mode (`markup`).
 mod markup;
 pub use markup::Marked;
+mod region;
+pub use region::Cropped;
 use crate::design::{Form, Shaped};
 
 /// The most pixels along a side that the viewer decodes: well inside what the graphics card holds of one texture (16,384), so that a
@@ -301,6 +303,8 @@ pub struct PictureViewer {
     seen: Rc<Cell<Seen>>,
     /// Set while the sheet is for drawing on the picture (`PictureViewer::for_marking`): a drag draws and does not pan.
     marking: Option<markup::Pen>,
+    /// Set while the sheet is for choosing a part of the picture to comment on (`PictureViewer::for_region`): a drag sets the part and does not pan.
+    region: Option<region::Cut>,
     _reading: gpui_kit::Task<()>,
     /// When the read began: a file that takes longer than `controls::SLOW_AFTER` to be read is said to, with a button that asks again (`read_again`).
     watch: crate::controls::SlowWatch,
@@ -319,7 +323,7 @@ impl PictureViewer {
     pub fn new(picture: ThreadPicture, theme: Theme, back_to: Option<FocusHandle>, cx: &mut Context<Self>) -> Self {
         let reading = Self::read(picture.clone(), cx);
         let watch = crate::controls::SlowWatch::begin(cx);
-        PictureViewer { picture, theme, focus: cx.focus_handle(), back_to, load: Load::Reading, place: Place::FIT, glide: None, drag: None, seen: Rc::new(Cell::new(Seen::default())), marking: None, _reading: reading, watch }
+        PictureViewer { picture, theme, focus: cx.focus_handle(), back_to, load: Load::Reading, place: Place::FIT, glide: None, drag: None, seen: Rc::new(Cell::new(Seen::default())), marking: None, region: None, _reading: reading, watch }
     }
 
     /// The read of the picture, off the thread that draws: what it finds is what the sheet shows.
@@ -439,7 +443,7 @@ impl PictureViewer {
     fn on_key(&mut self, event: &gpui_kit::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let (key, typed, modifiers) = (event.keystroke.key.as_str(), event.keystroke.key_char.as_deref().unwrap_or(""), event.keystroke.modifiers);
         // A sheet for drawing has Undo (Command and Z, Control and Z on a PC) and Done (Return) of its own; every other key is the sheet's as it was.
-        if self.marking_key(event, window, cx) {
+        if self.marking_key(event, window, cx) || self.region_key(event, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -474,9 +478,13 @@ impl PictureViewer {
 
     fn on_press(&mut self, event: &gpui_kit::MouseDownEvent, cx: &mut Context<Self>) {
         self.freeze();
-        // A sheet for drawing does not pan with a drag, and a double click draws a dot and does not fit.
+        // A sheet for drawing does not pan with a drag, and a double click draws a dot and does not fit. One for choosing a part sets the part the same way.
         if self.marking.is_some() {
             self.pen_press(event, cx);
+            return;
+        }
+        if self.region.is_some() {
+            self.cut_press(event, cx);
             return;
         }
         if event.click_count >= 2 {
@@ -490,6 +498,10 @@ impl PictureViewer {
     fn on_move(&mut self, event: &gpui_kit::MouseMoveEvent, cx: &mut Context<Self>) {
         if self.marking.is_some() {
             self.pen_move(event, cx);
+            return;
+        }
+        if self.region.is_some() {
+            self.cut_move(event, cx);
             return;
         }
         let Some(drag) = self.drag else { return };
@@ -508,6 +520,10 @@ impl PictureViewer {
     fn on_release(&mut self, cx: &mut Context<Self>) {
         if self.marking.is_some() {
             self.pen_release(cx);
+            return;
+        }
+        if self.region.is_some() {
+            self.cut_release(cx);
             return;
         }
         if self.drag.take().is_some() {
@@ -533,7 +549,7 @@ impl PictureViewer {
                     if *animated { ", first frame of an animation" } else { "" },
                 );
                 // A sheet for drawing says its marks on a line of its own.
-                line + &self.marks_said().unwrap_or_default()
+                line + &self.marks_said().unwrap_or_default() + &self.region_said().unwrap_or_default()
             }
             (Load::Ready { pixels, .. }, None) => format!("picture viewer: {} x {}, not drawn yet\n", pixels.0, pixels.1),
         }
@@ -579,9 +595,16 @@ impl Render for PictureViewer {
             Load::Ready { pixels, .. } => (self.title(), format!("{} \u{d7} {}", pixels.0, pixels.1)),
             _ => (self.title(), String::new()),
         };
-        let marking = self.marking.is_some();
-        let words = if marking { format!("{}  \u{b7}  {words}", tr!("Draw on the picture")) } else { words };
-        let marking_controls = self.marking_controls(theme, cx);
+        let choosing = self.region.is_some();
+        let marking = self.marking.is_some() || choosing;
+        let words = if self.marking.is_some() {
+            format!("{}  \u{b7}  {words}", tr!("Draw on the picture"))
+        } else if choosing {
+            format!("{}  \u{b7}  {words}", tr!("Comment on a part of the picture"))
+        } else {
+            words
+        };
+        let marking_controls = self.marking_controls(theme, cx).into_iter().chain(self.region_controls(theme, cx)).collect::<Vec<_>>();
         let zoom_words = self.frame().map(|frame| frame.percent(self.place));
         let button = |id: &'static str, icon: &'static str, tip: &'static str, then: fn(&mut PictureViewer, &mut Context<PictureViewer>)| {
             let this = this.clone();
@@ -696,6 +719,7 @@ impl Render for PictureViewer {
             Load::Ready { image, pixels, animated } => {
                 let (image, pixels, place, seen) = (image.clone(), *pixels, self.place, self.seen.clone());
                 let marks = self.marking.as_ref().map(|pen| pen.marks.clone());
+                let part = self.region.as_ref().and_then(|cut| cut.corners());
                 let area = gpui_kit::canvas(
                     move |bounds, window, _| {
                         seen.set(Seen {
@@ -721,6 +745,10 @@ impl Render for PictureViewer {
                         // The pen marks, over the picture and not past its edge.
                         if let Some(marks) = &marks {
                             markup::paint(marks, pixels, (snap(x), snap(y)), frame.scale(place), image_bounds, window);
+                        }
+                        // The part that is being chosen: what is outside it dimmed, its edge drawn.
+                        if let Some(corners) = part {
+                            region::paint(corners, pixels, (snap(x), snap(y)), frame.scale(place), image_bounds, theme, window);
                         }
                     },
                 )

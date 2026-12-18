@@ -206,6 +206,8 @@ fn letter_end(text: &str, at: usize) -> usize {
 #[derive(Clone, Debug)]
 pub(super) struct HisPick {
     pub ix: usize,
+    /// The piece of the message that this is a pick of, where pictures stand in its words and cut them in pieces (`HisWords::in_piece`); none where the words are one block.
+    pub piece: Option<usize>,
     pub text: SharedString,
     pub anchor: usize,
     pub cursor: usize,
@@ -257,7 +259,13 @@ impl LetterEdges {
 impl HisPick {
     /// A pick of `text`, with nothing read of it yet.
     pub(super) fn new(ix: usize, text: SharedString, anchor: usize, cursor: usize, held: bool) -> HisPick {
-        HisPick { ix, text, anchor, cursor, held, edges: LetterEdges::default() }
+        HisPick { ix, piece: None, text, anchor, cursor, held, edges: LetterEdges::default() }
+    }
+
+    /// The pick is of one piece of the words of the message (`piece`), not of the words as one block.
+    pub(super) fn in_piece(mut self, piece: Option<usize>) -> HisPick {
+        self.piece = piece;
+        self
     }
 
     /// What is selected, from the earlier end to the later one, on the edges of whole letters: a letter with its marks, a flag and a family of emoji are one thing to the pointer, and a copy of
@@ -285,7 +293,11 @@ impl HisPick {
     /// Whether `item`, which stands at the place of the message that this was made in, is a message of his that still ends in its words (the words of a helper's opening are the message without
     /// its mark, and the room at the end of his box is no part of them). A Thread that is swapped, or one whose rows moved, has another message at that place.
     pub(super) fn is_in(&self, item: Option<&Item>) -> bool {
-        matches!(item, Some(Item::User { text, .. }) if text.trim_end().ends_with(self.text.trim_end()))
+        match self.piece {
+            // A piece of words that pictures cut the message into is anywhere in it, not only at its end.
+            Some(_) => matches!(item, Some(Item::User { text, .. }) if text.contains(self.text.trim_end())),
+            None => matches!(item, Some(Item::User { text, .. }) if text.trim_end().ends_with(self.text.trim_end())),
+        }
     }
 }
 
@@ -327,6 +339,8 @@ pub(super) struct HisWords {
     text: SharedString,
     styled: StyledText,
     ix: usize,
+    /// Which piece of the message these words are, where pictures stand in them (`in_piece`).
+    piece: Option<usize>,
     selected: Option<Range<usize>>,
     color: Hsla,
     view: WeakEntity<ChatView>,
@@ -335,7 +349,14 @@ pub(super) struct HisWords {
 impl HisWords {
     /// His words of the message that is item `ix`, with the part of them that is selected painted in `color`.
     pub(super) fn new(ix: usize, text: SharedString, selected: Option<Range<usize>>, color: Hsla, view: WeakEntity<ChatView>) -> Self {
-        Self { id: ElementId::from(("his-words", ix)), styled: StyledText::new(text.clone()), text, ix, selected, color, view }
+        Self { id: ElementId::from(("his-words", ix)), styled: StyledText::new(text.clone()), text, ix, piece: None, selected, color, view }
+    }
+
+    /// These words are the piece `piece` of a message that pictures stand in: each piece is selected by itself, and the pointer that is held in one sets only its own selection.
+    pub(super) fn in_piece(mut self, piece: usize) -> Self {
+        self.id = ElementId::from(("his-words-piece", self.ix * 1000 + piece));
+        self.piece = Some(piece);
+        self
     }
 
     fn paint_selection(layout: &TextLayout, range: Range<usize>, color: Hsla, window: &mut Window) {
@@ -358,7 +379,7 @@ impl HisWords {
     /// all the words), a press anywhere else lets go of it, the pointer moved with the button down sets its other end, the button let
     /// go ends it.
     fn listen(&self, hitbox: Hitbox, layout: TextLayout, window: &mut Window) {
-        let (ix, text, view) = (self.ix, self.text.clone(), self.view.clone());
+        let (ix, piece, text, view) = (self.ix, self.piece, self.text.clone(), self.view.clone());
         let (down_hitbox, down_layout, down_view) = (hitbox, layout.clone(), view.clone());
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             // The left click that only brings the window to the front (`first_mouse`) selects nothing and lets go of nothing (b1850, B7).
@@ -377,19 +398,19 @@ impl HisWords {
                 };
                 // The window's own handler of the press comes after this one: it is told that the press is not its to begin a selection with.
                 GlobalState::suppress_text_selection(cx);
-                down_view.update(cx, |this, cx| this.begin_his_pick(HisPick::new(ix, text.clone(), anchor, cursor, event.click_count <= 1), cx)).ok();
+                down_view.update(cx, |this, cx| this.begin_his_pick(HisPick::new(ix, text.clone(), anchor, cursor, event.click_count <= 1).in_piece(piece), cx)).ok();
             }
         });
         let (move_layout, move_view) = (layout, view.clone());
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
             if phase.bubble() && event.pressed_button == Some(MouseButton::Left) {
                 let at = move_layout.index_for_position(event.position).unwrap_or_else(|nearest| nearest);
-                move_view.update(cx, |this, cx| this.drag_his_pick(ix, at, cx)).ok();
+                move_view.update(cx, |this, cx| this.drag_his_pick(ix, piece, at, cx)).ok();
             }
         });
         window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
             if phase.bubble() && event.button == MouseButton::Left {
-                view.update(cx, |this, cx| this.end_his_pick(ix, cx)).ok();
+                view.update(cx, |this, cx| this.end_his_pick(ix, piece, cx)).ok();
             }
         });
     }
@@ -476,16 +497,16 @@ impl ChatView {
     }
 
     /// The pointer moved over the message `ix` with the button down: where the selection ends is where it is.
-    pub(super) fn drag_his_pick(&mut self, ix: usize, at: usize, cx: &mut Context<Self>) {
-        if let Some(pick) = self.his_pick.as_mut().filter(|pick| pick.ix == ix && pick.held && pick.cursor != at) {
+    pub(super) fn drag_his_pick(&mut self, ix: usize, piece: Option<usize>, at: usize, cx: &mut Context<Self>) {
+        if let Some(pick) = self.his_pick.as_mut().filter(|pick| pick.ix == ix && pick.piece == piece && pick.held && pick.cursor != at) {
             pick.cursor = at;
             cx.notify();
         }
     }
 
     /// The button was let go: what was selected is as it is, and a press that selected nothing selected nothing.
-    pub(super) fn end_his_pick(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if let Some(pick) = self.his_pick.as_mut().filter(|pick| pick.ix == ix && pick.held) {
+    pub(super) fn end_his_pick(&mut self, ix: usize, piece: Option<usize>, cx: &mut Context<Self>) {
+        if let Some(pick) = self.his_pick.as_mut().filter(|pick| pick.ix == ix && pick.piece == piece && pick.held) {
             pick.held = false;
             if pick.range().is_empty() {
                 self.his_pick = None;
@@ -527,7 +548,12 @@ impl ChatView {
 
     /// The part of the message `ix` that is selected, for it to paint.
     pub(super) fn his_selected(&self, ix: usize) -> Option<Range<usize>> {
-        self.his_pick.as_ref().filter(|pick| pick.ix == ix).map(HisPick::range)
+        self.his_pick.as_ref().filter(|pick| pick.ix == ix && pick.piece.is_none()).map(HisPick::range)
+    }
+
+    /// The same for the piece `piece` of a message that pictures stand in.
+    pub(super) fn his_selected_in(&self, ix: usize, piece: usize) -> Option<Range<usize>> {
+        self.his_pick.as_ref().filter(|pick| pick.ix == ix && pick.piece == Some(piece)).map(HisPick::range)
     }
 }
 

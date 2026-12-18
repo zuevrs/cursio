@@ -622,6 +622,18 @@ fn the_text_of_a_combination_leaves_out_the_parts_that_have_no_words() {
 }
 
 #[test]
+fn the_labels_of_a_part_count_on_from_the_files_of_the_parts_before_it() {
+    let part = |text: &str, files: &[&str]| Part { id: 0, text: text.into(), files: files.iter().map(|file| file.to_string()).collect() };
+    let parts = vec![part("look [Attachment 1]", &["/x/1"]), part("a file alone", &["/x/9"]), part("and [Attachment 1] then [Attachment 2]", &["/x/2", "/x/3"])];
+    // The third part's files come after the two files before it, so its labels name its own pictures in the list of the combination.
+    assert_eq!(joined_text(&parts), "look [Attachment 1]\n\na file alone\n\nand [Attachment 3] then [Attachment 4]");
+    assert_eq!(joined_files(&parts), ["/x/1", "/x/9", "/x/2", "/x/3"]);
+    // Words that have no labels that make sense are left as they are.
+    let plain = vec![part("see [Attachment 7]", &["/x/1"]), part("and [Attachment 1]", &["/x/2"])];
+    assert_eq!(joined_text(&plain), "see [Attachment 7]\n\nand [Attachment 2]");
+}
+
+#[test]
 fn only_a_line_that_begins_with_a_slash_or_a_bang_is_a_command() {
     assert!(is_command("/compact"));
     assert!(is_command("  /model x"));

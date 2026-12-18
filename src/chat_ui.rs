@@ -225,6 +225,9 @@ mod attach_row;
 // The picture that an answer names, looked at where the pointer rests on its chip or the keyboard comes to it, without opening it.
 mod peek;
 mod picture_watch;
+// Pictures that stand in the words of the field, beside the text they belong to (`inline_media.rs` is the plain part).
+mod placing;
+mod comment_on;
 // The words in angle brackets that are not tags (`Vec<String>`, `<your-key>`), set so that the library shows them as they were written.
 mod angles;
 // A reader a few points from the end of the Thread who opens or shuts a row stays at its end.
@@ -393,7 +396,7 @@ mod link_menu;
 mod picture_menu;
 pub use picture_menu::ThreadPicture;
 mod picture_viewer;
-pub use picture_viewer::{Marked, PictureViewer};
+pub use picture_viewer::{Cropped, Marked, PictureViewer};
 // A diagram of a reply as a picture of its own: `Expand` opens it in the viewer, and the menu of its message copies it as an image (b3398).
 mod diagram_image;
 // The two keys that step what an agent has a list of from the field: Shift-Tab the mode, Shift-Command-/ how much the model thinks (b3576, b3589).
@@ -1647,6 +1650,9 @@ pub enum ChatEvent {
     /// A line that a plugin added to a menu of words was picked (`plugin_acts`): the line, what it was picked for, the ticket its answer comes back under, and the words that the plugin is given and nothing
     /// else of the Thread. The window checks that the plugin still offers the line, runs its code and gives the answer back (`ChatView::plugin_act_heard`); nothing is changed or sent from here.
     PluginAct(Box<ActAsk>),
+    /// `Comment on a part…` on a picture of the Thread, or `Comment on an image…` of the list of the plus (`comment_on`): the window opens the sheet of the picture for choosing a part of it
+    /// (`Workspace::open_region`), and the part that is chosen goes into this Thread's draft as a picture (`ChatView::attach_fragment`). Nothing is sent.
+    CommentOn(ThreadPicture),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -2246,6 +2252,8 @@ pub struct ChatView {
     filing: reading_place::Filing,
     /// The wait for the list to be still, before the pictures that the last frame did not draw are given back (`picture_watch`).
     picture_watch: picture_watch::PictureWatch,
+    /// Where the pictures that are on their way go in the words of the field (`placing.rs`).
+    picture_places: placing::Placing,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -2994,6 +3002,7 @@ impl ChatView {
             open_files: Vec::new(),
             filing: Default::default(),
             picture_watch: Default::default(),
+            picture_places: placing::Placing::new(window.window_handle()),
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {
@@ -3006,7 +3015,12 @@ impl ChatView {
                 })
                 .collect();
             for (text, files) in said {
-                view.recall.push(&text, &files);
+                // A message that placed pictures in its words comes back with them in their places (`inline_media::back_to_draft`).
+                let back = crate::inline_media::back_to_draft(&text, &files);
+                view.recall.push(&back.text, &files);
+                if !back.places.is_empty() {
+                    view.recall.keep(&back.text, placing::chips_of(&back.places));
+                }
             }
         }
         view.draft_restore(window, cx);

@@ -51,7 +51,7 @@ const CORE: &[&str] = &[
     "config", "config_edit", "control", "crash_file", "cursor_store", "customize", "deed_voice", "deeplink", "diff", "disk", "disk_seen", "dispatch", "doctor",
     "dotenv", "elapsed", "elicit", "error_line", "escapes", "excerpt", "facts", "far", "far_path", "fence", "figures", "file_find",
     "firstrun", "flavour", "fold", "font_cells", "font_face", "fuzzy", "git_pace", "gitops", "graphemes", "handoff",
-    "helper_worktree", "hint", "history", "hooks", "host", "hotkey", "i18n", "import", "install", "io_words",
+    "helper_worktree", "hint", "history", "hooks", "host", "hotkey", "i18n", "import", "inline_media", "install", "io_words",
     "issue_ref", "json_fold", "kept_pictures", "known_bad_file", "layout", "library", "library_cmd", "library_import",
     // The pure parts of the layouts of a project and of two panes shown side by side, which work on `layout`: they run with no window.
     "compare", "named_layouts",

@@ -45,9 +45,19 @@ pub(super) struct Names {
 /// The most combinations that are kept for the message that comes back changed: a person changes one at a time.
 const MOST_TAKEN: usize = 4;
 
-/// The words that a combination of these messages says: theirs one after the other with an empty line between, the messages that have no words (a file alone) left out.
+/// The words that a combination of these messages says: theirs one after the other with an empty line between, the messages that have no words (a file alone) left out. The labels of
+/// the pictures that stand in the words of a message count its own files from the first, and in the combination the files of the messages before it come first: they count on
+/// (`inline_media::shifted`), so that the label of a picture is still the number of its file.
 pub(super) fn joined_text(parts: &[Part]) -> String {
-    parts.iter().map(|part| part.text.as_str()).filter(|text| !text.trim().is_empty()).collect::<Vec<_>>().join("\n\n")
+    let mut before = 0;
+    let mut told = Vec::new();
+    for part in parts {
+        if !part.text.trim().is_empty() {
+            told.push(crate::inline_media::shifted(&part.text, part.files.len(), before));
+        }
+        before += part.files.len();
+    }
+    told.join("\n\n")
 }
 
 /// The files that a combination of these messages carries: those of each in its own order, none left out, none said once that was said twice.

@@ -2633,11 +2633,19 @@ pub(super) fn do_action(view: &WeakEntity<ChatView>, action: Action, ix: usize, 
 /// reach it (an element that is not drawn is no stop of the keyboard): it is faded, and not drawn late. The keyboard among the buttons shows them at once. Where motion is not wanted the line
 /// is there or not in the frame that the pointer comes or goes. `id` is the fade's own, which the kit keeps from one frame to the next.
 pub(super) fn pointed_fade(id: gpui_kit::ElementId, on: bool, line: gpui_kit::Stateful<Div>, window: &mut Window, cx: &mut App) -> AnyElement {
+    pointed_fade_with(id, on, line, true, window, cx)
+}
+
+/// `pointed_fade`, where `among` says what the keyboard shows the line by: anywhere in what the line stands within (`in_focus`, for the rows of the Thread), or on the line itself
+/// (`focus`). A line that stands inside the field of words, which holds the keyboard whenever a person writes, is shown by the second: by the first it would be lit all the time.
+pub(super) fn pointed_fade_with(id: gpui_kit::ElementId, on: bool, line: gpui_kit::Stateful<Div>, among: bool, window: &mut Window, cx: &mut App) -> AnyElement {
     // The kit's transition runs on the wall clock, which a run that steps its motion by hand (`CURSIO_MOTION=step`) cannot step: there the line is there or not at once, as
     // a picture of such a run wants it (of how things end up).
     let time = if widgets::moves() && !widgets::step_mode() { widgets::Tempo::COME.time } else { Duration::ZERO };
     let shown = gpui_kit::base::motion::transition(id, if on { 1.0_f32 } else { 0.0 }, gpui_kit::base::motion::Transition::new(time), window, cx);
-    crate::probe::with_opacity(shown, (0.0, 0.0), line.opacity(shown).in_focus(|style| style.opacity(1.0)))
+    let line = line.opacity(shown);
+    let line = if among { line.in_focus(|style| style.opacity(1.0)) } else { line.focus(|style| style.opacity(1.0)) };
+    crate::probe::with_opacity(shown, (0.0, 0.0), line)
 }
 
 /// The line of the buttons under an answer, faded in over `COME` (100 ms) when the pointer comes onto the message and out

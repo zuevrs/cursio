@@ -534,8 +534,11 @@ impl ChatView {
     /// A file is taken off the message in the box (the `x` of its chip): it does not go along when the words are said again.
     pub(super) fn edit_drop(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(edit) = self.editing.as_mut().filter(|edit| at < edit.files.len()) else { return };
+        let before = edit.files.len();
         edit.files.remove(at);
         let ix = edit.ix;
+        // The words of the message name its files by number (`inline_media`): the label of the file that went goes out of them, and the labels after it count one less.
+        self.edit_unlabel(ix, before, at, cx);
         self.sync_open_edit_draft(cx);
         self.draft_save_now(cx);
         self.remeasure_message(ix, cx);

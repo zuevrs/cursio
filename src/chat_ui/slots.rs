@@ -950,8 +950,8 @@ fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<
 fn attach_row(view: &WeakEntity<ChatView>) -> PopupMenuItem {
     let view = view.clone();
     crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(tr!("Attach files")), || "chat-more-attach".to_string()))
-        .on_click(move |_, _, cx| {
-            view.update(cx, |this, cx| this.pick_files(cx)).ok();
+        .on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| this.pick_files(window, cx)).ok();
         })
 }
 

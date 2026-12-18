@@ -50,6 +50,7 @@ mod tool_pictures;
 mod tool_titles;
 mod tools;
 mod picture_alone;
+mod inline_pictures;
 // One large picture goes as a smaller copy of itself, in the request only, so that it cannot fail the whole turn.
 mod picture_sent_smaller;
 mod annotations;

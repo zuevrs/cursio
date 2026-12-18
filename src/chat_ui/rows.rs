@@ -1252,6 +1252,39 @@ pub(super) fn ago_next(secs: u64) -> u64 {
 /// to `user_box::OPEN_MOST` and scroll their own lines past it (`open_box`, `msg-open-N`: the wheel is the box's first, its soft edges are `msg-open-fade-N-above` and `-below`),
 /// and `Show less` stands in the foot under them.
 #[allow(clippy::too_many_arguments)]
+/// The words of a message that pictures stand in, as the box of the message holds them: each piece of words is his words as the others are (selected by itself), and a picture that its label
+/// names stands between the pieces, where it was put. Pictures that follow one another stand in one row. The room that a break in the words leaves at the picture is the picture's: the blank
+/// lines at the edges of a piece that touches one are let go of.
+fn words_with_pictures(ix: usize, pieces: &[crate::inline_media::Piece<'_>], thumb: &dyn Fn(usize) -> AnyElement, theme: Theme, view: &WeakEntity<ChatView>, cx: &mut App) -> AnyElement {
+    use crate::inline_media::Piece;
+    let gap = px(media_row::GAP);
+    let mut column = div().w_full().flex().flex_col().gap(gap);
+    let mut row: Vec<AnyElement> = Vec::new();
+    let mut piece_no = 0;
+    let flush = |column: Div, row: &mut Vec<AnyElement>| {
+        if row.is_empty() { column } else { column.child(div().flex().flex_row().flex_wrap().gap(gap).children(std::mem::take(row))) }
+    };
+    for (at, piece) in pieces.iter().enumerate() {
+        match piece {
+            Piece::File(file) => row.push(thumb(*file)),
+            Piece::Words(words) => {
+                column = flush(column, &mut row);
+                let after_picture = at > 0 && matches!(pieces[at - 1], Piece::File(_));
+                let before_picture = matches!(pieces.get(at + 1), Some(Piece::File(_)));
+                let words = if after_picture { words.trim_start() } else { words };
+                let words = if before_picture { words.trim_end() } else { words };
+                if words.trim().is_empty() {
+                    continue;
+                }
+                let held = view.read_with(cx, |this, _| this.his_selected_in(ix, piece_no)).ok().flatten();
+                column = column.child(selection::HisWords::new(ix, SharedString::from(words.to_string()), held, theme.term.selection, view.clone()).in_piece(piece_no));
+                piece_no += 1;
+            }
+        }
+    }
+    flush(column, &mut row).into_any_element()
+}
+
 pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, cx: &mut App) -> AnyElement {
     // A prompt that another agent sent carries its mark in front of its words (`control::tagged`): the head says who sent it, and the card has the words.
     let sender = crate::control::untagged(text);
@@ -1315,16 +1348,21 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         let stop = view.read_with(cx, |this, cx| this.stop_handle(&strip.chip_name(), cx)).unwrap_or_else(|_| cx.focus_handle());
         attach_row::more_chip(strip, hidden, stop, theme, view)
     };
-    let thumbs_row = (!stand.thumbs.is_empty()).then(|| {
-        let plan = attach_row::plan(&vec![media_row::THUMB; stand.thumbs.len()], pictures_room);
-        let thumbs = stand.thumbs.iter().take(plan.shown).map(|&at| {
-            let name = format!("user-file-{}", ix * 100 + at);
-            let thumb = media_row::thumbnail(&files[at], called[at].as_deref(), None, ("user-file-chip", ix * 100 + at), &name, None, None, theme);
-            // What the person sent has the menu of a picture at the right button and the viewer at a double click.
-            let (held, unseen) = (ThreadPicture::file(PathBuf::from(&files[at]), called[at].as_deref().unwrap_or("")), std::rc::Rc::new(std::cell::Cell::new(false)));
-            let thumb = picture_menu::looked_at(picture_menu::handed(thumb, held.clone(), view, &unseen), held, view, &unseen);
-            named(thumb, move || name).into_any_element()
-        });
+    // The pictures that the words place stand in them, each where its label is (`inline_media`); the row of thumbnails over the words holds the others.
+    let inline = if has_words && !too_long { media_row::inline_pieces(text, files) } else { None };
+    let placed_here: Vec<usize> = inline.iter().flatten().filter_map(|piece| if let crate::inline_media::Piece::File(at) = piece { Some(*at) } else { None }).collect();
+    let loose: Vec<usize> = stand.thumbs.iter().copied().filter(|at| !placed_here.contains(at)).collect();
+    // One thumbnail of a message that was sent: what the person sent has the menu of a picture at the right button and the viewer at a double click.
+    let sent_thumb = |at: usize| -> AnyElement {
+        let name = format!("user-file-{}", ix * 100 + at);
+        let thumb = media_row::thumbnail(&files[at], called[at].as_deref(), None, ("user-file-chip", ix * 100 + at), &name, None, None, theme);
+        let (held, unseen) = (ThreadPicture::file(PathBuf::from(&files[at]), called[at].as_deref().unwrap_or("")), std::rc::Rc::new(std::cell::Cell::new(false)));
+        let thumb = picture_menu::looked_at(picture_menu::handed(thumb, held.clone(), view, &unseen), held, view, &unseen);
+        named(thumb, move || name).into_any_element()
+    };
+    let thumbs_row = (!loose.is_empty()).then(|| {
+        let plan = attach_row::plan(&vec![media_row::THUMB; loose.len()], pictures_room);
+        let thumbs = loose.iter().take(plan.shown).map(|&at| sent_thumb(at));
         let more = (plan.hidden > 0).then(|| more_of(attach_row::Kind::SentPictures, plan.hidden, cx));
         named(attach_row::line(attach_row::Kind::SentPictures, thumbs.collect(), more, false, view), move || format!("user-file-row-{ix}"))
     });
@@ -1336,8 +1374,11 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         let said = if too_long { tr!("Message is too long to display") } else { text };
         let words = if corner_at_end.is_some() { said.trim_end().to_string() } else { said.to_string() };
         // The words that are laid out are his, selected as the agent's are; the notice of a message that is not laid out is the window's, quiet, and nothing to select or to copy.
+        let pieces = if too_long { None } else { media_row::inline_pieces(&words, files) };
         let set: AnyElement = if too_long {
             named(div().w_full().text_color(dim(theme)).child(SharedString::from(words)), move || format!("msg-toolong-{ix}")).into_any_element()
+        } else if let Some(pieces) = pieces {
+            words_with_pictures(ix, &pieces, &sent_thumb, theme, view, cx)
         } else {
             selection::HisWords::new(ix, SharedString::from(words), view.read_with(cx, |this, _| this.his_selected(ix)).ok().flatten(), theme.term.selection, view.clone()).into_any_element()
         };

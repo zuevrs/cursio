@@ -52,9 +52,11 @@ fn a_picture_file_that_was_copied_is_a_chip_and_none_of_its_path_is_in_the_words
         paste_item(window, cx, &view, copied(&[&picture]));
         let field = view.read(cx);
         assert_eq!(field.attached(), [text_of(&picture)], "the picture's own file goes along with the message, as a dropped one does");
-        assert_eq!(field.draft(cx), "look at", "and no word of its path is in the field");
+        // Mended to the NEW fact: the picture stands in the words where the caret was, as its chip (`inline_media::CHIP_WORDS`), and the row over the field does not draw it again.
+        assert_eq!(field.draft(cx), format!("{}look at", crate::inline_media::CHIP_WORDS), "and no word of its path is in the field, only the chip that stands for it");
+        assert!(field.unplaced(cx).is_empty(), "the chip is the picture's place, so the row has nothing of it to draw");
         let drawn = frames_of(window, cx);
-        assert!(drawn.contains_key("chat-file-0"), "the picture is a chip over the field: {:?}", drawn.keys().collect::<Vec<_>>());
+        assert!(!drawn.contains_key("chat-file-0"), "the picture is drawn once: {:?}", drawn.keys().collect::<Vec<_>>());
     })
     .unwrap();
 }
@@ -99,7 +101,9 @@ fn a_list_with_a_picture_in_it_sends_the_picture_along_and_the_rest_are_their_pa
     cx.update_window(handle, |_, window, cx| {
         paste_item(window, cx, &view, copied(&[&notes, &picture, &folder]));
         assert_eq!(view.read(cx).attached(), [text_of(&picture)], "the picture goes along; the text file and the folder do not");
-        assert_eq!(view.read(cx).draft(cx), path_words(&[notes.clone(), folder.clone()]), "the two paths are the words, in the order that they were copied");
+        // Mended to the NEW fact: the chip of the picture stands after the words that were put in with it, where the caret is left.
+        let words = format!("{}{}", path_words(&[notes.clone(), folder.clone()]), crate::inline_media::CHIP_WORDS);
+        assert_eq!(view.read(cx).draft(cx), words, "the two paths are the words, in the order that they were copied, and then the chip of the picture");
     })
     .unwrap();
 }

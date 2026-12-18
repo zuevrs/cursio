@@ -22,8 +22,8 @@
 
 use super::html::{self, Ask, Event, Guard, Nav, Verdict, Why};
 use super::inline::{Host, Key, Queue};
-use crate::browser::native::Surface;
-use block2::DynBlock;
+use crate::browser::native::{Surface, pick as picker};
+use block2::{DynBlock, RcBlock};
 use gpui_kit::{Bounds, Pixels, Window};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
@@ -31,7 +31,7 @@ use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{CStr, c_char};
+use std::ffi::{CStr, c_char, c_void};
 use std::sync::{Arc, OnceLock};
 
 /// What the decision handlers of WebKit are given: `WKNavigationActionPolicy` and `WKNavigationResponsePolicy` are both these.
@@ -180,17 +180,23 @@ define_class!(
             decision.call((DENY,));
         }
 
-        /// What the watch script said: only a string that is one of its own messages is told.
+        /// What the watch script said, or the pick script (the handler's name tells which): only a string is read, and of the watch's only one that is one of its own messages is told.
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         fn said(&self, _controller: &AnyObject, message: &AnyObject) {
-            // SAFETY: the message is a `WKScriptMessage`; its body is a property list, and only a string is read.
-            let body: Option<Retained<AnyObject>> = unsafe { msg_send![message, body] };
+            // SAFETY: the message is a `WKScriptMessage`; its body is a property list, and only a string is read; its name is the `NSString` that the handler was added with.
+            let (body, name): (Option<Retained<AnyObject>>, Option<Retained<AnyObject>>) = unsafe { (msg_send![message, body], msg_send![message, name]) };
             let (Some(body), Ok(string)) = (body, class_named(class_name!(NSString))) else { return };
             // SAFETY: `isKindOfClass:` is NSObject's own.
             let is_string: Bool = unsafe { msg_send![&*body, isKindOfClass: string] };
-            if is_string.as_bool()
-                && let Some(event) = html::from_page(&text_of(&body))
-            {
+            if !is_string.as_bool() {
+                return;
+            }
+            let text = text_of(&body);
+            if name.as_deref().map(text_of).as_deref() == Some(picker::HANDLER) {
+                if text.len() <= html::MOST_PICK {
+                    self.tell(Event::Picked(text));
+                }
+            } else if let Some(event) = html::from_page(&text) {
                 self.tell(event);
             }
         }
@@ -440,6 +446,8 @@ impl Views {
             Self::add_script(&controller, html::PAGE_SCRIPT, &self.page_world)?;
             Self::add_script(&controller, html::WATCH_SCRIPT, &self.world)?;
             let _: () = msg_send![&*controller, addScriptMessageHandler: &*wire, contentWorld: &*self.world, name: &*ns(html::HANDLER)];
+            // The pick of an element (`comment`) talks to the window by a handler of its own, in the same world: the page's scripts are in another one and have neither.
+            let _: () = msg_send![&*controller, addScriptMessageHandler: &*wire, contentWorld: &*self.world, name: &*ns(picker::HANDLER)];
             let allocated: Allocated<AnyObject> = msg_send![self.class, alloc];
             let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
             let web: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame, configuration: &*configuration];
@@ -476,6 +484,7 @@ impl Views {
             let _: () = msg_send![&*view.web, setUIDelegate: None::<&AnyObject>];
             let _: () = msg_send![&*view.web, stopLoading];
             let _: () = msg_send![&*view.controller, removeScriptMessageHandlerForName: &*ns(html::HANDLER), contentWorld: &*self.world];
+            let _: () = msg_send![&*view.controller, removeScriptMessageHandlerForName: &*ns(picker::HANDLER), contentWorld: &*self.world];
             let _: () = msg_send![&*view.controller, removeAllUserScripts];
             if responds(&view.web, sel!(_killWebContentProcessAndResetState)) {
                 let _: () = msg_send![&*view.web, _killWebContentProcessAndResetState];
@@ -553,6 +562,62 @@ impl Host for Views {
 
     fn take(&self) -> Vec<(Key, Event)> {
         self.queue.take()
+    }
+
+    fn script(&self, key: Key, source: &str) {
+        let views = self.views.borrow();
+        let Some(view) = views.get(&key) else { return };
+        // SAFETY: `evaluateJavaScript:inFrame:inContentWorld:completionHandler:` with no frame (the page's main one) and no handler, in the world of the watch, which the page's scripts cannot reach.
+        let _: () = unsafe {
+            msg_send![&*view.web, evaluateJavaScript: &*ns(source), inFrame: None::<&AnyObject>, inContentWorld: &*self.world, completionHandler: None::<&DynBlock<dyn Fn(*mut AnyObject, *mut AnyObject)>>]
+        };
+    }
+
+    fn snapshot(&self, key: Key, rect: [f64; 4]) {
+        let views = self.views.borrow();
+        let Some(view) = views.get(&key) else {
+            self.queue.push(key, Event::Shot(None));
+            return;
+        };
+        let queue = self.queue.clone();
+        // WebKit calls this on the main thread, once: the picture is turned into a PNG there and put in the queue, which wakes the window.
+        let done = RcBlock::new(move |image: *mut AnyObject, _error: *mut AnyObject| {
+            queue.push(key, Event::Shot(png_of(image)));
+        });
+        let asked = (|| -> Result<(), String> {
+            // SAFETY: `WKSnapshotConfiguration` is made with `new` and given a rect (in the view's own points, from its top left corner, as the header says); with no width given the picture is as
+            // wide as the rect in points, which the screen's own scale makes as many pixels as it has for a point. The web view copies the block.
+            unsafe {
+                let configuration: Retained<AnyObject> = msg_send![class_named(class_name!(WKSnapshotConfiguration))?, new];
+                let _: () = msg_send![&*configuration, setRect: NSRect::new(NSPoint::new(rect[0], rect[1]), NSSize::new(rect[2], rect[3]))];
+                let _: () = msg_send![&*view.web, takeSnapshotWithConfiguration: &*configuration, completionHandler: &*done];
+            }
+            Ok(())
+        })();
+        if asked.is_err() {
+            self.queue.push(key, Event::Shot(None));
+        }
+    }
+}
+
+/// The PNG of what a snapshot gave (an `NSImage`), or nothing for no image or one that cannot be made into one.
+fn png_of(image: *mut AnyObject) -> Option<Vec<u8>> {
+    // SAFETY: the image is an `NSImage` or null (`as_ref` tells which); `TIFFRepresentation`, `imageRepWithData:`, `representationUsingType:properties:` (4 is `NSBitmapImageFileTypePNG`)
+    // and `length` and `bytes` of the `NSData` are each the class's own, and each answer is checked before it is used; the bytes are copied before the data is let go of.
+    unsafe {
+        let image = image.as_ref()?;
+        let tiff: Option<Retained<AnyObject>> = msg_send![image, TIFFRepresentation];
+        let reps = class_named(class_name!(NSBitmapImageRep)).ok()?;
+        let rep: Option<Retained<AnyObject>> = msg_send![reps, imageRepWithData: &*tiff?];
+        let none: Retained<AnyObject> = msg_send![class_named(class_name!(NSDictionary)).ok()?, new];
+        let data: Option<Retained<AnyObject>> = msg_send![&*rep?, representationUsingType: 4usize, properties: &*none];
+        let data = data?;
+        let length: usize = msg_send![&*data, length];
+        let bytes: *const c_void = msg_send![&*data, bytes];
+        if bytes.is_null() || length == 0 {
+            return None;
+        }
+        Some(std::slice::from_raw_parts(bytes.cast::<u8>(), length).to_vec())
     }
 }
 

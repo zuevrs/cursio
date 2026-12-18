@@ -1,0 +1,314 @@
+//! Pictures in the words of the field, on the window's side: where a picture that is pasted, dropped or picked goes in the words, and what the field says of the files that stand in them.
+//!
+//! The plain part (the labels, the order of the files, the places that wait for a slow picture) is `inline_media.rs`. Here the field is asked where the caret is, a chip is written there for
+//! each picture that went along (`write_place`), and the files that a chip names are told from the others, so that the row over the field and its list hold only the files that no chip names
+//! (`unplaced`): a file is never drawn twice. Whether a file is placed is read from the chips that the words hold, never kept apart from them, so a chip that Undo brings back brings the picture
+//! back to its place, and a chip that is taken out of the words leaves its file in the row.
+
+use super::*;
+use crate::inline_media::{self, Anchors, Place};
+use gpui_kit::component::input::InlineToken;
+use std::collections::HashSet;
+
+/// What a Thread keeps of the pictures that are to stand in its words.
+pub(super) struct Placing {
+    /// The window that the Thread is in, for the pictures that come when no press is going on (a photo that was being made into one that agents take).
+    window: gpui_kit::AnyWindowHandle,
+    /// Where the pictures that are on their way are to go.
+    anchors: Anchors,
+    /// The words as they stood when the places last looked at them: what changed since is what the places move by. Kept only while a place waits.
+    words: Option<String>,
+    /// The place that each file of the gesture that is attaching them holds, by the path it was given as, until `attach_judged` takes the ones that are being made.
+    held: HashMap<PathBuf, u64>,
+    /// The files that are attached and have a place that is not written yet: the row does not draw them for the moment between, or they would be drawn there and then jump.
+    waiting: HashSet<String>,
+    /// How many drafts have gone from the field (`forget`): a picture that is being made is of the draft that was there when it was asked for, and is not put on another that came after.
+    drafts_gone: u64,
+}
+
+impl Placing {
+    pub(super) fn new(window: gpui_kit::AnyWindowHandle) -> Placing {
+        Placing { window, anchors: Anchors::default(), words: None, held: HashMap::new(), waiting: HashSet::new(), drafts_gone: 0 }
+    }
+
+    /// The count of drafts that have gone from the field, to be read when a picture is asked for and again when it is made.
+    pub(super) fn drafts_gone(&self) -> u64 {
+        self.drafts_gone
+    }
+
+    /// The place that the file given as `path` holds, taken out of the gesture: the picture is being made, and its place goes with it.
+    pub(super) fn take_held(&mut self, path: &Path) -> Option<u64> {
+        self.held.remove(path)
+    }
+
+    /// A place that waited for a picture that did not come, or that is no use now.
+    pub(super) fn give_up(&mut self, id: u64) {
+        self.anchors.release(id);
+        if self.anchors.is_empty() {
+            self.words = None;
+        }
+    }
+
+    /// The words that the places were for are gone (the field was emptied, a draft was brought back): no picture that is on its way has a place in them.
+    pub(super) fn forget(&mut self) {
+        self.anchors.clear();
+        self.held.clear();
+        self.waiting.clear();
+        self.words = None;
+        self.drafts_gone += 1;
+    }
+}
+
+/// What a request that was kept says to the agent when it is sent again: its words with the chips it was kept with (`unsent.rs`), as `ChatView::said_now` tells them from the field.
+pub(super) fn said_by_chips(words: &str, chips: &[crate::scrollsave::SavedChip], files: &[String]) -> inline_media::Said {
+    let places: Vec<Place> = chips.iter().filter_map(|chip| Some(Place { range: chip.start..chip.end, path: inline_media::path_of(&chip.id)?.to_string() })).collect();
+    inline_media::said(words, &places, files)
+}
+
+/// The chips to write into the words that `inline_media::back_to_draft` made of a message that is taken back: where each picture stood, by the id of its token.
+pub(super) fn chips_of(places: &[Place]) -> Vec<crate::scrollsave::SavedChip> {
+    places
+        .iter()
+        .map(|place| crate::scrollsave::SavedChip { start: place.range.start, end: place.range.end, id: inline_media::token_id(&place.path), label: inline_media::CHIP_WORDS.to_string() })
+        .collect()
+}
+
+/// Whether the file at `path` is one that stands in the words: a picture, which the row draws as a thumbnail. A file that is drawn as a card, or what a mention read, stays in the row.
+fn stands_in_words(path: &str) -> bool {
+    media_row::look_of(path, false) == media_row::Shape::Thumb
+}
+
+impl ChatView {
+    /// The chips of the field that name a file, where they stand, in the order they stand in.
+    pub(super) fn placed_chips(&self, cx: &App) -> Vec<Place> {
+        self.composer
+            .read(cx)
+            .tokens()
+            .iter()
+            .filter_map(|span| Some(Place { range: span.range(), path: inline_media::path_of(span.token().id())?.to_string() }))
+            .collect()
+    }
+
+    /// The places, among the files that go along, of the files that no chip of the words names: the ones that the row over the field and its list hold. A file whose chip is in the words is in
+    /// the words and nowhere else.
+    pub(super) fn unplaced(&self, cx: &App) -> Vec<usize> {
+        let placed = self.placed_chips(cx);
+        (0..self.files.len()).filter(|&at| !placed.iter().any(|place| place.path == self.files[at].path) && !self.picture_places.waiting.contains(&self.files[at].path)).collect()
+    }
+
+    /// What the field says to the agent: its words with a label where a picture stands, and the files in the order that the labels count (`inline_media::said`). `raw` is the field's words as
+    /// they are in the field, not cut or indented, for the places of the chips are places in them.
+    pub(super) fn said_now(&self, raw: &str, cx: &App) -> inline_media::Said {
+        let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        inline_media::said(raw, &self.placed_chips(cx), &files)
+    }
+
+    /// Where a picture that goes along with this gesture is written: the end of what is selected, on whole letters. None where the field has no words, which is where a picture has no words to
+    /// stand beside, and goes in the row over the field as it always did.
+    fn spot_for_pictures(&self, cx: &App) -> Option<usize> {
+        let field = self.composer.read(cx);
+        let text = field.value();
+        (!text.trim().is_empty()).then(|| inline_media::snap(&text, field.selected_range().end))
+    }
+
+    /// `attach`, for a paste or a drop: the pictures that go along are written into the words at the caret, one after the other in the order they were given, where the field has words
+    /// (`spot_for_pictures`). What goes along is as `attach` says; only where it stands is new.
+    pub(super) fn attach_in_words(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) -> Taken {
+        let spot = self.spot_for_pictures(cx);
+        self.attach_at(paths, spot, window, cx)
+    }
+
+    /// A pick of files is asked for: the place that the caret is at now is held, so that what is picked goes there whatever the person does while the list of files is open (`attach_picked`).
+    pub(super) fn begin_pick(&mut self, cx: &App) -> Option<u64> {
+        let spot = self.spot_for_pictures(cx)?;
+        let now = self.composer.read(cx).value().to_string();
+        self.picture_places.words.get_or_insert(now);
+        Some(self.picture_places.anchors.hold(spot))
+    }
+
+    /// The files that a pick gave, with the place that `begin_pick` held: where the words were left, that place is where the pictures go.
+    pub(super) fn attach_picked(&mut self, paths: &[PathBuf], held: Option<u64>, window: &mut Window, cx: &mut Context<Self>) -> Taken {
+        let now = self.composer.read(cx).value().to_string();
+        let spot = held.and_then(|id| {
+            let at = self.picture_places.anchors.place_of(id, &now);
+            self.picture_places.give_up(id);
+            at
+        });
+        let spot = spot.filter(|_| !now.trim().is_empty());
+        self.attach_at(paths, spot, window, cx)
+    }
+
+    /// `attach` with the place in the words (`spot`) that the pictures among the files go to, in the order that the files were given. A picture that has to be made first (`make_pictures`) takes its
+    /// place when it is done, wherever the caret is by then; a file that is no picture, or is refused, takes none.
+    fn attach_at(&mut self, paths: &[PathBuf], spot: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> Taken {
+        let Some(spot) = spot.filter(|_| !paths.is_empty()) else {
+            return self.attach_judged(paths, true, cx);
+        };
+        // A place for each, asked for now and in order, so that two of them at one spot stand in the order they were given whichever is ready first.
+        let now = self.composer.read(cx).value().to_string();
+        self.picture_places.words.get_or_insert(now);
+        let asked: Vec<(PathBuf, u64)> = paths.iter().map(|path| (path.clone(), self.picture_places.anchors.hold(spot))).collect();
+        self.picture_places.held = asked.iter().cloned().collect();
+        let before = self.files.len();
+        let taken = self.attach_judged(paths, true, cx);
+        let mut still = std::mem::take(&mut self.picture_places.held);
+        for (path, id) in asked {
+            // The picture that is being made has taken its place with it (`take_held`).
+            if still.remove(&path).is_none() {
+                continue;
+            }
+            match path.to_str() {
+                Some(text) if self.files[before..].iter().any(|file| file.path == text) && stands_in_words(text) => self.write_place(id, text, window, cx),
+                _ => self.picture_places.give_up(id),
+            }
+        }
+        taken
+    }
+
+    /// The chip of the file at `path` is written at the place `id`, which holds where the caret was. A field that cannot hold a chip now (a composition is marked in it) leaves the file where it
+    /// is, in the row: nothing is lost for want of a place.
+    fn write_place(&mut self, id: u64, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.picture_places.waiting.remove(path);
+        let token_id = inline_media::token_id(path);
+        let (text, standing) = {
+            let field = self.composer.read(cx);
+            (field.value().to_string(), field.tokens().iter().any(|span| **span.token().id() == *token_id))
+        };
+        // A file is in one place: a chip of it that stands already keeps it.
+        let at = if standing || !self.files.iter().any(|file| file.path == path) { None } else { self.picture_places.anchors.place_of(id, &text) };
+        let Some(at) = at else {
+            self.picture_places.give_up(id);
+            cx.notify();
+            return;
+        };
+        let token = InlineToken::new(token_id, inline_media::CHIP_WORDS);
+        // What this writes is not a change for the other places to be told of: `settle` moves them as far as it goes. The words that the places look back at are the words as they will be, so that
+        // the field's own word that it changed (which comes now or after this) finds nothing to move by.
+        let predicted = format!("{}{}{}", &text[..at], inline_media::CHIP_WORDS, &text[at..]);
+        let kept = self.picture_places.words.replace(predicted);
+        let written = self.composer.update(cx, |composer, cx| composer.replace_range_with_token(at..at, token, window, cx));
+        if written.is_ok() {
+            self.picture_places.anchors.settle(id, at, inline_media::CHIP_WORDS.len());
+            let now = self.composer.read(cx).value().to_string();
+            self.picture_places.words = (!self.picture_places.anchors.is_empty()).then_some(now);
+            self.draft_edited = true;
+            self.draft_touch(cx);
+        } else {
+            self.picture_places.words = kept;
+            self.picture_places.give_up(id);
+        }
+        cx.notify();
+    }
+
+    /// A picture that was being made is ready and goes along: it takes the place that was held for it when it was asked for, where the window is up to write it. A picture that did not come
+    /// gives its place up (`give_up`).
+    pub(super) fn place_when_ready(&mut self, id: Option<u64>, ready: &Path, cx: &mut Context<Self>) {
+        let Some(id) = id else { return };
+        let Some(path) = ready.to_str().filter(|path| stands_in_words(path) && self.files.iter().any(|file| file.path == *path)).map(str::to_string) else {
+            self.picture_places.give_up(id);
+            return;
+        };
+        self.picture_places.waiting.insert(path.clone());
+        self.with_window(cx, move |this, window, cx| this.write_place(id, &path, window, cx));
+    }
+
+    /// Runs `job` with the window that this Thread is in, a moment after, for what comes when no press of the window is going on.
+    fn with_window(&self, cx: &mut Context<Self>, job: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static) {
+        let (handle, this) = (self.picture_places.window, cx.weak_entity());
+        cx.spawn(async move |_, cx| {
+            handle
+                .update(cx, move |_, window, cx| {
+                    this.update(cx, |this, cx| job(this, window, cx)).ok();
+                })
+                .ok();
+        })
+        .detach();
+    }
+
+    /// The words of the field changed: the places that wait for a picture move as the change says. Nothing is read where no place waits.
+    pub(super) fn placing_follows(&mut self, cx: &App) {
+        if self.picture_places.anchors.is_empty() {
+            self.picture_places.words = None;
+            return;
+        }
+        let now = self.composer.read(cx).value();
+        let before = self.picture_places.words.get_or_insert_with(|| now.to_string());
+        if let Some((replaced, len)) = inline_media::change_between(before, &now) {
+            self.picture_places.anchors.changed(replaced, len);
+        }
+        *before = now.to_string();
+    }
+
+    /// The file at `path` is not to go along: the chip that stands for it in the words goes out of them too, where the window is up to take it out. A file that has no chip is left alone.
+    pub(super) fn unplace_chip_of(&mut self, path: &str, cx: &mut Context<Self>) {
+        if !self.placed_chips(cx).iter().any(|place| place.path == path) {
+            return;
+        }
+        let path = path.to_string();
+        self.with_window(cx, move |this, window, cx| {
+            this.take_chip_out_of_words(&path, window, cx);
+        });
+    }
+
+    /// The chip of the file at `path` is taken out of the words as a Backspace after it would take it, and the keyboard stays where it was.
+    fn take_chip_out_of_words(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let field = self.composer.read(cx);
+        let Some(range) = field.tokens().iter().find(|span| inline_media::path_of(span.token().id()) == Some(path)).map(|span| span.range()) else { return false };
+        // The editor counts in UTF-16 units.
+        let text = field.value().to_string();
+        let units = |upto: usize| text.get(..upto).map_or(0, |head| head.encode_utf16().count());
+        let range = units(range.start)..units(range.end);
+        self.composer.update(cx, |composer, cx| composer.replace_text_in_range(Some(range), "", window, cx));
+        cx.notify();
+        true
+    }
+
+    /// The x of a picture that stands in the words: the picture is taken off, and its chip is taken out of the words as a Backspace after it would take it.
+    pub(super) fn detach_placed(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.take_chip_out_of_words(path, window, cx);
+        if let Some(at) = self.files.iter().position(|file| file.path == path) {
+            self.detach(at, cx);
+        }
+        // The keyboard is the field's, as after the x of any chip.
+        window.focus(&self.focus, cx);
+    }
+
+    /// A file of the message that the box at `ix` changes was taken off (`edit_drop`): the words of the box say it no more. They are put back with the label of that file out of them, where the window
+    /// is up to write them.
+    pub(super) fn edit_unlabel(&mut self, ix: usize, files: usize, file: usize, cx: &mut Context<Self>) {
+        let Some(edit) = self.editing.as_ref().filter(|edit| edit.ix == ix) else { return };
+        let words = edit.field.read(cx).value().to_string();
+        let after = inline_media::without_label(&words, files, file);
+        if after == words {
+            return;
+        }
+        self.with_window(cx, move |this, window, cx| {
+            let Some(edit) = this.editing.as_ref().filter(|edit| edit.ix == ix) else { return };
+            // Only the words that were looked at are changed: a letter typed in between leaves them as they are.
+            if &*edit.field.read(cx).value() != words.as_str() {
+                return;
+            }
+            edit.field.update(cx, |field, cx| field.replace_all(after.clone(), window, cx));
+            this.edit_changed(cx);
+        });
+    }
+
+    /// The picture at `was` was drawn on and its copy at `now` took its place among the files (`replace_attached`): the chip that stood for it stands for the copy, in the same place of the words.
+    pub(super) fn swap_place(&mut self, was: &str, now: &str, cx: &mut Context<Self>) {
+        if !self.placed_chips(cx).iter().any(|place| place.path == was) {
+            return;
+        }
+        let (was, now) = (was.to_string(), now.to_string());
+        self.with_window(cx, move |this, window, cx| {
+            let found = this.composer.read(cx).tokens().iter().find(|span| inline_media::path_of(span.token().id()) == Some(was.as_str())).map(|span| span.range());
+            let Some(range) = found else { return };
+            // The copy is told as a picture that stands in the words already, or the row would draw it again.
+            let token = InlineToken::new(inline_media::token_id(&now), inline_media::CHIP_WORDS);
+            if this.composer.update(cx, |composer, cx| composer.replace_range_with_token(range, token, window, cx)).is_ok() {
+                this.draft_edited = true;
+                this.draft_touch(cx);
+            }
+            cx.notify();
+        });
+    }
+}

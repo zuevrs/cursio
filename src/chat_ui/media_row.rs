@@ -14,6 +14,10 @@ use crate::design::{Form, Shaped};
 /// cards stand together, and the least that a picture can be told by (Cursor's own pictures in its field are 32, in its messages 40 to 60).
 pub(super) const THUMB: f32 = 40.0;
 
+/// The side of a picture that stands in the words of the field: the size of Cursor's own pictures in its field, a little over the line of the words (`field::LINE`), so that the line that holds
+/// one is a little taller and the line that does not is as it was.
+pub(super) const PLACED: f32 = 32.0;
+
 /// The room between two thumbnails, across and down: what the cards of the field have between them.
 pub(super) const GAP: f32 = S2;
 
@@ -49,6 +53,18 @@ pub(super) fn look_of(path: &str, mention: bool) -> Shape {
 pub(super) struct Places {
     pub thumbs: Vec<usize>,
     pub cards: Vec<usize>,
+}
+
+/// The pieces of the words of a message that pictures stand in: the words between the labels (`inline_media`) and the picture that each label names. None unless the words have labels that
+/// make sense for the message's files and every one of them names a picture, which is drawn as a thumbnail: a label that names a card is only words.
+pub(super) fn inline_pieces<'a>(text: &'a str, files: &[String]) -> Option<Vec<crate::inline_media::Piece<'a>>> {
+    use crate::inline_media::Piece;
+    let pieces = crate::inline_media::pieces(text, files.len())?;
+    let all_pictures = pieces.iter().all(|piece| match piece {
+        Piece::File(at) => look_of(&files[*at], false) == Shape::Thumb,
+        Piece::Words(_) => true,
+    });
+    all_pictures.then_some(pieces)
 }
 
 /// The places of the attachments that are drawn in these shapes, in their order.
@@ -89,11 +105,20 @@ type TakeOff = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub(super) struct Removal {
     stop: FocusHandle,
     take_off: TakeOff,
+    /// Whether the thumbnail stands in the words of the field (`in_words`).
+    in_words: bool,
 }
 
 impl Removal {
     pub(super) fn new(stop: FocusHandle, take_off: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Removal {
-        Removal { stop, take_off: Rc::new(take_off) }
+        Removal { stop, take_off: Rc::new(take_off), in_words: false }
+    }
+
+    /// For a thumbnail that stands in the words of the field: the keyboard is on the field whenever a person writes, and the field holds the stop, so only the keyboard on the stop itself
+    /// shows the x and the pencil at once (`cards::pointed_fade_with`).
+    pub(super) fn in_words(mut self) -> Removal {
+        self.in_words = true;
+        self
     }
 }
 
@@ -106,6 +131,12 @@ impl Removal {
 /// the picture is drawn on before it goes (`ChatEvent::MarkUp`), and the pencil shows and hides with the x.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id: (&'static str, usize), name: &str, removal: Option<Removal>, pencil: Option<Removal>, theme: Theme) -> gpui_kit::Stateful<Div> {
+    thumbnail_of(THUMB, path, called, size, id, name, removal, pencil, theme)
+}
+
+/// `thumbnail` at a side of `side` points: the picture that stands in the words of the field is smaller than the ones in a row (`PLACED`), and is the same thing in every other way.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn thumbnail_of(side: f32, path: &str, called: Option<&str>, size: Option<u64>, id: (&'static str, usize), name: &str, removal: Option<Removal>, pencil: Option<Removal>, theme: Theme) -> gpui_kit::Stateful<Div> {
     let well = design::fill(&theme, Tone::Sunken);
     let faint = theme.text_faint;
     // A picture that is gone, or is not one that can be read, is the sign of a picture on the well: the thumbnail is still there to be taken off.
@@ -119,7 +150,7 @@ pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id:
         .id(id)
         .relative()
         .flex_none()
-        .size(px(THUMB))
+        .size(px(side))
         .shaped(Form::Chip)
         .bg(well)
         .tooltip(picture_tip(PathBuf::from(path), Some(caption(&name_on_chip(path, called), size)), theme))
@@ -140,9 +171,10 @@ pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id:
 /// says where the pointer is). The disc is a solid fill of a floating tone with the edge of the design, so that it reads over a picture of any colour.
 /// The pencil (`pencil`: its way to be pressed and its own name) is the same disc in the bottom right corner, and fades with the x.
 fn remove_button(removal: Removal, name: String, pencil: Option<(Removal, String)>, theme: Theme) -> AnyElement {
+    let in_words = removal.in_words;
     let button = corner_button(removal, name.clone(), assets::CLOSE, Corner::Hanging, theme);
     let pencil = pencil.map(|(pencil, pencil_name)| (pencil_name.clone(), corner_button(pencil, pencil_name, assets::PENCIL, Corner::Inside, theme)));
-    PointedX { name, button, pencil }.into_any_element()
+    PointedX { name, button, pencil, among: !in_words }.into_any_element()
 }
 
 /// Where the box of a button on a thumbnail's corner lies.
@@ -156,7 +188,7 @@ enum Corner {
 
 /// One disc on a corner of a thumbnail, with its icon, in the Tab walk (`stop`) and with a press that is its own and not the thumbnail's.
 fn corner_button(removal: Removal, name: String, icon: &'static str, corner: Corner, theme: Theme) -> gpui_kit::Stateful<Div> {
-    let Removal { stop, take_off } = removal;
+    let Removal { stop, take_off, .. } = removal;
     let (fill, over, down) = (design::fill(&theme, Tone::Floating), design::hover(&theme, Tone::Floating), design::pressed(&theme, Tone::Floating));
     let face_group = SharedString::from(format!("{name}-face"));
     let face = div()
@@ -202,11 +234,13 @@ struct PointedX {
     button: gpui_kit::Stateful<Div>,
     /// The pencil of the thumbnail, with its own name: it is lit and put out with the x.
     pencil: Option<(String, gpui_kit::Stateful<Div>)>,
+    /// Whether the keyboard anywhere in what the thumbnail stands within shows the buttons (a row), or only the keyboard on a button does (the words of the field).
+    among: bool,
 }
 
 impl RenderOnce for PointedX {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let PointedX { name, button, pencil } = self;
+        let PointedX { name, button, pencil, among } = self;
         let here = window.use_keyed_state(SharedString::from(format!("{name}-pointed")), cx, |_, _| false);
         let on = *here.read(cx);
         let watch = gpui_kit::canvas(
@@ -241,10 +275,10 @@ impl RenderOnce for PointedX {
             let name = name.clone();
             move || name
         });
-        let fade = pointed_fade(SharedString::from(format!("{name}-fade")).into(), on, button, window, cx);
+        let fade = pointed_fade_with(SharedString::from(format!("{name}-fade")).into(), on, button, among, window, cx);
         let pencil = pencil.map(|(pencil_name, pencil)| {
             let named_as = pencil_name.clone();
-            pointed_fade(SharedString::from(format!("{pencil_name}-fade")).into(), on, named(pencil, move || named_as), window, cx)
+            pointed_fade_with(SharedString::from(format!("{pencil_name}-fade")).into(), on, named(pencil, move || named_as), among, window, cx)
         });
         div().absolute().top_0().left_0().size_full().child(watch).child(fade).children(pencil)
     }

@@ -240,6 +240,172 @@ fn a_page_that_never_ends_says_nothing_and_goes_with_its_view() {
     assert!(views.views.borrow().is_empty(), "every view was let go of");
 }
 
+/// A page made into a view of 640 by 200 points that stays, for a check that goes on with the view after the page is loaded.
+fn keep_page(views: &Views, key: Key, source: &str) {
+    let page = html::Page::of(source, &colors(), true).expect("a page");
+    let view = views.make(key, &page, 0).expect("a view of the page");
+    // SAFETY: `setFrame:` and `setHidden:` are the view's own; the real host puts a view the same way, from `place`.
+    unsafe {
+        let _: () = msg_send![&*view.web, setFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(640.0, 200.0))];
+        let _: () = msg_send![&*view.web, setHidden: Bool::NO];
+    }
+    if let Some(slot) = views.slots.borrow_mut().get_mut(0) {
+        slot.used = Some(key);
+    }
+    views.views.borrow_mut().insert(key, view);
+}
+
+/// What the view of `key` says, read for as long as `done` says no (and at most `limit`): what came is added to `events`. Whether `done` was satisfied.
+fn listen(queue: &Queue, key: Key, events: &mut Vec<Event>, limit: Duration, done: impl Fn(&[Event]) -> bool) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < limit {
+        pump(0.02);
+        events.extend(queue.take().into_iter().filter(|(from, _)| *from == key).map(|(_, event)| event));
+        if done(events) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A picture of `rect` of the page (points from its top left corner), as the window asks the view for one, read from the PNG that came.
+fn picture_of(views: &Views, queue: &Queue, key: Key, events: &mut Vec<Event>, rect: [f64; 4]) -> image::RgbaImage {
+    let seen = events.iter().filter(|event| matches!(event, Event::Shot(_))).count();
+    views.snapshot(key, rect);
+    let came = listen(queue, key, events, Duration::from_secs(8), |events| events.iter().filter(|event| matches!(event, Event::Shot(_))).count() > seen);
+    assert!(came, "a picture came back: {events:?}");
+    let Some(Event::Shot(Some(png))) = events.iter().rev().find(|event| matches!(event, Event::Shot(_))) else { panic!("the picture was made: {events:?}") };
+    image::load_from_memory_with_format(png, image::ImageFormat::Png).expect("a PNG").into_rgba8()
+}
+
+fn is_red(pixel: [u8; 4]) -> bool {
+    pixel[0] > 180 && pixel[1] < 80 && pixel[2] < 80
+}
+
+fn is_green(pixel: [u8; 4]) -> bool {
+    pixel[1] > 180 && pixel[0] < 80 && pixel[2] < 80
+}
+
+/// The colour of the pick's outline (the system blue that the check gives it).
+fn is_blue(pixel: [u8; 4]) -> bool {
+    pixel[2] > 200 && pixel[1] > 100 && pixel[1] < 180 && pixel[0] < 60
+}
+
+/// How many pixels of the picture are of the colour that `is` tells.
+fn count(picture: &image::RgbaImage, is: fn([u8; 4]) -> bool) -> usize {
+    picture.pixels().filter(|pixel| is(pixel.0)).count()
+}
+
+/// The pick of an element reaches the window only from the view's own world, and a part of the page comes back as a PNG that is where it was asked for.
+fn a_pick_is_heard_from_the_watch_world_only_and_a_part_of_the_page_comes_as_a_png() {
+    assert!(on_the_main_thread(), "the web view is made on the main thread");
+    let (_window, container) = window_with_container();
+    let (views, queue) = views_in(container);
+    // A red box of 100 by 60 points at (20, 30), and a script of the page's own that tries the handler of the pick, which only the world of the watch has.
+    let source = "<div style=\"position:absolute;left:20px;top:30px;width:100px;height:60px;background:#e01010\"></div><script>try { webkit.messageHandlers.cursioPick.postMessage('forged'); } catch (e) { }</script>";
+    let key = Key { view: 1, card: 300, page: 11 };
+    keep_page(&views, key, source);
+    let mut events: Vec<Event> = Vec::new();
+    assert!(listen(&queue, key, &mut events, Duration::from_secs(8), |events| events.iter().any(|event| matches!(event, Event::Loaded))), "the page was loaded: {events:?}");
+    // The forged message of the page's world is not heard, and what a script of the watch's world says is.
+    listen(&queue, key, &mut events, crate::testkit::slack_for(Duration::from_millis(600)), |_| false);
+    assert!(!events.iter().any(|event| matches!(event, Event::Picked(_))), "the page cannot speak to the pick: {events:?}");
+    views.script(key, "window.webkit.messageHandlers.cursioPick.postMessage('from the world')");
+    assert!(
+        listen(&queue, key, &mut events, Duration::from_secs(5), |events| events.iter().any(|event| matches!(event, Event::Picked(words) if words == "from the world"))),
+        "the world of the watch is heard: {events:?}"
+    );
+    // The part of the page from its corner to (120, 90): the box fills its lower right, so the pixel at (60, 60) points is red and the one at (10, 10) is not.
+    let read = picture_of(&views, &queue, key, &mut events, [0.0, 0.0, 120.0, 90.0]);
+    let scale = read.width() / 120;
+    assert!(scale >= 1 && read.width() == 120 * scale && read.height() == 90 * scale, "its size is the part's, in the pixels of the screen: {} by {}", read.width(), read.height());
+    assert!(is_red(read.get_pixel(60 * scale, 60 * scale).0), "the box is where the part says it is");
+    assert!(!is_red(read.get_pixel(10 * scale, 10 * scale).0), "and what is outside the box is not red");
+    views.close(key);
+    assert!(views.views.borrow().is_empty(), "the view was let go of");
+}
+
+/// A press and a let go of the left button at a point of the page (points from its top left corner; the page is the 200 points at the bottom of the window), made as the system makes them:
+/// events sent to the window, which the page sees as a person's own.
+fn click_page(window: &AnyObject, at: (f64, f64)) {
+    // SAFETY: `NSProcessInfo`'s `systemUptime`, `NSEvent`'s `mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:` (1 is
+    // `NSEventTypeLeftMouseDown`, 2 `NSEventTypeLeftMouseUp`) and `NSWindow`'s `windowNumber` and `sendEvent:` are each the class's own, with the arguments that their headers give.
+    unsafe {
+        let info: Retained<AnyObject> = msg_send![class(c"NSProcessInfo"), processInfo];
+        let now: f64 = msg_send![&*info, systemUptime];
+        let number: isize = msg_send![window, windowNumber];
+        let point = NSPoint::new(at.0, 200.0 - at.1);
+        let down: Option<Retained<AnyObject>> = msg_send![
+            class(c"NSEvent"), mouseEventWithType: 1usize, location: point, modifierFlags: 0usize, timestamp: now, windowNumber: number, context: None::<&AnyObject>, eventNumber: 1isize, clickCount: 1isize, pressure: 1.0f32
+        ];
+        let up: Option<Retained<AnyObject>> = msg_send![
+            class(c"NSEvent"), mouseEventWithType: 2usize, location: point, modifierFlags: 0usize, timestamp: now + 0.05, windowNumber: number, context: None::<&AnyObject>, eventNumber: 2isize, clickCount: 1isize, pressure: 0.0f32
+        ];
+        let (down, up) = (down.expect("a press"), up.expect("a let go"));
+        let _: () = msg_send![window, sendEvent: &*down];
+        pump(0.05);
+        let _: () = msg_send![window, sendEvent: &*up];
+    }
+}
+
+/// A real click on the page is what the pick hears: the element under it is read as the Browser reads one, and the picture of its box is the element's. A field that could hold a secret, and
+/// what the pick itself draws over the page, are hidden while the picture is made and shown again after. False where the system did not give the press to the page of this window (the
+/// window is behind the others and its program is not the one in front), which says nothing of the pick: the click is then not checked, and the caller says so.
+fn a_click_picks_the_element_and_its_picture_shows_what_is_there_but_no_secret() -> bool {
+    assert!(on_the_main_thread(), "the web view is made on the main thread");
+    let (window, container) = window_with_container();
+    let (views, queue) = views_in(container);
+    // A red button of 100 by 60 at (20, 30), and beside it a field for a password at (200, 30), green so that a picture tells whether the field is drawn.
+    let source = "<button id=\"buy\" style=\"position:absolute;left:20px;top:30px;width:100px;height:60px;margin:0;padding:0;border:0;border-radius:0;-webkit-appearance:none;background:#e01010\">Buy</button>\
+                  <input id=\"pw\" type=\"password\" style=\"position:absolute;left:200px;top:30px;width:120px;height:40px;margin:0;padding:0;border:0;-webkit-appearance:none;background:#10e010\">";
+    let key = Key { view: 1, card: 310, page: 12 };
+    keep_page(&views, key, source);
+    let mut events: Vec<Event> = Vec::new();
+    assert!(listen(&queue, key, &mut events, Duration::from_secs(8), |events| events.iter().any(|event| matches!(event, Event::Loaded))), "the page was loaded: {events:?}");
+    // The pick begins as the window begins it, and the person clicks the middle of the button.
+    views.script(key, &picker::start_script("cv-real", "rgba(10, 132, 255, 1.00)", "rgba(10, 132, 255, 0.14)", "rgba(255, 255, 255, 1.00)"));
+    listen(&queue, key, &mut events, crate::testkit::slack_for(Duration::from_millis(400)), |_| false);
+    click_page(&window, (70.0, 60.0));
+    let heard = listen(&queue, key, &mut events, Duration::from_secs(5), |events| events.iter().any(|event| matches!(event, Event::Picked(_))));
+    if !heard {
+        views.close(key);
+        return false;
+    }
+    let Some(Event::Picked(json)) = events.iter().find(|event| matches!(event, Event::Picked(_))) else { panic!("a pick: {events:?}") };
+    let Some(picker::Said::Picked(picked)) = picker::decode(json, "cv-real") else { panic!("a pick of this session: {json}") };
+    assert!(!picked.shift, "no Shift was held");
+    assert_eq!(picked.viewport, (640, 200), "the page knows the size of its view");
+    let (annotation, outline) = picker::read(&picked, "", "").expect("the element is read");
+    assert!(annotation.element.starts_with("button#buy"), "the element that is under the click: {}", annotation.element);
+    let rect = outline.rect.bounded();
+    let near = |got: f64, want: f64| (got - want).abs() < 1.5;
+    assert!(near(rect.x, 20.0) && near(rect.y, 30.0) && near(rect.width, 100.0) && near(rect.height, 60.0), "its box is where the page put it: {rect:?}");
+    // The pick has not been stopped yet, so its outline is over the button. What the window runs before it asks for a picture hides the outline and the field, and the picture of that box is
+    // the button: red from edge to edge but for the word on it, and none of the outline's colour.
+    let box_of = [rect.x, rect.y, rect.width, rect.height];
+    let top = [0.0, 0.0, 340.0, 100.0];
+    let before = picture_of(&views, &queue, key, &mut events, top);
+    println!("before the mask: {} outline pixels, {} pixels of the field", count(&before, is_blue), count(&before, is_green));
+    views.script(key, picker::SHOT_MASK);
+    listen(&queue, key, &mut events, crate::testkit::slack_for(Duration::from_millis(300)), |_| false);
+    let shot = picture_of(&views, &queue, key, &mut events, box_of);
+    let total = (shot.width() * shot.height()) as usize;
+    assert!(count(&shot, is_red) * 10 >= total * 8, "the picture is of the button: {} of {total} pixels are red", count(&shot, is_red));
+    assert_eq!(count(&shot, is_blue), 0, "the outline of the pick is not in the picture");
+    // The field is hidden for a picture of the part of the page that has it, and shown again after.
+    let masked = picture_of(&views, &queue, key, &mut events, top);
+    assert_eq!(count(&masked, is_green), 0, "the field that could hold a secret is not in the picture");
+    assert_eq!(count(&masked, is_blue), 0, "and neither is the outline of the pick");
+    assert!(count(&masked, is_red) > 0, "but the button is");
+    views.script(key, picker::SHOT_UNMASK);
+    listen(&queue, key, &mut events, crate::testkit::slack_for(Duration::from_millis(300)), |_| false);
+    let shown = picture_of(&views, &queue, key, &mut events, top);
+    assert!(count(&shown, is_green) > 0, "the field is shown again once the picture is made");
+    views.close(key);
+    assert!(views.views.borrow().is_empty(), "the view was let go of");
+    true
+}
+
 /// What tells this program, started again by the test below, to do the checks on its main thread instead of running the tests.
 const MAIN: &str = "CURSIO_REAL_VIEW_CHECKS";
 
@@ -263,6 +429,13 @@ fn checks() {
     println!("the hostile pages: refused and counted, the server heard nothing");
     a_page_that_never_ends_says_nothing_and_goes_with_its_view();
     println!("the page that never ends: cut, and the window went on");
+    a_pick_is_heard_from_the_watch_world_only_and_a_part_of_the_page_comes_as_a_png();
+    println!("the pick: heard from the watch's world only, and the part of the page came as a PNG where it was asked for");
+    if a_click_picks_the_element_and_its_picture_shows_what_is_there_but_no_secret() {
+        println!("the click: the element under it was read, its picture is its own, and a field for a secret and the pick's own outline were left out of it");
+    } else {
+        println!("the click: NOT CHECKED, the system did not give the press to the page of this window (a click of a person is what the pick hears, and a script's is ignored)");
+    }
 }
 
 // The system runs this before `main`, on the main thread, as it does each initializer of a program. Only a program that was started for it (`MAIN` is in its environment) does anything.

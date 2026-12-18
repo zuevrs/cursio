@@ -285,7 +285,15 @@ pub(crate) enum Event {
     Crashed,
     /// The page could not be loaded, and why.
     Failed(String),
+    /// The pick script that a card starts (`comment`) said something: its message as the web view gave it, which the window reads with `browser::native::pick::decode`. It is kept as
+    /// text and bounded (`MOST_PICK`): what it holds is read where the person's draft is, never here.
+    Picked(String),
+    /// The picture of a part of the page that was asked for (`Host::snapshot`): a PNG, or nothing where the view could not make one.
+    Shot(Option<Vec<u8>>),
 }
+
+/// The most that a message of the pick script may weigh, as the Browser's pick holds it (`native::pick`): what is more is not read.
+pub(crate) const MOST_PICK: usize = 192 * 1024;
 
 /// What a message of the page's watch script is, when it is one: `b HEIGHT COUNT DIRECTIVE`. Anything else is nothing, and so is a message that is too long: the script is
 /// in a world the page cannot reach, but a web view's message is still text from outside, read as little as can be.
@@ -429,6 +437,8 @@ impl Live {
             }
             Event::Crashed => self.stop(Stop::Crashed),
             Event::Failed(why) => self.stop(Stop::Failed(why)),
+            // A pick and its picture are the Thread's to read (`comment`), and tell the card nothing of itself.
+            Event::Picked(_) | Event::Shot(_) => Change::Nothing,
         }
     }
 

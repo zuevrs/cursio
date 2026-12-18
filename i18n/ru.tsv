@@ -12405,3 +12405,24 @@ Apple servers	Серверы Apple
 Microsoft online	Онлайн-сервис Microsoft
 No sound from the microphone	Микрофон не передаёт звук
 The sound is too faint to recognize	Звук слишком тихий для распознавания
+Comment	Комментировать
+Click an element of the page to comment on it	Щёлкните элемент страницы, чтобы его прокомментировать
+Click an element of the page, or press this again to stop	Щёлкните элемент страницы или нажмите ещё раз, чтобы остановить
+Comment on a part of an image of the page	Прокомментировать часть изображения страницы
+Comment on a part of the picture	Прокомментировать часть картинки
+Comment on a part…	Прокомментировать часть…
+Comment on an image…	Прокомментировать изображение…
+This Thread cannot take pictures	Этот Тред не принимает картинки
+Choose an image: a PNG, a JPEG, a GIF or a WebP	Выберите изображение: PNG, JPEG, GIF или WebP
+An image: no page or element behind it	Изображение: за ним нет ни страницы, ни элемента
+This part of the picture cannot be kept.	Эту часть картинки не удалось сохранить.
+The part was not kept: {}	Часть не сохранена: {}
+Drag over the part to comment on	Выделите мышью часть для комментария
+Clear the part	Снять выделение
+This Thread cannot take a picture along with a comment	Этот Тред не принимает картинку вместе с комментарием
+This page is not shown right now, so an element of it cannot be picked	Эта страница сейчас не показана, поэтому выбрать её элемент нельзя
+That element is not in view, so it has no picture to attach	Этого элемента не видно, поэтому у него нет картинки для вложения
+The picture of the element is too large to attach	Картинка элемента слишком велика для вложения
+The picture of the element could not be made	Не удалось сделать картинку элемента
+The picture of the element was not kept: {}	Картинка элемента не сохранена: {}
+the message it was for has gone	сообщения, для которого он был, уже нет

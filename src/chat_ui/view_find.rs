@@ -696,12 +696,14 @@ impl ChatView {
             draft_files,
             apart: Some(apart),
         });
-        // The words are put in as a new start, not as an edit of the draft's words: Undo in this field has nothing of the draft to bring back into the message.
+        // The words are put in as a new start, not as an edit of the draft's words: Undo in this field has nothing of the draft to bring back into the message. The pictures that stood in them
+        // come back as chips in their places (`inline_media::back_to_draft`).
+        let back = crate::inline_media::back_to_draft(&text, &files);
         self.composer.update(cx, |input, cx| {
-            input.set_value(text.clone(), window, cx);
-            input.set_cursor_position(end_of(&text), window, cx);
+            input.set_value(prompt_chips::restored(&back.text, &placing::chips_of(&back.places)), window, cx);
+            input.set_cursor_position(end_of(&back.text), window, cx);
         });
-        self.empty = text.trim().is_empty();
+        self.empty = back.text.trim().is_empty();
         self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
         self.focus.focus(window, cx);
         cx.notify();

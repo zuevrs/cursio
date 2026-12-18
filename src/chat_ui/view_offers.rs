@@ -251,12 +251,12 @@ impl ChatView {
                 self.composer.update(cx, |input, cx| input.insert(words, window, cx));
             }
             if !pictures.is_empty() {
-                self.attach(&pictures, cx);
+                self.attach_in_words(&pictures, window, cx);
             }
             return true;
         }
         if !as_text && let Some(path) = item.as_ref().and_then(paste_files::picture_in) {
-            self.attach(&[path], cx);
+            self.attach_in_words(&[path], window, cx);
             return true;
         }
         // Words that carry hidden characters go on as the words without them (`paste_cleaned`), a chip or the field's, with a line that says how many went.
@@ -287,7 +287,7 @@ impl ChatView {
                 return true;
             }
         };
-        self.attach(&[path], cx);
+        self.attach_in_words(&[path], window, cx);
         true
     }
 
@@ -302,7 +302,7 @@ impl ChatView {
             let words = path_words(&folders);
             self.composer.update(cx, |input, cx| input.insert(words, window, cx));
         }
-        self.attach(&files, cx);
+        self.attach_in_words(&files, window, cx);
     }
 
     /// A picture that was not attached is offered as its path, in the words of the message.
@@ -1472,17 +1472,30 @@ impl ChatView {
         Some(offers_at::Typed { left: f32::from(letter.origin.x), top, bottom, first_line: top - f32::from(text.origin.y) < bottom - top })
     }
 
-    /// Asks which files are to go along with the next message.
-    pub(super) fn pick_files(&mut self, cx: &mut Context<Self>) {
+    /// Asks which files are to go along with the next message. The pictures among them stand in the words where the caret was when this was asked, whatever is done to the words while the list
+    /// of files is open (`begin_pick`).
+    pub(super) fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let held = self.begin_pick(cx);
         let asked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: true,
             prompt: Some(tr!("Attach").into()),
         });
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = asked.await {
-                this.update(cx, |this, cx| this.attach(&paths, cx)).ok();
+        cx.spawn_in(window, async move |this, cx| {
+            match asked.await {
+                Ok(Ok(Some(paths))) => {
+                    this.update_in(cx, |this, window, cx| this.attach_picked(&paths, held, window, cx)).ok();
+                }
+                // A pick that gave nothing lets go of the place that it held.
+                _ => {
+                    this.update(cx, |this, _| {
+                        if let Some(id) = held {
+                            this.picture_places.give_up(id);
+                        }
+                    })
+                    .ok();
+                }
             }
         })
         .detach();
@@ -1615,7 +1628,9 @@ impl ChatView {
         }
         taken.later = to_make.len();
         if !to_make.is_empty() {
-            self.make_pictures(to_make, cx);
+            // The place that this gesture holds for a picture that has to be made goes with it, to be taken when it is done (`attach_made`).
+            let held: Vec<(PathBuf, u64)> = to_make.iter().filter_map(|(path, _)| self.picture_places.take_held(path).map(|id| (path.clone(), id))).collect();
+            self.make_pictures(to_make, held, cx);
         }
         self.draft_save_now(cx);
         cx.notify();
@@ -1624,36 +1639,66 @@ impl ChatView {
 
     /// Makes the pictures that were put aside by `attach` (`picture_files::make`), on a thread of the window's own: a HEIC is read by a program of the system, which takes time, and a large TIFF is
     /// decoded. What is made goes along as any file does (`attach`), and what cannot be made says why in a line of the Thread, and nothing of it goes along.
-    fn make_pictures(&mut self, files: Vec<(PathBuf, picture_files::Kind)>, cx: &mut Context<Self>) {
+    ///
+    /// `held` is the places in the words (`placing.rs`) that the pictures were asked for, by the file that each was made of: a picture takes its place when it is made.
+    fn make_pictures(&mut self, files: Vec<(PathBuf, picture_files::Kind)>, held: Vec<(PathBuf, u64)>, cx: &mut Context<Self>) {
         let dir = pasted_dir();
+        // The draft that these are made for: once it has gone from the field (sent, put aside, taken for another), what is made is not put on the one that is there instead (`attach_made`).
+        let draft = self.picture_places.drafts_gone();
         cx.spawn(async move |this, cx| {
             let made = cx
                 .background_executor()
                 .spawn(async move { files.into_iter().map(|(path, kind)| (picture_files::make(&path, kind, &dir), path)).collect::<Vec<_>>() })
                 .await;
-            this.update(cx, |this, cx| this.attach_made(made, cx)).ok();
+            this.update(cx, |this, cx| this.attach_made(made, held, draft, cx)).ok();
         })
         .detach();
     }
 
-    /// The pictures that `make_pictures` made, back on the window's thread, each with the file it was made of.
-    fn attach_made(&mut self, made: Vec<(Result<PathBuf, picture_files::Why>, PathBuf)>, cx: &mut Context<Self>) {
+    /// The pictures that `make_pictures` made, back on the window's thread, each with the file it was made of and the place that it was asked for in the words, where it had one. `draft` is the
+    /// count of drafts that had gone from the field when they were asked for: if another has gone since, they were for a message that is not there any more, and none of them is put on the
+    /// field's now (it is another message), but each is told as a file that is not attached is, so that nothing goes missing without a word.
+    fn attach_made(&mut self, made: Vec<(Result<PathBuf, picture_files::Why>, PathBuf)>, held: Vec<(PathBuf, u64)>, draft: u64, cx: &mut Context<Self>) {
         let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
+        let gone = self.picture_places.drafts_gone() != draft;
         let (mut said, mut more) = (0, 0);
         for (result, path) in made {
+            if gone {
+                if said < REFUSALS_SAID {
+                    said += 1;
+                    let words = not_attached_words(&called_in_words(&path), tr!("the message it was for has gone"));
+                    self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                } else {
+                    more += 1;
+                }
+                continue;
+            }
+            let place = held.iter().find(|(source, _)| *source == path).map(|(_, id)| *id);
             match result {
-                Ok(file) => self.attach(std::slice::from_ref(&file), cx),
+                Ok(file) => {
+                    self.attach(std::slice::from_ref(&file), cx);
+                    self.place_when_ready(place, &file, cx);
+                }
                 // A TIFF of several pictures is made none of them and is no refusal: it goes along as the file that it is, with no line.
                 Err(picture_files::Why::Several) => {
                     self.attach_judged(std::slice::from_ref(&path), false, cx);
+                    self.place_when_ready(place, &path, cx);
                 }
                 // As the refusals of `attach` are said: the first by name, the rest counted.
                 Err(why) if said < REFUSALS_SAID => {
                     said += 1;
                     let words = not_attached_words(&called_in_words(&path), &picture_files::why_words(why, &who));
                     self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                    if let Some(id) = place {
+                        self.picture_places.give_up(id);
+                    }
                 }
-                Err(_) => more += 1,
+                Err(_) => {
+                    more += 1;
+                    if let Some(id) = place {
+                        self.picture_places.give_up(id);
+                    }
+                }
             }
         }
         if more > 0 {
@@ -1670,6 +1715,8 @@ impl ChatView {
             if self.detached.len() >= MOST_FILES {
                 self.detached.remove(0);
             }
+            // A picture that stood in the words takes its chip out of them with it (`placing.rs`).
+            self.unplace_chip_of(&file.path, cx);
             self.detached.push((at, file, left));
             self.draft_edited = true;
             self.draft_save_now(cx);
@@ -1713,8 +1760,11 @@ impl ChatView {
         }
         if self.files.iter().any(|file| file.path == text) {
             self.files.remove(at);
+            self.unplace_chip_of(was, cx);
         } else {
             self.files[at] = Attached { path: text.to_string(), size: meta.len(), lines: count_lines(now, meta.len()), pill: None };
+            // The chip that stood for the picture stands for the copy with the marks, in the same place of the words.
+            self.swap_place(was, text, cx);
         }
         self.draft_edited = true;
         self.draft_save_now(cx);
@@ -2025,7 +2075,9 @@ impl ChatView {
     /// still reading. The path that is offered for a picture that was not attached stands among them, as a pill that puts its words in the
     /// field when it is pressed. What is only offered (`suggestions_row`) is not here: it is over the frame, and not in it.
     pub(super) fn files_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.files.is_empty() && self.mentions.reading.is_empty() && self.path_offers.is_empty() {
+        // A picture that stands in the words is drawn there and not here (`placing.rs`): the row holds the files that no chip of the words names.
+        let kept = self.unplaced(cx);
+        if kept.is_empty() && self.mentions.reading.is_empty() && self.path_offers.is_empty() {
             self.file_seen.borrow_mut().get_or_insert_with(Vec::new).clear();
             return None;
         }
@@ -2038,7 +2090,8 @@ impl ChatView {
         let pastes = paste_chip::names(&paths);
         let looks: Vec<media_row::Shape> = self.files.iter().map(|file| media_row::look_of(&file.path, file.pill.is_some())).collect();
         // The files go along in ONE row, in the order that they were put in: what the row has no room for is not drawn, and the chip at its end says how many (`attach_row`).
-        let plan = attach_row::plan(&attach_row::widths(&looks, true), self.attach_room(attach_row::Kind::Draft));
+        let kept_looks: Vec<media_row::Shape> = kept.iter().map(|&at| looks[at]).collect();
+        let plan = attach_row::plan(&attach_row::widths(&kept_looks, true), self.attach_room(attach_row::Kind::Draft));
         // A picture is a thumbnail, and the x on its corner takes it back: a press on the picture takes
         // nothing back, for it may be meant to look at it. The place of a thumbnail is its place among all the files, so that its x takes off
         // the file that is under it whatever stands before it in the row.
@@ -2167,9 +2220,12 @@ impl ChatView {
             .into_any_element()
         });
         let shown: Vec<AnyElement> = (0..plan.shown)
-            .map(|at| match looks[at] {
-                media_row::Shape::Thumb => thumb(at),
-                media_row::Shape::Card => card(at, plan.squeeze.filter(|_| at == 0)),
+            .map(|nth| {
+                let at = kept[nth];
+                match looks[at] {
+                    media_row::Shape::Thumb => thumb(at),
+                    media_row::Shape::Card => card(at, plan.squeeze.filter(|_| nth == 0)),
+                }
             })
             .collect();
         // Where the row had no room for all of them: the count of those left out, which opens the complete list.

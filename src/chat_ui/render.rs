@@ -157,14 +157,15 @@ pub(super) fn plus_base(stop: &gpui_kit::FocusHandle) -> Button {
         .key_context(crate::controls::stop_context("chat-attach"))
 }
 
-/// How wide the list of the `+` is at the least: its three rows are short, and a list that is no wider than they are looks cut.
+/// How wide the list of the `+` is at the least: its rows are short, and a list that is no wider than they are looks cut.
 const PLUS_LIST_LEAST: f32 = 200.0;
 
-/// The rows of the list that the `+` opens (the owner's A959, P3: Cursor's `+` is a menu): to attach files, to mention a file and to see the commands. The last is a row of the
+/// The rows of the list that the `+` opens (the owner's A959, P3: Cursor's `+` is a menu): to attach files, to comment on a part of an image (dim where the Thread cannot take a picture along), to mention a file and to see the commands. The last is a row of the
 /// words at their start only where the field has none (`/` is a command only as the first word, `chat_offer::word_at`), and is dimmed where it has some.
 fn plus_list(view: WeakEntity<ChatView>, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, window, cx| {
         let nothing_written = view.read_with(cx, |this, cx| this.composer.read(cx).value().trim().is_empty()).unwrap_or(false);
+        let can_comment = view.read_with(cx, |this, cx| this.can_comment_on_a_picture(cx)).unwrap_or(false);
         // `why` is what a row that is dim says when it is pointed at.
         let row = |words: &'static str, name: &'static str, why: Option<&'static str>, run: fn(&mut ChatView, &mut Window, &mut Context<ChatView>)| {
             let view = view.clone();
@@ -180,7 +181,8 @@ fn plus_list(view: WeakEntity<ChatView>, theme: Theme) -> impl Fn(PopupMenu, &mu
             })
         };
         let menu = menu
-            .item(row(tr!("Attach files"), "chat-attach-files", None, |this, _, cx| this.pick_files(cx)))
+            .item(row(tr!("Attach files"), "chat-attach-files", None, |this, window, cx| this.pick_files(window, cx)))
+            .item(row(tr!("Comment on an image\u{2026}"), "chat-attach-comment", (!can_comment).then(|| tr!("This Thread cannot take pictures")), ChatView::comment_on_an_image).disabled(!can_comment))
             .item(row(tr!("Mention a file"), "chat-attach-mention", None, ChatView::mention_a_file))
             .item(row(tr!("Commands"), "chat-attach-commands", (!nothing_written).then(|| tr!("Only in an empty field")), ChatView::show_commands).disabled(!nothing_written));
         // Where the capture of a window is on, the window behind Cursio and the others are offered under them (b2604, d).

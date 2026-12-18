@@ -87,3 +87,31 @@ fn a_file_that_says_it_is_a_tiff_and_cannot_be_read_as_one_is_refused_in_one_lin
     assert!(told.iter().any(|note| note.contains("scan.tif") && note.contains("was not attached")), "the file is named, and said not to be attached: {told:?}");
     assert!(told.iter().all(|note| !note.contains("Err(") && !note.contains("Refused") && !note.contains("os error")), "in the Thread's words: {told:?}");
 }
+
+#[gpui_kit::test]
+fn a_tiff_that_is_made_after_its_message_went_is_not_put_on_the_next_one_and_is_told(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let dir = crate::testkit::scratch::fresh("photos-late");
+    let (late, next) = (dir.join("late.tiff"), dir.join("next.tiff"));
+    std::fs::write(&late, one_point(image::ImageFormat::Tiff)).unwrap();
+    let mut other = Vec::new();
+    image::RgbaImage::from_pixel(1, 1, image::Rgba([10, 120, 200, 255])).write_to(&mut std::io::Cursor::new(&mut other), image::ImageFormat::Tiff).unwrap();
+    std::fs::write(&next, &other).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.attach(std::slice::from_ref(&late), cx);
+            // The message goes (or the draft is put aside) while the first picture is being made: what is in the field from here on is another draft, and it asks for its own.
+            view.clear_field(window, cx);
+            view.attach(std::slice::from_ref(&next), cx);
+        })
+    })
+    .unwrap();
+    // What is made is made off the window's thread, and is put on the draft that asked for it when it is done.
+    cx.run_until_parked();
+    let attached = cx.update(|cx| view.read(cx).attached());
+    assert_eq!(attached.len(), 1, "only the picture that the draft in the field asked for goes along: {attached:?}");
+    assert!(attached[0].contains("next"), "{attached:?}");
+    let told = notes(cx, &terminal);
+    assert!(told.iter().any(|note| note.contains("late.tiff") && note.contains("was not attached")), "the picture of the draft that went is told by name, and not lost without a word: {told:?}");
+    assert!(told.iter().all(|note| !note.contains("next.tiff")), "and the one that was asked for in this draft is not: {told:?}");
+}

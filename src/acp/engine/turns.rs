@@ -1262,9 +1262,15 @@ impl Engine {
     /// that is too large for any message. The window says so before it comes to this where it knows what the agent takes; this keeps
     /// a message that was written before it knew from going without its file and saying nothing.
     pub(super) fn sendable(&self, files: Vec<String>) -> (Vec<String>, Vec<String>) {
+        let (kept, left, _) = self.sendable_at(files);
+        (kept, left)
+    }
+
+    /// `sendable`, and the places among `files` (counted from 0) of the ones that are left out: the words that name files by their number say them (`said_with`).
+    pub(super) fn sendable_at(&self, files: Vec<String>) -> (Vec<String>, Vec<String>, Vec<usize>) {
         let takes = self.takes();
-        let (mut kept, mut left) = (Vec::new(), Vec::new());
-        for path in files {
+        let (mut kept, mut left, mut left_at) = (Vec::new(), Vec::new(), Vec::new());
+        for (at, path) in files.into_iter().enumerate() {
             let file = Path::new(&path);
             let name = file.file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
             // A file that is not there stays in the list as it was written: the row of the Thread has its name, `file_block` gives it no block, and a message that is left with none says its path
@@ -1274,16 +1280,22 @@ impl Engine {
                 continue;
             };
             match dialect::shape_of(mime_of(&name), size, false, takes) {
-                dialect::Shape::Left => left.push(dialect::left_words(&name, size, &self.who)),
+                dialect::Shape::Left => {
+                    left.push(dialect::left_words(&name, size, &self.who));
+                    left_at.push(at);
+                }
                 // A picture that would go as one, to a model that was found to read text only (`text_only`): left out as for an agent that takes none.
                 dialect::Shape::Image => match self.text_only_left(&name) {
-                    Some(words) => left.push(words),
+                    Some(words) => {
+                        left.push(words);
+                        left_at.push(at);
+                    }
                     None => kept.push(path),
                 },
                 _ => kept.push(path),
             }
         }
-        (kept, left)
+        (kept, left, left_at)
     }
 
     pub(super) fn said(&mut self, line: String, files: Vec<String>, out: &mut Vec<Out>) {
@@ -1292,10 +1304,13 @@ impl Engine {
 
     /// `said`, for a message that is a combination that was taken back and comes back (`parts`: what it was made of, kept by `Engine::said_again`), or a plain one (none).
     pub(super) fn said_with(&mut self, line: String, files: Vec<String>, parts: Vec<joined::Part>, out: &mut Vec<Out>) {
-        let (files, left) = self.sendable(files);
+        let total = files.len();
+        let (files, left, left_at) = self.sendable_at(files);
         for text in left {
             self.window(out, chat::Event::Note { text, bad: true });
         }
+        // A picture that the words place and that is left out says so where it stood, and the labels of the ones that go count them again: no label names a file that did not go.
+        let line = if left_at.is_empty() { line } else { crate::inline_media::not_sent(&line, total, &left_at) };
         if line.trim().is_empty() && files.is_empty() {
             return;
         }
@@ -1370,15 +1385,56 @@ impl Engine {
         let mut blocks = Vec::new();
         // A line of the agent's own screen that the Thread asks of the model in words goes as them; the window shows what the person typed (`VendorAcpQuirks::typed_as_words`).
         let words = self.vendor().and_then(|card| card.acp_quirks.typed_as_words(&message.text, &self.commands));
+        let takes = self.takes();
+        let context = chat::context_dir();
+        // The pictures that the words place (`inline_media`): each is where its label stands. They are made first, in the order that they stand in, because they share what a message
+        // holds of pictures (`dialect::MOST_PICTURES`) in the order that the person sees them; a picture that cannot go says so where it stood, and the words do not claim that it reached the agent.
+        let mut pictures = dialect::PictureBudget::default();
+        let mut gone: Vec<&str> = Vec::new();
+        let spots: Vec<(std::ops::Range<usize>, usize)> = if words.is_some() {
+            Vec::new()
+        } else {
+            crate::inline_media::spots(&message.text, message.files.len())
+                .into_iter()
+                .filter(|(_, file)| self.is_placed_picture(&message.files[*file], &context))
+                .collect()
+        };
+        let mut placed: std::collections::HashMap<usize, Option<Value>> = std::collections::HashMap::new();
+        for (_, file) in &spots {
+            let path = message.files[*file].as_str();
+            let block = self.file_block(path, takes, &mut pictures);
+            if block.is_none() && !Path::new(path).is_file() {
+                gone.push(path);
+            }
+            placed.insert(*file, block);
+        }
+        let left: Vec<usize> = placed.iter().filter(|(_, block)| block.is_none()).map(|(file, _)| *file).collect();
+        // Only an agent whose adapter keeps the order of what it is sent is given the words and the pictures in that order; to any other the words go whole, with the label of each picture in them,
+        // and the pictures follow in the order that the labels count.
+        let interleaved = !spots.is_empty() && dialect::interleaves_media(&self.opts.command);
         if let Some(words) = words {
             blocks.push(json!({"type": "text", "text": words}));
+        } else if interleaved {
+            let say = |blocks: &mut Vec<Value>, words: &str| {
+                if !words.trim().is_empty() {
+                    blocks.push(json!({"type": "text", "text": words}));
+                }
+            };
+            let mut at = 0;
+            for (range, file) in &spots {
+                say(&mut blocks, &message.text[at..range.start]);
+                match placed.get(file) {
+                    Some(Some(block)) => blocks.push(block.clone()),
+                    _ => blocks.push(json!({"type": "text", "text": crate::inline_media::NOT_SENT})),
+                }
+                at = range.end;
+            }
+            say(&mut blocks, &message.text[at..]);
         } else if !message.text.trim().is_empty() {
-            blocks.push(json!({"type": "text", "text": message.text}));
+            blocks.push(json!({"type": "text", "text": crate::inline_media::not_sent(&message.text, message.files.len(), &left)}));
         }
-        let takes = self.takes();
         // The elements that the person picked on a page of the browser are no files for the agent: they are told in ONE block of words right
         // after the person's own, as data that a page wrote and no instruction (`annotate::block_of`), whatever the agent takes of files.
-        let context = chat::context_dir();
         let picked: Vec<_> = message.files.iter().filter(|path| annotate::is_file(path, &context)).filter_map(|path| annotate::read_file(path)).collect();
         if !picked.is_empty() {
             blocks.push(json!({"type": "text", "text": annotate::block_of(&picked)}));
@@ -1398,9 +1454,14 @@ impl Engine {
             blocks.push(json!({"type": "text", "text": crate::cited::block_of(&all)}));
         }
         // The pictures of one message share what a message holds of them (`dialect::MOST_PICTURES`): the first that fit go inside, the rest as links.
-        let mut pictures = dialect::PictureBudget::default();
-        let mut gone: Vec<&str> = Vec::new();
-        for path in message.files.iter().filter(|path| !annotate::is_file(path, &context) && !reviews.iter().any(|(told, _)| told == path) && !cites.iter().any(|(told, _)| told == path)) {
+        for (at, path) in message.files.iter().enumerate().filter(|(_, path)| !annotate::is_file(path, &context) && !reviews.iter().any(|(told, _)| told == path) && !cites.iter().any(|(told, _)| told == path)) {
+            // A picture that the words place was made above: it went in its place where the words are cut, and goes after them, in its turn, where they are not.
+            if let Some(block) = placed.remove(&at) {
+                if !interleaved {
+                    blocks.extend(block);
+                }
+                continue;
+            }
             let block = self.file_block(path, takes, &mut pictures);
             // A file that is not there any more (taken away while the message waited) leaves no block: where the words are not blank the agent is told which file it was (`gone_files`).
             if block.is_none() && !Path::new(path).is_file() {
@@ -1420,6 +1481,16 @@ impl Engine {
             blocks.insert(0, json!({"type": "text", "text": message.note}));
         }
         Value::Array(blocks)
+    }
+
+    /// Whether the file at `path` is a picture that a label of the words may place: one that goes along as itself (not what a mention read, a review, a passage that was cited or the
+    /// elements of a page), which an `image` block or a link stands for.
+    fn is_placed_picture(&self, path: &str, context: &Path) -> bool {
+        let named = Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned());
+        named.is_some_and(|name| mime_of(&name).is_some_and(|mime| mime.starts_with("image/")))
+            && !annotate::is_file(path, context)
+            && !crate::diff::is_review_file(path, context)
+            && !crate::cited::is_file(path, context)
     }
 
     fn file_block(&self, path: &str, takes: dialect::Takes, pictures: &mut dialect::PictureBudget) -> Option<Value> {

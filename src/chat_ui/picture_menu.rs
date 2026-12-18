@@ -98,8 +98,9 @@ fn kind_of(bytes: &[u8]) -> Option<ImageFormat> {
     }
 }
 
-/// The lines of the menu of a picture, which the window `door` is asked for what needs the window.
-fn lines_of(picture: &ThreadPicture, door: &WeakEntity<ChatView>) -> Vec<Line> {
+/// The lines of the menu of a picture, which the window `door` is asked for what needs the window. `can_comment` is whether this Thread can take a part of the picture along with what is written
+/// (`ChatView::can_comment_on_a_picture`): where it can, the menu has `Comment on a part…`.
+fn lines_of(picture: &ThreadPicture, door: &WeakEntity<ChatView>, can_comment: bool) -> Vec<Line> {
     let mut lines = Vec::new();
     let (copied, on) = (picture.clone(), door.clone());
     lines.push(Line::new(tr!("Copy image"), "copy", move |_, cx| copy_image(copied.clone(), on.clone(), cx)));
@@ -107,6 +108,12 @@ fn lines_of(picture: &ThreadPicture, door: &WeakEntity<ChatView>) -> Vec<Line> {
     lines.push(Line::new(tr!("Save image as\u{2026}"), "save", move |_, cx| {
         on.update(cx, |this, cx| this.save_picture(kept.clone(), cx)).ok();
     }));
+    if can_comment {
+        let (picture, on) = (picture.clone(), door.clone());
+        lines.push(Line::new(tr!("Comment on a part\u{2026}"), "comment", move |_, cx| {
+            on.update(cx, |this, cx| this.comment_on_picture(picture.clone(), cx)).ok();
+        }));
+    }
     if let Of::File(path) = &picture.of
         && crate::links::is_picture_file(path)
     {
@@ -135,7 +142,7 @@ fn copy_image(picture: ThreadPicture, door: WeakEntity<ChatView>, cx: &mut App) 
 impl ChatView {
     /// Opens the menu of a picture at `at`.
     pub(super) fn open_picture_menu(&mut self, picture: ThreadPicture, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let lines = lines_of(&picture, &cx.entity().downgrade());
+        let lines = lines_of(&picture, &cx.entity().downgrade(), self.can_comment_on_a_picture(cx));
         self.open_small_menu("chat-picture-menu", at, lines, window, cx);
     }
 
@@ -211,12 +218,17 @@ mod tests {
     #[test]
     fn a_file_that_is_named_as_a_picture_has_the_line_that_opens_it_and_bytes_have_only_copy_and_save() {
         let door = WeakEntity::<ChatView>::new_invalid();
-        let names = |picture: &ThreadPicture| lines_of(picture, &door).iter().map(|line| line.name.to_string()).collect::<Vec<_>>();
+        // A Thread that cannot take a part of a picture along (another computer, an agent that takes no pictures) has no line that comments on one.
+        let names = |picture: &ThreadPicture| lines_of(picture, &door, false).iter().map(|line| line.name.to_string()).collect::<Vec<_>>();
         assert_eq!(names(&ThreadPicture::file(PathBuf::from("/tmp/shot.PNG"), "")), ["copy", "save", "open"]);
         assert_eq!(names(&ThreadPicture::file(PathBuf::from("/tmp/run.command"), "")), ["copy", "save"], "a file that runs is never handed to the system");
         assert_eq!(names(&ThreadPicture::bytes(Arc::new(Image::from_bytes(ImageFormat::Png, png())), "inline")), ["copy", "save"]);
-        let labels = lines_of(&ThreadPicture::file(PathBuf::from("/tmp/a.png"), ""), &door).iter().map(|line| line.label.to_string()).collect::<Vec<_>>();
+        let labels = lines_of(&ThreadPicture::file(PathBuf::from("/tmp/a.png"), ""), &door, false).iter().map(|line| line.label.to_string()).collect::<Vec<_>>();
         assert_eq!(labels, ["Copy image", "Save image as\u{2026}", "Open in default app"]);
+        // Where a part can be taken along, its line comes after the two that keep the picture and before the one that hands it to another program, for a picture of bytes as for a file.
+        let with = |picture: &ThreadPicture| lines_of(picture, &door, true).into_iter().map(|line| line.name.to_string()).collect::<Vec<_>>();
+        assert_eq!(with(&ThreadPicture::file(PathBuf::from("/tmp/shot.PNG"), "")), ["copy", "save", "comment", "open"]);
+        assert_eq!(with(&ThreadPicture::bytes(Arc::new(Image::from_bytes(ImageFormat::Png, png())), "inline")), ["copy", "save", "comment"]);
     }
 
     #[test]

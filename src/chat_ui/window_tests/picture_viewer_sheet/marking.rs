@@ -30,7 +30,7 @@ fn marking_window(cx: &mut TestAppContext, picture: ThreadPicture, size: (f32, f
 }
 
 /// A press and a let-go at the middle of the control that a script knows by `name`.
-fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+pub(super) fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     let found = boxes(cx, handle);
     let at = found.get(name).copied().unwrap_or_else(|| panic!("{name} is drawn: {:?}", found.keys().collect::<Vec<_>>()));
     let middle = (at.0 + at.2 / 2.0, at.1 + at.3 / 2.0);

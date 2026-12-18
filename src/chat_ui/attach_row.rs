@@ -368,8 +368,11 @@ pub(super) fn more_chip(strip: Strip, hidden: usize, stop: FocusHandle, theme: T
 
 /// One line of the list.
 pub(super) struct Entry {
-    /// Its place among the files of the message, from 0: what a press on its buttons acts on.
+    /// Its place among the lines of the list, from 0: what the keys that walk the list and the names of its stops count by.
     pub at: usize,
+    /// Its place among the files of the message, from 0: what a press on its buttons acts on. It is the line's own place where every file has a line, and is not where a picture stands in the
+    /// words of the field (`ChatView::unplaced`) and so has none.
+    pub file: usize,
     pub path: String,
     pub label: Label,
     /// What it weighs, where that is known (a message that was sent does not look at its files again).
@@ -397,40 +400,55 @@ impl ChatView {
         }
     }
 
+    /// The places, among the files of a row, of the ones that the list has a line for: every file but the pictures of the field that stand in its words (`ChatView::unplaced`), which are drawn
+    /// there and not twice.
+    pub(super) fn attach_shown(&self, strip: Strip, cx: &App) -> Vec<usize> {
+        match strip.kind {
+            Kind::Draft => self.unplaced(cx),
+            _ => (0..self.attach_paths(strip, cx).len()).collect(),
+        }
+    }
+
     /// The lines of the list of a row: each file, as it is told in the list.
     pub(super) fn attach_entries(&self, strip: Strip, cx: &App) -> Vec<Entry> {
-        let paths = self.attach_paths(strip, cx);
-        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
-        let pastes = paste_chip::names(&refs);
-        let pictures = pasted_names(&refs, &pasted_dir());
-        let drafted = |at: usize| if strip.kind == Kind::Draft { self.files.get(at) } else { None };
+        let every = self.attach_paths(strip, cx);
+        let all: Vec<&str> = every.iter().map(String::as_str).collect();
+        // What the window calls a pasted file counts the ones before it, so it is told over all of them and not over the ones that have a line.
+        let all_pastes = paste_chip::names(&all);
+        let all_pictures = pasted_names(&all, &pasted_dir());
+        let places = self.attach_shown(strip, cx);
+        let refs: Vec<&str> = places.iter().map(|&place| all[place]).collect();
+        let drafted = |place: usize| if strip.kind == Kind::Draft { self.files.get(place) } else { None };
         // What the window calls a file that it made, or what a mention read, instead of the name its file has.
-        let called: Vec<Option<String>> = (0..refs.len())
-            .map(|at| {
-                pictures[at].clone().or_else(|| pastes[at].clone()).or_else(|| match drafted(at) {
+        let called: Vec<Option<String>> = places
+            .iter()
+            .map(|&place| {
+                all_pictures[place].clone().or_else(|| all_pastes[place].clone()).or_else(|| match drafted(place) {
                     Some(file) => file.pill.as_ref().map(|pill| pill.label.clone()),
-                    None => context::kind_of_file(refs[at], &context_dir()).map(|kind| kind.title().to_string()),
+                    None => context::kind_of_file(all[place], &context_dir()).map(|kind| kind.title().to_string()),
                 })
             })
             .collect();
         let labels = labels(&refs, &called);
-        paths
+        places
             .iter()
             .enumerate()
             .zip(labels)
-            .map(|((at, path), label)| {
-                let (size, lines) = match drafted(at) {
-                    Some(file) => (Some(file.size), file.lines),
+            .map(|((at, &file), label)| {
+                let path = all[file];
+                let (size, lines) = match drafted(file) {
+                    Some(held) => (Some(held.size), held.lines),
                     None => cards::kept_weight(path),
                 };
-                let mention = drafted(at).is_some_and(|file| file.pill.is_some());
+                let mention = drafted(file).is_some_and(|held| held.pill.is_some());
                 Entry {
                     at,
-                    path: path.clone(),
+                    file,
+                    path: path.to_string(),
                     label,
                     weight: cards::weight_words(size, lines),
                     picture: media_row::look_of(path, mention) == media_row::Shape::Thumb,
-                    pasted: pastes[at].is_some(),
+                    pasted: all_pastes[file].is_some(),
                 }
             })
             .collect()
@@ -486,7 +504,7 @@ impl ChatView {
     /// The keyboard moves up or down the lines of the open list, from the line it is on (or from either end where it is on none), and the list scrolls to the line.
     fn step_in_attach_list(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(strip) = self.attach.open.as_ref().map(|open| open.strip) else { return };
-        let count = self.attach_paths(strip, cx).len();
+        let count = self.attach_shown(strip, cx).len();
         if count == 0 {
             return;
         }
@@ -514,7 +532,8 @@ impl ChatView {
         let dim = dim(theme);
         let prefix = strip.list_prefix();
         let name = format!("{prefix}-{}", entry.at);
-        let at = entry.at;
+        // What a press acts on is the file's own place, which is not the line's where a picture of the field stands in its words.
+        let at = entry.file;
         let tip = match (entry.picture, entry.pasted) {
             (true, _) => tr!("Look at the picture").to_string(),
             (false, true) => tr!("Show the text in the field again").to_string(),

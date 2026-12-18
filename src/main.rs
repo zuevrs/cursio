@@ -94,6 +94,8 @@ mod fence;
 mod forward;
 mod gitops;
 mod graphemes;
+// Pictures that stand beside the words they belong to: the plain part of placing them (`inline_media.rs`), used by the Thread and by the engine.
+mod inline_media;
 // JSON that a tool printed, set out over lines and read as a tree: the engine spreads a result that is one line, the Thread folds it (`chat_ui/json_tree.rs`).
 mod json_fold;
 mod handoff;

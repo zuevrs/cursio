@@ -316,6 +316,8 @@ mod annotation_chip;
 mod chip_kind_once;
 mod media_row;
 mod attach_row;
+// A picture that is pasted, dropped or picked stands in the words at the caret and is told with a label (`pictures_in_words.rs`).
+mod pictures_in_words;
 mod peek;
 mod paste_chip;
 mod paste_chip_undo;

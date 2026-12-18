@@ -15,6 +15,7 @@
 use super::*;
 use gpui_kit::{Image, ImageFormat, ObjectFit, StyledImage as _, img};
 use std::fmt::Write as _;
+use std::rc::Rc;
 use crate::design::{Form, Shaped};
 
 pub(crate) mod fence;
@@ -27,6 +28,9 @@ pub(crate) mod html;
 pub(crate) mod inline;
 #[cfg(target_os = "macos")]
 mod web_view;
+// A comment on an element of the live page is the page's too: it reads what the page's view says.
+#[cfg(target_os = "macos")]
+mod comment;
 
 /// What is laid over the window after the frame so that the views of the visuals stand where their cards drew room for them; nothing where there are none.
 pub(crate) fn sentinel() -> AnyElement {
@@ -888,6 +892,34 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
     if expand.is_none() {
         crate::probe::forget_exact(&format!("chat-visual-expand-{id}"));
     }
+    // A page that an agent drew can be commented on: where it is drawn here the pill points at an element of it, and where it is not it comments on a part of an image.
+    let comment = comment_of(kind, &made, writing).map(|(lit, tip, run)| {
+        let view = view.clone();
+        named(
+            div()
+                .id(("visual-comment", id))
+                .flex_none()
+                .h(px(PILL - 6.0))
+                .px(px(S2))
+                .flex()
+                .items_center()
+                .shaped(Form::Chip)
+                .text_size(px(THREAD_META))
+                .text_color(if lit { theme.text } else { dim })
+                .cursor_pointer()
+                .when(lit, |this| this.bg(theme.pill_active))
+                .when(!lit, |this| crate::controls::fade_fill(this, theme.pill_hover))
+                .tooltip(widgets::tip_with(tr!("Comment").to_string(), tip, theme))
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    view.update(cx, |this, cx| run(this, window, cx)).ok();
+                })
+                .child(tr!("Comment")),
+            move || format!("chat-visual-comment-{id}"),
+        )
+    });
+    if comment.is_none() {
+        crate::probe::forget_exact(&format!("chat-visual-comment-{id}"));
+    }
     let about = made.about();
     let head = div()
         .w_full()
@@ -904,6 +936,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("{title} \u{b7} {about}"))))
         .child(div().flex_none().flex().items_center().gap(px(S1)).child(source_pill).child(preview_pill))
         .children(expand)
+        .children(comment)
         .child(copy)
         .child(save);
 
@@ -942,6 +975,29 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         card
     };
     named(card, move || format!("chat-visual-{id}")).into_any_element()
+}
+
+/// What a press on the pill `Comment` of a card does, for a visual of HTML: whether it is on (it points at the page), the words of its tip, and what it asks of the Thread. Where the page is drawn
+/// live the pill points at an element of it (`comment`); where it is not (another system, no web view, a page that was stopped) it comments on a part of an image, which is what is left to point
+/// at. A block that is still being said has no page yet, and no other kind of card has the pill.
+type Run = Rc<dyn Fn(&mut ChatView, &mut Window, &mut Context<ChatView>)>;
+
+fn comment_of(kind: Visual, made: &Preview, writing: bool) -> Option<(bool, String, Run)> {
+    if kind != Visual::Html || writing {
+        return None;
+    }
+    // A page that was stopped (it stopped answering, its view could not be made) is no page to point at: its card is its source, and what is left to comment on is an image.
+    #[cfg(target_os = "macos")]
+    if let Preview::Html(page) = made
+        && inline::stopped(page.key).is_none()
+    {
+        let key = page.key;
+        let lit = inline::picking(key);
+        let tip = if lit { tr!("Click an element of the page, or press this again to stop") } else { tr!("Click an element of the page to comment on it") };
+        return Some((lit, tip.to_string(), Rc::new(move |this, window, cx| this.comment_on_visual(key, window, cx))));
+    }
+    let _ = made;
+    Some((false, tr!("Comment on a part of an image of the page").to_string(), Rc::new(|this, window, cx| this.comment_on_an_image(window, cx))))
 }
 
 /// A drawn picture, at the size that fits the column. An SVG that an agent wrote stands on paper, since it was most likely made for a light
