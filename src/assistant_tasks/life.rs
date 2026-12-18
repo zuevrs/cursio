@@ -16,6 +16,7 @@ use super::phase::{Outcome, Phase, Reason};
 use super::record::{Access, Basis, Caller, Child, Delivery, Executor, Operation, Origin, Packet, Place, Start};
 use crate::assistants::id::{AssistantId, ProjectId};
 use serde_json::Map;
+use std::path::Path;
 
 /// What a task is made of when it is written down: everything that a person is shown before they say yes.
 #[derive(Clone, Debug)]
@@ -50,6 +51,12 @@ pub struct Claimed {
     pub attempt: u32,
     /// What this try is known by to whatever starts Threads (`OperationId::key`).
     pub key: String,
+}
+
+/// Whether two writings of a Worktree's folder are one working tree: the same words, and on Windows also the same place written in other letters, with the other slash, with a separator at its end or in
+/// the long form that starts with `\\?\`. A Unix tells folders by their words alone.
+fn same_tree(one: &str, other: &str) -> bool {
+    one == other || (cfg!(windows) && crate::os_fs::same_place(Path::new(one), Path::new(other)))
 }
 
 impl Book {
@@ -206,7 +213,7 @@ impl Book {
         if one.place.as_ref() == Some(&place) {
             return Ok(());
         }
-        let held = |other: &&Operation| other.id != one.id && other.host == one.host && other.is_active() && other.place.as_ref().is_some_and(|have| have.path == place.path);
+        let held = |other: &&Operation| other.id != one.id && other.host == one.host && other.is_active() && other.place.as_ref().is_some_and(|have| same_tree(&have.path, &place.path));
         if self.operations.iter().any(|other| held(&other)) {
             return Err(Fault::PlaceTaken);
         }

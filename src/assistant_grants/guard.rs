@@ -27,11 +27,11 @@ use super::rule;
 use crate::assistant_tasks::ports::{Failed, StartRequest, Started, Starter, StopRequest};
 #[cfg(any(test, not(feature = "gui")))]
 use crate::assistant_tasks::ports::{AnswerRequest, FollowUpRequest};
-use crate::assistant_tasks::record::{Access, Operation};
+use crate::assistant_tasks::record::{Access, Operation, Place};
 use crate::assistant_tasks::store::Tasks;
 use crate::assistants::snapshot::Snapshot;
 use crate::assistants::store::Store as People;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Everything about a yes, a task and the world that has to hold for the task to go, as of now, whether the yes is given yet or not: the same when it is said and when the start is made. What
 /// state the yes is in is not looked at here (`Grant::covers` does that). Nothing is changed.
@@ -56,19 +56,61 @@ pub fn bound(grant: &Grant, task: &Operation, people: &Snapshot, confinement: &d
     }
 }
 
+/// What the check of where a Thread works asks of the disk, so that a test can give it a disk of its own: where a path really is (every link followed) and whether a folder is there.
+pub(super) trait Ground {
+    fn real(&self, path: &Path) -> std::io::Result<PathBuf>;
+    fn is_folder(&self, path: &Path) -> bool;
+}
+
+/// The disk that the program runs on.
+struct Disk;
+
+impl Ground for Disk {
+    fn real(&self, path: &Path) -> std::io::Result<PathBuf> {
+        crate::os_fs::canonical(path)
+    }
+
+    fn is_folder(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
+}
+
+/// Whether the places that the words name are where a Windows disk has them. The words of the Worktree, of the folder the work starts in and of the project agree already (`place_ok`), but on a
+/// Windows disk a way up (`..`) is read before the disk is asked, a junction, which an account makes with no right of its own, leads out of the folder it stands in, and a drive can be made to stand for
+/// another folder (`subst`): the same words can name another place when the Thread is begun than when the Worktree was made. So the places are asked for where they really are, every link followed: the
+/// folder the work starts in lies in the Worktree, and the Worktree and the project are apart, neither the other nor inside it. A place that cannot be found is not where it was.
+#[cfg(windows)]
+fn really_apart(folder: &Path, tree: &Path, project: &Path, ground: &dyn Ground) -> bool {
+    let (Ok(folder), Ok(tree), Ok(project)) = (ground.real(folder), ground.real(tree), ground.real(project)) else {
+        return false;
+    };
+    let lies_in = crate::os_fs::is_within;
+    lies_in(&folder, &tree) && !lies_in(&tree, &project) && !lies_in(&project, &tree)
+}
+
+/// A Unix asks no more than the words say here.
+#[cfg(not(windows))]
+fn really_apart(_folder: &Path, _tree: &Path, _project: &Path, _ground: &dyn Ground) -> bool {
+    true
+}
+
 /// Where the Thread works: the project's folder for a task that only reads, and for one that changes files the Worktree that was made for it, which is a folder other than the project's.
 fn folder_ok(preview: &Preview, task: &Operation, folder: &Path) -> Result<(), Refused> {
-    let project = Path::new(preview.folder());
-    match preview.access() {
+    place_ok(preview.access(), Path::new(preview.folder()), task.place.as_ref(), folder, &Disk)
+}
+
+/// `folder_ok` for the facts that it is made of, over the disk that is given.
+pub(super) fn place_ok(access: Access, project: &Path, place: Option<&Place>, folder: &Path, ground: &dyn Ground) -> Result<(), Refused> {
+    match access {
         Access::Read if folder == project => Ok(()),
         Access::Read => Err(Refused::Changed("the folder")),
         Access::Edit => {
-            let Some(place) = &task.place else {
+            let Some(place) = place else {
                 return Err(Refused::Isolation { words: "no Worktree was made for this task, and work that changes files is never started in the working folder instead".to_string(), read_only: false });
             };
             let tree = Path::new(&place.path);
-            let same = |one: &Path, other: &Path| matches!((crate::os_fs::canonical(one), crate::os_fs::canonical(other)), (Ok(one), Ok(other)) if one == other);
-            if folder != Path::new(&place.cwd) || !crate::os_fs::is_within(folder, tree) || !tree.is_dir() || same(tree, project) {
+            let same = |one: &Path, other: &Path| matches!((ground.real(one), ground.real(other)), (Ok(one), Ok(other)) if one == other);
+            if folder != Path::new(&place.cwd) || !crate::os_fs::is_within(folder, tree) || !ground.is_folder(tree) || same(tree, project) || !really_apart(folder, tree, project, ground) {
                 return Err(Refused::Isolation { words: "work that changes files starts only in the Worktree that was made for it, and this is not that".to_string(), read_only: false });
             }
             Ok(())
