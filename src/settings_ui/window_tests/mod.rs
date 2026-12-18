@@ -525,6 +525,8 @@ mod plugin_included;
 mod project_workers;
 // A plugin that was installed waits off: its line has the way to the card that says what it is and asks, and only that card turns it on.
 mod plugin_review;
+// The card of a plugin that the host would not turn on, because it was written again after the card was read, comes back as the plugin is now and says so.
+mod plugin_read_again;
 mod project_tools_card;
 mod row_in_sight;
 mod lit_rows_walk;

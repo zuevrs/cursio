@@ -1574,6 +1574,15 @@ impl Shell {
             WorkspaceEvent::StartOnComputer { computer, id, folder, words } => {
                 self.start_on(computer, PageStart { id: id.clone(), folder: folder.clone(), words: words.clone() }, window, cx)
             }
+            // The host held a yes back because the plugin was written again since the card was read. The list that came with the refusal is handed to the page first, so that the card it puts
+            // up again is read from what the host says now, whatever order the two came in.
+            WorkspaceEvent::PluginNotTurnedOn(plugin) => {
+                if *source == self.local() {
+                    let plugin = plugin.clone();
+                    self.show_plugins_in_settings(cx);
+                    self.in_settings_window(cx, |settings, _, cx| settings.plugin_read_again(&plugin, cx));
+                }
+            }
         }
     }
 

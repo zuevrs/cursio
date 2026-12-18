@@ -6201,6 +6201,7 @@ It was started by an older Cursio. Quit Cursio with “Quit and End All Panes”
 It is written when the plugin has something to say.	Записывается, когда у плагина есть что сказать.
 No log to show yet	Журнала пока нет
 {name} was not removed	{name} не удалён
+{name} was not turned on	{name} не включён
 The plugin	Этот плагин
 Settings, Plugins	Настройки, «Плагины»
 # src/workspace/pr_loop.rs

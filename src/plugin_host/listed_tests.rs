@@ -1,6 +1,6 @@
 //! What a window's turn-on is held to (`listed`): the digests of the manifest and of the program as the host last listed them. Nothing here reads a folder or starts a program: two looks are compared.
 
-use super::listed::{Look, refusal};
+use super::listed::{Look, refusal, refused_for};
 
 fn look<'a>(manifest: &'a str, run: &'a str) -> Look<'a> {
     Look { manifest: Some(manifest), run: Some(run) }
@@ -27,4 +27,20 @@ fn a_folder_that_has_no_program_to_hash_is_judged_by_its_manifest_alone_and_a_pr
     let unreadable = Look { manifest: None, run: None };
     assert_eq!(refusal("demo", unreadable, Look { manifest: None, run: None }), None, "two looks that read nothing are the same look; the host refuses such a folder for its own reasons");
     assert!(refusal("demo", unreadable, look("m1", "r1")).is_some(), "and a manifest that came to be readable is a change");
+}
+
+#[test]
+fn a_window_reads_back_which_plugin_a_refusal_was_for_and_takes_no_other_words_for_one() {
+    let words = refusal("demo", look("m1", "r1"), look("m2", "r1")).expect("a manifest that was written again is refused");
+    assert_eq!(refused_for(&words), Some("demo"), "the name is read back from the words that the host said: {words}");
+    for other in [
+        "",
+        "no plugin is called `demo`",
+        "plugin `demo` is not running (status: off)",
+        "plugin `demo` changed since you looked at it",
+        "plugin `` changed since you looked at it, so it was not turned on: look at it again",
+        "plugin host timed out",
+    ] {
+        assert_eq!(refused_for(other), None, "{other}");
+    }
 }

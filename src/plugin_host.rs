@@ -268,6 +268,10 @@ pub mod blocks;
 pub mod remove;
 mod turn_asks;
 mod listed;
+/// The plugin that the host's refusal of a window's turn-on says was not turned on because it changed since the window looked at it, and none for any other message (`listed::refused_for`).
+pub fn refused_for(message: &str) -> Option<&str> {
+    listed::refused_for(message)
+}
 mod prompts;
 // How many lines of a plugin's output may stand waiting for the supervisor: the reader of a plugin that writes faster waits for room (b4903).
 mod waiting;

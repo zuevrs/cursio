@@ -800,6 +800,8 @@ pub(crate) struct State {
     pub prompts: super::plugin_prompt::Prompts,
     /// The plugin whose removal the window asked of the server and has no answer to yet: an error that names no plugin, and is not the answer to a command, is the answer to this.
     pub removing: Option<String>,
+    /// The plugins whose turn-on the window asked of the server a moment ago (plugin, when): the answer that names a plugin is for the yes that was given to it, and for nothing else.
+    turning_on: VecDeque<(String, Instant)>,
     /// The copies that are being made for an agent to change (`plugin_change.rs`).
     pub changes: super::plugin_change::Changes,
     /// The list at the side that a plugin gives, and what the window holds of its questions (`plugin_list.rs`).
@@ -850,6 +852,36 @@ impl State {
         }
         Some(answered)
     }
+
+    /// A yes to turn `plugin` on was sent to the server: the answer that names it is the answer to this. A second yes on the same plugin is the same wait.
+    fn turn_on_asked(&mut self, plugin: &str, now: Instant) {
+        self.turning_on.retain(|(asked, at)| asked != plugin && now.saturating_duration_since(*at) < ASKED_FOR);
+        self.turning_on.push_back((plugin.to_string(), now));
+    }
+
+    /// Whether an error is the host's word on a yes that the window gave a moment ago, and for which plugin: the host held it back because the plugin was written again since the list that
+    /// the card was read from (`plugin_host::refused_for`), or does not know the plugin any more. An error that names a plugin that no yes waits for is no answer to one, and a yes that has
+    /// no answer to it yet is not taken for another's.
+    fn turn_on_answered(&mut self, message: &str, now: Instant) -> Option<NotTurnedOn> {
+        self.turning_on.retain(|(_, at)| now.saturating_duration_since(*at) < ASKED_FOR);
+        let changed = crate::plugin_host::refused_for(message);
+        let names = |asked: &str| match changed {
+            Some(plugin) => plugin == asked,
+            None => message.starts_with("no plugin is called") && message.contains(&format!("`{asked}`")),
+        };
+        let at = self.turning_on.iter().position(|(asked, _)| names(asked))?;
+        let (plugin, _) = self.turning_on.remove(at)?;
+        Some(if changed.is_some() { NotTurnedOn::Changed(plugin) } else { NotTurnedOn::Gone(plugin) })
+    }
+}
+
+/// Why the host did not take a yes to turn a plugin on, when it answered with the plugin's name.
+#[derive(Debug, PartialEq, Eq)]
+enum NotTurnedOn {
+    /// The folder was written again after the list that the card was read from: nothing was turned on or approved, and the person is asked again on what is there now.
+    Changed(String),
+    /// The host does not know the plugin: it was taken away since.
+    Gone(String),
 }
 
 // ---- the one search ------------------------------------------------------------------------------------------------------
@@ -1073,6 +1105,7 @@ impl Workspace {
     pub fn plugin_do(&mut self, what: PluginDo, window: &mut Window, cx: &mut Context<Self>) {
         match what {
             PluginDo::Enable(id) => {
+                self.plugin_state.turn_on_asked(&id, Instant::now());
                 self.session.request(&Request::PluginSetEnabled { id, enabled: true, from_pane: false });
             }
             PluginDo::Disable(id) => {
@@ -1303,6 +1336,24 @@ impl Workspace {
             self.on_plugin_progress(format!("{REMOVE_PROGRESS}{plugin}"), removal_stayed(&why), true, true, cx);
             return;
         }
+        // A yes that the host would not take names its plugin too: no command asked for it. A plugin that was written again since the card was read has its card put up again, on what is there now;
+        // one that is gone is said so, in the words of a removal that finds nothing to remove.
+        match self.plugin_state.turn_on_answered(message, Instant::now()) {
+            Some(NotTurnedOn::Changed(plugin)) => {
+                cx.emit(WorkspaceEvent::PluginNotTurnedOn(plugin));
+                return;
+            }
+            Some(NotTurnedOn::Gone(plugin)) => {
+                let name = self.plugins.iter().find(|known| known.id == plugin).map_or(plugin.clone(), |known| shown_name(known).to_string());
+                let title = tr_f!("{name} was not turned on", name = name);
+                let why = tr!("That plugin is not there any more.").to_string();
+                self.plugin_say((&plugin, &name), Level::Error, &title, Some(&why), Some(window), cx);
+                return;
+            }
+            // A refusal that no yes waits for any more (it came late, or was answered already) changes nothing that the window shows: the list that came with it is on the page, and no command is its.
+            None if crate::plugin_host::refused_for(message).is_some() => return,
+            None => {}
+        }
         let (plugin, command) = self.plugin_state.whose(message, Instant::now()).unwrap_or_default();
         let name = self.plugins.iter().find(|known| known.id == plugin).map_or(plugin.clone(), |known| shown_name(known).to_string());
         // A command is named by its title, and a button's command by the button's: the person pressed that, not a command.
@@ -1522,6 +1573,10 @@ mod toast_drop_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "plugins/removal_tests.rs"]
 mod removal_tests;
+// A turn-on that the host held back because the plugin was written again since the card was read: the window knows which yes it answers, and tells the page to read the card again.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "plugins/turn_on_refused_tests.rs"]
+mod turn_on_refused_tests;
 
 #[cfg(test)]
 mod tests {

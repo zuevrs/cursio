@@ -3069,6 +3069,9 @@ pub enum WorkspaceEvent {
     /// `Make an automation…` in the menu of a message of a Thread: the settings are to be opened at the Automations with the form of a new one, drafted from the message (`schedule_make::sketch`).
     /// Nothing is saved until the person saves the form there.
     ScheduleDraft(Box<crate::schedule_make::sketch::Sketch>),
+    /// The host did not turn the plugin of this name on: its folder was written again after the list that the card was read from, so the yes was for something else. Told once to the
+    /// Settings window, whose Plugins page puts the card up again, read from the list as it stands now (`SettingsView::plugin_read_again`).
+    PluginNotTurnedOn(String),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

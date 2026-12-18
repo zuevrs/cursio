@@ -220,6 +220,8 @@ pub fn is_plugin_error(message: &str) -> bool {
         || message.starts_with("plugin host ")
         // What a command is answered with when the plugin's process ended while it ran.
         || message == "plugin stopped"
+        // A turn-on that the host held back because the plugin was written again since the list that the card was read from: the window puts the card up again.
+        || crate::plugin_host::refused_for(message).is_some()
 }
 
 /// How the conversation with the server stands, for what shows it: the chip of the computer, and a banner over its panes.
@@ -4631,6 +4633,7 @@ mod tests {
             "plugin `reviewer` is not running (status: off)",
             "plugin host is not running",
             "plugin stopped",
+            "plugin `reviewer` changed since you looked at it, so it was not turned on: look at it again",
         ] {
             assert!(is_plugin_error(message), "{message}");
         }
@@ -5192,6 +5195,26 @@ sleep 30
             news_within(&mut news, 2),
             vec![News::PluginProblem("refused: no plugin was asked".into()), News::Manager { pane: 9, on: true }]
         );
+    }
+
+    #[test]
+    fn a_turn_on_that_the_host_held_back_is_the_windows_to_word_and_no_press_of_bring_back_takes_it() {
+        let server = fake(63);
+        let session = server.session(Duration::from_secs(2));
+        lock(&session.shared.reads).retain(|word| word != wire::READS_QUEUED_APART);
+        let mut news = session.news();
+        assert!(session.bring_back(31, &closed_row(6, 200)));
+        // The refusal of a turn-on names its plugin: it is said to the window, and the press that waits is still waiting for its own answer.
+        let refused = "plugin `stand` changed since you looked at it, so it was not turned on: look at it again";
+        server.say(&Reply::Error { pane: None, message: refused.into() });
+        assert_eq!(news_within(&mut news, 1), vec![News::PluginProblem(refused.into())]);
+        assert!(lock(&session.shared.backs).len() == 1, "the press was not answered by it");
+        server.say(&Reply::Launched { pane: 40 });
+        let answered = Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
+        while !lock(&session.shared.backs).is_empty() && Instant::now() < answered {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(lock(&session.shared.backs).is_empty(), "the press is answered by the start");
     }
 
     #[test]

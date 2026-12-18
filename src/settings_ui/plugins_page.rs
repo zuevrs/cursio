@@ -10,7 +10,7 @@ use super::*;
 use crate::plugin_proto::{PluginSettingSummary, PluginStatus, PluginSummary, SettingKind};
 use crate::workspace::plugins as plugin_words;
 use serde_json::{Number, Value};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use crate::design::{Form, Shaped};
 
 /// What the page, the strip and the one search ask of the window about a plugin.
@@ -56,6 +56,16 @@ pub(super) enum Removal {
 /// connection went away with the request) and says so, as the row of a computer does for `Reconnect now`.
 pub(super) const REMOVAL_WITHIN: Duration = Duration::from_secs(30);
 
+/// How long a card that came back after a refusal waits before it takes a press on `Turn on`: the second click of a double click, or a key still held down, was for the card that went and not
+/// for this one, which the person has not read yet.
+pub(super) const READ_AGAIN_SETTLE: Duration = Duration::from_millis(500);
+
+/// A card that was put up again because the host would not take the yes that was given on it (`plugin_read_again`): whose it is and when it came back.
+pub(super) struct Reread {
+    pub(super) plugin: String,
+    pub(super) at: Instant,
+}
+
 /// What the Plugins page remembers between frames.
 #[derive(Default)]
 pub(super) struct PluginsPage {
@@ -69,6 +79,9 @@ pub(super) struct PluginsPage {
     pub(super) asking: Option<String>,
     /// What the card of `asking` showed when it opened (`plugins_review::Facts`): a list that says other words of that plugin puts the card away, so that a yes is for what was shown.
     pub(super) asked: Option<plugins_review::Facts>,
+    /// The plugin whose card was put up again because the host would not take a yes on it: the plugin was written again after the card was read (`plugin_read_again`). That card says so, in the
+    /// same place for the same plugin, and no other card does; a card that a person opens is a new review and never carries it.
+    pub(super) changed: Option<Reread>,
     /// The plugin that the person is being asked about taking away: the card that says what that deletes is up (never together with `asking`).
     pub(super) removing: Option<String>,
     /// The removals that were confirmed and have not ended, or ended with the plugin staying, by plugin: its card says so where `Remove` is.
@@ -294,6 +307,7 @@ impl SettingsView {
         }
         if self.plugins.asking.is_none() {
             self.plugins.asked = None;
+            self.plugins.changed = None;
         }
         // A card that asks about taking a plugin away has nothing to ask once the plugin is gone from the list.
         if let Some(removing) = &self.plugins.removing
@@ -347,8 +361,13 @@ impl SettingsView {
         // A plugin that comes with Cursio is turned on at once: it is part of what was installed, and its card says what it declares.
         if on && self.plugins.list.iter().any(|plugin| plugin.id == id && plugin.included) {
             self.plugins.asking = None;
+            self.plugins.changed = None;
             self.plugin_do(PluginDo::Enable(id.to_string()), cx);
         } else if on {
+            // The card that is up for this plugin already keeps what it says; any other is a new review.
+            if self.plugins.asking.as_deref() != Some(id) {
+                self.plugins.changed = None;
+            }
             self.plugins.asked = self.plugins.list.iter().find(|plugin| plugin.id == id).map(plugins_review::Facts::of);
             self.plugins.asking = Some(id.to_string());
             self.plugins.removing = None;
@@ -357,13 +376,41 @@ impl SettingsView {
         } else {
             self.plugins.asking = None;
             self.plugins.asked = None;
+            self.plugins.changed = None;
             self.plugin_do(PluginDo::Disable(id.to_string()), cx);
         }
     }
 
+    /// The host did not take the yes that was given on the card of `id`: the plugin was written again after the card was read, so nothing was turned on, approved or started. The card is put up again,
+    /// read from the list as it stands now, with the words that say it was changed (as the card that hands a message over does, `handover_card.rs`), so that the next yes is for what is shown.
+    /// Where there is no card to put up (the plugin is gone, is on already, or is one that this Cursio will not turn on) its row says what is so, and a card that is open for another plugin
+    /// or for a removal is left as it is: no card takes the place of one that a person is reading.
+    pub fn plugin_read_again(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(plugin) = self.plugins.list.iter().find(|plugin| plugin.id == id) else { return };
+        let turns_on = matches!(plugin.status, PluginStatus::Off | PluginStatus::NeedsApproval | PluginStatus::Failed(_));
+        if !turns_on || plugin.included || plugin.cannot_turn_on.is_some() || self.plugins.removing.is_some() {
+            return;
+        }
+        if self.plugins.asking.as_deref().is_some_and(|open| open != id) {
+            return;
+        }
+        self.plugins.asked = Some(plugins_review::Facts::of(plugin));
+        self.plugins.asking = Some(id.to_string());
+        self.plugins.changed = Some(Reread { plugin: id.to_string(), at: crate::widgets::now() });
+        self.scroll.set_offset(point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
     /// `Turn on` on the card: the only way a plugin is turned on from here.
     fn plugin_confirm(&mut self, cx: &mut Context<Self>) {
+        // A card that has only just come back is not read yet: a press that follows the one that was refused is not a yes on it.
+        let now = crate::widgets::now();
+        let asking = self.plugins.asking.as_deref();
+        if self.plugins.changed.as_ref().is_some_and(|again| asking == Some(again.plugin.as_str()) && now.saturating_duration_since(again.at) < READ_AGAIN_SETTLE) {
+            return;
+        }
         self.plugins.asked = None;
+        self.plugins.changed = None;
         if let Some(id) = self.plugins.asking.take() {
             self.plugin_do(PluginDo::Enable(id), cx);
         }
@@ -373,6 +420,7 @@ impl SettingsView {
     fn plugin_cancel(&mut self, cx: &mut Context<Self>) {
         self.plugins.asking = None;
         self.plugins.asked = None;
+        self.plugins.changed = None;
         cx.notify();
     }
 
@@ -385,6 +433,7 @@ impl SettingsView {
         self.plugins.removals.remove(id);
         self.plugins.removing = Some(id.to_string());
         self.plugins.asking = None;
+        self.plugins.changed = None;
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
     }
@@ -528,6 +577,9 @@ impl SettingsView {
         }
         if let Some(asking) = &self.plugins.asking {
             out.push_str(&format!("  plugins asking: turn on {asking}\n"));
+            if self.plugins.changed.as_ref().is_some_and(|again| &again.plugin == asking) {
+                out.push_str("  plugins asking reread: it was changed since you looked at it, and this is how it is now\n");
+            }
             // The two dim lines of the card, where the plugin has the data for them (`plugin_confirmation`).
             if let Some(plugin) = self.plugins.list.iter().find(|plugin| &plugin.id == asking) {
                 // Where the code of the plugin runs, as a word that a script reads and not the card's sentence: Luau code runs in the window (b2707), scenes have no code to run, and a program's card says what it always did.
@@ -709,7 +761,15 @@ impl SettingsView {
         // What it holds that runs: the card says which of the three it is, and only code gets the warning that code carries (`plugins_review::Holds`).
         let holds = plugins_review::Holds::of(plugin);
         let origin = plugins_review::Origin::of(plugin);
+        // The card that came back after a refusal says that what it shows is what the plugin is now (the card that hands a message over says the same, in the same words).
+        let reread = self.plugins.changed.as_ref().is_some_and(|again| again.plugin == plugin.id);
         self.ask_card(tr_f!("Turn on \u{201c}{name}\u{201d}?", name = name))
+            .when(reread, |card| {
+                card.child(named(
+                    div().text_size(px(12.5)).text_color(theme.warn).child(SharedString::from(tr!("It was changed since you looked at it: this is how it is now"))),
+                    || "plugin-confirm-reread".to_string(),
+                ))
+            })
             .when(changed, |card| card.child(div().text_size(px(12.5)).text_color(theme.warn).child(holds.changed())))
             // What it does, in its own words: the row that was pressed says where it came from and what it uses, and this says what for.
             .when(!plugin.description.trim().is_empty(), |card| {
