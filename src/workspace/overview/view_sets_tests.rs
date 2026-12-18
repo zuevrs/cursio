@@ -158,3 +158,41 @@ fn a_view_of_a_facet_is_chosen_by_the_name_it_was_kept_with() {
     assert_eq!(kept.count(), 2);
     assert!(kept.view().has(Facet::Agent, "Codex") && kept.view().has(Facet::Lane, "working"));
 }
+
+#[test]
+fn a_folder_that_is_gone_is_not_brought_back_as_another_folder_of_the_same_name_and_is_not_told_as_it() {
+    // `/w/app` was renamed; the Board has `/old/app`, which ends the same, and `/w/docs`.
+    let set = Saved::of("App", &projects(&["/w/app"]));
+    let back = recall(&set, &known_projects(&["/old/app", "/w/docs"]));
+    assert!(back.view.is_empty(), "a folder of the same name somewhere else is another project: the view does not fall back to it");
+    assert_eq!(back.gone, ["w/app"], "the folder that is gone is told by two parts of its path, as two projects end the same, so it is not told as the `app` that the Board has");
+    // Where no project of the Board ends the same, the last part is enough.
+    let back = recall(&set, &known_projects(&["/old/site", "/w/docs"]));
+    assert_eq!(back.gone, ["app"]);
+}
+
+#[test]
+fn two_folders_that_are_gone_and_end_the_same_are_told_apart() {
+    let set = Saved::of("Both", &projects(&["/w/a/app", "/w/b/app", "/w/docs"]));
+    let back = recall(&set, &known_projects(&["/w/docs"]));
+    assert_eq!(back.view.projects, ["/w/docs"]);
+    assert_eq!(back.gone, ["a/app", "b/app"]);
+}
+
+#[test]
+fn keeping_a_view_again_that_came_back_without_a_folder_changes_that_view_only() {
+    let mut views = Views::default();
+    views.save("Mixed", &View { agents: vec!["Codex".into()], lanes: vec![Lane::Working], ..projects(&["/w/docs", "/w/app"]) });
+    views.save("Site", &projects(&["/w/site", "/w/closed"]));
+    let before = views.clone();
+    let known = Known { agents: vec![Value { key: "Codex".into(), name: "Codex".into(), cards: 1 }], ..known_projects(&["/w/app", "/w/site"]) };
+    let back = recall(&views.sets[0], &known);
+    assert_eq!(back.gone, ["docs"]);
+    assert_eq!(views, before, "a recall changes nothing that is kept");
+    // What stands is kept under the same name: the choices that were left, and not the folder that is gone.
+    assert_eq!(views.save("mixed", &back.view), Some(0));
+    assert_eq!(views.sets.len(), 2);
+    assert_eq!(views.sets[0].projects, ["/w/app"]);
+    assert_eq!((views.sets[0].agents.clone(), views.sets[0].lanes.clone()), (vec!["Codex".to_string()], vec!["working".to_string()]));
+    assert_eq!(views.sets[1], before.sets[1], "the other view is as it was, with the folder of its own that is gone");
+}

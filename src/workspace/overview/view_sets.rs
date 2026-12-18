@@ -5,7 +5,7 @@
 //! not there to choose, and a recall brings back what is there and says what it could not (`recall`), so that a kept view never hides a card for a thing that is gone and never
 //! fails because of it. What is decided here is data in and data out, so that a test makes the sets up; the file is read hard and written whole.
 
-use super::view_filter::{Known, Lane, View};
+use super::view_filter::{Facet, Known, Lane, View, project_names, said};
 use crate::atomic_file;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -83,14 +83,28 @@ pub(super) fn clean(typed: &str) -> Option<String> {
 pub(super) struct Recalled {
     /// The view to show: the choices of the set that the Board has something for.
     pub(super) view: View,
-    /// The choices that the Board has nothing for now, as the Board says them (a project is its folder's name): a project that was closed, an agent or a Computer that is not on the Board.
+    /// The choices that the Board has nothing for now, as the Board says them (a project is its folder's name, and the last two parts of its path where a project of the Board ends the same): a
+    /// project that was closed, an agent or a Computer that is not on the Board.
     pub(super) gone: Vec<String>,
 }
 
-/// The set against the Board as it is: what it can still choose, and what it cannot.
+/// The set against the Board as it is: what it can still choose, and what it cannot. A project is chosen by its whole folder, so a folder of the same name somewhere else is another project and
+/// is not brought back for it; what is said of a project that is gone counts the projects that the Board has, so that the words never point at the one that is there.
 pub(super) fn recall(set: &Saved, known: &Known) -> Recalled {
     let wanted = set.view();
-    Recalled { view: wanted.effective(known), gone: wanted.gone(known).into_iter().map(|(facet, key)| super::view_filter::said(facet, &key)).collect() }
+    let gone = wanted.gone(known);
+    let mut keys: Vec<String> = known.projects.iter().map(|value| value.key.clone()).collect();
+    let on_board = keys.len();
+    keys.extend(gone.iter().filter(|(facet, _)| matches!(facet, Facet::Project)).map(|(_, key)| key.clone()));
+    let mut names = project_names(&keys).into_iter().skip(on_board);
+    let gone = gone
+        .into_iter()
+        .map(|(facet, key)| match facet {
+            Facet::Project => names.next().unwrap_or(key),
+            _ => said(facet, &key),
+        })
+        .collect();
+    Recalled { view: wanted.effective(known), gone }
 }
 
 impl Views {
@@ -194,19 +208,64 @@ impl Views {
     }
 }
 
-/// The file that keeps the views of the Board of a Computer (none for this Mac), beside its layout: `board_views.json`, or `board_views-NAME-HASH.json` for another. A window of a test has none:
-/// the folder of the data is one for every window of the process, and a view that was kept in it would come back in the Board of the next test.
+/// The file that keeps the views of the Board of a Computer (none for this Mac), beside its layout: `board_views.json`, or `board_views-NAME-HASH.json` for another. A window of a test has none unless
+/// the test gives it one (`kept_for_test`): the folder of the data is one for every window of the process, and a view that was kept in it would come back in the Board of the next test.
 pub(super) fn file_of(machine: Option<&str>) -> Option<PathBuf> {
     #[cfg(test)]
     {
         let _ = machine;
-        None
+        kept_for_test::file()
     }
     #[cfg(not(test))]
     {
         let layout = crate::config::state_path_for(machine);
         let name = layout.file_name()?.to_str()?;
         Some(layout.with_file_name(name.replacen("state", "board_views", 1)))
+    }
+}
+
+/// Whether a test has given its windows a file of views: a window of a test keeps nothing of its own, and keeps its views in that file all the same.
+#[cfg(test)]
+pub(super) fn given_by_a_test() -> bool {
+    kept_for_test::file().is_some()
+}
+
+/// Outside a test no file is given to a window: it keeps its views as it keeps its layout.
+#[cfg(not(test))]
+pub(super) fn given_by_a_test() -> bool {
+    false
+}
+
+/// The file of views that the windows of ONE test share, so that a test can keep a view in one window and bring it back in another, and read what the file holds. A test that does not ask has none,
+/// and the thread of the test is the only one that sees it, so that tests that run side by side do not meet.
+#[cfg(test)]
+pub(super) mod kept_for_test {
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    thread_local! {
+        static FILE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    }
+
+    /// The file that this test keeps views in, when it has one.
+    pub(in crate::workspace::overview) fn file() -> Option<PathBuf> {
+        FILE.with(|file| file.borrow().clone())
+    }
+
+    /// Gives the windows of the test a file for as long as it is held.
+    pub(in crate::workspace::overview) struct Kept;
+
+    impl Kept {
+        pub(in crate::workspace::overview) fn at(file: PathBuf) -> Kept {
+            FILE.with(|slot| *slot.borrow_mut() = Some(file));
+            Kept
+        }
+    }
+
+    impl Drop for Kept {
+        fn drop(&mut self) {
+            FILE.with(|slot| *slot.borrow_mut() = None);
+        }
     }
 }
 

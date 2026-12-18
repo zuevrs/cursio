@@ -194,7 +194,7 @@ pub(in crate::workspace) struct Known {
 }
 
 /// The name that a project is said by: the last part of its folder, and where two projects have the same, the last two so that they are told apart.
-fn project_names(keys: &[String]) -> Vec<String> {
+pub(super) fn project_names(keys: &[String]) -> Vec<String> {
     let last = |key: &str, parts: usize| -> String {
         let all: Vec<&str> = key.split(['/', '\\']).filter(|part| !part.is_empty()).collect();
         let from = all.len().saturating_sub(parts);

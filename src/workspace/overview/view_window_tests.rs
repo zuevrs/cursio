@@ -490,3 +490,7 @@ fn in_a_narrow_board_a_step_brings_the_lane_of_the_question_into_sight_and_the_l
     let list = spots.get("overview-view-menu").copied().expect("the list is drawn");
     assert!(list[0] >= -0.5 && list[0] + list[2] <= 640.5 && list[1] >= -0.5 && list[1] + list[3] <= 520.5, "the list is inside the window: {list:?}");
 }
+
+/// A kept view when a project is not there any more: its words, the keyboard after a press, a second window, what remains and what is kept again.
+#[path = "view_gone_window_tests.rs"]
+mod gone;

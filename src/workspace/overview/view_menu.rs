@@ -45,18 +45,20 @@ impl Menu {
     }
 
     /// The row at `at` of the rows (the heads and the kept views among them) is brought into the list, by as little as it takes: a row that is in sight does not move it, and one above or below
-    /// it is the first or the last that the list shows. Nothing before the list has been drawn once, since it is the last frame that says where the rows lie.
+    /// it is the first or the last that the list shows. Nothing before the list has been drawn once, since it is the last frame that says where the rows lie. The layout says where a row lies
+    /// before the list is taken up, so where it is shown is that and how far the rows are taken up now: a row that was taken out of sight above is found there and brought back.
     fn reveal(&self, at: usize) {
         let Some(item) = self.scroll.bounds_for_item(at) else { return };
         let view = self.scroll.bounds();
-        let moved = if item.top() < view.top() {
-            view.top() - item.top()
-        } else if item.bottom() > view.bottom() {
-            view.bottom() - item.bottom()
+        let offset = self.scroll.offset();
+        let (top, bottom) = (item.top() + offset.y, item.bottom() + offset.y);
+        let moved = if top < view.top() {
+            view.top() - top
+        } else if bottom > view.bottom() {
+            view.bottom() - bottom
         } else {
             return;
         };
-        let offset = self.scroll.offset();
         self.scroll.set_offset(gpui_kit::point(offset.x, offset.y + moved));
     }
 }
@@ -240,16 +242,20 @@ impl Workspace {
     pub(super) fn view_menu_press(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
         match row {
             Row::Pick { facet, key, .. } => self.view_choose(*facet, key, cx),
-            Row::Kept { at, .. } => self.view_recall(*at, cx),
+            Row::Kept { at, .. } => {
+                // A name that was being typed is let go of first, which gives the keyboard back to the Board: the recall may put the list away, and a keyboard that was in its line would be nowhere.
+                self.view_name_finish(false, window, cx);
+                self.view_recall(*at, cx);
+            }
             Row::Keep => self.view_name_begin(None, window, cx),
             Row::Clear => self.view_clear(cx),
             Row::Head(_) => {}
         }
     }
 
-    /// Where the file of the views is written, where a window keeps its layout (none in a window that keeps nothing).
+    /// Where the file of the views is written, where a window keeps its layout (none in a window that keeps nothing, unless a test has given it a file: `view_sets::kept_for_test`).
     pub(super) fn view_file(&self) -> Option<PathBuf> {
-        if !self.persist {
+        if !self.persist && !view_sets::given_by_a_test() {
             return None;
         }
         view_sets::file_of(self.machine.as_deref())
@@ -475,7 +481,9 @@ impl Workspace {
         let rows = self.view_menu_rows();
         let places = stops(&rows);
         let lit = places.get(menu.row.min(places.len().saturating_sub(1))).copied();
-        let height = LIST_MOST.min(overview.room - trays::HEADER_H - ROW).max(LIST_LEAST);
+        // The words under the rows take the room of a row from them, so that the list with the words is as tall as the list without.
+        let under = if menu.note.is_some() { ROW } else { 0.0 };
+        let height = LIST_MOST.min(overview.room - trays::HEADER_H - ROW - under).max(LIST_LEAST);
         let naming = menu.naming.as_ref();
         let line = |at: usize| -> gpui_kit::Stateful<gpui_kit::Div> {
             div()
@@ -562,8 +570,10 @@ impl Workspace {
                                 .child(probe::named(
                                     controls::small_button(("overview-view-delete", place), assets::TRASH, theme)
                                         .tooltip(widgets::tip_for_icon(tr!("Delete"), None, theme))
-                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                             cx.stop_propagation();
+                                            // A name that was being typed is for a place among the views, which a view taken away moves: it is let go of, and the keyboard is the Board's.
+                                            this.view_name_finish(false, window, cx);
                                             this.view_delete(place, cx);
                                         })),
                                     move || format!("overview-view-delete-{place}"),
@@ -626,7 +636,8 @@ impl Workspace {
                 || "overview-view-note".to_string(),
             )
         });
-        let list = div().id("overview-view-list").flex().flex_col().max_h(px(height)).overflow_y_scroll().track_scroll(&menu.scroll).children(elements).children(note);
+        let list = div().id("overview-view-list").flex().flex_col().max_h(px(height)).overflow_y_scroll().track_scroll(&menu.scroll).children(elements);
+        // The words stand under the rows and not among them: a list that has more rows than it shows would keep them below its fold, where nobody reads that a choice was not brought back.
         let card = widgets::card_of(theme, design::POP)
             .w(px(WIDTH))
             .p(px(design::HALF))
@@ -635,7 +646,8 @@ impl Workspace {
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .child(list);
+            .child(list)
+            .children(note);
         let card = controls::mount(probe::named(card, || "overview-view-menu".to_string()), "overview-view-mount");
         let held = gpui_kit::deferred(gpui_kit::anchored().child(card).snap_to_window_with_margin(px(design::SM))).with_priority(crate::layers::Layer::PopupOver.level());
         Some(div().absolute().top(px(controls::HIT + BELOW)).left_0().size_0().child(held).into_any_element())
