@@ -12,6 +12,7 @@ pub struct GitWitness {
     bounds: Bounds,
 }
 
+#[cfg(test)]
 impl GitWitness {
     /// A witness that gives each look `time` to read the whole of a Worktree; what is not read by then is said not to be.
     pub fn within(time: Duration) -> GitWitness {

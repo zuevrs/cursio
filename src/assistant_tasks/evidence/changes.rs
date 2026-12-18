@@ -86,6 +86,7 @@ pub struct Changes {
 
 impl Changes {
     /// The change at `path`, where there is one.
+    #[cfg(test)]
     pub fn at(&self, path: &str) -> Option<&Change> {
         self.files.binary_search_by(|change| change.path.as_str().cmp(path)).ok().map(|at| &self.files[at])
     }

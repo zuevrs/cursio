@@ -91,6 +91,8 @@ impl Workspace {
             // The assistants that a message can be handed to from this Thread, for the list of `@` (`chat_ui::hand_over`).
             let assistants_here = workspace.clone();
             let delegation_here = workspace.clone();
+            // What was made of the tasks whose results were told in this Thread, for the line under each result (`chat_ui::evidence`).
+            let evidence_here = workspace.clone();
             // Whose Thread this is, where it is an assistant's: its name over the Thread and in the words of the empty field (`chat_ui::addressee`).
             let addressed = workspace.clone();
             // How many Threads a restart cut and that are offered to go on: with two or more the strip of each says `Continue all 3` (`chat_ui::continue_where`).
@@ -123,6 +125,7 @@ impl Workspace {
                 }));
                 chat.set_addressee_source(std::rc::Rc::new(move |cx: &gpui_kit::App| addressed.upgrade()?.read(cx).addressee_of(id, cx)));
                 chat.set_delegate_source(std::rc::Rc::new(move |cx: &gpui_kit::App| delegation_here.upgrade().map(|workspace| workspace.read(cx).delegation_of(id, cx)).unwrap_or_default()));
+                chat.set_evidence_source(std::rc::Rc::new(move |cx: &gpui_kit::App| evidence_here.upgrade().map(|workspace| workspace.read(cx).delegate_evidences(id)).unwrap_or_default()));
                 chat.set_branch_ways_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branching.upgrade()?.read(cx).branch_facts(id, cx)));
                 chat.set_list_limits_source(std::rc::Rc::new(move |who: &str, cx: &gpui_kit::App| {
                     list_limits.upgrade().map(|workspace| workspace.read(cx).limits_here(who)).unwrap_or_default()
@@ -405,6 +408,8 @@ impl Workspace {
                 ChatEvent::Automate(words) => this.automate_from_message(id, words, cx),
                 // A line that a plugin added to a menu of words, pressed: the line is checked once more and the plugin is asked (`plugin_actions.rs`); what it answers is shown in the Thread before anything is done.
                 ChatEvent::PluginAct(ask) => this.plugin_act_asked(id, ask, cx),
+                // A press on the line under the result of a task that a helper did: its details were opened, or a file or a command of them was pressed (`workspace/delegate/evidence.rs`).
+                ChatEvent::Evidence(act) => this.delegate_evidence_act(id, act.clone(), window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

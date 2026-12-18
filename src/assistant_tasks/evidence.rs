@@ -61,9 +61,15 @@ pub use check::{Check, Currency, Outcome, RunRecord, Source, Tally, from_pull, f
 pub use claim::{Claim, Verdict, claims};
 pub use look::{Found, Look, Patch, Reach, Seen, Witness, look};
 
-// Named by the tests of the engine and by nothing else yet: whatever reads the result of a task takes its names out of this list, and takes the mark off them.
-#[cfg(test)]
+// What the window reads the result of a task with (`workspace/delegate/evidence.rs`, `chat_ui/evidence.rs`).
 pub use assess::{Assessment, Facts, Gap, assess};
+pub use flag::Signal;
+pub use git::GitWitness;
+pub use ledger::{Ledger, Taken};
+pub use link::Link;
+pub use stand::{Cause, Standing};
+
+// Named by the tests of the engine and by nothing else yet: whatever reads the result of a task takes its names out of this list, and takes the mark off them.
 #[cfg(test)]
 pub use changes::Form;
 #[cfg(test)]
@@ -71,17 +77,9 @@ pub use check::{Ended, Observed, Told, Visible, is_check};
 #[cfg(test)]
 pub use claim::{Said, judge, statements};
 #[cfg(test)]
-pub use flag::{Agreed, Flag, Level, Signal, is_test_path};
-#[cfg(test)]
-pub use git::GitWitness;
-#[cfg(test)]
-pub use ledger::{Ledger, Taken};
-#[cfg(test)]
-pub use link::Link;
+pub use flag::{Agreed, Flag, Level, is_test_path};
 #[cfg(test)]
 pub use look::{NoReach, NoWitness};
-#[cfg(test)]
-pub use stand::{Cause, Standing};
 
 /// Why nothing can be said of a task's files, now.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,11 +96,13 @@ pub enum Why {
     /// The assistant may not be used for the task's folder any more, or nothing was said that it may.
     Revoked { words: String },
     /// Nothing was put in the place of the one that reads a Worktree.
+    #[cfg(test)]
     NoWitness,
     /// git or the disk would not say, in their words.
     Unreadable { words: String },
 }
 
+#[cfg(test)]
 impl Why {
     /// One line that says what is the matter, for a person or for a note beside a result.
     pub fn words(&self) -> String {

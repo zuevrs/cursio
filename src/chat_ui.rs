@@ -522,6 +522,9 @@ pub use addressee::Addressee;
 // The work that the assistant of a Thread would hand to another agent, shown over the field before anything is started, and the yes that may become a standing rule (rows 1 to 3 of the assistants' handoffs).
 mod delegate;
 pub use delegate::{Act as DelegateAct, Delegation, Keep as DelegateKeep, Kind as DelegateKind, Offer as DelegateOffer, Piece as DelegatePiece, Rule as DelegateRule};
+// What a task that a helper did changed and which checks were seen to end, under the row of its result: the window looks, the Thread draws the line, and what a press on it asks is `ChatEvent::Evidence`.
+mod evidence;
+pub use evidence::{Act as EvidenceAct, Evidenced, Evidences};
 // The commands that only the window has, where an agent's screen has them too (`/copy`, b2398): what the `/` menu lists of them and which of the words typed is one; what each does is `slash.rs`.
 mod slash_doors;
 // A long command that is at work is followed: its card shows the line that is being written, with the loops and conditions it stands in pinned over it.
@@ -1653,6 +1656,9 @@ pub enum ChatEvent {
     /// `Comment on a part…` on a picture of the Thread, or `Comment on an image…` of the list of the plus (`comment_on`): the window opens the sheet of the picture for choosing a part of it
     /// (`Workspace::open_region`), and the part that is chosen goes into this Thread's draft as a picture (`ChatView::attach_fragment`). Nothing is sent.
     CommentOn(ThreadPicture),
+    /// A press on the line under the result of a task that a helper did (`evidence.rs`): its details were opened, so that the window looks at the task again, or a file or a command of them was
+    /// pressed, so that the window goes to where it can be read. The window does either only for a result that it told in this Thread.
+    Evidence(EvidenceAct),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1795,6 +1801,8 @@ pub struct ChatView {
     addressee_source: Option<addressee::Source>,
     /// The work that the assistant of this Thread would hand to another agent, and which cards are open (`delegate.rs`).
     delegate: delegate::State,
+    /// Where to ask what the window made of the results that were told in this Thread (`evidence.rs`).
+    evidence: evidence::State,
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
     /// is wanted (see `note_arrivals`).
     arrived: HashMap<usize, (u64, Instant)>,
@@ -2791,6 +2799,7 @@ impl ChatView {
             assistants_source: None,
             addressee_source: None,
             delegate: delegate::State::default(),
+            evidence: evidence::State::default(),
             arrived: HashMap::new(),
             empty: true,
             composing,

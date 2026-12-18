@@ -7,7 +7,6 @@
 
 use super::agent::Part;
 use super::binding::Identity;
-#[cfg(any(test, not(feature = "gui")))]
 use super::boundary::{Cleared, Denied};
 #[cfg(test)]
 use super::boundary;
@@ -19,7 +18,6 @@ use super::lifecycle::Edit;
 use super::record::{Allowed, Draft};
 use super::snapshot::Snapshot;
 use super::Fault;
-#[cfg(any(test, not(feature = "gui")))]
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -114,7 +112,6 @@ impl Store {
     }
 
     /// Whether the assistant `id` may be used in `folder` of the Computer `host` now: the file is read again, and so is the disk (`boundary`).
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn clear(&self, id: &AssistantId, host: &str, folder: &Path) -> Result<Cleared, Denied> {
         self.read().clear(id, host, folder)
     }

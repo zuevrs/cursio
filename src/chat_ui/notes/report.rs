@@ -78,6 +78,8 @@ pub(in crate::chat_ui) fn row(ix: usize, pane: u32, name: &str, state: AgentStat
     if !folds {
         forget_named(&format!("chat-report-more-{ix}"));
     }
+    // What the window made of the task that the helper did stands under the words: the files, the checks that were seen to end and where the result no longer stands (`evidence.rs`).
+    let evidence = view.read_with(cx, |this, cx| this.evidence_block(ix, pane, said, state, theme, view, cx)).ok().flatten();
     div()
         .w_full()
         .relative()
@@ -86,7 +88,7 @@ pub(in crate::chat_ui) fn row(ix: usize, pane: u32, name: &str, state: AgentStat
         .gap(px(S2))
         .child(width_mark(&seen, view))
         .child(named(mark_of(name, kin.as_ref().and_then(|kin| kin.mark.clone()), theme), move || format!("chat-report-mark-{ix}")))
-        .child(div().flex_1().min_w_0().child(line))
+        .child(div().flex_1().min_w_0().flex().flex_col().child(line).children(evidence))
         .children(chevron)
         .into_any_element()
 }

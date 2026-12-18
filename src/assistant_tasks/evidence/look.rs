@@ -52,8 +52,10 @@ pub trait Witness: Sync {
 }
 
 /// The default: nothing reads a Worktree.
+#[cfg(test)]
 pub struct NoWitness;
 
+#[cfg(test)]
 impl Witness for NoWitness {
     fn look(&self, _place: &Place) -> Result<Found, Why> {
         Err(Why::NoWitness)
@@ -66,8 +68,10 @@ pub trait Reach: Sync {
 }
 
 /// The default: nothing says that a Worktree may be read, so none is.
+#[cfg(test)]
 pub struct NoReach;
 
+#[cfg(test)]
 impl Reach for NoReach {
     fn still(&self, _task: &Operation) -> Result<(), String> {
         Err("nothing says that it may be".to_string())

@@ -12436,3 +12436,43 @@ The picture of the element was not kept: {}	Картинка элемента н
 the message it was for has gone	сообщения, для которого он был, уже нет
 Tools in this Thread	Инструменты в этом Треде
 Tools in new Threads	Инструменты в новых Тредах
+
+# src/chat_ui/evidence.rs and src/workspace/delegate/evidence.rs: under the result of a task that a helper did, what it changed and which checks were seen to end
+the Worktree moved to another commit	рабочее дерево перешло на другой коммит
+other files differ now	теперь отличаются другие файлы
+a file was edited after the result	файл изменён после результата
+it is not the Thread that did the task	это не тот Тред, что выполнил задачу
+Out of date: {why}	Устарело: {why}
+It ran on another Computer, so its files are not looked at from here	Работа шла на другом Компьютере, поэтому её файлы отсюда не смотрят
+The Worktree of the task is gone	Рабочего дерева задачи больше нет
+The Worktree of the task has no recorded starting point	У рабочего дерева задачи нет записанной точки отсчёта
+The assistant may not be used in that folder now	Ассистента больше нельзя использовать в этой папке
+The Worktree of the task could not be read	Рабочее дерево задачи не удалось прочитать
+not all of it was read	прочитано не всё
+{n} check failed	{n} проверка не пройдена	{n} проверки не пройдены	{n} проверок не пройдено
+{n} check passed	{n} проверка пройдена	{n} проверки пройдены	{n} проверок пройдено
+{n} check skipped	{n} проверка пропущена	{n} проверки пропущены	{n} проверок пропущено
+{n} check not run	{n} проверка не запускалась	{n} проверки не запускались	{n} проверок не запускалось
+{n} check with no result told	{n} проверка без сообщённого результата	{n} проверки без сообщённого результата	{n} проверок без сообщённого результата
+{n} check older than the files	{n} проверка старше файлов	{n} проверки старше файлов	{n} проверок старше файлов
+no check was seen	ни одной проверки не замечено
+{n} warning	{n} предупреждение	{n} предупреждения	{n} предупреждений
+The report says the checks passed; one failed	В отчёте сказано, что проверки пройдены, но одна не прошла
+The report says the checks passed; none was seen	В отчёте сказано, что проверки пройдены, но ни одной не замечено
+The report says the checks passed; they are older than the files	В отчёте сказано, что проверки пройдены, но они старше файлов
+The report says the checks passed; some did not	В отчёте сказано, что проверки пройдены, но часть из них нет
+outside the folders that were agreed	вне согласованных папок
+a test is turned off	тест отключён
+a test file was deleted	файл теста удалён
+fewer tests than before	тестов стало меньше
+a step that runs checks was removed	убран шаг, который запускает проверки
+replaced by a later run	заменено более поздним запуском
+older than the files	старше файлов
+not tied to these files	не привязано к этим файлам
+not text	не текст
+did not pass	не пройдена
+not run	не запускалась
+no result told	результат не сообщён
+That command is not in its Thread any more	Этой команды в её Треде больше нет
+The Thread that ran it is not open here	Тред, где она выполнялась, здесь не открыт
+That file is not in its Worktree any more	Этого файла в её рабочем дереве больше нет

@@ -95,6 +95,7 @@ impl Agreed {
     }
 
     /// Folders that were agreed in so many words. One that is the root, goes out of it, is written from the root of a disk or is empty makes none of them count: a scope that cannot be read is no scope.
+    #[cfg(test)]
     pub fn named(folders: &[&str]) -> Option<Agreed> {
         let mut kept = Vec::new();
         for folder in folders {

@@ -432,6 +432,8 @@ pub(super) struct Delegate {
     shown: HashMap<String, String>,
     /// The conversations that were looked at once for results that they are owed and for children that they handed work to: a look is made when a Thread first says its conversation.
     told: HashSet<String>,
+    /// What was made of the tasks whose results were told in a Thread: the line under a result (`evidence.rs`).
+    evidence: evidence::Looked,
     /// The stops that were made, by the key of each: a stop that comes again is that one, and cancels nothing a second time.
     stopped: HashSet<String>,
     /// Whether the tasks were looked at once since this window began, as they are when Cursio starts again.
@@ -460,6 +462,7 @@ impl Delegate {
             watching: false,
             shown: HashMap::new(),
             told: HashSet::new(),
+            evidence: evidence::Looked::default(),
             stopped: HashSet::new(),
             restored: false,
             bridge: None,
@@ -1134,9 +1137,13 @@ impl Workspace {
         let said = crate::report::redact(&job.text);
         // What the Thread said was cut to a bound before it came here: the row ends in the mark that there is more of it in the Thread.
         let said = if job.cut { format!("{said}\u{2026}") } else { said };
-        terminal.update(cx, |terminal, cx| terminal.chat_put(chat::Item::Report { pane: child, name: job.title.clone(), state, said }, cx));
+        terminal.update(cx, |terminal, cx| terminal.chat_put(chat::Item::Report { pane: child, name: job.title.clone(), state, said: said.clone() }, cx));
         let receipt = format!("row-{parent}-{}", job.key);
         self.delegate.shown.insert(job.key.clone(), receipt.clone());
+        // What the task changed and which checks were seen to end is looked at once, for this row only (`evidence.rs`).
+        if job.kind == ReportKind::Result {
+            self.delegate_note_result(parent, child, &job.task, &said, cx);
+        }
         cx.notify();
         Ok(receipt)
     }
@@ -1373,5 +1380,6 @@ fn delegate_piece(item: &Piece) -> DelegatePiece {
 
 // What the card of an assistant's background work asks of the triggers and the tasks (`assistant_notes_background.rs`).
 pub(super) mod wake;
+mod evidence;
 #[cfg(all(test, feature = "offscreen"))]
 mod tests;

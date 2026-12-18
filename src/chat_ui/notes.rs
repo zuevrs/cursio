@@ -356,14 +356,14 @@ fn width_mark(seen: &std::rc::Rc<std::cell::Cell<f32>>, view: &WeakEntity<ChatVi
 /// window snaps to the pixel grid from the corner of its own row (the list lays a row out as a root of its own) is moved toward that corner at each fraction.
 /// Below the first row of the Thread both edges are inside the row and move the same way, and above it the top edge, a fraction above the corner, moved down
 /// and the bottom edge up: the button was 23 high (23.5 where the screen is 2 to the point), and `thread_calm_gui` said so.
-fn out_of_the_line(button: AnyElement) -> Div {
+pub(super) fn out_of_the_line(button: AnyElement) -> Div {
     div().flex_none().h(px(0.0)).self_start().flex().items_start().child(button)
 }
 
 /// How far the button stands above the top of its line, in whole points: the 2.25 that centring it on the line of 19.5 needs, down to the whole point, which leaves it a
 /// quarter of a point under the middle of the words (it was 3, the 2.625 that the line of 18.75 needed, up to the next whole point, and 3/8 over the middle: the
 /// small print is 13 now, `THREAD_META`, and the line is 0.75 higher).
-const LIFT: f32 = 2.0;
+pub(super) const LIFT: f32 = 2.0;
 
 /// The button at the end of a note's line that opens what the note said besides, and shuts it (`chat-note-more-N`): as high as the
 /// other small buttons of a row, so that a thumb finds it.

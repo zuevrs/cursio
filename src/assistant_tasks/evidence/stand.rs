@@ -35,6 +35,7 @@ pub enum Standing {
 }
 
 impl Standing {
+    #[cfg(test)]
     pub fn is_current(&self) -> bool {
         matches!(self, Standing::Current)
     }

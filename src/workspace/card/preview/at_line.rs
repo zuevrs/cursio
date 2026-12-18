@@ -29,6 +29,20 @@ impl Workspace {
         self.preview_open_picking(path, None, window, cx);
     }
 
+    /// A file of a helper's Worktree that the result of its task names (`workspace/delegate/evidence.rs`): it is read from that Worktree, whichever project the Files panel shows, and the line where its
+    /// change begins is picked in it when the text has been read. A file that is not below `root` is not opened, and a window of another computer opens nothing from here.
+    pub(in crate::workspace) fn preview_open_in_tree(&mut self, root: &Path, path: &Path, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        let Ok(rel) = path.strip_prefix(root) else { return };
+        self.preview_open_under(root.to_path_buf(), rel.to_string_lossy().into_owned(), path, window, cx);
+        match self.files.card.preview.as_mut().filter(|preview| preview.path == path) {
+            Some(preview) => preview.line = line,
+            None => self.say_here(tr!("That file is not in the project that the Files panel shows").to_string(), true, cx),
+        }
+    }
+
     /// The file is opened, and the line (from 1) is picked in it when the text has been read; a file that the viewer cannot root is said in a line.
     fn preview_open_picking(&mut self, path: &Path, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         self.preview_open(path, window, cx);

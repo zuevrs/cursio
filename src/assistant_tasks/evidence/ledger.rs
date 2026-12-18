@@ -67,11 +67,13 @@ impl Ledger {
         self.results.remove(task.as_str()).is_some()
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.results.len()
     }
 
     /// What is kept of each result to tell a later look from it, by task: nothing of a file is in it.
+    #[cfg(test)]
     pub fn stamps(&self) -> BTreeMap<String, Stamp> {
         self.results.iter().filter_map(|(key, result)| result.stamp.clone().map(|stamp| (key.clone(), stamp))).collect()
     }

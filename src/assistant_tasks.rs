@@ -50,7 +50,6 @@ pub mod book;
 mod brief;
 pub mod deliver;
 pub mod dispatch;
-#[cfg(any(test, not(feature = "gui")))]
 pub mod evidence;
 pub mod file;
 pub mod follow;

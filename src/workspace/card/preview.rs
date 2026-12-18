@@ -647,6 +647,12 @@ impl Workspace {
     /// Opens a file of the project to be read. What is read is read out of the way of the window; until it has come the place says so.
     pub(in crate::workspace) fn preview_open(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Some((root, rel)) = self.preview_root(path, cx) else { return };
+        self.preview_open_under(root, rel, path, window, cx);
+    }
+
+    /// Opens a file to be read from under the root that is given, where `preview_open` finds the root by the pane in front and the tree of the panel (`preview_root`): the file of a helper's
+    /// Worktree is read from that Worktree, whichever project the panel shows.
+    pub(in crate::workspace) fn preview_open_under(&mut self, root: PathBuf, rel: String, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() && self.far.is_none() {
             return;
         }
