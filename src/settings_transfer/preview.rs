@@ -1,0 +1,366 @@
+//! What a file would change on this computer, row by row, before anything is written: the value each setting has now and the one the file gives it, the shortcuts that the file moves, what in the
+//! file this computer cannot take, and for each row what is in its way (a font that is not here, a key that Windows or macOS keeps, a key that another command has, a key that only
+//! reaches this computer by changing which modifier is pressed).
+//!
+//! A row that changes nothing is not a row; it is counted. A row that cannot be applied here has no tick and says why. A row that can is ticked unless the person has reason to look at it first: a key that
+//! comes over by changing Command for Control or the other way (the file never does that for them, so it is theirs to tick), and a setting that points at a font this computer does not have. A tick that would
+//! give a key to a command while another has it is not given: the commands that have the key now, in this computer's file and in the rows that are ticked, are named instead.
+//!
+//! Nothing here reads or writes a file. The caller gives the text of this computer's `config.toml` as it is, and `apply.rs` later checks that it still is.
+
+use super::Platform;
+use super::allow::{Field, Left, Section};
+use super::file::Document;
+use super::keys::Portable;
+use crate::config::{Config, KeysConfig};
+use crate::config_edit::{Change, Setting};
+use crate::keymap::chord::Chord;
+use crate::keymap::edit::{self, Token};
+use crate::keymap::table::{self, Row as Command};
+use crate::keymap::{conflict, reserved, windows_keeps};
+use toml::Value;
+
+/// One key that a row of shortcuts gives, as this computer says it.
+#[derive(Clone, Debug)]
+pub struct Incoming {
+    pub portable: Portable,
+    /// None when this computer cannot say it: two Controls on Windows.
+    pub chord: Option<Chord>,
+}
+
+/// What a row changes.
+#[derive(Clone, Debug)]
+pub enum What {
+    Setting { field: &'static Field, value: Value },
+    Keys { command: &'static Command, incoming: Vec<Incoming> },
+}
+
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub section: Section,
+    pub what: What,
+    /// The words of the page of Settings that has the row, or of the command.
+    pub title: String,
+    /// What this computer has now.
+    pub now: String,
+    /// What the file gives it.
+    pub next: String,
+    /// What to know before ticking it: each a sentence.
+    pub notes: Vec<String>,
+    /// Why it cannot be applied here; it is shown and has no tick.
+    pub blocked: Option<String>,
+    /// The commands that have a key it would take (a key of this computer's file, or of another row that is ticked): while there is one, it is not ticked.
+    pub meets: Vec<String>,
+    pub ticked: bool,
+}
+
+impl Row {
+    /// Whether the person may tick it.
+    pub fn can_tick(&self) -> bool {
+        self.blocked.is_none()
+    }
+}
+
+/// What this computer's file said when the preview was made: the stamp of its text. `apply` asks it again under the lock.
+pub fn stamp(text: Option<&str>) -> String {
+    text.map_or_else(|| "absent".to_string(), |text| crate::sha256::hex(text.as_bytes()))
+}
+
+#[derive(Clone, Debug)]
+pub struct Preview {
+    pub from: Platform,
+    pub here: Platform,
+    pub rows: Vec<Row>,
+    /// How many of the values in the file this computer has already.
+    pub same: usize,
+    /// What the file has that is not taken, and why.
+    pub unsupported: Vec<Left>,
+    keys: KeysConfig,
+    dest: toml::Table,
+    base: String,
+}
+
+impl Preview {
+    /// The rows for `doc` against the text of this computer's file (none when there is no file yet), and the families of font that this computer has where that is known. An error is the words for a
+    /// person: this computer's own file has a mistake, so nothing may be changed in it until that is put right.
+    pub fn build(doc: &Document, dest: Option<&str>, installed_fonts: Option<&[String]>) -> Result<Preview, String> {
+        let here = Platform::here();
+        let text = dest.unwrap_or_default();
+        let table: toml::Table = toml::from_str(text.strip_prefix('\u{feff}').unwrap_or(text)).map_err(|error| unreadable(text, &error))?;
+        let (config, _) = Config::parse_keeping_the_good_keys(text.strip_prefix('\u{feff}').unwrap_or(text)).map_err(|error| unreadable(text, &error))?;
+        let mut preview = Preview { from: doc.from, here, rows: Vec::new(), same: 0, unsupported: doc.unsupported.clone(), keys: config.keys, dest: table, base: stamp(dest) };
+        for (field, value) in &doc.values {
+            preview.add_setting(field, value, installed_fonts);
+        }
+        for entry in &doc.keys {
+            preview.add_keys(entry.id, &entry.chords);
+        }
+        preview.refresh();
+        Ok(preview)
+    }
+
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
+    fn add_setting(&mut self, field: &'static Field, value: &Value, installed: Option<&[String]>) {
+        // A look is the same look in any case and under its older name: the file says it in the window's words, and so does this.
+        let now = field.read(&self.dest).map(|now| if field.is_look() { super::allow::own_look_word(&now) } else { now });
+        if now.as_ref().is_some_and(|now| same_value(now, value)) {
+            self.same += 1;
+            return;
+        }
+        let mut notes = Vec::new();
+        if let (Value::String(name), Some(installed)) = (value, installed.filter(|_| field.id == "font_family")) {
+            if crate::termfont::installed_name(name, installed).is_none() {
+                notes.push(tr_f!("This computer does not have a font named {name}, so the Terminal would use another", name = name));
+            }
+        }
+        let ticked = notes.is_empty();
+        self.rows.push(Row {
+            section: field.section,
+            title: tr!(crate::os_words::system_words(field.title)).to_string(),
+            now: show(field, now.as_ref()),
+            next: show(field, Some(value)),
+            what: What::Setting { field, value: value.clone() },
+            notes,
+            blocked: None,
+            meets: Vec::new(),
+            ticked,
+        });
+    }
+
+    fn add_keys(&mut self, id: &'static str, chords: &[Portable]) {
+        let Some(command) = table::row_of(id).filter(|command| command.rebindable) else {
+            self.unsupported.push(Left { place: super::allow::Place::Named(super::allow::tidy(id)), why: super::allow::Why::NotCarried });
+            return;
+        };
+        let now_tokens = edit::tokens_of(command, &self.keys);
+        let incoming: Vec<Incoming> = chords.iter().map(|portable| Incoming { portable: portable.clone(), chord: portable.on(self.here) }).collect();
+        let wanted: Vec<Token> = incoming.iter().filter_map(|one| one.chord.clone()).map(Token::Chord).collect();
+        if wanted.len() == incoming.len() && wanted == now_tokens {
+            self.same += 1;
+            return;
+        }
+        let mut notes = Vec::new();
+        let mut blocked = None;
+        let mut moves = false;
+        for one in &incoming {
+            let Some(chord) = &one.chord else {
+                blocked.get_or_insert_with(|| tr!("This key cannot be pressed on this computer: it needs the Control key twice").to_string());
+                continue;
+            };
+            if let Some(why) = refusal(self.here, chord) {
+                blocked.get_or_insert_with(|| why.to_string());
+            }
+            let token = Token::Chord(chord.clone());
+            notes.extend(edit::care(&token));
+            notes.extend(reserved::care(&token));
+            if one.portable.moves_a_modifier(self.from, self.here) {
+                moves = true;
+                notes.push(match self.here {
+                    Platform::Windows => tr_f!("Command on a Mac is Control here: {was} becomes {now}", was = glyphs_there(&one.portable, self.from), now = chord.glyphs()),
+                    Platform::Mac => tr_f!("Control on Windows is Command here: {was} becomes {now}", was = glyphs_there(&one.portable, self.from), now = chord.glyphs()),
+                });
+            }
+        }
+        let show_keys = |list: &[String]| if list.is_empty() { tr!("No key").to_string() } else { list.join(", ") };
+        let now = show_keys(&now_tokens.iter().map(Token::glyphs).collect::<Vec<_>>());
+        let next = show_keys(&incoming.iter().map(|one| one.chord.as_ref().map_or_else(|| one.portable.word(), Chord::glyphs)).collect::<Vec<_>>());
+        let ticked = blocked.is_none() && !moves;
+        self.rows.push(Row {
+            section: Section::Keys,
+            title: tr!(command.words).to_string(),
+            now,
+            next,
+            what: What::Keys { command, incoming },
+            notes,
+            blocked,
+            meets: Vec::new(),
+            ticked,
+        });
+    }
+
+    /// The commands that already have a key that the row `at` would take, with every other row that is ticked applied: the keys of this computer's file and of those rows, in the words of the page.
+    fn meets_of(&self, at: usize) -> Vec<String> {
+        let What::Keys { command, incoming } = &self.rows[at].what else { return Vec::new() };
+        let mut keys = self.keys.clone();
+        for (_, other) in self.rows.iter().enumerate().filter(|(place, other)| *place != at && other.ticked) {
+            if let What::Keys { command, incoming } = &other.what {
+                keys.rows.insert(command.id.to_string(), words_of(incoming));
+            }
+        }
+        let mut found: Vec<String> = Vec::new();
+        let mut say = |title: String| {
+            if !found.contains(&title) {
+                found.push(title);
+            }
+        };
+        for chord in incoming.iter().filter_map(|one| one.chord.clone()) {
+            for holder in conflict::holders_of(&keys, command, &Token::Chord(chord)) {
+                say(tr!(holder.row.words).to_string());
+            }
+        }
+        keys.rows.insert(command.id.to_string(), words_of(incoming));
+        if edit::send_clashes(&keys).iter().any(|(_, row, _)| row.id == command.id) {
+            say(tr!("One of your Send keys").to_string());
+        }
+        found
+    }
+
+    /// Takes the tick off every row that would meet a key, and says which commands it would meet: after a tick is given or taken away.
+    fn refresh(&mut self) {
+        loop {
+            let mut changed = false;
+            for at in 0..self.rows.len() {
+                if !matches!(self.rows[at].what, What::Keys { .. }) {
+                    continue;
+                }
+                let meets = self.meets_of(at);
+                if self.rows[at].ticked && !meets.is_empty() {
+                    self.rows[at].ticked = false;
+                    changed = true;
+                }
+                self.rows[at].meets = meets;
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
+    /// Ticks or unticks the row `at`. A row that cannot be applied, or that would meet a key that something has, stays unticked.
+    pub fn toggle(&mut self, at: usize) {
+        let Some(row) = self.rows.get_mut(at) else { return };
+        if row.ticked {
+            row.ticked = false;
+        } else if row.can_tick() {
+            row.ticked = true;
+            if !self.meets_of(at).is_empty() {
+                self.rows[at].ticked = false;
+            }
+        }
+        self.refresh();
+    }
+
+    /// Ticks every row of a section that can be, or unticks them all.
+    pub fn set_section(&mut self, section: Section, on: bool) {
+        for at in 0..self.rows.len() {
+            if self.rows[at].section != section {
+                continue;
+            }
+            if !on {
+                self.rows[at].ticked = false;
+            } else if !self.rows[at].ticked && self.rows[at].can_tick() {
+                self.rows[at].ticked = true;
+                if !self.meets_of(at).is_empty() {
+                    self.rows[at].ticked = false;
+                }
+            }
+        }
+        self.refresh();
+    }
+
+    /// The rows that are ticked.
+    pub fn selected(&self) -> impl Iterator<Item = &Row> {
+        self.rows.iter().filter(|row| row.ticked)
+    }
+
+    pub fn ticked(&self) -> usize {
+        self.selected().count()
+    }
+
+    /// What the ticked rows say to the writer of `config.toml`: the same changes that the Settings rows and the Keyboard page make, so that a value that arrives is the one a row would have left.
+    pub fn changes(&self) -> Vec<Change> {
+        let mut changes = Vec::new();
+        for row in self.selected() {
+            match &row.what {
+                What::Setting { field, value } => changes.extend(field.changes(value)),
+                What::Keys { command, incoming } => {
+                    let tokens: Vec<Token> = incoming.iter().filter_map(|one| one.chord.clone()).map(Token::Chord).collect();
+                    changes.push(match edit::stored(command, &self.keys, &tokens) {
+                        Some(words) => Change::Set { table: "keys", key: command.id, value: Setting::List(words) },
+                        None => Change::Unset { table: "keys", key: command.id },
+                    });
+                }
+            }
+        }
+        changes
+    }
+}
+
+/// The words of a row of keys, as `config.toml` keeps them.
+fn words_of(incoming: &[Incoming]) -> Vec<String> {
+    incoming.iter().filter_map(|one| one.chord.as_ref()).map(Chord::unparse).collect()
+}
+
+/// A key as a person on the computer that wrote the file reads it.
+fn glyphs_there(key: &Portable, from: Platform) -> String {
+    match key.on(from) {
+        Some(chord) if from.is_pc() => chord.pc_words(),
+        Some(chord) => chord.mac_glyphs(),
+        None => key.word(),
+    }
+}
+
+/// Whether a chord cannot be a shortcut of the window on this computer, and why: the rules that the Keyboard page holds a recorded key to (`keymap::edit::hear`).
+fn refusal(here: Platform, chord: &Chord) -> Option<&'static str> {
+    if let Some(why) = windows_keeps::why(here.is_pc(), &chord.key, chord.mods) {
+        return Some(why);
+    }
+    let mods = chord.mods;
+    // Control with Alt and a character is the AltGr key typing it on a PC (rule 4 of `keymap/windows.rs`).
+    if here.is_pc() && mods.ctrl && mods.alt && !mods.cmd && chord.is_char_key() {
+        return Some(tr!("That key cannot be used for a shortcut"));
+    }
+    let function_key = chord.key.strip_prefix('f').is_some_and(|number| number.parse::<u8>().is_ok_and(|number| (1..=35).contains(&number)));
+    if !mods.cmd && !mods.ctrl && !mods.alt && !function_key {
+        return Some(tr!("A plain key goes to the program in the pane, so it cannot be a shortcut"));
+    }
+    None
+}
+
+/// Whether two values say the same: a whole number is the same whether the file wrote it as 14 or as 14.0.
+fn same_value(now: &Value, next: &Value) -> bool {
+    match (now, next) {
+        (Value::Integer(a), Value::Float(b)) | (Value::Float(b), Value::Integer(a)) => (*a as f64 - b).abs() < 1e-9,
+        (Value::Float(a), Value::Float(b)) => (a - b).abs() < 1e-9,
+        _ => now == next,
+    }
+}
+
+/// A value in the words of a row: a word of a choice with a capital, a switch as On or Off, a number as it is.
+fn show(field: &Field, value: Option<&Value>) -> String {
+    let Some(value) = value else { return tr!("Default").to_string() };
+    match value {
+        Value::Boolean(true) => tr!("On").to_string(),
+        Value::Boolean(false) => tr!("Off").to_string(),
+        Value::Integer(number) if field.id == "ui_scale" => format!("{number}%"),
+        Value::Integer(number) => number.to_string(),
+        Value::Float(number) => format!("{number}"),
+        Value::String(name) if field.id == "font_family" => name.clone(),
+        Value::String(word) if field.is_look() => match word.as_str() {
+            "auto" => tr!("Auto").to_string(),
+            _ => crate::theme::schemes::find(word).map_or_else(|| word.clone(), |scheme| scheme.name.to_string()),
+        },
+        Value::String(word) if field.id == "language" => match word.as_str() {
+            "en" => tr!("English").to_string(),
+            "ru" => tr!("Русский").to_string(),
+            _ => tr!("Automatic").to_string(),
+        },
+        Value::String(word) => {
+            let spaced = word.replace(['-', '_'], " ");
+            let mut letters = spaced.chars();
+            letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+        }
+        _ => String::new(),
+    }
+}
+
+fn unreadable(text: &str, error: &toml::de::Error) -> String {
+    let line = error.span().map(|span| text.get(..span.start).unwrap_or_default().matches('\n').count() + 1);
+    match line {
+        Some(line) => tr_f!("Your settings file has a mistake at line {line}. Nothing is changed in it until that is put right", line = line),
+        None => tr!("Your settings file has a mistake. Nothing is changed in it until that is put right").to_string(),
+    }
+}

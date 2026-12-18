@@ -1,0 +1,273 @@
+//! Putting the ticked rows of a preview into this computer's `config.toml`, and taking them back.
+//!
+//! The write is one piece. Under the turn that `install::rewrite_keeping_first` takes on the folder (the same turn every other writer of the file waits for) the file is read once more and must still be
+//! the text that the preview was made from; the changes are made to that text by `config_edit::apply`, which keeps what the person wrote there (comments, order, every key it does not touch, every
+//! setting that stays on this computer) and refuses a result that the reader of the file would not read; what came out is read back, and each key must say what the row said; and last the way back is
+//! kept, before the file is replaced. The file is replaced whole or not at all, so what is on the disk is the file as it was or the file with every ticked row in it, and never a part.
+//!
+//! The way back is one entry for each key that was written: what it was and what it was made. Taking it back puts a key as it was only while the key still says what the transfer wrote; a key
+//! that the person has changed since is theirs and is left, and so is every other line of the file.
+
+use super::allow;
+use super::keys::SAFE_ACTIONS;
+use super::preview::{Preview, stamp};
+use crate::config;
+use crate::config_edit::{self, Change, Setting};
+use crate::install;
+use std::path::{Path, PathBuf};
+use toml::Value;
+
+/// What the closure under the turn says when the file is not the text that the preview was made from. The writer puts the path before what a closure says, so this is found by its end.
+const CHANGED: &str = "the settings file changed after the preview was made";
+
+/// What went wrong with an apply or an undo, for the window to say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// This computer's file is not the text that the preview was made from: someone changed it between the preview and the press. Nothing was written.
+    Changed,
+    /// Nothing is ticked, or everything ticked is what the file has already.
+    Nothing,
+    /// There is nothing to take back.
+    NothingToUndo,
+    /// The words for a person.
+    Words(String),
+}
+
+impl Fault {
+    pub fn words(&self) -> String {
+        match self {
+            Fault::Changed => tr!("Your settings changed while this was open, so nothing was written. Open the file again").to_string(),
+            Fault::Nothing => tr!("Nothing is ticked that would change anything").to_string(),
+            Fault::NothingToUndo => tr!("There is nothing to take back").to_string(),
+            Fault::Words(words) => words.clone(),
+        }
+    }
+}
+
+/// One key of `config.toml` that an apply wrote.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub table: &'static str,
+    pub key: &'static str,
+    /// What it was; none when the file did not say.
+    pub before: Option<Value>,
+    /// What the transfer made it; none when the key was taken out.
+    pub after: Option<Value>,
+}
+
+/// What an apply did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Applied {
+    /// How many rows were ticked.
+    pub rows: usize,
+    /// Where the file as it was before Cursio first changed it is kept, when there was one.
+    pub backup: Option<PathBuf>,
+}
+
+/// What an undo did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Undone {
+    /// How many keys were put back.
+    pub restored: usize,
+    /// How many were left because they were changed after the transfer.
+    pub kept: usize,
+}
+
+fn record_file(undo_dir: &Path) -> PathBuf {
+    undo_dir.join("settings-transfer-undo.json")
+}
+
+/// Whether there is something to take back.
+#[cfg(test)]
+pub fn has_undo(undo_dir: &Path) -> bool {
+    record_file(undo_dir).is_file()
+}
+
+/// The text of this computer's settings file, or none when there is no file yet: how a preview is made and how the writer reads it.
+pub fn read_destination(config_file: &Path) -> Result<Option<String>, String> {
+    match crate::os_fs::read_their_text(config_file) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(crate::io_words::cannot_at("read", config_file, &error)),
+    }
+}
+
+fn parse_table(text: &str) -> Result<toml::Table, String> {
+    toml::from_str(text.strip_prefix('\u{feff}').unwrap_or(text)).map_err(|error| error.message().to_string())
+}
+
+/// What the file says at a table and a key; the table is empty for the top of the file.
+fn lookup<'a>(settings: &'a toml::Table, table: &str, key: &str) -> Option<&'a Value> {
+    if table.is_empty() { settings.get(key) } else { settings.get(table)?.as_table()?.get(key) }
+}
+
+/// A setting as a value of a file.
+fn value_of(setting: &Setting) -> Value {
+    match setting {
+        Setting::Bool(on) => Value::Boolean(*on),
+        Setting::Int(number) => Value::Integer(*number),
+        Setting::Float(number) => Value::Float(*number),
+        Setting::Text(text) => Value::String(text.clone()),
+        Setting::List(words) => Value::Array(words.iter().cloned().map(Value::String).collect()),
+    }
+}
+
+/// What each change writes, and what was there: the entries of the way back.
+fn items_of(changes: &[Change], before: &toml::Table) -> Vec<Item> {
+    changes
+        .iter()
+        .filter_map(|change| match change {
+            Change::Set { table, key, value } => Some(Item { table: *table, key: *key, before: lookup(before, table, key).cloned(), after: Some(value_of(value)) }),
+            Change::Unset { table, key } => Some(Item { table: *table, key: *key, before: lookup(before, table, key).cloned(), after: None }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The table and the key of the list that have these names, as the list spells them: the only keys that an apply writes and an undo puts back.
+fn listed(table: &str, key: &str) -> Option<(&'static str, &'static str)> {
+    if let Some(field) = allow::FIELDS.iter().find(|field| field.table == table && field.key == key) {
+        return Some((field.table, field.key));
+    }
+    // The older switch of the style, which is written with it.
+    if table.is_empty() && key == "glass" {
+        return Some(("", "glass"));
+    }
+    if table == "keys" {
+        return SAFE_ACTIONS.iter().find(|id| **id == key).map(|id| ("keys", *id));
+    }
+    None
+}
+
+/// Puts the ticked rows of `preview` into `config_file`, and keeps in `undo_dir` how to take them back.
+pub fn apply_in(config_file: &Path, undo_dir: &Path, preview: &Preview) -> Result<Applied, Fault> {
+    let changes = preview.changes();
+    if changes.is_empty() {
+        return Err(Fault::Nothing);
+    }
+    // A device or a folder is not a config: it is not written over.
+    if let Ok(metadata) = std::fs::metadata(config_file)
+        && !metadata.is_file()
+    {
+        return Err(Fault::Words(tr_f!("{} is not a file, so nothing is written to it", config_file.display())));
+    }
+    let record = record_file(undo_dir);
+    let mut wrote_record = false;
+    let result = install::rewrite_keeping_first(config_file, |before| {
+        // The file must be what the person saw.
+        if stamp(before) != preview.base() {
+            return Err(CHANGED.to_string());
+        }
+        let template = config::template();
+        let text = before.unwrap_or(&template);
+        let after = config_edit::apply(text, &changes)?;
+        if after.trim_start_matches('\u{feff}') == text.trim_start_matches('\u{feff}') {
+            return Ok(None);
+        }
+        // What was written is read back: each key says what its row said.
+        let items = items_of(&changes, &parse_table(text)?);
+        let written = parse_table(&after)?;
+        if let Some(wrong) = items.iter().find(|item| lookup(&written, item.table, item.key) != item.after.as_ref()) {
+            return Err(tr_f!("`{key}` would not read back as it was asked to be, so nothing was changed", key = wrong.key));
+        }
+        // The way back is kept before the file is replaced: a file that cannot be taken back is never written.
+        keep_the_way_back(undo_dir, config_file, &items, &after)?;
+        wrote_record = true;
+        Ok(Some(after))
+    });
+    match result {
+        Ok(install::Wrote::Nothing) => {
+            if wrote_record {
+                let _ = std::fs::remove_file(&record);
+            }
+            Err(Fault::Nothing)
+        }
+        Ok(install::Wrote::Changed { backup }) => Ok(Applied { rows: preview.ticked(), backup }),
+        Err(problem) => {
+            // A record of a write that did not happen would say that a transfer was made; it is taken away, and a file that was never written is as it was.
+            if wrote_record {
+                let _ = std::fs::remove_file(&record);
+            }
+            Err(if problem.ends_with(CHANGED) { Fault::Changed } else { Fault::Words(problem) })
+        }
+    }
+}
+
+/// The way back of the apply that is being made.
+fn keep_the_way_back(undo_dir: &Path, config_file: &Path, items: &[Item], after: &str) -> Result<(), String> {
+    let list: Vec<serde_json::Value> = items
+        .iter()
+        .map(|item| serde_json::json!({ "table": item.table, "key": item.key, "before": item.before, "after": item.after }))
+        .collect();
+    let record = serde_json::json!({ "version": 1, "config": config_file.to_string_lossy(), "after": crate::sha256::hex(after.as_bytes()), "items": list });
+    std::fs::create_dir_all(undo_dir).map_err(|error| crate::io_words::cannot("make", undo_dir.display(), &crate::atomic_file::folder_cause(undo_dir, error)))?;
+    crate::atomic_file::write(&record_file(undo_dir), record.to_string().as_bytes(), crate::atomic_file::Mode::Usual)
+        .map_err(|error| tr_f!("cannot keep how to take it back: {why}", why = crate::io_words::why(&error)))
+}
+
+/// What the record says to put back. An entry that names a key this Cursio does not carry is left out: a record is a file, and what is written from it is only ever what the list carries.
+fn read_the_way_back(undo_dir: &Path) -> Result<Vec<Item>, Fault> {
+    let text = std::fs::read_to_string(record_file(undo_dir)).map_err(|_| Fault::NothingToUndo)?;
+    let record: serde_json::Value = serde_json::from_str(&text).map_err(|error| Fault::Words(tr_f!("what was kept for taking it back cannot be read ({place})", place = crate::io_words::json_place(&error))))?;
+    let entries = record.get("items").and_then(serde_json::Value::as_array).ok_or(Fault::NothingToUndo)?;
+    let mut items = Vec::new();
+    for entry in entries {
+        let (Some(table), Some(key)) = (entry.get("table").and_then(serde_json::Value::as_str), entry.get("key").and_then(serde_json::Value::as_str)) else { continue };
+        let Some((table, key)) = listed(table, key) else { continue };
+        let side = |name: &str| entry.get(name).filter(|value| !value.is_null()).and_then(|value| serde_json::from_value::<Value>(value.clone()).ok());
+        items.push(Item { table, key, before: side("before"), after: side("after") });
+    }
+    Ok(items)
+}
+
+/// Puts back every key that the last apply wrote and that still says what it wrote. A key that was changed since, and everything else in the file, stays.
+pub fn undo_in(config_file: &Path, undo_dir: &Path) -> Result<Undone, Fault> {
+    let items = read_the_way_back(undo_dir)?;
+    let (mut restored, mut kept) = (0, 0);
+    let result = install::rewrite_keeping_first(config_file, |before| {
+        let Some(text) = before else {
+            kept = items.len();
+            return Ok(None);
+        };
+        let now = parse_table(text)?;
+        let mut changes = Vec::new();
+        for item in &items {
+            let current = lookup(&now, item.table, item.key);
+            if current != item.after.as_ref() {
+                kept += 1;
+                continue;
+            }
+            match item.before.as_ref().map(setting_of) {
+                Some(Some(setting)) => changes.push(Change::Set { table: item.table, key: item.key, value: setting }),
+                // Not a kind of value that a setting is written as: it is left rather than guessed at.
+                Some(None) => kept += 1,
+                None => changes.push(Change::Unset { table: item.table, key: item.key }),
+            }
+        }
+        restored = changes.len();
+        if changes.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(config_edit::apply(text, &changes)?))
+    });
+    match result {
+        // The record is the last transfer's: it is gone once it has been used, whatever it found.
+        Ok(_) => {
+            let _ = std::fs::remove_file(record_file(undo_dir));
+            Ok(Undone { restored, kept })
+        }
+        Err(problem) => Err(Fault::Words(problem)),
+    }
+}
+
+/// A value of a file as a setting that the writer takes; none for a kind that no setting is.
+fn setting_of(value: &Value) -> Option<Setting> {
+    Some(match value {
+        Value::Boolean(on) => Setting::Bool(*on),
+        Value::Integer(number) => Setting::Int(*number),
+        Value::Float(number) => Setting::Float(*number),
+        Value::String(text) => Setting::Text(text.clone()),
+        Value::Array(list) => Setting::List(list.iter().map(|one| one.as_str().map(str::to_string)).collect::<Option<Vec<_>>>()?),
+        _ => return None,
+    })
+}

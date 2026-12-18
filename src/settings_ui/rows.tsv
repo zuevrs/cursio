@@ -10,6 +10,7 @@ general	-	Window on launch	open on start, start hidden, background start, restor
 general	-	Keep awake	sleep, caffeinate, stay awake, prevent sleep, lid
 general	general-more	Trackpad gestures
 general	general-more	Add another agent	first steps, setup, welcome, onboarding, reopen setup
+general	general-more	Move settings	export settings, import settings, transfer, another computer, mac to windows
 general	-	Display language	locale, russian, english, translate, ui language
 general	general-privacy	Ask before archiving	don't ask again, dialogs
 general	general-privacy	Ask before closing	don't ask again, dialogs

@@ -103,6 +103,8 @@ const WINDOW: &[&str] = &[
     "reason", "recent_paths", "recovery", "region", "region_ui", "remark_picture", "remark_ui", "replay",
     "replay_ui", "reply_group", "resize_settle", "restart_impact", "row_verbs", "runs_inbox", "scale", "scroll_direction", "search", "secure_input", "selection_look",
     "services", "session", "session_notes", "session_snooze", "settings_search", "settings_ui", "shell", "sidebar", "sidebar_nest",
+    // The sheet that moves some of the settings to another computer or from one: Settings opens it and nothing outside the window asks for it, so it stands beside `settings_ui`.
+    "settings_transfer",
     "sidebar_text", "sideways", "size_note", "speech", "spelling", "spend_read", "spotlight", "ssh_ask_ui", "statusbar", "storage",
     "strip_nest", "summon", "swap_keys", "system_look", "table_file", "tabs", "tailscale", "task_budget", "termfont",
     "terminal", "terminal_command",

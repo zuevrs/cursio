@@ -584,6 +584,8 @@ mod session_notes;
 mod session_snooze;
 #[cfg(feature = "gui")]
 mod settings_ui;
+#[cfg(feature = "gui")]
+mod settings_transfer;
 mod small_jobs;
 #[cfg(feature = "gui")]
 mod model_line;

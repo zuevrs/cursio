@@ -873,6 +873,9 @@ mod search_filters_window;
 // The row `Use trackpad gestures`: one switch over the pinch of a pane and the swipe of the tab list (b3489).
 mod trackpad_gestures_row;
 
+// The sheet `Move settings` (General, More): what is saved to a file, what a file from another computer would change, and what Apply and Undo write.
+mod transfer_flows;
+
 // The row `Show window on launch`: whether the window opens when Cursio starts, a Mac's (b3493).
 mod show_window_row;
 

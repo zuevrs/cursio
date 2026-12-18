@@ -4140,6 +4140,62 @@ A name stands twice in the file, so the rules are not listed. Edit them in the f
 The rules in the file are not a list of words, so they are not listed. Edit them in the file.	Правила в файле — не список слов, поэтому они не показаны. Отредактируйте их в самом файле.
 The file is not valid JSON, so the rules are not listed. Mend it in the file.	Файл не является корректным JSON, поэтому правила не показаны. Исправьте это в самом файле.
 
+# src/settings_transfer, src/settings_ui/transfer_sheet.rs: moving some settings to another computer and back (Settings, General, More)
+Shortcuts	Сочетания клавиш
+Tab list side	Сторона списка вкладок
+Tab strip edge	Край полосы вкладок
+Nothing is ticked that would change anything	Ничего не отмечено, что могло бы что-то изменить
+There is nothing to take back	Откатывать нечего
+Your settings changed while this was open, so nothing was written. Open the file again	Ваши настройки изменились, пока это было открыто, поэтому ничего не записано. Откройте файл снова
+`{key}` would not read back as it was asked to be, so nothing was changed	`{key}` не прочитывается так, как требовалось, поэтому ничего не изменено
+cannot keep how to take it back: {why}	не удалось сохранить данные для отката: {why}
+what was kept for taking it back cannot be read ({place})	данные для отката не читаются ({place})
+A setting in this file holds another table, which a settings file never does	Настройка в этом файле содержит вложенную таблицу, а в файле настроек такого не бывает
+The start of this file does not say what it is	Начало этого файла не говорит, что это за файл
+This file cannot be read as a settings file	Этот файл нельзя прочитать как файл настроек
+This file has a mistake at line {line}, so it cannot be read	В этом файле ошибка в строке {line}, поэтому его нельзя прочитать
+This file has more settings than a settings file holds	В этом файле настроек больше, чем бывает в файле настроек
+This file is from a newer Cursio. Update Cursio to open it	Этот файл создан в более новой версии Cursio. Обновите Cursio, чтобы его открыть
+This file is too big to be a settings file	Этот файл слишком велик для файла настроек
+This is not a Cursio settings file	Это не файл настроек Cursio
+A plain key goes to the program in the pane, so it cannot be a shortcut	Обычная клавиша уходит программе в панели, поэтому сочетанием быть не может
+Command on a Mac is Control here: {was} becomes {now}	Command на Mac здесь — Control: {was} станет {now}
+Control on Windows is Command here: {was} becomes {now}	Control в Windows здесь — Command: {was} станет {now}
+One of your Send keys	Одно из ваших сочетаний для отправки клавиши
+This computer does not have a font named {name}, so the Terminal would use another	На этом компьютере нет шрифта {name}, поэтому Терминал возьмёт другой
+This key cannot be pressed on this computer: it needs the Control key twice	Эту клавишу нельзя нажать на этом компьютере: нужно дважды Control
+Your settings file has a mistake at line {line}. Nothing is changed in it until that is put right	В вашем файле настроек ошибка в строке {line}. Пока её не исправят, ничего в нём не меняется
+Your settings file has a mistake. Nothing is changed in it until that is put right	В вашем файле настроек ошибка. Пока её не исправят, ничего в нём не меняется
+Accounts, folders, projects, commands and programs stay on this computer.	Учётные записи, папки, проекты, команды и программы остаются на этом компьютере.
+Already used by {commands}	Уже занято: {commands}
+Choose what goes into the file.	Выберите, что попадёт в файл.
+Export some settings to a file, or bring them in from another computer.	Сохраните часть настроек в файл или принесите их с другого компьютера.
+Export…	Экспорт…
+From {file}, saved on {computer}.	Из файла {file}, сохранённого на {computer}.
+Move settings	Перенос настроек
+None of the settings that can be moved is changed here, so there is nothing to save	Ни одна из переносимых настроек здесь не изменена, так что сохранять нечего
+Nothing is changed until you press Apply. Untick what you do not want.	Ничего не меняется, пока вы не нажмёте «Применить». Снимите отметки с ненужного.
+Save…	Сохранить…
+That is this computer's own settings file, so nothing is written over it	Это собственный файл настроек этого компьютера, поэтому поверх него ничего не записывается
+The file was not saved: {why}	Файл не сохранён: {why}
+This computer already has everything in this file.	На этом компьютере уже есть всё, что в этом файле.
+Undo puts back what this changed, and leaves anything you changed after it.	«Отменить» вернёт изменённое здесь и не тронет то, что вы изменили после этого.
+Windows	Windows
+Your settings file as it was is kept beside it.	Ваш файл настроек в прежнем виде сохранён рядом с ним.
+Your settings file has a mistake at line {line}. Nothing can be saved from it until that is put right	В вашем файле настроек ошибка в строке {line}. Пока её не исправят, сохранить из него ничего нельзя
+Your settings file has a mistake. Nothing can be saved from it until that is put right	В вашем файле настроек ошибка. Пока её не исправят, сохранить из него ничего нельзя
+a Mac	Mac
+Applied {n} change.	Применено {n} изменение.	Применено {n} изменения.	Применено {n} изменений.
+Apply {n} change	Применить {n} изменение	Применить {n} изменения	Применить {n} изменений
+Put back {n} setting.	Возвращена {n} настройка.	Возвращены {n} настройки.	Возвращено {n} настроек.
+Saved {n} setting to {file}.	Сохранена {n} настройка в {file}.	Сохранены {n} настройки в {file}.	Сохранено {n} настроек в {file}.
+{names} and {n} more	{names} и ещё {n}	{names} и ещё {n}	{names} и ещё {n}
+{n} entry in the file is not taken: {names}	{n} запись в файле не принята: {names}	{n} записи в файле не приняты: {names}	{n} записей в файле не приняты: {names}
+{n} entry was left out: {names}	{n} запись пропущена: {names}	{n} записи пропущены: {names}	{n} записей пропущено: {names}
+{n} setting	{n} настройка	{n} настройки	{n} настроек
+{n} setting is the same here already.	{n} настройка уже такая же здесь.	{n} настройки уже такие же здесь.	{n} настроек уже такие же здесь.
+{n} shortcut	{n} сочетание	{n} сочетания	{n} сочетаний
+{n} was changed after the transfer and is left as it is.	{n} настройка изменена после переноса и оставлена как есть.	{n} настройки изменены после переноса и оставлены как есть.	{n} настроек изменено после переноса и оставлено как есть.
 # src/settings_ui/agent_page/allowed.rs, starts.rs (a rule taken out of a list of the agent's own file)
 Removed. Applies to the next Thread	Убрано. Применится к следующему Треду
 Removed: {count}. Undo puts the last one back	Убрано: {count}. «Отменить» вернёт последнее

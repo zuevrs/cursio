@@ -149,6 +149,8 @@ impl SettingsView {
         }
         // The first steps again: the one action that belongs to them, and the line that says what the next start brings back, with the way to the switch that decides it.
         more.push(self.setup_item(cx));
+        // The settings that may go to another computer, or come from one: saved to a file and read from one, with what would change shown before anything is.
+        more.push(self.transfer_item(cx));
         more.extend(self.comes_back_pointer(cx));
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, calm::drawn(more), cx));
         items
