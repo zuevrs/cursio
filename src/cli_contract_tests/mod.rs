@@ -4,6 +4,8 @@
 //! builds, so that a later change of a key fails a test and says so.
 
 mod argv_tests;
+#[cfg(windows)]
+mod argv_windows_tests;
 mod closed_pipe_tests;
 mod flags_tests;
 mod help_tests;
@@ -12,6 +14,7 @@ mod keys_tests;
 mod leaf_help_tests;
 mod open_usage_tests;
 mod os_error_tests;
+mod own_leaf_help_tests;
 mod piped_fragments_tests;
 mod piped_text_tests;
 mod server_words_tests;

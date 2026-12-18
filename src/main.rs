@@ -1031,13 +1031,18 @@ fn word_not_text(at: usize, raw: std::ffi::OsString) -> String {
 }
 
 /// The same on Windows, where a word is 16-bit units and has no bytes to give: one that is not text holds half of a pair that has no other
-/// half, which the lossy reading shows as the replacement character, so what is said is where that stands and the text before it.
+/// half, so what is said is where that stands and the text before it. A replacement character that the word holds itself (a name that was damaged on its way) is text, and is not the place.
 #[cfg(windows)]
 fn word_not_text(at: usize, raw: std::ffi::OsString) -> String {
-    let lossy = raw.to_string_lossy();
-    let stops = lossy.find('\u{FFFD}').unwrap_or(0);
-    let before = &lossy[..stops];
-    let after = if stops == 0 { String::new() } else { format!(", after {:?}", graphemes::tail(before, 20)) };
+    use std::os::windows::ffi::OsStrExt as _;
+    let mut before = String::new();
+    for unit in char::decode_utf16(raw.encode_wide()) {
+        match unit {
+            Ok(character) => before.push(character),
+            Err(_) => break,
+        }
+    }
+    let after = if before.is_empty() { String::new() } else { format!(", after {:?}", graphemes::tail(&before, 20)) };
     format!("word {} of the command line is not valid Unicode: its character {} is half of a pair{after}", at + 1, before.chars().count() + 1)
 }
 
@@ -1248,10 +1253,17 @@ fn voice_report() {
 
 /// What follows the command on the command line.
 fn rest() -> Vec<String> {
-    let words: Vec<String> = cli_args().into_iter().skip(1).collect();
-    // `cursio project root --help`: a module reads its own words for `--help` only as its first, so the help of a leaf is the verb's.
-    let documented = cli_args().first().is_some_and(|verb| usage_of(verb_of(verb)).is_some());
-    if documented && words.len() > 1 && asks_for_help(&words) {
+    rest_of(&cli_args())
+}
+
+/// What follows the verb in `args`, the command line from the verb on.
+fn rest_of(args: &[String]) -> Vec<String> {
+    let words: Vec<String> = args.iter().skip(1).cloned().collect();
+    // `cursio project root --help`: a module reads its own words for `--help` only as its first, so the help of a leaf is the verb's. The one leaf with a help of its own is `cursio screen attended`: its
+    // `--help` prints the contract of the call, and a word beside `--help` is for it to refuse, so its words reach it as they were typed.
+    let own_help = matches!(args, [verb, leaf, ..] if verb_of(verb) == "screen" && leaf == "attended");
+    let documented = args.first().is_some_and(|verb| usage_of(verb_of(verb)).is_some());
+    if documented && !own_help && words.len() > 1 && asks_for_help(&words) {
         return vec!["--help".to_string()];
     }
     words

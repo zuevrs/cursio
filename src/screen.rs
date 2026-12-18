@@ -45,6 +45,8 @@ mod attended_proof;
 // What the Thread shows and asks while an agent is shown the screen: plain data, no window and no capture in it.
 pub mod attended_ui;
 
+/// What `cursio screen --help` says. It is one text for every system: it names `attended`, which only a Unix has (`dispatch`), and the commands that only a Mac can do (anywhere else they answer `MACOS_ONLY`).
+/// A program of Windows is not asked at all: `main` ends the verb with 3 before this module is read (`windows_not_yet`), and the help of Windows leaves the verb out (`win_help`).
 pub const USAGE: &str = "\
 usage: cursio screen windows [--app NAME] [--all] [--json]
                               the windows on the screen, front to back
@@ -870,6 +872,9 @@ fn dispatch(sys: &mut impl Desktop, verb: &str, rest: &[String]) -> Done {
         "log" => log_command(sys, rest),
         #[cfg(unix)]
         "attended" => attended_command(rest),
+        // The usage names it on every system: where there is no such command it answers as the other commands do, and not as for a word that no command has.
+        #[cfg(not(unix))]
+        "attended" => Err(MACOS_ONLY.to_string()),
         "--help" | "-h" | "help" => Ok((0, USAGE.to_string())),
         other => Err(format!("{other} is not a screen command (`cursio screen --help`)")),
     }
@@ -2991,3 +2996,6 @@ mod words_tests;
 // The command's own contract, `cursio screen attended --help`: unix only, as the command is.
 #[cfg(all(test, unix))]
 mod attended_help_tests;
+// What a system without the command answers for it: the usage names it there too.
+#[cfg(all(test, not(unix)))]
+mod attended_not_here_tests;
