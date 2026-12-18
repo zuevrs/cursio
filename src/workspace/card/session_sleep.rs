@@ -34,14 +34,21 @@ pub(super) fn account_in(store: &Path, file: &Path) -> Option<String> {
 
 /// What follows the store in the place of `file`, as names: the parts of `file` after the parts of `store`, each part of the store being matched with the part of the file at its place (`same_part`). `Path::strip_prefix` takes a name by its exact letters and `\\?\C:\` for another drive than `C:\`, which is not how Windows names a folder.
 /// None where anything but a name follows: `..` leads somewhere that the text does not say.
+/// The root of a share is the folder that the files of the share are in. `\\host\share` has a root part of its own, and `\\?\UNC\host\share` has none until a `\` follows the name of the share, so for a store that is the share by itself in the long spelling the root part of the file is left over, and it is no name: it is taken off here.
 fn after_store<'a>(store: &Path, file: &'a Path) -> Option<Vec<&'a std::ffi::OsStr>> {
+    use std::path::{Component, Prefix};
     let mut parts = file.components();
+    let mut last = None;
     for own in store.components() {
         if !same_part(own, parts.next()?) {
             return None;
         }
+        last = Some(own);
     }
-    parts.map(|part| if let std::path::Component::Normal(name) = part { Some(name) } else { None }).collect()
+    if matches!(last, Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::VerbatimUNC(..))) && parts.clone().next() == Some(Component::RootDir) {
+        parts.next();
+    }
+    parts.map(|part| if let Component::Normal(name) = part { Some(name) } else { None }).collect()
 }
 
 /// Whether two parts of a path stand for one place: a drive or a share is one with or without the `\\?\` that a path can begin with, a name is one in other letters on Windows (which keeps the letters of a name but does not tell them apart), and any other part is one only where it is equal.

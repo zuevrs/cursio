@@ -345,6 +345,21 @@ fn a_place_that_steps_back_has_no_account_for_where_it_ends_is_not_what_it_says(
     assert_eq!(told_other_than(store, &files, None), Vec::<&str>::new(), "these are given an account");
 }
 
+#[test]
+fn separators_that_make_no_name_change_nothing_and_the_root_of_a_disk_is_a_store() {
+    let store = Path::new("/home/me/.config/cursio/accounts/");
+    let files = [
+        "/home/me/.config/cursio/accounts/claude/work/projects/api/s1.jsonl",
+        "/home/me/.config/cursio/accounts//claude//work/projects//api/s1.jsonl",
+        "/home/me/.config/cursio//accounts/claude/work/projects/api/s1.jsonl",
+        "/home/me/.config/cursio/./accounts/claude/./work/projects/api/s1.jsonl",
+    ];
+    assert_eq!(told_other_than(store, &files, Some("work")), Vec::<&str>::new(), "these are not given the account `work`");
+    // A store that is the root of the disk is its root part and nothing else, and the root part of a file is matched with it.
+    assert_eq!(account_in(Path::new("/"), Path::new("/claude/work/projects/api/s1.jsonl")).as_deref(), Some("work"));
+    assert_eq!(account_in(Path::new("/"), Path::new("/claude/work")), None, "a place that is no file of an account");
+}
+
 #[cfg(windows)]
 #[test]
 fn one_folder_of_the_store_spelled_in_other_letters_or_with_the_verbatim_prefix_has_the_account_of_its_name() {
@@ -369,6 +384,61 @@ fn the_store_itself_may_be_spelled_with_the_verbatim_prefix_and_a_share_is_one_w
     let share = Path::new(r"\\srv\share\Cursio\accounts");
     assert_eq!(account_in(share, Path::new(r"\\?\UNC\SRV\Share\cursio\ACCOUNTS\claude\work\projects\api\s1.jsonl")).as_deref(), Some("work"));
     assert_eq!(account_in(share, Path::new(r"\\srv\other\Cursio\accounts\claude\work\projects\api\s1.jsonl")), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_store_that_is_a_share_by_itself_holds_the_files_of_the_share_in_every_spelling_of_the_share() {
+    // The root of a share is `\\srv\share` and `\\srv\share\`; in the long spelling the root part is there only where a `\` follows the name of the share, and the files of the share have it.
+    let stores = [r"\\srv\share", r"\\srv\share\", r"\\SRV\Share", "//srv/share", r"\\?\UNC\srv\share", r"\\?\UNC\SRV\Share", r"\\?\UNC\srv\share\"];
+    let files = [
+        r"\\srv\share\claude\work\projects\api\s1.jsonl",
+        r"\\?\UNC\srv\share\claude\work\projects\api\s1.jsonl",
+        r"\\?\UNC\SRV\SHARE\claude\work\projects\api\s1.jsonl",
+        "//srv/share/claude/work/projects/api/s1.jsonl",
+    ];
+    let others = [
+        r"\\srv\share2\claude\work\projects\api\s1.jsonl",
+        r"\\srv2\share\claude\work\projects\api\s1.jsonl",
+        r"\\?\UNC\srv\sharex\claude\work\projects\api\s1.jsonl",
+        r"\\srv\share\claude\work",
+        r"\\srv\share",
+    ];
+    for store in stores {
+        assert_eq!(told_other_than(Path::new(store), &files, Some("work")), Vec::<&str>::new(), "these are not given the account `work` by the store {store}");
+        assert_eq!(told_other_than(Path::new(store), &others, None), Vec::<&str>::new(), "these are given an account by the store {store}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn the_root_part_is_left_over_for_a_share_by_itself_in_the_long_spelling_and_for_no_other_store() {
+    // A drive in the long spelling by itself is the device of the volume, and one with no `\` is the folder that a program stands in on that drive: neither is the root of a disk, and a file of the drive is not in them.
+    for store in [r"\\?\C:", "C:"] {
+        assert_eq!(told_other_than(Path::new(store), &[r"C:\claude\work\projects\api\s1.jsonl"], None), Vec::<&str>::new(), "this is given an account by the store {store}");
+    }
+    // The root of a drive has its root part in the store, and the file's is matched with it in both spellings.
+    let drive_root = [r"D:\claude\work\projects\api\s1.jsonl", r"\\?\d:\claude\work\projects\api\s1.jsonl"];
+    assert_eq!(told_other_than(Path::new(r"D:\"), &drive_root, Some("work")), Vec::<&str>::new(), "these are not given the account `work` by the root of a drive");
+    // What follows the root part that is left over is read as it always was: a doubled `\` makes no name, and a step back leads somewhere that the text does not say.
+    let share = Path::new(r"\\?\UNC\srv\share");
+    assert_eq!(told_other_than(share, &[r"\\?\UNC\srv\share\\claude\\work\projects\api\s1.jsonl"], Some("work")), Vec::<&str>::new(), "this is not given the account `work`");
+    let steps = [r"\\?\UNC\srv\share\..\claude\work\projects\api\s1.jsonl", r"\\srv\share\claude\work\.."];
+    assert_eq!(told_other_than(share, &steps, None), Vec::<&str>::new(), "these are given an account");
+}
+
+#[cfg(windows)]
+#[test]
+fn the_two_accounts_and_the_agents_own_folder_keep_a_snooze_each_when_the_store_is_a_share_by_itself() {
+    // `CURSIO_ACCOUNTS_DIR` may name the root of a share in the long spelling. With no account for the files of the share the two accounts and the agent's own folder were one identity.
+    let store = Path::new(r"\\?\UNC\srv\share");
+    let rows = [
+        past("s1", "Fix the tests", r"D:\work\api", Some(r"\\?\UNC\srv\share\claude\A\projects\D--work-api\s1.jsonl")),
+        past("s1", "Fix the tests", r"D:\work\api", Some(r"\\srv\SHARE\claude\B\projects\D--work-api\s1.jsonl")),
+        past("s1", "Fix the tests", r"D:\work\api", Some(r"C:\Users\me\.claude\projects\D--work-api\s1.jsonl")),
+    ];
+    assert_eq!(rows.iter().map(|row| account_of_row(store, row)).collect::<Vec<_>>(), [Some("A".to_string()), Some("B".to_string()), None]);
+    assert_each_keeps_its_own(store, &rows);
 }
 
 #[cfg(windows)]
