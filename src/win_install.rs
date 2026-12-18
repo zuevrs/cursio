@@ -55,6 +55,10 @@ mod read_only_tests;
 mod stand_in_release_tests;
 #[cfg(test)]
 mod words_tests;
+#[cfg(test)]
+mod swap_failure_tests;
+#[cfg(test)]
+mod synthetic_tree_tests;
 
 /// Where the folders of the builds are, below `%LOCALAPPDATA%`: the place that Windows names for a program that one person installs.
 #[cfg(test)]
@@ -202,7 +206,7 @@ fn invalid(words: String) -> io::Error {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Applied {
     pub removed: Vec<String>,
-    /// Builds that could not be removed because a program runs from them: they stay, and go at an update after the program has ended.
+    /// Builds that could not be removed because a program holds a file of their folder (the program that runs from it, or any other file in it): they stay whole, and go at an update after the program has let go.
     pub kept_in_use: Vec<String>,
 }
 
@@ -386,8 +390,8 @@ impl Install {
     }
 
     /// Makes the build of the plan current: the build must be there, `previous` and `current` are written whole (the pointer is the new text or the
-    /// old one, never half of either), and the builds that the plan takes away are removed, unless they are what a pointer names after all, and
-    /// unless a program runs from them, which is said and not an error.
+    /// old one, never half of either), and the builds that the plan takes away are removed whole, unless they are what a pointer names after all, and
+    /// unless a program holds a file of them, which is said and not an error.
     pub fn apply(&self, plan: &Plan) -> io::Result<Applied> {
         let version = build_of(&plan.file).ok_or_else(|| invalid(format!("{:?} is no build's file", plan.file)))?;
         let exe = self.exe(version).filter(|exe| exe.is_file()).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("build {version} is not kept here")))?;
@@ -398,24 +402,60 @@ impl Install {
             let text = pointer_text(version).ok_or_else(|| invalid(format!("{version:?} cannot be the name of a build's folder")))?;
             crate::atomic_file::write(&self.root.join(name), text.as_bytes(), crate::atomic_file::Mode::Usual)
         };
+        // `previous` is written first and `current`, which decides the next start, after it: a cut between the two leaves the build that ran current. A `current` that cannot be written (a program
+        // holds the file) leaves `previous` as it was as well: a change that did not happen does not take the way back away.
+        let mut way_back = None;
         if let Some(previous) = plan.previous.as_deref().and_then(build_of) {
+            way_back = Some(std::fs::read(self.root.join(PREVIOUS)));
             point(PREVIOUS, previous)?;
         }
-        point(CURRENT, version)?;
+        if let Err(error) = point(CURRENT, version) {
+            if let Some(was) = way_back {
+                self.put_back(PREVIOUS, was);
+            }
+            return Err(error);
+        }
         let mut applied = Applied::default();
         for old in plan.prune.iter().filter_map(|file| build_of(file)) {
             if self.current().as_deref() == Some(old) || self.previous().as_deref() == Some(old) {
                 continue;
             }
-            // The program first: a program that runs cannot be removed, and the folder is then left as it was and not half taken away.
-            let gone = self.exe(old).is_some_and(|exe| std::fs::remove_file(exe).is_ok()) && std::fs::remove_dir_all(self.root.join(old)).is_ok();
-            if gone {
+            if self.take_away(old) {
                 applied.removed.push(old.to_string());
             } else {
                 applied.kept_in_use.push(old.to_string());
             }
         }
         Ok(applied)
+    }
+
+    /// Puts the pointer `name` back as it was (`was`: what it said, or that it was not there). What cannot be written back stays as the change that did not go on left it, and the press that comes again
+    /// makes it right: the planner takes what is current as the way back.
+    fn put_back(&self, name: &str, was: io::Result<Vec<u8>>) {
+        let file = self.root.join(name);
+        match was {
+            Ok(bytes) => {
+                let _ = crate::atomic_file::write(&file, &bytes, crate::atomic_file::Mode::Usual);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let _ = std::fs::remove_file(&file);
+            }
+            Err(_) => {}
+        }
+    }
+
+    /// Takes the folder of a build away whole, or leaves it as it is. It is first moved to a name that is no build's (`STAGE`: nothing lists it or runs from it), which Windows refuses while any program holds
+    /// any file in it (the program itself, a licence that a viewer has open, a window that stands in it), and only then removed. Taken away file by file, a folder would be left with the file that is held and
+    /// no program: no list of the builds names it any more, so that no update would ever take it away, and the card would still say that it stays until a program has ended. What a cut leaves of a move goes
+    /// with the next one, and with `sweep_old_stages`.
+    fn take_away(&self, version: &str) -> bool {
+        let (folder, moved) = (self.root.join(version), self.root.join(format!("{STAGE}gone-{version}")));
+        let _ = std::fs::remove_dir_all(&moved);
+        if crate::os_fs::rename_over(&folder, &moved).is_err() {
+            return false;
+        }
+        let _ = std::fs::remove_dir_all(&moved);
+        true
     }
 }
 

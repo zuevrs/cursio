@@ -273,3 +273,5 @@ fn back_folders(install: &Install, here: &str, before: &str, start: &dyn Fn(&Ins
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod windows_tests;
