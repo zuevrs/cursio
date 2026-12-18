@@ -109,6 +109,12 @@ impl World {
         World { people_file: crate::assistants::file::place_in(&top.join("people")), tasks_file: file::place_in(&top.join("tasks")), top, ground, rows: Vec::new() }
     }
 
+    /// A new world on the files that the window keeps its own in (`Store::here` and `Tasks::here` read them), in the data folder of this process, which has to be a scratch one. Nothing is signed in
+    /// for it: the accounts of such a world are the ones in the accounts folder that the process is given, and `ground` is not used.
+    pub fn in_the_profile() -> World {
+        World { top: crate::config::data_dir(), people_file: crate::assistants::file::place(), tasks_file: file::place(), ground: Arc::new(Fake::default()), rows: Vec::new() }
+    }
+
     /// The assistants as they are kept, with the clock at `now` (the clock of a store is a plain function, so the moment is the one this test's thread was given last).
     pub fn people_at(&self, now: u64) -> People {
         MOMENT.with(|moment| moment.set(now));

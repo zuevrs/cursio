@@ -9,8 +9,8 @@
 //! - `engine` looks: the record of each task, and its Thread through the index of the words that the one search keeps (`session_index`), counted in what it reads and stopped when asked.
 //! - `library` joins them to the two files and is what the palette is given.
 //!
-//! The assistants and the tasks are not in the window yet, so this module is built only for tests and for the session server, as `assistants` and `assistant_tasks` are: what first asks for
-//! them in the window takes the gate off, and with it the palette's `=` begins to work.
+//! The window gives the palette `library::Library::here` (`workspace/goto.rs`): the files of this Computer, judged by its disk and its accounts. The tests look through `Library::at` with a stand-in
+//! for the accounts, and `here_tests` runs the one the window has, in a profile of its own.
 
 pub mod access;
 pub mod engine;
@@ -27,6 +27,8 @@ mod dedupe_tests;
 mod engine_tests;
 #[cfg(test)]
 pub mod fixtures;
+#[cfg(test)]
+mod here_tests;
 #[cfg(test)]
 mod jump_tests;
 #[cfg(test)]
