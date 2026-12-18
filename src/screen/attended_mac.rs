@@ -829,7 +829,6 @@ struct Session {
 
 /// The pictures made for the agent, in a folder of their own: a few are kept, the oldest go first, and all go when the lease ends.
 struct Pictures {
-    dir: Option<PathBuf>,
     kept: Vec<PathBuf>,
     made: u64,
 }
@@ -839,7 +838,7 @@ impl Pictures {
     const MOST: usize = 3;
 
     fn new() -> Pictures {
-        Pictures { dir: None, kept: Vec::new(), made: 0 }
+        Pictures { kept: Vec::new(), made: 0 }
     }
 
     fn forget_all(&mut self) {
@@ -1482,14 +1481,9 @@ fn picture(session: &mut Session, mac: &mut impl Mac, of: Of<'_>) -> Result<Valu
     if !mac.can_record() {
         return Err(Refusal::NoRecording);
     }
-    let dir = match session.pictures.dir.clone() {
-        Some(dir) => dir,
-        None => {
-            let dir = mac.picture_dir().map_err(Refusal::Platform)?;
-            session.pictures.dir = Some(dir.clone());
-            dir
-        }
-    };
+    // The folder is looked at again for every picture: the system may have tidied it away since, and a name that is free again is one that
+    // someone else can take first. One that is not the person's alone is refused, as it is the first time.
+    let dir = mac.picture_dir().map_err(Refusal::Platform)?;
     session.pictures.made += 1;
     let (name, points) = match &of {
         Of::Window(window) => (format!("window-{}", window.id), window.width),
@@ -2207,6 +2201,9 @@ mod tests {
         /// A folder of the test's own for the pictures, and how many pictures were asked for.
         pictures_in: PathBuf,
         pictures_taken: usize,
+        /// How often the folder of the pictures was asked for, and whether someone else has taken its name since.
+        picture_dirs_asked: usize,
+        picture_dir_taken: bool,
         /// A lease whose person takes the mouse while a picture is being made.
         takes_over: Option<Arc<Interlock>>,
         /// A lease whose person takes the mouse as the app is asked who has the keyboard: the last thing read before an action.
@@ -2304,6 +2301,8 @@ mod tests {
                     FOLDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
                 )),
                 pictures_taken: 0,
+                picture_dirs_asked: 0,
+                picture_dir_taken: false,
                 takes_over: None,
                 takes_over_at_front: None,
                 takes_back_at_note: None,
@@ -2416,6 +2415,10 @@ mod tests {
             self.record
         }
         fn picture_dir(&mut self) -> Result<PathBuf, String> {
+            self.picture_dirs_asked += 1;
+            if self.picture_dir_taken {
+                return Err(format!("{} is not a folder that only this user can open", self.pictures_in.display()));
+            }
             std::fs::create_dir_all(&self.pictures_in).map_err(|error| error.to_string())?;
             Ok(self.pictures_in.clone())
         }
@@ -3621,6 +3624,24 @@ mod tests {
         assert!(one.exists());
         rig.ask(rig.request("stop", json!({})));
         assert!(!one.exists(), "and so does the end of the lease");
+    }
+
+    #[test]
+    fn the_folder_of_pictures_is_looked_at_again_for_every_picture_and_one_that_was_taken_is_refused() {
+        let mut rig = Rig::on_screen();
+        for _ in 0..2 {
+            let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
+            assert_eq!(reply["ok"], true, "{reply}");
+        }
+        assert_eq!(rig.fixture.picture_dirs_asked, 2, "the folder is asked for with each picture and not kept from the first");
+        // Someone has made the name theirs since the lease began: the next picture is refused, and nothing is written there.
+        rig.fixture.picture_dir_taken = true;
+        let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
+        assert_eq!(reply["ok"], false, "{reply}");
+        assert_eq!(code(&reply), "platform", "{reply}");
+        assert!(reply["evidence"].get("image").is_none(), "{reply}");
+        assert_eq!(rig.fixture.pictures_taken, 2, "no picture was made in it");
+        assert_eq!(rig.session.pictures.kept.len(), 2, "and the two before it are as they were");
     }
 
     #[test]
