@@ -166,6 +166,8 @@ mod pin_flips;
 // blinked or reflowed between frames (`pack_thread_no_flicker_measured_1203`). A build for people has none of it.
 #[cfg(feature = "offscreen")]
 pub(crate) mod flash_frames;
+// The parts that a keeping which was cut off left in the folders of the kept files: taken away at the first keeping into one of them.
+mod part_sweep;
 // A long text that is pasted into the field is one chip over it (`build15_paste_chip`), and not a page of words in it.
 mod paste_chip;
 // A picture that was copied as a file, or named by words, goes along with the message as a dropped one does, and is not pasted as its path (`fix205_thread_paste_picture`).
@@ -1400,6 +1402,8 @@ fn keep_file(bytes: &[u8], stem: &str, extension: &str, dir: &Path) -> std::io::
     if !crate::os_fs::is_own_private_folder(&folder) {
         return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the folder for pasted pictures is not the user's alone"));
     }
+    // The parts that a keeping cut off with its process left in this folder go at the first keeping into it, if it is one of the window's own (`part_sweep`).
+    part_sweep::sweep_once(dir);
     let mut hasher = DefaultHasher::new();
     bytes.hash(&mut hasher);
     let path = dir.join(format!("{stem}-{:012x}.{extension}", hasher.finish() & 0xffff_ffff_ffff));
