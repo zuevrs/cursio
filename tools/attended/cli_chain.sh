@@ -1,8 +1,9 @@
 #!/bin/bash
 # The tool's own command, `cursio screen attended`, from what the Thread tells its agent of it to a stand-in window, as unit tests in a profile of its own: the briefing that names the command
 # and says nothing is lent before the person's yes, the contract that `--help` prints, the program of a pane that calls it (from the Go to a press, the window that is the Thread's own, the
-# person's pause and own input, the Stop and the revoked leave) and the person's WORDS, said or typed, which the Thread's screen control hears and tells the Thread of (before the Go, after a
-# Stop or a window that is gone, a refusal, words that wait for the person's hand, another Thread's words). Everything outside the code under test is a stand-in: the screen is one sample window
+# person's pause and own input, the Stop and the revoked leave), the person's WORDS, said or typed, which the Thread's screen control hears and tells the Thread of (before the Go, after a
+# Stop or a window that is gone, a refusal, words that wait for the person's hand, another Thread's words) and the refusals that keep a yes to what it was given for (the same place filled by
+# another element, everything selected and then deleted, a secret field, the Stop) and the folder of the pictures. Everything outside the code under test is a stand-in: the screen is one sample window
 # kept in memory, the agent's adapter is a stand-in, the controller is the test rig's, and the programs of the panes are shells that the tests keep. No app window opens, no real agent runs,
 # no microphone is opened, nothing is captured or typed, and the person's own door is never looked for: `CURSIO_HOME` names a profile of this run's own, and so does `TMPDIR`.
 #
@@ -41,12 +42,24 @@ before_the_go_every_word_goes_on_and_the_thread_is_told_nothing a_stop_is_taken_
 words_that_cannot_be_done_go_on_with_the_reason_to_be_told_and_a_stop_is_still_taken words_that_wait_for_the_persons_hand_are_taken_and_told_with_what_they_wait_for_and_work_nothing \
 what_another_thread_says_is_nothing_to_the_thread_that_was_lent_the_window what_a_thread_that_is_gone_from_the_pane_heard_is_not_told_to_the_one_that_stands_there_now \
 nothing_said_and_talk_to_the_agent_leave_nothing_to_be_told \
-words_that_went_on_leave_no_line_and_words_that_were_refused_say_why_and_are_not_taken words_that_were_taken_say_what_came_of_them_and_words_that_wait_for_the_persons_hand_are_taken_too"
+words_that_went_on_leave_no_line_and_words_that_were_refused_say_why_and_are_not_taken words_that_were_taken_say_what_came_of_them_and_words_that_wait_for_the_persons_hand_are_taken_too \
+what_a_yes_is_kept_for_tells_what_the_element_is_and_not_only_where_it_was_pointed_at an_element_is_told_apart_when_it_has_a_kind_or_a_name \
+a_yes_to_delete_is_not_spent_on_send_when_a_new_layout_puts_send_where_delete_was the_yes_to_delete_is_kept_for_delete_when_the_layout_comes_back \
+an_element_that_was_not_told_at_all_is_not_put_to_a_yes_and_nothing_is_done_to_it a_yes_to_one_delete_is_not_spent_on_another_that_takes_its_place \
+a_yes_is_no_use_when_the_same_place_now_holds_a_secret_field keys_that_select_everything_and_then_delete_are_a_delete_and_each_half_alone_is_not \
+everything_selected_and_deleted_in_one_action_asks_and_is_done_once_for_each_yes a_select_all_and_then_a_delete_in_a_request_of_its_own_asks_for_the_delete \
+the_yes_to_the_delete_empties_the_field_once_and_the_next_delete_is_text_again what_is_done_between_takes_the_selection_away_only_where_it_could_have_been_moved \
+a_selection_stays_the_windows_after_the_lease_that_made_it_and_not_in_another_run_of_the_app a_secret_field_refuses_every_form_of_it_with_a_yes_or_without \
+everything_selected_and_deleted_asks_the_person_and_no_key_reaches_the_window_unasked a_secret_field_is_never_emptied_with_a_yes_or_without \
+stop_takes_the_question_and_the_yes_of_the_delete_back stop_takes_the_yes_back_whatever_the_layout stop_takes_back_the_yes_to_empty_a_field \
+the_folder_of_pictures_is_looked_at_again_for_every_picture_and_one_that_was_taken_is_refused the_temporary_folder_is_used_in_the_places_that_were_looked_at_and_in_no_other"
 (
   cd "$root" || exit 2
   clean CURSIO_HOME="$T/home" TMPDIR="$T/tmp" RUST_MIN_STACK=67108864 \
     cargo test --locked --release --features offscreen -- screen::attended_host:: workspace::attended_front_tests:: screen::attended_help_tests:: briefing:: \
-      acp::tests::system_paragraph shell::call::ears:: chat_ui::window_tests::screen_heard:: chat_ui::window_tests::screen_typed::
+      acp::tests::system_paragraph shell::call::ears:: chat_ui::window_tests::screen_heard:: chat_ui::window_tests::screen_typed:: \
+      screen::attended_guard:: screen::attended:: screen::attended_mac::tests::the_folder_of_pictures screen::attended_mac::tests::pictures_are_few \
+      outbound_tests::places::the_temporary_folder_is_used_in_the_places
 ) > "$OUT/tests.out" 2>&1
 code=$?
 if [ "$code" = 0 ]; then ok "the tests ended well"; else no "the tests ended with $code (see $OUT/tests.out)"; fi
