@@ -1417,6 +1417,8 @@ pub struct SettingsView {
     /// What the page of the permissions asked macOS for while this window lives: each is asked once (macOS shows its question the first time), and a press after that only opens the pane.
     permissions_asked: Vec<permissions_page::Permission>,
     _screen_back: Subscription,
+    /// What gives the keyboard back when the control that had it is taken out of the page (`SettingsView::keyboard_lost`).
+    _keyboard_lost: Subscription,
     /// What each agent has of Cursio's tools.
     tools: Vec<ToolEntry>,
     /// The agent whose tools are being put on its list, or taken off it.
@@ -1653,6 +1655,8 @@ impl SettingsView {
                 this.look_again_if_here(cx);
             }
         });
+        // A button that goes with its own press (a Reset with nothing left to put back, an answer that has been given) takes the keyboard with it, and a window that has none reaches no key of its own.
+        let keyboard_lost = cx.on_focus_lost(window, |this, window, cx| this.keyboard_lost(window, cx));
         let selection = selection_rows::Fields::new(config, theme, window, cx);
         let fields = row_fields::Fields::new(config, theme, window, cx);
         let view = SettingsView {
@@ -1721,6 +1725,7 @@ impl SettingsView {
             local_speech: speech_local::State::default(),
             permissions_asked: Vec::new(),
             _screen_back: screen_back,
+            _keyboard_lost: keyboard_lost,
             tools: if initial_page == Page::Tools { read_tools() } else { Vec::new() },
             tools_busy: None,
             tools_said: Vec::new(),

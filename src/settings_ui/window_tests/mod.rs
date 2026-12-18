@@ -901,6 +901,8 @@ mod sidebar_text_row;
 mod keyboard_more;
 // The Undo of a key put on a command on the Keyboard page: the note under the row, the button beside its keys, and the one pick it writes (b2510).
 mod keys_undo;
+// A Reset of a command's keys pressed with a key keeps the keyboard on the command (or in the box `Filter` that no longer lists it) and the row in sight when the lines over it that told of a clash go; a control that goes while it has the keyboard gives it back to the window.
+mod keys_reset_keyboard;
 // The two caps on the Worktrees of Tasks in Settings, Projects (b3715): two steppers that are off until the file says a number, and the words that the search finds them by.
 mod worktree_caps;
 // The switch and the number of the clean-up of a Task that nobody has used (b1554), and the four rows of the clean-up where `This project` is chosen.

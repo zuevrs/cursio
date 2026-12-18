@@ -112,6 +112,15 @@ impl SettingsView {
         format!("  keyboard: {}{}\n", self.stops.name.borrow(), if self.stops.by_key.get() { " (ring)" } else { "" })
     }
 
+    /// The control that had the keyboard is not drawn any more, which GPUI says once the frame without it is laid out: a button that went with its own press (the Reset of a row that is
+    /// back at its default, an answer that was given), a row that the box `Filter` no longer lists. A window with no keyboard reaches none of its keys (Tab, Esc, Back and Forward), so it goes to the
+    /// closest place that held the control and is still drawn: the box of the row that a jump brought it to, or else the window, as it does where a page is left (`go_to`). A place of
+    /// another view does not count: where these settings are the sheet of the first window, a control of the window's own that goes is not ours to take the keyboard for.
+    pub(super) fn keyboard_lost(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(place) = window.focus_lost_restore_target(cx).filter(|place| self.focus.contains(place, window)) else { return };
+        window.focus(&place, cx);
+    }
+
     /// What is drawn as one stop of the Tab key (`stop_of`): it has the keyboard when Tab comes to it, `on_key` is given the keys while it has
     /// (whether it took one), and the ring is drawn round it all, over what it holds (which has a fill of its own), when a key put
     /// the keyboard there.

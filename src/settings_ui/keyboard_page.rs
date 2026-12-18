@@ -438,7 +438,7 @@ impl SettingsView {
         let tokens = edit::tokens_of(row, &self.config.keys);
         let recording = self.keys_page.recording.filter(|recording| recording.id == id);
         let pending = self.keys_page.pending.as_ref().filter(|pending| pending.id == id);
-        let mut cluster = div().flex().flex_wrap().items_center().justify_end().gap(px(4.0));
+        let mut cluster = div().flex().flex_wrap().items_center().justify_end().gap(px(4.0)).relative();
         for (at, token) in tokens.iter().enumerate() {
             let here = recording.is_some_and(|recording| recording.at == Some(at));
             cluster = cluster.child(if here {
@@ -484,11 +484,18 @@ impl SettingsView {
         }
         if edit::is_changed(row, &self.config.keys) && recording.is_none() && pending.is_none() {
             cluster = cluster.child(named(
-                widgets::button(SharedString::from(format!("key-reset-{id}")), tr!("Reset"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_reset(id, cx))),
+                widgets::button(SharedString::from(format!("key-reset-{id}")), tr!("Reset"), Kind::Quiet, theme)
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.keys_reset(id, event.is_keyboard(), window, cx))),
                 move || format!("key-reset-{id}"),
             ));
         }
-        named(cluster, move || format!("key-row-{id}")).into_any_element()
+        named(cluster.children(self.key_row_mark(id)), move || format!("key-row-{id}")).into_any_element()
+    }
+
+    /// The mark that says where the row of a command stands while the page is asked to be taken to it (`bring.rs`); a row that nobody asked for has none, and a page of a hundred rows asks
+    /// nothing of each.
+    fn key_row_mark(&self, id: &str) -> Option<AnyElement> {
+        self.bring.is_some().then(|| self.bring_mark(&format!("key-row-{id}"))).flatten()
     }
 
     /// One key of a command, as the caps a Mac draws it with: a press on it records another key in its place.
@@ -1238,15 +1245,36 @@ impl SettingsView {
         self.light_row(Page::Shortcuts, title, window, cx);
     }
 
-    /// Puts one command's keys back as Cursio gives them.
-    fn keys_reset(&mut self, id: &'static str, cx: &mut Context<Self>) {
+    /// Puts one command's keys back as Cursio gives them. The button goes with the press, so a press of a KEY on it (`by_key`) takes the keyboard on from it (`keys_keyboard_stays`), and the
+    /// page keeps the row in sight: the lines over the rows that tell of a clash go with the clash that the Reset ends (or come with one that it makes), which moves the row under the head.
+    fn keys_reset(&mut self, id: &'static str, by_key: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.keys_page.notes.clear();
         self.keys_page.undo = None;
+        if by_key {
+            self.keys_keyboard_stays(id, window, cx);
+        }
+        self.bring_into_sight(Page::Shortcuts, format!("key-row-{id}"));
         if id == PREFIX_ID {
             self.pick(Pick::KeymapPrefix(None), cx);
             return;
         }
         self.pick(Pick::Keys(vec![(id, None)]), cx);
+    }
+
+    /// Where the keyboard goes when the button of a command's row that has it goes with its press: the `+` of the row, which every command that can be changed has in its place whether it is
+    /// drawn or not, so that Tab and Shift-Tab go on from that command and Enter records a key for it again; or the box `Filter` when the box leaves the command out of the list once its
+    /// keys are put back (a key that was found is not the command's any more), where the box is what the person was working in. A keyboard left on what is not drawn reaches no key.
+    fn keys_keyboard_stays(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.keys_filter.read(cx).text().to_string();
+        let mut put_back = self.config.keys.clone();
+        if id == PREFIX_ID {
+            put_back.prefix = None;
+        } else {
+            put_back.rows.remove(id);
+        }
+        let listed = narrowed(&typed, &put_back).is_none_or(|kept| kept.contains(id));
+        let stays = if listed { self.stop(&format!("key-record-{id}"), cx) } else { self.keys_filter.read(cx).focus.clone() };
+        window.focus(&stays, cx);
     }
 
     /// Puts every command's keys back: `[keys]` leaves the file. The first press only asks (the button says `Sure?`), and the press after it does the work.
@@ -1480,7 +1508,7 @@ impl SettingsView {
         let id = PREFIX_ID;
         let prefix = chains::prefix_of(&self.config.keys);
         let recording = self.keys_page.recording.filter(|recording| recording.id == id);
-        let mut cluster = div().flex().flex_wrap().items_center().justify_end().gap(px(4.0));
+        let mut cluster = div().flex().flex_wrap().items_center().justify_end().gap(px(4.0)).relative();
         cluster = match (&prefix, recording) {
             (_, Some(_)) => cluster.child(self.key_recording_well(id, cx)),
             (Some(prefix), None) => cluster.child(self.key_chip(id, 0, &Token::Chord(prefix.clone()), cx)),
@@ -1501,11 +1529,12 @@ impl SettingsView {
         }
         if prefix.is_some() && recording.is_none() {
             cluster = cluster.child(named(
-                widgets::button(SharedString::from(format!("key-reset-{id}")), tr!("Reset"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_reset(id, cx))),
+                widgets::button(SharedString::from(format!("key-reset-{id}")), tr!("Reset"), Kind::Quiet, theme)
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.keys_reset(id, event.is_keyboard(), window, cx))),
                 move || format!("key-reset-{id}"),
             ));
         }
-        named(cluster, move || format!("key-row-{id}")).into_any_element()
+        named(cluster.children(self.key_row_mark(id)), move || format!("key-row-{id}")).into_any_element()
     }
 }
 
