@@ -24,10 +24,49 @@ pub(super) struct Wake {
 }
 
 /// The account that a session's file is kept under: the second part of its place in the store of accounts (`<store>/<agent>/<account>/..`). A file in the agent's own folders has none.
+/// The place is read part by part, as a system reads it and not as text (`after_store`): a variable of the person's shell (`CLAUDE_CONFIG_DIR` and the others) names a folder in the person's own spelling, and on Windows one folder is `C:\x`, `c:\X` and `\\?\C:\x`.
+/// The account is named as the file spells it, never in lowered letters, so that two names that differ in their letters stay two accounts where the system tells them apart. A place that cannot be told to be in the store has no account: a file is never given the name of another.
 pub(super) fn account_in(store: &Path, file: &Path) -> Option<String> {
-    let mut parts = file.strip_prefix(store).ok()?.components();
-    let (_agent, account, _inside) = (parts.next()?, parts.next()?, parts.next()?);
-    account.as_os_str().to_str().map(str::to_string)
+    let names = after_store(store, file)?;
+    let [_agent, account, _inside, ..] = names.as_slice() else { return None };
+    account.to_str().map(str::to_string)
+}
+
+/// What follows the store in the place of `file`, as names: the parts of `file` after the parts of `store`, each part of the store being matched with the part of the file at its place (`same_part`). `Path::strip_prefix` takes a name by its exact letters and `\\?\C:\` for another drive than `C:\`, which is not how Windows names a folder.
+/// None where anything but a name follows: `..` leads somewhere that the text does not say.
+fn after_store<'a>(store: &Path, file: &'a Path) -> Option<Vec<&'a std::ffi::OsStr>> {
+    let mut parts = file.components();
+    for own in store.components() {
+        if !same_part(own, parts.next()?) {
+            return None;
+        }
+    }
+    parts.map(|part| if let std::path::Component::Normal(name) = part { Some(name) } else { None }).collect()
+}
+
+/// Whether two parts of a path stand for one place: a drive or a share is one with or without the `\\?\` that a path can begin with, a name is one in other letters on Windows (which keeps the letters of a name but does not tell them apart), and any other part is one only where it is equal.
+fn same_part(a: std::path::Component<'_>, b: std::path::Component<'_>) -> bool {
+    use std::path::Component::{Normal, Prefix};
+    match (a, b) {
+        (Prefix(a), Prefix(b)) => same_prefix(a.kind(), b.kind()),
+        (Normal(a), Normal(b)) => same_name(a, b),
+        (a, b) => a == b,
+    }
+}
+
+/// Whether two names are the same: equal, or on Windows equal but for the case of their ASCII letters. A letter that is not ASCII is told apart by its case there as everywhere: the system's own table for the rest is not guessed at, and what is not told to be the same is not.
+fn same_name(a: &std::ffi::OsStr, b: &std::ffi::OsStr) -> bool {
+    a == b || (cfg!(windows) && a.to_str().zip(b.to_str()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)))
+}
+
+/// Whether two prefixes of a path (`C:`, `\\?\C:`, `\\host\share`, `\\?\UNC\host\share`) are one drive or one share: the letter of a drive has no case, the names of a host and a share are `same_name`. A device (`\\.\C:`) or a volume (`\\?\Volume{..}`) is the same only as itself.
+fn same_prefix(a: std::path::Prefix<'_>, b: std::path::Prefix<'_>) -> bool {
+    use std::path::Prefix::{Disk, UNC, VerbatimDisk, VerbatimUNC};
+    match (a, b) {
+        (Disk(a) | VerbatimDisk(a), Disk(b) | VerbatimDisk(b)) => a.eq_ignore_ascii_case(&b),
+        (UNC(host, share) | VerbatimUNC(host, share), UNC(other_host, other_share) | VerbatimUNC(other_host, other_share)) => same_name(host, other_host) && same_name(share, other_share),
+        (a, b) => a == b,
+    }
 }
 
 fn account_of(seen: &Seen, store: &Path) -> Option<String> {

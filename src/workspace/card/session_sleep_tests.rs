@@ -252,3 +252,163 @@ fn nothing_snoozed_costs_the_list_nothing() {
     let items: Vec<Item> = rows.iter().map(Item::of).collect();
     assert!(stands_of(&Snoozes::default(), None, Path::new("/store"), &rows, &items, T0).is_empty());
 }
+
+// ---- the place of a file in the store, part by part -----------------------------------------------------------------------------
+
+/// How the rows stand in a store that is named (`stands` has the one of a person's home).
+fn stands_in_store(store: &Path, snoozes: &Snoozes, rows: Vec<sessions::Past>) -> Vec<Sleep> {
+    let rows: Vec<Seen> = rows.into_iter().map(Seen::File).collect();
+    let items: Vec<Item> = rows.iter().map(Item::of).collect();
+    stands_of(snoozes, None, store, &rows, &items, T0)
+}
+
+/// The account that `account_in` tells for the file of a row: what the window asks when a snooze is made (`snooze_session`).
+fn account_of_row(store: &Path, row: &sessions::Past) -> Option<String> {
+    row.file.as_deref().and_then(|file| account_in(store, file))
+}
+
+/// How the rows stand when only the row `made` has been snoozed, under the account that its file has.
+fn stands_after_snoozing(store: &Path, rows: &[sessions::Past], made: usize) -> Vec<bool> {
+    let item = Item::of(&Seen::File(rows[made].clone()));
+    let account = account_of_row(store, &rows[made]);
+    let mut snoozes = Snoozes::default();
+    snoozes.snooze(&Whose { computer: None, account: account.as_deref(), project: &item.cwd, session: &item.key }, Some(T0 + HOUR), T0).unwrap();
+    stands_in_store(store, &snoozes, rows.to_vec()).iter().map(is_asleep).collect()
+}
+
+/// Each row is asleep when it is the one that was snoozed, and none of the others is.
+fn assert_each_keeps_its_own(store: &Path, rows: &[sessions::Past]) {
+    for made in 0..rows.len() {
+        let want: Vec<bool> = (0..rows.len()).map(|at| at == made).collect();
+        assert_eq!(stands_after_snoozing(store, rows, made), want, "only row {made} is asleep when it is the one that was snoozed");
+    }
+}
+
+/// Those of `files` for which `account_in` does not tell `want` (an account, or none): a failed test shows which of the spellings it is about.
+fn told_other_than<'a>(store: &Path, files: &[&'a str], want: Option<&str>) -> Vec<&'a str> {
+    files.iter().copied().filter(|file| account_in(store, Path::new(file)).as_deref() != want).collect()
+}
+
+#[test]
+fn the_two_accounts_and_the_agents_own_folder_keep_a_snooze_each() {
+    let store = Path::new("/home/me/.config/cursio/accounts");
+    let rows = [
+        past("s1", "Fix the tests", "/work/api", Some("/home/me/.config/cursio/accounts/claude/A/projects/api/s1.jsonl")),
+        past("s1", "Fix the tests", "/work/api", Some("/home/me/.config/cursio/accounts/claude/B/projects/api/s1.jsonl")),
+        past("s1", "Fix the tests", "/work/api", Some("/home/me/.claude/projects/api/s1.jsonl")),
+    ];
+    assert_eq!(rows.iter().map(|row| account_of_row(store, row)).collect::<Vec<_>>(), [Some("A".to_string()), Some("B".to_string()), None]);
+    assert_each_keeps_its_own(store, &rows);
+}
+
+#[test]
+fn the_name_of_an_account_is_the_files_own_and_names_that_differ_in_their_letters_are_two_accounts() {
+    let store = Path::new("/home/me/.config/cursio/accounts");
+    let rows = [
+        past("s1", "Fix the tests", "/work/api", Some("/home/me/.config/cursio/accounts/claude/Work/projects/api/s1.jsonl")),
+        past("s1", "Fix the tests", "/work/api", Some("/home/me/.config/cursio/accounts/claude/work/projects/api/s1.jsonl")),
+    ];
+    assert_eq!(rows.iter().map(|row| account_of_row(store, row)).collect::<Vec<_>>(), [Some("Work".to_string()), Some("work".to_string())], "a name is not lowered");
+    assert_each_keeps_its_own(store, &rows);
+}
+
+#[test]
+fn a_file_is_in_the_store_by_whole_parts_and_a_place_that_is_not_told_to_be_the_stores_has_no_account() {
+    let store = Path::new("/home/me/.config/cursio/accounts");
+    let files = [
+        "/home/me/.config/cursio/accounts-old/claude/work/projects/api/s1.jsonl",
+        "/home/me/.config/cursio/accounts2/claude/work/projects/api/s1.jsonl",
+        "/home/me/.config/cursio/account/claude/work/projects/api/s1.jsonl",
+        "/home/me/.config/cursio/claude/work/projects/api/s1.jsonl",
+        "/home/me/.config/claude/work/projects/api/s1.jsonl",
+    ];
+    assert_eq!(told_other_than(store, &files, None), Vec::<&str>::new(), "these are given an account");
+}
+
+#[test]
+fn a_letter_that_is_not_ascii_is_told_apart_by_its_case_wherever_the_store_is() {
+    // The system's own table for the letters beyond ASCII is not guessed at: a name that is not told to be the same is not.
+    let cafe = Path::new("/home/me/caf\u{e9}/accounts");
+    assert_eq!(account_in(cafe, Path::new("/home/me/caf\u{e9}/accounts/claude/work/projects/api/s1.jsonl")).as_deref(), Some("work"));
+    assert_eq!(account_in(cafe, Path::new("/home/me/CAF\u{c9}/accounts/claude/work/projects/api/s1.jsonl")), None);
+}
+
+#[test]
+fn a_place_that_steps_back_has_no_account_for_where_it_ends_is_not_what_it_says() {
+    let store = Path::new("/home/me/.config/cursio/accounts");
+    let files = [
+        "/home/me/.config/cursio/accounts/claude/A/../B/projects/api/s1.jsonl",
+        "/home/me/.config/cursio/accounts/claude/../claude/A/projects/api/s1.jsonl",
+        "/home/me/.config/cursio/accounts/../accounts/claude/A/projects/api/s1.jsonl",
+        "/home/me/.config/cursio/accounts/claude/A/projects/api/../s1.jsonl",
+    ];
+    assert_eq!(told_other_than(store, &files, None), Vec::<&str>::new(), "these are given an account");
+}
+
+#[cfg(windows)]
+#[test]
+fn one_folder_of_the_store_spelled_in_other_letters_or_with_the_verbatim_prefix_has_the_account_of_its_name() {
+    let store = Path::new(r"C:\Users\me\AppData\Roaming\Cursio\accounts");
+    let files = [
+        r"C:\Users\me\AppData\Roaming\Cursio\accounts\claude\work\projects\api\s1.jsonl",
+        r"c:\Users\me\AppData\Roaming\Cursio\accounts\claude\work\projects\api\s1.jsonl",
+        r"C:/Users/me/AppData/Roaming/Cursio/accounts/claude/work/projects/api/s1.jsonl",
+        r"\\?\C:\Users\me\AppData\Roaming\Cursio\accounts\claude\work\projects\api\s1.jsonl",
+        r"\\?\c:\Users\me\AppData\Roaming\Cursio\accounts\claude\work\projects\api\s1.jsonl",
+        r"C:\USERS\me\appdata\ROAMING\cursio\ACCOUNTS\claude\work\projects\api\s1.jsonl",
+        r"\\?\C:\USERS\ME\AppData\Roaming\CURSIO\Accounts\CLAUDE\work\projects\api\s1.jsonl",
+    ];
+    assert_eq!(told_other_than(store, &files, Some("work")), Vec::<&str>::new(), "these are not given the account `work`");
+}
+
+#[cfg(windows)]
+#[test]
+fn the_store_itself_may_be_spelled_with_the_verbatim_prefix_and_a_share_is_one_with_or_without_it() {
+    let verbatim = Path::new(r"\\?\C:\Users\me\AppData\Roaming\Cursio\accounts");
+    assert_eq!(account_in(verbatim, Path::new(r"C:\Users\me\AppData\Roaming\Cursio\accounts\claude\work\projects\api\s1.jsonl")).as_deref(), Some("work"));
+    let share = Path::new(r"\\srv\share\Cursio\accounts");
+    assert_eq!(account_in(share, Path::new(r"\\?\UNC\SRV\Share\cursio\ACCOUNTS\claude\work\projects\api\s1.jsonl")).as_deref(), Some("work"));
+    assert_eq!(account_in(share, Path::new(r"\\srv\other\Cursio\accounts\claude\work\projects\api\s1.jsonl")), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn the_letters_of_a_name_that_are_ascii_are_folded_on_windows_and_the_others_are_not() {
+    let cafe = Path::new("C:\\Caf\u{e9}\\accounts");
+    assert_eq!(account_in(cafe, Path::new("c:\\CAF\u{e9}\\ACCOUNTS\\claude\\work\\projects\\api\\s1.jsonl")).as_deref(), Some("work"));
+    assert_eq!(account_in(cafe, Path::new("C:\\CAF\u{c9}\\accounts\\claude\\work\\projects\\api\\s1.jsonl")), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_place_that_is_not_the_store_has_no_account_in_any_spelling() {
+    let store = Path::new(r"C:\Users\me\AppData\Roaming\Cursio\accounts");
+    let files = [
+        r"C:\Users\me\AppData\Roaming\Cursio\accounts-old\claude\work\projects\api\s1.jsonl",
+        r"\\?\C:\Users\me\AppData\Roaming\Cursio\accounts2\claude\work\projects\api\s1.jsonl",
+        r"D:\Users\me\AppData\Roaming\Cursio\accounts\claude\work\projects\api\s1.jsonl",
+        r"\\?\D:\Users\me\AppData\Roaming\Cursio\accounts\claude\work\projects\api\s1.jsonl",
+        r"\\?\UNC\srv\share\Users\me\AppData\Roaming\Cursio\accounts\claude\work\projects\api\s1.jsonl",
+        r"\\.\C:\Users\me\AppData\Roaming\Cursio\accounts\claude\work\projects\api\s1.jsonl",
+        r"\\?\Volume{00000000-0000-0000-0000-000000000000}\Users\me\AppData\Roaming\Cursio\accounts\claude\work\projects\api\s1.jsonl",
+        r"C:\Users\me\.claude\projects\api\s1.jsonl",
+        r"\\?\C:\Users\me\AppData\Roaming\Cursio\accounts\claude\work",
+        r"\\?\C:\Users\me\AppData\Roaming\Cursio\accounts",
+        r"\\?\C:\Users\me\AppData\Roaming\Cursio\accounts\claude\A\..\B\projects\api\s1.jsonl",
+    ];
+    assert_eq!(told_other_than(store, &files, None), Vec::<&str>::new(), "these are given an account");
+}
+
+#[cfg(windows)]
+#[test]
+fn the_two_accounts_and_the_agents_own_folder_keep_a_snooze_each_whatever_the_spelling_of_the_folder_a_variable_names() {
+    // `CLAUDE_CONFIG_DIR` and the variables of the other agents are the person's own text for a folder, and the files of the folder are listed under that text.
+    let store = Path::new(r"C:\Users\me\AppData\Roaming\Cursio\accounts");
+    let rows = [
+        past("s1", "Fix the tests", r"D:\work\api", Some(r"\\?\C:\Users\me\AppData\Roaming\Cursio\accounts\claude\A\projects\D--work-api\s1.jsonl")),
+        past("s1", "Fix the tests", r"D:\work\api", Some(r"C:\USERS\ME\APPDATA\ROAMING\CURSIO\ACCOUNTS\claude\B\projects\D--work-api\s1.jsonl")),
+        past("s1", "Fix the tests", r"D:\work\api", Some(r"C:\Users\me\.claude\projects\D--work-api\s1.jsonl")),
+    ];
+    assert_eq!(rows.iter().map(|row| account_of_row(store, row)).collect::<Vec<_>>(), [Some("A".to_string()), Some("B".to_string()), None]);
+    assert_each_keeps_its_own(store, &rows);
+}
