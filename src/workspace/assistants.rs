@@ -87,6 +87,8 @@ pub(super) struct Here {
     pub(super) sheet: Option<super::assistant_sheet::Sheet>,
     /// The card of what would be handed to an assistant, while it is open (`handover_card.rs`).
     pub(super) handing: Option<super::handover_card::Card>,
+    /// The card of what an assistant keeps in mind and what it did in the background, while it is open (`assistant_notes.rs`).
+    pub(super) notes: super::assistant_notes::Notes,
     /// The Threads that were begun for an assistant and are not tied yet.
     pending: Vec<Pending>,
     /// The stops of the Tab key that the rows of the sidebar have, by the id of the assistant (and `more` for the last row): a row keeps its handle from one frame to the next, so the keyboard stays on it.
@@ -97,7 +99,16 @@ pub(super) struct Here {
 
 impl Here {
     pub(super) fn new() -> Here {
-        Here { store: Store::here(), seen: RefCell::default(), sheet: None, handing: None, pending: Vec::new(), stops: RefCell::default(), keeper: std::sync::Arc::new(crate::handoff::recall::Silent) }
+        Here {
+            store: Store::here(),
+            seen: RefCell::default(),
+            sheet: None,
+            handing: None,
+            notes: super::assistant_notes::Notes::new(),
+            pending: Vec::new(),
+            stops: RefCell::default(),
+            keeper: std::sync::Arc::new(crate::handoff::recall::Silent),
+        }
     }
 
     /// The stop of the Tab key of the row `key`: made once and kept.

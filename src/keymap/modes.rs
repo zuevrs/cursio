@@ -124,6 +124,9 @@ pub const ASSISTANT_SHEET: &str = "assistant-sheet";
 /// The key context of the card that says what would be handed to an assistant (`workspace/handover_card.rs`), spelled as `ASSISTANT_SHEET` is.
 pub const HANDOVER_CARD: &str = "handover-card";
 
+/// The key context of the card of what an assistant keeps in mind and what it did (`workspace/assistant_notes.rs`), spelled as `ASSISTANT_SHEET` is.
+pub const ASSISTANT_NOTES: &str = "assistant-notes";
+
 /// The key context of the card that closing a tab or a pane with a busy agent asks (`workspace/close_ask.rs`). It is spelled as a name that a machine reads (lower case, hyphens, like the
 /// names of the probes) so that the language lint does not count it as one more English text of the window.
 pub const CLOSE_ASK: &str = "close-ask";
@@ -131,7 +134,7 @@ pub const CLOSE_ASK: &str = "close-ask";
 /// The key contexts of the sheets and the named fields of the window that are typed in or answered with keys: a mode's keys are never heard in them.
 pub const TEXT_PLACES: &[&str] = &[
     "Palette", "Field", "Find", "QuickEntry", "Ask", "Permit", "Settings", "Welcome", "Import", "PickerSheet", "OmpSettings", "PictureViewer", "PictureGallery", "EffortCard",
-    "PopupMenu", "Region", "SideCard", KEY_RUN_ASK, CLOSE_ASK, ASSISTANT_SHEET, HANDOVER_CARD,
+    "PopupMenu", "Region", "SideCard", KEY_RUN_ASK, CLOSE_ASK, ASSISTANT_SHEET, HANDOVER_CARD, ASSISTANT_NOTES,
 ];
 
 /// Where the keyboard is, from the key contexts of the element that has it: `has` says whether an identifier is among them (`Terminal`, `Composer`).

@@ -1548,6 +1548,11 @@ mod assistants_tests;
 mod assistants_like_tests;
 // The work that an assistant hands to another agent: the preview a person says yes to, the Thread it is begun in and the result that comes back (`delegate.rs`).
 mod delegate;
+// What an assistant keeps in mind and what it did in the background, on a card.
+mod assistant_notes;
+mod assistant_notes_background;
+#[cfg(all(test, feature = "offscreen"))]
+mod assistant_notes_tests;
 // What would be handed to an assistant named with `@` in a Thread, shown on a card before anything is handed over.
 mod handover_card;
 #[cfg(all(test, feature = "offscreen"))]
@@ -4715,6 +4720,10 @@ impl Render for Workspace {
         // The sheet that makes an assistant or changes one (`assistant_sheet.rs`): over the panes, under the menus.
         if let Some(sheet) = self.render_assistant_sheet((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
             root = root.child(sheet);
+        }
+        // The card of what an assistant keeps in mind and what it did (`assistant_notes.rs`): over the panes, under the menus.
+        if let Some(card) = self.render_assistant_notes((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
+            root = root.child(card);
         }
         // The card of what would be handed to an assistant named with `@` (`handover_card.rs`): over the panes, under the menus.
         if let Some(card) = self.render_handover_card((f32::from(viewport.width), f32::from(viewport.height)), cx) {

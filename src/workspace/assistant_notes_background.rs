@@ -1,0 +1,434 @@
+//! What wakes an assistant in the background, as the card of its notes shows it (`assistant_notes.rs`): for each trigger what it waits for and when it is next due, who would do the work and where, with
+//! what rights, what is looked at without a model, whether a request that costs may start, how much of each limit is used, what the last wake came to, what was left and why, and what the runs cost
+//! as far as the agent said. Four buttons ask for the only things a person can do from here: try it once by hand, turn it on, pause it, and resume it.
+//!
+//! WHAT IT TOUCHES is nothing of its own. The card asks `Wake` for what to show and for the four things above; the window's own `Wake` reads the files of the triggers and the tasks and asks the `Driver`
+//! (`assistant_triggers::driver`) and writes nothing else. Showing a trigger starts no agent and asks no model, and a trigger that was only made starts nothing until a person has tried it as it is
+//! and said yes to turning it on, in two presses, here or anywhere.
+//!
+//! WHAT IT KEEPS APART is what is easily taken for one: a run that was LEFT (nothing changed, a limit was used, the Computer was asleep) is no failure and is never told as one; a LIMIT counts runs
+//! and is never money; and spend that nobody reported is NOT NONE.
+
+use super::assistant_notes::{Card, dollars, now, outcome_words, sentence};
+use super::*;
+use crate::assistant_memory::history::Row;
+use crate::assistant_tasks::record::Access;
+use crate::assistant_triggers::Fault as WakeFault;
+use crate::assistant_triggers::history::outcome_of;
+use crate::assistant_triggers::preview::{Check, First, Preview, Waits, Who};
+use crate::assistant_triggers::record::{Pause, Stage, Stand, TriggerId};
+use crate::assistant_triggers::status::{Line, Said, Status};
+use crate::assistants::id::AssistantId;
+use crate::assistants::lines::agent_name;
+use crate::design;
+
+/// What a person can ask of one trigger from the card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Do {
+    /// The one run by hand that shows what it does, before it is turned on.
+    Try,
+    /// Turn it on, once it was tried as it is.
+    TurnOn,
+    Pause,
+    Resume,
+    /// One check now, for the moments that passed while the Computer was off or asleep.
+    Check,
+}
+
+/// One trigger as the card shows it: where it stands, and what it would do now (or why that cannot be told).
+pub(super) struct Wakes {
+    pub(super) status: Status,
+    pub(super) preview: Result<Preview, WakeFault>,
+}
+
+/// Where the card gets what wakes an assistant and what became of it, and how it asks for the four things above. Each call reads the files as they are now: the card holds no copy that could be old.
+pub(super) trait Wake {
+    /// The triggers of `who` and how each stands at the moment `now`, in the order they were made.
+    fn shown(&self, who: &AssistantId, now: i64) -> Vec<Wakes>;
+    /// What `who` did: one row for each run or event that was left, newest first.
+    fn rows(&self, who: &AssistantId) -> Vec<Row>;
+    /// A person's press. What is refused comes back as it was said.
+    fn act(&self, id: &TriggerId, what: Do, now: i64) -> Result<(), WakeFault>;
+}
+
+/// The window before it has anything that wakes an assistant: the lists are empty and a press is refused.
+pub(super) struct Nothing;
+
+impl Wake for Nothing {
+    fn shown(&self, _: &AssistantId, _: i64) -> Vec<Wakes> {
+        Vec::new()
+    }
+
+    fn rows(&self, _: &AssistantId) -> Vec<Row> {
+        Vec::new()
+    }
+
+    fn act(&self, _: &TriggerId, _: Do, _: i64) -> Result<(), WakeFault> {
+        Err(WakeFault::Unsupported(tr!("Nothing wakes an assistant in this window yet")))
+    }
+}
+
+/// How a line of the card is inked: the card turns it into a colour of the theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Say {
+    Plain,
+    Quiet,
+    Warn,
+    Bad,
+    Good,
+}
+
+/// What a refusal of a trigger says, in the window's words where it is a common one.
+pub(super) fn wake_fault_words(fault: &WakeFault) -> String {
+    match fault {
+        WakeFault::NotTrialled => tr!("It was not tried as it is now: try it once, look at what it did, then turn it on").to_string(),
+        WakeFault::Busy => tr!("A run of it is going or waits for your yes").to_string(),
+        WakeFault::Stale { .. } => tr!("It was changed somewhere else meanwhile: the list is read again, look at it and try once more").to_string(),
+        WakeFault::Unknown(_) => tr!("That one is not there any more: it may have been deleted").to_string(),
+        other => sentence(&other.to_string()),
+    }
+}
+
+/// What a pause is for, in the window's words.
+pub(super) fn pause_words(why: Pause) -> String {
+    match why {
+        Pause::Manual => tr!("Paused by you").to_string(),
+        Pause::Failures => tr!("Paused after three failed runs").to_string(),
+        Pause::Scope => tr!("Paused: the assistant may not work here any more").to_string(),
+        Pause::Changed => tr!("Paused: what it runs as has changed").to_string(),
+        Pause::TooBroad => tr!("Paused: too many files to look at").to_string(),
+    }
+}
+
+/// How a trigger stands, in a few words and one ink.
+pub(super) fn said_words(said: Said) -> (String, Say) {
+    match said {
+        Said::Off => (tr!("Off").to_string(), Say::Quiet),
+        Said::Done => (tr!("Over").to_string(), Say::Quiet),
+        Said::PausedByYou => (tr!("Paused by you").to_string(), Say::Warn),
+        Said::Paused(why) => (pause_words(why), Say::Warn),
+        Said::WaitingForYou => (tr!("Waiting for you").to_string(), Say::Warn),
+        Said::Running => (tr!("Running").to_string(), Say::Quiet),
+        Said::Finished => (tr!("Finished").to_string(), Say::Good),
+        Said::NoChange => (tr!("Nothing changed").to_string(), Say::Quiet),
+        Said::Skipped(_) => (tr!("Left without a run").to_string(), Say::Quiet),
+        Said::Asleep => (tr!("The Computer was asleep").to_string(), Say::Quiet),
+        Said::Offline => (tr!("There was no network").to_string(), Say::Quiet),
+        Said::TimedOut => (tr!("Took too long").to_string(), Say::Bad),
+        Said::Failed => (tr!("Failed").to_string(), Say::Bad),
+        Said::Stopped => (tr!("Stopped").to_string(), Say::Quiet),
+        Said::Quiet => (tr!("On, and nothing has happened yet").to_string(), Say::Quiet),
+    }
+}
+
+/// What a trigger waits for, with the next moments in the zone that they are told in.
+fn waits_words(waits: &Waits) -> String {
+    match waits {
+        Waits::Times { next, .. } if next.is_empty() => tr!("No moment is left").to_string(),
+        Waits::Times { zone, own, next } => {
+            let times = next.iter().map(|at| zone.show(*at)).collect::<Vec<_>>().join("; ");
+            if *own { tr_f!("Next: {times}", times = times) } else { tr_f!("Next, in the time zone of this Computer: {times}", times = times) }
+        }
+        Waits::Files { glob, every, debounce } => tr_f!(
+            "Looks at the files {glob} about every {every} while Cursio is open, and counts a change once they stay as they are for {debounce}",
+            glob = glob,
+            every = crate::elapsed::span(*every),
+            debounce = crate::elapsed::span(*debounce)
+        ),
+        Waits::News { event } => tr_f!("News on GitHub: {event}", event = event.word()),
+        Waits::Unreadable(why) => sentence(why),
+    }
+}
+
+/// What is looked at without a model, by a short name each.
+fn check_name(check: Check) -> &'static str {
+    match check {
+        Check::Clock => tr!("the clock"),
+        Check::Content => tr!("the content of the files"),
+        Check::News => tr!("the news"),
+        Check::Same => tr!("who it runs as"),
+        Check::LastRun => tr!("the last run"),
+        Check::Limits => tr!("the limits"),
+    }
+}
+
+/// What of a trigger is not what it was turned on for, in the window's words.
+fn differs_words(what: &str) -> String {
+    match what {
+        _ if what == Stand::COMPUTER => tr!("the Computer").to_string(),
+        _ if what == Stand::ACCOUNT => tr!("the account the agent is signed in as").to_string(),
+        _ if what == Stand::AGENT => tr!("the agent or the model that does the work").to_string(),
+        _ if what == Stand::FOLDER => tr!("the Project's folder").to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// What the last wake came to, in the history's words.
+fn last_words(line: &Line) -> String {
+    outcome_words(outcome_of(line.stage, line.skip))
+}
+
+/// The record's own line of why, where the last wake has one: what stands after the first colon of the words that the status made of it.
+fn last_reason(line: &Line) -> Option<String> {
+    if line.stage == Stage::Skipped && line.skip.is_some() {
+        return None;
+    }
+    line.words.split_once(": ").map(|(_, why)| sentence(why))
+}
+
+/// What the card says of one trigger, line by line: the words and how they are inked. Nothing here asks a model, a clock of its own or the disk, so that what is shown is what a test pinned.
+pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
+    let status = &wake.status;
+    let mut out: Vec<(String, Say)> = Vec::new();
+    match &wake.preview {
+        Err(fault) => out.push((wake_fault_words(fault), Say::Bad)),
+        Ok(preview) => {
+            out.push((waits_words(&preview.waits), Say::Plain));
+            match &preview.who {
+                Who::Ready(stand) => {
+                    let agent = match &stand.model {
+                        Some(model) => format!("{} \u{b7} {model}", agent_name(&stand.agent)),
+                        None => agent_name(&stand.agent),
+                    };
+                    let computer = if stand.host.is_empty() { tr!("on this Computer").to_string() } else { tr_f!("on {host}", host = stand.host) };
+                    out.push((
+                        if stand.account.is_empty() {
+                            tr_f!("Runs as {agent} {computer}, in {folder}", agent = agent, computer = computer, folder = stand.folder)
+                        } else {
+                            tr_f!("Runs as {agent}, account {account}, {computer}, in {folder}", agent = agent, account = stand.account, computer = computer, folder = stand.folder)
+                        },
+                        Say::Quiet,
+                    ));
+                }
+                Who::Cannot(barred) => out.push((tr_f!("It cannot run now: {why}", why = barred.words()), Say::Warn)),
+            }
+            if let Some(what) = preview.differs {
+                out.push((tr_f!("What it was turned on for has changed: {what}", what = differs_words(what)), Say::Warn));
+            }
+            out.push((
+                match preview.access {
+                    Access::Read => tr!("It only reads: it changes no file").to_string(),
+                    Access::Edit => tr!("It may change files, in a Worktree of its own and never in the Project's folder").to_string(),
+                },
+                Say::Quiet,
+            ));
+            out.push((
+                match preview.first {
+                    First::Trial => tr!("Nothing runs by itself until you have tried it once and turned it on").to_string(),
+                    First::SwitchOn => tr!("Tried as it is. Nothing runs by itself until you turn it on").to_string(),
+                    First::Running => tr!("It is on: it runs by itself only for an event that passed every check").to_string(),
+                    First::Paused(_) => tr!("Nothing runs by itself while it is paused").to_string(),
+                    First::Over => tr!("It is over: nothing runs").to_string(),
+                },
+                Say::Plain,
+            ));
+            let checks = preview.checks.iter().map(|check| check_name(*check)).collect::<Vec<_>>().join(", ");
+            out.push((tr_f!("Looked at without a model: {checks}. Only an event that passes all of them may ask one", checks = checks), Say::Quiet));
+            out.push(match &preview.charge.by_hand {
+                Ok(()) => (tr!("A run you ask for may start now, and may cost a request").to_string(), Say::Quiet),
+                Err(stop) => (tr_f!("A run you ask for cannot start now: {why}", why = stop.words()), Say::Warn),
+            });
+            let usage = &preview.usage;
+            out.push((
+                tr_f!(
+                    "Runs in the last day: {a} of {am} for this one, {b} of {bm} for the assistant, {c} of {cm} in all",
+                    a = usage.trigger.today,
+                    am = usage.trigger.per_day,
+                    b = usage.assistant.today,
+                    bm = usage.assistant.per_day,
+                    c = usage.person.today,
+                    cm = usage.person.per_day
+                ),
+                Say::Quiet,
+            ));
+            out.push((
+                tr_f!(
+                    "Runs going now: {a} of {am} for this one, {b} of {bm} for the assistant, {c} of {cm} in all",
+                    a = usage.trigger.going,
+                    am = usage.trigger.at_once,
+                    b = usage.assistant.going,
+                    bm = usage.assistant.at_once,
+                    c = usage.person.going,
+                    cm = usage.person.at_once
+                ),
+                Say::Quiet,
+            ));
+        }
+    }
+    if let Some((why, note)) = &status.paused {
+        out.push((pause_words(*why), Say::Warn));
+        if !note.is_empty() {
+            out.push((sentence(note), Say::Quiet));
+        }
+    } else if status.failures > 0 {
+        out.push((
+            tr_f!("Failed runs in a row: {n} of {most}. At {most} it pauses by itself", n = status.failures, most = status.guard_after),
+            Say::Warn,
+        ));
+    }
+    if let Some(last) = &status.last {
+        let when = crate::elapsed::ago((now - last.at).max(0));
+        out.push((tr_f!("Last: {what}, {when}", what = last_words(last), when = when), Say::Plain));
+        if let Some(why) = last_reason(last) {
+            out.push((why, Say::Quiet));
+        }
+    }
+    if status.counts.skipped > 0 {
+        out.push((tr_n!(status.counts.skipped, "{n} event was left without a run", "{n} events were left without a run"), Say::Quiet));
+    }
+    if status.counts.repeats > 0 {
+        out.push((tr_n!(status.counts.repeats, "The same event came {n} more time and was left alone", "The same event came {n} more times and was left alone"), Say::Quiet));
+    }
+    if let Some(missed) = &status.missed {
+        out.push((
+            tr_n!(
+                missed.count,
+                "{n} moment passed while the Computer was off or asleep: nothing was run for it",
+                "{n} moments passed while the Computer was off or asleep: nothing was run for them"
+            ),
+            Say::Quiet,
+        ));
+    }
+    // What the runs cost: none asked of a model is a certain nothing, and a run whose cost nobody said is not that.
+    let spent = &status.cost;
+    let total = spent.reported + spent.unreported;
+    if status.counts.invoked == 0 && total == 0 {
+        out.push((tr!("No request has been made yet, so nothing has been spent").to_string(), Say::Quiet));
+    } else if spent.reported == 0 {
+        out.push((tr!("The agent did not report what the runs cost, and that is not the same as nothing").to_string(), Say::Quiet));
+    } else {
+        let tokens = spent.tokens.map(|tokens| crate::diff::thousands(tokens as usize));
+        let said = match (tokens, spent.micro_usd) {
+            (Some(tokens), Some(micro)) => tr_f!("Reported for {runs} of {all} runs: {tokens} tokens, cost {cost}", runs = spent.reported, all = total, tokens = tokens, cost = dollars(micro)),
+            (Some(tokens), None) => tr_f!("Reported for {runs} of {all} runs: {tokens} tokens; the cost was not reported", runs = spent.reported, all = total, tokens = tokens),
+            (None, Some(micro)) => tr_f!("Reported for {runs} of {all} runs: cost {cost}", runs = spent.reported, all = total, cost = dollars(micro)),
+            (None, None) => tr!("The agent did not report what the runs cost, and that is not the same as nothing").to_string(),
+        };
+        out.push((said, Say::Quiet));
+        if spent.unreported > 0 {
+            out.push((
+                tr_n!(
+                    spent.unreported,
+                    "{n} run did not report its cost, and that is not the same as nothing",
+                    "{n} runs did not report their cost, and that is not the same as nothing"
+                ),
+                Say::Quiet,
+            ));
+        }
+    }
+    out
+}
+
+/// What can be asked of one trigger now: only what its state allows and what may start. Turning on, pausing and resuming start nothing, so they do not wait for the limits; a run by hand does, and
+/// is not offered where it is held, for the line above says why.
+pub(super) fn acts_of(wake: &Wakes) -> Vec<Do> {
+    let Ok(preview) = &wake.preview else { return Vec::new() };
+    let able = matches!(preview.who, Who::Ready(_));
+    let may = preview.charge.by_hand.is_ok();
+    let mut acts = Vec::new();
+    match preview.first {
+        First::Trial if may => acts.push(Do::Try),
+        First::SwitchOn if able => acts.push(Do::TurnOn),
+        First::Running => {
+            acts.push(Do::Pause);
+            if wake.status.missed.is_some() && may {
+                acts.push(Do::Check);
+            }
+        }
+        First::Paused(_) if able => acts.push(Do::Resume),
+        _ => {}
+    }
+    acts
+}
+
+impl Do {
+    fn words(self) -> &'static str {
+        match self {
+            Do::Try => tr!("Try once"),
+            Do::TurnOn => tr!("Turn on"),
+            Do::Pause => tr!("Pause"),
+            Do::Resume => tr!("Resume"),
+            Do::Check => tr!("Check once now"),
+        }
+    }
+
+    /// The name that a script finds the button by.
+    fn key(self) -> &'static str {
+        match self {
+            Do::Try => "try",
+            Do::TurnOn => "on",
+            Do::Pause => "pause",
+            Do::Resume => "resume",
+            Do::Check => "check",
+        }
+    }
+}
+
+impl Workspace {
+    /// A press on one of the four: it is asked of `Wake`, and everything is read again after it, whatever came of it. What was refused is in the card, in words.
+    pub(super) fn notes_wake_do(&mut self, id: TriggerId, what: Do, cx: &mut Context<Self>) {
+        let wake = self.assistants.notes.wake.clone();
+        let made = wake.act(&id, what, now());
+        self.notes_reload();
+        if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.fault = made.as_ref().err().map(wake_fault_words);
+        }
+        cx.notify();
+    }
+
+    /// One trigger: its name and how it stands, the buttons that its state allows, and its lines.
+    fn notes_wake_block(&self, wake: &Wakes, at: usize, moment: i64, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let ink = |say: Say| match say {
+            Say::Plain => theme.text,
+            Say::Quiet => theme.text_dim,
+            Say::Warn => theme.warn,
+            Say::Bad => theme.danger,
+            Say::Good => theme.ok,
+        };
+        let (word, say) = said_words(wake.status.said);
+        let head = div()
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(wake.status.name.clone())))
+            .child(div().flex_none().text_size(px(11.5)).text_color(ink(say)).child(SharedString::from(word)));
+        let lines: Vec<gpui_kit::AnyElement> = lines_of(wake, moment).into_iter().map(|(words, say)| Self::notes_line(words, ink(say))).collect();
+        let acts: Vec<gpui_kit::AnyElement> = acts_of(wake)
+            .into_iter()
+            .map(|what| {
+                let id = wake.status.id.clone();
+                let kind = if what == Do::Try || what == Do::TurnOn { widgets::Kind::Primary } else { widgets::Kind::Secondary };
+                self.notes_button(format!("assistant-notes-wake-{at}-{}", what.key()), what.words(), kind, cx, move |this, _, cx| this.notes_wake_do(id.clone(), what, cx))
+            })
+            .collect();
+        // The buttons stand under the name, before what is written: a trigger says a dozen lines, and what a person came for is not to be found at the end of them.
+        let buttons = (!acts.is_empty()).then(|| div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts));
+        let block = div()
+            .id(SharedString::from(format!("assistant-notes-wake-{at}")))
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(design::XS))
+            .px(px(design::SM))
+            .py(px(design::SM))
+            .bg(design::wash(&theme))
+            .shaped(design::Form::Control)
+            .child(head)
+            .children(buttons)
+            .children(lines);
+        probe::named(block, move || format!("assistant-notes-wake-{at}")).into_any_element()
+    }
+
+    /// The list of what wakes the assistant.
+    pub(super) fn notes_background_view(&self, card: &Card, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let theme = self.theme;
+        let moment = now();
+        let mut out = vec![Self::notes_line(tr!("Limits count runs and never money. What a run cost is only what the agent reported, and not reported is not none").to_string(), theme.text_dim)];
+        if card.wakes.is_empty() {
+            out.push(Self::notes_line(tr!("Nothing wakes this assistant in the background yet").to_string(), theme.text_dim));
+        }
+        out.extend(card.wakes.iter().enumerate().map(|(at, wake)| self.notes_wake_block(wake, at, moment, cx)));
+        out
+    }
+}

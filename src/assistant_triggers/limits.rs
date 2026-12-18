@@ -91,6 +91,51 @@ fn launching<'a>(receipts: impl Iterator<Item = &'a Receipt>) -> u32 {
     receipts.filter(|receipt| receipt.stage == Stage::Claimed).count() as u32
 }
 
+/// How much of one limit is used: the runs of the last day and the most there may be, the runs that are going and the most at once. This counts RUNS; what the agents said a run cost is another number
+/// (`status::Cost`), and the two are never told as one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Used {
+    pub today: u32,
+    pub per_day: u32,
+    pub going: u32,
+    pub at_once: u32,
+}
+
+/// The three levels at once, as a person reads them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Usage {
+    pub trigger: Used,
+    pub assistant: Used,
+    pub person: Used,
+}
+
+/// How much of each level is used, counted as `check` counts it, so that what a person reads is what holds a run back.
+pub fn usage(book: &Book, trigger: &Trigger, active: &Active, caps: &Caps, now: i64) -> Usage {
+    let mine: Vec<&Receipt> = book.receipts_of(&trigger.id).collect();
+    let of_assistant = || book.receipts().iter().filter(|receipt| receipt.assistant == trigger.assistant);
+    let going = mine.iter().filter(|receipt| matches!(receipt.stage, Stage::Claimed | Stage::Running | Stage::NeedsYou)).count() as u32;
+    Usage {
+        trigger: Used {
+            today: mine.iter().filter(|receipt| recent(receipt, now)).count() as u32,
+            per_day: trigger.quota.per_day.min(super::record::MOST_PER_DAY),
+            going: going.max(active.trigger),
+            at_once: trigger.quota.at_once.min(MOST_AT_ONCE),
+        },
+        assistant: Used {
+            today: of_assistant().filter(|receipt| recent(receipt, now)).count() as u32,
+            per_day: caps.assistant_per_day,
+            going: active.assistant + launching(of_assistant()),
+            at_once: caps.assistant_at_once,
+        },
+        person: Used {
+            today: book.receipts().iter().filter(|receipt| recent(receipt, now)).count() as u32,
+            per_day: caps.person_per_day,
+            going: active.all + launching(book.receipts().iter()),
+            at_once: caps.person_at_once,
+        },
+    }
+}
+
 /// Whether one more run of `trigger` may take a place now, on the book as it stands.
 pub fn check(book: &Book, trigger: &Trigger, active: &Active, caps: &Caps, now: i64) -> Result<(), Held> {
     let mine: Vec<&Receipt> = book.receipts_of(&trigger.id).collect();

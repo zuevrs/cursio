@@ -18,6 +18,8 @@
 //! - `claim`: the one change that takes a place for a run and records it, whole or not at all.
 //! - `landing`, `settle`: what a start came to, and what the task layer says of the Thread afterwards; three failures of the run's own pause the trigger, a sleeping computer or a lost network never do.
 //! - `notice`, `status`: what is told to a person (only what asks something of them, or is a result, once), and what a screen shows of each trigger.
+//! - `preview`, `history`: what a person is shown before a trigger is tried or switched on (who does the work and where, with what rights, what it waits for, what is looked at without a model and whether a
+//!   request that costs may start), and the rows of what became of each wake and each task, made from the receipts and tasks that are kept and stored nowhere else (`assistant_memory::history`).
 //! - `driver`: the adapter that a scheduler thread, a feed of pull requests and a window call. It starts no thread of its own.
 //! - `door`: the one way to a run, through the same grant-checked task dispatcher that every other task of an assistant goes through. Where no grant covers a run, the task waits for a yes.
 //!
@@ -34,10 +36,12 @@ pub mod door;
 pub mod driver;
 pub mod event;
 pub mod file;
+pub mod history;
 pub mod landing;
 pub mod limits;
 pub mod make;
 pub mod notice;
+pub mod preview;
 pub mod record;
 pub mod settle;
 pub mod status;
@@ -57,7 +61,13 @@ mod fixtures;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
+mod history_tests;
+#[cfg(test)]
+mod preview_tests;
+#[cfg(test)]
 mod settle_tests;
+#[cfg(test)]
+mod specialist_tests;
 #[cfg(test)]
 mod status_tests;
 #[cfg(test)]

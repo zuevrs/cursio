@@ -24,6 +24,7 @@ use super::event::{self, GITHUB_AT_ONCE, GITHUB_MEMORY, Source};
 use super::limits::{Active, Caps, Held};
 use super::make::zone_of;
 use super::notice::Notice;
+use super::preview::Preview;
 use super::record::{Cause, Pause, Quota, Spent, Stage, State, Trigger, TriggerId, press_of};
 use super::settle::{Update, Watched, follow};
 use super::status::{Looked, Status};
@@ -88,6 +89,8 @@ pub struct Stepped {
 #[derive(Default)]
 struct Mind {
     next_look: i64,
+    /// The moment of the last step that came to look at this trigger: a moment before it is a clock that went back.
+    stepped: i64,
     cache: Cache,
     /// A fingerprint that differs from the baseline, and since when it has been seen: a change counts once it stays as it is for `debounce`.
     pending: Option<(String, i64)>,
@@ -250,9 +253,12 @@ impl<'a> Driver<'a> {
         let mut cache = {
             let mut memory = self.lock();
             let mind = memory.mind(&one.id);
-            if mind.next_look > now + LOOK_EVERY {
+            // A clock that went back is no wait: what was waited for is not waited for any more. A wait that was set on purpose (after a hold, after a look that could not be made) is longer than a
+            // look and is kept while the clock runs on.
+            if now < mind.stepped {
                 mind.next_look = now;
             }
+            mind.stepped = now;
             if now < mind.next_look {
                 return;
             }
@@ -547,6 +553,13 @@ impl<'a> Driver<'a> {
             }
         }
         count
+    }
+
+    /// What a person is shown before they try the trigger by hand or switch it on: asked of what is in hand now, writing nothing and calling no model.
+    pub fn preview(&self, id: &TriggerId, now: i64) -> Result<Preview, Fault> {
+        let book = self.triggers.read();
+        let one = book.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+        Ok(Preview::of(&book, one, self.door.stand(one), &self.active(one), &self.caps, now))
     }
 
     /// How every trigger stands, for a screen.

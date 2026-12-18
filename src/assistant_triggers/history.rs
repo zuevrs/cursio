@@ -1,0 +1,130 @@
+//! What an assistant's background work did, as the rows of the list that a person reads next to the decisions (`assistant_memory::history`).
+//!
+//! Nothing is stored here. A row is made from a receipt of a trigger or from a task each time it is asked for, so a restart changes nothing, a run and what came of it are ONE row however often the
+//! list is made, no second record can disagree with the first, and no model writes a summary of what happened. A row says what the record says and where the Thread of the work is, and nothing of what
+//! was said in it.
+//!
+//! The id of a row is the event itself: `run:TRIGGER:N` for the N-th wake of a trigger (a run, or the line that says one was left), `task:ID` for a task that a person's own Thread handed out. A task that
+//! a trigger made is its run's row and no second one.
+
+use super::book::Book;
+use super::record::{Receipt, Skip, Stage, Trigger, press_of};
+use crate::assistant_memory::history::{Outcome, Row, Spend, Why};
+use crate::assistant_memory::record::Source;
+use crate::assistant_tasks::phase::{Outcome as Ended, Phase};
+use crate::assistant_tasks::record::{Operation, Origin};
+use crate::assistants::id::AssistantId;
+
+/// The most rows that are made at once, the newest first.
+pub const MOST_ROWS: usize = 200;
+
+/// What became of a wake, in the words that the history uses.
+pub fn outcome_of(stage: Stage, skip: Option<Skip>) -> Outcome {
+    match stage {
+        Stage::Claimed | Stage::Running => Outcome::Running,
+        Stage::Waiting | Stage::NeedsYou | Stage::Blocked => Outcome::Waiting,
+        Stage::Finished => Outcome::Finished,
+        Stage::Failed => Outcome::Failed,
+        Stage::TimedOut => Outcome::TimedOut,
+        Stage::Stopped | Stage::Interrupted => Outcome::Stopped,
+        Stage::Unproven => Outcome::Unsure,
+        Stage::Offline => Outcome::Offline,
+        Stage::Skipped => match skip {
+            Some(Skip::Missed) => Outcome::Asleep,
+            Some(Skip::Busy) => Outcome::Left(Why::Busy),
+            Some(Skip::Limit) => Outcome::Left(Why::Limit),
+            Some(Skip::Coalesced) => Outcome::Left(Why::Coalesced),
+            Some(Skip::Agent) => Outcome::Left(Why::Agent),
+            Some(Skip::Budget) => Outcome::Left(Why::Budget),
+            Some(Skip::Trouble) => Outcome::Left(Why::Trouble),
+            Some(Skip::Scope) => Outcome::Left(Why::Scope),
+            Some(Skip::Changed) => Outcome::Left(Why::Changed),
+            None => Outcome::Unchanged,
+        },
+    }
+}
+
+/// What became of a task, in the same words.
+pub fn outcome_of_task(phase: Phase, outcome: Option<Ended>) -> Outcome {
+    match phase {
+        Phase::Proposed | Phase::Waiting | Phase::NeedsAnswer => Outcome::Waiting,
+        Phase::Running => Outcome::Running,
+        Phase::Interrupted => Outcome::Stopped,
+        Phase::Uncertain => Outcome::Unsure,
+        Phase::Ended => match outcome {
+            Some(Ended::Done) => Outcome::Finished,
+            Some(Ended::Blocked) => Outcome::Waiting,
+            Some(Ended::Failed) => Outcome::Failed,
+            Some(Ended::Stopped | Ended::Withdrawn | Ended::Dropped) | None => Outcome::Stopped,
+        },
+    }
+}
+
+/// The Thread that did the work of `task`, as the way back to it: only where the task is the assistant's own and its Thread was started. The agent's own name for the conversation is all that is kept.
+fn thread_of(task: &Operation, assistant: &AssistantId, title: &str) -> Option<Source> {
+    if &task.owner != assistant {
+        return None;
+    }
+    let child = task.child.as_ref()?;
+    Some(Source {
+        host: task.host.clone(),
+        agent: task.executor.agent.clone(),
+        thread: child.native.clone(),
+        message: None,
+        task: Some(task.id.to_string()),
+        title: title.to_string(),
+        at: child.started,
+    })
+}
+
+/// The row of one wake of a trigger. `trigger` is the trigger where it is still kept (its receipts stay when it is deleted, and the row says nothing of what it was called then), and `task` the task
+/// that the wake made, where there is one.
+pub fn row_of_receipt(receipt: &Receipt, trigger: Option<&Trigger>, task: Option<&Operation>) -> Row {
+    let name = trigger.map(|one| one.name.as_str()).unwrap_or_default();
+    Row {
+        id: format!("run:{}:{}", receipt.trigger, receipt.n),
+        at: receipt.at,
+        what: name.to_string(),
+        outcome: outcome_of(receipt.stage, receipt.skip),
+        because: receipt.why.clone(),
+        repeats: receipt.repeats,
+        spend: Spend::of(receipt.invoked(), receipt.spent.and_then(|spent| spent.tokens), receipt.spent.and_then(|spent| spent.micro_usd)),
+        source: task.and_then(|task| thread_of(task, &receipt.assistant, name)),
+        trigger: Some(receipt.trigger.to_string()),
+    }
+}
+
+/// The row of a task that a person's own Thread handed out.
+pub fn row_of_task(task: &Operation) -> Row {
+    let asked = task.child.is_some() || task.phase == Phase::Uncertain;
+    Row {
+        id: format!("task:{}", task.id),
+        at: i64::try_from(task.made).unwrap_or(i64::MAX),
+        what: task.title.clone(),
+        outcome: outcome_of_task(task.phase, task.outcome),
+        because: task.note.clone().unwrap_or_default(),
+        repeats: 0,
+        spend: Spend::of(asked, None, None),
+        source: thread_of(task, &task.owner, &task.title),
+        trigger: None,
+    }
+}
+
+/// The newest `most` of the rows, newest first. Rows of one moment keep a fixed order, by their ids, so that the same files make the same list however often it is asked for.
+pub fn newest(mut rows: Vec<Row>, most: usize) -> Vec<Row> {
+    rows.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+    rows.truncate(most);
+    rows
+}
+
+/// The history of `assistant`: a row for each wake of its triggers that is kept and for each task that its Threads handed out, the newest first and no more than `MOST_ROWS`.
+pub fn rows(book: &Book, tasks: &[Operation], assistant: &AssistantId) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    for receipt in book.receipts().iter().filter(|receipt| &receipt.assistant == assistant) {
+        let press = press_of(&receipt.trigger, receipt.n);
+        let task = tasks.iter().find(|task| receipt.task.as_ref() == Some(&task.id) || task.press == press);
+        rows.push(row_of_receipt(receipt, book.get(&receipt.trigger), task));
+    }
+    rows.extend(tasks.iter().filter(|task| &task.owner == assistant && matches!(task.origin, Origin::OnDemand)).map(row_of_task));
+    newest(rows, MOST_ROWS)
+}

@@ -39,6 +39,9 @@ impl Workspace {
         // that Computer's and not this Mac's (`programs_there`). A window that has some other connection (a test's) reaches nothing.
         let over_ssh = session.machine_name().is_some();
         let mut workspace = Self::build(scheme, config, session, &state, persist, machine, machines, window, cx);
+        if workspace.machine.is_none() && !over_ssh {
+            workspace.keep_decisions_for_hand_offs();
+        }
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);
         workspace.browser_watch(window, cx);

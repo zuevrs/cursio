@@ -1,0 +1,953 @@
+//! The card of what an assistant keeps in mind and what it did: its DECISIONS (a few words that a person said yes to, for one Project, with the Thread each came from), what wakes it in the
+//! BACKGROUND (`assistant_notes_background.rs`) and its HISTORY (one row for each run or event that was left). It comes down over the window as the other sheets do (`assistant_sheet.rs`):
+//! Escape ends a correction and then leaves, and Return saves what is being typed. Tab goes from the views and the Projects to every button; one of them that has the keyboard is pressed by Return
+//! or Space and by nothing else.
+//!
+//! WHAT IT TOUCHES is the file of the decisions (`assistant_memory`) and nothing else; the background work and the history are read and changed through `Wake`, which the window gives it. Looking at
+//! the card starts no agent, asks no model and opens no Thread; saving a decision writes that file and the assistants' file is only read. A decision is told to work that the assistant starts, once,
+//! and gives no permission: the words at the top of the list say so.
+//!
+//! WHAT IT NEVER DOES is guess. A change is made from the view that the card holds of ONE decision and is refused, in words, when the decision was changed since (another window, another
+//! change): the card then reads the file again. The place a decision came from is opened only when the assistant's own bindings have that conversation (`assistant_memory::source::way`), and
+//! otherwise the card says why nothing opens. A decision of a Project that was taken back is shown apart, as out of reach, and can only be removed.
+//!
+//! Local windows share the decisions with hand-offs. A remote window never consults this computer’s store.
+
+use super::assistant_notes_background::{Nothing, Wake, Wakes};
+use super::*;
+use crate::assistant_memory::Fault;
+use crate::assistant_memory::book::Book;
+use crate::assistant_memory::file::Found;
+use crate::assistant_memory::history::{Kind, Outcome, Row, Spend, Why};
+use crate::assistant_memory::id::DecisionId;
+use crate::assistant_memory::keeper::Decided;
+use crate::assistant_memory::record::{Decision, Reach, State};
+use crate::assistant_memory::scope::{Anchor, Standing};
+use crate::assistant_memory::source::{Way, way, way_of};
+use crate::assistant_memory::store::Memory;
+use crate::assistants::agent::Part;
+use crate::assistants::binding::Ended;
+use crate::assistants::id::{AssistantId, ProjectId};
+use crate::assistants::lines::agent_name;
+use crate::assistants::snapshot::Snapshot;
+use crate::controls::{self, FieldState};
+use crate::design::{self, Tone, card as anatomy};
+use crate::field::{Field, FieldEvent};
+use crate::keymap::modes;
+
+/// How wide the card is: kept inside the window by the room of its margins.
+const CARD_WIDTH: f32 = 440.0;
+
+/// The room that the card leaves at the sides and at the foot of the window.
+const INSET: f32 = 12.0;
+
+/// The most rows of the history that the card draws: the rest is older than anyone reads.
+const MOST_HISTORY: usize = 200;
+
+/// The stops of the Tab key that the three views have, by the name that each is drawn and kept under (`Here::stop_of`).
+const VIEW_STOPS: [&str; 3] = ["assistant-notes-decisions", "assistant-notes-background", "assistant-notes-history-view"];
+
+/// Which list the card shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum View {
+    Decisions,
+    Background,
+    History,
+}
+
+/// A Project that the assistant may work in, as the card names it.
+struct Place {
+    project: ProjectId,
+    name: String,
+}
+
+/// The decision that is being corrected, the revision of it that the person was looking at, and the line that the words are typed in.
+pub(super) struct Edit {
+    pub(super) id: DecisionId,
+    pub(super) seen: u64,
+    pub(super) field: Entity<Field>,
+}
+
+/// The card while it is open.
+pub(super) struct Card {
+    pub(super) id: AssistantId,
+    name: String,
+    /// The agents that the assistant works with (by the key of their cards): a decision can be made to hold for one of them only.
+    agents: Vec<String>,
+    /// The Projects it is allowed in, in the order that it keeps them.
+    places: Vec<Place>,
+    at: usize,
+    pub(super) view: View,
+    /// The decisions as the file had them at the last look, and the assistants as they were then.
+    pub(super) book: Book,
+    base: Rc<Snapshot>,
+    /// What wakes it, and how each stands now, as `Wake` said at the last look.
+    pub(super) wakes: Vec<Wakes>,
+    /// What it did, newest first, as `Wake` said at the last look.
+    pub(super) history: Vec<Row>,
+    /// The line that a new decision is typed in.
+    pub(super) draft: Entity<Field>,
+    pub(super) edit: Option<Edit>,
+    /// `Clear all` was pressed once: the next press does it.
+    asked_to_clear: bool,
+    /// What the last change was refused for, in words; gone with the next thing that is typed or pressed.
+    pub(super) fault: Option<String>,
+    focus: FocusHandle,
+    _typing: Vec<Subscription>,
+}
+
+impl Card {
+    /// The decisions of this assistant that are in no Project that it is allowed in now.
+    fn out_of_reach(&self) -> Vec<&Decision> {
+        self.book.all().iter().filter(|one| one.owner == self.id && !self.places.iter().any(|place| place.project == one.project)).collect()
+    }
+
+    /// How many Projects the card names: the ones it is allowed in, and one more for what is out of reach where there is any.
+    fn count(&self) -> usize {
+        self.places.len() + usize::from(!self.out_of_reach().is_empty())
+    }
+
+    /// The Project that is shown: the one that was chosen, or the last where what was chosen has gone.
+    fn at(&self) -> usize {
+        self.at.min(self.count().saturating_sub(1))
+    }
+
+    /// The Project that is shown, none where it is the decisions that are out of reach.
+    pub(super) fn project(&self) -> Option<&ProjectId> {
+        self.places.get(self.at()).map(|place| &place.project)
+    }
+
+    /// The decisions that are shown: the proposals first, then the others, the newest first.
+    pub(super) fn shown(&self) -> Vec<&Decision> {
+        let mut rows: Vec<&Decision> = match self.project() {
+            Some(project) => self.book.of(&self.id, project).collect(),
+            None => self.out_of_reach(),
+        };
+        rows.sort_by(|a, b| (a.state == State::Accepted).cmp(&(b.state == State::Accepted)).then(b.changed.cmp(&a.changed)).then(a.id.as_str().cmp(b.id.as_str())));
+        rows
+    }
+}
+
+/// What the window keeps for the card between one opening and the next.
+pub(super) struct Notes {
+    /// Where the decisions are kept: a test says another place.
+    pub(super) memory: Memory,
+    /// Where the card asks what wakes the assistant and what became of it; none until the window has one (`Nothing`).
+    pub(super) wake: Rc<dyn Wake>,
+    pub(super) card: Option<Card>,
+    /// What was typed for a new decision when the card was left to go to the Thread that a decision came from: it is there again when the card is opened for the same assistant.
+    kept: Option<(AssistantId, String)>,
+}
+
+impl Notes {
+    pub(super) fn new() -> Notes {
+        Notes { memory: Memory::here(), wake: Rc::new(Nothing), card: None, kept: None }
+    }
+}
+
+/// The moment now, in seconds since 1970.
+pub(super) fn now() -> i64 {
+    i64::try_from(crate::manager_notes::now()).unwrap_or(i64::MAX)
+}
+
+/// A sentence of the data layer's own plain English, started with a capital: for a refusal that the window has no words of its own for.
+pub(super) fn sentence(said: &str) -> String {
+    let mut letters = said.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
+    }
+}
+
+/// What a standing says, in the words of the window.
+fn standing_words(standing: Standing) -> String {
+    match standing {
+        Standing::Live => sentence(standing.words()),
+        Standing::AssistantGone => tr!("There is no such assistant: it may have been let go of").to_string(),
+        Standing::PutAway => tr!("The assistant is put away: bring it back first").to_string(),
+        Standing::ProjectTakenBack => tr!("The assistant is not allowed in that Project").to_string(),
+    }
+}
+
+/// The words of a refusal, in the window's words where it is a common one.
+fn fault_words(fault: &Fault) -> String {
+    match fault {
+        Fault::Stale { .. } => tr!("It was changed somewhere else meanwhile: the list is read again, look at it and try once more").to_string(),
+        Fault::Unknown(_) => tr!("That decision is not there any more: it may have been removed").to_string(),
+        Fault::Full { .. } => tr!("There are as many decisions here as Cursio keeps: remove some first").to_string(),
+        Fault::Disk(why) => tr_f!("The decision could not be saved: {why}", why = why),
+        Fault::Newer(_) => tr!("These decisions were saved by a newer Cursio and are left as they are until it is back").to_string(),
+        Fault::Unreadable(why) => tr_f!("The file of the decisions could not be read: {why}", why = why),
+        Fault::TooBig => tr!("The decisions hold more than Cursio keeps: remove some first").to_string(),
+        Fault::Wider => tr!("A decision can be made narrower and never wider: write it again for more").to_string(),
+        Fault::NoId => tr!("A new decision could not be told from the others on this Computer").to_string(),
+        Fault::Scope(words) => [Standing::AssistantGone, Standing::PutAway, Standing::ProjectTakenBack]
+            .into_iter()
+            .find(|standing| standing.words() == *words)
+            .map_or_else(|| sentence(words), standing_words),
+        Fault::Text(words) => sentence(words),
+    }
+}
+
+/// The anchor of the assistant in the Project, or why a decision cannot be made there.
+fn anchor_of(snapshot: &Snapshot, who: &AssistantId, project: Option<&ProjectId>) -> Result<Anchor, Fault> {
+    match project {
+        Some(project) => Anchor::check(snapshot, who, project),
+        None => Err(Fault::Scope(Standing::ProjectTakenBack.words())),
+    }
+}
+
+/// How an outcome of the history is told, in the window's words.
+pub(super) fn outcome_words(outcome: Outcome) -> String {
+    match outcome {
+        Outcome::Finished => tr!("Finished").to_string(),
+        Outcome::Running => tr!("Running").to_string(),
+        Outcome::Waiting => tr!("Waiting for you").to_string(),
+        Outcome::Failed => tr!("Failed").to_string(),
+        Outcome::TimedOut => tr!("Took longer than it may").to_string(),
+        Outcome::Stopped => tr!("Stopped").to_string(),
+        Outcome::Asleep => tr!("Not run: the Computer was off or asleep").to_string(),
+        Outcome::Offline => tr!("Not run: there was no network").to_string(),
+        Outcome::Unsure => tr!("It is not known whether it started, so it is not started again by itself").to_string(),
+        Outcome::Unchanged => tr!("Nothing changed, so nothing was run").to_string(),
+        Outcome::Left(Why::Busy) => tr!("Not run: the last run was not over").to_string(),
+        Outcome::Left(Why::Limit) => tr!("Not run: a limit of runs was used").to_string(),
+        Outcome::Left(Why::Coalesced) => tr!("Not run: more came than one run covers").to_string(),
+        Outcome::Left(Why::Agent) => tr!("Not run: the agent could not be used").to_string(),
+        Outcome::Left(Why::Budget) => tr!("Not run: the budget was spent").to_string(),
+        Outcome::Left(Why::Trouble) => tr!("Not run: Cursio could not look").to_string(),
+        Outcome::Left(Why::Scope) => tr!("Not run: the assistant may not work here").to_string(),
+        Outcome::Left(Why::Changed) => tr!("Not run: what it runs as had changed").to_string(),
+    }
+}
+
+/// Millionths of a US dollar as a person reads them: a cost under a cent is said so, and nothing is rounded up to look like more.
+pub(super) fn dollars(micro: u64) -> String {
+    if micro < 10_000 { tr!("under $0.01").to_string() } else { format!("${:.2}", micro as f64 / 1_000_000.0) }
+}
+
+/// What a run cost, as far as anyone said: nothing asked of a model, not known, and what was reported are three different things and are never worded alike.
+pub(super) fn spend_words(spend: Spend) -> String {
+    match spend {
+        Spend::NoRequest => tr!("No request was made, so nothing was spent").to_string(),
+        Spend::Unknown | Spend::Reported { tokens: None, micro_usd: None } => tr!("A request may have been made, and its cost was not reported").to_string(),
+        Spend::Reported { tokens: Some(tokens), micro_usd: Some(micro) } => {
+            tr_f!("Reported: {tokens} tokens, cost {cost}", tokens = crate::diff::thousands(tokens as usize), cost = dollars(micro))
+        }
+        Spend::Reported { tokens: Some(tokens), micro_usd: None } => tr_f!("Reported: {tokens} tokens; the cost was not reported", tokens = crate::diff::thousands(tokens as usize)),
+        Spend::Reported { tokens: None, micro_usd: Some(micro) } => tr_f!("Reported: cost {cost}", cost = dollars(micro)),
+    }
+}
+
+impl Workspace {
+    /// What a hand-off tells the next agent is read from the decisions that this card keeps and from the assistants that this window knows, and from no second place (`assistant_memory::keeper`):
+    /// the same two files, read again at every look at a hand-off and at every go.
+    pub(super) fn keep_decisions_for_hand_offs(&mut self) {
+        self.assistants.keeper = std::sync::Arc::new(Decided::new(self.assistants.notes.memory.clone(), self.assistants.store.clone()));
+    }
+
+    /// Opens the card of the assistant `id` on `view`. The decisions, the assistants and what wakes the assistant are read once, now; nothing is started. Where the assistant is not there (or is
+    /// put away) the corner of the pane says so and no card opens.
+    pub(super) fn open_assistant_notes(&mut self, id: AssistantId, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            self.say_here(tr!("Not available while this window shows another Computer").to_string(), true, cx);
+            return;
+        }
+        let base = Rc::new(self.assistants.store.read());
+        let Some(one) = base.get(&id).filter(|one| one.is_active()).cloned() else {
+            self.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
+            return;
+        };
+        let places: Vec<Place> = one.allowed.iter().map(|allowed| Place { project: allowed.project.clone(), name: self.config.project_label(Path::new(&allowed.root)) }).collect();
+        // The Project of the folder that the person is in comes first, where the assistant is allowed there.
+        let here = self.memory_key_of(self.current_directory(cx).as_deref());
+        let at = here.and_then(|here| one.allowed.iter().position(|allowed| Path::new(&allowed.root) == here.as_path())).unwrap_or(0);
+        let mut agents = vec![one.seat_for(Part::Talks).agent.clone()];
+        let works = one.seat_for(Part::Works).agent.clone();
+        if !agents.contains(&works) {
+            agents.push(works);
+        }
+        let theme = self.theme;
+        let draft = cx.new(|cx| Field::new(tr!("Say it once, in a few words"), theme, 13.0, window, cx));
+        // What was typed when the card was left for a Thread is put back, for the assistant it was typed for and for no other.
+        match self.assistants.notes.kept.take() {
+            Some((kept_for, words)) if kept_for == id => draft.update(cx, |field, cx| field.preset(&words, window, cx)),
+            other => self.assistants.notes.kept = other,
+        }
+        let typing = vec![cx.subscribe(&draft, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx))];
+        let wake = self.assistants.notes.wake.clone();
+        let (wakes, history) = (wake.shown(&id, now()), wake.rows(&id));
+        let book = self.assistants.notes.memory.read();
+        let focus = cx.focus_handle();
+        // The keyboard goes where the list has a place for it: the line of a new decision, and else the card itself, so that Escape still leaves from a list that has no line.
+        let first = if view == View::Decisions && !places.is_empty() { draft.read(cx).focus.clone() } else { focus.clone() };
+        self.assistants.notes.card = Some(Card {
+            id,
+            name: one.name.clone(),
+            agents,
+            places,
+            at,
+            view,
+            book,
+            base,
+            wakes,
+            history,
+            draft,
+            edit: None,
+            asked_to_clear: false,
+            fault: None,
+            focus,
+            _typing: typing,
+        });
+        window.focus(&first, cx);
+        cx.notify();
+    }
+
+    /// The card goes and the keyboard goes back to where it was: the Thread that had it keeps its draft, its selection and its files. What was typed in the card is not kept.
+    pub(super) fn leave_assistant_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.assistants.notes.card.take().is_none() {
+            return;
+        }
+        self.focus_current(window, cx);
+        cx.notify();
+    }
+
+    /// A line of the card changed: what was refused or asked is not any more.
+    fn assistant_notes_typed(&mut self, cx: &mut Context<Self>) {
+        if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.fault = None;
+            card.asked_to_clear = false;
+        }
+        cx.notify();
+    }
+
+    /// The decisions, the assistants, what wakes the assistant and what it did are read again, as they are now.
+    pub(super) fn notes_reload(&mut self) {
+        let base = Rc::new(self.assistants.store.read());
+        let book = self.assistants.notes.memory.read();
+        let wake = self.assistants.notes.wake.clone();
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.wakes = wake.shown(&card.id, now());
+        card.history = wake.rows(&card.id);
+        card.base = base;
+        card.book = book;
+    }
+
+    /// Makes `change` to the decisions as the file and the assistants are NOW, under the turn that two windows take, and reads everything again after it, whatever came of it. What it was refused
+    /// for is in the card, in words. `change` is given the copy, the moment, the assistants, the assistant of the card and the Project that it shows (none where it is what is out of reach).
+    fn notes_change<T>(
+        &mut self,
+        change: impl FnOnce(&mut Book, u64, &Snapshot, &AssistantId, Option<&ProjectId>) -> Result<T, Fault>,
+        cx: &mut Context<Self>,
+    ) -> Result<T, Fault> {
+        let Some((id, project)) = self.assistants.notes.card.as_ref().map(|card| (card.id.clone(), card.project().cloned())) else {
+            return Err(Fault::Scope(tr!("The card is not open")));
+        };
+        let snapshot = self.assistants.store.read();
+        let memory = self.assistants.notes.memory.clone();
+        let made = memory.change(|book, moment| change(book, moment, &snapshot, &id, project.as_ref()));
+        self.notes_reload();
+        if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.fault = made.as_ref().err().map(fault_words);
+        }
+        cx.notify();
+        made
+    }
+
+    /// Saves what was typed as a decision, said yes to by this press and by nothing else. A refusal keeps what was typed.
+    pub(super) fn notes_save_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let (draft, words) = (card.draft.clone(), card.draft.read(cx).text().to_string());
+        if words.trim().is_empty() {
+            return;
+        }
+        let made = self.notes_change(
+            |book, now, snapshot, who, project| {
+                let at = anchor_of(snapshot, who, project)?;
+                book.save(&at, &words, None, now)
+            },
+            cx,
+        );
+        if made.is_ok() {
+            draft.update(cx, |field, cx| field.clear(window, cx));
+        }
+    }
+
+    /// A press on `Keep` of a proposal: the person says yes to it.
+    pub(super) fn notes_accept(&mut self, id: DecisionId, seen: u64, cx: &mut Context<Self>) {
+        let _ = self.notes_change(
+            |book, now, snapshot, who, project| {
+                let at = anchor_of(snapshot, who, project)?;
+                book.accept(&at, &id, seen, now)
+            },
+            cx,
+        );
+    }
+
+    /// Takes a decision away (or dismisses a proposal), and says how many conversations had already been told it: what an agent was told stays in that agent's own history.
+    pub(super) fn notes_remove(&mut self, id: DecisionId, seen: u64, cx: &mut Context<Self>) {
+        if let Ok(removed) = self.notes_change(|book, _, _, _, _| book.remove(&id, seen), cx) {
+            let words = match (removed.was, removed.given) {
+                (State::Proposed, _) => tr!("Dismissed").to_string(),
+                (State::Accepted, 0) => tr!("Removed").to_string(),
+                (State::Accepted, given) => tr_n!(
+                    given,
+                    "Removed. {n} earlier Thread was told it, and what an agent was told stays in its own history",
+                    "Removed. {n} earlier Threads were told it, and what an agent was told stays in its own history"
+                ),
+            };
+            self.say_plain_here(words, cx);
+        }
+    }
+
+    /// A press on `Only for {agent}`: the decision holds for that agent's work alone, and never again for more.
+    pub(super) fn notes_narrow(&mut self, id: DecisionId, seen: u64, agent: String, cx: &mut Context<Self>) {
+        let _ = self.notes_change(
+            |book, now, snapshot, who, project| {
+                let at = anchor_of(snapshot, who, project)?;
+                book.narrow(&at, &id, seen, Reach::Agent { agent }, now)
+            },
+            cx,
+        );
+    }
+
+    /// A press on `Undo`: the decision is as it was before its last change.
+    pub(super) fn notes_undo(&mut self, id: DecisionId, seen: u64, cx: &mut Context<Self>) {
+        let _ = self.notes_change(
+            |book, now, snapshot, who, project| {
+                let at = anchor_of(snapshot, who, project)?;
+                book.undo(&at, &id, seen, now)
+            },
+            cx,
+        );
+    }
+
+    /// A press on `Clear all`: the first asks again (the label says how many go), the second takes every decision of this assistant in this Project, the proposals too.
+    pub(super) fn notes_clear(&mut self, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        if !card.asked_to_clear {
+            card.asked_to_clear = true;
+            cx.notify();
+            return;
+        }
+        card.asked_to_clear = false;
+        if let Ok(gone) = self.notes_change(|book, _, _, who, project| Ok(project.map_or(0, |project| book.clear(who, project))), cx) {
+            self.say_plain_here(tr_n!(gone, "Removed {n} decision", "Removed {n} decisions"), cx);
+        }
+    }
+
+    /// A press on the line that corrects a decision: its words are in the line, and nothing is changed until it is saved.
+    pub(super) fn notes_begin_edit(&mut self, id: DecisionId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((seen, text)) = self.assistants.notes.card.as_ref().and_then(|card| card.book.get(&id)).map(|one| (one.revision, one.text.clone())) else { return };
+        let theme = self.theme;
+        let field = cx.new(|cx| Field::new(tr!("What to keep"), theme, 13.0, window, cx));
+        field.update(cx, |field, cx| field.preset(&text, window, cx));
+        let focus = field.read(cx).focus.clone();
+        if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.edit = Some(Edit { id, seen, field });
+            card.fault = None;
+        }
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// The correction is saved from the revision that the person was looking at. Where it is refused as stale or unknown the correction ends (the list is read again, and what was changed in the
+    /// meantime is what stands); another refusal keeps what was typed.
+    pub(super) fn notes_save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, seen, words)) =
+            self.assistants.notes.card.as_ref().and_then(|card| card.edit.as_ref()).map(|edit| (edit.id.clone(), edit.seen, edit.field.read(cx).text().to_string()))
+        else {
+            return;
+        };
+        let made = self.notes_change(
+            |book, now, snapshot, who, project| {
+                let at = anchor_of(snapshot, who, project)?;
+                book.edit(&at, &id, seen, &words, now)
+            },
+            cx,
+        );
+        if matches!(made, Ok(()) | Err(Fault::Stale { .. } | Fault::Unknown(_))) {
+            self.notes_end_edit(window, cx);
+        }
+    }
+
+    /// The correction ends without a change, and the keyboard goes back to the line of a new decision.
+    pub(super) fn notes_end_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.edit = None;
+        let focus = card.draft.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// The list that is shown: decisions, background work or history. What was typed stays where it is. The keyboard goes where the list has a place for it (the line of the decisions, the one
+    /// being corrected, else the card itself), so that Escape still leaves from a list that has no line.
+    pub(super) fn notes_pick_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        let on_a_choice = self.notes_keyboard_on_a_choice(window, cx);
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.view = view;
+        card.asked_to_clear = false;
+        let focus = match (view, card.edit.as_ref()) {
+            (View::Decisions, Some(edit)) => edit.field.read(cx).focus.clone(),
+            (View::Decisions, None) if card.project().is_some() => card.draft.read(cx).focus.clone(),
+            _ => card.focus.clone(),
+        };
+        if !on_a_choice {
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether the keyboard is on one of the card's own choices, a view or a Project. Pressed from the keyboard it stays there, so that the next Tab goes on from it, and it is only a press of the
+    /// pointer that takes the keyboard to where the list has a place for it.
+    fn notes_keyboard_on_a_choice(&self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return false };
+        let places = (0..=card.places.len()).map(|at| format!("assistant-notes-place-{at}"));
+        VIEW_STOPS.iter().map(|name| name.to_string()).chain(places).any(|name| self.assistants.stop_of(&name, cx).is_focused(window))
+    }
+
+    /// The Project whose decisions are shown. The keyboard goes to the line of a new decision, and to the card itself where the Project is one that the assistant may not work in any more and
+    /// there is no line.
+    pub(super) fn notes_pick_place(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let on_a_choice = self.notes_keyboard_on_a_choice(window, cx);
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.at = at;
+        card.asked_to_clear = false;
+        card.edit = None;
+        let focus = if card.project().is_some() { card.draft.read(cx).focus.clone() } else { card.focus.clone() };
+        if !on_a_choice {
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// A press on the place that a decision came from: the Thread it names is gone to, by the agent and the conversation and nothing else. What was typed for a new decision is kept for this
+    /// assistant, and is in the line again when the card is next opened for it.
+    pub(super) fn notes_open_source(&mut self, agent: String, session: String, message: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(card) = self.assistants.notes.card.take() {
+            let words = card.draft.read(cx).text().to_string();
+            if !words.trim().is_empty() {
+                self.assistants.notes.kept = Some((card.id.clone(), words));
+            }
+        }
+        self.focus_current(window, cx);
+        self.open_thread_link(&agent, &session, message.map(|number| number as usize), window, cx);
+        cx.notify();
+    }
+
+    /// The keys of the card: Escape ends a correction, then a question about clearing, then leaves; Return saves what is being typed (not while a key is held down).
+    fn assistant_notes_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((editing, asked, view)) = self.assistants.notes.card.as_ref().map(|card| (card.edit.is_some(), card.asked_to_clear, card.view)) else { return };
+        match event.keystroke.key.as_str() {
+            "escape" => {
+                cx.stop_propagation();
+                // A correction that was left open while another list was looked at is not what Escape ends there: it leaves.
+                if editing && view == View::Decisions {
+                    self.notes_end_edit(window, cx);
+                } else if asked {
+                    if let Some(card) = self.assistants.notes.card.as_mut() {
+                        card.asked_to_clear = false;
+                    }
+                    cx.notify();
+                } else {
+                    self.leave_assistant_notes(window, cx);
+                }
+            }
+            "enter" => {
+                // Return belongs to the card only where words are typed, and it does what the line that has the keyboard is for. A button or a choice that has the keyboard is pressed by Return
+                // itself (GPUI does it as the key comes up), and what is typed in a line is then neither kept nor lost by it.
+                let (in_correction, in_draft) = self.assistants.notes.card.as_ref().map_or((false, false), |card| {
+                    (card.edit.as_ref().is_some_and(|edit| edit.field.read(cx).focus.is_focused(window)), card.draft.read(cx).focus.is_focused(window))
+                });
+                if !in_correction && !in_draft {
+                    return;
+                }
+                cx.stop_propagation();
+                if event.is_held {
+                    return;
+                }
+                if in_correction {
+                    self.notes_save_edit(window, cx);
+                } else {
+                    self.notes_save_draft(window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// One line in its well, with the keyboard in it when it is pressed.
+    pub(super) fn notes_well(&self, field: &Entity<Field>, name: &'static str, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let focus = field.read(cx).focus.clone();
+        let state = if focus.is_focused(window) { FieldState::Focused } else { FieldState::Rest };
+        probe::named(
+            controls::field_well(&theme, state)
+                .id(name)
+                .cursor_text()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |_, _: &MouseDownEvent, window, cx| {
+                        window.focus(&focus, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+                .child(div().flex_1().min_w_0().child(field.clone())),
+            || name.to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// A word on a button that does `act` when it is pressed, named for a script.
+    pub(super) fn notes_button(
+        &self,
+        id: String,
+        words: impl Into<SharedString>,
+        kind: widgets::Kind,
+        cx: &mut Context<Self>,
+        act: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+    ) -> gpui_kit::AnyElement {
+        let name = id.clone();
+        let button = widgets::button(SharedString::from(id), words, kind, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            act(this, window, cx);
+        }));
+        probe::named(button, move || name).into_any_element()
+    }
+
+    /// A line of the second size in the ink it is given.
+    pub(super) fn notes_line(words: String, ink: Hsla) -> gpui_kit::AnyElement {
+        anatomy::sub(ink).child(SharedString::from(words)).into_any_element()
+    }
+
+    /// The words of a decision, each of its lines on a line of its own.
+    fn notes_words(&self, text: &str, id: String) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let lines: Vec<gpui_kit::AnyElement> =
+            text.split('\n').map(|row| div().child(SharedString::from(if row.is_empty() { " ".to_string() } else { row.to_string() })).into_any_element()).collect();
+        let body = div().flex().flex_col().text_size(px(12.5)).text_color(theme.text).children(lines);
+        probe::named(body, move || id).into_any_element()
+    }
+
+    /// One decision: its words (or the line that corrects them), what it is for and where it came from, and what can be done with it.
+    fn notes_decision(&self, card: &Card, at: usize, one: &Decision, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (id, seen) = (one.id.clone(), one.revision);
+        let in_reach = card.project().is_some();
+        let editing = card.edit.as_ref().filter(|edit| edit.id == one.id);
+        let mut facts: Vec<String> = Vec::new();
+        if one.state == State::Proposed {
+            facts.push(tr!("Waiting for your yes: nothing is told to anyone until you say yes").to_string());
+        }
+        if let Reach::Agent { agent } = &one.reach {
+            facts.push(tr_f!("Only for {agent}", agent = agent_name(agent)));
+        }
+        if !in_reach {
+            facts.push(match card.base.get(&one.owner).map(|owner| owner.is_active()) {
+                Some(false) => tr!("Out of reach: the assistant is put away").to_string(),
+                _ => tr!("Out of reach: the assistant is not allowed in its Project any more").to_string(),
+            });
+        }
+        // Where it came from: a press goes to that Thread where it is the assistant's own, and otherwise the words say why nothing opens.
+        let came = way(&card.base, one, "");
+        facts.extend(match &came {
+            Way::Nowhere => Some(tr!("Written here").to_string()),
+            Way::Open { .. } => None,
+            Way::Elsewhere { .. } => Some(tr!("From a Thread on another Computer: it is not opened here").to_string()),
+            Way::Earlier(Ended::AgentChanged) => Some(tr!("From a Thread of the agent it had before: it is not opened as the one in use").to_string()),
+            Way::Earlier(_) => Some(tr!("From a Thread of an account it had before: it is not opened as the one in use").to_string()),
+            Way::NotYours => Some(tr!("Its Thread is not one of this assistant's, so nothing is opened").to_string()),
+        });
+        let mut parts: Vec<gpui_kit::AnyElement> = Vec::new();
+        match editing {
+            Some(edit) => parts.push(self.notes_well(&edit.field, "assistant-notes-edit-line", window, cx)),
+            None => parts.push(self.notes_words(&one.text, format!("assistant-notes-text-{at}"))),
+        }
+        let warn = one.state == State::Proposed || !in_reach;
+        parts.extend(facts.into_iter().map(|words| Self::notes_line(words, if warn { theme.warn } else { theme.text_dim })));
+        let mut acts: Vec<gpui_kit::AnyElement> = Vec::new();
+        if let (Way::Open { agent, session, message }, Some(source)) = (came, one.source.as_ref()) {
+            let title = if source.title.is_empty() { tr!("a Thread").to_string() } else { source.title.clone() };
+            let words = match message {
+                Some(number) => tr_f!("From {title}, message {n}", title = title, n = number),
+                None => tr_f!("From {title}", title = title),
+            };
+            acts.push(self.notes_button(format!("assistant-notes-source-{at}"), words, widgets::Kind::Secondary, cx, move |this, window, cx| {
+                this.notes_open_source(agent.clone(), session.clone(), message, window, cx);
+            }));
+        }
+        if editing.is_some() {
+            acts.push(self.notes_button(format!("assistant-notes-edit-save-{at}"), tr!("Save"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_save_edit(window, cx)));
+            acts.push(self.notes_button(format!("assistant-notes-edit-cancel-{at}"), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, window, cx| this.notes_end_edit(window, cx)));
+        } else {
+            if in_reach && one.state == State::Proposed {
+                let keep = id.clone();
+                acts.push(self.notes_button(format!("assistant-notes-keep-{at}"), tr!("Keep"), widgets::Kind::Primary, cx, move |this, _, cx| this.notes_accept(keep.clone(), seen, cx)));
+            }
+            if in_reach && !one.text.contains('\n') {
+                let edit = id.clone();
+                acts.push(self.notes_button(format!("assistant-notes-edit-{at}"), tr!("Edit"), widgets::Kind::Quiet, cx, move |this, window, cx| this.notes_begin_edit(edit.clone(), window, cx)));
+            }
+            // Narrower only: a decision that is for one agent is not offered for another, and an assistant that works with one agent has nothing to narrow it to.
+            if in_reach && one.state == State::Accepted && one.reach == Reach::Project && card.agents.len() > 1 {
+                for agent in &card.agents {
+                    let (narrow, key) = (id.clone(), agent.clone());
+                    acts.push(self.notes_button(
+                        format!("assistant-notes-narrow-{at}-{key}"),
+                        tr_f!("Only for {agent}", agent = agent_name(agent)),
+                        widgets::Kind::Quiet,
+                        cx,
+                        move |this, _, cx| this.notes_narrow(narrow.clone(), seen, key.clone(), cx),
+                    ));
+                }
+            }
+            if in_reach && !one.before.is_empty() {
+                let back = id.clone();
+                acts.push(self.notes_button(format!("assistant-notes-undo-{at}"), tr!("Undo"), widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_undo(back.clone(), seen, cx)));
+            }
+            let words = if one.state == State::Proposed { tr!("Dismiss") } else { tr!("Remove") };
+            let gone = id.clone();
+            acts.push(self.notes_button(format!("assistant-notes-remove-{at}"), words, widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_remove(gone.clone(), seen, cx)));
+        }
+        let row = div()
+            .id(SharedString::from(format!("assistant-notes-row-{at}")))
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(design::XS))
+            .px(px(design::SM))
+            .py(px(design::SM))
+            .bg(design::wash(&theme))
+            .shaped(design::Form::Control)
+            .children(parts)
+            .child(div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts));
+        probe::named(row, move || format!("assistant-notes-row-{at}")).into_any_element()
+    }
+
+    /// One Project of the chips that choose which decisions are shown.
+    fn notes_place_chip(&self, card: &Card, at: usize, name: String, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let id = format!("assistant-notes-place-{at}");
+        let chip = controls::chip(SharedString::from(id.clone()), name, self.theme).on(Tone::Floating).selected(card.at() == at);
+        // The press is the box round the chip's, so that Return and Space on the stop of the Tab key press it as a click does.
+        let stop = self.assistants.stop_of(&id, cx);
+        let boxed = div().id(SharedString::from(format!("{id}-stop"))).flex_none().child(chip).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            this.notes_pick_place(at, window, cx);
+        }));
+        probe::named(controls::key_stop(boxed, &stop, id.clone(), &self.theme), move || id).into_any_element()
+    }
+
+    /// The list of decisions: what the file says where it cannot be written, the Project chips where there are several, the rows or the words that say there are none, and the line to type a new one in.
+    fn notes_decisions_view(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let theme = self.theme;
+        let mut out: Vec<gpui_kit::AnyElement> = Vec::new();
+        if let Some(fault) = card.book.found().forbids_writing() {
+            out.push(Self::notes_line(fault_words(&fault), theme.danger));
+        }
+        if let Found::SetAside(_) = card.book.found() {
+            out.push(Self::notes_line(tr!("The file of the decisions could not be read and was kept beside itself: the list starts empty").to_string(), theme.warn));
+        }
+        if card.count() > 1 {
+            let mut chips: Vec<gpui_kit::AnyElement> = Vec::new();
+            for (at, place) in card.places.iter().enumerate() {
+                chips.push(self.notes_place_chip(card, at, place.name.clone(), cx));
+            }
+            if !card.out_of_reach().is_empty() {
+                chips.push(self.notes_place_chip(card, card.places.len(), tr!("Not allowed any more").to_string(), cx));
+            }
+            out.push(div().flex().flex_wrap().gap(px(design::XS)).children(chips).into_any_element());
+        }
+        let shown = card.shown();
+        if card.count() == 0 {
+            out.push(Self::notes_line(tr!("It is allowed in no Project yet, so nothing can be kept for it: allow one in its settings first").to_string(), theme.text_dim));
+        } else if shown.is_empty() {
+            out.push(Self::notes_line(tr!("Nothing is kept yet. Say it once below, and it is told to this assistant's new work in this Project").to_string(), theme.text_dim));
+        }
+        let rows: Vec<gpui_kit::AnyElement> = shown.iter().enumerate().map(|(at, one)| self.notes_decision(card, at, one, window, cx)).collect();
+        if !rows.is_empty() {
+            out.push(div().id("assistant-notes-list").flex().flex_col().gap(px(design::XS)).children(rows).into_any_element());
+        }
+        out
+    }
+
+    /// The line to type a new decision in, and the button that keeps it. It stands under the list, outside what scrolls, so that it is always where the keyboard is, however many decisions
+    /// there are. There is none where the Project that is shown is one that the assistant may not work in any more.
+    fn notes_new_decision(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        card.project()?;
+        let well = self.notes_well(&card.draft, "assistant-notes-draft", window, cx);
+        let save = self.notes_button("assistant-notes-save".to_string(), tr!("Save decision"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_save_draft(window, cx));
+        Some(div().flex().flex_none().items_center().gap(px(design::SM)).child(div().flex_1().min_w_0().child(well)).child(save).into_any_element())
+    }
+
+    /// The list of what it did: one row for each run or event that was left, and for each what it cost as far as anyone said.
+    fn notes_history_view(&self, card: &Card, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let theme = self.theme;
+        let moment = now();
+        if card.history.is_empty() {
+            return vec![Self::notes_line(tr!("Nothing has run in the background yet").to_string(), theme.text_dim)];
+        }
+        let mut out = vec![Self::notes_line(tr!("A look that finds nothing new asks no model and costs nothing. Spend is only what the agent reported").to_string(), theme.text_dim)];
+        let rows: Vec<gpui_kit::AnyElement> = card
+            .history
+            .iter()
+            .take(MOST_HISTORY)
+            .enumerate()
+            .map(|(at, row)| {
+                let ink = match row.outcome.kind() {
+                    Kind::Worked if row.outcome == Outcome::Running => theme.text_dim,
+                    Kind::Worked => theme.ok,
+                    Kind::WaitingForYou => theme.warn,
+                    Kind::Failed => theme.danger,
+                    Kind::Unchanged | Kind::Unavailable | Kind::Stopped => theme.text_faint,
+                };
+                let what = if row.what.is_empty() { tr!("Background work that was removed").to_string() } else { row.what.clone() };
+                let mut lines = vec![
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(design::SM))
+                        .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(what)))
+                        .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(crate::elapsed::ago((moment - row.at).max(0)))))
+                        .into_any_element(),
+                    Self::notes_line(outcome_words(row.outcome), ink),
+                ];
+                if !row.because.is_empty() {
+                    lines.push(Self::notes_line(row.because.clone(), theme.text_dim));
+                }
+                if row.repeats > 0 {
+                    lines.push(Self::notes_line(tr_n!(row.repeats, "Came {n} more time and was left alone", "Came {n} more times and was left alone"), theme.text_faint));
+                }
+                lines.push(Self::notes_line(spend_words(row.spend), theme.text_faint));
+                // The way back to the Thread of the work, only where it is one of this assistant's, on this Computer.
+                if let Way::Open { agent, session, message } = way_of(&card.base, &card.id, row.source.as_ref(), "") {
+                    lines.push(self.notes_button(
+                        format!("assistant-notes-history-thread-{at}"),
+                        tr!("Open its Thread"),
+                        widgets::Kind::Quiet,
+                        cx,
+                        move |this, window, cx| this.notes_open_source(agent.clone(), session.clone(), message, window, cx),
+                    ));
+                }
+                let boxed = div()
+                    .id(SharedString::from(format!("assistant-notes-history-{at}")))
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(design::XS))
+                    .px(px(design::SM))
+                    .py(px(design::SM))
+                    .bg(design::wash(&theme))
+                    .shaped(design::Form::Control)
+                    .children(lines);
+                probe::named(boxed, move || format!("assistant-notes-history-{at}")).into_any_element()
+            })
+            .collect();
+        out.push(div().id("assistant-notes-history").flex().flex_col().gap(px(design::XS)).children(rows).into_any_element());
+        out
+    }
+
+    /// The card, or nothing while none is open.
+    pub(super) fn render_assistant_notes(&self, size: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let Some(card) = &self.assistants.notes.card else {
+            probe::forget_named("assistant-notes");
+            return None;
+        };
+        let theme = self.theme;
+        let (width, height) = size;
+        let wide = (width - 2.0 * INSET).clamp(0.0, CARD_WIDTH);
+        let top = self.bar_height() + design::LG;
+        let room = (height - top - INSET).max(180.0);
+
+        // Each view is a stop of the Tab key, pressed by Return and Space as by a click.
+        let pick = |view: View, id: &'static str, words: &'static str, cx: &mut Context<Self>| {
+            let segment = controls::segment(id, words, card.view == view, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.notes_pick_view(view, window, cx);
+            }));
+            let stop = self.assistants.stop_of(id, cx);
+            probe::named(controls::key_stop(segment, &stop, id, &theme), || id.to_string())
+        };
+        let views = controls::segmented(theme)
+            .child(pick(View::Decisions, VIEW_STOPS[0], tr!("Decisions"), cx))
+            .child(pick(View::Background, VIEW_STOPS[1], tr!("Background"), cx))
+            .child(pick(View::History, VIEW_STOPS[2], tr!("History"), cx));
+
+        let mut body: Vec<gpui_kit::AnyElement> = match card.view {
+            View::Decisions => self.notes_decisions_view(card, window, cx),
+            View::Background => self.notes_background_view(card, cx),
+            View::History => self.notes_history_view(card, cx),
+        };
+        if let Some(words) = &card.fault {
+            body.push(Self::notes_line(words.clone(), theme.danger));
+        }
+
+        // Where the decisions are kept and who has them come first: the promise that they are the Project's and this assistant's alone is not left to be guessed.
+        let about: Vec<String> = match (card.view, card.places.get(card.at())) {
+            (View::Decisions, Some(place)) => vec![
+                tr_f!("In {project} on this Computer, for this assistant alone", project = place.name),
+                tr!("Only what you say yes to is told to its new work, and it never gives permission to do anything").to_string(),
+            ],
+            (View::Decisions, None) => vec![tr!("Only what you say yes to is told to its new work, and it never gives permission to do anything").to_string()],
+            (View::Background, _) => vec![tr!("What wakes it without you. Nothing runs by itself until you have tried it and turned it on").to_string()],
+            (View::History, _) => vec![tr!("What it did in the background: one row for each run, and for each event that was left").to_string()],
+        };
+        let head = anatomy::head(&theme, card.name.clone(), about.into_iter().map(|line| anatomy::sub(theme.text_dim).child(SharedString::from(line))));
+        // The list is what scrolls. The head, the line of a new decision and the foot keep their places, and the list gives way to them: the cap is a little under what is left, and the frame is
+        // bounded by the window as well, so that the card is inside it however the lines of the head wrap.
+        let scroll = div()
+            .id("assistant-notes-body")
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .gap(px(controls::MD))
+            .overflow_y_scroll()
+            .max_h(px((room - 2.0 * anatomy::SHEET_PAD - 250.0).max(96.0)))
+            .children(body);
+        let scroll = probe::named(scroll, || "assistant-notes-body".to_string());
+        let pinned = if card.view == View::Decisions { self.notes_new_decision(card, window, cx) } else { None };
+
+        let close = self.notes_button("assistant-notes-close".to_string(), tr!("Close"), widgets::Kind::Quiet, cx, |this, window, cx| this.leave_assistant_notes(window, cx));
+        let mut foot: Vec<gpui_kit::AnyElement> = Vec::new();
+        let kept = card.shown().len();
+        if card.view == View::Decisions && card.project().is_some() && kept > 0 {
+            let words = if card.asked_to_clear { tr_n!(kept, "Press again to remove {n} decision", "Press again to remove all {n} decisions") } else { tr!("Clear all").to_string() };
+            foot.push(self.notes_button("assistant-notes-clear".to_string(), words, widgets::Kind::Quiet, cx, |this, _, cx| this.notes_clear(cx)));
+        }
+        foot.push(close);
+
+        let frame = anatomy::sheet_frame(&theme)
+            .absolute()
+            .top(px(top))
+            .left(px(((width - wide) / 2.0).max(0.0)))
+            .w(px(wide))
+            .max_h(px(room))
+            .min_h_0()
+            .p(px(anatomy::SHEET_PAD))
+            .gap(px(controls::MD))
+            // A press on the card is not a press on the pane under it, nor the click away that leaves.
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(head.flex_none())
+            .child(div().flex().flex_none().child(views))
+            .child(scroll)
+            .children(pinned)
+            .child(anatomy::foot(foot).flex_none());
+        Some(
+            div()
+                .id("assistant-notes-layer")
+                // Where the keyboard is, a mode's keys are never heard (`keymap::modes::TEXT_PLACES`).
+                .key_context(modes::ASSISTANT_NOTES)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .track_focus(&card.focus)
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.assistant_notes_key(event, window, cx)))
+                // A click away leaves, and what was typed is not kept.
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.leave_assistant_notes(window, cx)))
+                .child(controls::mount(probe::named(frame, || "assistant-notes".to_string()), "assistant-notes"))
+                .into_any_element(),
+        )
+    }
+}

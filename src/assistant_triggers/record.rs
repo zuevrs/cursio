@@ -194,16 +194,22 @@ pub struct Stand {
 }
 
 impl Stand {
+    /// The four things that `differs` names, as it says them: a window that gives them in another language knows them by these.
+    pub const COMPUTER: &'static str = "the Computer";
+    pub const ACCOUNT: &'static str = "the account the agent is signed in as";
+    pub const AGENT: &'static str = "the agent or the model that does the work";
+    pub const FOLDER: &'static str = "the project's folder";
+
     /// What of this is not what `now` says, in a few words, none where they are the same.
     pub fn differs(&self, now: &Stand) -> Option<&'static str> {
         if self.host != now.host {
-            Some("the Computer")
+            Some(Self::COMPUTER)
         } else if self.account != now.account {
-            Some("the account the agent is signed in as")
+            Some(Self::ACCOUNT)
         } else if self.agent != now.agent || self.model != now.model {
-            Some("the agent or the model that does the work")
+            Some(Self::AGENT)
         } else if self.project != now.project || self.folder != now.folder {
-            Some("the project's folder")
+            Some(Self::FOLDER)
         } else {
             None
         }

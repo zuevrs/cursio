@@ -1,0 +1,86 @@
+//! Where a decision came from, and whether the window may take a person back to it.
+//!
+//! The way back is the link of a Thread that the window already opens (`cursio://thread?agent=..&session=..&message=N`): the agent and the conversation, exactly, and never a name, so that a Thread
+//! with the same name, or the newest one, is never opened in its place. What is asked here comes before that and only says whether to offer it: the conversation has to be one that this
+//! assistant's own bindings have (or the Thread of a task that one of them handed out), on this Computer, and not one of an account or an agent that the assistant was used under before. Where it
+//! is not, nothing is opened and the words say why. That the agent still HAS the session is the window's to find out when the link is pressed, and it says so when it has not.
+
+use super::record::{Decision, Source};
+use crate::assistants::binding::{Binding, Ended};
+use crate::assistants::id::AssistantId;
+use crate::assistants::record::Assistant;
+use crate::assistants::snapshot::Snapshot;
+
+/// What may be done with the place a decision came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// Nothing was kept of where the words came from: they were written for it.
+    Nowhere,
+    /// The Thread is one of this assistant's, on this Computer: it may be opened, by this agent and this conversation only, at this message where there is one.
+    Open { agent: String, session: String, message: Option<u32> },
+    /// The Thread is on another Computer than this one: nothing is opened here in its place.
+    Elsewhere { host: String },
+    /// The Thread is one of an account or an agent that the assistant was used under before: it is not opened as the one in use, and the reason is here.
+    Earlier(Ended),
+    /// The Thread is not one that this assistant has, or the assistant is gone: nothing is opened.
+    NotYours,
+}
+
+/// What to do with the place of `decision`, as the assistants are now; `here` is the name of this Computer as the assistants say it (empty for the one that the window is on).
+pub fn way(assistants: &Snapshot, decision: &Decision, here: &str) -> Way {
+    let Some(source) = &decision.source else { return Way::Nowhere };
+    match binding_of(assistants, &decision.owner, source, here) {
+        Err(other) => other,
+        Ok(binding) if binding.project != decision.project => Way::NotYours,
+        Ok(binding) => opened(binding, source),
+    }
+}
+
+/// The same for a place that is not a decision's but a row of the history's: it has to be a conversation or a task of `owner`, in whichever Project that assistant has it.
+pub fn way_of(assistants: &Snapshot, owner: &AssistantId, source: Option<&Source>, here: &str) -> Way {
+    let Some(source) = source else { return Way::Nowhere };
+    match binding_of(assistants, owner, source, here) {
+        Err(other) => other,
+        Ok(binding) => opened(binding, source),
+    }
+}
+
+/// The binding of `owner` that has the conversation (or the task) of `source`, or the way that says why none does.
+fn binding_of<'a>(assistants: &'a Snapshot, owner: &AssistantId, source: &Source, here: &str) -> Result<&'a Binding, Way> {
+    if assistants.get(owner).is_none() {
+        return Err(Way::NotYours);
+    }
+    if source.host != here {
+        return Err(Way::Elsewhere { host: source.host.clone() });
+    }
+    let found = match &source.task {
+        Some(task) => owner_of_task(assistants, task),
+        None => owner_of_conversation(assistants, &source.host, &source.agent, &source.thread),
+    };
+    match found {
+        Some((assistant, binding)) if &assistant.id == owner => Ok(binding),
+        _ => Err(Way::NotYours),
+    }
+}
+
+/// What a binding of the right owner allows: a conversation of an account or an agent that the assistant was used under before is not opened as the one in use.
+fn opened(binding: &Binding, source: &Source) -> Way {
+    if let Some(retired) = binding.retired
+        && matches!(retired.why, Ended::Replaced | Ended::AccountGone | Ended::AgentChanged)
+    {
+        return Way::Earlier(retired.why);
+    }
+    Way::Open { agent: source.agent.clone(), session: source.thread.clone(), message: source.message }
+}
+
+/// The assistant and the binding that have the conversation `conversation` of `agent` on the Computer `host`, one that ended too.
+fn owner_of_conversation<'a>(assistants: &'a Snapshot, host: &str, agent: &str, conversation: &str) -> Option<(&'a Assistant, &'a Binding)> {
+    assistants.all().iter().find_map(|one| {
+        one.bindings.iter().find(|have| have.who.host == host && have.who.agent == agent && have.conversation.as_deref() == Some(conversation)).map(|have| (one, have))
+    })
+}
+
+/// The assistant and the binding that the task `task` was given in, one that ended too.
+fn owner_of_task<'a>(assistants: &'a Snapshot, task: &str) -> Option<(&'a Assistant, &'a Binding)> {
+    assistants.all().iter().find_map(|one| one.bindings.iter().find(|have| have.tasks.iter().any(|given| given.id == task)).map(|have| (one, have)))
+}

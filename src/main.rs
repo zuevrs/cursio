@@ -41,9 +41,8 @@ mod assistant_hand;
 mod assistant_grants;
 // The work that an assistant hands to another agent, and the file it is kept in (`assistant_tasks.rs`).
 mod assistant_tasks;
-// What wakes an assistant to work in the background, and the file that the wakes are kept in (`assistant_triggers.rs`). Nothing in the window asks for it yet, so the window's own build leaves it out; the
-// session server and the tests build it, and what asks for it first in the window takes the gate off.
-#[cfg(any(test, not(feature = "gui")))]
+// The local assistant card and the session server share the decision and trigger records.
+mod assistant_memory;
 mod assistant_triggers;
 // The assistants a person keeps, and the file they are kept in (`assistants.rs`): the window's sheet, the sidebar lines and the `@` of a Thread read them, and the session server builds them too.
 mod assistants;

@@ -11705,3 +11705,133 @@ Unsaved changes in {name} are kept. Choose Edit here to go on.	Несохран�
 # src/workspace/card/changes_filter.rs
 Only files	Только файлы
 Changed in this Thread	Изменено в этом Треде
+
+# What an assistant keeps in mind and what it did: its decisions, what wakes it in the background, and its history, on one card
+A decision can be made narrower and never wider: write it again for more	Решение можно сузить, но не расширить: чтобы оно действовало шире, запишите его заново
+A look that finds nothing new asks no model and costs nothing. Spend is only what the agent reported	Проверка, которая не находит ничего нового, не обращается к модели и ничего не стоит. Расход — только то, что сообщил агент
+A new decision could not be told from the others on this Computer	Новое решение не удалось отличить от других на этом Компьютере
+A request may have been made, and its cost was not reported	Запрос мог быть сделан, а его стоимость не сообщили
+A run of it is going or waits for your yes	Его запуск идёт или ждёт вашего «да»
+A run you ask for may start now, and may cost a request	Запуск, который вы запросите, может начаться сейчас и может стоить одного запроса
+Background work that was removed	Фоновая работа, которую удалили
+It is not known whether it started, so it is not started again by itself	Неизвестно, начался ли запуск, поэтому сам он заново не запускается
+Check once now	Проверить один раз сейчас
+Decisions	Решения
+Dismissed	Отклонено
+From a Thread of an account it had before: it is not opened as the one in use	Из Треда прежней учётной записи: он не открывается как действующий
+From a Thread of the agent it had before: it is not opened as the one in use	Из Треда прежнего агента: он не открывается как действующий
+From a Thread on another Computer: it is not opened here	Из Треда на другом Компьютере: здесь он не открывается
+It is allowed in no Project yet, so nothing can be kept for it: allow one in its settings first	Он пока не разрешён ни в одном Проекте, поэтому сохранить для него нечего: сначала разрешите Проект в его настройках
+It is on: it runs by itself only for an event that passed every check	Он включён: сам он запускается только при событии, прошедшем все проверки
+It is over: nothing runs	Он завершён: ничего не запускается
+It may change files, in a Worktree of its own and never in the Project's folder	Он может менять файлы, но только в своём Рабочем дереве, а не в папке Проекта
+It only reads: it changes no file	Он только читает: ни один файл не меняется
+It was changed somewhere else meanwhile: the list is read again, look at it and try once more	Тем временем это изменили в другом месте: список прочитан заново, посмотрите на него и попробуйте ещё раз
+It was not tried as it is now: try it once, look at what it did, then turn it on	Его не пробовали в нынешнем виде: запустите один раз, посмотрите, что он сделал, и затем включите
+Its Thread is not one of this assistant's, so nothing is opened	Этот Тред не принадлежит этому ассистенту, поэтому ничего не открывается
+Left without a run	Оставлено без запуска
+Limits count runs and never money. What a run cost is only what the agent reported, and not reported is not none	Лимиты считают запуски, а не деньги. Стоимость запуска — только то, что сообщил агент, а «не сообщили» не значит «ноль»
+No moment is left	Больше нет моментов запуска
+No request has been made yet, so nothing has been spent	Запросов пока не было, поэтому ничего не потрачено
+No request was made, so nothing was spent	Запрос не делался, поэтому ничего не потрачено
+Not allowed any more	Больше не разрешено
+Not run: Cursio could not look	Не запущено: Cursio не смог проверить
+Not run: a limit of runs was used	Не запущено: лимит запусков исчерпан
+Not run: more came than one run covers	Не запущено: пришло больше, чем покрывает один запуск
+Not run: the Computer was off or asleep	Не запущено: Компьютер был выключен или спал
+Not run: the agent could not be used	Не запущено: агентом нельзя было воспользоваться
+Not run: the assistant may not work here	Не запущено: ассистенту здесь работать нельзя
+Not run: the budget was spent	Не запущено: бюджет исчерпан
+Not run: the last run was not over	Не запущено: прошлый запуск ещё не закончился
+Not run: there was no network	Не запущено: не было сети
+Not run: what it runs as had changed	Не запущено: изменилось то, от чьего имени он работает
+Nothing changed	Ничего не изменилось
+Nothing changed, so nothing was run	Ничего не изменилось, поэтому ничего не запускалось
+Nothing has run in the background yet	В фоне пока ничего не запускалось
+Nothing is kept yet. Say it once below, and it is told to this assistant's new work in this Project	Пока ничего не сохранено. Скажите это один раз ниже, и это будут сообщать новой работе этого ассистента в этом Проекте
+Nothing runs by itself until you have tried it once and turned it on	Сам он ничего не запускает, пока вы не попробовали его один раз и не включили
+Nothing runs by itself while it is paused	Пока он на паузе, сам он ничего не запускает
+Nothing wakes this assistant in the background yet	В фоне этого ассистента пока ничто не будит
+On, and nothing has happened yet	Включён, пока ничего не происходило
+Only what you say yes to is told to its new work, and it never gives permission to do anything	Новой работе сообщают только то, на что вы сказали «да», и это никогда не даёт разрешения что-либо делать
+Open its Thread	Открыть его Тред
+Out of reach: the assistant is not allowed in its Project any more	Недоступно: ассистенту больше не разрешён его Проект
+Out of reach: the assistant is put away	Недоступно: ассистент убран
+Over	Завершён
+Paused after three failed runs	На паузе после трёх неудачных запусков
+Paused by you	На паузе по вашей просьбе
+Paused: the assistant may not work here any more	На паузе: ассистенту больше нельзя здесь работать
+Paused: too many files to look at	На паузе: слишком много файлов для проверки
+Paused: what it runs as has changed	На паузе: изменилось то, от чьего имени он работает
+Removed	Убрано
+Save decision	Сохранить решение
+Say it once, in a few words	Скажите один раз, в нескольких словах
+That decision is not there any more: it may have been removed	Этого решения больше нет: возможно, его убрали
+That one is not there any more: it may have been deleted	Этого больше нет: возможно, его удалили
+The Computer was asleep	Компьютер спал
+The agent did not report what the runs cost, and that is not the same as nothing	Агент не сообщил, сколько стоили запуски, а это не то же самое, что «ничего»
+The assistant is not allowed in that Project	Ассистенту этот Проект не разрешён
+The assistant is put away: bring it back first	Ассистент убран: сначала верните его
+The decisions hold more than Cursio keeps: remove some first	Решений больше, чем хранит Cursio: сначала уберите часть
+The file of the decisions could not be read and was kept beside itself: the list starts empty	Файл решений не удалось прочитать, и он сохранён рядом как есть: список начинается пустым
+There are as many decisions here as Cursio keeps: remove some first	Решений здесь столько, сколько хранит Cursio: сначала уберите часть
+There is no such assistant: it may have been let go of	Такого ассистента нет: возможно, он удалён
+There was no network	Не было сети
+These decisions were saved by a newer Cursio and are left as they are until it is back	Эти решения сохранил более новый Cursio, и они остаются как есть, пока он не вернётся
+Took longer than it may	Шёл дольше, чем разрешено
+Took too long	Шёл слишком долго
+Tried as it is. Nothing runs by itself until you turn it on	Пробный запуск был. Сам он ничего не запускает, пока вы его не включите
+Try once	Попробовать один раз
+Waiting for your yes: nothing is told to anyone until you say yes	Ждёт вашего «да»: пока вы не согласитесь, никому ничего не сообщается
+What it did in the background: one row for each run, and for each event that was left	Что он делал в фоне: по строке на каждый запуск и на каждое событие, оставленное без запуска
+What to keep	Что сохранить
+What wakes it without you. Nothing runs by itself until you have tried it and turned it on	Что будит его без вас. Сам он ничего не запускает, пока вы не попробовали и не включили
+Written here	Записано здесь
+a Thread	Треда
+the Computer	Компьютер
+the Project's folder	папка Проекта
+the account the agent is signed in as	учётная запись, под которой вошёл агент
+the agent or the model that does the work	агент или модель, которые выполняют работу
+the clock	часы
+the content of the files	содержимое файлов
+the last run	прошлый запуск
+the limits	лимиты
+the news	новости
+on this Computer	на этом Компьютере
+who it runs as	от чьего имени он работает
+A run you ask for cannot start now: {why}	Запуск, который вы запросите, сейчас не начнётся: {why}
+Failed runs in a row: {n} of {most}. At {most} it pauses by itself	Неудачных запусков подряд: {n} из {most}. При {most} он сам встанет на паузу
+From {title}, message {n}	Из {title}, сообщение {n}
+In {project} on this Computer, for this assistant alone	В Проекте {project} на этом Компьютере, только для этого помощника
+It cannot run now: {why}	Сейчас он не может запуститься: {why}
+What it was turned on for has changed: {what}	Изменилось то, для чего вы его включили: {what}
+Last: {what}, {when}	Последнее: {what}, {when}
+Looked at without a model: {checks}. Only an event that passes all of them may ask one	Без модели проверяется: {checks}. К модели может обратиться только событие, прошедшее все проверки
+Looks at the files {glob} about every {every} while Cursio is open, and counts a change once they stay as they are for {debounce}	Смотрит на файлы {glob} примерно каждые {every}, пока открыт Cursio, и считает изменение, когда они остаются прежними {debounce}
+News on GitHub: {event}	Новости на GitHub: {event}
+Next, in the time zone of this Computer: {times}	Ближайшие запуски, по часовому поясу этого Компьютера: {times}
+Next: {times}	Ближайшие запуски: {times}
+Only for {agent}	Только для {agent}
+Reported for {runs} of {all} runs: cost {cost}	Сообщено по {runs} из {all} запусков: стоимость {cost}
+Reported for {runs} of {all} runs: {tokens} tokens, cost {cost}	Сообщено по {runs} из {all} запусков: токенов {tokens}, стоимость {cost}
+Reported for {runs} of {all} runs: {tokens} tokens; the cost was not reported	Сообщено по {runs} из {all} запусков: токенов {tokens}; стоимость не сообщили
+Reported: cost {cost}	Сообщено: стоимость {cost}
+Reported: {tokens} tokens, cost {cost}	Сообщено: токенов {tokens}, стоимость {cost}
+Reported: {tokens} tokens; the cost was not reported	Сообщено: токенов {tokens}; стоимость не сообщили
+Runs as {agent} {computer}, in {folder}	Работает как {agent} {computer}, в папке {folder}
+Runs as {agent}, account {account}, {computer}, in {folder}	Работает как {agent}, учётная запись {account}, {computer}, в папке {folder}
+on {host}	на {host}
+Runs going now: {a} of {am} for this one, {b} of {bm} for the assistant, {c} of {cm} in all	Запусков идёт сейчас: {a} из {am} у этого, {b} из {bm} у ассистента, {c} из {cm} всего
+Runs in the last day: {a} of {am} for this one, {b} of {bm} for the assistant, {c} of {cm} in all	Запусков за последние сутки: {a} из {am} у этого, {b} из {bm} у ассистента, {c} из {cm} всего
+The decision could not be saved: {why}	Решение не удалось сохранить: {why}
+The file of the decisions could not be read: {why}	Файл решений не удалось прочитать: {why}
+Came {n} more time and was left alone	Пришло ещё {n} раз и оставлено без запуска	Пришло ещё {n} раза и оставлено без запуска	Пришло ещё {n} раз и оставлено без запуска
+Press again to remove {n} decision	Нажмите ещё раз, чтобы убрать {n} решение	Нажмите ещё раз, чтобы убрать {n} решения	Нажмите ещё раз, чтобы убрать {n} решений
+Removed {n} decision	Убрано решений: {n}	Убрано решений: {n}	Убрано решений: {n}
+Removed. {n} earlier Thread was told it, and what an agent was told stays in its own history	Убрано. Раньше об этом уже сообщали в Тредах: {n}. То, что сообщили агенту, остаётся в его собственной истории	Убрано. Раньше об этом уже сообщали в Тредах: {n}. То, что сообщили агенту, остаётся в его собственной истории	Убрано. Раньше об этом уже сообщали в Тредах: {n}. То, что сообщили агенту, остаётся в его собственной истории
+The same event came {n} more time and was left alone	То же событие пришло ещё {n} раз и осталось без запуска	То же событие пришло ещё {n} раза и осталось без запуска	То же событие пришло ещё {n} раз и осталось без запуска
+{n} event was left without a run	{n} событие оставлено без запуска	{n} события оставлены без запуска	{n} событий оставлено без запуска
+{n} moment passed while the Computer was off or asleep: nothing was run for it	{n} момент прошёл, пока Компьютер был выключен или спал: для него ничего не запускалось	{n} момента прошли, пока Компьютер был выключен или спал: для них ничего не запускалось	{n} моментов прошли, пока Компьютер был выключен или спал: для них ничего не запускалось
+{n} run did not report its cost, and that is not the same as nothing	{n} запуск не сообщил свою стоимость, а это не то же самое, что «ничего»	{n} запуска не сообщили свою стоимость, а это не то же самое, что «ничего»	{n} запусков не сообщили свою стоимость, а это не то же самое, что «ничего»
+The card is not open	Карточка не открыта
+Nothing wakes an assistant in this window yet	В этом окне ассистентов пока ничто не будит
