@@ -1,0 +1,284 @@
+//! A result of a helper that is looked at again after the work went on (`workspace/delegate/evidence.rs`): the helper was followed up, its Worktree moved, its Thread was put in another conversation or
+//! came back from a session that stopped short, a file was taken away, or Cursio started again. What stands under a result is of its own task, Worktree and Thread as they are when it is looked at, and
+//! nothing of another round, another conversation or another project takes its place. Real git repositories in folders of the test's own are read; the helpers are stand-ins that write down what they
+//! were asked, so that no agent is started, no check is run and nothing is sent anywhere.
+
+use super::*;
+use crate::assistant_tasks::evidence::{Cause, Verdict};
+
+/// An answer that was cut where the words were too many (`Report::cut`): its last sentence is not whole.
+const CUT: &str = "Changed the parser. All tests pass. The unit suite passed on linux but the integration tests […]";
+
+/// A command that the Thread of a helper began.
+fn began(call: &str, command: &str) -> Event {
+    Event::ToolBegan { id: call.into(), title: command.into(), kind: "execute".into(), parent: None, agent: None, args: None }
+}
+
+/// The pane that has the keys in the tab that is in front.
+fn front(cx: &mut TestAppContext, world: &World) -> PaneId {
+    cx.update(|cx| {
+        let ws = world.ws.read(cx);
+        ws.tabs[ws.active].focused
+    })
+}
+
+/// The tab of Mira's Thread is put in front.
+fn to_mira(cx: &mut TestAppContext, world: &World) {
+    cx.update(|cx| world.ws.update(cx, |ws, _| ws.active = 0));
+}
+
+/// Cursio starts again: the window knows nothing of what it looked at, and the records are what there is.
+fn restart(cx: &mut TestAppContext, world: &World) {
+    cx.update(|cx| {
+        world.ws.update(cx, |ws, _| {
+            let (stores, doors, health) = (ws.delegate.stores.clone(), ws.delegate.doors.clone(), ws.delegate.health.clone());
+            let mut fresh = Delegate::new(stores.people.clone());
+            fresh.stores = stores;
+            fresh.doors = doors;
+            fresh.health = health;
+            ws.delegate = fresh;
+        })
+    });
+}
+
+/// A second project, a repository of its own that holds the file names that the world's holds (`src/parser.rs`), and a Worktree of it called `name`: the commit it was made from, and its folder. None where
+/// git is not here.
+fn other_project(world: &World, name: &str) -> Option<(String, PathBuf)> {
+    let root = crate::testkit::scratch::fresh_project(&format!("evidence-project-{}", world.tag));
+    git(&root, &["init", "-q", "-b", "main"])?;
+    std::fs::create_dir_all(root.join("src")).ok()?;
+    std::fs::write(root.join("src/parser.rs"), "fn parse() {}\n").ok()?;
+    git(&root, &["add", "-A"])?;
+    git(&root, &["commit", "-q", "-m", "first"])?;
+    let base = git(&root, &["rev-parse", "HEAD"])?;
+    let path = crate::testkit::scratch::fresh(&format!("evidence-project-trees-{}", world.tag)).join(name);
+    git(&root, &["worktree", "add", "-q", "-b", &format!("cursio/{name}"), &path.to_string_lossy(), "HEAD"])?;
+    Some((base, crate::os_fs::canonical(&path).ok()?))
+}
+
+/// The file that a press on the row `name` of the result `told` of the helper in `pane` opens, with the viewer put away first: none where nothing was opened.
+fn opened(cx: &mut TestAppContext, world: &World, pane: PaneId, told: &Evidenced, name: &str) -> Option<PathBuf> {
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.preview_close(window, cx));
+    let spot = told.result.details.files.rows.iter().find(|row| row.change.path == name).expect("the result names the file").link.clone();
+    asks(cx, world, MINE, EvidenceAct::Go { pane, spot });
+    cx.update(|cx| world.ws.read(cx).preview_path())
+}
+
+#[gpui_kit::test]
+fn the_answer_to_a_follow_up_stands_from_its_own_first_look_and_not_from_where_the_round_before_it_stood(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "evidence-round");
+    let Some((base, trees)) = worktrees(&world, &["only"]) else { return println!("SKIPPED: git is not here") };
+    let op = begin_by_press(cx, &world, "Check the parser");
+    put_in(&file, &op, "only", &trees[0], &base);
+    std::fs::write(trees[0].join("a.txt"), "one\n").expect("a file");
+    ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Three inputs fail.");
+    let first = told_of(cx, &world, CHILD).expect("a line");
+    assert!(!matches!(first.result.summary.standing, Standing::Stale { .. }), "the first answer stands as it was seen: {:?}", first.result.summary.standing);
+
+    // The helper is followed up and works on, as it was asked to: its Worktree is not where the first answer left it, and the answer to the follow-up is a result of its own.
+    std::fs::write(trees[0].join("a.txt"), "one\ntwo\nthree\n").expect("a file");
+    std::fs::write(trees[0].join("b.txt"), "four\n").expect("a file");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-b", "Fixed.");
+    let second = told_of(cx, &world, CHILD).expect("a line");
+    let mut paths = paths_of(&second);
+    paths.sort();
+    assert_eq!((second.said.as_str(), paths), ("Fixed.", vec!["a.txt".to_string(), "b.txt".to_string()]), "the line is of the new answer and the files are the Worktree's as it stands now");
+    assert!(
+        !matches!(second.result.summary.standing, Standing::Stale { .. }),
+        "the Worktree that the helper was asked to move on is not an answer that is out of date: {:?}",
+        second.result.summary.standing
+    );
+
+    // From there on it is judged as any result is: a file that comes after it makes it out of date.
+    std::fs::write(trees[0].join("c.txt"), "five\n").expect("a file");
+    asks(cx, &world, MINE, EvidenceAct::Look(CHILD));
+    let later = told_of(cx, &world, CHILD).expect("a line");
+    assert!(matches!(later.result.summary.standing, Standing::Stale { .. }), "{:?}", later.result.summary.standing);
+}
+
+#[gpui_kit::test]
+fn a_command_that_nobody_told_the_end_of_has_no_result_told_and_only_one_that_a_person_stopped_was_not_run(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "evidence-no-end");
+    let Some((base, trees)) = worktrees(&world, &["only"]) else { return println!("SKIPPED: git is not here") };
+    let op = begin_by_press(cx, &world, "Check the parser");
+    put_in(&file, &op, "only", &trees[0], &base);
+    std::fs::write(trees[0].join("a.txt"), "one\n").expect("a file");
+    // The Thread of the helper came back from its session, which stopped in the middle of a command: nobody told how that one ended. Another command was stopped by a person, and that is said.
+    hears(cx, &world, CHILD, &[began("call-a", "cargo test --release"), Event::Resumed { loaded: true, told: 1 }]);
+    let stopped = Event::ToolEnded { id: "call-b".into(), title: "cargo clippy".into(), ok: false, details: Vec::new(), stopped: true };
+    hears(cx, &world, CHILD, &[began("call-b", "cargo clippy"), stopped]);
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Stopped before the end.");
+
+    let told = told_of(cx, &world, CHILD).expect("a line");
+    let checks = &told.result.summary.checks;
+    assert_eq!((checks.unknown, checks.not_run), (1, 1), "no word of how a command ended is not a word that it was not run: {checks:?}");
+    assert_eq!(checks.passed + checks.failed, 0, "and it is no pass and no failure either");
+
+    // A word that comes after it is taken: the command ended, and the next look says what it ended with.
+    let ended = Event::ToolEnded { id: "call-a".into(), title: "cargo test --release".into(), ok: true, details: vec![Detail::Exit(0)], stopped: false };
+    hears(cx, &world, CHILD, &[ended]);
+    asks(cx, &world, MINE, EvidenceAct::Look(CHILD));
+    let now = told_of(cx, &world, CHILD).expect("a line");
+    let checks = &now.result.summary.checks;
+    assert_eq!((checks.passed, checks.unknown, checks.not_run), (1, 0, 1), "{checks:?}");
+}
+
+#[gpui_kit::test]
+fn after_a_restart_a_result_that_is_told_is_looked_at_from_the_record_the_worktree_and_the_thread_as_they_come_back(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "evidence-restart");
+    let Some((base, trees)) = worktrees(&world, &["only"]) else { return println!("SKIPPED: git is not here") };
+    let op = begin_by_press(cx, &world, "Check the parser");
+    put_in(&file, &op, "only", &trees[0], &base);
+    std::fs::write(trees[0].join("a.txt"), "one\n").expect("a file");
+    ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Three inputs fail.");
+    assert!(told_of(cx, &world, CHILD).is_some(), "the result was looked at before");
+
+    // Cursio starts again. Nothing of what was looked at is kept, and nothing of it is made up: a result that was told before gets no line until it is told again (not supported).
+    restart(cx, &world);
+    assert!(told_of(cx, &world, CHILD).is_none(), "no line is held for a result that was told before the restart");
+    assert_eq!(cx.update(|cx| world.ws.read(cx).delegate_evidence_held()), 0, "and no result of it");
+
+    // The session of the helper is told again and stops in the middle of the command that it ran last, so nobody tells how that one ended. The answer that the record holds was cut, and was made a
+    // good while before the file that the Worktree holds now.
+    let hello = Event::Hello { who: "Codex".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some("child-1".into()) };
+    hears(cx, &world, CHILD, &[Event::Reset, hello, began("call-b", "cargo test --release"), Event::Resumed { loaded: true, told: 2 }]);
+    let (at, link) = (world.stores.tasks.now(), serde_json::to_value(link_of(&world, &op)).expect("a link"));
+    write_task(&file, &op, |task| {
+        task["report"] = serde_json::json!({ "kind": "result", "text": CUT, "at": at - 100, "link": link, "cut": true });
+    });
+    deliver(cx, &world, None, &op, "Check the parser", "report-b", CUT);
+
+    let told = told_of(cx, &world, CHILD).expect("a result that is told after the restart is looked at");
+    let (checks, claims) = (&told.result.summary.checks, &told.result.details.claims);
+    assert_eq!((checks.unknown, checks.not_run, checks.failed), (1, 0, 0), "the command that the session stopped in is no result told, and the Thread that was before the restart is not counted: {checks:?}");
+    assert_eq!(claims.len(), 1, "only the whole sentences of an answer that was cut are read for what it claims: {claims:?}");
+    assert_eq!(claims[0].verdict, Verdict::Unsupported, "and what a command with no told end says is not a pass");
+    assert_eq!(paths_of(&told), ["a.txt"], "the files are the Worktree's as it is");
+    let Standing::Stale { causes } = &told.result.summary.standing else { panic!("a file written after the answer was made: {:?}", told.result.summary.standing) };
+    assert!(causes.contains(&Cause::Edited), "the time of the answer is the one thing that tells it: {causes:?}");
+}
+
+#[gpui_kit::test]
+fn two_projects_that_name_the_same_file_and_the_same_call_keep_each_result_to_its_own_worktree_and_thread(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "evidence-roots");
+    let Some((base_a, trees)) = worktrees(&world, &["first"]) else { return println!("SKIPPED: git is not here") };
+    let Some((base_b, tree_b)) = other_project(&world, "first") else { return println!("SKIPPED: git is not here") };
+    let tree_a = trees[0].clone();
+    let one = begin_by_press(cx, &world, "First check");
+    let two = begin_by_press(cx, &world, "Second check");
+    put_in(&file, &one, "first", &tree_a, &base_a);
+    put_in(&file, &two, "first", &tree_b, &base_b);
+    std::fs::write(tree_a.join("src/parser.rs"), "fn parse() {}\nfn one() {}\n").expect("a file");
+    std::fs::write(tree_b.join("src/parser.rs"), "fn parse() {}\nfn one() {}\nfn two() {}\nfn three() {}\n").expect("a file");
+    ran(cx, &world, CHILD, "call-1", "cargo test --release", Some(101));
+    ran(cx, &world, SECOND, "call-1", "cargo test --release", None);
+    deliver(cx, &world, Some(&file), &one, "First check", "report-a", "The first is done.");
+    deliver(cx, &world, Some(&file), &two, "Second check", "report-b", "The second is done.");
+
+    let (first, second) = (told_of(cx, &world, CHILD).expect("a line"), told_of(cx, &world, SECOND).expect("a line"));
+    assert_eq!((paths_of(&first), paths_of(&second)), (vec!["src/parser.rs".to_string()], vec!["src/parser.rs".to_string()]), "the same name in both");
+    assert_eq!((Path::new(&first.result.binding.path), Path::new(&second.result.binding.path)), (tree_a.as_path(), tree_b.as_path()), "each result is of its own Worktree");
+    assert_eq!((first.result.summary.files.added, second.result.summary.files.added), (1, 3), "and holds what that one holds");
+    let (a, b) = (&first.result.summary.checks, &second.result.summary.checks);
+    assert_eq!((a.failed, a.unknown, b.failed, b.unknown), (1, 0, 0, 1), "each has the command of its own Thread, though the call has the same name in both");
+
+    // The same place is named by both results, and the file that it leads to is the one of the row that it is pressed under.
+    assert_eq!(opened(cx, &world, CHILD, &first, "src/parser.rs"), Some(tree_a.join("src/parser.rs")));
+    assert_eq!(opened(cx, &world, SECOND, &second, "src/parser.rs"), Some(tree_b.join("src/parser.rs")));
+
+    // A command is found by the Thread that ran it: a press that is for the other's, with the same name of the call, is not made.
+    let output = |told: &Evidenced| told.result.details.checks.rows[0].output.clone().expect("the card of the command");
+    let (out_a, out_b) = (output(&first), output(&second));
+    assert_ne!(out_a, out_b, "the Thread is a part of the place");
+    to_mira(cx, &world);
+    let before = front(cx, &world);
+    for (pane, spot) in [(CHILD, out_b.clone()), (SECOND, out_a)] {
+        asks(cx, &world, MINE, EvidenceAct::Go { pane, spot });
+        assert_eq!(front(cx, &world), before, "a command of another Thread brings nothing forward");
+    }
+    asks(cx, &world, MINE, EvidenceAct::Go { pane: SECOND, spot: out_b });
+    assert_eq!(front(cx, &world), SECOND, "and the command of the Thread that ran it comes forward");
+}
+
+#[gpui_kit::test]
+fn an_earlier_claim_that_is_opened_after_the_worktree_moved_on_and_the_thread_was_recycled_takes_nothing_of_the_new_one(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "evidence-recycled");
+    let Some((base, trees)) = worktrees(&world, &["only"]) else { return println!("SKIPPED: git is not here") };
+    let op = begin_by_press(cx, &world, "Check the parser");
+    put_in(&file, &op, "only", &trees[0], &base);
+    std::fs::write(trees[0].join("a.txt"), "one\n").expect("a file");
+    ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "All tests pass.");
+    let first = told_of(cx, &world, CHILD).expect("a line");
+    assert!(matches!(first.result.details.claims[0].verdict, Verdict::Contradicted { .. }), "the command that failed is what the claim is held against: {:?}", first.result.details.claims);
+
+    // The Worktree moves on (a commit, and a file after it), and the pane of the helper holds another conversation now, in which a command passed.
+    git(&trees[0], &["add", "-A"]).expect("staged");
+    git(&trees[0], &["commit", "-q", "-m", "more"]).expect("committed");
+    std::fs::write(trees[0].join("b.txt"), "two\n").expect("a file");
+    let hello = Event::Hello { who: "Codex".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some("another-conversation".into()) };
+    hears(cx, &world, CHILD, &[Event::Reset, hello]);
+    ran(cx, &world, CHILD, "call-z", "cargo test --release", Some(0));
+
+    // The earlier claim is opened now: the line is of the answer that was told, and what stands is what is true now.
+    asks(cx, &world, MINE, EvidenceAct::Look(CHILD));
+    let now = told_of(cx, &world, CHILD).expect("a line");
+    assert_eq!(now.said, "All tests pass.", "the row says what it said");
+    let Standing::Stale { causes } = &now.result.summary.standing else { panic!("the Worktree moved on: {:?}", now.result.summary.standing) };
+    assert!(causes.iter().any(|cause| matches!(cause, Cause::Revision { .. })), "and the line says that it stands on another commit: {causes:?}");
+    assert!(now.result.summary.gaps.iter().any(|gap| matches!(gap, Gap::ThreadMismatch { .. })), "and that the Thread is not the task's: {:?}", now.result.summary.gaps);
+    assert_eq!((now.result.summary.checks.passed, now.result.summary.checks.failed), (0, 0), "no command of the Thread that stands there now is counted, and none of the Thread that was there before");
+    assert!(now.result.details.checks.rows.is_empty(), "and none is listed");
+    assert_eq!(now.result.details.claims[0].verdict, Verdict::Unsupported, "so the claim is held against nothing, and is not called true by a pass that was not the task's");
+
+    // A press for a command that the earlier look named, or for the one of the Thread that stands there now, is not made. A file that the result names still opens, from the Worktree of the task.
+    to_mira(cx, &world);
+    for (thread, call) in [("child-1", "call-a"), ("another-conversation", "call-z")] {
+        let spot = Spot::Output { thread: thread.into(), call: call.into() };
+        asks(cx, &world, MINE, EvidenceAct::Go { pane: CHILD, spot });
+        assert_eq!(front(cx, &world), MINE, "a command of {thread} is not the result's");
+    }
+    assert_eq!(opened(cx, &world, CHILD, &now, "a.txt"), Some(trees[0].join("a.txt")));
+}
+
+#[gpui_kit::test]
+fn a_file_that_was_taken_away_or_replaced_after_the_look_is_not_opened_for_the_result_that_named_it(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "evidence-replaced");
+    let Some((base, trees)) = worktrees(&world, &["first", "second"]) else { return println!("SKIPPED: git is not here") };
+    let one = begin_by_press(cx, &world, "First check");
+    let two = begin_by_press(cx, &world, "Second check");
+    put_in(&file, &one, "first", &trees[0], &base);
+    put_in(&file, &two, "second", &trees[1], &base);
+    for name in ["gone.txt", "link.txt", "folder.txt", "kept.txt"] {
+        std::fs::write(trees[0].join(name), "of the first\n").expect("a file");
+    }
+    std::fs::write(trees[1].join("link.txt"), "of the second\n").expect("a file");
+    deliver(cx, &world, Some(&file), &one, "First check", "report-a", "The first is done.");
+    deliver(cx, &world, Some(&file), &two, "Second check", "report-b", "The second is done.");
+    let (first, second) = (told_of(cx, &world, CHILD).expect("a line"), told_of(cx, &world, SECOND).expect("a line"));
+    assert_eq!(opened(cx, &world, CHILD, &first, "kept.txt"), Some(trees[0].join("kept.txt")), "a file that is where the result said it is opens");
+    assert_eq!(opened(cx, &world, SECOND, &second, "link.txt"), Some(trees[1].join("link.txt")), "and the other task's file of the same name is the other task's");
+
+    // Between the look and the press a file is taken away, and another is put in its place by a folder. What the result named is not what the Worktree holds, and nothing is opened.
+    std::fs::remove_file(trees[0].join("gone.txt")).expect("the file goes");
+    std::fs::remove_file(trees[0].join("folder.txt")).expect("the file goes");
+    std::fs::create_dir(trees[0].join("folder.txt")).expect("a folder");
+    for name in ["gone.txt", "folder.txt"] {
+        assert_eq!(opened(cx, &world, CHILD, &first, name), None, "{name} is no file of that Worktree any more");
+    }
+    // A link that leads to the file of the other task, which has the same name, is not followed.
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(trees[0].join("link.txt")).expect("the file goes");
+        std::os::unix::fs::symlink(trees[1].join("link.txt"), trees[0].join("link.txt")).expect("a link");
+        assert_eq!(opened(cx, &world, CHILD, &first, "link.txt"), None, "the file of another task does not stand in for the first's");
+    }
+    assert_eq!(opened(cx, &world, CHILD, &first, "kept.txt"), Some(trees[0].join("kept.txt")), "a file that is still there opens as before");
+    assert_eq!(opened(cx, &world, SECOND, &second, "link.txt"), Some(trees[1].join("link.txt")), "and the other task's file is still its own");
+
+    // The Worktree itself is gone: nothing is opened for any of its rows.
+    std::fs::remove_dir_all(&trees[0]).expect("the Worktree goes");
+    assert_eq!(opened(cx, &world, CHILD, &first, "kept.txt"), None, "a Worktree that is not there holds no file");
+}

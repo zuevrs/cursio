@@ -10,6 +10,11 @@
 //! and what it said. The Thread of the helper is taken in only where it is the conversation that the task was begun in (`Binding::owns_thread`), so rows of another Thread are no checks of this
 //! task; a look that comes back late, or after another look was asked for the same row, is let go of; and the line stands under that row only (`chat_ui::EvidenceAct`). What a press on a line asks
 //! for is done only for a link that the result of that very row holds, and a file is opened only inside the Worktree of the task.
+//!
+//! WHAT A RESTART KEEPS. The disk holds the record of the task (its Worktree, its Thread, and what the helper reported with the moment it did) and the helper's own Thread. Nothing that was looked at is
+//! kept: not the line, not the result, not where the task stood when its result first came. A Cursio that starts again draws no line under a result that was told before, and a result that is told to it
+//! then is looked at anew from the record, the Worktree and the Thread as they are now. It stands only as far as the moment of the report says (a file written after it makes it out of date, `Standing`);
+//! a change that left no file behind, such as a file taken back to what it was, is not seen.
 
 use super::*;
 use crate::assistant_tasks::evidence::{Assessment, Facts as Told, GitWitness, Ledger, Link as Spot, Stamp, Taken, assess};
@@ -36,7 +41,8 @@ pub(super) struct Looked {
     ledger: Ledger,
     /// The rows that results were told as, by the Thread that was told and the Thread of the helper that did the work.
     rows: BTreeMap<(PaneId, PaneId), Row>,
-    /// Where each task stood when its result first came: a later look is told from it, so that a result that stood and stands no more does not stand again because it was looked at once more.
+    /// Where each task stood when the result that is told now first came: a later look is told from it, so that a result that stood and stands no more does not stand again because it was looked at once
+    /// more. A result that is told again for the task (the answer to a follow-up) begins it anew.
     base: BTreeMap<String, Stamp>,
     /// The look that was asked for last for a row: an older one that comes back after it is let go of.
     asked: BTreeMap<(PaneId, PaneId), u64>,
@@ -70,12 +76,20 @@ impl Looked {
 }
 
 /// The rows of a Thread that matter to what the commands of a task are read from: each call that ran a command with all that it printed, and the kind and state of every other (an edit stands
-/// between two checks and makes the first older). What the Thread said, and what the other calls printed, is not copied.
-fn calls_of(items: &[chat::Item]) -> Vec<chat::Item> {
-    items
+/// between two checks and makes the first older). What the Thread said, and what the other calls printed, is not copied. A command that was stopped only because nobody told how it ended (its
+/// Thread was cut short, or came back from a session that stopped short: `ChatLog::outcome_unknown`) is given as it was told, begun and not ended: it may have run to its end, and a check that a
+/// person stopped is the only one that was not run.
+fn calls_of(log: &chat::ChatLog) -> Vec<chat::Item> {
+    log.items
         .iter()
         .filter_map(|item| match item {
-            chat::Item::Tool(tool) if tool.kind == "execute" => Some(item.clone()),
+            chat::Item::Tool(tool) if tool.kind == "execute" => {
+                let mut call = tool.clone();
+                if call.state == chat::ToolState::Stopped && log.outcome_unknown(&call.id) {
+                    call.state = chat::ToolState::Running;
+                }
+                Some(chat::Item::Tool(call))
+            }
             chat::Item::Tool(tool) => Some(chat::Item::Tool(chat::Tool {
                 id: tool.id.clone(),
                 title: tool.title.clone(),
@@ -124,6 +138,9 @@ impl Workspace {
         looked.count += 1;
         let order = looked.count;
         looked.rows.insert((parent, child), Row { task: task.clone(), said: said.to_string(), order });
+        // A result that is told is told once (`delegate_tell_here`), so another for the same task is the answer to a follow-up, after the helper worked on: it stands from its own first look and not from
+        // where the round before it stood, which the helper was asked to move on from.
+        looked.base.remove(task.as_str());
         looked.trim();
         self.delegate_look_at(parent, child, cx);
     }
@@ -135,7 +152,7 @@ impl Workspace {
         // The Thread that is in the pane of the helper now: its conversation, and what it holds of the calls. Whether it is the one that did the task is for the look to say.
         let thread = self.panes.get(&child).and_then(|pane| {
             let terminal = pane.terminal.read(cx);
-            Some((terminal.session()?.to_string(), calls_of(&terminal.chat()?.items)))
+            Some((terminal.session()?.to_string(), calls_of(terminal.chat()?)))
         });
         let kept = self.delegate.evidence.base.get(task_id.as_str()).cloned();
         let (now, reach) = (self.delegate.stores.tasks.now(), self.delegate.stores.people.clone());
@@ -267,5 +284,24 @@ mod tests {
             assert_eq!(inside("/w/tree", bad), None, "{bad:?} leads out of the Worktree or is no file of it");
         }
         assert_eq!(inside("", "a.rs"), None, "a task with no Worktree has no place to name");
+    }
+
+    #[test]
+    fn a_command_that_nobody_told_the_end_of_is_given_as_not_ended_and_one_that_a_person_stopped_as_stopped() {
+        use crate::chat::{Event, ToolState};
+        let begin = |id: &str| Event::ToolBegan { id: id.into(), title: format!("cargo test {id}"), kind: "execute".into(), parent: None, agent: None, args: None };
+        let log = crate::testkit::small::log_of(vec![
+            Event::Hello { who: "Codex".into(), cwd: "/work".into(), ready: true, session: None },
+            crate::testkit::small::user("test it"),
+            Event::Started,
+            begin("a"),
+            // The session was told again from its history and stopped short: nobody said how the call `a` ended.
+            Event::Resumed { loaded: true, told: 3 },
+            begin("b"),
+            Event::ToolEnded { id: "b".into(), title: String::new(), ok: false, details: Vec::new(), stopped: true },
+        ]);
+        assert!(log.outcome_unknown("a") && !log.outcome_unknown("b"), "the Thread tells the two apart");
+        let states: Vec<ToolState> = calls_of(&log).iter().filter_map(|item| if let chat::Item::Tool(tool) = item { Some(tool.state) } else { None }).collect();
+        assert_eq!(states, [ToolState::Running, ToolState::Stopped], "the one that was cut short is not ended, and the one that was stopped is");
     }
 }

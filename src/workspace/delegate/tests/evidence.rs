@@ -10,6 +10,8 @@ use crate::chat_ui::{EvidenceAct, Evidenced};
 use std::process::Command;
 use std::rc::Rc;
 
+mod reopen;
+
 /// Runs git in `dir` with none of the person's own configuration: what it printed, or none where it failed (or is not here).
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
     let git = crate::disk::git()?;
