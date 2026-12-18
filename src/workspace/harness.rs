@@ -51,6 +51,13 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
+        // The name of a view of the Board, in the line of its list, when the keyboard is there.
+        if let Some(field) = self.view_name_field()
+            && field.read(cx).focus.is_focused(window)
+        {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
         // The sheet that makes or changes an assistant, when the keyboard is in one of its fields.
         if self.assistant_sheet_type(text, window, cx) {
             return;

@@ -34,6 +34,31 @@ pub(super) struct Menu {
     pub(super) naming: Option<Naming>,
     /// What the last recall could not bring back, or why a view was not kept: said under the rows until the list goes.
     pub(super) note: Option<String>,
+    /// How far the rows are taken up: the list shows at most `LIST_MOST` points, and the lit row is brought into them (`reveal`).
+    pub(super) scroll: ScrollHandle,
+}
+
+impl Menu {
+    /// The list as it opens: on its first row, nothing being typed, nothing said.
+    fn opened() -> Self {
+        Menu { row: 0, naming: None, note: None, scroll: ScrollHandle::new() }
+    }
+
+    /// The row at `at` of the rows (the heads and the kept views among them) is brought into the list, by as little as it takes: a row that is in sight does not move it, and one above or below
+    /// it is the first or the last that the list shows. Nothing before the list has been drawn once, since it is the last frame that says where the rows lie.
+    fn reveal(&self, at: usize) {
+        let Some(item) = self.scroll.bounds_for_item(at) else { return };
+        let view = self.scroll.bounds();
+        let moved = if item.top() < view.top() {
+            view.top() - item.top()
+        } else if item.bottom() > view.bottom() {
+            view.bottom() - item.bottom()
+        } else {
+            return;
+        };
+        let offset = self.scroll.offset();
+        self.scroll.set_offset(gpui_kit::point(offset.x, offset.y + moved));
+    }
 }
 
 /// A name that is being typed: for the view that stands (`of` none) or for one that is kept (`of` its place).
@@ -157,7 +182,7 @@ impl Workspace {
             if !choice {
                 return;
             }
-            overview.menu = Some(Menu { row: 0, naming: None, note: None });
+            overview.menu = Some(Menu::opened());
         }
         let focus = overview.focus.clone();
         window.focus(&focus, cx);
@@ -190,6 +215,25 @@ impl Workspace {
             menu.row = stop;
             cx.notify();
         }
+    }
+
+    /// The keys take the lit row to the `stop`th of the rows that can be chosen (`places` are where they lie among the rows), and the list shows it: a row below the 360 points that the list
+    /// shows was lit and out of sight.
+    fn view_menu_step(&mut self, stop: usize, places: &[usize], cx: &mut Context<Self>) {
+        self.view_menu_point(stop, cx);
+        if let (Some(menu), Some(&at)) = (self.overview.as_ref().and_then(|overview| overview.menu.as_ref()), places.get(stop)) {
+            menu.reveal(at);
+        }
+    }
+
+    /// Whether a name is being typed for a view: the keyboard is in the line that stands in the list over the Board, and `view_name_finish` gives it back.
+    pub(super) fn view_naming(&self) -> bool {
+        self.view_name_field().is_some()
+    }
+
+    /// The line that the name of a view is typed in, while one is (the keyboard of a script's `type` goes there).
+    pub(in crate::workspace) fn view_name_field(&self) -> Option<Entity<crate::field::Field>> {
+        self.overview.as_ref()?.menu.as_ref()?.naming.as_ref().map(|naming| naming.field.clone())
     }
 
     /// A row of the list is pressed: a value is chosen or let go of, a kept view is brought back, the standing view begins to be named, and the choices are cleared.
@@ -279,11 +323,13 @@ impl Workspace {
             };
             match done {
                 Some(at) => {
-                    menu.row = rows(&overview.seen.borrow().known, &standing, &overview.sets.sets)
-                        .iter()
-                        .filter(|row| row.is_stop())
-                        .position(|row| matches!(row, Row::Kept { at: place, .. } if *place == at))
-                        .unwrap_or(menu.row);
+                    // The view that was just kept is the lit row, and the list shows it: it lies under the rows of the choices, which a long list has below its fold.
+                    let all = rows(&overview.seen.borrow().known, &standing, &overview.sets.sets);
+                    let kept = |row: &Row| matches!(row, Row::Kept { at: place, .. } if *place == at);
+                    menu.row = all.iter().filter(|row| row.is_stop()).position(kept).unwrap_or(menu.row);
+                    if let Some(place) = all.iter().position(kept) {
+                        menu.reveal(place);
+                    }
                 }
                 None if said.is_none() => said = Some(tr!("That name is taken or has nothing in it").to_string()),
                 None => {}
@@ -354,8 +400,8 @@ impl Workspace {
         let lit = menu.row.min(places.len().saturating_sub(1));
         cx.stop_propagation();
         match key {
-            "up" | "k" if !places.is_empty() => self.view_menu_point((lit + places.len() - 1) % places.len(), cx),
-            "down" | "j" if !places.is_empty() => self.view_menu_point((lit + 1) % places.len(), cx),
+            "up" | "k" if !places.is_empty() => self.view_menu_step((lit + places.len() - 1) % places.len(), &places, cx),
+            "down" | "j" if !places.is_empty() => self.view_menu_step((lit + 1) % places.len(), &places, cx),
             "enter" | "space" => {
                 if let Some(row) = places.get(lit).and_then(|&at| rows.get(at)).cloned() {
                     self.view_menu_press(&row, window, cx);
@@ -580,7 +626,7 @@ impl Workspace {
                 || "overview-view-note".to_string(),
             )
         });
-        let list = div().id("overview-view-list").flex().flex_col().max_h(px(height)).overflow_y_scroll().children(elements).children(note);
+        let list = div().id("overview-view-list").flex().flex_col().max_h(px(height)).overflow_y_scroll().track_scroll(&menu.scroll).children(elements).children(note);
         let card = widgets::card_of(theme, design::POP)
             .w(px(WIDTH))
             .p(px(design::HALF))

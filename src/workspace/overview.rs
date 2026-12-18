@@ -92,8 +92,8 @@ const PANEL_PAD: f32 = 24.0;
 
 /// Whether the overview is over by itself, asked before each frame: the palette is up (it has the keyboard), another tab is in front than the
 /// one it was opened over (a click on the strip), or the keyboard is somewhere that is not the overview, which means the person has moved on.
-/// The form of a task that came up over it, and the card that closing a tab asks (`form_open`), are the one place the keyboard may be besides the overview: it is where the person
-/// went on purpose, over the overview and not away from it, and each gives the keyboard back when it goes (`keyboard_after_form`, `answer_close_ask`).
+/// The form of a task that came up over it, the card that closing a tab asks and the line that a view of the Board is named in (`form_open`) are the one place the keyboard may be besides the
+/// overview: it is where the person went on purpose, over the overview and not away from it, and each gives the keyboard back when it goes (`keyboard_after_form`, `answer_close_ask`, `view_name_finish`).
 pub(super) fn overview_left(palette_open: bool, front_is_active: bool, focused: bool, form_open: bool) -> bool {
     palette_open || !front_is_active || !(focused || form_open)
 }
@@ -790,8 +790,9 @@ impl Workspace {
     pub(super) fn overview_settle(&mut self, viewport: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
         let (top, foot) = (self.board_top(), self.foot_kept());
         // A form of a task over the overview has the keyboard by right, and so has the card that closing a tab asks (`close_ask`): a middle click on the card of an agent at work raises it,
-        // and it is drawn while what it asks about is there. Asked before the overview is borrowed, since it reads the tabs and the panes.
-        let form_open = self.task.is_some() || self.close_ask_tab().is_some();
+        // and it is drawn while what it asks about is there. So has the line that a view is named in, from the press on `Save this view` to Return or Esc: it is a focus that the frame before it did not draw, so
+        // it is not yet a place inside the overview, and the keyboard there was taken for the person leaving the Board. Asked before the overview is borrowed, since it reads the tabs and the panes.
+        let form_open = self.task.is_some() || self.close_ask_tab().is_some() || self.view_naming();
         // The room that the lanes have is what the plugins' band leaves (`trays_sections.rs`).
         let band_h = self.plugin_board_band_h((viewport.1 - top - foot).max(0.0), cx);
         let Some(overview) = self.overview.as_mut() else {

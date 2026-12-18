@@ -4,7 +4,7 @@
 //! them is a real one. Each test has panes of its own, since what a Thread has written is kept by the whole test process under its pane.
 
 use super::height_tests::window_with_threads;
-use super::lanes_tests::{boxes, described, press};
+use super::lanes_tests::{boxes, described, inside, press};
 use super::names_tests::{Opened, open};
 use super::super::view_filter::{Facet, Hidden, Lane, Seen, View};
 use super::super::view_menu::Row;
@@ -290,6 +290,84 @@ fn a_view_is_kept_under_a_name_and_comes_back_without_a_project_that_is_gone_and
 
     in_window(cx, &opened, |ws, _, cx| ws.view_delete(0, cx));
     assert!(read(cx, &opened, |overview| overview.sets.sets.is_empty()), "the view is deleted");
+}
+
+/// What has been typed in the line of the name, where a name is being typed.
+fn name_typed(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> Option<String> {
+    workspace.read_with(cx, |ws, cx| {
+        let naming = ws.overview.as_ref()?.menu.as_ref()?.naming.as_ref()?;
+        Some(naming.field.read(cx).text().to_string())
+    })
+}
+
+/// Whether the keyboard is the Board's own, where the list's keys are heard, and not the line of a name.
+fn board_has_the_keyboard(cx: &mut TestAppContext, (_, handle, workspace): &Opened) -> bool {
+    handle
+        .update(cx, |_, window, cx| workspace.read(cx).overview.as_ref().is_some_and(|overview| overview.focus.is_focused(window)))
+        .expect("the window is open")
+}
+
+/// The name of the standing view is typed in a line of the list, which has the keyboard from then on. The frames that follow are not the person leaving the Board (the keyboard is
+/// not in the Board's own place), and Return and Esc, as the window hears them, keep what was typed or drop it with the list and the Board still up.
+#[gpui_kit::test]
+fn the_board_stays_up_while_a_name_is_typed_and_return_keeps_it_and_esc_drops_it(cx: &mut TestAppContext) {
+    let opened = board(cx, 490, (1440.0, 900.0), 1, 3);
+    keep_with(cx, &opened, &["/w/app", "/w/app", "/w/docs", "/w/docs"]);
+    boxes(cx, &opened);
+    choose(cx, &opened, Facet::Project, "/w/docs");
+    in_window(cx, &opened, |ws, window, cx| {
+        ws.view_menu_toggle(window, cx);
+        ws.view_menu_press(&Row::Keep, window, cx);
+    });
+    // The frames that follow are the ones that the person sees.
+    boxes(cx, &opened);
+    boxes(cx, &opened);
+    assert!(board_is_open(cx, &opened), "the keyboard in the line of the name is not the person leaving the Board");
+    assert!(name_typed(cx, &opened).is_some(), "the name is still being typed");
+    assert!(!board_has_the_keyboard(cx, &opened), "the line has the keyboard, not the Board under it");
+
+    cx.simulate_input(opened.1, "Docs");
+    assert_eq!(name_typed(cx, &opened).as_deref(), Some("Docs"), "what is typed takes the place of the name that was offered");
+    cx.simulate_keystrokes(opened.1, "enter");
+    boxes(cx, &opened);
+    let kept = read(cx, &opened, |overview| overview.sets.sets.clone());
+    assert_eq!(kept.iter().map(|set| set.name.as_str()).collect::<Vec<_>>(), ["Docs"], "Return keeps the view under the name that was typed");
+    assert_eq!(kept[0].projects, ["/w/docs"], "with the choice that stood");
+    assert!(board_is_open(cx, &opened) && list_is_open(cx, &opened), "the list stays up on the Board");
+    assert!(name_typed(cx, &opened).is_none() && board_has_the_keyboard(cx, &opened), "the name is no longer typed and the keyboard is the Board's again");
+
+    // Esc in the line drops the name: no second view, and neither the list nor the Board is put away by it.
+    in_window(cx, &opened, |ws, window, cx| ws.view_name_begin(None, window, cx));
+    boxes(cx, &opened);
+    assert!(board_is_open(cx, &opened) && name_typed(cx, &opened).is_some(), "a second name is being typed");
+    cx.simulate_keystrokes(opened.1, "escape");
+    boxes(cx, &opened);
+    assert!(board_is_open(cx, &opened) && list_is_open(cx, &opened), "Esc in the line puts away the line, not the list or the Board");
+    assert!(name_typed(cx, &opened).is_none() && board_has_the_keyboard(cx, &opened));
+    assert_eq!(read(cx, &opened, |overview| overview.sets.sets.len()), 1, "nothing was kept by Esc");
+}
+
+/// The list shows fewer rows than it has when the Board is short: the keys that light a row below its fold take the list to it, and back, as little as it takes.
+#[gpui_kit::test]
+fn the_keys_bring_the_lit_row_into_the_list_and_back(cx: &mut TestAppContext) {
+    let opened = board(cx, 500, (1440.0, 300.0), 1, 3);
+    keep_with(cx, &opened, &["/w/a", "/w/b", "/w/c", "/w/d"]);
+    boxes(cx, &opened);
+    press(cx, &opened, "f");
+    let spots = boxes(cx, &opened);
+    // Four projects and the three lanes are seven rows to choose from; the head of each is a row too.
+    let (first, last) = ("overview-view-pick-0", "overview-view-pick-6");
+    let list = spots["overview-view-menu"];
+    assert!(inside(spots[first], list), "the first row is in the list at rest");
+    assert!(!inside(spots[last], list), "the last row is below what the list shows, or this window is too tall to say anything");
+    // Up goes round to the last row, which the list then shows.
+    press(cx, &opened, "up");
+    let spots = boxes(cx, &opened);
+    assert!(inside(spots[last], spots["overview-view-menu"]), "the lit row is brought into sight");
+    // Down goes round to the first row, which is brought back.
+    press(cx, &opened, "down");
+    let spots = boxes(cx, &opened);
+    assert!(inside(spots[first], spots["overview-view-menu"]), "and the first row is brought back into sight");
 }
 
 /// Three Threads ask, each in a project of its own, and two work: the cards that ask are tabs 0 to 2 (the lane of what needs the person), the ones at work are tabs 3 and 4.
