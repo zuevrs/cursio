@@ -5,7 +5,7 @@
 //! it, runs out after a minute, and is gone when the lease is held back, ends, or is given to another Thread. A "no" stands for as long as the screen is as it was.
 //! Nothing here is written to disk, and no typed text is told to anybody.
 
-use super::route::Event;
+use super::route::{Event, Target};
 use super::state::Asking;
 use super::{Action, Request};
 
@@ -62,10 +62,22 @@ pub(super) struct Slate {
 
 /// What a request would do, as one string: the element, the action and its text. Two requests that would do the same are equal; it is kept in memory for a minute at
 /// the most, and never told to anybody.
-pub(super) fn fingerprint(request: &Request) -> Fingerprint {
+///
+/// The element is what the person was shown, so it is told by what it is and not only by how the agent pointed: a reference points at a place in a tree, and a tree
+/// that was laid out again points it at another element. The kind and the name of the element found now are part of the string, so that a yes to one thing is never
+/// spent on another that stands where it stood.
+pub(super) fn fingerprint(request: &Request, target: &Target) -> Fingerprint {
     let selector = request.selector.as_ref().map(|selector| selector.to_value().to_string()).unwrap_or_default();
     let action = request.action.as_ref().map(Action::to_value).map(|action| action.to_string()).unwrap_or_default();
-    Fingerprint(format!("{selector}\n{action}"))
+    // A kind or a name can hold a line break, and so each is written with its length: two elements never come out as one string.
+    let (role, name) = (&target.role, &target.name);
+    Fingerprint(format!("{selector}\n{action}\n{}:{role}\n{}:{name}", role.len(), name.len()))
+}
+
+/// Whether the element can be told from another: a yes can only be given to what has a kind or a name. What was not told either way is not read as the one that was
+/// shown, and nothing that needs a yes is done to it.
+pub(super) fn is_told_apart(target: &Target) -> bool {
+    !(target.role.is_empty() && target.name.is_empty())
 }
 
 impl Slate {

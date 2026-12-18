@@ -163,6 +163,8 @@ pub mod stand_in;
 #[cfg(test)]
 mod approval_tests;
 #[cfg(test)]
+mod approval_target_tests;
+#[cfg(test)]
 mod budget_tests;
 #[cfg(test)]
 mod door_tests;

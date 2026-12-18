@@ -24,7 +24,8 @@
 //! way). A key of the keyboard is spelled `cmd-s`: the words that it is held with (`cmd`, `command`, `super`, `meta`,
 //! `shift`, `ctrl`, `control`, `alt`, `opt`, `option`), each followed by `-` or `+`, and its name, which is a letter, a
 //! digit, `f1` to `f20` or one of `KEY_NAMES`. Any other spelling is refused, because a word that is not known could be
-//! read by a host as the key that sends.
+//! read by a host as the key that sends. Everything selected (`cmd-a`, `ctrl-a`) and then deleted or cut, by keys of the
+//! one action or by a request that follows under the same lease, asks the person as a delete does.
 
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
@@ -512,13 +513,55 @@ impl Action {
 
     /// What the action is, by itself, that can not be taken back: a line that ends in a return is sent where a field
     /// sends on return, and a key that deletes with a modifier deletes what is selected, a file in a list of files. A
-    /// key that is only a letter, a motion or a bare backspace is text being written.
+    /// key that is only a letter, a motion or a bare backspace is text being written, unless everything was selected
+    /// first: a select-all and then a key that deletes, in the one action, empties the field.
     fn risk(&self) -> Option<Risk> {
         match self {
             Action::Press | Action::Click | Action::Scroll { .. } => None,
             Action::Type { text } => text.contains(['\n', '\r']).then_some(Risk::Send),
-            Action::Key { keys } => keys.iter().filter_map(|key| key_risk(key)).max(),
+            Action::Key { keys } => {
+                let own = keys.iter().filter_map(|key| key_risk(key)).max();
+                own.max(self.deletes_what_is_selected(false))
+            }
         }
+    }
+
+    /// Whether everything is still selected after the action, if it was or was not before it. A bare delete in a later
+    /// request is held against this, for it would empty what the first selected. What is done to the element (a press, a
+    /// click, text typed over the selection) may take the selection away, and keys that remove it do. A key that only
+    /// moves the cursor is not taken to end it, and neither is a scroll: a question that was not needed costs a press,
+    /// and one that was left out costs the text.
+    fn leaves_everything_selected(&self, selected: bool) -> bool {
+        match self {
+            Action::Press | Action::Click | Action::Type { .. } => false,
+            Action::Scroll { .. } => selected,
+            Action::Key { keys } => {
+                let mut all = selected;
+                for key in keys {
+                    if selects_all(key) {
+                        all = true;
+                    } else if removes_selection(key) {
+                        all = false;
+                    }
+                }
+                all
+            }
+        }
+    }
+
+    /// `Delete` if the action is keys of which one deletes or cuts what is selected, and everything was selected before
+    /// it: by a select-all earlier in the same keys, or, when `selected` says so, by one in a request before.
+    fn deletes_what_is_selected(&self, selected: bool) -> Option<Risk> {
+        let Action::Key { keys } = self else { return None };
+        let mut all = selected;
+        for key in keys {
+            if selects_all(key) {
+                all = true;
+            } else if all && removes_selection(key) {
+                return Some(Risk::Delete);
+            }
+        }
+        None
     }
 }
 
@@ -539,6 +582,8 @@ struct Chord {
     name: String,
     held: bool,
     ctrl: bool,
+    /// Held with the command key, which a keyboard that has no such key calls super or meta.
+    command: bool,
 }
 
 /// Reads the spelling of a key, in any case, or says that it is not one of the boundary: the words that it is held with,
@@ -562,7 +607,24 @@ fn chord_of(key: &str) -> Option<Chord> {
         return None;
     }
     let ctrl = parts.iter().any(|hold| matches!(*hold, "ctrl" | "control"));
-    Some(Chord { name: name.to_string(), held: !parts.is_empty(), ctrl })
+    let command = parts.iter().any(|hold| matches!(*hold, "cmd" | "command" | "super" | "meta"));
+    Some(Chord { name: name.to_string(), held: !parts.is_empty(), ctrl, command })
+}
+
+/// Whether a key selects everything in what has the keyboard: `a` held with the command key or with control. Control and
+/// `a` only move to the start of the line on a Mac, and the guard asks as if they selected: a question that was not
+/// needed costs a press, and one that was left out costs what was in the field.
+fn selects_all(key: &str) -> bool {
+    chord_of(key).is_some_and(|chord| chord.name == "a" && (chord.command || chord.ctrl))
+}
+
+/// Whether a key removes what is selected, whatever it is held with: the keys that delete, and cut, which is `x` held
+/// with the command key or with control.
+fn removes_selection(key: &str) -> bool {
+    chord_of(key).is_some_and(|chord| {
+        matches!(chord.name.as_str(), "backspace" | "bs" | "delete" | "del" | "forwarddelete")
+            || (chord.name == "x" && (chord.command || chord.ctrl))
+    })
 }
 
 /// The risk of one key, by its spelling: `cmd-return`, `ctrl-j`, `alt-delete`. The delete key deletes a file where a
@@ -1130,6 +1192,10 @@ pub(crate) struct Guard {
     retired: VecDeque<Retired>,
     /// The Threads and the runs of apps that something was done in, the oldest first.
     acted: VecDeque<(String, String)>,
+    /// The window (and the run of its app) where everything was selected by keys and nothing was done since that could
+    /// have changed what is selected: a delete there, in a request of its own, empties what was selected, so it asks as
+    /// a delete does. It outlives a lease, for the selection is the window's and not the lease's.
+    selected_all: Option<(String, String)>,
     /// When Escape was last pressed, if the press can still be the first of two.
     last_escape: Option<Millis>,
     /// The number of the latest question to the person.
@@ -1403,6 +1469,9 @@ impl Guard {
         if request.op == Op::Act {
             self.remember_acted(&request, facts);
         }
+        if matches!(request.op, Op::Act | Op::Replay) {
+            self.remember_selection(&request);
+        }
         Ok(Cleared { request: *request })
     }
 
@@ -1476,7 +1545,9 @@ impl Guard {
                 if facts.protected_input && request.action.as_ref().is_some_and(Action::is_keyboard) {
                     return Err(Reason::ProtectedInput);
                 }
-                let from_action = request.action.as_ref().and_then(Action::risk);
+                // A delete is held against a select-all that an earlier request made in this window and nothing has undone.
+                let selected = self.selected_all.as_ref().is_some_and(|(window, run)| *window == lease.window && *run == lease.identity);
+                let from_action = request.action.as_ref().and_then(|action| action.risk().max(action.deletes_what_is_selected(selected)));
                 let from_window = seen.prompt.then_some(Risk::Permission);
                 Ok([from_action, target.risk, from_window].into_iter().max().flatten())
             }
@@ -1485,6 +1556,15 @@ impl Guard {
 
     fn was_acted(&self, thread: &str, identity: &str) -> bool {
         self.acted.iter().any(|(acted, run)| acted == thread && run == identity)
+    }
+
+    /// Notes whether what was just cleared leaves everything selected in the window of the lease, or takes the note away.
+    fn remember_selection(&mut self, request: &Request) {
+        let Some(lease) = self.lease.as_ref() else { return };
+        let here = (lease.window.clone(), lease.identity.clone());
+        let before = self.selected_all.as_ref() == Some(&here);
+        let after = request.action.as_ref().is_some_and(|action| action.leaves_everything_selected(before));
+        self.selected_all = after.then_some(here);
     }
 
     /// Notes that the Thread did something in this run of an app, so that a replay is only of another one.
@@ -1588,3 +1668,6 @@ mod model_tests;
 #[cfg(test)]
 #[path = "attended_guard/hostile_tests.rs"]
 mod hostile_tests;
+#[cfg(test)]
+#[path = "attended_guard/select_tests.rs"]
+mod select_tests;

@@ -552,7 +552,7 @@ impl Controller {
         why: &str,
         (now, epoch): (u64, u64),
     ) -> Response {
-        let (frame, fingerprint) = (lease.frame.clone().unwrap_or_default(), approval::fingerprint(request));
+        let (frame, fingerprint) = (lease.frame.clone().unwrap_or_default(), approval::fingerprint(request, &target));
         let mut guard = self.desk.locked();
         let desk = &mut *guard;
         desk.expire(now);
@@ -740,7 +740,11 @@ impl Controller {
         let mut decided = self.ask(&guard, &sent);
         if !decided.ok && decided.code == Some(Code::NeedsApproval) {
             // The policy wants the person's own yes for this. If they have given it, it is spent now and the policy is told; if not, they are asked.
-            let fingerprint = approval::fingerprint(request);
+            // A yes is for the element that the person was shown, so one that cannot be told from another is not put to a yes at all: nothing is done to it.
+            if !approval::is_told_apart(&target) {
+                return Refusal::new(Code::Denied, "the backend did not say what the element is, so a yes cannot be for it: nothing was done").into();
+            }
+            let fingerprint = approval::fingerprint(request, &target);
             match self.take_ticket(&lease, &fingerprint, now) {
                 Some(ticket) => {
                     sent[HOST_KEY]["approval"] = json!(ticket);
