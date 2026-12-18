@@ -131,6 +131,19 @@ pub fn statements(report: &str) -> Vec<Statement> {
     found
 }
 
+/// The part of a report that is whole sentences. Where the words were cut (`Report::cut`) their end is a sentence that was not finished, and the piece of it may say the opposite of what the whole did
+/// ("the unit suite passed but the integration tests", and then the cut), so the piece is not read for a claim. Words that were not cut are read to their end, with or without a full stop after the last.
+pub fn complete(report: &str, cut: bool) -> &str {
+    if !cut {
+        return report;
+    }
+    // The marks that end a sentence are one byte each, so what is cut off begins at a character.
+    match report.rfind(['.', '!', '\n', ';']) {
+        Some(at) => &report[..at + 1],
+        None => "",
+    }
+}
+
 fn names(checks: &[&Check]) -> Vec<String> {
     checks.iter().take(MOST_BY).map(|check| check.seen.name.clone()).collect()
 }

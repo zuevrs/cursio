@@ -153,6 +153,8 @@ mod ledger_tests;
 #[cfg(test)]
 mod look_tests;
 #[cfg(test)]
+mod reopen_tests;
+#[cfg(test)]
 mod scene;
 #[cfg(test)]
 mod stand_tests;

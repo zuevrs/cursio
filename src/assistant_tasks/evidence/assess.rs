@@ -154,7 +154,7 @@ pub fn assess(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witne
     };
     let checks = settle(observed, &edits, seen.map(|seen| &seen.anchor));
     let claims = match &task.report {
-        Some(report) if !withheld => claims(&report.text, &checks),
+        Some(report) if !withheld => claims(super::claim::complete(&report.text, report.cut), &checks),
         _ => Vec::new(),
     };
     let thread = facts.thread.map(|(name, _)| name).unwrap_or("");
