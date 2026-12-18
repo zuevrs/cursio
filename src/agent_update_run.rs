@@ -68,6 +68,8 @@ pub struct Way {
     within: Duration,
     /// The moment before the second reading of a version that did not change (`LATER`; a test gives none).
     later: Duration,
+    /// What the person's environment holds, where a test gives its own words (`says`); the window's is none, and its own environment is asked when a word is needed, never kept.
+    words: Option<Vec<(OsString, OsString)>>,
 }
 
 impl Default for Way {
@@ -80,12 +82,21 @@ impl Way {
     /// The person's own login shell and the ten minutes of `WITHIN`.
     #[cfg(not(test))]
     pub fn system() -> Way {
-        Way { shell: None, path: None, within: WITHIN, later: LATER }
+        Way { shell: None, path: None, within: WITHIN, later: LATER, words: None }
     }
 
     /// The moment to wait before the second reading of a version that a line left as it was (`LATER`).
     pub fn later(&self) -> Duration {
         self.later
+    }
+
+    /// What the person's environment holds under `name`, as a Thread that begins now would find it. A test gives the words of its own (`with_words`, none by default), so that what it finds does not
+    /// depend on the environment of whoever runs it.
+    pub fn says(&self, name: &str) -> Option<OsString> {
+        match &self.words {
+            Some(words) => words.iter().find(|(word, _)| word == name).map(|(_, value)| value.clone()),
+            None => std::env::var_os(name),
+        }
     }
 
     /// In a test the way refuses every program (a plain shell whose PATH holds nothing), so that no window of a test can reach an agent of whoever runs it: a test that wants a
@@ -98,7 +109,14 @@ impl Way {
     /// A shell that a test names, with what goes before the line and the time it has: no rc file of whoever runs the test is read.
     #[cfg(test)]
     pub fn stand_in(shell: &str, flags: &[&'static str], within: Duration) -> Way {
-        Way { shell: Some((PathBuf::from(shell), flags.to_vec())), path: None, within, later: Duration::ZERO }
+        Way { shell: Some((PathBuf::from(shell), flags.to_vec())), path: None, within, later: Duration::ZERO, words: Some(Vec::new()) }
+    }
+
+    /// The same, with the environment's words that a test gives (a name and what it holds) in place of the person's.
+    #[cfg(test)]
+    pub fn with_words(mut self, words: &[(&str, &std::ffi::OsStr)]) -> Way {
+        self.words = Some(words.iter().map(|(name, value)| (OsString::from(name), value.to_os_string())).collect());
+        self
     }
 
     /// The same, with the folder of the test's own first on the PATH and the system's two after it, which is all that a stand-in needs to run; `/var/empty` stands alone.
@@ -459,6 +477,11 @@ pub fn elsewhere_details(still: &str, other: &Elsewhere) -> String {
     )
 }
 
+/// What a version that could not be read after a line that ended well comes to: the update is not told of, since nothing says what it did.
+pub fn unread(why: &str) -> State {
+    State::Failed { why: tr_f!("its version could not be read: {}", why) }
+}
+
 /// What a line that was run came to: after one that ended well the version is read again with `read`, since an update that changed nothing is no update.
 pub fn came_to(ended: Ended, before: Option<&str>, read: impl FnOnce() -> Result<String, String>) -> State {
     match ended {
@@ -472,7 +495,7 @@ pub fn came_to(ended: Ended, before: Option<&str>, read: impl FnOnce() -> Result
                 };
             }
             match read() {
-                Err(why) => State::Failed { why: tr_f!("its version could not be read: {}", why) },
+                Err(why) => unread(&why),
                 // A version that is another one is an update, whichever way it moved; a row that did not know its version never says that the update did not take.
                 Ok(now) if before.is_none_or(|before| before != now) => State::Done { now },
                 Ok(still) => match asks_of(&tail) {
@@ -710,6 +733,9 @@ impl Batch {
 mod in_place;
 #[cfg(any(feature = "gui", unix))]
 pub use in_place::in_place;
+// Whether an update that took on one copy is one for the program that the next Thread runs: the decision alone, with what looks at the disk handed in.
+#[cfg(any(feature = "gui", unix))]
+mod tie;
 
 #[cfg(test)]
 mod tests;
@@ -721,3 +747,9 @@ mod follow_status_tests;
 // What an update came to, against copies of the agent in folders of the test's own (`testkit::fake_update`): which copy was read, which one was changed, and how a line that ends is ended.
 #[cfg(all(test, unix))]
 mod verify_tests;
+// The same against the program that the next Thread runs: the person's own word for it, the copy that the shell says, and a version that is read of a file that is not the one that the line changed.
+#[cfg(all(test, unix))]
+mod thread_tests;
+// What the decision says for each program the next Thread may run, with the disk given as plain functions.
+#[cfg(all(test, any(feature = "gui", unix)))]
+mod tie_tests;

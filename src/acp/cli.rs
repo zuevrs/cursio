@@ -552,7 +552,7 @@ const CLAUDE_EXECUTABLE: &str = "CLAUDE_CODE_EXECUTABLE";
 /// blind, for an older `claude` fails the session at its start. So the Thread's requests that begin a session say `"argv"` for both keys wherever this gave the program
 /// (`Engine::delivers_by_argv`, `session.rs`: `with_argv_delivery`), and a move of the adapter to a version that sends them over stdin to every program changes nothing for the
 /// person; where they set `CLAUDE_CODE_EXECUTABLE` themselves nothing is said, and the hidden one-off session sends `options.tools` alone (`one_off_session_meta`).
-pub(super) fn own_program_env(command: &[String], omp_rpc: bool, own: &dyn Fn(&str) -> bool, dirs: &[PathBuf]) -> Option<(&'static str, PathBuf)> {
+pub(crate) fn own_program_env(command: &[String], omp_rpc: bool, own: &dyn Fn(&str) -> bool, dirs: &[PathBuf]) -> Option<(&'static str, PathBuf)> {
     own_program_env_with(command, omp_rpc, own, |binary| crate::agents::find(binary, dirs))
 }
 

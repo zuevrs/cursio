@@ -267,6 +267,16 @@ pub(super) fn read_at_within(vendor: VendorId, program: &Path, dirs: &[PathBuf],
     if program.exists() { read_program(program, words, within, cfg!(windows)) } else { read_within(vendor, dirs, within) }
 }
 
+/// The version that THIS file says, read as `read_at` reads a program, and never that of another copy: a file that is not there is an error, where `read_at` looks the places over again (which is
+/// what an update that moved a program needs, and what a program that the person named for a Thread must not be answered with: that copy's version would be told of a file that nothing runs).
+pub fn read_exactly(vendor: VendorId, program: &Path) -> Result<String, String> {
+    let Some(words) = vendor.spec().version_args else { return Err(NO_WAY.to_string()) };
+    if !program.exists() {
+        return Err(crate::io_words::why(&std::io::Error::from(std::io::ErrorKind::NotFound)));
+    }
+    read_program(program, words, VERSION_WITHIN, cfg!(windows))
+}
+
 /// `read_again` with the time the program is given, which a test makes short.
 pub(super) fn read_within(vendor: VendorId, dirs: &[PathBuf], within: Duration) -> Result<String, String> {
     let spec = vendor.spec();

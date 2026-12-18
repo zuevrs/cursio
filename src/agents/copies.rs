@@ -116,14 +116,14 @@ pub(super) fn prefer(binary: &str, found: &[PathBuf]) -> Option<PathBuf> {
 
 /// A test says what its shell said, for its own thread, until the guard is let go: the program of a card and the way, for each.
 #[cfg(test)]
-pub(super) fn say(ways: &[(&str, &Path)]) -> Said {
+pub(crate) fn say(ways: &[(&str, &Path)]) -> Said {
     SAID.with(|said| *said.borrow_mut() = ways.iter().map(|(name, way)| ((*name).to_string(), way.to_path_buf())).collect());
     Said
 }
 
 /// What a test's `say` gives back: what the shell said is taken back when it is dropped.
 #[cfg(test)]
-pub(super) struct Said;
+pub(crate) struct Said;
 
 #[cfg(test)]
 impl Drop for Said {

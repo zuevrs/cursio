@@ -17,7 +17,8 @@ mod air;
 mod ask;
 mod auth;
 mod child;
-mod cli;
+// The program that starts an agent for a Thread (`agent_command`, `agent_env`). `own_program_env` is also read by the update of an agent, which tells what the next Thread will run.
+pub(crate) mod cli;
 // What a close of a Thread with a turn at work says to an agent whose own Stop is what ends its commands (Hermes Agent), before the agent is ended.
 mod close_cancel;
 // What an agent says its context is made of when it is asked (`/context`): the words of the answers that are read (Claude Code's, omp's), read into a snapshot of `chat::parts`, never guessed.
