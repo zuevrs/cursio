@@ -1,0 +1,288 @@
+//! Finding an element of ONE window, and telling the agent what is in it.
+//!
+//! The tree is read from the handle of the verified window (never from the pointer, never from the element that has the focus: those belong to whatever the person is
+//! in), and what is listed is only what the window itself owns. An element that is of another program, or of another window that the first only hosts, is left out
+//! with its whole branch, so it cannot be named and nothing can be done to it.
+//!
+//! The listing and the lookup walk the tree the same way and under the same bounds, so a number in a listing is the same element in a lookup: what the agent was shown
+//! is what it can pick, and what is deeper or past the count is not pickable. An element is found again by its runtime id in a tree read anew, and a number is only
+//! believed while the element still has the role and the name that it was listed with.
+
+use super::backend::{Element, Rect, Snapshot};
+use super::geometry::Geometry;
+use super::identity::{Identity, Live};
+use super::wire::{Action, Refusal, Selector, tidy};
+use crate::screen::one_line;
+use crate::screen::tree::{MOST_ELEMENT_TEXT, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS};
+use serde_json::{Map, Value, json};
+
+/// What a numbered element was when it was listed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Listed {
+    pub runtime_id: Vec<i32>,
+    pub role: String,
+    pub name: String,
+}
+
+/// A tree that was told to the agent: its token, the numbered elements, and where the window was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Frame {
+    pub token: String,
+    pub listed: Vec<Listed>,
+    pub geometry: Geometry,
+}
+
+/// The element that a selector named, as far as it is needed after the tree is let go.
+#[derive(Clone, Debug)]
+pub(super) struct Found {
+    pub runtime_id: Vec<i32>,
+    pub role: String,
+    pub name: String,
+    pub id: String,
+    pub rect: Rect,
+}
+
+struct Flat<'a> {
+    depth: usize,
+    element: &'a Element,
+}
+
+struct Flattened<'a> {
+    items: Vec<Flat<'a>>,
+    /// Elements of another program or window, left out with their branches.
+    foreign: usize,
+    /// Elements that are the window's own but past a bound.
+    omitted: usize,
+}
+
+/// Whether the element is the window's own: of the same program, and either with no window of its own or in this one.
+fn in_target(identity: &Identity, element: &Element) -> bool {
+    element.pid == identity.pid && (element.window == 0 || element.window == identity.hwnd)
+}
+
+/// How many elements a branch has, itself included. It counts with a list and not with calls, so that a tree that is too deep cannot make it overflow the stack.
+fn count(element: &Element) -> usize {
+    let (mut total, mut stack) = (0, vec![element]);
+    while let Some(next) = stack.pop() {
+        total += 1 + next.cut;
+        stack.extend(next.children.iter());
+    }
+    total
+}
+
+fn flatten<'a>(identity: &Identity, roots: &'a [Element]) -> Flattened<'a> {
+    let mut out = Flattened { items: Vec::new(), foreign: 0, omitted: 0 };
+    for root in roots {
+        walk(identity, root, 0, &mut out);
+    }
+    out
+}
+
+/// The depth that this goes to is the bound `MOST_TREE_DEPTH`, so the calls are as few as that.
+fn walk<'a>(identity: &Identity, element: &'a Element, depth: usize, out: &mut Flattened<'a>) {
+    if !in_target(identity, element) {
+        out.foreign += count(element);
+        return;
+    }
+    if out.items.len() >= MOST_TREE_ELEMENTS {
+        out.omitted += count(element);
+        return;
+    }
+    out.items.push(Flat { depth, element });
+    out.omitted += element.cut;
+    if depth + 1 >= MOST_TREE_DEPTH {
+        out.omitted += element.children.iter().map(count).sum::<usize>();
+        return;
+    }
+    for child in &element.children {
+        walk(identity, child, depth + 1, out);
+    }
+}
+
+/// A text of the target, to say to the agent: safe, on one line, short.
+pub(super) fn said(text: &str) -> String {
+    one_line(&tidy(text), MOST_ELEMENT_TEXT)
+}
+
+/// What can be asked of an element, by the words of an action. An element that is off, hidden or has no place offers nothing, and a password offers only the focus:
+/// the person types it.
+fn actions_of(element: &Element) -> Vec<&'static str> {
+    if !element.enabled || element.offscreen || element.rect.is_none_or(|rect| rect.is_empty()) {
+        return Vec::new();
+    }
+    let mut actions = Vec::new();
+    if element.password {
+        if element.focusable {
+            actions.push("focus");
+        }
+        return actions;
+    }
+    let patterns = element.patterns;
+    if patterns.invoke {
+        actions.push("invoke");
+    }
+    if patterns.toggle {
+        actions.push("toggle");
+    }
+    if patterns.expand {
+        actions.extend(["expand", "collapse"]);
+    }
+    if patterns.select {
+        actions.push("select");
+    }
+    if patterns.value && !patterns.read_only {
+        actions.push("set_value");
+    }
+    if element.focusable {
+        actions.push("focus");
+    }
+    actions
+}
+
+/// An element as the agent is told of it. Whatever is empty or ordinary is left out, so that a tree is short.
+fn describe(number: usize, depth: usize, element: &Element, geometry: &Geometry) -> Value {
+    let mut out = Map::new();
+    out.insert("ref".into(), json!(number));
+    out.insert("depth".into(), json!(depth));
+    out.insert("role".into(), json!(said(&element.role)));
+    if !element.name.is_empty() {
+        out.insert("name".into(), json!(said(&element.name)));
+    }
+    if !element.automation_id.is_empty() {
+        out.insert("id".into(), json!(said(&element.automation_id)));
+    }
+    if let Some(rect) = element.rect {
+        out.insert("at".into(), json!(geometry.points(rect)));
+    }
+    if !element.enabled {
+        out.insert("disabled".into(), json!(true));
+    }
+    if element.offscreen {
+        out.insert("offscreen".into(), json!(true));
+    }
+    if element.password {
+        out.insert("secure".into(), json!(true));
+    } else if let Some(value) = element.value.as_deref().filter(|value| !value.is_empty()) {
+        out.insert("value".into(), json!(said(value)));
+    }
+    out.insert("actions".into(), json!(actions_of(element)));
+    Value::Object(out)
+}
+
+/// The numbered elements of the window, for the agent, and what each number stands for, for the frame.
+pub(super) fn list(live: &Live, geometry: &Geometry, snapshot: &Snapshot, identity: &Identity) -> (Value, Vec<Listed>) {
+    let flat = flatten(identity, &snapshot.roots);
+    let (mut elements, mut listed) = (Vec::new(), Vec::new());
+    for (at, item) in flat.items.iter().enumerate() {
+        let element = item.element;
+        listed.push(Listed { runtime_id: element.runtime_id.clone(), role: element.role.clone(), name: element.name.clone() });
+        elements.push(describe(at + 1, item.depth, element, geometry));
+    }
+    let size = geometry.points(geometry.window);
+    let tree = json!({
+        "window": {
+            "app": said(&live.process.image),
+            "title": said(&live.window.title),
+            "size": [size[2], size[3]],
+            "dpi": geometry.dpi,
+            "scale": geometry.scale(),
+            "monitor": geometry.monitor().map(|monitor| monitor.id),
+            // Windows scales a window that does not count in the pixels of its monitor, so the points that are told of it are not its own.
+            "virtualized": geometry.monitor().is_some_and(|monitor| monitor.dpi != geometry.dpi),
+        },
+        "elements": elements,
+        "omitted": flat.omitted,
+        "foreign": flat.foreign,
+    });
+    (tree, listed)
+}
+
+/// Finds the element that the selector means in a tree that was just read.
+pub(super) fn resolve(selector: &Selector, frame: &Frame, snapshot: &Snapshot, identity: &Identity) -> Result<Found, Refusal> {
+    let flat = flatten(identity, &snapshot.roots);
+    let element = match selector {
+        Selector::Ref(number) => {
+            let Some(listed) = number.checked_sub(1).and_then(|at| frame.listed.get(at)) else {
+                return Err(Refusal::new("not_found", format!("there is no element {number} in that tree")));
+            };
+            let Some(item) = flat.items.iter().find(|item| item.element.runtime_id == listed.runtime_id) else {
+                return Err(Refusal::new("element_gone", format!("element {number} is no longer in the window")));
+            };
+            if item.element.role != listed.role || item.element.name != listed.name {
+                return Err(Refusal::new("element_changed", format!("element {number} is not what it was when the tree was read")));
+            }
+            item.element
+        }
+        Selector::Match { id, name, role } => {
+            let found: Vec<&Flat> = flat
+                .items
+                .iter()
+                .filter(|item| {
+                    let element = item.element;
+                    id.as_ref().is_none_or(|id| *id == element.automation_id)
+                        && name.as_ref().is_none_or(|name| *name == element.name)
+                        && role.as_ref().is_none_or(|role| role.eq_ignore_ascii_case(&element.role))
+                })
+                .collect();
+            match found.as_slice() {
+                [] => return Err(Refusal::new("not_found", "no element of the window is like that")),
+                [one] => one.element,
+                many => {
+                    return Err(Refusal::new("ambiguous", format!("{} elements of the window are like that", many.len()))
+                        .with(json!({ "matches": many.len() })));
+                }
+            }
+        }
+    };
+    let Some(rect) = element.rect.filter(|rect| !rect.is_empty()) else {
+        return Err(Refusal::new("offscreen_element", "that element has no place on the screen"));
+    };
+    Ok(Found {
+        runtime_id: element.runtime_id.clone(),
+        role: element.role.clone(),
+        name: element.name.clone(),
+        id: element.automation_id.clone(),
+        rect,
+    })
+}
+
+/// Whether the element can be asked to do the action, here and now.
+pub(super) fn ready(snapshot: &Snapshot, identity: &Identity, found: &Found, action: &Action) -> Result<(), Refusal> {
+    let flat = flatten(identity, &snapshot.roots);
+    let Some(item) = flat.items.iter().find(|item| item.element.runtime_id == found.runtime_id) else {
+        return Err(Refusal::new("element_gone", "that element is no longer in the window"));
+    };
+    let element = item.element;
+    if !element.enabled {
+        return Err(Refusal::new("disabled_element", "that element is switched off"));
+    }
+    if element.offscreen {
+        return Err(Refusal::new("offscreen_element", "that element is not on the screen"));
+    }
+    if element.password && !matches!(action, Action::Focus) {
+        return Err(Refusal::new("password", "a password is typed by the person, never by an agent"));
+    }
+    let patterns = element.patterns;
+    let can = match action {
+        Action::Invoke => patterns.invoke,
+        Action::Toggle => patterns.toggle,
+        Action::Expand | Action::Collapse => patterns.expand,
+        Action::Select => patterns.select,
+        Action::Focus => element.focusable,
+        Action::SetValue(_) => patterns.value && !patterns.read_only,
+    };
+    if !can {
+        return Err(Refusal::new("no_pattern", format!("that element cannot be asked to {}", action.word().replace('_', " "))));
+    }
+    Ok(())
+}
+
+/// An element as the host is told of it.
+pub(super) fn evidence_of(found: &Found, geometry: &Geometry) -> Value {
+    json!({
+        "role": said(&found.role),
+        "name": said(&found.name),
+        "id": said(&found.id),
+        "at": geometry.points(found.rect),
+    })
+}

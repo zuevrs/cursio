@@ -18,6 +18,8 @@ use crate::control::Args;
 use std::path::{Path, PathBuf};
 
 mod tree;
+#[cfg(test)]
+mod attended_win;
 use tree::{AxNode, MOST_TREE_DEPTH, TreeSnapshot};
 // The deny-by-default policy for every action an agent takes on a person's screen (`screen/attended_guard.rs`). Nothing calls it yet, so only the tests build it; whatever connects it first takes the condition off.
 #[cfg(test)]

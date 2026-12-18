@@ -1,0 +1,361 @@
+//! Finding an element of ONE window, telling what is in it, and making one call on the element that was shown: by UI Automation patterns, and by nothing else.
+
+use super::backend::{Do, DoError, Element, Rect};
+use super::fake_tests::{DELETE_AT, LEASE, OTHER, Rig, SAVE_AT, WINDOW, button, by_ref, code, edit, element, is_ok, kind, preview_of, work};
+use crate::screen::tree::{MOST_ELEMENT_TEXT, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS};
+use serde_json::{Value, json};
+
+fn listed(answer: &Value) -> Vec<Value> {
+    answer["tree"]["elements"].as_array().cloned().unwrap_or_default()
+}
+
+fn named(answer: &Value, name: &str) -> Value {
+    listed(answer).into_iter().find(|element| element["name"] == json!(name)).unwrap_or(Value::Null)
+}
+
+fn by(selector: Value, action: Value) -> impl Fn(&str, &str, &str) -> Value {
+    move |op, generation, frame| work(op, generation, frame, selector.clone(), action.clone())
+}
+
+#[test]
+fn the_tree_lists_what_the_window_owns_and_leaves_out_what_it_hosts() {
+    let mut rig = Rig::new();
+    // An element of the same program that belongs to another window is not this window's either.
+    let mut ghost = element(20, "Button", "Ghost", "ghost", Rect::new(500, 500, 50, 20));
+    ghost.window = OTHER;
+    rig.fake().element_mut(1).children.push(ghost);
+
+    let answer = rig.call(&preview_of(LEASE));
+    assert!(is_ok(&answer), "{answer}");
+    let names: Vec<String> = listed(&answer).iter().map(|element| element["name"].as_str().unwrap_or("").to_string()).collect();
+    assert_eq!(names, ["Notes", "Save", "Name", "Secret", "Delete"]);
+    for (at, element) in listed(&answer).iter().enumerate() {
+        assert_eq!(element["ref"], json!(at + 1));
+    }
+    assert_eq!(answer["tree"]["foreign"], json!(3), "the pane of another program, its button, and the ghost are counted and not told");
+    assert_eq!(answer["tree"]["omitted"], json!(0));
+    assert_eq!(answer["tree"]["window"]["size"], json!([800.0, 600.0]));
+    assert_eq!(answer["tree"]["window"]["dpi"], json!(96));
+    assert_eq!(named(&answer, "Save")["at"], json!([20.0, 40.0, 80.0, 30.0]), "places are in the window's own points, from its corner");
+    assert_eq!(named(&answer, "Save")["depth"], json!(1));
+    assert_eq!(rig.fake().asked, [WINDOW], "only the tree of the approved window was read");
+}
+
+#[test]
+fn what_an_element_offers_is_what_it_can_be_asked_here_and_now() {
+    let mut rig = Rig::new();
+    rig.fake().element_mut(5).enabled = false;
+    let answer = rig.call(&preview_of(LEASE));
+    assert_eq!(named(&answer, "Save")["actions"], json!(["invoke", "focus"]));
+    assert_eq!(named(&answer, "Name")["actions"], json!(["set_value", "focus"]));
+    assert_eq!(named(&answer, "Name")["value"], json!("draft"));
+    assert_eq!(named(&answer, "Notes")["actions"], json!(["focus"]));
+    let delete = named(&answer, "Delete");
+    assert_eq!(delete["actions"], json!([]), "an element that is off offers nothing");
+    assert_eq!(delete["disabled"], json!(true));
+    // A password is not told, and it offers the focus only: the person types it.
+    let secret = named(&answer, "Secret");
+    assert_eq!(secret["secure"], json!(true));
+    assert_eq!(secret["actions"], json!(["focus"]));
+    assert!(secret.get("value").is_none());
+    assert!(!answer.to_string().contains("hunter2"));
+
+    let mut rig = Rig::new();
+    rig.fake().element_mut(3).patterns.read_only = true;
+    rig.fake().element_mut(2).patterns.toggle = true;
+    let answer = rig.call(&preview_of(LEASE));
+    assert_eq!(named(&answer, "Name")["actions"], json!(["focus"]), "a field that is read only is not set");
+    assert_eq!(named(&answer, "Save")["actions"], json!(["invoke", "toggle", "focus"]));
+
+    // An element that the program says is not on the screen is told so and offers nothing, though it has a place and a pattern.
+    let mut rig = Rig::new();
+    rig.fake().element_mut(2).offscreen = true;
+    let answer = rig.call(&preview_of(LEASE));
+    let save = named(&answer, "Save");
+    assert_eq!(save["offscreen"], json!(true));
+    assert_eq!(save["actions"], json!([]));
+    assert!(named(&answer, "Name").get("offscreen").is_none(), "an element that is in sight says nothing of it");
+}
+
+#[test]
+fn a_click_is_one_call_on_the_element_that_was_shown() {
+    let mut rig = Rig::new();
+    let (generation, frame) = rig.open();
+    let shown = rig.show(&generation, &frame, 2, "invoke");
+    assert!(is_ok(&shown), "{shown}");
+    assert_eq!(shown["evidence"]["element"]["name"], json!("Save"));
+    assert_eq!(shown["evidence"]["element"]["id"], json!("save"));
+    assert_eq!(shown["evidence"]["action"], json!({ "kind": "invoke" }));
+    assert_eq!(shown["evidence"]["app"], json!("notes.exe"));
+    assert_eq!(rig.fake().lit, Some(SAVE_AT), "the person is shown which element is meant");
+    assert!(rig.fake().done.is_empty(), "showing does nothing");
+
+    let done = rig.act(&generation, &frame, 2, "invoke");
+    assert!(is_ok(&done), "{done}");
+    assert_eq!(rig.fake().done, vec![(WINDOW, vec![42, 2], Do::Invoke)], "one call on one element of the window");
+    assert_eq!(rig.fake().lit, None, "nothing stays framed after the call");
+    assert_eq!(done["evidence"]["next"], json!("preview"));
+
+    // The window is not what it was by what was done: the tree that was told is not picked from again.
+    let again = rig.show(&generation, &frame, 2, "invoke");
+    assert_eq!(code(&again), "stale_frame");
+    assert_eq!(rig.fake().done.len(), 1);
+}
+
+#[test]
+fn what_was_not_shown_is_not_done_and_an_approval_is_used_once() {
+    let mut rig = Rig::new();
+    let (generation, frame) = rig.open();
+    assert_eq!(code(&rig.act(&generation, &frame, 2, "invoke")), "not_shown");
+    assert!(rig.fake().done.is_empty());
+
+    // Another element than the one that was shown.
+    assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+    assert_eq!(code(&rig.act(&generation, &frame, 5, "invoke")), "not_shown");
+    assert!(rig.fake().done.is_empty());
+    assert_eq!(rig.fake().lit, None, "a refused act ends what was shown");
+    assert_eq!(code(&rig.act(&generation, &frame, 2, "invoke")), "not_shown", "and so does the approval");
+
+    // Another action than the one that was shown.
+    assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+    assert_eq!(code(&rig.act(&generation, &frame, 2, "focus")), "not_shown");
+    assert!(rig.fake().done.is_empty());
+
+    // A second `show` takes the frame, and the approval, from the first.
+    assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+    assert!(is_ok(&rig.show(&generation, &frame, 5, "invoke")));
+    assert_eq!(rig.fake().lit, Some(DELETE_AT));
+    assert_eq!(code(&rig.act(&generation, &frame, 2, "invoke")), "not_shown");
+    assert!(rig.fake().done.is_empty());
+}
+
+#[test]
+fn the_generation_and_the_tree_have_to_be_the_ones_that_were_told() {
+    let mut rig = Rig::new();
+    let (generation, frame) = rig.open();
+    assert_eq!(code(&rig.show("g9", &frame, 2, "invoke")), "stale_generation");
+    assert_eq!(code(&rig.show(&generation, "f9", 2, "invoke")), "stale_frame");
+    assert_eq!(code(&rig.show(&generation, "", 2, "invoke")), "bad_request");
+
+    // A new look is a new tree, and what was shown on the old one is no longer anything that the person saw.
+    assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+    let second = rig.call(&preview_of(LEASE));
+    let (_, newer) = Rig::tokens(&second);
+    assert_eq!(rig.fake().lit, None);
+    assert_eq!(code(&rig.act(&generation, &frame, 2, "invoke")), "stale_frame");
+    assert_eq!(code(&rig.act(&generation, &newer, 2, "invoke")), "not_shown");
+    assert!(rig.fake().done.is_empty());
+}
+
+#[test]
+fn an_element_is_found_by_what_it_says_of_itself_in_a_tree_read_anew() {
+    let mut rig = Rig::new();
+    let (generation, frame) = rig.open();
+    let show = by(json!({ "id": "save" }), kind("invoke"));
+    assert!(is_ok(&rig.call(&show("show", &generation, &frame))));
+    assert_eq!(rig.fake().lit, Some(SAVE_AT));
+    let delete = by(json!({ "name": "Delete", "role": "button" }), kind("invoke"));
+    assert!(is_ok(&rig.call(&delete("show", &generation, &frame))), "the role is read without regard to case");
+    assert_eq!(rig.fake().lit, Some(DELETE_AT));
+
+    // A number follows the element, not the place it had in the list.
+    rig.fake().element_mut(1).children.insert(0, button(30, "Toolbar", "toolbar", Rect::new(110, 110, 50, 20)));
+    assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+    assert_eq!(rig.fake().lit, Some(SAVE_AT));
+
+    for (selector, expected) in [
+        (json!({ "name": "Nowhere" }), "not_found"),
+        (json!({ "id": "save", "role": "Edit" }), "not_found"),
+        (json!({ "ref": 9 }), "not_found"),
+    ] {
+        let answer = rig.call(&work("show", &generation, &frame, selector.clone(), kind("invoke")));
+        assert_eq!(code(&answer), expected, "{selector}");
+    }
+
+    // Two elements like that are none: the agent is not left to be lucky.
+    rig.fake().element_mut(1).children.push(button(31, "Save", "save-again", Rect::new(300, 400, 80, 30)));
+    let answer = rig.call(&work("show", &generation, &frame, json!({ "name": "Save" }), kind("invoke")));
+    assert_eq!(code(&answer), "ambiguous");
+    assert_eq!(answer["evidence"]["matches"], json!(2));
+}
+
+#[test]
+fn a_hosted_program_is_not_named_and_nothing_is_done_in_it() {
+    let mut rig = Rig::new();
+    let (generation, frame) = rig.open();
+    for selector in [json!({ "name": "Pay" }), json!({ "id": "web" }), json!({ "id": "pay", "role": "Button" }), json!({ "ref": 6 })] {
+        let answer = rig.call(&work("show", &generation, &frame, selector.clone(), kind("invoke")));
+        assert_eq!(code(&answer), "not_found", "{selector}");
+    }
+    assert!(rig.fake().done.is_empty());
+    assert_eq!(rig.fake().lit, None);
+}
+
+#[test]
+fn a_number_is_believed_only_while_the_element_is_what_it_was() {
+    let mut rig = Rig::new();
+    let (generation, frame) = rig.open();
+    rig.fake().element_mut(2).name = "Discard".into();
+    assert_eq!(code(&rig.show(&generation, &frame, 2, "invoke")), "element_changed");
+
+    rig.fake().element_mut(2).name = "Save".into();
+    assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+    rig.fake().element_mut(1).children.retain(|child| child.runtime_id != [42, 2]);
+    assert_eq!(code(&rig.show(&generation, &frame, 2, "invoke")), "element_gone");
+    assert_eq!(code(&rig.show(&generation, &frame, 9, "invoke")), "not_found");
+    assert!(rig.fake().done.is_empty());
+}
+
+#[test]
+fn an_element_that_cannot_be_asked_is_not_shown() {
+    type Change = fn(&mut Element);
+    let cases: [(&str, usize, &str, Change); 7] = [
+        ("disabled_element", 2, "invoke", |element| element.enabled = false),
+        ("offscreen_element", 2, "invoke", |element| element.offscreen = true),
+        ("offscreen_element", 2, "invoke", |element| element.rect = None),
+        ("offscreen_element", 2, "invoke", |element| element.rect = Some(Rect::new(0, 0, 0, 0))),
+        ("no_pattern", 2, "toggle", |_| {}),
+        ("no_pattern", 3, "invoke", |_| {}),
+        ("no_pattern", 3, "set_value", |element| element.patterns.read_only = true),
+    ];
+    for (expected, number, action, change) in cases {
+        let mut rig = Rig::new();
+        let (generation, frame) = rig.open();
+        let id = i32::try_from(number).unwrap_or(0);
+        change(rig.fake().element_mut(id));
+        let request = if action == "set_value" { json!({ "kind": "set_value", "text": "x" }) } else { kind(action) };
+        let answer = rig.call(&work("show", &generation, &frame, by_ref(number), request));
+        assert_eq!(code(&answer), expected, "{answer}");
+        assert_eq!(rig.fake().lit, None);
+    }
+}
+
+#[test]
+fn a_password_is_only_ever_focused() {
+    let mut rig = Rig::new();
+    let (generation, frame) = rig.open();
+    for action in ["invoke", "toggle", "select", "expand"] {
+        assert_eq!(code(&rig.show(&generation, &frame, 4, action)), "password", "{action}");
+    }
+    let set = work("show", &generation, &frame, by_ref(4), json!({ "kind": "set_value", "text": "hunter3" }));
+    assert_eq!(code(&rig.call(&set)), "password");
+    assert!(rig.fake().done.is_empty());
+    // The person can be given the field: the keyboard goes there, and they type.
+    assert!(is_ok(&rig.show(&generation, &frame, 4, "focus")));
+    assert!(is_ok(&rig.act(&generation, &frame, 4, "focus")));
+    assert_eq!(rig.fake().done, vec![(WINDOW, vec![42, 4], Do::Focus)]);
+}
+
+#[test]
+fn a_value_is_set_as_it_was_shown_and_is_not_told_back() {
+    let mut rig = Rig::new();
+    let (generation, frame) = rig.open();
+    let set = |text: &str| json!({ "kind": "set_value", "text": text });
+    let shown = rig.call(&work("show", &generation, &frame, by_ref(3), set("hello")));
+    assert!(is_ok(&shown), "{shown}");
+    assert_eq!(shown["evidence"]["action"], json!({ "kind": "set_value", "chars": 5 }));
+    assert!(!shown.to_string().contains("hello"));
+
+    // The text is part of what was approved.
+    let other = rig.call(&work("act", &generation, &frame, by_ref(3), set("goodbye")));
+    assert_eq!(code(&other), "not_shown");
+    assert!(rig.fake().done.is_empty());
+
+    assert!(is_ok(&rig.call(&work("show", &generation, &frame, by_ref(3), set("hello")))));
+    let done = rig.call(&work("act", &generation, &frame, by_ref(3), set("hello")));
+    assert!(is_ok(&done), "{done}");
+    assert!(!done.to_string().contains("hello"));
+    assert_eq!(rig.fake().done, vec![(WINDOW, vec![42, 3], Do::SetValue("hello".into()))]);
+    assert_eq!(rig.fake().element_mut(3).value.as_deref(), Some("hello"));
+}
+
+fn chain(depth: usize) -> Element {
+    let at = Rect::new(110, 110, 50, 50);
+    let id = |level: usize| 100 + i32::try_from(level).unwrap_or(0);
+    let mut inner = element(id(depth), "Pane", "level", "", at);
+    for level in (1..depth).rev() {
+        let mut outer = element(id(level), "Pane", "level", "", at);
+        outer.children.push(inner);
+        inner = outer;
+    }
+    inner
+}
+
+#[test]
+fn the_tree_is_told_to_the_bounds_of_the_screen_command_and_no_further() {
+    // Deeper than the bound: the elements below it are counted and not told.
+    let mut rig = Rig::new();
+    rig.fake().element_mut(1).children = vec![chain(12)];
+    let answer = rig.call(&preview_of(LEASE));
+    let elements = listed(&answer);
+    assert_eq!(elements.len(), MOST_TREE_DEPTH);
+    assert_eq!(elements.last().map(|element| element["depth"].clone()), Some(json!(MOST_TREE_DEPTH - 1)));
+    assert_eq!(answer["tree"]["omitted"], json!(12 - (MOST_TREE_DEPTH - 1)));
+
+    // More than the bound: the first ones are told, in order, and the rest can be named by nobody.
+    let mut rig = Rig::new();
+    let many: Vec<Element> = (0..MOST_TREE_ELEMENTS + 50)
+        .map(|n| button(200 + i32::try_from(n).unwrap_or(0), &format!("b{n}"), "", Rect::new(110, 110, 20, 20)))
+        .collect();
+    rig.fake().element_mut(1).children = many;
+    let answer = rig.call(&preview_of(LEASE));
+    let (generation, frame) = Rig::tokens(&answer);
+    assert_eq!(listed(&answer).len(), MOST_TREE_ELEMENTS);
+    // The window itself is one of the elements that are told, so one of its children is not.
+    assert_eq!(answer["tree"]["omitted"], json!(50 + 1));
+    assert!(is_ok(&rig.show(&generation, &frame, MOST_TREE_ELEMENTS, "invoke")), "the last one that was told can be picked");
+    let past = rig.call(&work("show", &generation, &frame, json!({ "name": format!("b{}", MOST_TREE_ELEMENTS + 10) }), kind("invoke")));
+    assert_eq!(code(&past), "not_found", "one that was not told cannot");
+}
+
+#[test]
+fn what_the_target_says_of_itself_is_made_safe_to_say() {
+    let mut rig = Rig::new();
+    rig.fake().element_mut(2).name = format!("Sa\u{202E}ve\n\tnow\u{200B}{}", "x".repeat(500));
+    rig.fake().window_mut(WINDOW).title = "Not\u{0}es\u{1b}[31m\r\nsecond line".into();
+    let answer = rig.call(&preview_of(LEASE));
+    let save = listed(&answer).into_iter().find(|element| element["ref"] == json!(2)).unwrap_or(Value::Null);
+    let text = save["name"].as_str().unwrap_or("");
+    assert!(text.starts_with("Save now"), "{text}");
+    assert!(text.chars().count() <= MOST_ELEMENT_TEXT);
+    assert!(!text.chars().any(|c| c.is_control() || c == '\u{202E}' || c == '\u{200B}'));
+    let title = answer["tree"]["window"]["title"].as_str().unwrap_or("");
+    assert!(!title.chars().any(char::is_control), "{title:?}");
+    assert!(title.contains("second line"));
+}
+
+#[test]
+fn the_call_is_refused_by_the_program_or_the_window_and_the_answer_says_so() {
+    for (failing, expected) in [
+        (DoError::Changed, "element_changed"),
+        (DoError::Denied, "denied"),
+        (DoError::Failed("COM \u{7}error".into()), "perform_failed"),
+    ] {
+        let mut rig = Rig::new();
+        let (generation, frame) = rig.open();
+        assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+        rig.fake().failing = Some(failing);
+        let answer = rig.act(&generation, &frame, 2, "invoke");
+        assert_eq!(code(&answer), expected, "{answer}");
+        assert!(!answer["reason"].as_str().unwrap_or("").chars().any(char::is_control), "{answer}");
+        assert!(rig.fake().done.is_empty());
+        assert_eq!(rig.fake().lit, None);
+    }
+    // A window that went away between the last look and the call ends the lease.
+    let mut rig = Rig::new();
+    let (generation, frame) = rig.open();
+    assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+    rig.fake().failing = Some(DoError::Gone);
+    let answer = rig.act(&generation, &frame, 2, "invoke");
+    assert_eq!(code(&answer), "window_gone");
+    assert_eq!(answer["evidence"]["lease"], json!("revoked"));
+}
+
+#[test]
+fn an_edit_is_found_among_what_the_window_owns() {
+    let mut rig = Rig::new();
+    rig.fake().element_mut(1).children.push(edit(40, "Search", "search", Rect::new(300, 140, 200, 30), ""));
+    let answer = rig.call(&preview_of(LEASE));
+    assert_eq!(named(&answer, "Search")["actions"], json!(["set_value", "focus"]));
+    assert!(named(&answer, "Search").get("value").is_none(), "an empty value is left out");
+}
