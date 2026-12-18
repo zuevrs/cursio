@@ -22,13 +22,21 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// The project of the world as a repository with one commit, and a Worktree of it for each name, where a helper that changes files works: the commit they were made from, and their folders. None
-/// where git is not here, and the test says it was skipped.
-fn worktrees(world: &World, names: &[&str]) -> Option<(String, Vec<PathBuf>)> {
+/// The project of the world as a repository with one commit, as a person's project is, and the commit. Its `src/lib.rs` has twelve lines, so that a change has a line to begin at that is not the first.
+/// None where git is not here, and the test says it was skipped.
+fn repo(world: &World) -> Option<String> {
+    let twelve: String = (1..=12).map(|number| format!("line {number}\n")).collect();
+    std::fs::write(world.root.join("src/lib.rs"), twelve).ok()?;
     git(&world.root, &["init", "-q", "-b", "main"])?;
     git(&world.root, &["add", "-A"])?;
     git(&world.root, &["commit", "-q", "-m", "first"])?;
-    let base = git(&world.root, &["rev-parse", "HEAD"])?;
+    git(&world.root, &["rev-parse", "HEAD"])
+}
+
+/// The project of the world as a repository with one commit, and a Worktree of it for each name, where a helper that changes files works: the commit they were made from, and their folders. None
+/// where git is not here, and the test says it was skipped.
+fn worktrees(world: &World, names: &[&str]) -> Option<(String, Vec<PathBuf>)> {
+    let base = repo(world)?;
     let folder = crate::testkit::scratch::fresh(&format!("evidence-trees-{}", world.tag));
     let mut made = Vec::new();
     for name in names {
@@ -132,6 +140,123 @@ fn reports(cx: &mut TestAppContext, world: &World) -> Vec<usize> {
 fn asks(cx: &mut TestAppContext, world: &World, from: PaneId, act: EvidenceAct) {
     with(cx, world.handle, &world.ws, |ws, window, cx| ws.delegate_evidence_act(from, act, window, cx));
     settle(cx, world.handle);
+    settle(cx, world.handle);
+}
+
+/// A task that changes files, asked for and said yes to as a person does it: the card is pressed, and the work is given the Worktree of its own that the dispatcher makes from the commit of the project.
+fn begin_edit(cx: &mut TestAppContext, world: &World, title: &str) -> String {
+    let asked = Proposal { access: Access::Edit, ..proposal(title, &[]) };
+    propose(cx, world, asked).expect("the proposal is taken");
+    settle(cx, world.handle);
+    let offer = yes(cx, world);
+    assert!(offer.edits, "the card says that files change: that is what the yes is for");
+    let grants = world.stores.grants.read();
+    let given = grants.grants().iter().find(|grant| grant.operation.to_string() == offer.op).expect("the yes is kept");
+    assert_eq!(given.by, Some(By::Person), "the yes is a person's: no rule gave it");
+    drop(grants);
+    let task = task_of(world, &offer.op);
+    assert_eq!(task.phase, Phase::Running, "the work was begun: {:?}", task.phase);
+    offer.op
+}
+
+/// The folder of the Worktree that the dispatcher made for the task `op`, with every link in its path followed.
+fn tree_of(world: &World, op: &str) -> PathBuf {
+    let place = task_of(world, op).place.expect("a Worktree was made for the task");
+    crate::os_fs::canonical(Path::new(&place.path)).expect("the Worktree is there")
+}
+
+/// What a helper does to a file of its Worktree: the line `at` of it (from 1) is another line.
+fn change_line(tree: &Path, rel: &str, at: usize, text: &str) {
+    let path = tree.join(rel);
+    let old = std::fs::read_to_string(&path).expect("a file of the Worktree");
+    let new: String = old.lines().enumerate().map(|(ix, line)| format!("{}\n", if ix + 1 == at { text } else { line })).collect();
+    std::fs::write(path, new).expect("the file is changed");
+}
+
+/// The place that the result of the helper in `pane` names for the file `name`: the link of its row, and where the row stands among the files.
+fn file_of(cx: &mut TestAppContext, world: &World, pane: PaneId, name: &str) -> (usize, Spot) {
+    let told = told_of(cx, world, pane).expect("the result has a line");
+    let at = told.result.details.files.rows.iter().position(|row| row.change.path == name).unwrap_or_else(|| panic!("{name} is not a file of the result: {:?}", paths_of(&told)));
+    (at, told.result.details.files.rows[at].link.clone())
+}
+
+/// The place that the result of the helper in `pane` names for the first command that it saw end.
+fn command_of(cx: &mut TestAppContext, world: &World, pane: PaneId) -> (usize, Spot) {
+    let told = told_of(cx, world, pane).expect("the result has a line");
+    let row = told.result.details.checks.rows.first().expect("a command ended in the Thread of the helper");
+    (0, row.output.clone().expect("the row of a command leads to its card"))
+}
+
+/// The details of the line under the result in row `at` are opened by a press, and the look that opening them asks for is waited for.
+fn open_details(cx: &mut TestAppContext, world: &World, at: usize) {
+    click(cx, world.handle, "chat-evidence-", &format!("chat-evidence-more-{at}"));
+    for _ in 0..3 {
+        settle(cx, world.handle);
+    }
+}
+
+/// The Files panel shows the tree of the project that the Thread in front is in, as it does when it was opened for that Thread: the Worktree of a task is not in that tree.
+fn show_the_project_tree(cx: &mut TestAppContext, world: &World) {
+    cx.update(|cx| {
+        world.ws.update(cx, |ws, _| {
+            ws.files.tree = Some(crate::files::Tree::new(world.root.clone()));
+            ws.files.open = true;
+        })
+    });
+}
+
+/// What is typed into the field of Mira's Thread, which has the keyboard: a press that leaves it alone is seen to.
+fn write_to_mira(cx: &mut TestAppContext, world: &World, text: &str) {
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.focus_pane(MINE, window, cx));
+    let chat = chat_of(cx, world, MINE);
+    with(cx, world.handle, &world.ws, |_, window, cx| chat.update(cx, |chat, cx| chat.type_text(text, window, cx)));
+    settle(cx, world.handle);
+    assert_eq!(draft_in(cx, world, MINE), text, "what was typed is in the field");
+    assert!(keyboard_in(cx, world, MINE), "and the keyboard is there");
+}
+
+fn draft_in(cx: &mut TestAppContext, world: &World, pane: PaneId) -> String {
+    let chat = chat_of(cx, world, pane);
+    cx.update(|cx| chat.read(cx).draft(cx))
+}
+
+fn keyboard_in(cx: &mut TestAppContext, world: &World, pane: PaneId) -> bool {
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.panes[&pane].holds_keyboard(window, cx))
+}
+
+/// The tab in front and the pane that has the keyboard in it.
+fn front(cx: &mut TestAppContext, world: &World) -> (usize, PaneId) {
+    cx.update(|cx| {
+        let ws = world.ws.read(cx);
+        (ws.active, ws.tabs[ws.active].focused)
+    })
+}
+
+/// The file that the viewer shows, if one.
+fn opened(cx: &mut TestAppContext, world: &World) -> Option<PathBuf> {
+    cx.update(|cx| world.ws.read(cx).preview_path())
+}
+
+/// What the viewer says of the picked line, as the window describes itself.
+fn picked(cx: &mut TestAppContext, world: &World) -> String {
+    let said = cx.update(|cx| world.ws.read(cx).describe(cx));
+    said.lines().find(|line| line.starts_with("preview picked:")).unwrap_or("nothing is picked").to_string()
+}
+
+/// Whether the pane `pane` says something quietly in its corner, and whether it is a fault that it says: none where it says nothing.
+fn said_in(cx: &mut TestAppContext, world: &World, pane: PaneId) -> Option<bool> {
+    cx.update(|cx| world.ws.read(cx).panes[&pane].note.as_ref().map(|note| note.bad))
+}
+
+/// `Go to recent pane`: the keyboard goes to the pane that had it before the one that has it now.
+fn back_to_the_pane_before(cx: &mut TestAppContext, world: &World) {
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.go_to_recent_pane(false, window, cx));
+    settle(cx, world.handle);
+}
+
+/// Esc in the viewer: the file is put away and the keyboard goes back to the pane.
+fn put_the_file_away(cx: &mut TestAppContext, world: &World) {
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.preview_close(window, cx));
     settle(cx, world.handle);
 }
 
@@ -361,4 +486,199 @@ fn a_task_with_no_worktree_says_what_its_thread_ran_and_no_files(cx: &mut TestAp
         settle(cx, world.handle);
     }
     assert_eq!(cx.update(|cx| world.ws.read(cx).delegate_evidence_held()), held, "a question is no result");
+}
+
+#[gpui_kit::test]
+fn the_file_of_a_task_that_changes_files_opens_at_its_first_changed_line_in_its_own_worktree_and_the_assistant_comes_back_with_its_draft(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("evidence-go-file");
+    let (world, file) = lab(cx, "evidence-go-file");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    // The way a person does it: the card of an Edit task is pressed, and the dispatcher makes the Worktree from the commit of the project. What the helper did is a change in that Worktree.
+    let op = begin_edit(cx, &world, "Fix the parser");
+    let tree = tree_of(&world, &op);
+    assert_ne!(tree, world.root, "the work is not given the working folder of the person");
+    let begun = world.wires.begun();
+    assert_eq!((begun[0].access, begun[0].folder.as_path()), (Access::Edit, Path::new(&task_of(&world, &op).place.expect("a Worktree").cwd)), "the helper began in its Worktree");
+    change_line(&tree, "src/lib.rs", 9, "changed");
+    ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
+    deliver(cx, &world, Some(&file), &op, "Fix the parser", "report-a", "Three inputs fail.");
+    let at = reports(cx, &world)[0];
+
+    let (row, named) = file_of(cx, &world, CHILD, "src/lib.rs");
+    assert_eq!(named, Spot::Diff { path: "src/lib.rs".into(), line: Some(9) }, "the result names the line where the change begins, and it is not the first");
+    write_to_mira(cx, &world, "and then the second parser");
+    show_the_project_tree(cx, &world);
+    open_details(cx, &world, at);
+    click(cx, world.handle, "chat-evidence-", &format!("chat-evidence-file-{at}-{row}"));
+    for _ in 0..3 {
+        settle(cx, world.handle);
+    }
+    assert_eq!(opened(cx, &world), Some(tree.join("src/lib.rs")), "the file of the Worktree of the task is the one that is read, and not the project's");
+    assert_eq!(picked(cx, &world), "preview picked: L9", "at the first changed line");
+    assert_eq!(front(cx, &world), (0, MINE), "the assistant is still the pane that has the keyboard in its tab");
+
+    // Esc puts the file away, and the field of the assistant that was asked has the keyboard again, with what was in it.
+    put_the_file_away(cx, &world);
+    assert_eq!(opened(cx, &world), None, "the file is put away");
+    assert!(keyboard_in(cx, &world, MINE), "the keyboard is back in the field of the assistant");
+    assert_eq!(draft_in(cx, &world, MINE), "and then the second parser", "and what was typed is where it was left");
+}
+
+#[gpui_kit::test]
+fn a_file_with_the_same_name_in_two_worktrees_is_read_from_the_worktree_of_the_row_that_was_pressed(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("evidence-same-name");
+    let (world, file) = lab(cx, "evidence-same-name");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    let first = begin_edit(cx, &world, "Fix the first thing");
+    let second = begin_edit(cx, &world, "Fix the second thing");
+    let (one, two) = (tree_of(&world, &first), tree_of(&world, &second));
+    assert_ne!(one, two, "each task has a Worktree of its own");
+    change_line(&one, "src/lib.rs", 3, "changed by the first");
+    change_line(&two, "src/lib.rs", 9, "changed by the second");
+    ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
+    ran(cx, &world, SECOND, "call-a", "cargo build --release", Some(1));
+    deliver(cx, &world, Some(&file), &first, "Fix the first thing", "report-a", "The first is done.");
+    deliver(cx, &world, Some(&file), &second, "Fix the second thing", "report-b", "The second is done.");
+    write_to_mira(cx, &world, "which of the two is right");
+    show_the_project_tree(cx, &world);
+
+    // The same name, the same place in the project: each row leads to the file of its own Worktree and to its own line, whichever was read before it.
+    for (child, tree, line) in [(CHILD, &one, "L3"), (SECOND, &two, "L9"), (CHILD, &one, "L3")] {
+        let (_, spot) = file_of(cx, &world, child, "src/lib.rs");
+        asks(cx, &world, MINE, EvidenceAct::Go { pane: child, spot });
+        assert_eq!(opened(cx, &world), Some(tree.join("src/lib.rs")), "the file of the Worktree of {child}");
+        assert_eq!(picked(cx, &world), format!("preview picked: {line}"), "at the line of its own result");
+        assert_ne!(opened(cx, &world), Some(world.root.join("src/lib.rs")), "never the file of the project that has the same name");
+    }
+    put_the_file_away(cx, &world);
+    assert_eq!((front(cx, &world), draft_in(cx, &world, MINE).as_str()), ((0, MINE), "which of the two is right"), "the assistant that was asked has what it had");
+    assert!(keyboard_in(cx, &world, MINE));
+}
+
+#[gpui_kit::test]
+fn a_worktree_that_is_closed_between_the_details_and_the_press_opens_nothing_and_leaves_the_assistant_as_it_was(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("evidence-closed");
+    let (world, file) = lab(cx, "evidence-closed");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    let op = begin_edit(cx, &world, "Fix the parser");
+    let tree = tree_of(&world, &op);
+    change_line(&tree, "src/lib.rs", 9, "changed");
+    ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
+    deliver(cx, &world, Some(&file), &op, "Fix the parser", "report-a", "Three inputs fail.");
+    let at = reports(cx, &world)[0];
+    let (row, _) = file_of(cx, &world, CHILD, "src/lib.rs");
+    write_to_mira(cx, &world, "a question that is half written");
+    open_details(cx, &world, at);
+
+    // The Worktree is closed while the details stand open: the folder and what it held are gone.
+    assert!(git(&world.root, &["worktree", "remove", "--force", &tree.to_string_lossy()]).is_some(), "git closed the Worktree");
+    assert!(!tree.exists(), "the folder is gone");
+    click(cx, world.handle, "chat-evidence-", &format!("chat-evidence-file-{at}-{row}"));
+    for _ in 0..3 {
+        settle(cx, world.handle);
+    }
+    assert_eq!(opened(cx, &world), None, "no file is opened for a Worktree that is not there");
+    assert_eq!(said_in(cx, &world, MINE), Some(true), "the assistant's pane says so, quietly");
+    assert_eq!((front(cx, &world), draft_in(cx, &world, MINE).as_str()), ((0, MINE), "a question that is half written"), "nothing moved, and nothing that was typed was lost");
+    assert!(keyboard_in(cx, &world, MINE), "the keyboard stayed in the field");
+
+    // The command that ran in the Thread of the helper is not in the Worktree: its card is still where it was, and the way back is the assistant.
+    click(cx, world.handle, "chat-evidence-", &format!("chat-evidence-check-{at}-0"));
+    settle(cx, world.handle);
+    assert_eq!(front(cx, &world), (1, CHILD), "the Thread that ran the command is in front");
+    back_to_the_pane_before(cx, &world);
+    assert_eq!(front(cx, &world), (0, MINE), "the way back leads to the assistant that was asked");
+    assert!(keyboard_in(cx, &world, MINE), "with the keyboard in its field");
+    assert_eq!(draft_in(cx, &world, MINE), "a question that is half written", "and what was typed in it");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_folder_or_a_file_that_leads_somewhere_else_between_the_details_and_the_press_is_not_read_in_the_place_of_the_one_that_was_looked_at(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("evidence-moved");
+    let (world, file) = lab(cx, "evidence-moved");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    let first = begin_edit(cx, &world, "Fix the first thing");
+    let second = begin_edit(cx, &world, "Fix the second thing");
+    let (one, two) = (tree_of(&world, &first), tree_of(&world, &second));
+    change_line(&one, "src/lib.rs", 3, "changed by the first");
+    change_line(&two, "src/lib.rs", 9, "changed by the second");
+    deliver(cx, &world, Some(&file), &first, "Fix the first thing", "report-a", "The first is done.");
+    deliver(cx, &world, Some(&file), &second, "Fix the second thing", "report-b", "The second is done.");
+    asks(cx, &world, MINE, EvidenceAct::Look(CHILD));
+    asks(cx, &world, MINE, EvidenceAct::Look(SECOND));
+    let ((_, of_first), (_, of_second)) = (file_of(cx, &world, CHILD, "src/lib.rs"), file_of(cx, &world, SECOND, "src/lib.rs"));
+    write_to_mira(cx, &world, "a question that is half written");
+
+    // The folder of the first task is taken away and put back as a link to the folder of the second, which holds a file of the same name: the place that was looked at is not where the press would read.
+    let aside = one.with_file_name("taken-away");
+    std::fs::rename(&one, &aside).expect("the folder is taken away");
+    std::os::unix::fs::symlink(&two, &one).expect("a link is put in its place");
+    asks(cx, &world, MINE, EvidenceAct::Go { pane: CHILD, spot: of_first.clone() });
+    assert_eq!(opened(cx, &world), None, "the file of the other Worktree is not opened for the row of the first");
+    assert_eq!(said_in(cx, &world, MINE), Some(true), "and the pane says that it is not there");
+
+    // A file of the second that is a link out of its Worktree now (to a file of the project that is no file of the Worktree) is not followed either.
+    std::fs::write(world.root.join(".env"), "a file of the project, which a Worktree has no part in\n").expect("a file of the project");
+    std::fs::remove_file(two.join("src/lib.rs")).expect("the file is taken away");
+    std::os::unix::fs::symlink(world.root.join(".env"), two.join("src/lib.rs")).expect("a link is put in its place");
+    asks(cx, &world, MINE, EvidenceAct::Go { pane: SECOND, spot: of_second });
+    assert_eq!(opened(cx, &world), None, "a link that leaves the Worktree is not followed");
+
+    // Where the folder is put back, the same press reads it again: the refusal was about the folder and not about the row.
+    std::fs::remove_file(&one).expect("the link is taken away");
+    std::fs::rename(&aside, &one).expect("the folder is put back");
+    asks(cx, &world, MINE, EvidenceAct::Go { pane: CHILD, spot: of_first });
+    assert_eq!(opened(cx, &world), Some(one.join("src/lib.rs")), "the folder that was looked at is read again");
+    assert_eq!(picked(cx, &world), "preview picked: L3");
+    put_the_file_away(cx, &world);
+    assert_eq!((front(cx, &world), draft_in(cx, &world, MINE).as_str()), ((0, MINE), "a question that is half written"));
+}
+
+#[gpui_kit::test]
+fn a_command_leads_to_the_thread_that_ran_it_and_never_to_the_one_that_has_the_same_call_and_the_way_back_is_the_assistant(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("evidence-command");
+    let (world, file) = lab(cx, "evidence-command");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    let first = begin_edit(cx, &world, "Fix the first thing");
+    let second = begin_edit(cx, &world, "Fix the second thing");
+    change_line(&tree_of(&world, &first), "src/lib.rs", 3, "changed by the first");
+    change_line(&tree_of(&world, &second), "src/lib.rs", 9, "changed by the second");
+    // Both Threads ran a command with the same call id, which is all that a call is told by: the card is the one of the Thread that the row is of.
+    ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
+    ran(cx, &world, SECOND, "call-a", "cargo build --release", Some(1));
+    deliver(cx, &world, Some(&file), &first, "Fix the first thing", "report-a", "The first is done.");
+    deliver(cx, &world, Some(&file), &second, "Fix the second thing", "report-b", "The second is done.");
+    write_to_mira(cx, &world, "which of the two is right");
+
+    for (child, tab) in [(CHILD, 1), (SECOND, 2), (CHILD, 1)] {
+        let (_, spot) = command_of(cx, &world, child);
+        asks(cx, &world, MINE, EvidenceAct::Go { pane: child, spot });
+        assert_eq!(front(cx, &world), (tab, child), "the Thread of the helper that ran the command is in front");
+        assert_eq!(said_in(cx, &world, child), None, "and its card was found: nothing is said of a command that is not there");
+        back_to_the_pane_before(cx, &world);
+        assert_eq!(front(cx, &world), (0, MINE), "the way back leads to the assistant that was asked");
+        assert!(keyboard_in(cx, &world, MINE), "with the keyboard in its field");
+        assert_eq!(draft_in(cx, &world, MINE), "which of the two is right", "and what was typed in it");
+    }
+
+    // The pane of the first helper holds another conversation now, which ran a command with the same call id: it is not where the command of the result ran, and nothing comes forward for it.
+    let (_, spot) = command_of(cx, &world, CHILD);
+    let hello = Event::Hello { who: "Codex".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some("another-conversation".into()) };
+    hears(cx, &world, CHILD, &[Event::Reset, hello]);
+    ran(cx, &world, CHILD, "call-a", "cargo fmt", Some(0));
+    asks(cx, &world, MINE, EvidenceAct::Go { pane: CHILD, spot });
+    assert_eq!(front(cx, &world), (0, MINE), "the pane that has another conversation is not brought forward");
+    assert_eq!(said_in(cx, &world, MINE), Some(true), "and the assistant's pane says that the Thread that ran it is not open");
+    assert_eq!((keyboard_in(cx, &world, MINE), draft_in(cx, &world, MINE).as_str()), (true, "which of the two is right"));
 }

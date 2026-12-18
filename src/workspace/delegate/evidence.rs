@@ -44,6 +44,9 @@ pub(super) struct Looked {
     /// Where each task stood when the result that is told now first came: a later look is told from it, so that a result that stood and stands no more does not stand again because it was looked at once
     /// more. A result that is told again for the task (the answer to a follow-up) begins it anew.
     base: BTreeMap<String, Stamp>,
+    /// Where the Worktree of each task really was at its last look, with every link in its path followed: a press on a file is done only while that is still the folder, so that a Worktree that was
+    /// taken away and put back as a link to another folder between the look and the press is not read as if nothing had changed.
+    roots: BTreeMap<String, PathBuf>,
     /// The look that was asked for last for a row: an older one that comes back after it is let go of.
     asked: BTreeMap<(PaneId, PaneId), u64>,
     /// What each Thread is told.
@@ -64,6 +67,7 @@ impl Looked {
             if let Some(row) = self.rows.remove(&oldest) {
                 self.ledger.forget(&row.task);
                 self.base.remove(row.task.as_str());
+                self.roots.remove(row.task.as_str());
             }
             self.asked.remove(&oldest);
             if let Some(told) = self.told.get(&oldest.0) {
@@ -161,21 +165,24 @@ impl Workspace {
         let ticket = looked.count;
         looked.asked.insert((parent, child), ticket);
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let (result, root) = cx
                 .background_executor()
                 .spawn(async move {
                     let facts = Told { thread: thread.as_ref().map(|(name, items)| (name.as_str(), items.as_slice())), kept: kept.as_ref(), ..Told::default() };
-                    assess(&task, now, &reach, &GitWitness::default(), &facts)
+                    let result = assess(&task, now, &reach, &GitWitness::default(), &facts);
+                    // Where the folder really is at this look, asked here and not at a press: the press compares with it.
+                    let root = Some(result.binding.path.as_str()).filter(|path| !path.is_empty()).and_then(|path| crate::os_fs::canonical(Path::new(path)).ok());
+                    (result, root)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| this.delegate_looked(parent, child, ticket, result, cx));
+            let _ = this.update(cx, |this, cx| this.delegate_looked(parent, child, ticket, (result, root), cx));
         })
         .detach();
     }
 
-    /// A look came back. It is let go of when the row is gone, when another look was asked for the row after it, or when it is not of the task that the row was told for. Otherwise it is taken in, and
-    /// the Thread is told only when that changes what it was told.
-    fn delegate_looked(&mut self, parent: PaneId, child: PaneId, ticket: u64, result: Assessment, cx: &mut Context<Self>) {
+    /// A look came back, with the folder of the Worktree as it was found. It is let go of when the row is gone, when another look was asked for the row after it, or when it is not of the task that the
+    /// row was told for. Otherwise it is taken in, and the Thread is told only when that changes what it was told.
+    fn delegate_looked(&mut self, parent: PaneId, child: PaneId, ticket: u64, (result, root): (Assessment, Option<PathBuf>), cx: &mut Context<Self>) {
         let looked = &mut self.delegate.evidence;
         if looked.asked.get(&(parent, child)) != Some(&ticket) {
             return;
@@ -187,6 +194,11 @@ impl Workspace {
         if let Some(stamp) = &result.stamp {
             looked.base.entry(task.as_str().to_string()).or_insert_with(|| stamp.clone());
         }
+        // The folder of the latest look is the one that a press is held to, whether or not this look said anything new.
+        match root {
+            Some(root) => looked.roots.insert(task.as_str().to_string(), root),
+            None => looked.roots.remove(task.as_str()),
+        };
         let taken = looked.ledger.take(result);
         if taken == Taken::Same && looked.shows(parent, child, &said) {
             return;
@@ -211,53 +223,59 @@ impl Workspace {
             }
             EvidenceAct::Go { pane, spot } => (pane, spot),
         };
-        let looked = &self.delegate.evidence;
-        let Some(row) = looked.rows.get(&(parent, child)) else { return };
-        if !looked.shows(parent, child, &row.said) {
+        // A page is a web address that a service named: nothing here opens an address.
+        if matches!(spot, Spot::Page { .. }) {
             return;
         }
-        let Some(result) = looked.ledger.get(&row.task) else { return };
-        if !names(result, &spot) {
-            return;
-        }
-        let (worktree, thread) = (result.binding.path.clone(), result.binding.thread.clone());
+        let (bound, looked_at) = {
+            let looked = &self.delegate.evidence;
+            let Some(row) = looked.rows.get(&(parent, child)) else { return };
+            if !looked.shows(parent, child, &row.said) {
+                return;
+            }
+            let Some(result) = looked.ledger.get(&row.task) else { return };
+            if !names(result, &spot) {
+                return;
+            }
+            (result.binding.clone(), looked.roots.get(row.task.as_str()).cloned())
+        };
+        // The person pressed in this Thread, so it is the pane that the way back from the place that the press leads to comes to, and its field has the keyboard when what was opened is put away. A press
+        // that comes to nothing leaves the keyboard, and what was typed, where it was.
+        self.focus_pane(parent, window, cx);
         match spot {
-            Spot::Diff { path, line } => self.delegate_show_file(parent, &worktree, &path, line, window, cx),
+            Spot::Diff { path, line } => self.delegate_show_file(&bound.path, looked_at.as_deref(), &path, line, window, cx),
             Spot::Output { thread: said, call } => {
                 // The card of a command is in the Thread that the task was begun in, and that Thread is the one in the pane of the helper: another is not where this command ran.
-                let here = self.panes.get(&child).is_some_and(|pane| pane.terminal.read(cx).session() == Some(thread.as_str()) && thread == said);
-                let chat = self.panes.get(&child).and_then(|pane| pane.chat.clone());
-                match chat.filter(|_| here) {
-                    Some(chat) => {
-                        self.reveal(child, window, cx);
-                        if !chat.update(cx, |chat, cx| chat.show_call(&call, cx)) {
-                            self.say_here(tr!("That command is not in its Thread any more").to_string(), true, cx);
-                        }
-                    }
-                    None => self.say_here(tr!("The Thread that ran it is not open here").to_string(), true, cx),
+                let here = bound.thread == said && self.panes.get(&child).is_some_and(|pane| pane.terminal.read(cx).session() == Some(said.as_str()));
+                let chat = self.panes.get(&child).and_then(|pane| pane.chat.clone()).filter(|_| here);
+                let Some(chat) = chat else {
+                    self.say_here(tr!("The Thread that ran it is not open here").to_string(), true, cx);
+                    return;
+                };
+                if !self.reveal(child, window, cx) {
+                    self.say_here(tr!("The Thread that ran it is not open here").to_string(), true, cx);
+                    return;
+                }
+                if !chat.update(cx, |chat, cx| chat.show_call(&call, cx)) {
+                    self.say_here(tr!("That command is not in its Thread any more").to_string(), true, cx);
                 }
             }
-            // A page is a web address that a service named: nothing here opens an address.
             Spot::Page { .. } => {}
         }
     }
 
     /// Shows a file that a task changed, at the line where its change begins: the viewer of the Files panel opens it from the Worktree of the task, whichever project the panel shows. The path is the
-    /// one that the result names, below the Worktree and nowhere else.
-    fn delegate_show_file(&mut self, parent: PaneId, worktree: &str, path: &str, line: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+    /// one that the result names, below the Worktree and nowhere else, and the Worktree is the folder that was looked at: what is opened is the file that was found there, with every link followed.
+    fn delegate_show_file(&mut self, worktree: &str, looked_at: Option<&Path>, path: &str, line: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(file) = inside(worktree, path) else { return };
-        // What is read is what the Worktree holds as a file inside it: a link that leads out of it is not followed, and a file that is gone is said to be.
+        // A link that leads out of the Worktree is not followed, a folder that is another one now (taken away and put back as a link) is not read in the place of the one that was looked at, and a file
+        // that is gone is said to be.
         let held = crate::os_fs::canonical(Path::new(worktree)).ok().zip(crate::os_fs::canonical(&file).ok());
-        let Some((root, found)) = held else {
+        let Some((root, found)) = held.filter(|(root, found)| looked_at == Some(root.as_path()) && found.starts_with(root) && found.is_file()) else {
             self.say_here(tr!("That file is not in its Worktree any more").to_string(), true, cx);
             return;
         };
-        if !found.starts_with(&root) || !found.is_file() {
-            self.say_here(tr!("That file is not in its Worktree any more").to_string(), true, cx);
-            return;
-        }
-        self.note_focus(parent, cx);
-        self.preview_open_in_tree(Path::new(worktree), &file, line.map(|line| line as usize), window, cx);
+        self.preview_open_in_tree(&root, &found, line.map(|line| line as usize), window, cx);
     }
 
     /// What the Thread at `parent` is told for the row of the helper `child`, for a test: the row it said and what was seen.
