@@ -434,6 +434,27 @@ fn ring_of(path: &str) -> Option<u32> {
     path.strip_prefix("cursio/ring-")?.strip_suffix(".svg")?.parse().ok()
 }
 
+/// A thin ring that is `percent` full, for a mark to stand in the middle of (`cursio/ring-thin-50.svg`): the same track and arc as `ring`, drawn at 22 points so that the stroke is one and a half points
+/// and the ring is wide enough round a mark of 12, whose corners are 8.5 points from its middle, with a point to spare. Made when it is asked for, as `ring` is.
+fn thin_ring(percent: u32) -> String {
+    let radius = 10.3_f32;
+    let whole = 2.0 * std::f32::consts::PI * radius;
+    let arc = whole * percent.min(100) as f32 / 100.0;
+    let filled = if percent == 0 {
+        String::new()
+    } else {
+        format!(r#"<circle cx="12" cy="12" r="{radius}" stroke-dasharray="{arc:.2} {whole:.2}" transform="rotate(-90 12 12)"/>"#)
+    };
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="{radius}" stroke-opacity="0.28"/>{filled}</svg>"#
+    )
+}
+
+/// The fraction of a thin ring that a path asks for, when it is the path of one.
+fn thin_ring_of(path: &str) -> Option<u32> {
+    path.strip_prefix("cursio/ring-thin-")?.strip_suffix(".svg")?.parse().ok()
+}
+
 /// The weight a picture is drawn at: `ICON_STROKE`. An offscreen run (the pictures and scripts of a person who is deciding the weight) may say another in
 /// `CURSIO_ICON_STROKE`, so that the same window can be drawn at 1.5, 1.75 and 2.0 and the pictures set side by side; the product has no such door.
 fn weight() -> f32 {
@@ -485,6 +506,9 @@ impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         if let Some(percent) = ring_of(path) {
             return Ok(Some(Cow::Owned(ring(percent).into_bytes())));
+        }
+        if let Some(percent) = thin_ring_of(path) {
+            return Ok(Some(Cow::Owned(thin_ring(percent).into_bytes())));
         }
         if path == ARC {
             return Ok(Some(Cow::Borrowed(ARC_SVG.as_bytes())));
@@ -541,6 +565,20 @@ mod tests {
         assert_eq!(ring(100), ring(400));
         let loaded = Assets.load("cursio/ring-100.svg").unwrap().expect("a ring is loaded by its path");
         assert!(std::str::from_utf8(&loaded).unwrap().starts_with("<svg"));
+    }
+
+    #[test]
+    fn a_thin_ring_is_made_as_full_as_its_path_says_and_is_no_other_ring() {
+        assert_eq!(thin_ring_of("cursio/ring-thin-45.svg"), Some(45));
+        assert_eq!(thin_ring_of("cursio/ring-45.svg"), None);
+        assert_eq!(ring_of("cursio/ring-thin-45.svg"), None, "the two makers never answer for each other's paths");
+        let empty = thin_ring(0);
+        assert!(empty.contains("stroke-opacity") && !empty.contains("stroke-dasharray"), "nothing is drawn over the track");
+        let half = thin_ring(50);
+        assert!(half.contains("stroke-dasharray=\"32.36 64.72\""), "{half}");
+        assert_eq!(thin_ring(100), thin_ring(400), "past the end it is all there, not more");
+        let loaded = Assets.load("cursio/ring-thin-35.svg").unwrap().expect("a thin ring is loaded by its path");
+        assert!(std::str::from_utf8(&loaded).unwrap().contains("stroke-dasharray"));
     }
 
     /// One family: the outlines of the set, on the 24 grid, in one stroke with round ends, so that at one size they weigh the same. What is

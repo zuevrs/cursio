@@ -1,6 +1,7 @@
 //! The card of the plan's limits that the chip after the model opens (`design39_rich_cards_modes_limits_hover`, the owner's picture of MonoCode's limits popover): the agent's
-//! name, a block for each window it told (one line of its period and when it resets with `N% used` at the right of it, and a bar under the line, and no second figure of the same window), the height the
-//! window was told before it opened, and the way back with Escape. No agent runs: the Thread is told by hand, and what the agent told of its plan is what the test says it told.
+//! name with its plan beside it, a block for each window it told (one line of `N% used` with when it resets at its right, a thin bar under the line, the period under the bar, and no second figure of the same
+//! window), the one foot that says when it told, the height the window was told before it opened, and the way back with Escape. No agent runs: the Thread is told by hand, and what the agent told of its plan is
+//! what the test says it told.
 
 use super::*;
 use crate::testkit::chat_options::fixtures;
@@ -61,22 +62,22 @@ fn a_press_on_the_plan_chip_opens_the_card_of_what_the_agent_told_a_block_for_ea
         let (first, second) = (open["chat-plan-left-0"], open["chat-plan-left-1"]);
         assert!(first.1 + first.3 <= second.1 + 0.5, "the blocks are one under the other: {first:?} {second:?}");
         assert!((first.2 - second.2).abs() <= 0.5, "and as wide as each other: {first:?} {second:?}");
-        // The bar is the thin one: six points, and it stands inside its section.
+        // The bar stands inside its section. DELETED: `the bar is six points thick` pinned the look of the bar that the thin one (four points, as thin as the ring of the same window at the foot of the tab list) replaces.
         let (bar, block) = (open["chat-plan-left-0-bar"], first);
-        assert!((bar.3 - 6.0).abs() <= 0.5, "the bar is six points thick: {bar:?}");
         // DELETED with the frame: `inside the block's padding` pinned the room of the frame that each window had; a section has no frame and no padding of its own.
         assert!(bar.0 >= block.0 - 0.5 && bar.0 + bar.2 <= block.0 + block.2 + 0.5, "inside its section: {bar:?} {block:?}");
-        // MENDED to the new fact: the line over the bar has the period at its left, and when it resets after it (or under it where the card has no room for both: the time goes whole to the next line), and
-        // `N% used` stands at the right of the first line; nothing stands under the bar but the pace line where there is one.
+        // MENDED to the new fact: the first line of a block is its ONE figure at the left and when it resets at the right of the same line (the clock goes whole to a second line where there is no room), the bar
+        // is under that line and as wide as the block, and the period is under the bar, muted; nothing stands under the period but the pace line where there is one.
         let (title, used, resets) = (open["chat-plan-left-0-title"], open["chat-plan-left-0-used"], open["chat-plan-left-0-resets"]);
-        assert!(title.0 + title.2 <= used.0 + 0.5 && (title.1 - used.1).abs() <= 6.0, "the period, then the figure, on one line: {title:?} {used:?}");
-        assert!(resets.0 + resets.2 <= used.0 + 0.5 || resets.1 > title.1 + 0.5, "when it resets is beside the period or under it, and never under the figure's own place: {resets:?} {used:?}");
-        assert!(used.0 + used.2 <= block.0 + block.2 + 0.5, "the figure is inside its block at the right: {used:?} {block:?}");
-        assert!(bar.1 >= title.1 + title.3 - 0.5 && bar.1 >= resets.1 + resets.3 - 0.5 && bar.1 >= used.1 + used.3 - 0.5, "the line of words and the figure are over the bar: {title:?} {resets:?} {used:?} {bar:?}");
-        // The head: the agent's name over how long ago it told, above the first block.
+        assert!(used.0 + used.2 <= resets.0 + 0.5 && (used.1 - resets.1).abs() <= 6.0, "the figure, then when it resets, on one line: {used:?} {resets:?}");
+        assert!(resets.0 + resets.2 <= block.0 + block.2 + 0.5, "when it resets ends inside its block at the right: {resets:?} {block:?}");
+        assert!(bar.1 >= used.1 + used.3 - 0.5 && bar.1 >= resets.1 + resets.3 - 0.5, "the figure and when it resets are over the bar: {used:?} {resets:?} {bar:?}");
+        assert!(title.1 >= bar.1 + bar.3 - 0.5, "the period is under the bar: {title:?} {bar:?}");
+        // The head: the agent's name above the first block, with the plan after it where the agent says one; when it told is said once at the foot and not in the head.
         let (head, note) = (open["chat-plan-left-head-title"], open.get("chat-plan-left-head-note"));
         assert!(head.1 + head.3 <= first.1, "the head is over the blocks: {head:?} {first:?}");
-        assert!(note.is_none(), "an agent whose time of telling is not known has no line of it: {note:?}");
+        assert!(note.is_none(), "an agent that says no plan has nothing beside its name: {note:?}");
+        assert!(!open.contains_key("chat-plan-left-updated"), "and one whose time of telling is not known has no foot: {:?}", names_with(&open, "chat-plan-left"));
         // The height the window was told before the menu opened is never short of the card that is drawn (a menu that is told too little is put over the head of the pane).
         let (_, tall) = view.read(cx).open_menu().expect("the chip told the window how tall its menu is");
         let (top, foot) = (head.1, second.1 + second.3);
@@ -201,7 +202,10 @@ fn the_card_of_codex_has_a_sign_that_asks_again_and_the_numbers_it_brings_are_on
         let open = drawn_again(window, cx);
         assert!(is_open(&open), "the card is open: {:?}", names_with(&open, "chat-plan-left"));
         assert!(open.contains_key("chat-plan-left-refresh"), "the card of Codex has the sign: {:?}", names_with(&open, "chat-plan-left"));
-        assert!(open.contains_key("chat-plan-left-head-note"), "and says how long ago it was told");
+        assert!(open.contains_key("chat-plan-left-head-note"), "the plan is beside the name");
+        assert!(open.contains_key("chat-plan-left-updated"), "and the foot says how long ago it was told, once");
+        let (foot, last) = (open["chat-plan-left-updated"], open["chat-plan-left-1"]);
+        assert!(foot.1 >= last.1 + last.3 - 0.5, "the foot is under the last block: {foot:?} {last:?}");
         assert!(open.contains_key("chat-plan-left-1") && !open.contains_key("chat-plan-left-2"), "two windows were told: {:?}", names_with(&open, "chat-plan-left"));
         let (head, sign) = (open["chat-plan-left-head-title"], open["chat-plan-left-refresh"]);
         assert!((sign.1 - head.1).abs() <= 16.0 && sign.0 > head.0 + head.2, "the sign is at the head's right end, on its line: {sign:?} {head:?}");
@@ -218,7 +222,7 @@ fn the_card_of_codex_has_a_sign_that_asks_again_and_the_numbers_it_brings_are_on
         assert!(after.contains_key("chat-plan-left-2"), "the month Codex said is a third block: {:?}", names_with(&after, "chat-plan-left"));
         assert_eq!(crate::testkit::limits::ask_state(), crate::limits::Ask::Idle, "and the sign is as it was");
     });
-    // Asked once more, Codex is not signed in: the head says so, in the place of the age, and the numbers stay.
+    // Asked once more, Codex is not signed in: the foot says so, in the place of the age, and the numbers stay.
     let _third = crate::testkit::limits::answer_in_test(Err(crate::testkit::limits::Failure::SignIn));
     step(cx, handle, |window, cx| {
         click_on(window, cx, "chat-plan-left-refresh");
@@ -226,7 +230,7 @@ fn the_card_of_codex_has_a_sign_that_asks_again_and_the_numbers_it_brings_are_on
     step(cx, handle, |window, cx| {
         let failed = drawn_again(window, cx);
         assert_eq!(crate::testkit::limits::ask_state(), crate::limits::Ask::Failed("Sign in to Codex to refresh".to_string()));
-        assert!(failed.contains_key("chat-plan-left-head-note") && failed.contains_key("chat-plan-left-2"), "the head says why, and what was told is still there: {:?}", names_with(&failed, "chat-plan-left"));
+        assert!(failed.contains_key("chat-plan-left-updated") && failed.contains_key("chat-plan-left-2"), "the foot says why, and what was told is still there: {:?}", names_with(&failed, "chat-plan-left"));
     });
 }
 
@@ -260,9 +264,9 @@ fn a_window_that_goes_faster_than_its_time_has_a_line_of_when_it_is_full_in_its_
     assert!(is_open(&open), "the card of the plan is open: {:?}", names_with(&open, "chat-plan-left"));
     assert!(open.contains_key("chat-plan-left-1-pace"), "the week's block has the line: {:?}", names_with(&open, "chat-plan-left-1"));
     assert!(!open.contains_key("chat-plan-left-0-pace"), "and the block of the five hours has none: {:?}", names_with(&open, "chat-plan-left-0"));
-    // The line stands inside its own block, under the line of what is left and when it resets.
-    let (block, resets, line) = (open["chat-plan-left-1"], open["chat-plan-left-1-resets"], open["chat-plan-left-1-pace"]);
-    assert!(line.1 >= resets.1 + resets.3 - 0.5, "the line is under when it resets: {line:?} {resets:?}");
+    // The line stands inside its own block, under the line of the period.
+    let (block, title, line) = (open["chat-plan-left-1"], open["chat-plan-left-1-title"], open["chat-plan-left-1-pace"]);
+    assert!(line.1 >= title.1 + title.3 - 0.5, "the line is under the period: {line:?} {title:?}");
     assert!(line.1 + line.3 <= block.1 + block.3 + 0.5, "and inside the block: {line:?} {block:?}");
     // The height that the window was told before the menu opened still holds the card that is drawn, the line of the block with it.
     let head = open["chat-plan-left-head-title"];

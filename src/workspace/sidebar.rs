@@ -3421,7 +3421,7 @@ impl Workspace {
         let update = if doors.update == Some(chrome_buttons::Home::Foot) { self.render_update_mark(update_shown, false, window, cx) } else { None };
         // The number of what waits for the person stands by the funnel while the bar has no Board button for it to come back as (his A858, R6): the Board's door at the foot.
         let count = if board_count { self.funnel_count(alerts, window, cx) } else { None };
-        let limits = self.list_limits_strip(&limit_lines, &limit_rows, cx);
+        let limits = self.list_limits_strip(&limit_lines, &limit_rows, width, window, cx);
         let standing = self.standing_strip(&standing_lines, cx);
         let assistants = self.assistant_strip(&assistant_lines, cx);
         // What the buttons at the right of the foot take, with the gaps between them: what is left of the row is the room of the open field, and where that is too little for the word it says none.

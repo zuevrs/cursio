@@ -1,18 +1,19 @@
 //! The limits at the foot of the tab list (b2837, `list_limits.rs`): ONE piece for each agent that is switched on and has told its plan, in one row between the rows of the tabs and the foot's buttons: the
-//! ring, the figure and the period of the window that presses most, and nothing else (`limits::at_hand::listed`), with the sign that asks again where the numbers are old. The rows give it their room (the
-//! list is as much shorter as the strip is tall, the foot stays where it was), nothing stands there for an agent that has told nothing, whatever state it is in, for one that is off, or where the person turned
-//! the line off, a press on a piece opens the card of its plan and goes nowhere else, a press on its sign asks the agent, and in the narrowest column the row stays one row, nothing reaches out of the column
-//! and the agents that have no room in it are behind a chip that opens a menu of them. A real window of GPUI's test platform with stand-in panes; which agents are on is what the test says (`on_in_test`), what an
+//! agent's mark in the thin ring of the window that presses most, and nothing else (`limits::at_hand::listed`); its figure and period come where the piece is pointed at or has the keyboard, and stay beside the
+//! ring of a plan that is almost used up. The rows give it their room (the list is as much shorter as the strip is tall, the foot stays where it was), nothing stands there for an agent that has told nothing,
+//! whatever state it is in, for one that is off, or where the person turned the line off, a press on a piece opens the card of its plan, where the sign that asks the agent is, and goes nowhere else, and in the
+//! narrowest column the row stays one row, nothing reaches out of the column and the agents that have no room in it are behind a chip that opens a menu of them. A real window of GPUI's test platform with stand-in panes; which agents are on is what the test says (`on_in_test`), what an
 //! agent told is the stand-in of `limits::told_in_test` or what the agent's own stand-in answers when it is asked (the press that asks is the sign of a card, or of a line of old numbers; a test that has no
 //! sign to press asks by `limits::ask_now`, as the sign does), and nothing is read from the agents' files or written. What a screen reader is given is read from the nodes that the test seam keeps.
 
 use super::agent_switch::on_in_test;
 use super::list_limits;
 use super::popover_kit::{arrived, click, spots};
-use super::sidebar_hide_tests::settle;
+use super::sidebar_hide_tests::{leave, pass, point_at, settle};
 use super::tab_list_rows_tests::open;
 use super::*;
 use crate::limits::{self, Pace, Part, Said};
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -45,6 +46,52 @@ fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace
 
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.5
+}
+
+/// The pointer rests on the middle of the control of this name, and time passes (`ms`) for what it lights to come: the words of a lit piece fade in on the window's spring.
+fn rest_on(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, name: &str, ms: u64) {
+    let [x, y, width, height] = boxes(cx, handle, ws)[name];
+    point_at(cx, handle, x + width / 2.0, y + height / 2.0);
+    pass(cx, handle, ms);
+}
+
+/// Whether `inner` lies inside `outer`, to half a point.
+fn inside(inner: [f32; 4], outer: [f32; 4]) -> bool {
+    inner[0] >= outer[0] - 0.5 && inner[1] >= outer[1] - 0.5 && inner[0] + inner[2] <= outer[0] + outer[2] + 0.5 && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5
+}
+
+/// What of the strip stands still whatever is lit: every box of it but the words that come and go (and the rows and the foot round it), by name.
+fn fixed(seen: &BTreeMap<String, [f32; 4]>) -> Vec<(String, [f32; 4])> {
+    let comes = |name: &str| ["-words", "-window-0", "-window-1", "-period"].iter().any(|part| name.ends_with(part));
+    seen.iter().filter(|(name, _)| (name.starts_with("side-limits") && !comes(name)) || *name == "side-list" || *name == "side-eye").map(|(name, found)| (name.clone(), *found)).collect()
+}
+
+/// Whether two readings of `fixed` are the same names at the same places.
+fn same_places(a: &[(String, [f32; 4])], b: &[(String, [f32; 4])]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|((one, at), (other, there))| one == other && at.iter().zip(there).all(|(left, right)| near(*left, *right)))
+}
+
+/// Tab goes on until the keyboard stands on the stop of this name, in the order that the window has for its stops.
+fn tab_to(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+    for _ in 0..80 {
+        let at = cx
+            .update_window(handle, |_, window, cx| {
+                window.press("tab", cx);
+                window.render_frame(cx);
+                window.render_frame(cx);
+                crate::controls::stop_here(window)
+            })
+            .expect("the window is open");
+        if at.as_deref() == Some(name) {
+            return;
+        }
+    }
+    panic!("Tab does not reach {name}");
+}
+
+/// The names of the pieces that show their words now.
+fn lit_pieces(seen: &BTreeMap<String, [f32; 4]>) -> Vec<String> {
+    seen.keys().filter_map(|name| name.strip_prefix("side-limits-")?.strip_suffix("-words")).map(str::to_string).collect()
 }
 
 fn strip_names(seen: &BTreeMap<String, [f32; 4]>) -> Vec<&String> {
@@ -100,36 +147,137 @@ fn a_line_stands_between_the_rows_and_the_foot_for_an_agent_that_told_and_the_ro
     assert!(strip[1] + strip[3] <= foot[1] + 0.5, "over the foot's buttons: {strip:?} {foot:?}");
     assert!(near(foot_before[1], foot[1]) && near(foot_before[0], foot[0]), "the foot stays where it was: {foot_before:?} {foot:?}");
 
-    // In the piece: the figure of the window that presses most, inside the piece and inside the strip.
-    let (piece, words, figure) = (after["side-limits-claude-code"], after["side-limits-claude-code-words"], after["side-limits-claude-code-window-0"]);
-    assert!(words[0] >= piece[0] - 0.5 && words[0] + words[2] <= piece[0] + piece[2] + 0.5, "the words end inside the piece: {piece:?} {words:?}");
-    assert!(figure[0] >= words[0] - 0.5 && figure[0] + figure[2] <= words[0] + words[2] + 0.5, "and the figure inside the words: {words:?} {figure:?}");
-    assert!(piece[0] >= strip[0] - 0.5 && piece[0] + piece[2] <= strip[0] + strip[2] + 0.5, "and the piece inside the strip: {strip:?} {piece:?}");
-    // The ring of how much is used and the period of the window stand in the words with the figure: the figure never comes apart from its period.
-    let (ring, period) = (after["side-limits-claude-code-ring"], after["side-limits-claude-code-period"]);
-    assert!(ring[0] + ring[2] <= figure[0] + 0.5 && figure[0] + figure[2] <= period[0] + 0.5, "the ring, the figure and the period in this order: {ring:?} {figure:?} {period:?}");
-    assert!(period[0] + period[2] <= words[0] + words[2] + 0.5, "and the period is in the words: {words:?} {period:?}");
+    // At rest the piece is the agent's mark in its ring and nothing else: a disc as tall as the line, inside the strip, with no figure beside it and no room kept for one.
+    let (piece, ring) = (after["side-limits-claude-code"], after["side-limits-claude-code-ring"]);
+    assert!(near(piece[2], piece[3]) && near(piece[3], list_limits::PIECE), "a disc as tall as the line: {piece:?}");
+    assert!(inside(ring, piece), "the ring is in the piece: {piece:?} {ring:?}");
+    assert!(inside(piece, strip), "and the piece in the strip: {strip:?} {piece:?}");
+    assert!(
+        !after.contains_key("side-limits-claude-code-words") && !after.contains_key("side-limits-claude-code-window-0") && !after.contains_key("side-limits-claude-code-period"),
+        "no figure and no period at rest, for a plan that is far from used up: {:?}",
+        strip_names(&after)
+    );
+    assert!(!after.contains_key("side-limits-claude-code-refresh"), "and no sign: the card is where the agent is asked again: {:?}", strip_names(&after));
 }
 
 #[gpui_kit::test]
-fn a_piece_is_the_ring_the_figure_and_the_period_of_the_window_that_presses_most_and_a_reader_hears_the_window_by_its_period(cx: &mut TestAppContext) {
+fn a_piece_is_the_mark_in_the_ring_of_the_window_that_presses_most_and_its_figure_and_period_come_with_the_pointer_and_a_reader_hears_the_window_by_its_period(cx: &mut TestAppContext) {
     let _heard = crate::chat_ui::screen_reader::hear();
     let _on = on_in_test(&[("Codex", false)]);
     // Codex on a plan that has only a week: 8% of it is used, and no 5-hour window is made up for it.
     let _told = crate::testkit::limits::told_in_test("Codex", Said { five: None, week: Some(part(8)), month: None, resets: None, old: None });
     let (_guard, handle, ws, _clock) = scene(cx);
-    let seen = boxes(cx, handle, &ws);
-    let (words, ring, figure, period) = (seen["side-limits-codex-words"], seen["side-limits-codex-ring"], seen["side-limits-codex-window-0"], seen["side-limits-codex-period"]);
-    assert!(ring[0] + ring[2] <= figure[0] + 0.5 && figure[0] + figure[2] <= period[0] + 0.5, "the ring, the figure and the period are in this order: {ring:?} {figure:?} {period:?}");
+    let rest = boxes(cx, handle, &ws);
+    assert!(rest.contains_key("side-limits-codex-ring"), "the ring is there at rest: {:?}", strip_names(&rest));
+    assert!(!rest.contains_key("side-limits-codex-window-0") && !rest.contains_key("side-limits-codex-period"), "and nothing else: the figure comes with the pointer: {:?}", strip_names(&rest));
+
+    rest_on(cx, handle, &ws, "side-limits-codex", 400);
+    let lit = boxes(cx, handle, &ws);
+    let (piece, words, figure, period) = (lit["side-limits-codex"], lit["side-limits-codex-words"], lit["side-limits-codex-window-0"], lit["side-limits-codex-period"]);
+    assert!(piece[0] + piece[2] <= words[0] + 0.5, "the words come after the piece, in the place that the row leaves free: {piece:?} {words:?}");
+    assert!(figure[0] + figure[2] <= period[0] + 0.5, "the figure and then the period: {figure:?} {period:?}");
     assert!(period[0] - (figure[0] + figure[2]) < 8.0, "the period is right after its figure, never a line away: {figure:?} {period:?}");
-    for each in [ring, figure, period] {
-        assert!(each[0] >= words[0] - 0.5 && each[0] + each[2] <= words[0] + words[2] + 0.5, "inside the words of the piece: {words:?} {each:?}");
-        assert!((each[1] + each[3] / 2.0 - (figure[1] + figure[3] / 2.0)).abs() <= 3.0, "on one line: {figure:?} {each:?}");
+    for each in [figure, period] {
+        assert!(inside(each, words), "inside the words of the piece: {words:?} {each:?}");
+        assert!((each[1] + each[3] / 2.0 - (piece[1] + piece[3] / 2.0)).abs() <= 3.0, "on the line of the piece: {piece:?} {each:?}");
     }
     let (role, name, _) = heard(cx, handle, "side-limits-codex").expect("a reader finds the piece");
     assert_eq!(role, Some(gpui_kit::Role::Button), "as the thing that is pressed");
     assert!(name.starts_with("Codex.") && name.contains("Weekly limit: 8% used"), "the agent, and the window by its period and the direction of its figure: {name}");
     assert!(!name.contains("5-hour"), "a plan that has only a week has no 5-hour window said for it: {name}");
+}
+
+/// His A1569: the figure is for the piece that is pointed at. One piece is lit at a time, the pointer going from one to the next lights the next and not both, and what is round them stands still the
+/// whole time: the pieces, the strip, the rows over it and the foot under it. The column is the narrowest and the widest.
+#[gpui_kit::test]
+fn the_pointer_lights_one_piece_at_a_time_with_its_figure_and_nothing_of_the_row_moves_with_it(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Codex", false), ("Antigravity", false)]);
+    let _agy = crate::testkit::limits::antigravity_present_in_test();
+    let _codex = crate::testkit::limits::told_in_test("Codex", Said { five: None, week: Some(part(48)), month: None, resets: None, old: None });
+    let _antigravity = crate::testkit::limits::told_in_test("Antigravity", Said { five: Some(part(0)), week: None, month: None, resets: None, old: None });
+    let (_guard, handle, ws, _clock) = scene(cx);
+    for width in [crate::sidebar::LEAST, crate::sidebar::MOST] {
+        cx.update(|cx| ws.update(cx, |ws, _| ws.sidebar.width = Some(width)));
+        let rest = boxes(cx, handle, &ws);
+        assert!(lit_pieces(&rest).is_empty(), "{width}: at rest no piece has words, and no room is kept for them: {:?}", strip_names(&rest));
+        let (codex, antigravity) = (rest["side-limits-codex"], rest["side-limits-antigravity"]);
+        assert!(codex[0] + codex[2] <= antigravity[0] + 0.5 && antigravity[0] - (codex[0] + codex[2]) < 8.0, "{width}: the pieces stand close together, with a small gap and no hole: {codex:?} {antigravity:?}");
+        let standing = fixed(&rest);
+
+        rest_on(cx, handle, &ws, "side-limits-codex", 400);
+        let on_codex = boxes(cx, handle, &ws);
+        assert_eq!(lit_pieces(&on_codex), vec!["codex".to_string()], "{width}: the piece that is pointed at shows its words, and only it: {:?}", strip_names(&on_codex));
+        assert!(same_places(&standing, &fixed(&on_codex)), "{width}: nothing moved for the pointer: {standing:?} {:?}", fixed(&on_codex));
+        let words = on_codex["side-limits-codex-words"];
+        assert!(words[0] >= antigravity[0] + antigravity[2] - 0.5, "{width}: the words come after the group of the pieces, and cover none of them: {antigravity:?} {words:?}");
+        assert!(inside(words, on_codex["side-limits"]), "{width}: and end inside the strip: {words:?}");
+
+        // From one ring to the next: the words of the first go, those of the second come, and nothing moves.
+        rest_on(cx, handle, &ws, "side-limits-antigravity", 400);
+        let on_next = boxes(cx, handle, &ws);
+        assert_eq!(lit_pieces(&on_next), vec!["antigravity".to_string()], "{width}: the next piece is lit and the first is not: {:?}", strip_names(&on_next));
+        assert!(same_places(&standing, &fixed(&on_next)), "{width}: nothing moved from one ring to the next: {standing:?} {:?}", fixed(&on_next));
+
+        // The pointer leaves the window: the words go and nothing moved.
+        leave(cx, handle, -1.0, -1.0);
+        pass(cx, handle, 400);
+        let after = boxes(cx, handle, &ws);
+        assert!(lit_pieces(&after).is_empty(), "{width}: the pointer left: no words: {:?}", strip_names(&after));
+        assert!(same_places(&standing, &fixed(&after)), "{width}: and everything is where it was: {standing:?} {:?}", fixed(&after));
+    }
+}
+
+/// The keyboard lights the piece it stands on as the pointer does, and one piece is lit at a time: where the last input was a key, the pointer that rests over another piece does not light it.
+#[gpui_kit::test]
+fn the_keyboard_lights_its_piece_as_the_pointer_does_and_one_piece_is_lit_at_a_time_by_what_the_last_input_was(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Codex", false), ("Antigravity", false)]);
+    let _agy = crate::testkit::limits::antigravity_present_in_test();
+    let _codex = crate::testkit::limits::told_in_test("Codex", Said { five: None, week: Some(part(48)), month: None, resets: None, old: None });
+    let _antigravity = crate::testkit::limits::told_in_test("Antigravity", Said { five: Some(part(0)), week: None, month: None, resets: None, old: None });
+    cx.update(crate::app::bind_keys);
+    let (_guard, handle, ws, _clock) = scene(cx);
+    let rest = boxes(cx, handle, &ws);
+    let standing = fixed(&rest);
+    assert!(lit_pieces(&rest).is_empty(), "no piece has words at rest: {:?}", strip_names(&rest));
+
+    tab_to(cx, handle, "side-limits-codex");
+    pass(cx, handle, 400);
+    let keyed = boxes(cx, handle, &ws);
+    assert_eq!(lit_pieces(&keyed), vec!["codex".to_string()], "the piece that has the keyboard shows its words: {:?}", strip_names(&keyed));
+    assert!(same_places(&standing, &fixed(&keyed)), "nothing moved for the key: {standing:?} {:?}", fixed(&keyed));
+
+    // The pointer comes to the other piece: it is the last input, and that piece is the lit one, and the first is not lit twice.
+    rest_on(cx, handle, &ws, "side-limits-antigravity", 400);
+    let pointed = boxes(cx, handle, &ws);
+    assert_eq!(lit_pieces(&pointed), vec!["antigravity".to_string()], "the pointer is the last input: its piece is lit and the keyboard's is not: {:?}", strip_names(&pointed));
+
+    // A key is the last input again while the pointer rests on the same piece: the keyboard's piece is lit and the pointed one is not.
+    tab_to(cx, handle, "side-limits-codex");
+    pass(cx, handle, 400);
+    let again = boxes(cx, handle, &ws);
+    assert_eq!(lit_pieces(&again), vec!["codex".to_string()], "a key is the last input: the piece that has the keyboard is lit and the one under the pointer is not: {:?}", strip_names(&again));
+    assert!(same_places(&standing, &fixed(&again)), "and nothing moved: {standing:?} {:?}", fixed(&again));
+}
+
+/// A plan that is almost used up keeps its figure beside its ring at rest, as a thing that is not to be missed, and takes the room that it needs for it in the group: nothing else is changed for it.
+#[gpui_kit::test]
+fn a_plan_that_is_almost_used_up_keeps_its_figure_beside_its_ring_and_the_others_keep_theirs_for_the_pointer(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Claude Code", false), ("Codex", false)]);
+    let _claude = crate::testkit::limits::told_in_test("Claude Code", told(96, 40));
+    let _codex = crate::testkit::limits::told_in_test("Codex", told(15, 33));
+    let (_guard, handle, ws, _clock) = scene(cx);
+    let rest = boxes(cx, handle, &ws);
+    assert_eq!(lit_pieces(&rest), vec!["claude-code".to_string()], "the plan that is almost used up has its words at rest, and the other has none: {:?}", strip_names(&rest));
+    let (piece, ring, words) = (rest["side-limits-claude-code"], rest["side-limits-claude-code-ring"], rest["side-limits-claude-code-words"]);
+    assert!(inside(ring, piece) && inside(words, piece), "the ring and the words are in the piece that is pressed: {piece:?} {ring:?} {words:?}");
+    assert!(ring[0] + ring[2] <= words[0] + 0.5, "the words after the ring: {ring:?} {words:?}");
+    let standing = fixed(&rest);
+
+    // The pointer on the other piece shows its words in the free place and moves nothing, and the first piece keeps its own.
+    rest_on(cx, handle, &ws, "side-limits-codex", 400);
+    let on_codex = boxes(cx, handle, &ws);
+    assert_eq!(lit_pieces(&on_codex), vec!["claude-code".to_string(), "codex".to_string()], "the figure that is kept stays, and the piece that is pointed at shows its own: {:?}", strip_names(&on_codex));
+    assert!(same_places(&standing, &fixed(&on_codex)), "nothing moved: {standing:?} {:?}", fixed(&on_codex));
 }
 
 #[gpui_kit::test]
@@ -140,8 +288,13 @@ fn a_plan_with_nothing_used_is_a_zero_in_both_periods_and_never_a_missing_readin
     let _told = crate::testkit::limits::told_in_test("Antigravity", told(0, 0));
     let (_guard, handle, ws, _clock) = scene(cx);
     let seen = boxes(cx, handle, &ws);
-    for part in ["", "-ring", "-window-0", "-period"] {
-        assert!(seen.contains_key(&format!("side-limits-antigravity{part}")), "a plan that used nothing has its piece with its ring, its figure and its period: {:?}", strip_names(&seen));
+    for part in ["", "-ring"] {
+        assert!(seen.contains_key(&format!("side-limits-antigravity{part}")), "a plan that used nothing has its piece, with its ring: {:?}", strip_names(&seen));
+    }
+    rest_on(cx, handle, &ws, "side-limits-antigravity", 400);
+    let lit = boxes(cx, handle, &ws);
+    for part in ["-window-0", "-period"] {
+        assert!(lit.contains_key(&format!("side-limits-antigravity{part}")), "and its figure and its period where it is pointed at, a zero and not a gap: {:?}", strip_names(&lit));
     }
     let (_, name, _) = heard(cx, handle, "side-limits-antigravity").expect("a reader finds the piece");
     assert!(name.contains("5-hour limit: 0% used") && name.contains("Weekly limit: 0% used"), "both periods say 0, and they are not said as nothing: {name}");
@@ -309,9 +462,11 @@ fn an_agent_that_is_off_has_no_line_whatever_it_told_and_one_that_is_not_here_ha
     assert!(!seen.contains_key("side-limits-antigravity"), "its program is not here: no line, and nothing to press: {:?}", strip_names(&seen));
 }
 
-// MENDED to the new fact: the sign stood on a line that had no numbers (not read yet); the list has no such line now, so the sign is on a line of old numbers, which is where a read brings something.
+// MENDED to the new fact (and again): the sign stood on a line that had no numbers, then on a line of old numbers; the row has no sign now (a piece is the mark in its ring, and the one way to ask is the
+// card's own sign, as the one that a press on the piece opens). Old numbers keep their piece, and a reader hears their age; the card asks the agent and the fresh numbers come to the piece.
 #[gpui_kit::test]
-fn a_press_on_the_sign_of_a_line_of_old_numbers_asks_the_agent_and_the_fresh_ones_come_to_the_line_in_place_of_the_sign(cx: &mut TestAppContext) {
+fn a_piece_of_old_numbers_has_no_sign_and_the_card_it_opens_asks_the_agent_and_the_fresh_ones_come_to_the_piece(cx: &mut TestAppContext) {
+    let _heard = crate::chat_ui::screen_reader::hear();
     let _on = on_in_test(&[("Antigravity", false)]);
     let _agy = crate::testkit::limits::antigravity_present_in_test();
     // Antigravity told ten minutes ago or more: the window asked it then.
@@ -319,13 +474,17 @@ fn a_press_on_the_sign_of_a_line_of_old_numbers_asks_the_agent_and_the_fresh_one
     assert!(limits::ask_now("Antigravity"), "the question went out");
     let (_guard, handle, ws, _clock) = scene(cx);
     let before = boxes(cx, handle, &ws);
-    assert!(before.contains_key("side-limits-antigravity-window-0") && before.contains_key("side-limits-antigravity-refresh"), "old numbers, and the sign that gets them afresh: {:?}", strip_names(&before));
+    assert!(before.contains_key("side-limits-antigravity-ring"), "old numbers keep their piece: {:?}", strip_names(&before));
+    assert!(!before.contains_key("side-limits-antigravity-refresh"), "and the row has no sign for them: {:?}", strip_names(&before));
+    let (_, aged, _) = heard(cx, handle, "side-limits-antigravity").expect("a reader finds the piece");
+    assert!(aged.contains("Updated"), "a reader hears that the numbers are old: {aged}");
 
     let _answering = crate::testkit::limits::answer_antigravity_in_test(Ok(said_when_asked()));
-    click(cx, handle, "side-limits", "side-limits-antigravity-refresh");
-    let after = boxes(cx, handle, &ws);
-    assert!(after.contains_key("side-limits-antigravity-window-0"), "the figure of what it told is on the line: {:?}", strip_names(&after));
-    assert!(!after.contains_key("side-limits-antigravity-refresh"), "the numbers are fresh: the sign is gone: {:?}", strip_names(&after));
+    click(cx, handle, "side-limits", "side-limits-antigravity");
+    click(cx, handle, "limits-menu", "limits-menu-refresh");
+    boxes(cx, handle, &ws);
+    let (_, fresh, _) = heard(cx, handle, "side-limits-antigravity").expect("a reader finds the piece");
+    assert!(!fresh.contains("Updated"), "the numbers are fresh: the piece does not say that they are old: {fresh}");
 }
 
 // MENDED to the new fact: an agent that asked for a sign-in when it was asked had a line that was a door to its own sign-in, with no sign. The list has no door and no line for it: nothing came to the list
@@ -363,7 +522,7 @@ fn cursor_agent_has_a_line_only_when_a_press_has_read_its_plan_and_a_failed_pres
     let _answering = crate::testkit::limits::answer_cursor_in_test(Ok(said_when_asked()));
     assert!(limits::ask_now("Cursor Agent"), "pressed again");
     let after = boxes(cx, handle, &ws);
-    assert!(after.contains_key("side-limits-cursor-agent-window-0"), "the figure of what it told is on the line: {:?}", strip_names(&after));
+    assert!(after.contains_key("side-limits-cursor-agent"), "what it told has its piece in the row: {:?}", strip_names(&after));
 }
 
 // MENDED to the new fact: Grok and omp had a line, with a sign, where their programs are here; they have a line where they told. A press that asks one (a test asks as the sign does) brings that one's
@@ -385,7 +544,7 @@ fn grok_and_omp_have_a_line_where_they_told_and_a_press_asks_the_one_that_was_pr
 
     assert!(limits::ask_now(omp), "omp was pressed");
     let after = boxes(cx, handle, &ws);
-    assert!(after.contains_key(&format!("{}-window-0", stem(omp))), "omp was pressed and told: {:?}", strip_names(&after));
+    assert!(after.contains_key(&stem(omp)), "omp was pressed and told: {:?}", strip_names(&after));
     assert!(!after.contains_key(&stem(grok)), "Grok was not asked, and has no line: {:?}", strip_names(&after));
 }
 
@@ -402,7 +561,7 @@ fn a_press_on_the_line_of_an_agent_that_asks_for_a_sign_in_opens_its_card_and_go
     let (_guard, handle, ws, _clock) = scene(cx);
     let before = boxes(cx, handle, &ws);
     assert_eq!(limits::at_hand::outcome_of("Antigravity"), Some(limits::at_hand::Outcome::SignIn), "its last answer was a sign-in");
-    assert!(before.contains_key("side-limits-antigravity-window-0"), "its numbers stay, so its line does: {:?}", strip_names(&before));
+    assert!(before.contains_key("side-limits-antigravity"), "its numbers stay, so its piece does: {:?}", strip_names(&before));
     let tabs = |cx: &mut TestAppContext| cx.update(|cx| (ws.read(cx).tabs.len(), ws.read(cx).active));
     let (count, front) = tabs(cx);
 
@@ -439,9 +598,10 @@ fn the_card_of_a_line_has_its_own_sign_in_where_the_agent_asks_for_one_and_no_nu
 fn in_the_narrowest_column_nothing_reaches_out_of_it_and_the_strip_is_one_row_as_tall_as_it_was_told(cx: &mut TestAppContext) {
     let _on = on_in_test(&[("Claude Code", false), ("Codex", false), ("Antigravity", false)]);
     let _agy = crate::testkit::limits::antigravity_present_in_test();
+    // Three plans that are almost used up: each keeps its figure beside its ring, so the row has no room for all three in the narrowest column.
     let _claude = crate::testkit::limits::told_in_test("Claude Code", told(100, 100));
-    let _codex = crate::testkit::limits::told_in_test("Codex", told(62, 38));
-    let _antigravity = crate::testkit::limits::told_in_test("Antigravity", told(5, 5));
+    let _codex = crate::testkit::limits::told_in_test("Codex", told(95, 60));
+    let _antigravity = crate::testkit::limits::told_in_test("Antigravity", told(91, 20));
     let _left = SayingLeft::on();
     let (_guard, handle, ws, _clock) = scene(cx);
     for width in [crate::sidebar::LEAST, crate::sidebar::MOST] {
@@ -469,8 +629,8 @@ fn where_the_row_has_no_room_for_every_agent_a_chip_stands_for_the_rest_and_a_pr
     let _on = on_in_test(&[("Claude Code", false), ("Codex", false), ("Antigravity", false)]);
     let _agy = crate::testkit::limits::antigravity_present_in_test();
     let _claude = crate::testkit::limits::told_in_test("Claude Code", told(100, 100));
-    let _codex = crate::testkit::limits::told_in_test("Codex", told(62, 38));
-    let _antigravity = crate::testkit::limits::told_in_test("Antigravity", told(5, 5));
+    let _codex = crate::testkit::limits::told_in_test("Codex", told(95, 60));
+    let _antigravity = crate::testkit::limits::told_in_test("Antigravity", told(91, 20));
     let (_guard, handle, ws, _clock) = scene(cx);
     cx.update(|cx| ws.update(cx, |ws, _| ws.sidebar.width = Some(crate::sidebar::LEAST)));
     let narrow = boxes(cx, handle, &ws);
@@ -524,10 +684,12 @@ fn the_card_has_one_figure_for_each_window_the_one_that_presses_most_first_and_a
             assert!(open.contains_key(&name(part)), "{} is drawn: {:?}", name(part), open.keys().filter(|name| name.starts_with("limits-menu")).collect::<Vec<_>>());
         }
         assert!(!open.contains_key(&name("left")), "a window is one figure: what is left is not said beside what is used");
-        let (title, used, bar) = (open[&name("title")], open[&name("used")], open[&name("bar")]);
-        assert!(title[0] + title[2] <= used[0] + 0.5, "the period at the left of the figure: {title:?} {used:?}");
-        assert!(bar[1] >= title[1] + title[3] - 0.5 && bar[1] >= used[1] + used[3] - 0.5, "the bar is under the line of the words and the figure: {title:?} {used:?} {bar:?}");
-        assert!(bar[0] <= title[0] + 0.5 && bar[0] + bar[2] >= used[0] + used[2] - 0.5, "and as wide as that line: {title:?} {used:?} {bar:?}");
+        // MENDED to the new fact: the figure is at the left of the first line and when it resets at its right, the bar is under that line, and the period is under the bar.
+        let (title, used, resets, bar) = (open[&name("title")], open[&name("used")], open[&name("resets")], open[&name("bar")]);
+        assert!(used[0] + used[2] <= resets[0] + 0.5, "the figure at the left of when it resets, on one line: {used:?} {resets:?}");
+        assert!(bar[1] >= used[1] + used[3] - 0.5 && bar[1] >= resets[1] + resets[3] - 0.5, "the bar is under the line of the figure and when it resets: {used:?} {resets:?} {bar:?}");
+        assert!(bar[0] <= used[0] + 0.5 && bar[0] + bar[2] >= resets[0] + resets[2] - 0.5, "and as wide as that line: {used:?} {resets:?} {bar:?}");
+        assert!(title[1] >= bar[1] + bar[3] - 0.5, "the period is under the bar: {title:?} {bar:?}");
     }
 }
 

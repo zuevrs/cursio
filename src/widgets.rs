@@ -2168,6 +2168,12 @@ pub fn ring(percent: f64, size: f32, color: gpui_kit::Hsla) -> gpui_kit::Svg {
     gpui_kit::svg().path(SharedString::from(format!("cursio/ring-{step}.svg"))).size(px(size)).flex_none().text_color(color)
 }
 
+/// `ring`, thin, for a picture to stand in the middle of: the same fractions (`figures::ring_step`) and the same track, drawn at the stroke of a line and not of a figure's ring (`assets::thin_ring`).
+pub fn thin_ring(percent: f64, size: f32, color: gpui_kit::Hsla) -> gpui_kit::Svg {
+    let step = crate::figures::ring_step(percent);
+    gpui_kit::svg().path(SharedString::from(format!("cursio/ring-thin-{step}.svg"))).size(px(size)).flex_none().text_color(color)
+}
+
 // card
 
 /// The widest a tooltip is, in points: what it says wraps there, and a word that is longer than the line (a path, an

@@ -1,10 +1,11 @@
 //! The limits at the foot of the tab list (b2837, `research120`): ONE quiet row of what each agent that is switched on and has told its plan has left, between the rows of the tabs and the foot's buttons
-//! (`limits::at_hand::TELLERS`). A piece of the row is the agent's flat mark and ONE figure, the window of its plan that presses most (`Said::pressing`), with the ring of how much of it is used and its period
-//! beside it (`8% wk`: a figure with no period is not a figure: `8%` of the week and `8%` of the 5 hours are not the same thing), because the row is there for one decision: which agent has room before a task
-//! is started. What does not serve it (each window with when it refills, how long ago it was told) is in the tip of the piece, in the words of a screen reader and on the card that a press opens.
-//! Numbers that are old are drawn quietly with how long ago they were told after them and the sign that asks again, and stay where a question did not come back with new ones. The pieces stand side by side
-//! in ONE row, the one that presses most first, and the agents that the row has no room for are behind a chip of `+N` at its end (`fit`, `limits_more`), which opens a menu of them: the strip is as tall
-//! with six agents as with one, and a piece never wraps its figure from its period.
+//! (`limits::at_hand::TELLERS`). A piece of the row is the agent's flat mark in the middle of a thin ring that says how much of the window of its plan that presses most (`Said::pressing`) is used, and
+//! nothing else: the pieces stand close together with no room kept for a figure, because the row is there for one decision, which agent has room before a task is started, and a ring says that at a glance.
+//! The figure of the piece that is pointed at, or that has the keyboard, comes in the free place after the row with its period (`8% wk`: a figure with no period is not a figure: `8%` of the week and `8%` of the
+//! 5 hours are not the same thing), and goes when the pointer or the key goes. A plan that is almost used up keeps its figure beside its ring whatever is pointed at (`keeps_figure`). What does not serve the
+//! decision (each window with when it refills, how long ago it was told) is in the tip of the piece, in the words of a screen reader and on the card that a press opens, which asks the agent again where it can be asked.
+//! Numbers that are old are drawn quietly, and stay where a question did not come back with new ones. The pieces stand side by side in ONE row, the one that presses most first, and the agents that the row has
+//! no room for are behind a chip of `+N` at its end (`fit`, `limits_more`), which opens a menu of them: the strip is as tall with six agents as with one, and a piece never wraps its figure from its period.
 //!
 //! THE LIST DRAWS NUMBERS AND NOTHING ELSE (`limits::at_hand::listed`). An agent that has told nothing has no piece, whatever state it stands in: `Reading…`, `Not read yet`, `Press to read`, `Could not read`,
 //! `Nothing used yet` and `Sign in` are said where a person works with that agent: under the field of its Thread (`chat_ui/limits_strip.rs`), on its card in Settings, and on the card that a press on a piece
@@ -17,26 +18,43 @@
 //! here, with a card of ours) and that told numbers, never where the person turned it off (`limits_in_list`), and one piece at most for each of the six agents whose plans can be read. The strip is one row
 //! (`height`) and takes nothing where it is not there, so nothing of the list moves for an agent that has no piece.
 //!
-//! The figure of a window that is going (from three in four used, or faster than its time) is in the ink of a warning, the words' pair (`warn`), never a dot's token, and in the medium weight, so that it does
-//! not rest on its colour alone.
+//! WHAT IS LIT is one piece at a time (`lit_of`): the piece the pointer is on while the pointer was the last input, or the piece that has the keyboard where a key was, so that the fill of the pointer and the ring
+//! of the key are never on two pieces and the figure that comes is the lit piece's. Its words come in the room after the row on the spring of every other change of strength (`springs::FADE`), by their opacity alone:
+//! nothing moves, no piece changes its box, and where there is no room for the widest of them the words are the first line of the piece's tip instead (`room_to_reveal`). All of it is measured in each frame,
+//! whatever is lit, so that pointing at a piece never changes what the row is.
+//!
+//! The ring and the figure of a window that is going (from three in four used, or faster than its time) are in the ink of a warning, the words' pair (`warn`), never a dot's token, and the figure in the medium weight,
+//! so that it does not rest on its colour alone.
 
 use super::sidebar::FOOT_SIDE;
 use super::*;
 use crate::chrome_buttons;
 use crate::controls::limits_card::{self, Headline};
+use crate::design::springs::{self, Glide};
 use crate::design::{self, Tone};
 use crate::design::{Form, Shaped};
 use crate::limits::at_hand::{self, Outcome, Tells};
 use crate::limits::{self, Ask, Said};
 use crate::rail::Level;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Instant;
 
-/// How tall a row of the strip is, and the room kept over the first one so that the strip does not touch the last row of the list.
+/// How tall a row of the strips under the list is, and the room kept over the first one so that a strip does not touch the last row of the list. The strips of the assistants and of the standing agents are
+/// as tall as this; the row of the limits is as tall as its piece (`PIECE`).
 pub(super) const LINE: f32 = 22.0;
 pub(super) const TOP: f32 = 4.0;
+/// How tall the row of the limits is: a piece is as tall as the row and, at rest, as wide as it is tall, a disc (the agent's mark in its thin ring).
+pub(super) const PIECE: f32 = 24.0;
 /// How far apart two pieces of a row stand: the room between their hover fills.
 const GAP: f32 = design::XS;
 /// The size of the words of a piece: the size of the small words of the list's rows.
 pub(super) const WORDS: f32 = 11.5;
+/// How big the thin ring is that a mark stands in: a point less than the piece on each side, so that the fill that lights the piece and the ring of the keyboard, which stands just inside the piece's edge, are
+/// clear of it.
+const RING_BOX: f32 = PIECE - 2.0;
+/// The room between the last piece of the row (or the chip) and the words that a lit piece brings.
+const REVEAL_GAP: f32 = design::SM;
 /// What the parts of the card that a piece opens are named from: `limits-menu-head`, `limits-menu-0`, `limits-menu-refresh`.
 const CARD: &str = "limits-menu";
 /// What the parts of the menu of the agents that the row had no room for are named from: `limits-more-0`.
@@ -67,16 +85,12 @@ pub(super) struct Seen {
 pub(super) struct Line {
     pub who: &'static str,
     /// The window that presses most (`limits_card::headline`): which period it is of, how much of it is used in whole per cent as the card says it (the figure and the ring of the piece), and how the plan
-    /// stands by the worst of its windows, by the rail's own levels: a figure at `Warn` or `Danger` is drawn in the ink of a warning.
+    /// stands by the worst of its windows, by the rail's own levels: a ring and a figure at `Warn` or `Danger` are drawn in the ink of a warning.
     pub head: Headline,
     /// What the agent told: what resting the pointer on the piece says of each window is drawn from it (`limits_card::tip_of`).
     pub said: Said,
-    /// How long ago the agent told, where that is long ago (`12m ago`, `Said::age`): the figure is drawn quietly and the age stands after it.
+    /// How long ago the agent told, where that is long ago (`12m ago`, `Said::age`): the piece is drawn quietly, and the tip and the card say how long.
     pub old: Option<String>,
-    /// The sign that asks again stands on the piece: the agent can be asked and a read would bring numbers that are not old.
-    pub sign: bool,
-    /// A question is out: the sign waits.
-    pub asking: bool,
 }
 
 /// What the window knows of each agent of `on` (the agents of its list, with whether each asks for a sign-in: `agents_on`) that can tell its plan, in the order the tellers are listed.
@@ -106,8 +120,7 @@ pub(super) fn plan(seen: &[Seen]) -> Vec<Line> {
         let Some(said) = one.said.as_ref() else { continue };
         // The window that presses most is the one that stops the work first, so its figure says how much room the agent has; the ink says how the plan stands by the worst of its windows (`limits_card::headline`).
         let Some(head) = limits_card::headline(said) else { continue };
-        let sign = one.tells != Tells::OnItsOwn && said.old.is_some();
-        lines.push(Line { who: one.who, head, said: said.clone(), old: said.age().map(str::to_string), sign, asking: one.ask == Ask::Asking });
+        lines.push(Line { who: one.who, head, said: said.clone(), old: said.age().map(str::to_string) });
     }
     // The sort is stable, so a tie keeps the order that the agents came in.
     lines.sort_by_key(|line| std::cmp::Reverse(line.head.percent));
@@ -124,12 +137,12 @@ pub(super) fn here_for(who: &str, lines: &[Line], mine: Option<&(String, bool)>)
 
 /// How tall the strip is for `rows` rows of it: nothing where there are none.
 pub(super) fn height(rows: usize) -> f32 {
-    if rows == 0 { 0.0 } else { TOP + rows as f32 * LINE }
+    if rows == 0 { 0.0 } else { TOP + rows as f32 * PIECE }
 }
 
 /// How many of the pieces of the strip stand in its one row, where the row has `room` points and the pieces are `widths` wide with `GAP` between them: all of them where they fit, and else as many as fit
 /// with the chip of `+N` after them (`MORE_WIDTH`), which stands for the rest. Never fewer than one, so that the agent that presses most is always in the row (a piece that is wider than the whole row
-/// gives up its age first and is cut at its right end after that: `limits_piece`). The count is what the height of the strip and the drawing both follow, so that the strip is as tall as it was drawn.
+/// is cut at its right end: `limits_piece`). The count is what the height of the strip and the drawing both follow, so that the strip is as tall as it was drawn.
 pub(super) fn fit(widths: &[f32], room: f32) -> usize {
     let all: f32 = widths.iter().sum::<f32>() + GAP * widths.len().saturating_sub(1) as f32;
     if all <= room {
@@ -148,7 +161,53 @@ pub(super) fn fit(widths: &[f32], room: f32) -> usize {
     count.max(1)
 }
 
-/// The agent's mark, flat and quiet as the marks of the list are: its logo in the ink of the small words, or its letters where it has no logo.
+/// How wide the pieces of the row and the chip of `+N` that stands for the rest (`more`) are together, with `GAP` between them: the group that the words of a lit piece come after.
+fn group_width(widths: &[f32], more: bool) -> f32 {
+    widths.iter().sum::<f32>() + GAP * widths.len().saturating_sub(1) as f32 + if more { GAP + MORE_WIDTH } else { 0.0 }
+}
+
+/// Whether the place after a group `group` points wide, in a row `room` points wide, holds `most` points of words and the room that keeps them from the group (`REVEAL_GAP`). Where it does not, nothing is
+/// drawn there and the words are said in the tip of the piece (`tip_title`).
+pub(super) fn room_to_reveal(room: f32, group: f32, most: f32) -> bool {
+    room - group - REVEAL_GAP >= most
+}
+
+/// How wide a piece is where the words of its figure measure `words` (`headline_width`): the disc of its ring and, where it keeps its figure beside the ring (`keeps`), the room before the words and after them.
+/// A piece that does not is as wide as it is tall, and no room is kept for words that are not there.
+fn piece_width_of(keeps: bool, words: f32) -> f32 {
+    if keeps { PIECE + design::XS + words + design::SM } else { PIECE }
+}
+
+/// Which piece is lit: the one that the pointer is on while the pointer was the last input, and the one that has the keyboard where a key was (the rule of GPUI's own `focus_visible`, `controls::ring_shown`).
+/// The fill of the pointer is held back while a key is the last input, so the two are never on two pieces, and the figure that comes is the lit one's.
+fn lit_of<'a>(pointed: Option<&'a str>, keyed: Option<&'a str>, by_key: bool) -> Option<&'a str> {
+    if by_key { keyed } else { pointed }
+}
+
+/// Whether a piece keeps its figure beside its ring whatever is lit: the plan is almost used up, from nine in ten used, which is the rail's `Danger`. It is the one state that a person who looks at the row at rest
+/// must not miss. A plan that only goes (`Warn`) is told by the ink of its ring, and its figure comes with the pointer or the key.
+pub(super) fn keeps_figure(line: &Line) -> bool {
+    line.head.level == Level::Danger
+}
+
+/// The ink of a piece's ring: quiet where the numbers are old, the small words' own ink where all is well, and the words' pair where the plan is going (`warn`, `danger`), never a dot's token. The bar of the
+/// plan's card is drawn in the same tone (`limits_card::ring_tone`).
+fn ring_ink(line: &Line, theme: &Theme) -> gpui_kit::Hsla {
+    limits_card::ring_tone(line.head.level, line.old.is_some(), theme)
+}
+
+/// The ink of the figure that a piece says: the same as its ring where the plan is going, and the text's own where all is well (the figure of a piece that is pointed at is read, as the ink of any row that is
+/// pointed at steps up to the text's); quiet where the numbers are old.
+fn figure_ink(line: &Line, theme: &Theme) -> gpui_kit::Hsla {
+    match line.head.level {
+        _ if line.old.is_some() => theme.text_faint,
+        Level::Ok => theme.text,
+        Level::Warn => theme.warn,
+        Level::Danger => theme.danger,
+    }
+}
+
+/// The agent's mark, flat and quiet as the marks of the list are: its logo in the ink of the small words, or its letters where it has no logo. The strip of the standing agents stands its rows on it.
 pub(super) fn mark_of(who: &str, theme: Theme) -> gpui_kit::AnyElement {
     limits_card::mark(who, theme.text_dim, WORDS)
 }
@@ -156,6 +215,12 @@ pub(super) fn mark_of(who: &str, theme: Theme) -> gpui_kit::AnyElement {
 /// What a piece that has no room in the row says in the tip of the chip and in the menu behind it: its figure and its period (`8% wk`), as the piece itself would have said them.
 fn more_line(line: &Line, left: bool) -> String {
     format!("{} {}", limits_card::figure(line.head.percent, left), limits_card::tag(line.head.period))
+}
+
+/// The first line of the tip of a piece: the agent's name, and where the row has no room for the words of a lit piece (`room_to_reveal`) the figure and the period after it (`Codex \u{b7} 48% wk`), so that
+/// the figure is said where it is wanted and in the one way it would have been (`more_line`).
+fn tip_title(line: &Line, left: bool, reveals: bool) -> String {
+    if reveals || keeps_figure(line) { line.who.to_string() } else { format!("{} \u{b7} {}", line.who, more_line(line, left)) }
 }
 
 /// How wide `text` stands on one line in the small words of the strip (in the medium weight where `medium`), in points of the design: set in the window's own text, as the rows of the list are.
@@ -171,14 +236,58 @@ fn words_width(window: &Window, text: &str, medium: bool) -> f32 {
     crate::scale::design(f32::from(line.width))
 }
 
-/// How wide a piece stands as `limits_piece` draws it: its padding, the mark, the ring, the figure and its period and, where it has them, the age and the sign.
-fn piece_width(line: &Line, left: bool, window: &Window) -> f32 {
-    let mark = if crate::mark::auto_logo(line.who).is_some() { crate::controls::ICON_SMALL } else { words_width(window, &rail::monogram(line.who), false) };
+/// How wide the words of a piece's figure stand, as `limits_card::headline_words` sets them: the figure, the room, and the period.
+fn headline_width(line: &Line, left: bool, window: &Window) -> f32 {
     let figure = words_width(window, &limits_card::figure(line.head.percent, left), line.head.level != Level::Ok);
-    let said = limits_card::RING + design::XS + figure + design::XS + words_width(window, limits_card::tag(line.head.period), false);
-    let words = said + line.old.as_deref().map_or(0.0, |age| design::XS + words_width(window, &limits_card::old_words(age), false));
-    let sign = if line.sign { design::XS + crate::controls::ICON_BUTTON_SMALL } else { 0.0 };
-    2.0 * design::XS + mark + design::XS + words + sign
+    figure + design::XS + words_width(window, limits_card::tag(line.head.period), false)
+}
+
+/// How wide a piece stands as `limits_piece` draws it (`piece_width_of`).
+fn piece_width(line: &Line, left: bool, window: &Window) -> f32 {
+    let keeps = keeps_figure(line);
+    piece_width_of(keeps, if keeps { headline_width(line, left, window) } else { 0.0 })
+}
+
+/// What the strip keeps from one frame to the next, as a state of the window (`Window::use_keyed_state`): the piece that the pointer is on, the stop of the Tab key that each piece is, and how much of each
+/// piece's words shows.
+#[derive(Default)]
+struct Kept {
+    /// The piece that the pointer last said it is on (`on_hover`).
+    pointed: Option<&'static str>,
+    stops: Vec<(&'static str, gpui_kit::FocusHandle)>,
+    shown: Vec<(&'static str, Glide<1>)>,
+}
+
+impl Kept {
+    /// The stop of the Tab key that the piece of `who` is: made once, and the same from one frame to the next, so that the keyboard stays on it.
+    fn stop(&mut self, who: &'static str, cx: &gpui_kit::App) -> gpui_kit::FocusHandle {
+        if let Some((_, stop)) = self.stops.iter().find(|(name, _)| *name == who) {
+            return stop.clone();
+        }
+        let stop = cx.focus_handle().tab_stop(true);
+        self.stops.push((who, stop.clone()));
+        stop
+    }
+
+    /// How much of the words of `who` shows at `now`, from none to whole, as it is told whether the piece is lit: a change turns the move where it is, with the speed it has, so a piece that is let go a moment
+    /// after it was lit goes back from where it had got to and never jumps. Where motion is not wanted it is the end at once (`Glide::drawn`).
+    fn level(&mut self, who: &'static str, lit: bool, now: Instant) -> f32 {
+        let at = match self.shown.iter().position(|(name, _)| *name == who) {
+            Some(at) => at,
+            None => {
+                self.shown.push((who, Glide::resting(springs::FADE, [0.0], now)));
+                self.shown.len() - 1
+            }
+        };
+        let glide = &mut self.shown[at].1;
+        glide.retarget([if lit { 1.0 } else { 0.0 }], now);
+        glide.drawn(now)[0].clamp(0.0, 1.0)
+    }
+
+    /// Whether a frame must be asked for so that the words go on coming or going.
+    fn moving(&self, now: Instant) -> bool {
+        self.shown.iter().any(|(_, glide)| glide.wants_frame(now))
+    }
 }
 
 impl Workspace {
@@ -226,78 +335,124 @@ impl Workspace {
         vec![fit(&widths, column - 2.0 * FOOT_SIDE)]
     }
 
-    /// The strip over the foot: a piece for each of the first of `lines` that the row has room for (`rows`, from `list_limit_rows`), and the chip of `+N` for the others, named `side-limits` and, for each agent,
-    /// `side-limits-AGENT`, with `-words` (the figure and the age), `-ring`, `-window-0` (the figure), `-period` and `-refresh` of it, and `side-limits-more` for the chip. None where there is no piece,
-    /// and then no name is left behind.
-    pub(super) fn list_limits_strip(&self, lines: &[Line], rows: &[usize], cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    /// The strip over the foot: a piece for each of the first of `lines` that the row has room for (`rows`, from `list_limit_rows`), the chip of `+N` for the others, and after them, in a column `column` points
+    /// wide, the words of the piece that is lit (`lit_of`). It is named `side-limits` and, for each agent, `side-limits-AGENT`, with `-ring`, and `-words` (the figure and its period), `-window-0` (the figure) and
+    /// `-period` of it where they are drawn (a piece that keeps its figure, and the lit piece), and `side-limits-more` for the chip. None where there is no piece, and then no name is left behind.
+    pub(super) fn list_limits_strip(&self, lines: &[Line], rows: &[usize], column: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         if lines.is_empty() {
             return None;
         }
         let left = limits::showing_left();
         let shown = rows.first().copied().unwrap_or(lines.len()).clamp(1, lines.len());
-        let pieces: Vec<gpui_kit::AnyElement> = lines[..shown].iter().map(|line| self.limits_piece(line, left, cx)).collect();
+        let kept = window.use_keyed_state(gpui_kit::ElementId::Name("side-limits-kept".into()), cx, |_, _| Rc::new(RefCell::new(Kept::default()))).read(cx).clone();
+        let (now, by_key, view) = (crate::widgets::now(), window.last_input_was_keyboard(), window.current_view());
+
+        // What the row is, measured once in each frame and the same whatever is lit: how wide the group of pieces is, how wide the widest words are that a lit piece would bring, and so whether there is room for them.
+        let widths: Vec<f32> = lines[..shown].iter().map(|line| piece_width(line, left, window)).collect();
+        let most = lines[..shown].iter().filter(|line| !keeps_figure(line)).map(|line| headline_width(line, left, window)).fold(0.0_f32, f32::max);
+        let reveals = room_to_reveal(column - 2.0 * FOOT_SIDE, group_width(&widths, shown < lines.len()), most);
+
+        // Which piece is lit, and how much of its words shows.
+        let stops: Vec<gpui_kit::FocusHandle> = lines[..shown].iter().map(|line| kept.borrow_mut().stop(line.who, cx)).collect();
+        let keyed = lines[..shown].iter().zip(&stops).find(|(_, stop)| stop.is_focused(window)).map(|(line, _)| line.who);
+        let pointed = kept.borrow().pointed.filter(|who| lines[..shown].iter().any(|line| line.who == *who));
+        let lit = lit_of(pointed, keyed, by_key);
+        let levels: Vec<f32> = lines[..shown].iter().map(|line| kept.borrow_mut().level(line.who, reveals && lit == Some(line.who) && !keeps_figure(line), now)).collect();
+        if kept.borrow().moving(now) {
+            window.request_animation_frame();
+        }
+
+        let pieces: Vec<gpui_kit::AnyElement> = lines[..shown].iter().zip(&stops).map(|(line, stop)| self.limits_piece(line, left, reveals, &kept, stop, view, cx)).collect();
         let more = (shown < lines.len()).then(|| self.limits_more(&lines[shown..], left, cx));
-        let row = div().flex_none().w_full().h(px(LINE)).overflow_hidden().flex().items_center().gap(px(GAP)).children(pieces).children(more);
+        let group = div().flex_none().flex().items_center().gap(px(GAP)).children(pieces).children(more);
+        // The words of a lit piece stand over nothing in the free place, by their opacity alone (the box of the place is the row's height and they are centred in it).
+        let words: Vec<gpui_kit::AnyElement> = lines[..shown]
+            .iter()
+            .zip(&levels)
+            .filter(|(line, level)| **level > 0.0 && !keeps_figure(line))
+            .map(|(line, level)| div().absolute().top_0().left_0().h(px(PIECE)).flex().items_center().opacity(*level).child(self.limits_words(line, left)).into_any_element())
+            .collect();
+        let free = reveals.then(|| div().flex_1().min_w_0().h(px(PIECE)).ml(px(REVEAL_GAP)).relative().overflow_hidden().children(words));
+        let row = div().flex_none().w_full().h(px(PIECE)).flex().items_center().child(group).children(free);
         let strip = div().flex_none().w_full().px(px(FOOT_SIDE)).pt(px(TOP)).flex().flex_col().child(row);
         Some(probe::named(strip, || "side-limits".to_string()).into_any_element())
     }
 
-    /// One piece of the strip: the mark and the figure of what the agent told with the ring and the period of its window beside it, the age after it and the sign that asks again where the piece has them. A press on it
-    /// opens the card of the plan over it and goes nowhere else. A reader finds it as a button that is named by the agent and by each window in the direction of the figure (`limits_card::spoken`).
-    fn limits_piece(&self, line: &Line, left: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// One piece of the strip: the mark of the agent in the middle of the thin ring of how much of its window is used, and, where the plan is almost used up, its figure and period beside the ring. A press on it
+    /// opens the card of the plan over it and goes nowhere else, and the key does the same where the piece has the keyboard (it is a stop of the Tab key). A reader finds it as a button that is named by the agent and by
+    /// each window in the direction of the figure (`limits_card::spoken`). Where the pointer comes onto it or goes it says so to `kept`, which the next frame reads (`lit_of`).
+    #[allow(clippy::too_many_arguments)]
+    fn limits_piece(&self, line: &Line, left: bool, reveals: bool, kept: &Rc<RefCell<Kept>>, stop: &gpui_kit::FocusHandle, view: gpui_kit::EntityId, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let who = line.who;
         let stem = format!("side-limits-{}", probe::slug(who, || "agent".to_string()));
-        // Numbers that are old are drawn quietly, with how long ago they were told, and the sign beside them says that they can be had afresh.
-        let quiet = line.old.is_some();
-        let ink = if quiet { theme.text_faint } else { theme.text_dim };
-        // The figure is in the ink of a warning where the window is going, and in the red of a failure from nine in ten used, as the rail's levels are.
-        let figure_ink = match line.head.level {
-            _ if quiet => ink,
-            Level::Ok => ink,
-            Level::Warn => theme.warn,
-            Level::Danger => theme.danger,
-        };
-        // The figure and its period never come apart: they are one box that does not shrink. Where the row is short it is the age that gives way.
-        let words = div()
-            .min_w_0()
-            .h(px(LINE))
+        // Numbers that are old are drawn quietly: the agent's own words are in the tip and the card, with how long ago they were told.
+        let ink = if line.old.is_some() { theme.text_faint } else { theme.text_dim };
+        let ring = div().absolute().top(px((PIECE - RING_BOX) / 2.0)).left(px((PIECE - RING_BOX) / 2.0)).size(px(RING_BOX)).child(crate::widgets::thin_ring(
+            limits_card::ring_share(line.head.percent, left),
+            RING_BOX,
+            ring_ink(line, &theme),
+        ));
+        let face = div()
+            .relative()
+            .flex_none()
+            .size(px(PIECE))
             .flex()
             .items_center()
-            .gap(px(design::XS))
-            .text_size(px(WORDS))
-            .child(limits_card::headline_figure(&line.head, left, WORDS, figure_ink, ink, &stem))
-            .children(line.old.clone().map(|age| div().min_w_0().truncate().text_color(ink).child(SharedString::from(limits_card::old_words(&age)))));
-        let sign = line.sign.then(|| limits_card::sign_small(&stem, who, line.asking, Tone::Ground, theme));
-        // The card that a press opens stands over the piece: what the piece says in a tip is the card's own words, and a tip over the card would hide them.
-        let card_open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == CARD);
-        let row = div()
-            .id(SharedString::from(stem.clone()))
-            .flex_shrink(1.0)
-            .min_w_0()
-            .h(px(LINE))
-            .px(px(design::XS))
-            .flex()
-            .items_center()
-            .gap(px(design::XS))
-            .shaped(Form::Control)
-            .cursor_pointer()
-            .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Ground)))
-            .role(gpui_kit::Role::Button)
-            .aria_label(SharedString::from(limits_card::spoken(who, &line.said, left)))
-            .child(mark_of(who, theme))
-            .child(probe::named(words, {
-                let name = format!("{stem}-words");
+            .justify_center()
+            .child(probe::named(ring, {
+                let name = format!("{stem}-ring");
                 move || name
             }))
-            .children(sign)
-            .when(!card_open, |row| row.tooltip(limits_card::tip_of(who.to_string(), &line.said, left, theme)))
+            .child(limits_card::mark(who, ink, WORDS));
+        // The figure and its period never come apart: they are one box that does not shrink.
+        let words = keeps_figure(line).then(|| self.limits_words(line, left));
+        // The card that a press opens stands over the piece: what the piece says in a tip is the card's own words, and a tip over the card would hide them.
+        let card_open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == CARD);
+        let piece = div()
+            .id(SharedString::from(stem.clone()))
+            .flex_none()
+            .h(px(PIECE))
+            .flex()
+            .items_center()
+            .when(words.is_some(), |piece| piece.pr(px(design::SM)).gap(px(design::XS)))
+            .shaped(Form::Press)
+            .cursor_pointer()
+            .map(|piece| crate::controls::fade_fill(piece, design::hover(&theme, Tone::Ground)))
+            .role(gpui_kit::Role::Button)
+            .aria_label(SharedString::from(limits_card::spoken(who, &line.said, left)))
+            .child(face)
+            .children(words)
+            .when(!card_open, |piece| piece.tooltip(limits_card::tip_of(tip_title(line, left, reveals), &line.said, left, theme)))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.open_limits_card(who, event.position(), window, cx)));
-        let row = probe::named(row, move || stem);
+        let piece = crate::controls::key_stop(piece, stop, stem.clone(), &theme).on_hover({
+            let kept = kept.clone();
+            move |hovered: &bool, _, cx| {
+                let mut kept = kept.borrow_mut();
+                let was = kept.pointed;
+                if *hovered {
+                    kept.pointed = Some(who);
+                } else if kept.pointed == Some(who) {
+                    kept.pointed = None;
+                }
+                if kept.pointed != was {
+                    cx.notify(view);
+                }
+            }
+        });
+        let piece = probe::named(piece, move || stem);
         // The test seam keeps the node, so that a test can read what a reader is offered (inert outside a test).
         #[cfg(test)]
-        let row = gpui_kit::TestSupportExt::test_support(row);
-        row.into_any_element()
+        let piece = gpui_kit::TestSupportExt::test_support(piece);
+        piece.into_any_element()
+    }
+
+    /// The words of a piece, named `side-limits-AGENT-words`: its figure and its period right after it (`limits_card::headline_words`), in the ink of the plan's standing, and the period quiet.
+    fn limits_words(&self, line: &Line, left: bool) -> gpui_kit::Div {
+        let theme = self.theme;
+        let stem = format!("side-limits-{}", probe::slug(line.who, || "agent".to_string()));
+        let words = limits_card::headline_words(&line.head, left, WORDS, figure_ink(line, &theme), theme.text_faint, &stem);
+        probe::named(words, move || format!("{stem}-words"))
     }
 
     /// The chip at the end of the row for the agents that it had no room for (`fit`): `+2`, with a tip that says how many and what each of them says, and, to a reader, a button named by them. A press opens the
@@ -314,11 +469,11 @@ impl Workspace {
             .id(MORE_CHIP)
             .flex_none()
             .w(px(MORE_WIDTH))
-            .h(px(LINE))
+            .h(px(PIECE))
             .flex()
             .items_center()
             .justify_center()
-            .shaped(Form::Control)
+            .shaped(Form::Press)
             .cursor_pointer()
             .map(|chip| crate::controls::fade_fill(chip, design::hover(&theme, Tone::Ground)))
             .text_size(px(WORDS))
@@ -338,7 +493,7 @@ impl Workspace {
     /// Opens the menu of the agents that the row had no room for, over the chip that was pressed: a line for each (`rows`: the agent and what it says), in the order of the row, with its mark and its name and the
     /// figure it says there (`8% wk`), and a press on a line opens the card of that agent's plan where the menu was (`open_limits_card_at`).
     fn open_limits_more(&mut self, rows: Vec<(&'static str, String)>, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let (x, y) = (crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y)) - LINE / 2.0);
+        let (x, y) = (crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y)) - PIECE / 2.0);
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(220.0));
@@ -367,7 +522,7 @@ impl Workspace {
     /// asks again. The foot is at the window's bottom, so the card rises from the line, as the menu of the foot's own button does. A press on a line does only this: it never moves the person to another tab.
     fn open_limits_card(&mut self, who: &'static str, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         // The layer of a menu is given design points (`controls::popup_layer_from`): the pointer's place is in real ones. The card stands on the line's own top.
-        let (x, y) = (crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y)) - LINE / 2.0);
+        let (x, y) = (crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y)) - PIECE / 2.0);
         self.open_limits_card_at(who, x, y, window, cx);
     }
 
@@ -471,18 +626,18 @@ mod tests {
         assert!(plan(&[Seen { here: false, ..asked(Ask::Idle, None, false) }]).is_empty(), "nor has an agent whose program is not here");
     }
 
+    // MENDED to the new fact: the strip has no sign of its own to ask again (the card that a press opens has it), so a line is the numbers and how old they are, and nothing about what could be done.
     #[test]
     fn a_failed_read_keeps_the_numbers_that_the_agent_told_and_does_not_replace_them_with_the_failure() {
         let old = Said { old: Some("as of 12m ago".into()), ..said(Some(40), Some(10), None) };
         let failed = Seen { outcome: Some(Outcome::Could("Antigravity did not answer".into())), ..one("Antigravity", Tells::ByItself, Some(old)) };
         let lines = plan(&[failed]);
         assert_eq!(words(&lines), ["Antigravity: 40"]);
-        assert_eq!(lines[0].old.as_deref(), Some("12m ago"), "with the age that they are, said alone: the piece has the figure before it");
-        assert!(lines[0].sign, "and the sign that gets them afresh");
+        assert_eq!(lines[0].old.as_deref(), Some("12m ago"), "with the age that they are, said alone: the tip and the card have it");
         let fresh = plan(&[one("Antigravity", Tells::ByItself, Some(said(Some(40), None, None)))]);
-        assert!(!fresh[0].sign && fresh[0].old.is_none(), "numbers that are fresh need no sign on the line");
+        assert!(fresh[0].old.is_none(), "numbers that are fresh have no age");
         let claude = plan(&[one("Claude Code", Tells::OnItsOwn, Some(Said { old: Some("as of 20m ago".into()), ..said(Some(40), None, None) }))]);
-        assert!(!claude[0].sign, "and Claude Code is not asked, however old what it told");
+        assert_eq!(claude[0].old.as_deref(), Some("20m ago"), "and Claude Code's, which is not asked, are as old as it said");
     }
 
     // MENDED to the new fact: the two agents that told nothing used to follow the numbers with a line of words each (`Not read yet`, `Press to read`); the list draws numbers and nothing else.
@@ -565,13 +720,13 @@ mod tests {
         assert_eq!(more_line(&line, true), "92% left wk");
     }
 
+    // MENDED to the new fact: the sign that waited while a question was out is the card's now; the strip says only that the numbers stay as they were told.
     #[test]
-    fn a_question_that_is_out_leaves_the_numbers_in_place_and_the_sign_waiting_and_a_zero_is_never_made_of_a_missing_one() {
+    fn a_question_that_is_out_leaves_the_numbers_in_place_and_a_zero_is_never_made_of_a_missing_one() {
         let old = Said { old: Some("as of 12m ago".into()), ..said(Some(40), Some(10), None) };
         let asking = Seen { ask: Ask::Asking, ..one("Antigravity", Tells::ByItself, Some(old)) };
         let lines = plan(&[asking]);
         assert_eq!((lines[0].head.period, lines[0].head.percent), (Period::Five, 40), "the numbers stay as they were told while the question is out");
-        assert!(lines[0].sign && lines[0].asking, "and the sign is there and waits");
         // Where nothing was told, or every window is over, there is no piece: not a piece of 0%.
         assert!(plan(&[Seen { ask: Ask::Asking, ..one("Antigravity", Tells::ByItself, None) }]).is_empty());
         assert!(plan(&[one("Codex", Tells::ByItself, Some(said(None, None, None)))]).is_empty());
@@ -588,11 +743,82 @@ mod tests {
 
     #[test]
     fn the_strip_is_as_tall_as_its_rows_and_the_figure_says_used_or_left_as_the_bars_do() {
-        assert_eq!(height(2), height(1) + LINE);
+        assert_eq!(height(2), height(1) + PIECE);
         assert_eq!(limits_card::figure(62, false), "62%");
         assert_eq!(limits_card::figure(62, true), "38% left");
         assert_eq!(limits_card::figure(100, true), "0% left");
         assert_eq!(limits_card::figure(130, true), "0% left", "a figure over a hundred never goes below nothing left");
+    }
+
+    /// The piece of one agent that told `percent` of its 5 hours and nothing else.
+    fn five_hours(percent: u32) -> Line {
+        plan(&[one("Codex", Tells::ByItself, Some(said(Some(percent), None, None)))]).remove(0)
+    }
+
+    #[test]
+    fn a_piece_keeps_its_figure_beside_its_ring_only_where_the_plan_is_almost_used_up() {
+        assert!(!keeps_figure(&five_hours(0)), "nothing used: a ring and no figure");
+        assert!(!keeps_figure(&five_hours(48)));
+        assert!(!keeps_figure(&five_hours(89)), "a plan that is going is told by the ink of its ring, and its figure comes with the pointer");
+        assert!(keeps_figure(&five_hours(90)), "from nine in ten used the figure stays, as the rail's own danger begins");
+        assert!(keeps_figure(&five_hours(100)));
+        let over = Said { five: Some(part(20, Pace::Over)), ..said(None, None, None) };
+        assert!(!keeps_figure(&plan(&[one("Codex", Tells::ByItself, Some(over))]).remove(0)), "faster than its time is a warning and not a danger");
+    }
+
+    #[test]
+    fn a_piece_is_as_wide_as_it_is_tall_and_takes_room_for_words_only_where_it_keeps_them() {
+        assert_eq!(piece_width_of(false, 0.0), PIECE, "no hole is left in the row for a figure that is not there");
+        assert!(piece_width_of(true, 30.0) > PIECE + 30.0, "the words, and the room before and after them");
+        assert_eq!(piece_width_of(true, 30.0) - piece_width_of(true, 20.0), 10.0, "and nothing else of it depends on the words");
+        // The six agents whose plans can be read, none of them going: they stand together in the narrowest column the list has, and no chip is needed.
+        let six = [PIECE; 6];
+        assert_eq!(fit(&six, crate::sidebar::LEAST - 2.0 * FOOT_SIDE), 6);
+    }
+
+    #[test]
+    fn the_words_of_a_lit_piece_come_only_where_the_place_after_the_row_holds_the_widest_of_them() {
+        // A row of 172 points with three pieces and the gaps between them: 80 are the group, and the place after it keeps `REVEAL_GAP` off it.
+        let group = group_width(&[PIECE; 3], false);
+        assert_eq!(group, 3.0 * PIECE + 2.0 * GAP);
+        assert!(room_to_reveal(172.0, group, 172.0 - group - REVEAL_GAP), "the words that just fit are drawn");
+        assert!(!room_to_reveal(172.0, group, 172.0 - group - REVEAL_GAP + 0.5), "and a half point more is no room: the tip says them");
+        assert_eq!(group_width(&[PIECE; 3], true), group + GAP + MORE_WIDTH, "the chip of +N is part of the group");
+        assert_eq!(group_width(&[], false), 0.0);
+    }
+
+    #[test]
+    fn one_piece_is_lit_at_a_time_the_pointers_or_the_keys_by_what_the_last_input_was() {
+        assert_eq!(lit_of(Some("Codex"), Some("Claude Code"), false), Some("Codex"), "the pointer was the last input: it lights what it is on, and the ring of the key stays dark");
+        assert_eq!(lit_of(Some("Codex"), Some("Claude Code"), true), Some("Claude Code"), "a key was: the piece that has the keyboard, and the pointer's fill is held back");
+        assert_eq!(lit_of(None, Some("Claude Code"), false), None, "a piece that has the keyboard but was left by a click or a move of the pointer is not lit");
+        assert_eq!(lit_of(Some("Codex"), None, true), None);
+        assert_eq!(lit_of(None, None, false), None);
+    }
+
+    #[test]
+    fn the_tip_says_the_figure_where_there_is_no_room_for_the_words_and_never_twice() {
+        let line = plan(&[one("Codex", Tells::ByItself, Some(said(None, Some(48), None)))]).remove(0);
+        assert_eq!(tip_title(&line, false, true), "Codex", "the words are in the row: the tip is the agent's name");
+        assert_eq!(tip_title(&line, false, false), "Codex \u{b7} 48% wk", "no room for them: the figure and its period are the tip's first line");
+        assert_eq!(tip_title(&line, true, false), "Codex \u{b7} 52% left wk", "said as the bars say it");
+        let full = five_hours(95);
+        assert_eq!(tip_title(&full, false, false), "Codex", "a piece that keeps its figure has it beside its ring already");
+    }
+
+    #[test]
+    fn the_words_of_a_piece_end_whole_where_it_is_lit_and_gone_where_it_is_not_each_piece_by_itself() {
+        let second = std::time::Duration::from_secs(1);
+        let start = crate::widgets::now();
+        let mut kept = Kept::default();
+        assert_eq!(kept.level("Codex", false, start), 0.0, "a piece that is not lit shows nothing");
+        // The ends only, which hold whether or not the window moves things: where it does they are the end of the move, and where it does not they are the whole of it.
+        kept.level("Codex", true, start + second);
+        assert_eq!(kept.level("Codex", true, start + 9 * second), 1.0, "lit, its words are all there");
+        assert_eq!(kept.level("Claude Code", false, start + 9 * second), 0.0, "the pieces are each their own: another that is not lit shows nothing");
+        kept.level("Codex", false, start + 10 * second);
+        assert_eq!(kept.level("Codex", false, start + 19 * second), 0.0, "and let go, its words are gone");
+        assert_eq!(kept.shown.len(), 2, "a move of each, kept from one frame to the next");
     }
 
     // MENDED to the new fact: the pieces wrapped onto rows of their own where the column had no room (`rows`, a strip as tall as the rows that were drawn); the strip is ONE row now and the agents that
