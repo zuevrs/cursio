@@ -93,7 +93,7 @@ fn a_row_comes_back_once_and_the_second_look_finds_nothing_to_do() {
     snoozes.snooze(&two, Some(T0 + 3 * HOUR), T0).unwrap();
     let woken = snoozes.wake_due(T0 + HOUR + 5 * MINUTE);
     assert_eq!(woken.len(), 1);
-    assert_eq!(woken[0].session(), "claude:s1");
+    assert_eq!(woken[0].stored(), one.stored(), "it says whose it was, whole");
     assert_eq!(woken[0].woke, Woke { at: T0 + HOUR, why: Why::Time }, "it says when it was due and not when it was looked at");
     assert!(snoozes.wake_due(T0 + HOUR + 6 * MINUTE).is_empty(), "the same one is never woken twice");
     assert!(!snoozes.has_due(T0 + HOUR + 6 * MINUTE));
@@ -102,6 +102,8 @@ fn a_row_comes_back_once_and_the_second_look_finds_nothing_to_do() {
     assert_eq!(snoozes.next_due(T0 + HOUR + 6 * MINUTE), Some(T0 + 3 * HOUR));
 }
 
+// Mended to the new fact: a look names a snooze by the whole of what it is kept under (`Whose::stored`: Computer, account, folder and session) and no longer by its session alone, so
+// that the same id in two folders is two names (the test after this one). What each line asserts is what it asserted.
 #[test]
 fn a_return_that_nobody_can_name_is_left_for_a_look_that_can_and_the_row_is_back_all_the_same() {
     let mut snoozes = Snoozes::default();
@@ -109,7 +111,7 @@ fn a_return_that_nobody_can_name_is_left_for_a_look_that_can_and_the_row_is_back
     snoozes.snooze(&listed, Some(T0 + HOUR), T0).unwrap();
     snoozes.snooze(&elsewhere, Some(T0 + HOUR), T0).unwrap();
     let late = T0 + 2 * HOUR;
-    let knows = |session: &str| session == "claude:s1";
+    let knows = |stored: &str| stored == listed.stored();
     assert!(snoozes.has_due_named(late, knows));
     assert!(!snoozes.has_due_named(late, |_| false), "nothing is due for a look that can name nothing");
     // A look that can name no session marks nothing: the mark is made once, and a mark that nobody could say is made for good.
@@ -118,7 +120,7 @@ fn a_return_that_nobody_can_name_is_left_for_a_look_that_can_and_the_row_is_back
     // One that names a session marks that one, once, and leaves the other as it was.
     let woken = snoozes.wake_due_named(late, knows);
     assert_eq!(woken.len(), 1);
-    assert_eq!(woken[0].session(), "claude:s1");
+    assert_eq!(woken[0].stored(), listed.stored());
     assert!(snoozes.wake_due_named(late + MINUTE, knows).is_empty(), "once");
     assert!(snoozes.has_due(late + MINUTE), "the other is still not marked");
     assert!(!snoozes.has_due_named(late + MINUTE, knows), "and the look that named the first has nothing left to do");
@@ -126,10 +128,46 @@ fn a_return_that_nobody_can_name_is_left_for_a_look_that_can_and_the_row_is_back
         assert_eq!(snoozes.stand(session, late + MINUTE), Stand::Woke(Woke { at: T0 + HOUR, why: Why::Time }), "both rows are back by the clock");
     }
     // The look that lists the other one marks it, with the time that it was due.
-    let woken = snoozes.wake_due_named(late + 5 * MINUTE, |session| session == "claude:s2");
+    let woken = snoozes.wake_due_named(late + 5 * MINUTE, |stored| stored == elsewhere.stored());
     assert_eq!(woken.len(), 1);
     assert_eq!(woken[0].woke, Woke { at: T0 + HOUR, why: Why::Time });
     assert!(!snoozes.has_due(late + 5 * MINUTE));
+}
+
+#[test]
+fn the_same_id_in_two_folders_is_two_snoozes_that_a_look_wakes_one_at_a_time_whichever_comes_first() {
+    let (north, south) = (here("/work/north", "claude:s1"), here("/work/south", "claude:s1"));
+    let (is_north, is_south) = (|stored: &str| stored == north.stored(), |stored: &str| stored == south.stored());
+    // The folder that comes to its time first is the north one, and the other still sleeps.
+    let mut snoozes = Snoozes::default();
+    snoozes.snooze(&north, Some(T0 + HOUR), T0).unwrap();
+    snoozes.snooze(&south, Some(T0 + 3 * HOUR), T0).unwrap();
+    let first = T0 + HOUR + 5 * MINUTE;
+    assert!(!snoozes.has_due_named(first, is_south), "a look that lists the south folder has nothing due, though its id is the id of the one that came back");
+    assert!(snoozes.wake_due_named(first, is_south).is_empty(), "and marks nothing");
+    assert_eq!(snoozes.stand(&south, first), Stand::Asleep { until: Some(T0 + 3 * HOUR) });
+    assert!(snoozes.has_due_named(first, is_north));
+    let woken = snoozes.wake_due_named(first, is_north);
+    assert_eq!(woken.iter().map(Woken::stored).collect::<Vec<_>>(), [north.stored()], "the one that came back is told whole, and it is the north one");
+    assert_eq!(woken[0].woke, Woke { at: T0 + HOUR, why: Why::Time });
+    assert_eq!(snoozes.stand(&south, first + MINUTE), Stand::Asleep { until: Some(T0 + 3 * HOUR) }, "the other is as it was");
+    // Then the south one comes to its time: the look of the north folder has nothing left, and the look of the south folder marks that one, once.
+    let second = T0 + 3 * HOUR + MINUTE;
+    assert!(!snoozes.has_due_named(second, is_north));
+    assert!(snoozes.wake_due_named(second, is_north).is_empty());
+    let woken = snoozes.wake_due_named(second, is_south);
+    assert_eq!(woken.iter().map(Woken::stored).collect::<Vec<_>>(), [south.stored()]);
+    assert_eq!(woken[0].woke, Woke { at: T0 + 3 * HOUR, why: Why::Time });
+    assert!(!snoozes.has_due(second + MINUTE));
+
+    // The other way round: the south folder is the first to come to its time while the north one sleeps on, and it is the south one that is marked and told.
+    let mut snoozes = Snoozes::default();
+    snoozes.snooze(&north, Some(T0 + 3 * HOUR), T0).unwrap();
+    snoozes.snooze(&south, Some(T0 + HOUR), T0).unwrap();
+    assert!(!snoozes.has_due_named(first, is_north), "the north folder's is still asleep, whatever its id is the id of");
+    let woken = snoozes.wake_due_named(first, |_| true);
+    assert_eq!(woken.iter().map(Woken::stored).collect::<Vec<_>>(), [south.stored()]);
+    assert_eq!(snoozes.stand(&north, first), Stand::Asleep { until: Some(T0 + 3 * HOUR) });
 }
 
 #[test]
@@ -253,6 +291,34 @@ fn news_of_a_session_that_is_not_asleep_or_was_taken_up_wakes_and_marks_nothing(
     assert_eq!(late.wake_due(T0 + 2 * HOUR).len(), 1, "and the time says so once");
 }
 
+#[test]
+fn a_question_of_a_session_ends_its_snooze_in_every_folder_that_it_is_news_for_and_only_those() {
+    // A pane has the session and not the folder (`wake_early_session`): what it says is said to every snooze of that session on its Computer, and each of them keeps its own rules.
+    let (north, south) = (here("/work/north", "claude:s1"), here("/work/south", "claude:s1"));
+    let (other_id, studio) = (here("/work/north", "claude:s2"), Whose { computer: Some("studio"), ..north });
+    let mut snoozes = Snoozes::default();
+    for session in [&north, &other_id, &studio] {
+        snoozes.snooze(session, Some(T0 + 8 * HOUR), T0).unwrap();
+    }
+    // The south folder's snooze was made after the agent asked: the person said ask me later, and that question is not news for it.
+    snoozes.snooze(&south, Some(T0 + 8 * HOUR), T0 + 2 * MINUTE).unwrap();
+    let (asked, now) = (T0 + MINUTE, T0 + 3 * MINUTE);
+    assert_eq!(snoozes.wake_early_session(None, "claude:s1", Why::Time, asked, now), 0, "a time is no news of a session");
+    assert_eq!(snoozes.wake_early_session(None, "claude:s1", Why::Asked, asked, now), 1, "only the snooze that the question came after");
+    assert_eq!(snoozes.stand(&north, now), Stand::Woke(Woke { at: now, why: Why::Asked }));
+    assert_eq!(snoozes.stand(&south, now), Stand::Asleep { until: Some(T0 + 8 * HOUR) }, "the other folder's was made later, and sleeps on");
+    for session in [&other_id, &studio] {
+        assert_eq!(snoozes.stand(session, now), Stand::Asleep { until: Some(T0 + 8 * HOUR) }, "another session, and the same id on another Computer, are not asked");
+    }
+    // An error that comes later is news for the south folder's snooze, and the north one that is back keeps its first reason.
+    let later = T0 + 4 * MINUTE;
+    assert_eq!(snoozes.wake_early_session(None, "claude:s1", Why::Failed, later, later), 1);
+    assert_eq!(snoozes.stand(&north, later), Stand::Woke(Woke { at: now, why: Why::Asked }));
+    assert_eq!(snoozes.stand(&south, later), Stand::Woke(Woke { at: later, why: Why::Failed }));
+    assert_eq!(snoozes.wake_early_session(None, "claude:s1", Why::Asked, later + MINUTE, later + MINUTE), 0, "nothing of it is left asleep");
+    assert_eq!(snoozes.len(), 4);
+}
+
 // ---- the person acts ------------------------------------------------------------------------------------------------------
 
 #[test]
@@ -284,6 +350,43 @@ fn letting_go_of_a_snooze_asleep_or_back_puts_the_session_in_its_list_and_a_seco
     assert!(snoozes.forget(&session), "a row that is back and was looked at");
     assert_eq!(snoozes.stand(&session, T0 + 2 * HOUR), Stand::Awake);
     assert!(snoozes.is_empty());
+}
+
+#[test]
+fn an_unsnooze_lets_go_of_the_snooze_of_one_folder_and_opening_archiving_or_deleting_lets_go_of_the_session_in_every_folder() {
+    let (north, south) = (here("/work/north", "claude:s1"), here("/work/south", "claude:s1"));
+    let (other_id, studio, work) = (here("/work/north", "claude:s2"), Whose { computer: Some("studio"), ..north }, Whose { account: Some("work"), ..north });
+    // Unsnooze is of the row that it is pressed on: the same id in the other folder keeps its snooze, asleep or back.
+    let mut snoozes = Snoozes::default();
+    snoozes.snooze(&north, Some(T0 + HOUR), T0).unwrap();
+    snoozes.snooze(&south, Some(T0 + 4 * HOUR), T0).unwrap();
+    assert!(snoozes.forget(&north));
+    assert_eq!(snoozes.stand(&north, T0 + MINUTE), Stand::Awake);
+    assert_eq!(snoozes.stand(&south, T0 + MINUTE), Stand::Asleep { until: Some(T0 + 4 * HOUR) }, "the other folder's snooze is not let go of");
+    assert!(!snoozes.forget(&north), "and a second press on the same row has nothing to let go of");
+    snoozes.snooze(&north, Some(T0 + 2 * HOUR), T0 + 2 * MINUTE).unwrap();
+    assert_eq!(snoozes.wake_due(T0 + 5 * HOUR).len(), 2, "both come back at their times");
+    assert!(snoozes.forget(&south));
+    assert_eq!(snoozes.stand(&south, T0 + 5 * HOUR), Stand::Awake);
+    assert!(matches!(snoozes.stand(&north, T0 + 5 * HOUR), Stand::Woke(_)), "the return that nobody looked at in the other folder is as it was");
+
+    // A session that is opened, put in the fold or deleted is let go of in every folder and on every account that it sleeps in, on its own Computer: a pane and the fold have the session,
+    // and not the folder. Another session, and the same id on another Computer, are left.
+    let mut all = Snoozes::default();
+    all.snooze(&north, Some(T0 + HOUR), T0).unwrap();
+    for session in [&south, &work, &other_id, &studio] {
+        all.snooze(session, Some(T0 + 4 * HOUR), T0).unwrap();
+    }
+    assert_eq!(all.wake_due(T0 + 2 * HOUR).len(), 1, "the north folder's is back and nobody looked at it");
+    assert_eq!(all.forget_session(None, "claude:s1"), 3, "the one that is back and the two that sleep, whatever the folder and the account");
+    for session in [&north, &south, &work] {
+        assert_eq!(all.stand(session, T0 + 2 * HOUR), Stand::Awake);
+    }
+    for session in [&other_id, &studio] {
+        assert_eq!(all.stand(session, T0 + 2 * HOUR), Stand::Asleep { until: Some(T0 + 4 * HOUR) });
+    }
+    assert_eq!(all.forget_session(None, "claude:s1"), 0, "a second look finds nothing to let go of");
+    assert_eq!(all.len(), 2);
 }
 
 #[test]
@@ -389,6 +492,36 @@ fn a_snooze_is_written_read_and_let_go_of_and_stays_after_the_window_is_gone() {
     edit(&path, |snoozes| snoozes.forget(&session)).saved.unwrap();
     assert_eq!(load(&path).stand(&session, T0), Stand::Awake);
     assert!(load(&path).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_same_id_in_two_folders_is_two_snoozes_in_the_file_and_each_is_woken_at_its_own_time_after_a_restart() {
+    let dir = folder("pair-restart");
+    let path = dir.join(FILE);
+    let (north, south) = (here("/work/north", "claude:s1"), here("/work/south", "claude:s1"));
+    edit(&path, |snoozes| snoozes.snooze(&north, Some(T0 + HOUR), T0)).saved.unwrap();
+    edit(&path, |snoozes| snoozes.snooze(&south, Some(T0 + 4 * HOUR), T0)).saved.unwrap();
+    // The window is gone. The one that opens later reads the file alone and finds both, each with its own time.
+    let restarted = load(&path);
+    assert_eq!(restarted.len(), 2, "one id, two folders, two snoozes");
+    assert_eq!(restarted.stand(&north, T0 + MINUTE), Stand::Asleep { until: Some(T0 + HOUR) });
+    assert_eq!(restarted.stand(&south, T0 + MINUTE), Stand::Asleep { until: Some(T0 + 4 * HOUR) });
+    // It opens over the north folder's time and not the south folder's: the first look marks the one and writes it, and the other sleeps on.
+    let first = edit(&path, |snoozes| snoozes.wake_due(T0 + 2 * HOUR));
+    first.saved.unwrap();
+    let woken = first.out.unwrap();
+    assert_eq!(woken.iter().map(Woken::stored).collect::<Vec<_>>(), [north.stored()], "it says whole whose it was");
+    assert_eq!(load(&path).stand(&north, T0 + 2 * HOUR), Stand::Woke(Woke { at: T0 + HOUR, why: Why::Time }));
+    assert_eq!(load(&path).stand(&south, T0 + 2 * HOUR), Stand::Asleep { until: Some(T0 + 4 * HOUR) });
+    assert!(edit(&path, |snoozes| snoozes.wake_due(T0 + 3 * HOUR)).out.unwrap().is_empty(), "the next start has nothing to mark");
+    // Another start over the south folder's time marks that one alone.
+    let second = edit(&path, |snoozes| snoozes.wake_due(T0 + 5 * HOUR));
+    second.saved.unwrap();
+    let woken = second.out.unwrap();
+    assert_eq!(woken.iter().map(Woken::stored).collect::<Vec<_>>(), [south.stored()]);
+    assert_eq!(load(&path).stand(&south, T0 + 5 * HOUR), Stand::Woke(Woke { at: T0 + 4 * HOUR, why: Why::Time }));
+    assert_eq!(load(&path).stand(&north, T0 + 5 * HOUR), Stand::Woke(Woke { at: T0 + HOUR, why: Why::Time }), "and the north one is as it was marked");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

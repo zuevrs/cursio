@@ -90,6 +90,12 @@ fn stand_of(snoozes: &Snoozes, machine: Option<&str>, store: &Path, item: &Item,
     snoozes.stand(&Whose { computer: machine, account: account.as_deref(), project: &item.cwd, session: &item.key }, now)
 }
 
+/// What a snooze of a row is kept under, whole: the same four as `stand_of` asks with, so that a row and its snooze are told by one thing wherever they are met.
+fn stored_of(machine: Option<&str>, store: &Path, item: &Item, seen: &Seen) -> String {
+    let account = account_of(seen, store);
+    Whose { computer: machine, account: account.as_deref(), project: &item.cwd, session: &item.key }.stored()
+}
+
 /// How each of the items stands to its snooze, by its place: none while nothing is snoozed, so that a list with no snooze is made as it always was.
 pub(super) fn stands_of(snoozes: &Snoozes, machine: Option<&str>, store: &Path, rows: &[Seen], items: &[Item], now: i64) -> Vec<Stand> {
     if snoozes.is_empty() {
@@ -272,10 +278,12 @@ impl Workspace {
         if self.files.card.snoozes.has_due(now) {
             // Only what this window's list has is marked back, and said: the mark is made once for every window, so a window that cannot name the session (it opened a moment ago and has read no
             // list, or it lists another folder) would use up the one line that tells it. What it leaves is marked and said by the first window that lists it; the row is back by the clock meanwhile.
-            let listed = self.listed_session_keys();
-            if self.files.card.snoozes.has_due_named(now, |session| listed.contains(session)) {
-                let woken = self.change_snoozes(cx, |all| all.wake_due_named(now, |session| listed.contains(session))).unwrap_or_default();
-                self.say_snoozes_back(&woken, cx);
+            // The list has a snooze by the whole of what it is kept under (Computer, account, folder and session): an id that two folders share is two snoozes, and the window that lists one of
+            // them leaves the other's, asleep or due, as it is.
+            let listed = self.listed_snoozes();
+            if self.files.card.snoozes.has_due_named(now, |stored| listed.contains_key(stored)) {
+                let woken = self.change_snoozes(cx, |all| all.wake_due_named(now, |stored| listed.contains_key(stored))).unwrap_or_default();
+                self.say_snoozes_back(&woken, &listed, cx);
             }
         }
         self.arm_snooze_timer(cx);
@@ -302,28 +310,29 @@ impl Workspace {
     }
 
     /// What the window says when snoozes came back at their time: the session where one did, how many where more. What the list does not have is not woken here (`wake_snoozes`), so every one
-    /// that is said has its name.
-    fn say_snoozes_back(&mut self, woken: &[Woken], cx: &mut Context<Self>) {
-        let titles: Vec<String> = woken.iter().filter_map(|woken| self.known_session_title(woken.session())).collect();
+    /// that is said has its name, and a name is the one of the row of that folder (`listed`), never of a row of another folder that has the same id.
+    fn say_snoozes_back(&mut self, woken: &[Woken], listed: &std::collections::HashMap<String, String>, cx: &mut Context<Self>) {
+        let titles: Vec<&String> = woken.iter().filter_map(|woken| listed.get(woken.stored())).collect();
         let said = match titles.as_slice() {
             [] => return,
-            [title] => tr_f!("Back from snooze: {title}", title = title.clone()),
+            [title] => tr_f!("Back from snooze: {title}", title = (*title).clone()),
             many => tr_n!(many.len(), "{n} snoozed Thread is back", "{n} snoozed Threads are back"),
         };
         cx.emit(WorkspaceEvent::Tell(said));
     }
 
-    /// The sessions that the list has read, by the key that the marks keep them under: what a window can name. None while the list has not been read.
-    fn listed_session_keys(&self) -> std::collections::HashSet<String> {
+    /// The rows that the list has read, each by what a snooze of it is kept under (`stored_of`) and with what it is called: what a window can name, and say. The same id in two folders is two
+    /// of them. Empty while the list has not been read.
+    fn listed_snoozes(&self) -> std::collections::HashMap<String, String> {
+        let store = crate::accounts::accounts_dir();
         let cache = self.files.card.sessions_cache.borrow();
-        cache.as_ref().map(|cache| cache.items.iter().map(|item| item.key.clone()).collect()).unwrap_or_default()
-    }
-
-    /// What a session that the list has read is called, when it is in it.
-    fn known_session_title(&self, key: &str) -> Option<String> {
-        let cache = self.files.card.sessions_cache.borrow();
-        let item = cache.as_ref()?.items.iter().find(|item| item.key == key)?;
-        Some(self.session_given(key).unwrap_or_else(|| item.title.clone()))
+        let Some(cache) = cache.as_ref() else { return std::collections::HashMap::new() };
+        cache
+            .items
+            .iter()
+            .zip(cache.rows.iter())
+            .map(|(item, seen)| (stored_of(self.machine.as_deref(), &store, item, seen), self.session_given(&item.key).unwrap_or_else(|| item.title.clone())))
+            .collect()
     }
 
     /// What the state of the agent of a pane says to a snooze of its session: that it stopped for the person (a question, a permission), or on an error, ends it, once, on what the file says now. Nothing

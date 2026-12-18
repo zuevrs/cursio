@@ -81,8 +81,9 @@ fn part(text: &str) -> String {
 }
 
 impl Whose<'_> {
-    /// What the snooze is kept under: the four, told apart by a character that no name, folder or id holds.
-    fn stored(&self) -> String {
+    /// What the snooze is kept under: the four, told apart by a character that no name, folder or id holds. A window that has to say which of its rows a snooze is of asks with the same four
+    /// as the row does (`Snoozes::stand`), so that the same id in two folders is two rows and two snoozes there too.
+    pub(crate) fn stored(&self) -> String {
         let project = self.project.to_string_lossy();
         format!(
             "{}\u{1f}{}\u{1f}{}\u{1f}{}",
@@ -190,7 +191,7 @@ pub enum Refused {
     TooFar,
 }
 
-/// One that came back, as `wake_due` says it: what it was kept under (`session` reads the session of it) and how it ended.
+/// One that came back, as `wake_due` says it: what it was kept under (`stored`) and how it ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Woken {
     stored: String,
@@ -198,15 +199,10 @@ pub struct Woken {
 }
 
 impl Woken {
-    /// The session of it, as the marks keep it.
-    pub fn session(&self) -> &str {
-        session_of(&self.stored)
+    /// What it was kept under, whole (`Whose::stored`): the Computer, the account, the folder and the session, so that the row it is of is told from a row of the same session in another folder.
+    pub fn stored(&self) -> &str {
+        &self.stored
     }
-}
-
-/// The session in what a snooze is kept under: the last of its four parts.
-fn session_of(stored: &str) -> &str {
-    stored.splitn(4, '\u{1f}').nth(3).unwrap_or_default()
 }
 
 /// One press of Snooze, kept with the line that follows it so that the Undo of that line takes back that press and nothing else (`Snoozes::undo`): whose it was (the Computer, the account, the
@@ -299,9 +295,10 @@ impl Snoozes {
         self.has_due_named(now, |_| true)
     }
 
-    /// `has_due` for the snoozes whose session `named` tells: what a window asks, so that a minute in which nothing that it can say came due writes nothing.
+    /// `has_due` for the snoozes that `named` tells, each by what it is kept under, whole (`Whose::stored`): what a window asks, so that a minute in which nothing that it can say came due writes
+    /// nothing.
     pub fn has_due_named(&self, now: i64, named: impl Fn(&str) -> bool) -> bool {
-        self.snoozes.iter().any(|(stored, entry)| entry.woke.is_none() && matches!(entry.stand(now), Stand::Woke(_)) && named(session_of(stored)))
+        self.snoozes.iter().any(|(stored, entry)| entry.woke.is_none() && matches!(entry.stand(now), Stand::Woke(_)) && named(stored))
     }
 
     /// When the next snooze that is asleep ends, if any does (a snooze with no time ends at its latest, a year on).
@@ -315,13 +312,14 @@ impl Snoozes {
         self.wake_due_named(now, |_| true)
     }
 
-    /// `wake_due` for the snoozes whose session `named` tells. A snooze that came to its time and that nobody can name is left as it is, not marked, for a window that can: the mark is made once
-    /// and is the file's, so a window that could not say which session came back (it has just opened and has read no list, or its list is another folder's) would end the one line that says it.
-    /// The row is back all the same (`stand` goes by the clock), and it is marked and said by the first window that lists it.
+    /// `wake_due` for the snoozes that `named` tells, each by what it is kept under, whole (`Whose::stored`). A snooze that came to its time and that nobody can name is left as it is, not marked,
+    /// for a window that can: the mark is made once and is the file's, so a window that could not say which session came back (it has just opened and has read no list, or its list is another
+    /// folder's) would end the one line that says it. The row is back all the same (`stand` goes by the clock), and it is marked and said by the first window that lists it. Whole, because the
+    /// same id in two folders is two snoozes: a window that lists one of them cannot say the other, and must not use up its line.
     pub fn wake_due_named(&mut self, now: i64, named: impl Fn(&str) -> bool) -> Vec<Woken> {
         let mut woken = Vec::new();
         for (stored, entry) in &mut self.snoozes {
-            if entry.woke.is_some() || !named(session_of(stored)) {
+            if entry.woke.is_some() || !named(stored) {
                 continue;
             }
             if let Stand::Woke(woke) = entry.stand(now) {

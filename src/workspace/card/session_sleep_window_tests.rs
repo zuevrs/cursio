@@ -81,11 +81,11 @@ fn asleep(session: &sessions::Past) -> bool {
     matches!(stand(session), Stand::Asleep { .. })
 }
 
-/// The row of a session as the list keeps it, asleep or not: what the menu of a row hands to its lines.
+/// The row of a session as the list keeps it, asleep or not: what the menu of a row hands to its lines. By its key and its folder, so that one id in two folders is two rows.
 fn row(cx: &mut TestAppContext, view: &Entity<Workspace>, session: &sessions::Past) -> (Item, Seen) {
     cx.update(|cx| {
         let cached = view.read(cx).cached_sessions(Path::new(ROOT), cx).expect("the list has been read");
-        let at = cached.items.iter().position(|item| item.key == key(session)).expect("the session is an item of the list");
+        let at = cached.items.iter().position(|item| item.key == key(session) && item.cwd == session.cwd).expect("the session is an item of the list");
         (cached.items[at].clone(), cached.rows[at].clone())
     })
 }
@@ -719,4 +719,214 @@ fn two_folders_that_have_a_thread_of_the_same_name_are_snoozed_one_at_a_time(cx:
     cx.update(|cx| view.update(cx, |ws, cx| ws.unsnooze_session(&item, &seen, cx)));
     let shown = cx.update(|cx| view.read(cx).shown_earlier_rows(Path::new(ROOT), cx));
     assert_eq!(shown.iter().map(|(item, _)| item.cwd.clone()).collect::<Vec<_>>(), [first.cwd.clone()], "unsnoozing one brings back that one");
+}
+
+/// One Thread of Claude Code that two folders of the project have: the same id, so the same key in the lists and the same name in the marks, and a title of the folder to tell the rows by.
+fn one_thread_in_two_folders(id: &str) -> (sessions::Past, sessions::Past) {
+    let mut north = past(id, "Fix the tests (north)", 30);
+    north.cwd = PathBuf::from(ROOT).join("north");
+    let mut south = past(id, "Fix the tests (south)", 60);
+    south.cwd = PathBuf::from(ROOT).join("south");
+    (north, south)
+}
+
+#[gpui_kit::test]
+fn one_thread_in_two_folders_comes_back_in_the_folder_whose_time_it_is_while_the_other_still_sleeps(cx: &mut TestAppContext) {
+    let _noon = at_noon();
+    let (north, south) = one_thread_in_two_folders("nap-q-0");
+    let (_guard, handle, view) = panel(cx, 244.0, vec![north.clone(), south.clone()]);
+    let _fresh = Fresh::file();
+    look(cx, &view);
+    settle(cx, handle);
+    let now = snooze::now_ms();
+    put_to_sleep(cx, handle, &view, &north, Some(now + HOUR));
+    put_to_sleep(cx, handle, &view, &south, Some(now + 4 * HOUR));
+    assert!(asleep(&north) && asleep(&south), "each folder has a snooze of its own");
+    assert!(listed(cx, &view).is_empty(), "both rows are out of the list");
+    let told = told_from_now_on(cx, &view);
+
+    // The north folder's time comes, and the south folder's is hours away: the row that is back is the north one, said by its name, and the south one is not touched.
+    pass(cx, 61);
+    assert_eq!(back_lines(&told), ["Back from snooze: Fix the tests (north)"]);
+    assert_eq!(listed(cx, &view), ["Fix the tests (north)"], "the south folder's Thread has the id of the one that came back and is not back");
+    assert!(matches!(stand(&north), Stand::Woke(woke) if woke.why == Why::Time), "{:?}", stand(&north));
+    assert!(matches!(stand(&south), Stand::Asleep { until: Some(until) } if until == now + 4 * HOUR), "{:?}", stand(&south));
+    assert!(timer_is_set(cx, &view), "and its time is still waited for");
+
+    pass(cx, 185);
+    assert_eq!(back_lines(&told), ["Back from snooze: Fix the tests (north)", "Back from snooze: Fix the tests (south)"], "each is said once, by its own name");
+    let mut back = listed(cx, &view);
+    back.sort();
+    assert_eq!(back, ["Fix the tests (north)", "Fix the tests (south)"], "and both rows are in the list");
+    assert!(matches!(stand(&south), Stand::Woke(woke) if woke.why == Why::Time), "{:?}", stand(&south));
+    assert!(!timer_is_set(cx, &view), "none sleeps any more");
+}
+
+#[gpui_kit::test]
+fn one_thread_in_two_folders_comes_back_by_the_name_of_the_folder_that_is_due_when_it_is_the_second_in_the_list(cx: &mut TestAppContext) {
+    let _noon = at_noon();
+    let (north, south) = one_thread_in_two_folders("nap-r-0");
+    let (_guard, handle, view) = panel(cx, 244.0, vec![north.clone(), south.clone()]);
+    let _fresh = Fresh::file();
+    look(cx, &view);
+    settle(cx, handle);
+    let now = snooze::now_ms();
+    put_to_sleep(cx, handle, &view, &north, Some(now + 4 * HOUR));
+    put_to_sleep(cx, handle, &view, &south, Some(now + HOUR));
+    let told = told_from_now_on(cx, &view);
+
+    // The other way round: the south folder is the one that is due, and its row is the second of the two in the list. It is the south one that is said and shown, never the first row with its id.
+    pass(cx, 61);
+    assert_eq!(back_lines(&told), ["Back from snooze: Fix the tests (south)"]);
+    assert_eq!(listed(cx, &view), ["Fix the tests (south)"]);
+    assert!(asleep(&north), "the north folder's Thread still sleeps");
+    assert!(matches!(stand(&south), Stand::Woke(woke) if woke.why == Why::Time), "{:?}", stand(&south));
+    assert!(timer_is_set(cx, &view));
+
+    pass(cx, 185);
+    assert_eq!(back_lines(&told), ["Back from snooze: Fix the tests (south)", "Back from snooze: Fix the tests (north)"]);
+    let mut back = listed(cx, &view);
+    back.sort();
+    assert_eq!(back, ["Fix the tests (north)", "Fix the tests (south)"]);
+    assert!(!timer_is_set(cx, &view));
+}
+
+#[gpui_kit::test]
+fn a_return_of_the_same_id_in_a_folder_that_this_list_does_not_have_is_not_marked_or_said_by_the_row_that_it_does_have(cx: &mut TestAppContext) {
+    let _noon = at_noon();
+    let (north, south) = one_thread_in_two_folders("nap-s-0");
+    // This window lists the north folder alone.
+    let (_guard, handle, view) = panel(cx, 244.0, vec![north.clone()]);
+    let _fresh = Fresh::file();
+    look(cx, &view);
+    settle(cx, handle);
+    // The window of the south folder snoozed its Thread for an hour; this one snoozes its own for five.
+    let (now, due) = (snooze::now_ms(), snooze::now_ms() + HOUR);
+    let made = snooze::edit(&snooze::path(), |all| all.snooze(&Whose { computer: None, account: None, project: &south.cwd, session: &key(&south) }, Some(due), now));
+    assert!(made.saved.is_ok(), "the file of the other window is written");
+    put_to_sleep(cx, handle, &view, &north, Some(now + 5 * HOUR));
+    let told = told_from_now_on(cx, &view);
+
+    pass(cx, 61);
+    assert!(back_lines(&told).is_empty(), "what came back is the south folder's, which this list does not have: {:?}", back_lines(&told));
+    assert!(asleep(&north), "the north folder's has the same id and still sleeps");
+    assert!(snooze::load(&snooze::path()).has_due(snooze::now_ms()), "nobody has marked the south folder's: this window could not name it");
+    let written = std::fs::read(snooze::path()).expect("the file is there");
+    look(cx, &view);
+    look(cx, &view);
+    assert_eq!(std::fs::read(snooze::path()).expect("the file is there"), written, "a look that has nothing it can mark writes nothing");
+    assert!(timer_is_set(cx, &view), "the north folder's time is still waited for");
+
+    // The list that has it is read: that window marks it, with the time that it was due, and says it by its own name, once.
+    read_again(cx, &view, vec![north.clone(), south.clone()]);
+    settle(cx, handle);
+    look(cx, &view);
+    assert_eq!(back_lines(&told), ["Back from snooze: Fix the tests (south)"]);
+    assert!(matches!(stand(&south), Stand::Woke(woke) if woke.at == due && woke.why == Why::Time), "{:?}", stand(&south));
+    assert!(asleep(&north), "and the north folder's is as it was");
+    assert_eq!(listed(cx, &view), ["Fix the tests (south)"]);
+    look(cx, &view);
+    assert_eq!(back_lines(&told).len(), 1, "once");
+}
+
+#[gpui_kit::test]
+fn one_thread_in_two_folders_goes_through_a_restart_as_two_snoozes_and_the_one_that_came_due_meanwhile_is_told_by_its_own_name(cx: &mut TestAppContext) {
+    let _noon = at_noon();
+    let (north, south) = one_thread_in_two_folders("nap-t-0");
+    let (_guard, handle, view) = panel(cx, 244.0, vec![north.clone(), south.clone()]);
+    let _fresh = Fresh::file();
+    look(cx, &view);
+    settle(cx, handle);
+    // A window before this one made both snoozes, the north folder's for an hour and the south folder's for four, and was quit. The file keeps them, and two hours go by with no window to see them.
+    let (now, soon, late) = (snooze::now_ms(), snooze::now_ms() + HOUR, snooze::now_ms() + 4 * HOUR);
+    for (session, due) in [(&north, soon), (&south, late)] {
+        let made = snooze::edit(&snooze::path(), |all| all.snooze(&Whose { computer: None, account: None, project: &session.cwd, session: &key(session) }, Some(due), now));
+        assert!(made.saved.is_ok(), "the file of the window before is written");
+    }
+    crate::widgets::advance_clock(Duration::from_secs(2 * 3600));
+    let told = told_from_now_on(cx, &view);
+
+    // The window that opens next finds both in the file. The north folder's time is past: that row is marked back at its time and said by its own name, once. The south folder's has two hours to go.
+    opens_afresh(cx, &view);
+    settle(cx, handle);
+    look(cx, &view);
+    assert_eq!(back_lines(&told), ["Back from snooze: Fix the tests (north)"]);
+    assert!(matches!(stand(&north), Stand::Woke(woke) if woke.at == soon && woke.why == Why::Time), "marked back at its time, and not at the look: {:?}", stand(&north));
+    assert!(matches!(stand(&south), Stand::Asleep { until: Some(until) } if until == late), "{:?}", stand(&south));
+    assert_eq!(listed(cx, &view), ["Fix the tests (north)"], "the south folder's Thread has the id of the one that came back and is not back");
+    assert!(timer_is_set(cx, &view), "and the window waits for its time");
+    look(cx, &view);
+    look(cx, &view);
+    assert_eq!(back_lines(&told).len(), 1, "once, however often it is looked at");
+
+    // Its time comes: it is told by its own name, and the north folder's is not told again.
+    pass(cx, 121);
+    assert_eq!(back_lines(&told), ["Back from snooze: Fix the tests (north)", "Back from snooze: Fix the tests (south)"]);
+    assert!(matches!(stand(&south), Stand::Woke(woke) if woke.at == late && woke.why == Why::Time), "{:?}", stand(&south));
+    let mut back = listed(cx, &view);
+    back.sort();
+    assert_eq!(back, ["Fix the tests (north)", "Fix the tests (south)"], "both rows are in the list");
+    assert!(!timer_is_set(cx, &view), "none sleeps any more");
+}
+
+#[gpui_kit::test]
+fn an_unsnooze_lets_go_of_the_snooze_of_one_folders_thread_alone_and_the_other_comes_back_at_its_own_time(cx: &mut TestAppContext) {
+    let _noon = at_noon();
+    let (north, south) = one_thread_in_two_folders("nap-u-0");
+    let (_guard, handle, view) = panel(cx, 244.0, vec![north.clone(), south.clone()]);
+    let _fresh = Fresh::file();
+    look(cx, &view);
+    settle(cx, handle);
+    let now = snooze::now_ms();
+    put_to_sleep(cx, handle, &view, &north, Some(now + HOUR));
+    put_to_sleep(cx, handle, &view, &south, Some(now + 4 * HOUR));
+    assert!(listed(cx, &view).is_empty(), "both rows are out of the list");
+
+    // Unsnooze, on the row of the north folder, lets go of that folder's snooze and of no other: the south folder's Thread has the same id and sleeps on, with its own time.
+    let (item, seen) = row(cx, &view, &north);
+    cx.update(|cx| view.update(cx, |ws, cx| ws.unsnooze_session(&item, &seen, cx)));
+    assert_eq!(stand(&north), Stand::Awake);
+    assert!(matches!(stand(&south), Stand::Asleep { until: Some(until) } if until == now + 4 * HOUR), "{:?}", stand(&south));
+    assert_eq!(listed(cx, &view), ["Fix the tests (north)"], "the row that was let go of is in the list, and the other is not");
+    assert!(timer_is_set(cx, &view), "the south folder's time is still waited for");
+
+    // Its time comes, and it is the south folder's Thread that is told: the north folder's was let go of and has nothing to come back from.
+    let told = told_from_now_on(cx, &view);
+    pass(cx, 245);
+    assert_eq!(back_lines(&told), ["Back from snooze: Fix the tests (south)"]);
+    assert_eq!(stand(&north), Stand::Awake);
+    assert!(matches!(stand(&south), Stand::Woke(woke) if woke.why == Why::Time), "{:?}", stand(&south));
+}
+
+#[gpui_kit::test]
+fn opening_or_archiving_a_thread_that_two_folders_have_lets_go_of_the_snooze_of_both(cx: &mut TestAppContext) {
+    let _noon = at_noon();
+    let (north, south) = one_thread_in_two_folders("nap-v-0");
+    let (_guard, handle, view) = panel(cx, 244.0, vec![north.clone(), south.clone()]);
+    let _fresh = Fresh::file();
+    look(cx, &view);
+    settle(cx, handle);
+    put_to_sleep(cx, handle, &view, &north, Some(snooze::now_ms() + HOUR));
+    put_to_sleep(cx, handle, &view, &south, Some(snooze::now_ms() + 4 * HOUR));
+    assert!(asleep(&north) && asleep(&south), "both folders' Threads sleep");
+
+    // Opening it, from either row, is the person taking up the session: a pane has the session and not the folder, so neither folder's Thread is put away any more.
+    cx.update(|cx| view.update(cx, |ws, cx| ws.session_taken_up(&key(&south), cx)));
+    assert_eq!(stand(&north), Stand::Awake);
+    assert_eq!(stand(&south), Stand::Awake);
+    assert!(!timer_is_set(cx, &view), "nothing sleeps, so nothing is waited for");
+    let mut back = listed(cx, &view);
+    back.sort();
+    assert_eq!(back, ["Fix the tests (north)", "Fix the tests (south)"], "both rows are in the list");
+
+    // Putting it in the fold is the same: it is in the fold, and asleep in neither folder.
+    put_to_sleep(cx, handle, &view, &north, Some(snooze::now_ms() + HOUR));
+    put_to_sleep(cx, handle, &view, &south, Some(snooze::now_ms() + 4 * HOUR));
+    assert!(asleep(&north) && asleep(&south), "both sleep again");
+    let (item, _) = row(cx, &view, &north);
+    cx.update(|cx| view.update(cx, |ws, cx| ws.toggle_session_archive(&item, cx)));
+    assert_eq!(stand(&north), Stand::Awake);
+    assert_eq!(stand(&south), Stand::Awake);
+    assert!(mark_of(cx, &view, &south).is_some_and(|mark| mark.hidden), "it is in the fold");
+    assert!(!timer_is_set(cx, &view), "nothing sleeps, so nothing is waited for");
 }
