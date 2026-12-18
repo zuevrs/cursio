@@ -47,12 +47,13 @@ impl Workspace {
         self.saved_agent_for(id, cx).and_then(|agent| agent.session)
     }
 
-    /// The tabs at `places` as a switch needs to know them: the arrangement of each, the panes that float over it, and the session of every pane whose agent told one.
+    /// The tabs at `places` as a switch needs to know them: the arrangement of each, the panes that float over it and how each stands, and the session of every pane whose agent told one.
     pub(super) fn layout_live(&self, places: &[usize], cx: &gpui_kit::App) -> named::Live {
         let mut sessions = BTreeMap::new();
         let mut tabs = Vec::new();
         for tab in places.iter().filter_map(|ix| self.tabs.get(*ix)) {
             let floats: Vec<PaneId> = self.float.of(tab.id).iter().map(|float| float.pane).collect();
+            let frames = self.float.of(tab.id).iter().map(|float| float::to_state(float, None)).collect();
             for pane in self.float.panes(tab) {
                 if let Some(session) = self.pane_session(pane, cx) {
                     sessions.insert(pane, session);
@@ -62,6 +63,7 @@ impl Workspace {
                 id: tab.id,
                 root: tab.root.clone(),
                 floats,
+                frames,
                 focused: tab.focused,
                 name: tab.name.clone(),
                 kept_with: tab.kept_with.clone(),
@@ -267,7 +269,8 @@ impl Workspace {
     }
 
     /// The tabs of a project at `places` are replaced by the tabs of `plan`, at the place where the first of them stood: a tab that goes on keeps its number and what hangs on it (its panel, its place in the
-    /// lists), a tab that was made gets a new one, and a tab that no pane is left in ends with nothing closed (its panes are in other tabs). The pinned tabs stand first, as everywhere in the row.
+    /// lists), a tab that was made gets a new one, and a tab that no pane is left in ends with nothing closed (its panes are in other tabs). The pinned tabs stand first, as everywhere in the row. The
+    /// panes that the layout kept floating float again, each in the corner and the size it had.
     fn put_tabs(&mut self, places: &[usize], plan: &named::Plan, window: &mut Window, cx: &mut Context<Self>) {
         let active_id = self.tabs.get(self.active).map(|tab| tab.id);
         let first = places.first().copied().unwrap_or(self.tabs.len());
@@ -283,17 +286,23 @@ impl Workspace {
             self.float.forget_tab(gone.id);
         }
         let mut made_tabs: Vec<Tab> = Vec::new();
+        let mut floating: Vec<(u64, &named::MadeFloat)> = Vec::new();
         for made in &plan.tabs {
             let id = made.id.unwrap_or_else(|| {
                 let id = self.next_tab;
                 self.next_tab += 1;
                 id
             });
+            floating.extend(made.floats.iter().map(|float| (id, float)));
             made_tabs.push(Tab { id, root: made.root.clone(), focused: made.focused, name: made.name.clone(), kept_with: made.kept_with.clone(), pinned: made.pinned, zoomed: made.zoomed });
         }
         let front_id = plan.front.and_then(|at| made_tabs.get(at)).map(|tab| tab.id);
         let at = first.min(self.tabs.len());
         self.tabs.splice(at..at, made_tabs).for_each(drop);
+        // The panes that floated float again where they stood: the plan names them by the panes that are open, so the frame is read as it is.
+        for (tab, made) in floating {
+            self.float.add(tab, float::from_state(&made.frame, made.pane, &Some));
+        }
         self.tabs.sort_by_key(|tab| !tab.pinned);
         let want = front_id.or(active_id);
         self.active = want.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(0);

@@ -316,30 +316,146 @@ fn a_tab_opened_after_the_layout_stays_and_a_tab_closed_since_is_not_made_again(
     assert_eq!(named::counts(&kept_layouts(cx, &view)[0]), (3, 4), "the layout still has what it was kept with");
 }
 
+/// The floats of the tab `tab` as they stand, first popped out first.
+fn floats_of(cx: &mut TestAppContext, view: &Entity<Workspace>, tab: u64) -> Vec<float::Float> {
+    cx.update(|cx| view.read(cx).float.of(tab).to_vec())
+}
+
+/// The panes that are in the tree of the tab at `place`, in numbers order: the panes that float are not among them.
+fn tiled(cx: &mut TestAppContext, view: &Entity<Workspace>, place: usize) -> Vec<PaneId> {
+    let mut panes = tabs(cx, view)[place].1.clone();
+    panes.sort_unstable();
+    panes
+}
+
+/// The page of the layouts is opened and the layout `name` picked.
+fn pick(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, name: &str) {
+    open_page(cx, handle, view, Command::Layouts);
+    type_words(cx, handle, name);
+    press(cx, handle, "enter");
+}
+
+/// The tab `a` of panes 1 to 4 and the tab `b` of pane 5, with panes 2 and 3 floating over `a`: pane 2 in the top left corner at a size of its own and with the keyboard, pane 3 in the top right corner at another size.
+fn two_floats(cx: &mut TestAppContext) -> (Scene, u64) {
+    let scene = scene(cx, &[("a", &[1, 2, 3, 4], None), ("b", &[5], None)], 0, false);
+    let (handle, view) = (scene.1, scene.2.clone());
+    act(cx, handle, &view, |ws, window, cx| {
+        ws.tabs[0].focused = 2;
+        assert!(ws.pop_out_at(2, Some(float::Corner::TopLeft), window, cx), "the pane is popped out");
+        assert!(ws.pop_out_at(3, Some(float::Corner::TopRight), window, cx), "and so is another");
+        let tab = ws.tabs[0].id;
+        ws.float.get_mut(tab, 2).expect("a float").size = Some(float::model::Size { w: 0.4, h: 0.3 });
+        ws.float.get_mut(tab, 3).expect("a float").size = Some(float::model::Size { w: 0.25, h: 0.5 });
+    });
+    let first = tab_id(cx, &view, "a");
+    assert_eq!(floats_of(cx, &view, first).len(), 2, "two panes float over the tab");
+    (scene, first)
+}
+
+// A layout keeps how each float stands (its corner, its size, whether it is put away) and putting the layout back floats the pane again there: this was a test that said the pane is docked, from when a
+// layout kept no frame for a float (MENDED to the new fact; the pane that is docked where the layout kept no frame is the test after this one).
 #[gpui_kit::test]
-fn a_floating_pane_is_docked_by_a_layout_and_is_not_lost(cx: &mut TestAppContext) {
+fn a_floating_pane_floats_again_in_its_corner_and_at_its_size_when_the_layout_is_put_back_and_is_not_lost(cx: &mut TestAppContext) {
+    let ((_guard, handle, view), first) = two_floats(cx);
+    pick(cx, handle, &view, "float");
+    let kept = kept_layouts(cx, &view);
+    assert_eq!(named::counts(&kept[0]), (2, 5), "the floating panes are counted with the layout");
+    assert_eq!(kept[0].tabs[0].frames.len(), 2, "and how each stands is kept");
+    let (panes, stood) = (identity(cx, &view), floats_of(cx, &view, first));
+
+    // The layout is picked while the tabs stand as it says: nothing is moved, and the floats stay.
+    pick(cx, handle, &view, "float");
+    assert_eq!(floats_of(cx, &view, first), stood, "the layout is in place already");
+    assert_eq!(tiled(cx, &view, 0), [1, 4]);
+
+    // The floats are put back in the split by hand, and the layout floats them again, each as it stood: in its own corner, at its own size, over the pane it floated over.
+    act(cx, handle, &view, |ws, window, cx| {
+        assert!(ws.return_to_split(2, window, cx) && ws.return_to_split(3, window, cx), "both panes are docked");
+    });
+    assert!(floats_of(cx, &view, first).is_empty());
+    assert_eq!(tiled(cx, &view, 0), [1, 2, 3, 4]);
+    pick(cx, handle, &view, "float");
+    assert_eq!(floats_of(cx, &view, first), stood, "each float is as it was, and the first popped out is still the first");
+    assert_eq!(tiled(cx, &view, 0), [1, 4], "the floats are in no tree");
+    assert_eq!(front(cx, &view), (0, 2), "the keyboard is in the float that had it");
+    assert_eq!(identity(cx, &view), panes, "they are the same panes: nothing was started, closed or made again");
+
+    // The layouts are written with the window and read back by one that starts again, with the corner and the size of each float.
+    let all = cx.update(|cx| view.read(cx).layouts_saved());
+    let state = cx.update(|cx| view.read(cx).state(cx));
+    let back: crate::config::State = serde_json::from_str(&serde_json::to_string(&state).expect("the layouts are written")).expect("and read");
+    let read = super::layouts::Kept::from_saved(&back, true).list;
+    assert_eq!(read, all, "a window that starts again has the layouts as they were, frames included");
+    let frames = &read.iter().find(|layout| layout.name == "float").expect("the layout that was kept").tabs[0].frames;
+    let words: Vec<(u32, &str, Option<(f32, f32)>)> = frames.iter().map(|frame| (frame.pane, frame.corner.as_str(), frame.size)).collect();
+    assert_eq!(words, [(2, "top-left", Some((0.4, 0.3))), (3, "top-right", Some((0.25, 0.5)))]);
+
+    // What the switch took away is what the way back puts back, and the panes were docked when the layout was picked: so they are docked again.
+    pick(cx, handle, &view, &tr!("Back to the layout from before"));
+    assert!(floats_of(cx, &view, first).is_empty(), "the layout from before had the panes docked");
+    assert_eq!(tiled(cx, &view, 0), [1, 2, 3, 4], "each in the tab with the others");
+    assert_eq!(identity(cx, &view), panes, "and no pane was lost");
+}
+
+#[gpui_kit::test]
+fn floats_that_were_moved_about_go_where_the_layout_kept_them_and_the_way_back_puts_them_where_they_were(cx: &mut TestAppContext) {
+    let ((_guard, handle, view), first) = two_floats(cx);
+    pick(cx, handle, &view, "float");
+    let stood = floats_of(cx, &view, first);
+    // One float is moved to another corner and made another size, and the other is put away: each on its own.
+    act(cx, handle, &view, |ws, _, _| {
+        let moved = ws.float.get_mut(first, 2).expect("a float");
+        moved.corner = float::Corner::BottomLeft;
+        moved.size = Some(float::model::Size { w: 0.3, h: 0.4 });
+        ws.float.get_mut(first, 3).expect("a float").minimized = true;
+    });
+    let moved = floats_of(cx, &view, first);
+    assert_ne!(moved, stood);
+    pick(cx, handle, &view, "float");
+    assert_eq!(floats_of(cx, &view, first), stood, "each float is where the layout kept it, at its size, and drawn");
+    pick(cx, handle, &view, &tr!("Back to the layout from before"));
+    assert_eq!(floats_of(cx, &view, first), moved, "the way back has each float as it stood before: the one in its other corner and the other put away");
+}
+
+#[gpui_kit::test]
+fn a_layout_that_kept_no_frame_for_a_floating_pane_docks_it_as_every_layout_did_before_and_loses_no_pane(cx: &mut TestAppContext) {
     let (_guard, handle, view) = scene(cx, &[("a", &[1, 2, 3], None), ("b", &[4], None)], 0, false);
     act(cx, handle, &view, |ws, window, cx| {
         ws.tabs[0].focused = 2;
         assert!(ws.pop_out(2, window, cx), "the pane is popped out");
     });
     let first = tab_id(cx, &view, "a");
-    assert_eq!(cx.update(|cx| view.read(cx).float.of(first).len()), 1, "one pane floats over the tab");
-    open_page(cx, handle, &view, Command::Layouts);
-    type_words(cx, handle, "float");
-    press(cx, handle, "enter");
+    pick(cx, handle, &view, "float");
     assert_eq!(named::counts(&kept_layouts(cx, &view)[0]), (2, 4), "the floating pane is counted with the layout");
+    // A layout from before frames were kept says which pane floated and nothing of how.
+    act(cx, handle, &view, |ws, _, _| ws.layouts.list.iter_mut().flat_map(|layout| layout.tabs.iter_mut()).for_each(|slot| slot.frames.clear()));
     let panes = identity(cx, &view);
 
-    open_page(cx, handle, &view, Command::Layouts);
-    type_words(cx, handle, "float");
-    press(cx, handle, "enter");
-    assert_eq!(cx.update(|cx| view.read(cx).float.of(first).len()), 0, "the pane is docked in its tab");
-    let after = tabs(cx, &view);
-    let mut docked = after[0].1.clone();
-    docked.sort_unstable();
-    assert_eq!(docked, [1, 2, 3], "and it is in the tab with the others");
+    pick(cx, handle, &view, "float");
+    assert!(floats_of(cx, &view, first).is_empty(), "the pane is docked in its tab");
+    assert_eq!(tiled(cx, &view, 0), [1, 2, 3], "and it is in the tab with the others");
     assert_eq!(identity(cx, &view), panes, "it is the same pane");
+}
+
+#[gpui_kit::test]
+fn a_float_that_was_put_away_comes_back_put_away_and_the_other_comes_back_drawn_with_the_keyboard(cx: &mut TestAppContext) {
+    let ((_guard, handle, view), first) = two_floats(cx);
+    act(cx, handle, &view, |ws, _, _| ws.float.get_mut(first, 3).expect("a float").minimized = true);
+    let stood = floats_of(cx, &view, first);
+    pick(cx, handle, &view, "away");
+    act(cx, handle, &view, |ws, window, cx| {
+        assert!(ws.return_to_split(2, window, cx) && ws.return_to_split(3, window, cx));
+    });
+    pick(cx, handle, &view, "away");
+    let back = floats_of(cx, &view, first);
+    assert_eq!(back, stood, "each float is as it was");
+    assert_eq!(back.iter().map(|float| (float.pane, float.minimized)).collect::<Vec<_>>(), [(2, false), (3, true)], "the one that was put away is put away, and the other is drawn");
+    assert_eq!(front(cx, &view), (0, 2), "the keyboard is in the float that is drawn");
+}
+
+#[test]
+fn a_layout_keeps_as_many_floats_as_a_tab_can_have() {
+    assert_eq!(named::MOST_FLOATS, float::MAX_FLOATS, "a tab that can have three floats gets three back and no more");
 }
 
 #[gpui_kit::test]
