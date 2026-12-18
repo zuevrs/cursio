@@ -93,6 +93,12 @@ pub fn forgotten() -> Vec<PathBuf> {
     crate::catalogue::forgotten_here()
 }
 
+/// Says, for this test's thread until what comes back is let go of, which copy the person's shell runs (`agents::copies`): the program of a card by name, and the way to the copy that is in one of the
+/// places that the test gives. The shell is not asked and no program is run.
+pub fn shell_runs(ways: &[(&str, &Path)]) -> crate::agents::copies::Said {
+    crate::agents::copies::say(ways)
+}
+
 /// The way that a line is run in, with these folders on its PATH in their order and the time that it is given: a plain shell, so that no startup file of whoever runs the test is read.
 pub fn way(folders: &[&Path], within: Duration) -> Way {
     let path = std::env::join_paths(folders).expect("folders that make a PATH");

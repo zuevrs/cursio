@@ -61,7 +61,7 @@ pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], befor
 /// which copy it runs since, the line may have put another copy ahead, and the person may have named a program of their own. Where that program is another file than the one the line changed, and it
 /// says another version, the row says that the agent stayed (`State::Stayed`, with the other copy named where it is a copy that was found and is the older), and where its version cannot be read the
 /// row says so. Nothing is moved and nothing is written: the person's word is only read.
-fn tied_to_thread(came: State, way: &Way, vendor: VendorId, program: Option<&Path>, dirs: &[PathBuf]) -> State {
+pub(super) fn tied_to_thread(came: State, way: &Way, vendor: VendorId, program: Option<&Path>, dirs: &[PathBuf]) -> State {
     let State::Done { now } = &came else { return came };
     // The copy that said `now`: the one that the line was run for, or where the line took it away the one that the places have (`agents::read_at` looked for it so).
     let Some(updated) = program.filter(|program| program.exists()).map(Path::to_path_buf).or_else(|| crate::agents::find(vendor.spec().tui_binary, dirs)) else { return came };

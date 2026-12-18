@@ -2,6 +2,7 @@
 //! the test wrote: no agent, no adapter, no account and no program of the person's is started, the person's environment is made up (`Way::with_words`: none is read), and every place of the person's
 //! own is a folder of the test's.
 
+use super::in_place::tied_to_thread;
 use super::*;
 use crate::testkit::fake_update::{self, Computer, Install};
 use crate::vendors::VendorId;
@@ -154,4 +155,54 @@ fn the_word_is_asked_at_the_end_of_each_press_and_none_is_kept() {
     let second = press(&[&old], &[]);
     assert_eq!(second, State::Done { now: "2.1.9".into() }, "with no word the next Thread runs the copy that was changed");
     assert_tied(&second, &[&old], &[]);
+}
+
+#[test]
+fn a_shell_that_says_after_the_press_which_copy_it_runs_decides_which_copy_the_row_is_told_for() {
+    // When `Update` is pressed no shell has been asked, so the copy that is found is the first by the order of the folders, and the line changes it. The shell may say later which copy it runs (the Agents page
+    // and the palette ask it), and the next Thread starts that one: the row is told for the copy that the Thread starts at the end, and not for the one that was found at the press.
+    let computer = Computer::new("thread-shell-later");
+    let (first, second) = (computer.install("first", "2.1.2"), computer.install("second", "2.1.2"));
+    let dirs = [first.folder().to_path_buf(), second.folder().to_path_buf()];
+    first.on_update("echo 2.1.9 > \"$here/version\"");
+    let way = fake_update::way(&[first.folder(), second.folder()], AMPLE);
+    let line = VendorId::Claude.spec().update_line.expect("Claude Code has a line that updates it");
+    let came = in_place(&way, VendorId::Claude, line, &dirs, Some("2.1.2"));
+    assert_eq!(came, State::Done { now: "2.1.9".into() }, "the copy that the press found was changed, and the next Thread starts it");
+    // The shell says that it runs the second copy.
+    let said = fake_update::shell_runs(&[("claude", second.program())]);
+    match tied_to_thread(came.clone(), &way, VendorId::Claude, Some(first.program()), &dirs) {
+        State::Stayed { still, elsewhere: Some(other) } => {
+            assert_eq!(still, "2.1.2");
+            assert!(same(&other.first, second.program()), "the copy that runs is the one that the shell said");
+            assert!(same(&other.at, first.program()) && other.now == "2.1.9", "and the copy that changed is the one that the press found");
+        }
+        told => panic!("the next Thread starts a copy that the line did not change: {told:?}"),
+    }
+    drop(said);
+    // The shell says that it runs the first copy, which is the one that was changed.
+    let _said = fake_update::shell_runs(&[("claude", first.program())]);
+    assert_eq!(tied_to_thread(came, &way, VendorId::Claude, Some(first.program()), &dirs), State::Done { now: "2.1.9".into() });
+}
+
+#[test]
+fn the_version_of_a_file_is_never_answered_with_the_version_of_another_copy() {
+    // `read_at` looks the places over again where the program is gone, which is right for an update that moved it; a program that the person named is read where it stands or not at all.
+    let computer = Computer::new("thread-exactly");
+    let (gone, other) = (computer.install("gone", "2.1.2"), computer.install("other", "2.1.9"));
+    gone.remove();
+    let dirs = [gone.folder().to_path_buf(), other.folder().to_path_buf()];
+    assert_eq!(crate::update_check::agents::read_at(VendorId::Claude, gone.program(), &dirs), Ok("2.1.9".to_string()), "the places are looked in again");
+    assert!(crate::update_check::agents::read_exactly(VendorId::Claude, gone.program()).is_err(), "a file that is not there says no version");
+    assert_eq!(says(other.program()), "2.1.9");
+}
+
+#[test]
+fn a_way_of_a_test_reads_no_word_of_the_environment_of_whoever_runs_it() {
+    // `PATH` is set in every process that runs a test: a way that read the environment would say it.
+    assert_eq!(Way::system().says("PATH"), None);
+    assert_eq!(fake_update::way(&[Path::new("/var/empty")], AMPLE).says("PATH"), None);
+    let named = Way::system().with_words(&[(NAMES, OsStr::new("/made/up"))]);
+    assert_eq!(named.says(NAMES), Some(OsString::from("/made/up")));
+    assert_eq!(named.says("PATH"), None);
 }
