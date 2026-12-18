@@ -59,6 +59,8 @@ impl Door for Library {
                 // The task must still have the Thread that the row was made from: another is never opened in its place.
                 Source::Message(was) if was.product != product || was.id != native || !was.file.is_file() => Err(Gone::NoThread),
                 Source::Thread { product: was, id, .. } if *was != product || id != native => Err(Gone::NoThread),
+                // The file that the row was made from has to be where the account of the task keeps its Threads now: a row that was given for an account is not gone to for another.
+                Source::Message(was) if !view.keeps(&was.file) => Err(Gone::Closed),
                 Source::Message(_) => Ok(hit.source.clone()),
                 _ => Ok(thread_source(&view)),
             },

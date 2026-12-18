@@ -129,15 +129,10 @@ fn a_program_with_a_place_outside_its_profile_refuses_before_it_makes_anything()
     assert!(!inside(&root, &outside));
 }
 
-/// A Thread of the index of the words that has a file in the profile, so that it is one that is there: what the first person said, and what the agent answered.
-fn a_thread(world: &World, product: Product, native: &str, asked: &str, said: &str) -> Arc<Record> {
-    let folder = world.top.join("threads");
-    std::fs::create_dir_all(&folder).unwrap();
-    let file = folder.join(format!("{native}.jsonl"));
-    std::fs::write(&file, b"{}").unwrap();
-    let mut record = thread(product, native, &[(Who::You, asked), (Who::Agent, said)]);
-    Arc::get_mut(&mut record).expect("a record that nothing else holds").file = file;
-    record
+/// A Thread of the index of the words that has a file in `folder` of the profile, so that it is one that is there: what the first person said, and what the agent answered. Where the file lies says
+/// whose Thread it is (`access::Kept`): the folder of an account among the accounts, or any other place for an agent on its own login.
+fn a_thread(folder: &Path, product: Product, native: &str, asked: &str, said: &str) -> Arc<Record> {
+    thread_in(folder, product, native, &[(Who::You, asked), (Who::Agent, said)])
 }
 
 /// What the palette makes of a look (`palette/task_look.rs`) on a thread that is not the window's: the stamp is read before the look and after it, and the rows are shown only where the two are
@@ -196,9 +191,11 @@ fn inside_the_profile() {
     );
     let base = accounts::accounts_dir();
 
-    // The world, on the files that the window reads: one assistant, allowed in one folder, and four tasks. One was made with no account told apart, which is how the hand-out of the window writes a
-    // task today (`Where::account` of `workspace/delegate.rs` is empty). Three were made while the account `work` was in use: one by Claude, one by Codex, and one by Codex that Claude's conversation
-    // handed out (its binding says that the conversation is Claude's, on `work`). Each has a Thread in the index that says the word looked for.
+    // The world, on the files that the window reads: one assistant, allowed in one folder, and five tasks. Two were made with no account told apart, which is how the hand-out of the window writes a
+    // task today (`Where::account` of `workspace/delegate.rs` is empty): one that Claude did on its own login, and one that it did on the account `work`. Three were made while the account `work` was in
+    // use: one by Claude, one by Codex, and one by Codex that Claude's conversation handed out (its binding says that the conversation is Claude's, on `work`). Each has a Thread in the index that says
+    // the word looked for, and the Thread lies where the agent kept it: in the folder of `work` among the accounts for what was done on that account, and in a place of the profile's own for what Claude
+    // did on its own login.
     let mut world = World::in_the_profile();
     let app = world.folder("app");
     let mira = world.personal("Mira", &[&app]);
@@ -208,18 +205,24 @@ fn inside_the_profile() {
     let parser = world.add(Spec::new(&mira, &app).title("Review the parser").child("thr-1"));
     let moves = world.add(Spec::new(&mira, &app).title("Plan the migration").agent("codex").child("thr-2"));
     let relay = world.add(Spec::new(&mira, &app).title("Relay the notes").agent("codex").binding(&binding).child("thr-3"));
+    let stray = world.add(Spec::new(&mira, &app).title("Tidy the logs").account("").child("thr-4"));
+    let (own_place, claude_work, codex_work) = (world.top.join("threads"), accounts::profile_dir_in(&base, Product::Claude, ACCOUNT), accounts::profile_dir_in(&base, Product::Codex, ACCOUNT));
     let threads = index(vec![
-        a_thread(&world, Product::Claude, "thr-0", "Sweep the cache.", "The tokenizer cache is stale."),
-        a_thread(&world, Product::Claude, "thr-1", "Review the parser.", "A race in the tokenizer."),
-        a_thread(&world, Product::Codex, "thr-2", "Plan the migration.", "The tokenizer moves last."),
-        a_thread(&world, Product::Codex, "thr-3", "Relay the notes.", "The tokenizer notes go back."),
+        a_thread(&own_place, Product::Claude, "thr-0", "Sweep the cache.", "The tokenizer cache is stale."),
+        a_thread(&claude_work, Product::Claude, "thr-1", "Review the parser.", "A race in the tokenizer."),
+        a_thread(&codex_work, Product::Codex, "thr-2", "Plan the migration.", "The tokenizer moves last."),
+        a_thread(&codex_work, Product::Codex, "thr-3", "Relay the notes.", "The tokenizer notes go back."),
+        a_thread(&claude_work, Product::Claude, "thr-4", "Tidy the logs.", "The tokenizer logs are noisy."),
     ]);
     // The door as `workspace/goto.rs` has it.
     let door: Arc<dyn Tasks> = Arc::new(Library::here());
 
-    // No account is in use on this Computer, so each agent is on its own login: what may be looked at is the task made with none, and the three made on `work` are another account's.
+    // No account is in use on this Computer, so each agent is on its own login: what may be looked at is the task made with none that was done on that login, and the three made on `work` are another
+    // account's. The other task made with none was done on `work`, by where its Thread lies: the name says the same of it as of the first, and the Thread, which the agent kept in the folder of `work`,
+    // is not a Thread of this login, so that nothing of it is shown.
     let (found, own) = look(&door, &threads, || {}).expect("nothing moved during the look");
     assert_eq!(ids(&found), these(&[&bare]), "the tasks that the files and the disk let through with no account in use");
+    assert!(found.hits.iter().all(|hit| !hit.sentence.contains("logs")), "what the Thread of the account says is not shown: {:?}", found.hits);
     let bare_hit = hit_of(&found, &bare).clone();
     assert!(matches!(bare_hit.source, Source::Message(_)), "a row goes to the message of the Thread that said the word");
     assert_eq!(open(&door, &bare_hit), Ok(bare_hit.source.clone()));
@@ -232,6 +235,7 @@ fn inside_the_profile() {
     assert_eq!(open(&door, &bare_hit), Err(Gone::Closed), "a row that was given is not gone to once its account is another");
     let (found, work) = look(&door, &threads, || {}).expect("nothing moved during the look");
     assert_eq!(ids(&found), these(&[&parser, &moves, &relay]));
+    assert!(!ids(&found).contains(&stray.to_string()), "a task made with none is another account's once an account is in use, wherever its Thread lies");
     let rows = [hit_of(&found, &parser).clone(), hit_of(&found, &moves).clone(), hit_of(&found, &relay).clone()];
     let [parser_hit, moves_hit, relay_hit] = &rows;
     for hit in &rows {
@@ -265,6 +269,23 @@ fn inside_the_profile() {
     assert_eq!(open(&door, moves_hit), Ok(moves_hit.source.clone()));
     accounts::use_for_project_in(&base, Product::Claude, &project, None).unwrap();
     assert!(still_shown(&door, work), "the Project is back on the account in use");
+
+    // The same Project by another path is the same Project, and no other account. A task that is written with its folder by a link to it is judged as the folder is, and moves nothing; a Project that
+    // is given an account by a link to its folder is on that account, as it is when it is given it by the folder itself.
+    #[cfg(unix)]
+    {
+        let alias = root.join("app-alias");
+        std::os::unix::fs::symlink(&project, &alias).unwrap();
+        world.edit(|rows| rows[1]["folder"] = serde_json::json!(alias.to_string_lossy()));
+        assert!(still_shown(&door, work), "a task that is written by a link to its folder is no other account's");
+        assert_eq!(open(&door, parser_hit), Ok(parser_hit.source.clone()));
+        accounts::use_for_project_in(&base, Product::Claude, &alias, Some("private")).unwrap();
+        assert!(!still_shown(&door, work), "a Project that is given an account by a link to its folder is on that account");
+        assert_eq!(open(&door, parser_hit), Err(Gone::Closed));
+        accounts::use_for_project_in(&base, Product::Claude, &alias, None).unwrap();
+        assert!(still_shown(&door, work), "the Project is back on the account in use");
+        world.edit(|rows| rows[1]["folder"] = serde_json::json!(app.root()));
+    }
 
     // The leave to look is taken away after the rows were given. An assistant that is put away shows nothing and opens nothing, and the same one brought back is as it was; a Project that is taken
     // back is gone for good. After each the rows are taken away and a look finds none.

@@ -1,7 +1,7 @@
 //! What the tests of the search of tasks make again and again: a world in a scratch place with assistants on their file, tasks on theirs, stand-in accounts and Threads for the index of the words.
 //! The folders are real (the gate looks at the disk), the accounts are stand-ins, and no agent is started and no network is asked.
 
-use super::access::Ground;
+use super::access::{Ground, Kept};
 use crate::task_find::hit::{Found, Hit, Part};
 use super::library::Library;
 use crate::assistant_tasks::file::{self, Doc};
@@ -24,11 +24,19 @@ use std::sync::{Arc, Mutex};
 pub(crate) struct Fake {
     accounts: Mutex<HashMap<String, String>>,
     far: AtomicUsize,
+    /// The folder that holds the folders of the accounts of every agent, where a test says where the Threads of the accounts lie (`keep_threads_under`).
+    homes: Mutex<Option<PathBuf>>,
 }
 
 impl Fake {
     pub fn sign_in(&self, agent: &str, account: &str) {
         self.accounts.lock().unwrap().insert(agent.to_string(), account.to_string());
+    }
+
+    /// The Threads of an account lie in the folder of its name under `root/AGENT` (`root/claude/work`), as those of a person's accounts lie under the accounts folder. Where a test does not say it,
+    /// no Thread is told to be any account's.
+    pub fn keep_threads_under(&self, root: &Path) {
+        *self.homes.lock().unwrap() = Some(root.to_path_buf());
     }
 
     /// The agent's account cannot be read.
@@ -56,6 +64,13 @@ impl Ground for Fake {
             return None;
         }
         self.accounts.lock().unwrap().get(agent).cloned()
+    }
+
+    fn kept(&self, host: &str, agent: &str, account: &str) -> Option<Kept> {
+        if !host.is_empty() {
+            return None;
+        }
+        self.homes.lock().unwrap().as_ref().map(|root| Kept::of(root.join(agent), account))
     }
 }
 
@@ -407,6 +422,16 @@ pub(crate) fn thread(product: Product, native: &str, messages: &[(Who, &str)]) -
         stamp: 1,
         messages: messages.iter().map(|(who, text)| Said { who: *who, at: None, text: (*text).into() }).collect(),
     })
+}
+
+/// A Thread of the index of the words whose file is made in `folder`: where its file lies is what says which account's Thread it is (`access::Kept`).
+pub(crate) fn thread_in(folder: &Path, product: Product, native: &str, messages: &[(Who, &str)]) -> Arc<Record> {
+    std::fs::create_dir_all(folder).unwrap();
+    let file = folder.join(format!("{native}.jsonl"));
+    std::fs::write(&file, b"{}").unwrap();
+    let mut record = thread(product, native, messages);
+    Arc::get_mut(&mut record).expect("a record that nothing else holds").file = file;
+    record
 }
 
 pub(crate) fn index(threads: Vec<Arc<Record>>) -> Index {

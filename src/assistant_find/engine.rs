@@ -2,7 +2,8 @@
 //!
 //! Order is what keeps a look honest and cheap:
 //!
-//! 1. The tasks come in already judged, so nothing of a task that may not be looked at is ever matched, counted or cut into a sentence.
+//! 1. The tasks come in already judged, so nothing of a task that may not be looked at is ever matched, counted or cut into a sentence. The index is the one thing that is asked here too: a task whose
+//!    Thread it has, in a folder where another account keeps its Threads, is left out by the same rule (`access::Kept`).
 //! 2. The filters (assistant id, Project id) are applied to the tasks, before one word of one is read.
 //! 3. A task is looked at by its record first (its title, the brief that was kept, its questions and its report), which is a few lines. Its Thread is looked at through the index of the words
 //!    that the one search already keeps (`session_index`): the words are turned into numbers once, a Thread that does not hold all of them is passed over by one binary search for each, and
@@ -61,6 +62,24 @@ pub(super) fn where_is<'a>(view: &View<'a>) -> Where<'a> {
     match product_of(&view.op.executor.agent) {
         Some(product) => Where::Here(product, &child.native),
         None => Where::Unknown,
+    }
+}
+
+/// Where the Thread of each task (as `where_is` said it) is among the sessions of the index, in the order of the tasks: none for a task whose Thread is not one that the index can have, and for every
+/// task where there is no index.
+fn places_of(index: Option<&Index>, wheres: &[Where<'_>]) -> Vec<Option<usize>> {
+    let Some(index) = index else { return vec![None; wheres.len()] };
+    let asked: Vec<(Product, &str)> = wheres.iter().filter_map(|at| if let Where::Here(product, native) = at { product.keeps_files().then_some((*product, *native)) } else { None }).collect();
+    let mut found_at = index.places(&asked).into_iter();
+    wheres.iter().map(|at| if matches!(at, Where::Here(product, _) if product.keeps_files()) { found_at.next().flatten() } else { None }).collect()
+}
+
+/// Whether the task may be looked at for where its Thread lies: a Thread that the index has has to lie where the account of the task keeps its Threads (`View::keeps`). A task whose Thread the
+/// index does not have is not judged by this: nothing there says whose the Thread is.
+fn is_ours(index: Option<&Index>, view: &View<'_>, place: Option<usize>) -> bool {
+    match (index, place) {
+        (Some(index), Some(place)) => view.keeps(&index.record_at(place).file),
+        _ => true,
     }
 }
 
@@ -301,30 +320,31 @@ pub fn search(gated: &Gated, index: Option<&Index>, query: &Query, limits: &Limi
         return found;
     }
     let views: Vec<View<'_>> = gated.views().into_iter().filter(|view| query.assistants.admits(&view.assistant.id) && query.projects.admits(&view.op.project)).collect();
+    let wheres: Vec<Where<'_>> = views.iter().map(where_is).collect();
+    let places = places_of(index, &wheres);
+    // A task whose Thread lies where another account keeps its Threads is that account's, whatever its record says of the account: it is left out like a task that the gate left out, in a list as
+    // in a look for words, and nothing is said of it.
+    let ours: Vec<bool> = views.iter().zip(&places).map(|(view, place)| is_ours(index, view, *place)).collect();
     let mut rows: Vec<(usize, Hit)> = Vec::new();
     let Some(words) = query.words.as_ref() else {
         // No words: the tasks that the filters let through, the newest first.
-        for view in &views {
+        for (view, ours) in views.iter().zip(&ours) {
             if stop.load(Ordering::Relaxed) {
                 return stopped();
             }
-            rows.push((0, listed(view)));
+            if *ours {
+                rows.push((0, listed(view)));
+            }
         }
         return finish(found, rows, Skipped::default(), query, limits);
     };
-    let wheres: Vec<Where<'_>> = views.iter().map(where_is).collect();
-    let places = match index {
-        Some(index) => {
-            let asked: Vec<(Product, &str)> = wheres.iter().filter_map(|at| if let Where::Here(product, native) = at { product.keeps_files().then_some((*product, *native)) } else { None }).collect();
-            let mut found_at = index.places(&asked).into_iter();
-            wheres.iter().map(|at| if matches!(at, Where::Here(product, _) if product.keeps_files()) { found_at.next().flatten() } else { None }).collect::<Vec<_>>()
-        }
-        None => vec![None; wheres.len()],
-    };
     let mut ctx = Ctx { index, words, looking: index.and_then(|index| index.looking(words)), looked: 0, skipped: Skipped::default() };
-    for ((view, at), place) in views.iter().zip(&wheres).zip(places) {
+    for (((view, at), place), ours) in views.iter().zip(&wheres).zip(places).zip(ours) {
         if stop.load(Ordering::Relaxed) {
             return stopped();
+        }
+        if !ours {
+            continue;
         }
         if ctx.looked >= limits.looked {
             found.stopped = Some(Stopped::Budget);

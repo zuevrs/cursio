@@ -8,7 +8,10 @@
 //! 3. the assistant is on the Computer the task ran on, and this Computer can say the folder is still the folder that was allowed (`Assistant::check_use`: the disk is looked at). A task of another
 //!    Computer is judged there: here the record of the allowance stands, and the task is shown as one whose Thread is not looked through from here (`Standing::Elsewhere`);
 //! 4. the agent that did the work is signed in as the account the task was said yes to, and the conversation that handed it out has not ended or gone to another account (`Binding::holds_for`): a new
-//!    account carries nothing of the old, and neither does a search.
+//!    account carries nothing of the old, and neither does a search;
+//! 5. where the index has the Thread that did the work, that Thread lies where the account of the task keeps its Threads (`Kept`). The account of a task is a name, and the name is empty for a task
+//!    that was made with no account told apart, which is how the window writes one: the same words for a task that ran on the login of the agent and for one that ran on an account. The folder that
+//!    holds a Thread is what the agent chose, and where the record says nothing it is the one thing that says whose the Thread is. A Thread that the index does not have is not judged by this.
 //!
 //! Where the answer cannot be had (an account that cannot be read), the task is left out. Nothing is said of what was left out, or how many: a person who may not look at a task is not told it is there.
 //! What is let through is `Gated`, one read of both files with the verdict of each task in it, and is no leave to keep: the next look reads and asks again (`library`).
@@ -25,7 +28,7 @@ use crate::assistants::snapshot::Snapshot;
 use crate::assistants::store::Store;
 use crate::sessions::Product;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What the gate asks of the world outside the two files.
 pub trait Ground: Send + Sync {
@@ -35,6 +38,36 @@ pub trait Ground: Send + Sync {
     /// The account that `agent` is signed in as for `folder` on the Computer `host`, by the name of the account's folder and never anything inside it (empty where the agent has none to tell
     /// apart). None where it cannot be said from here: a Computer that is not this one.
     fn account(&self, host: &str, agent: &str, folder: &Path) -> Option<String>;
+
+    /// Where the Threads of `agent` lie for the account `account` (a name that `account` gave) on the Computer `host`. None where that cannot be said from here: a Computer that is not this one,
+    /// and an agent that keeps no file of its own for a Thread.
+    fn kept(&self, host: &str, agent: &str, account: &str) -> Option<Kept>;
+}
+
+/// Where the Threads of one account of an agent lie. The folder that holds the file of a Thread is what the agent chose, and where a task says no account it is the one thing that says whose the
+/// Thread is: an account has a folder of its own among those of the accounts of its agent, and an agent on its own login keeps its Threads anywhere but in one of them.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Kept {
+    /// The folder of the account. None where the agent is on its own login.
+    account: Option<PathBuf>,
+    /// The folder that holds the folders of all the accounts of the agent.
+    among: PathBuf,
+}
+
+impl Kept {
+    /// Where the account `account` of an agent keeps its Threads, when the folders of the accounts of that agent are in `among`: the account is a folder of that name there, and the empty name is no
+    /// account told apart.
+    pub fn of(among: PathBuf, account: &str) -> Kept {
+        Kept { account: (!account.is_empty()).then(|| among.join(account)), among }
+    }
+
+    /// Whether a Thread whose file is `file` is one of this account's.
+    pub fn holds(&self, file: &Path) -> bool {
+        match &self.account {
+            Some(account) => crate::os_fs::is_within(file, account),
+            None => !crate::os_fs::is_within(file, &self.among),
+        }
+    }
 }
 
 /// The ground that Cursio stands on: the disk of this Computer and the accounts that its agents are signed in with.
@@ -58,6 +91,15 @@ impl Ground for Disk {
         let Some(product) = product_of(agent) else { return Some(String::new()) };
         let folder = crate::accounts::active_env_for(product, Some(folder)).map(|(_, folder)| folder);
         Some(folder.and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned())).unwrap_or_default())
+    }
+
+    fn kept(&self, host: &str, agent: &str, account: &str) -> Option<Kept> {
+        if !host.is_empty() {
+            return None;
+        }
+        let product = product_of(agent).filter(|product| product.keeps_files())?;
+        // The folder of an account is `profile_dir_in` of its name: the folders of all the accounts of the agent are the ones that hold it.
+        Some(Kept::of(crate::accounts::accounts_dir().join(crate::accounts::product_slug(product)), account))
     }
 }
 
@@ -97,6 +139,7 @@ pub(super) enum Hidden {
 struct Memo {
     cleared: HashMap<(AssistantId, String, String), Result<Cleared, Denied>>,
     account: HashMap<(String, String, String), Option<String>>,
+    kept: HashMap<(String, String, String), Option<Kept>>,
 }
 
 impl Memo {
@@ -109,10 +152,15 @@ impl Memo {
         let key = (host.to_string(), agent.to_string(), folder.to_string());
         self.account.entry(key).or_insert_with(|| ground.account(host, agent, Path::new(folder))).clone()
     }
+
+    fn kept(&mut self, ground: &dyn Ground, host: &str, agent: &str, account: &str) -> Option<Kept> {
+        let key = (host.to_string(), agent.to_string(), account.to_string());
+        self.kept.entry(key).or_insert_with(|| ground.kept(host, agent, account)).clone()
+    }
 }
 
-/// The verdict on one task: where its assistant is among `people`, and how far it could be judged; or why it may not be looked at.
-fn judge(people: &Snapshot, op: &Operation, ground: &dyn Ground, memo: &mut Memo) -> Result<(usize, Standing), Hidden> {
+/// The verdict on one task: where its assistant is among `people`, how far it could be judged, and where the Threads of its account lie where that can be said; or why it may not be looked at.
+fn judge(people: &Snapshot, op: &Operation, ground: &dyn Ground, memo: &mut Memo) -> Result<(usize, Standing, Option<Kept>), Hidden> {
     let at = people.all().iter().position(|one| one.id == op.owner).ok_or(Hidden::NoAssistant)?;
     let assistant = &people.all()[at];
     if !assistant.is_active() {
@@ -133,6 +181,7 @@ fn judge(people: &Snapshot, op: &Operation, ground: &dyn Ground, memo: &mut Memo
         return Err(Hidden::Computer);
     }
     let standing = if op.host.is_empty() { Standing::Checked } else { Standing::Elsewhere };
+    let mut kept = None;
     if standing == Standing::Checked {
         let cleared = memo.cleared(ground, assistant, &op.host, &op.folder).map_err(Hidden::Folder)?;
         if cleared.project != op.project {
@@ -142,6 +191,8 @@ fn judge(people: &Snapshot, op: &Operation, ground: &dyn Ground, memo: &mut Memo
         if now.as_deref() != Some(op.account.as_str()) {
             return Err(Hidden::Account { now });
         }
+        // The name is the one that the agent is signed in as now, which is the one the task was said yes to: the Threads that are of it are where that account keeps them.
+        kept = memo.kept(ground, &op.host, &op.executor.agent, &op.account);
     }
     if let Some(binding) = &op.caller.binding {
         let binding = assistant.bindings.iter().find(|have| &have.id == binding).ok_or(Hidden::NoBinding)?;
@@ -150,7 +201,7 @@ fn judge(people: &Snapshot, op: &Operation, ground: &dyn Ground, memo: &mut Memo
         let who = Identity { host: op.caller.host.clone(), agent: op.caller.agent.clone(), account };
         binding.holds_for(&who, &op.project).map_err(Hidden::Binding)?;
     }
-    Ok((at, standing))
+    Ok((at, standing, kept))
 }
 
 /// One task that may be looked at, with the assistant that is answerable for it.
@@ -159,13 +210,24 @@ pub struct View<'a> {
     pub op: &'a Operation,
     pub assistant: &'a Assistant,
     pub standing: Standing,
+    /// Where the Threads of the account of the task lie, where this Computer can say it.
+    pub kept: Option<&'a Kept>,
 }
 
-/// A task that was let through: where it is in the book, where its assistant is among the people, and how far it could be judged.
+impl View<'_> {
+    /// Whether a Thread whose file is `file` is one of the account that the task was judged for. It is where this Computer cannot say where that account keeps its Threads: nothing is held against
+    /// a Thread for what is not known.
+    pub fn keeps(&self, file: &Path) -> bool {
+        self.kept.is_none_or(|kept| kept.holds(file))
+    }
+}
+
+/// A task that was let through: where it is in the book, where its assistant is among the people, how far it could be judged, and where the Threads of its account lie.
 struct Seen {
     task: usize,
     assistant: usize,
     standing: Standing,
+    kept: Option<Kept>,
 }
 
 /// The tasks that may be looked at, as one read of the two files and one judgement of each task. It owns what it was made from, so that nothing in a look is read from anywhere else, and it
@@ -192,7 +254,7 @@ impl Gated {
         let mut hidden = Vec::new();
         for (task, op) in book.all().iter().enumerate() {
             match judge(&people, op, ground, &mut memo) {
-                Ok((assistant, standing)) => seen.push(Seen { task, assistant, standing }),
+                Ok((assistant, standing, kept)) => seen.push(Seen { task, assistant, standing, kept }),
                 #[cfg(test)]
                 Err(why) => hidden.push((op.id.clone(), why)),
                 #[cfg(not(test))]
@@ -217,10 +279,10 @@ impl Gated {
         let Some(task) = book.all().iter().position(|op| &op.id == id) else { return Err(None) };
         let mut memo = Memo::default();
         match judge(&people, &book.all()[task], ground, &mut memo) {
-            Ok((assistant, standing)) => Ok(Gated {
+            Ok((assistant, standing, kept)) => Ok(Gated {
                 people,
                 book,
-                seen: vec![Seen { task, assistant, standing }],
+                seen: vec![Seen { task, assistant, standing, kept }],
                 #[cfg(test)]
                 hidden: Vec::new(),
             }),
@@ -238,14 +300,14 @@ impl Gated {
         let mut views: Vec<View<'_>> = self
             .seen
             .iter()
-            .map(|seen| View { op: &self.book.all()[seen.task], assistant: &self.people.all()[seen.assistant], standing: seen.standing })
+            .map(|seen| View { op: &self.book.all()[seen.task], assistant: &self.people.all()[seen.assistant], standing: seen.standing, kept: seen.kept.as_ref() })
             .collect();
         views.sort_by(|a, b| b.op.changed.cmp(&a.op.changed).then(b.op.made.cmp(&a.op.made)).then(a.op.id.cmp(&b.op.id)));
         views
     }
 
-    /// A number that is the same for as long as the same tasks may be looked at by the same assistants, and is another once any was let through or taken away: what a window that shows rows
-    /// asks every little while, to take them away at once when it moves (and look again). It is made of the verdicts only, never of anything that was said.
+    /// A number that is the same for as long as the same tasks may be looked at by the same assistants, in the same places for the Threads of their accounts, and is another once any was let through
+    /// or taken away: what a window that shows rows asks every little while, to take them away at once when it moves (and look again). It is made of the verdicts only, never of anything that was said.
     pub fn stamp(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -254,6 +316,7 @@ impl Gated {
             view.op.changed.hash(&mut hasher);
             view.assistant.id.hash(&mut hasher);
             view.assistant.name.hash(&mut hasher);
+            view.kept.hash(&mut hasher);
         }
         hasher.finish()
     }
