@@ -928,6 +928,51 @@ fn a_session_begun_again_for_another_account_is_asked_for_what_the_thread_had_th
 }
 
 #[test]
+fn a_thread_that_goes_back_to_the_account_it_left_is_asked_again_for_the_access_it_had_there_and_its_turn_goes_to_the_session_that_is_up() {
+    let profiles = Profiles::new("access-account-return", Product::Claude);
+    let offers = ["default", "acceptEdits", "bypassPermissions"];
+    let mut talk = Talk::new(claude());
+    talk.engine.watch_account(profiles.base.clone(), Product::Claude, Some(profiles.dir("alpha")));
+    talk.up_saying(claude_said("default", &offers));
+    talk.heard();
+    // To the other account, whose agent comes up in a wider mode of its own and says so before it answers: the access that the Thread had is asked of it.
+    profiles.switch_to("work");
+    say(&mut talk, "there");
+    assert_eq!(talk.restarts, 1, "the agent is begun again for the account that is in use");
+    talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
+    let own = claude_said("acceptEdits", &offers);
+    comes_up_after(&mut talk, &own, "s2", own.clone());
+    let asked = mode_asked(&talk).expect("what the Thread had is asked of the session of the other account");
+    assert_eq!(asked["params"]["value"], "default", "{asked}");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent before the agent has the access: {:?}", talk.sent_methods());
+    agent_takes(&mut talk, &asked, claude_said("default", &offers));
+    assert_eq!(prompts_sent(&talk), ["there"]);
+    ends_turn(&mut talk, "end_turn");
+    talk.heard();
+    // The person widens the access there, and the agent takes it.
+    talk.says(chat::Input::Set { id: "mode".into(), value: "acceptEdits".into() });
+    let widened = mode_asked(&talk).expect("what the person picked is asked of the agent");
+    assert_eq!(widened["params"]["value"], "acceptEdits", "{widened}");
+    agent_takes(&mut talk, &widened, claude_said("acceptEdits", &offers));
+    talk.heard();
+    // Back to the first account, whose agent comes up in its own mode: what the Thread had last is asked of it, and the turn goes to the session that is up and to no other.
+    profiles.switch_to("alpha");
+    say(&mut talk, "and back");
+    assert_eq!(talk.restarts, 2, "the agent is begun again once more for the account that was left");
+    talk.ev(Ev::Restarted(Ok(Some(profiles.dir("alpha")))));
+    let first = claude_said("default", &offers);
+    comes_up_after(&mut talk, &first, "s3", first.clone());
+    let asked = mode_asked(&talk).expect("what the Thread had is asked of the session of the first account");
+    assert_eq!(asked["params"]["value"], "acceptEdits", "{asked}");
+    assert_eq!(prompts_sent(&talk), ["there"], "the turn that waited for the account does not begin before the agent has the access: {:?}", talk.sent_methods());
+    agent_takes(&mut talk, &asked, claude_said("acceptEdits", &offers));
+    assert_eq!(prompts_sent(&talk), ["there", "and back"]);
+    let prompt = talk.sent.iter().rev().find(|sent| sent["method"] == "session/prompt").expect("the turn that waited began");
+    assert_eq!((prompt["params"]["sessionId"].as_str(), prompt["params"]["prompt"][0]["text"].as_str()), (Some("s3"), Some("and back")), "{prompt}");
+    assert!(access_notes(&talk.heard()).is_empty(), "nothing is said of an access that did not change");
+}
+
+#[test]
 fn a_thread_and_the_helper_that_it_started_are_each_held_to_what_they_had_and_a_thread_that_never_had_one_is_held_to_nothing() {
     // The Manager and its helper are two sessions of one agent in one folder, each with its own record; a Thread that was never left in the folder has none.
     let state = Scratch::new("access-manager-helper");
