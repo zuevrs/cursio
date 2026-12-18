@@ -102,6 +102,21 @@ fn an_assistant_that_was_changed_after_the_preview_is_given_no_yes() {
 }
 
 #[test]
+fn a_yes_to_the_preview_of_one_recipient_is_no_yes_to_another_that_took_its_place() {
+    let rig = Rig::new("other-recipient");
+    let door = rig.door("run-a");
+    let offer = offered(&rig, &door, "press-1");
+    let seat = crate::assistants::record::Seat { agent: "claude".into(), model: None };
+    rig.world.people.edit(&rig.world.owner, rig.assistant().revision, Edit { role: None, talks: None, works: Some(Some(seat)) }).unwrap();
+    assert_eq!(say_yes(&rig, &door, &offer).unwrap_err(), Refused::Standing);
+    assert_eq!(rig.agents.threads(), 0);
+    assert!(door.pending().is_empty(), "what was shown to say yes to is not listed for a yes any more");
+    assert!(matches!(say_yes(&rig, &door, &offer), Err(Refused::Ended(_))), "and the same yes said again is no yes");
+    assert!(door.start(&offer.operation, &rig.here()).is_err());
+    assert_eq!(rig.agents.threads(), 0, "nothing was handed to either");
+}
+
+#[test]
 fn an_assistant_that_lost_the_project_after_the_yes_starts_nothing() {
     let rig = Rig::new("lost-project");
     let door = rig.door("run-a");
@@ -112,6 +127,69 @@ fn an_assistant_that_lost_the_project_after_the_yes_starts_nothing() {
     assert!(door.start(&offer.operation, &rig.here()).is_err());
     assert_eq!(rig.agents.threads(), 0);
     assert!(matches!(door.grant_of(&offer.operation).unwrap().state, State::Given), "the yes is not used by a start that was refused");
+}
+
+#[test]
+fn a_project_that_is_taken_back_withdraws_what_waited_for_a_yes_in_it() {
+    let rig = Rig::new("withdraw-project");
+    let door = rig.door("run-a");
+    let offer = offered(&rig, &door, "press-1");
+    assert_eq!(door.pending().len(), 1);
+    assert!(door.withdraw_lost().is_empty(), "nothing is lost while the assistant has the project");
+
+    let project = rig.assistant().allowed[0].project.clone();
+    rig.world.people.revoke_project(&rig.world.owner, rig.assistant().revision, &project).unwrap();
+    assert_eq!(door.withdraw_lost(), vec![offer.operation.clone()]);
+    assert!(matches!(door.grant_of(&offer.operation).unwrap().state, State::Revoked { why: super::record::Why::Project, .. }));
+    let task = work(&rig, &offer.operation);
+    assert_eq!((task.phase, task.outcome), (Phase::Ended, Some(Outcome::Withdrawn)));
+    assert!(door.pending().is_empty(), "no preview waits for a yes now");
+    assert!(say_yes(&rig, &door, &offer).is_err(), "a yes to the preview that was shown is no yes");
+    assert_eq!(rig.agents.threads(), 0);
+    assert!(door.withdraw_lost().is_empty(), "taking it back twice is the same");
+}
+
+#[test]
+fn an_assistant_that_is_put_away_has_every_request_that_waited_for_it_withdrawn() {
+    let rig = Rig::new("withdraw-put-away");
+    let door = rig.door("run-a");
+    let asked = offered(&rig, &door, "press-1");
+    let said = offered(&rig, &door, "press-2");
+    say_yes(&rig, &door, &said).unwrap();
+    assert_eq!(work(&rig, &said.operation).phase, Phase::Waiting);
+
+    rig.world.people.archive(&rig.world.owner, rig.assistant().revision).unwrap();
+    let taken = door.withdraw_lost();
+    assert_eq!(taken.len(), 2, "the one that asked for a yes and the one that was said yes to but not started");
+    assert!(taken.contains(&asked.operation) && taken.contains(&said.operation));
+    for offer in [&asked, &said] {
+        assert!(matches!(door.grant_of(&offer.operation).unwrap().state, State::Revoked { why: super::record::Why::Owner, .. }));
+        let task = work(&rig, &offer.operation);
+        assert_eq!((task.phase, task.outcome), (Phase::Ended, Some(Outcome::Withdrawn)));
+        assert!(door.start(&offer.operation, &rig.here()).is_err());
+    }
+    assert_eq!(rig.agents.threads(), 0, "nothing was handed over");
+}
+
+#[test]
+fn work_that_runs_and_a_changed_assistant_are_not_withdrawn_for_a_lost_project_alone() {
+    let rig = Rig::new("withdraw-left");
+    let door = rig.door("run-a");
+    let running = offered(&rig, &door, "press-1");
+    say_yes(&rig, &door, &running).unwrap();
+    thread_of(door.start(&running.operation, &rig.here()));
+    let waiting = offered(&rig, &door, "press-2");
+    let edit = Edit { role: Some("reviews and rewrites diffs".into()), talks: None, works: None };
+    rig.world.people.edit(&rig.world.owner, rig.assistant().revision, edit).unwrap();
+    assert!(door.withdraw_lost().is_empty(), "a changed assistant is still asked about again when its preview is pressed, not withdrawn");
+    assert!(matches!(door.grant_of(&waiting.operation).unwrap().state, State::Offered));
+
+    let project = rig.assistant().allowed[0].project.clone();
+    rig.world.people.revoke_project(&rig.world.owner, rig.assistant().revision, &project).unwrap();
+    assert_eq!(door.withdraw_lost(), vec![waiting.operation.clone()], "only what waited for a yes is taken back");
+    assert_eq!(work(&rig, &running.operation).phase, Phase::Running, "work that runs is left to be stopped");
+    assert!(matches!(door.grant_of(&running.operation).unwrap().state, State::Started { .. }));
+    assert!(rig.agents.stops().is_empty(), "nothing reaches into a Thread");
 }
 
 #[test]

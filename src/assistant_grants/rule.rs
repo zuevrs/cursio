@@ -56,6 +56,16 @@ pub fn held<'a>(people: &'a Snapshot, owner: &AssistantId, project: &ProjectId, 
     }
 }
 
+/// Whether the assistant `owner` has lost the access that any yes for `project` needs of it: it was put away or is not there, or the project is not one of its places any more. Nothing else is
+/// asked: a role, an agent, or another place that was added or taken away is what `held` says, and a press on the preview makes it again. Nothing is changed.
+pub fn access_lost(people: &Snapshot, owner: &AssistantId, project: &ProjectId) -> Option<Why> {
+    match people.get(owner).filter(|one| one.is_active()) {
+        None => Some(Why::Owner),
+        Some(one) if !one.allowed.iter().any(|allowed| &allowed.project == project) => Some(Why::Project),
+        Some(_) => None,
+    }
+}
+
 /// Whether the rule still holds: what `held` asks of the assistant, and the tie that the rule is kept under is still in use, for this very identity and project, and is the working part's.
 pub fn health(people: &Snapshot, rule: &Rule) -> Result<(), Why> {
     let one = held(people, &rule.owner, &rule.project, &rule.standing)?;

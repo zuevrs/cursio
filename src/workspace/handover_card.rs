@@ -105,13 +105,13 @@ impl Workspace {
             .into_iter()
             .filter(|choice| own.as_ref() != Some(&choice.id))
             .map(|choice| {
-                let about = if choice.twin { format!("{} \u{b7} {}", choice.agent, whose_words(choice.reach, &choice.place)) } else { choice.agent.clone() };
+                let whose = choice.twin.then(|| whose_words(choice.reach, &choice.place)).filter(|words| !words.is_empty());
                 let cannot = choice.unusable.as_ref().map(|why| match why {
                     Unusable::Folder(_) => tr!("Not allowed in this folder").to_string(),
                     Unusable::Agent(blocked) => why_words(&blocked.why, &choice.agent),
                     Unusable::Renamed { now } => tr_f!("It is called {now} now", now = now),
                 });
-                AssistantRow { id: choice.id.as_str().to_string(), name: choice.name, about, cannot }
+                AssistantRow { id: choice.id.as_str().to_string(), name: choice.name, about: choice.agent, whose, cannot }
             })
             .collect()
     }

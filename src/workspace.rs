@@ -4403,9 +4403,12 @@ impl Render for Workspace {
         self.look_at_the_panes(focused, window, cx);
         // From here the frame is built and nothing of what the roster reads is changed by it: the panes are asked for the roster once (`roster_frame.rs`), and the scope ends with this draw.
         let _roster = self.roster.open();
-        // The cards that a Thread docks over its field are laid after the tree, over everything plain; while a picture or the question about a task is over the panes they stand in their place,
-        // under it (`chat_ui::sheet_over_cards`).
-        crate::chat_ui::sheet_over_cards(crate::chat_ui::SheetOf::Window, self.viewer.is_some() || self.picture_gallery.is_some() || self.task.is_some());
+        // The cards that a Thread docks over its field are laid after the tree, over everything plain; while a picture, the question about a task or the sheet or the card of an assistant is over the
+        // panes they stand in their place, under it (`chat_ui::sheet_over_cards`): a press that is meant for the sheet must not be a press on a card that waits for a yes.
+        crate::chat_ui::sheet_over_cards(
+            crate::chat_ui::SheetOf::Window,
+            self.viewer.is_some() || self.picture_gallery.is_some() || self.task.is_some() || self.assistants.sheet.is_some() || self.assistants.allow.is_some(),
+        );
 
         // A tray of a stack in the strip that is open has to be drawn again in this frame to stay (`tab_tray.rs`).
         self.stack_tray.borrow_mut().frame_begins();

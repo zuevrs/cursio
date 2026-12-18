@@ -46,6 +46,10 @@ const DOOR_GIVES_WAY: f32 = 1.0e3;
 /// themselves (`thread_tail`), so the one number is named here for both.
 const ROW_GAP: f32 = S3;
 
+/// How wide the tag that says whose an assistant is may grow, in points: the folder of a Project has the name that a person gave it, and the name of the row gives way to the tag, so the tag
+/// is cut at its end past this and never takes the row.
+const WHOSE_MOST: f32 = 96.0;
+
 /// The note of the row of an earlier Thread as two parts, named `offer-N-agent` and `offer-N-ago` (`Offer::note` says it as one line, for
 /// everything that is not this row): the agent's word, which takes the room that is left and gives way first, and how long ago, which keeps
 /// its width. The pair stands at the row's right edge, the word first. The two stand against each other, as the one line `Claude Code ·
@@ -1351,7 +1355,12 @@ impl ChatView {
                         offer
                             .badge_shown(chosen)
                             .filter(|_| !matches!(offer, Offer::Pick(_)) && (chosen || !matches!(offer, Offer::TerminalOnly(_))))
-                            .map(|badge| div().flex_none().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(badge.to_string()))),
+                            .map(|badge| {
+                                let tag = div().flex_none().text_size(px(META)).text_color(dim(theme));
+                                // Where two assistants have one name the tag says whose each is: it keeps its width, up to a limit, and the name of the row is what is cut.
+                                let tag = if matches!(offer, Offer::Assistant(_)) { tag.max_w(px(WHOSE_MOST)).truncate() } else { tag };
+                                tag.child(SharedString::from(badge.to_string()))
+                            }),
                     )
                     .children(tail)
                     // The arrow that opens the passages of a Thread in this list: where the pointer or the arrows rest on a Thread that can be read (`passage_door`).

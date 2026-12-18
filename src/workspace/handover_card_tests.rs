@@ -11,6 +11,7 @@ use super::*;
 use crate::testkit::assistants::{of_project, personal, seat};
 use crate::assistants::id::AssistantId;
 use crate::assistants::record::Draft;
+use crate::assistants::sheet::Reach;
 use crate::assistants::store::Store;
 use crate::chat_offer::AssistantRow;
 use crate::chat_ui::Handing;
@@ -220,6 +221,7 @@ fn the_list_of_at_has_the_assistants_of_this_folder_by_name_and_tells_twins_and_
     assert_eq!(names(&rows(cx, SOURCE, "")), ["Mira", "Wren"], "the ones that may be used in this folder, by their names; Kit is another Project's and is not listed");
     assert_eq!(names(&rows(cx, SOURCE, "mi")), ["Mira"], "a word narrows them");
     assert!(rows(cx, SOURCE, "").iter().all(|row| row.cannot.is_none()), "and each of them can be chosen");
+    assert!(rows(cx, SOURCE, "").iter().all(|row| row.whose.is_none()), "a name that is one assistant's alone says nothing of whose it is");
     let named = rows(cx, SOURCE, "kit");
     assert_eq!(names(&named), ["Kit"], "named in full, the one that cannot be used here is listed");
     assert!(named[0].cannot.is_some(), "with the reason, so that choosing it says why");
@@ -230,7 +232,13 @@ fn the_list_of_at_has_the_assistants_of_this_folder_by_name_and_tells_twins_and_
     changed(cx, &ws);
     let twins = rows(cx, SOURCE, "mira");
     assert_eq!(names(&twins), ["Mira", "Mira"]);
-    assert_ne!(twins[0].about, twins[1].about, "the rows say whose each is: {:?}", twins.iter().map(|row| row.about.clone()).collect::<Vec<_>>());
+    // MENDED TO THE NEW FACT: whose each is was a part of the line after the name (`about`); it has a part of its own now (`whose`), which the row keeps where a long name is cut.
+    let mut whose: Vec<String> = twins.iter().filter_map(|row| row.whose.clone()).collect();
+    whose.sort();
+    let mut want = vec!["Personal".to_string(), root.file_name().map(|name| name.to_string_lossy().into_owned()).expect("the Project has a folder")];
+    want.sort();
+    assert_eq!(whose, want, "the rows say whose each is: the person's own, and the folder of the Project's");
+    assert!(twins.iter().all(|row| row.about == twins[0].about), "and the line after the name is the agent, as it is for any row");
     assert_ne!(twins[0].id, twins[1].id);
 
     // The Thread of an assistant is never offered itself: what is said there is said to it.
@@ -251,6 +259,30 @@ fn the_list_of_at_has_the_assistants_of_this_folder_by_name_and_tells_twins_and_
     // Another Computer's window has no assistants to name.
     cx.update(|cx| ws.update(cx, |ws, _| ws.machine = Some("far".to_string())));
     assert!(rows(cx, SOURCE, "").is_empty());
+}
+
+#[gpui_kit::test]
+fn the_card_of_one_of_two_assistants_of_one_name_is_that_ones_and_keeps_the_attached_file(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store, root, mira) = world(cx, "twin-card");
+    let (_guard, handle, ws, _clock) = opened;
+    let own = store.create(Draft { talks: seat("claude"), ..personal("Mira") }).expect("made");
+    store.allow_folder(&own, 1, &root).expect("allowed");
+    changed(cx, &ws);
+    let file = crate::testkit::scratch::fresh("handover-twin-file").join("notes.txt");
+    std::fs::write(&file, "twelve bytes").unwrap();
+    let path = file.to_string_lossy().to_string();
+
+    // Each of the two is chosen as its row says it, and the card is of that one, whichever is chosen first: who it is, whose it is, and the one file that was attached.
+    for (chosen, reach) in [(&own, Reach::Personal), (&mira, Reach::Project), (&own, Reach::Personal)] {
+        let said = handing(chosen, "check the build", "", std::slice::from_ref(&path));
+        with(cx, handle, &ws, |ws, window, cx| ws.show_handover(SOURCE, said.clone(), window, cx));
+        let shown = ws.read_with(cx, |ws, _| ws.assistants.handing.as_ref().map(|card| card.preview.clone())).expect("the card is open");
+        assert_eq!((shown.cover.id.as_str(), shown.cover.reach), (chosen.as_str(), reach), "the card is of the one that was chosen, and not of the other that has its name");
+        assert_eq!(shown.parcel.files.iter().map(|file| file.path.clone()).collect::<Vec<_>>(), [path.clone()], "and the attached file goes with it");
+        with(cx, handle, &ws, |ws, window, cx| ws.leave_handover_card(window, cx));
+        assert!(!card_is_open(cx, &ws));
+    }
 }
 
 #[gpui_kit::test]

@@ -356,6 +356,33 @@ impl Handoffs<'_> {
         ended.unwrap_or(0)
     }
 
+    /// Takes back what waits for a yes of an assistant that has lost its access since the preview was made: it was put away, or the project that the preview is for was taken back from it. The yes
+    /// is taken back and the task that was written for it is withdrawn, so that nothing stands for a handoff that no press may make now, and the assistant's tool reads `withdrawn`. Whatever else
+    /// changed about the assistant is left for `approve` to refuse, and a press makes the preview again for a person to look at. A task that works, or that has been tried, is not reached. Says which
+    /// tasks it took back.
+    pub fn withdraw_lost(&self) -> Vec<OperationId> {
+        let lost = {
+            let people = self.people.read();
+            self.grants.change(|book, now| {
+                let lost: Vec<(GrantId, OperationId, Why)> = book
+                    .grants()
+                    .iter()
+                    .filter(|one| matches!(one.state, State::Offered | State::Given))
+                    .filter_map(|one| rule::access_lost(&people, &one.owner, &one.project).map(|why| (one.id.clone(), one.operation.clone(), why)))
+                    .collect();
+                for (id, _, why) in &lost {
+                    book.revoke(id, *why, now)?;
+                }
+                Ok(lost.into_iter().map(|(_, operation, _)| operation).collect::<Vec<_>>())
+            })
+        };
+        let lost = lost.unwrap_or_default();
+        for operation in &lost {
+            let _ = self.with_dispatcher(|dispatcher| dispatcher.withdraw(operation));
+        }
+        lost
+    }
+
     /// Takes back the tasks that were ready to start under a yes that was taken back since. Nothing would start them (`Covering` refuses), and they are not left looking ready. A task that works,
     /// or that has been tried, is not reached.
     fn withdraw_orphans(&self) {

@@ -650,7 +650,11 @@ impl Workspace {
     /// Puts the assistant away: it is kept whole and is out of the lines and the list until it is brought back. The conversations are not touched.
     pub(super) fn archive_assistant(&mut self, id: &AssistantId, seen: u64, cx: &mut Context<Self>) {
         match self.assistants.store.archive(id, seen) {
-            Ok(()) => self.say_plain_here(tr!("Put away: it is kept, and can be brought back from the list of the assistants that were put away").to_string(), cx),
+            Ok(()) => {
+                // What waited for its yes goes with it: nothing stands for a handoff of an assistant that is put away.
+                self.delegate_withdraw_lost(cx);
+                self.say_plain_here(tr!("Put away: it is kept, and can be brought back from the list of the assistants that were put away").to_string(), cx);
+            }
             Err(fault) => self.say_here(fault.to_string(), true, cx),
         }
         self.assistants.forget();

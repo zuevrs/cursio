@@ -709,6 +709,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// An assistant was put away, or a Project was taken back from it: what waited for its yes is withdrawn there and then, so that no card stands for a handoff that no press may make now and the
+    /// tool that asked reads `withdrawn`. Nothing is started, and work that runs is left alone.
+    pub(super) fn delegate_withdraw_lost(&mut self, cx: &mut Context<Self>) {
+        let taken = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.withdraw_lost());
+        if taken.is_empty() {
+            return;
+        }
+        for operation in &taken {
+            self.delegate.extras.remove(&operation.to_string());
+        }
+        self.delegate.forget();
+        cx.notify();
+    }
+
     /// What an assistant's tool asked over the door (`cursio assistant hand`): the request is read from its file, once, and made a proposal. The answer is the task that the card stands for.
     pub(crate) fn hand_asked(&mut self, pane: PaneId, key: &str, spoken: bool, window: &mut Window, cx: &mut Context<Self>) -> Said {
         let request = match crate::assistant_hand::take(key) {

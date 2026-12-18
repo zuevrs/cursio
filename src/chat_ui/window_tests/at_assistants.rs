@@ -9,7 +9,39 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 fn row(id: &str, name: &str, about: &str, cannot: Option<&str>) -> AssistantRow {
-    AssistantRow { id: id.to_string(), name: name.to_string(), about: about.to_string(), cannot: cannot.map(str::to_string) }
+    AssistantRow { id: id.to_string(), name: name.to_string(), about: about.to_string(), whose: None, cannot: cannot.map(str::to_string) }
+}
+
+/// The name of two assistants that begin alike for a long way: a name that the list cuts, as a person makes one.
+const TWIN_NAME: &str = "Reviewer of the long running migrations";
+
+/// A window over a project of this run's own, given two assistants of ONE name as the window gives twins (the person's own and this Project's own, each saying whose it is), and Kit, whose name
+/// is his alone.
+fn window_with_twins(cx: &mut TestAppContext, name: &str) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let made = chat_window(cx, true, Vec::new());
+    made.2.update(cx, |terminal, _| terminal.cwd = Some(a_project(name)));
+    made.3.update(cx, |view, _| {
+        view.set_threads_source(Arc::new(|_| Vec::new()));
+        view.set_assistants_source(Rc::new(|typed: &str, _| {
+            let typed = typed.to_lowercase();
+            let mut rows = Vec::new();
+            if TWIN_NAME.to_lowercase().starts_with(&typed) {
+                rows.push(AssistantRow { whose: Some("Personal".to_string()), ..row("a-own", TWIN_NAME, "Claude Code", None) });
+                rows.push(AssistantRow { whose: Some("alpha".to_string()), ..row("a-project", TWIN_NAME, "Claude Code", None) });
+            }
+            if "kit".starts_with(&typed) {
+                rows.push(row("a-kit", "Kit", "Codex", None));
+            }
+            rows
+        }));
+    });
+    made
+}
+
+/// The row at `at` is chosen, as a press on it or the Return on it does.
+fn choose_at(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, at: usize) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.offer_accept(Some(at), window, cx))).unwrap();
+    cx.run_until_parked();
 }
 
 /// A window over a project of this run's own, given two assistants as the window would give them: Mira, who can be chosen here, and Kit, who is listed only where his name is typed in full and
@@ -122,6 +154,42 @@ fn choosing_an_assistant_tells_the_window_what_would_go_and_changes_the_field_no
         assert_eq!(view.attached(), [file.to_string_lossy().to_string()], "no file was added or taken away");
         assert!(view.offering.is_none(), "the list is let go");
     });
+}
+
+#[gpui_kit::test]
+fn two_assistants_of_one_name_are_told_apart_by_the_small_tag_and_a_name_that_is_alone_keeps_the_common_one(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = window_with_twins(cx, "at-assistant-twins");
+    type_all(cx, handle, &view, "see @Rev");
+    assert_eq!(offered(cx, &view), [TWIN_NAME, TWIN_NAME], "the two have one name, which the list cuts alike");
+    cx.update(|cx| {
+        let rows = &view.read(cx).offering.as_ref().unwrap().rows;
+        assert_eq!(rows.iter().map(Offer::badge).collect::<Vec<_>>(), [Some("Personal"), Some("alpha")], "what tells them apart is the tag after the name, which the cut of the name does not reach");
+        assert!(rows.iter().all(|offer| offer.note() == "Claude Code"), "and the line after it is the agent, for both");
+    });
+    type_all(cx, handle, &view, "see @ki");
+    cx.update(|cx| {
+        let rows = &view.read(cx).offering.as_ref().unwrap().rows;
+        assert_eq!(rows.iter().map(Offer::badge).collect::<Vec<_>>(), [Some("Assistant")], "a name that is one assistant's alone has the tag that every assistant had");
+    });
+}
+
+#[gpui_kit::test]
+fn choosing_one_of_two_assistants_of_one_name_tells_the_window_that_one_and_the_files_that_are_attached(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = window_with_twins(cx, "at-assistant-twin-choose");
+    let (heard, _subscription) = told(cx, &view);
+    let file = crate::testkit::scratch::fresh("at-assistant-twin-file").join("notes.txt");
+    std::fs::write(&file, "twelve bytes").unwrap();
+    cx.update(|cx| view.update(cx, |view, cx| view.attach(std::slice::from_ref(&file), cx)));
+    // The second row first, then the first, each from the list as it is drawn: the row that is taken is the row that was chosen, whichever of the two has the name.
+    for at in [1, 0] {
+        type_all(cx, handle, &view, "check the failing build @Rev");
+        choose_at(cx, handle, &view, at);
+    }
+    let heard = heard.borrow().clone();
+    assert_eq!(heard.iter().map(|handing| handing.assistant.as_str()).collect::<Vec<_>>(), ["a-project", "a-own"], "each choice names its own row's assistant");
+    let path = file.to_string_lossy().to_string();
+    assert!(heard.iter().all(|handing| handing.files == [path.clone()] && handing.words == "check the failing build"), "with the words and the one file that was attached: {heard:?}");
+    cx.update(|cx| assert_eq!(view.read(cx).attached(), [path.clone()], "and the file is still attached"));
 }
 
 #[gpui_kit::test]

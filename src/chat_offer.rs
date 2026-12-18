@@ -278,8 +278,11 @@ pub struct AssistantRow {
     /// Its id, as the store writes it.
     pub id: String,
     pub name: String,
-    /// What the row says after its name: its agent, and where it works where a name alone would not tell two of one name apart.
+    /// What the row says after its name: the agent that it talks with.
     pub about: String,
+    /// Whose it is where another row has this very name (a personal assistant and a Project's own of one name): the Project's folder, or that it is the person's own. It stands where the row's
+    /// small tag stands and in its place, so that a name that is cut by the width of the list never takes away the only thing that tells the two apart. None where the name does.
+    pub whose: Option<String>,
     /// Why it cannot be chosen here, in words: the row stands greyed and choosing it says why. None for a row that can be chosen.
     pub cannot: Option<String>,
 }
@@ -421,7 +424,7 @@ impl Offer {
             Offer::Pick(pick) => pick.current.then_some(tr!("Current")),
             Offer::TerminalOnly(away) => away.terminal.then_some(away.door),
             Offer::Git(git) => git.current.then_some(tr!("Current")),
-            Offer::Assistant(_) => Some(tr!("Assistant")),
+            Offer::Assistant(row) => Some(row.whose.as_deref().unwrap_or(tr!("Assistant"))),
             _ => None,
         }
     }
