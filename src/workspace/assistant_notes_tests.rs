@@ -6,7 +6,7 @@
 //! that a run that was left, a limit and a cost nobody reported are not worded as one thing. The wording itself is not pinned.
 
 use super::assistant_notes::{View, dollars, outcome_words, spend_words};
-use super::assistant_notes_background::{Do, Nothing, Say, Wake, Wakes, acts_of, lines_of, said_words};
+use super::assistant_notes_background::{Do, Say, Wake, Wakes, acts_of, lines_of, said_words};
 use super::assistants_tests::{boxes, changed, counts, found_agents, pane_says, project_folder, scene, tie, with};
 use super::glass_edges_window_tests::resize;
 use super::popover_kit::click;
@@ -859,13 +859,16 @@ fn the_history_has_a_row_for_each_run_and_each_event_left_and_a_way_back_only_to
 
 // ---- what is said, with no window ------------------------------------------------------------------------------------------------------------------
 
+/// The engine of a new window is the one over the files of this computer (`delegate/wake.rs`), no longer one that has nothing: with no trigger made it lists nothing, and a press on a trigger that no
+/// file keeps is refused as an unknown one (this pin said that every press was refused, while nothing was wired).
 #[test]
-fn the_engine_of_a_window_that_has_none_offers_nothing_and_refuses_a_press() {
+fn the_engine_of_a_new_window_reads_the_files_and_with_no_trigger_made_offers_nothing_and_refuses_a_press() {
     let id = TriggerId::fresh(|_| false).expect("an id");
     let nobody = AssistantId::fresh(|_| false).expect("an id");
-    assert!(Nothing.shown(&nobody, 1).is_empty() && Nothing.rows(&nobody).is_empty());
+    let wake = super::assistant_notes::Notes::new().wake;
+    assert!(wake.shown(&nobody, 1).is_empty() && wake.rows(&nobody).is_empty());
     for what in [Do::Try, Do::TurnOn, Do::Pause, Do::Resume, Do::Check] {
-        assert!(Nothing.act(&id, what, 1).is_err(), "{what:?} is refused where nothing wakes an assistant");
+        assert_eq!(wake.act(&id, what, 1), Err(WakeFault::Unknown(id.clone())), "{what:?} reaches the files, which keep no such trigger");
     }
 }
 

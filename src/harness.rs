@@ -35,6 +35,8 @@
 //! sshanswer hunter2   type in the card of a question that ssh asks while a computer is reached (`ssh_ask_ui`; a yes or a no has its buttons)
 //! recall /tmp/n.json  the notes that a switch of agent is told were written down for the work are the JSON list in the file (an offscreen build; `recall_file.rs` has its
 //!                     shape), read again at each look at them, so that the file may change between the card and the press; `recall off` is no notes
+//! wake Mira [BRIEF]   one trigger for the assistant called Mira (every hour, switched off, reading only) made in her Thread that is open, as nothing in the product makes one yet, so that
+//!                     the card of her background work has something to try and turn on (an offscreen build; `wake_seed.rs`); where it was not made `cursio: wake:` says why
 //! share on|off        a controller of the run's own is connected to the screen share (an offscreen build; no station stands in a scripted run), so that the screen button of a
 //!                     Thread's bar is drawn and a Go is answered as the station answers it; `share_stand_in.rs` has the rest of what follows
 //! shareevent paused typing   what the lease would say, one event to a line: `granted [X Y W H]`, `moved X Y W H`, `paused person|typing|speaking|away|changed|agent`, `resumed`,
@@ -1108,6 +1110,19 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = window.update(cx, |_, _, cx| {
                         if let Some(workspace) = front(&shell, cx) {
                             workspace.update(cx, |workspace, _| workspace.keep_notes_with(recall_file::keeper(rest.trim())));
+                        }
+                    });
+                }
+                // One trigger for an assistant, where nothing in the product makes one yet: `wake NAME [BRIEF]` (`wake_seed.rs`).
+                #[cfg(feature = "offscreen")]
+                "wake" => {
+                    let (who, brief) = rest.trim().split_once(' ').map_or((rest.trim(), wake_seed::BRIEF), |(who, brief)| (who, brief.trim()));
+                    let _ = window.update(cx, |_, _, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            match wake_seed::make(workspace.read(cx), who, brief, cx) {
+                                Ok(id) => eprintln!("cursio: wake: made {id} for {who}"),
+                                Err(why) => eprintln!("cursio: wake: {why}"),
+                            }
                         }
                     });
                 }
@@ -4940,6 +4955,8 @@ mod controls_scope_tests;
 mod waitctl;
 #[cfg(feature = "offscreen")]
 mod recall_file;
+#[cfg(feature = "offscreen")]
+mod wake_seed;
 #[cfg(feature = "offscreen")]
 mod share_stand_in;
 mod waitfile;

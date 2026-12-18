@@ -97,7 +97,7 @@ fn barred(refused: PermitRefused) -> Barred {
 }
 
 /// What the task layer said, as what became of the launch. `task` is the task that was written down, where one was.
-fn land(refused: Refused, task: Option<OperationId>) -> Launched {
+pub(crate) fn land(refused: Refused, task: Option<OperationId>) -> Launched {
     let words = one_line(&refused.to_string());
     match refused {
         Refused::Grant(_) => match task {

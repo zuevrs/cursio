@@ -1371,5 +1371,7 @@ fn delegate_piece(item: &Piece) -> DelegatePiece {
     DelegatePiece { id: item.id.clone(), kind: item.kind, label: item.label.clone(), lines: lines_of(&item.text), out: item.out }
 }
 
+// What the card of an assistant's background work asks of the triggers and the tasks (`assistant_notes_background.rs`).
+pub(super) mod wake;
 #[cfg(all(test, feature = "offscreen"))]
 mod tests;

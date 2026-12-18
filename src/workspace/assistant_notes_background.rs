@@ -51,23 +51,6 @@ pub(super) trait Wake {
     fn act(&self, id: &TriggerId, what: Do, now: i64) -> Result<(), WakeFault>;
 }
 
-/// The window before it has anything that wakes an assistant: the lists are empty and a press is refused.
-pub(super) struct Nothing;
-
-impl Wake for Nothing {
-    fn shown(&self, _: &AssistantId, _: i64) -> Vec<Wakes> {
-        Vec::new()
-    }
-
-    fn rows(&self, _: &AssistantId) -> Vec<Row> {
-        Vec::new()
-    }
-
-    fn act(&self, _: &TriggerId, _: Do, _: i64) -> Result<(), WakeFault> {
-        Err(WakeFault::Unsupported(tr!("Nothing wakes an assistant in this window yet")))
-    }
-}
-
 /// How a line of the card is inked: the card turns it into a colour of the theme.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Say {
@@ -367,8 +350,13 @@ impl Do {
 impl Workspace {
     /// A press on one of the four: it is asked of `Wake`, and everything is read again after it, whatever came of it. What was refused is in the card, in words.
     pub(super) fn notes_wake_do(&mut self, id: TriggerId, what: Do, cx: &mut Context<Self>) {
+        if let Some(owner) = self.assistants.notes.card.as_ref().map(|card| card.id.clone()) {
+            self.wake_look(&owner);
+        }
         let wake = self.assistants.notes.wake.clone();
         let made = wake.act(&id, what, now());
+        // A try is offered as a task that waits for a yes: the Thread that made the trigger is to show it at once, not at the next second.
+        self.delegate.forget();
         self.notes_reload();
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.fault = made.as_ref().err().map(wake_fault_words);

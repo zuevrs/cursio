@@ -32,6 +32,11 @@ pub fn place_in(data: &Path) -> PathBuf {
     data.join(FOLDER).join(NAME)
 }
 
+/// Where the file lies for this person on this computer.
+pub fn place() -> PathBuf {
+    place_in(&crate::config::data_dir())
+}
+
 /// The whole of the file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Doc {

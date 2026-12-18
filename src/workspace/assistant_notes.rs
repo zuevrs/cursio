@@ -13,7 +13,8 @@
 //!
 //! Local windows share the decisions with hand-offs. A remote window never consults this computer’s store.
 
-use super::assistant_notes_background::{Nothing, Wake, Wakes};
+use super::assistant_notes_background::{Wake, Wakes};
+use super::delegate::wake::{Engine, Look};
 use super::*;
 use crate::assistant_memory::Fault;
 use crate::assistant_memory::book::Book;
@@ -132,8 +133,10 @@ impl Card {
 pub(super) struct Notes {
     /// Where the decisions are kept: a test says another place.
     pub(super) memory: Memory,
-    /// Where the card asks what wakes the assistant and what became of it; none until the window has one (`Nothing`).
+    /// Where the card asks what wakes the assistant and what became of it: the files of the triggers and the tasks of this computer (`delegate/wake.rs`); a test says another.
     pub(super) wake: Rc<dyn Wake>,
+    /// What the window tells `wake` of the agent that does the assistant's work, before the card asks.
+    pub(super) look: Rc<Look>,
     pub(super) card: Option<Card>,
     /// What was typed for a new decision when the card was left to go to the Thread that a decision came from: it is there again when the card is opened for the same assistant.
     kept: Option<(AssistantId, String)>,
@@ -141,7 +144,8 @@ pub(super) struct Notes {
 
 impl Notes {
     pub(super) fn new() -> Notes {
-        Notes { memory: Memory::here(), wake: Rc::new(Nothing), card: None, kept: None }
+        let look = Rc::new(Look::default());
+        Notes { memory: Memory::here(), wake: Rc::new(Engine::here(look.clone())), look, card: None, kept: None }
     }
 }
 
@@ -275,6 +279,7 @@ impl Workspace {
             other => self.assistants.notes.kept = other,
         }
         let typing = vec![cx.subscribe(&draft, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx))];
+        self.wake_look(&id);
         let wake = self.assistants.notes.wake.clone();
         let (wakes, history) = (wake.shown(&id, now()), wake.rows(&id));
         let book = self.assistants.notes.memory.read();
@@ -323,6 +328,8 @@ impl Workspace {
 
     /// The decisions, the assistants, what wakes the assistant and what it did are read again, as they are now.
     pub(super) fn notes_reload(&mut self) {
+        let Some(owner) = self.assistants.notes.card.as_ref().map(|card| card.id.clone()) else { return };
+        self.wake_look(&owner);
         let base = Rc::new(self.assistants.store.read());
         let book = self.assistants.notes.memory.read();
         let wake = self.assistants.notes.wake.clone();

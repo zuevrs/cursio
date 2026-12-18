@@ -1439,6 +1439,9 @@ mod leaving_switch_window_tests;
 mod handoff_preview_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod handoff_records_window_tests;
+// What the assistant of a Project decided, on that card and in the words of the switch, with the account that the next agent starts with and a decision that was taken back.
+#[cfg(all(test, feature = "offscreen"))]
+mod handoff_decisions_window_tests;
 // `Resume at 18:40` on the limit line goes on by itself at the reset (b2064): the window's side.
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_resume_hand_window_tests;

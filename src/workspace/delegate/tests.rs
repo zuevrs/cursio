@@ -18,6 +18,8 @@ use crate::testkit::assistants::{health, of_project, place, seat, signed_in, sto
 use crate::testkit::steps::settle;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
+mod background;
+
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const MINE: PaneId = 9881;
 const CHILD: PaneId = 9882;
