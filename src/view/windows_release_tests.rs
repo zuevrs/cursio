@@ -310,3 +310,53 @@ fn a_repeat_of_a_key_says_nothing_new_of_the_press_that_it_repeats(cx: &mut Test
     assert!(!release(&pane, cx, &a), "and its release is told to nobody");
     assert_eq!(sent(&pane, cx).len(), 2, "nothing more was sent");
 }
+#[gpui_kit::test]
+fn the_release_of_a_press_that_the_window_took_is_told_to_nobody(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 7414, false);
+    pane.print(cx, EVERY_KEY);
+    let chord = key("j", Modifiers { control: true, shift: true, ..Modifiers::none() });
+    // The window takes the press before the pane hears it, as a binding that runs a command does and as the wait of `Explain a shortcut` does (an interceptor of the app): no listener of the window is
+    // given it, and its release comes to the pane that has the keyboard by then, with no press of its own.
+    let wait = cx.update(|cx| {
+        cx.intercept_keystrokes(|event, _, cx| {
+            if event.keystroke.key == "j" {
+                cx.stop_propagation();
+            }
+        })
+    });
+    assert!(press(&pane, cx, &chord, false, false), "the window takes the press");
+    assert!(!release(&pane, cx, &chord), "and its release is told to nobody");
+    let nothing = sent(&pane, cx);
+    assert!(nothing.is_empty(), "nothing was sent for a key that the program never saw go down, and these were: {nothing:?}");
+    // The same chord with nothing in the way is the pane's own: told, with its release.
+    drop(wait);
+    assert!(press(&pane, cx, &chord, false, false), "the pane takes the press");
+    assert!(release(&pane, cx, &chord), "and its release");
+    let told = sent(&pane, cx);
+    assert_eq!(told.len(), 2, "a press and a release, and these were: {told:?}");
+    assert!(!String::from_utf8_lossy(&told[0]).contains(":3") && String::from_utf8_lossy(&told[1]).contains(":3"), "the press, then the release: {told:?}");
+}
+
+#[gpui_kit::test]
+fn a_press_that_the_pane_heard_keeps_its_release_when_the_window_takes_its_repeats(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 7415, false);
+    pane.print(cx, EVERY_KEY);
+    let a = typing("a", "a");
+    // A key that is held: the first press is the pane's, and an interceptor of the app takes the repeats (`key_repeat` does for Escape). The program was told of the press, so it is told of the release.
+    let heard = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = heard.clone();
+    let _repeats = cx.update(move |cx| {
+        cx.intercept_keystrokes(move |event, _, cx| {
+            if event.keystroke.key == "a" {
+                seen.set(seen.get() + 1);
+                if seen.get() > 1 {
+                    cx.stop_propagation();
+                }
+            }
+        })
+    });
+    assert!(press(&pane, cx, &a, false, false), "the press is the pane's");
+    assert!(press(&pane, cx, &a, true, false), "and the window takes the repeat");
+    assert!(release(&pane, cx, &a), "the release of a key that the program was told of");
+    assert_eq!(sent(&pane, cx), vec![b"\x1b[97u".to_vec(), b"\x1b[97;1:3u".to_vec()]);
+}

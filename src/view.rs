@@ -61,6 +61,7 @@ mod quick_look;
 mod screen_links;
 pub(crate) mod file_drag;
 mod smooth;
+mod taken_presses;
 // What stands on the rows of a pane is drawn at the offset of the frame that the element works out (b4010).
 mod overlay_shift;
 mod command_scroll;
@@ -480,6 +481,8 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
+        // The app writes down the keys that are pressed, so that the release of one that was taken before a pane heard it is not told (`taken_presses`).
+        taken_presses::install(cx);
         let subscriptions = vec![
             cx.observe(&terminal, |_, _, cx| cx.notify()),
             cx.on_focus(&focus, window, |this, _, cx| {
@@ -1056,6 +1059,8 @@ impl TerminalView {
 
     /// A key as the program is to read it (`key_down`, with the swap of Control and Command already taken back when the file says so).
     fn key_down_read(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        // The press came to the pane: no binding or wait of the window took it first (`taken_presses`).
+        taken_presses::reached(&event.keystroke.key);
         // A press is a key that the program was not told of, until the end of this says that it was: the pane takes keys for itself, the system keeps some and the text has the rest, and the release
         // of a key that none of these told of is no key's to tell (`text_keys`). A repeat says nothing new of the press that it repeats.
         let mode = self.mode(cx);
@@ -1276,6 +1281,8 @@ impl TerminalView {
 
     /// A key is let go. Only a program that asked, with the kitty keyboard protocol, is told.
     fn key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        // A press that a binding ran, that a wait took or that was made in another element came to no pane: its release comes to whatever has the keyboard now, and tells of no key (`taken_presses`).
+        let taken = taken_presses::released(&event.keystroke.key);
         // The keys of copy mode are not the program's, a release of one included.
         if self.copy_mode.is_some() {
             return;
@@ -1284,7 +1291,7 @@ impl TerminalView {
         // What went to the text (what AltGr types, an accent, the letter that it made, the space that ended it, a letter of another alphabet) told the program of no key: its release is no key's either,
         // whatever the key says once the layout is done with the press (`text_keys`).
         let left_to_text = self.text_keys.released(&event.keystroke.key);
-        if !mode.contains(TermMode::REPORT_EVENT_TYPES) || left_to_text || types_with_altgr(&event.keystroke) {
+        if !mode.contains(TermMode::REPORT_EVENT_TYPES) || left_to_text || taken || types_with_altgr(&event.keystroke) {
             return;
         }
         let keystroke = if swap_keys::on() { swap_keys::keystroke(&event.keystroke) } else { event.keystroke.clone() };
