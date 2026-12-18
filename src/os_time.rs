@@ -357,6 +357,9 @@ pub fn thread_cpu_ms() -> f64 {
 mod absolute_dates_tests;
 
 #[cfg(test)]
+mod day_edge_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
