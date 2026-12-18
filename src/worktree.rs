@@ -44,6 +44,8 @@ mod odd_names_tests;
 mod unread_status_tests;
 #[cfg(test)]
 mod raced_add_tests;
+#[cfg(test)]
+mod failed_add_tests;
 #[cfg(all(test, unix))]
 mod spaced_top_tests;
 /// The name of a task from what it was asked to do: the window asks for it, and so does a start that gives a helper a Worktree of its own
@@ -744,7 +746,7 @@ pub struct Options {
 /// Where the branch of a task comes from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Start {
-    /// A branch of its own that begins where the base is (`git worktree add -b`). Cursio made it, and takes it away with a task whose work is merged.
+    /// A branch of its own that begins where the base is (`create` makes it with `git branch`, just before the folder). Cursio made it, and takes it away with a task whose work is merged.
     #[default]
     New,
     /// A branch of the person's that is here already, as it is. Cursio made no part of it: archiving the task takes its folder and never the branch.
@@ -1038,9 +1040,46 @@ fn add_again(pauses: &[Duration], mut attempt: impl FnMut(usize) -> Result<Said,
     Ok(said)
 }
 
-/// `git worktree add -b`: the folder, on a branch of its own that begins where the base is. No network: the base is
-/// what the repository has. The task is marked as Cursio's. A folder that git could not complete is left by git as
-/// it found it.
+/// The first part of the path above a Worktree's folder that is there and is no folder: a file, or a link that leads nowhere, where the folders for the Worktree are to be made. Only looked at; nothing is made.
+fn stands_in_the_way(path: &Path) -> Option<PathBuf> {
+    let there = path.ancestors().skip(1).find(|part| fs::symlink_metadata(part).is_ok())?;
+    (!fs::metadata(there).is_ok_and(|meta| meta.is_dir())).then(|| there.to_path_buf())
+}
+
+/// A branch that `create` made for a Worktree, and the commit that it made it at.
+struct Branched {
+    name: String,
+    at: String,
+}
+
+/// Makes the new branch of a Worktree (`Start::New`) by a step of its own: that is what `git worktree add -b` does first, inside itself, and it leaves the branch where it is when the folder then cannot be made.
+/// Done apart, git's answer is the proof that THIS call made the branch: git makes a branch only where none is, and says no to a name that is taken, whoever took it and whatever commit it is at. The branch is then
+/// this call's to take away (`drop_unused_branch`), and a branch that anyone else made is never that one. Where no branch is made here (a branch that is there, or the remote's), there is none.
+fn make_branch(plan: &Plan, under_claude: bool) -> Result<Option<Branched>, String> {
+    if plan.start != Start::New {
+        return Ok(None);
+    }
+    let said = run(&plan.project.main, &["branch", "--", &plan.branch, &plan.base_commit], GIT_PATIENCE)?;
+    if !said.ok {
+        return Err(cannot_make(&said.complaint(), under_claude));
+    }
+    Ok(Some(Branched { name: plan.branch.clone(), at: plan.base_commit.clone() }))
+}
+
+/// Takes away the branch that `create` made for a Worktree that then could not be made, so that the next try has the name: a name that was asked for is still free, and one that was made from the words of a task is not
+/// given a number. Only where nothing says it is anybody's yet: no folder has it checked out (a Worktree that git made whole and then failed on, in a hook, is one; a look at the folders that gives no answer keeps the
+/// branch), and it is at the commit it was made at, which the delete itself is asked to hold to, so that a commit on it, or a move of it, in the meantime is somebody's work and is kept. The same commit alone says nothing
+/// of who made it; that is `make_branch`'s answer.
+fn drop_unused_branch(main: &Path, made: &Branched) {
+    let in_use = list(main).map_or(true, |entries| entries.iter().any(|entry| entry.branch.as_deref() == Some(made.name.as_str())));
+    if !in_use {
+        let _ = run(main, &["update-ref", "-d", &format!("refs/heads/{}", made.name), &made.at], GIT_QUICK);
+    }
+}
+
+/// The folder of a task, on a branch of its own that begins where the base is (`git branch`, then `git worktree add`). No network: the base is what the repository has. The task is marked as Cursio's. A refusal leaves the
+/// project as it was found: a file where the folders for the Worktree are to be made is said before anything is made, and the branch that was made for a folder that then could not be is taken away again
+/// (`drop_unused_branch`), so that the same words, or the same name, are tried again as they were.
 ///
 /// Git's parallel checkout (`-c checkout.workers=-1`, a thread for each logical core) was measured for this very call and is NOT given (b2987, 2026-11-20). Git 2.50.1 on a Mac with ten cores, a scratch clone
 /// of this repository's `main` (5,580 tracked files), ten runs of each turn about, the folder and the branch gone and `git worktree prune` run before every run, the page cache warm and the machine busy
@@ -1048,27 +1087,35 @@ fn add_again(pauses: &[Duration], mut attempt: impl FnMut(usize) -> Result<Said,
 /// 0.83 s. A saving of a quarter of a second does not pay for nearly three times the processor time, so the call stays as it is; a repository with many more files than this one is the case to measure
 /// again before the flag is added.
 pub fn create(plan: &Plan) -> Result<Created, String> {
+    let under_claude = std::env::var_os("CLAUDECODE").is_some_and(|set| !set.is_empty());
+    // Git makes the branch before it makes the folder, and a folder that cannot be made (a file stands where the holder of the Worktrees is to be) stops it with the branch made: the next try then found the name
+    // taken, or was given the next number. The one thing that is known before git is asked is said first.
+    if let Some(thing) = stands_in_the_way(&plan.path) {
+        return Err(cannot_make(&tr_f!("{path} is not a folder", path = thing.display()), under_claude));
+    }
     // Git is given the folder in the spelling it takes: the long one of Windows (`\\?\C:\...`) that a folder that was read from the disk has is
     // taken by it for a remote, or it cannot make the folders under it.
     let path = crate::os_fs::plain(&plan.path).to_string_lossy().into_owned();
     let remote = format!("{}/{}", remote_name(&plan.project.top), plan.branch);
+    let branched = make_branch(plan, under_claude)?;
     let args: Vec<&str> = match plan.start {
-        Start::New => vec!["worktree", "add", "-b", &plan.branch, "--", &path, &plan.base_commit],
-        // The branch is there: the folder is made on it as it is, and nothing is made of a branch.
-        Start::Existing => vec!["worktree", "add", "--", &path, &plan.branch],
+        // The branch is there (`make_branch` made a new one): the folder is made on it as it is.
+        Start::New | Start::Existing => vec!["worktree", "add", "--", &path, &plan.branch],
         // The branch is the remote's: one of that name is made here at the remote's commit, and follows it.
         Start::Remote => vec!["worktree", "add", "--track", "-b", &plan.branch, "--", &path, &remote],
     };
-    // Git makes the branch of a `Start::New` before it makes the folder, so an add that failed in the race had made it already: it is at the commit that was asked for (`plan` found no branch of that
-    // name), and the next ask puts the folder on it as it is, which is the same Worktree. A branch that is anywhere else is not the one this add made, and the `-b` ask goes on as it was.
-    let on_the_branch_made = ["worktree", "add", "--", path.as_str(), plan.branch.as_str()];
-    let said = add_again(&RACE_PAUSES, |round| {
-        let made_by_the_last_ask = round > 0 && plan.start == Start::New && tip_of(&plan.project.main, &plan.branch).is_some_and(|tip| tip == plan.base_commit);
-        let ask: &[&str] = if made_by_the_last_ask { &on_the_branch_made } else { &args };
-        run(&plan.project.main, ask, GIT_PATIENCE)
-    })?;
-    if !said.ok {
-        return Err(cannot_make(&said.complaint(), std::env::var_os("CLAUDECODE").is_some_and(|set| !set.is_empty())));
+    let said = add_again(&RACE_PAUSES, |_| run(&plan.project.main, &args, GIT_PATIENCE));
+    let failed = match said {
+        Ok(said) if said.ok => None,
+        Ok(said) => Some(cannot_make(&said.complaint(), under_claude)),
+        // Git did not run, or did not answer in time: told as it was.
+        Err(error) => Some(error),
+    };
+    if let Some(error) = failed {
+        if let Some(branched) = &branched {
+            drop_unused_branch(&plan.project.main, branched);
+        }
+        return Err(error);
     }
     // The path git made, however the system names it, and the mark.
     let made = crate::os_fs::canonical(&plan.path).unwrap_or_else(|_| plan.path.clone());

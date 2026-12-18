@@ -6718,6 +6718,7 @@ the project has no place to put a task	у проекта нет места дл�
 {} is there already: another name	{} уже есть: выберите другое имя
 cannot make a worktree of the project: {complaint} (if Claude's sandbox is on, it makes the project read-only to this command: use the `worktree_new` tool, or put `cursio` in `sandbox.excludedCommands`)	не удаётся создать рабочее дерево проекта: {complaint} (если включена песочница Claude, проект для этой команды доступен только для чтения: используйте инструмент `worktree_new` или добавьте `cursio` в `sandbox.excludedCommands`)
 cannot make a worktree of the project: {complaint}	не удаётся создать рабочее дерево проекта: {complaint}
+{path} is not a folder	{path} — не папка
 git made the worktree and did not say where it keeps it	git создал рабочее дерево, но не сказал, где оно хранится
 the worktree is made but could not be marked as a task: {error}	рабочее дерево создано, но пометить его как задачу не удалось: {error}
 invalid source path	недопустимый исходный путь
