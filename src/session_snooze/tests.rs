@@ -257,6 +257,70 @@ fn letting_go_of_a_snooze_asleep_or_back_puts_the_session_in_its_list_and_a_seco
 }
 
 #[test]
+fn the_undo_of_a_press_takes_back_that_press_for_that_folder_and_account_and_no_other() {
+    let (api_a, api_b) = (here("/work/a/api", "claude:s1"), here("/work/b/api", "claude:s1"));
+    let work = Whose { account: Some("work"), ..api_a };
+    let mut snoozes = Snoozes::default();
+    // The same id is asleep in a second folder and on an account when the press for the first is made and taken back.
+    snoozes.snooze(&api_b, Some(T0 + 3 * HOUR), T0).unwrap();
+    snoozes.snooze(&work, None, T0).unwrap();
+    let pressed = snoozes.snooze_pressed(&api_a, Some(T0 + HOUR), T0 + MINUTE).unwrap();
+    assert_eq!(snoozes.stand(&api_a, T0 + MINUTE), Stand::Asleep { until: Some(T0 + HOUR) });
+    assert!(snoozes.undo(&pressed));
+    assert_eq!(snoozes.stand(&api_a, T0 + MINUTE), Stand::Awake, "its own press is taken back");
+    assert_eq!(snoozes.stand(&api_b, T0 + MINUTE), Stand::Asleep { until: Some(T0 + 3 * HOUR) }, "the same id in another folder stays asleep");
+    assert_eq!(snoozes.stand(&work, T0 + MINUTE), Stand::Asleep { until: None }, "and so does the same id on an account");
+    assert_eq!(snoozes.len(), 2);
+    assert!(!snoozes.undo(&pressed), "the press is over: a second Undo does nothing");
+}
+
+#[test]
+fn the_undo_of_a_press_puts_the_session_as_it_stood_before_it_asleep_or_back_and_not_looked_at() {
+    let session = here("/work/api", "claude:s1");
+    // A row that came back and was not looked at, put to sleep again and taken back, is that row again, with the mark of its return.
+    let mut back = Snoozes::default();
+    back.snooze(&session, Some(T0 + HOUR), T0).unwrap();
+    back.wake_due(T0 + 2 * HOUR);
+    let came = back.stand(&session, T0 + 2 * HOUR);
+    assert!(matches!(came, Stand::Woke(_)));
+    let pressed = back.snooze_pressed(&session, Some(T0 + 6 * HOUR), T0 + 2 * HOUR).unwrap();
+    assert_eq!(back.stand(&session, T0 + 3 * HOUR), Stand::Asleep { until: Some(T0 + 6 * HOUR) });
+    assert!(back.undo(&pressed));
+    assert_eq!(back.stand(&session, T0 + 3 * HOUR), came, "it came back and was not looked at, as it was");
+    // A press that replaced a snooze that was asleep puts that one back, with its own time.
+    let mut asleep = Snoozes::default();
+    asleep.snooze(&session, Some(T0 + 8 * HOUR), T0).unwrap();
+    let pressed = asleep.snooze_pressed(&session, Some(T0 + 2 * HOUR), T0 + MINUTE).unwrap();
+    assert!(asleep.undo(&pressed));
+    assert_eq!(asleep.stand(&session, T0 + 2 * MINUTE), Stand::Asleep { until: Some(T0 + 8 * HOUR) });
+    // A press on a session that had none leaves none.
+    let mut none = Snoozes::default();
+    let pressed = none.snooze_pressed(&session, None, T0).unwrap();
+    assert!(none.undo(&pressed));
+    assert!(none.is_empty(), "nothing is kept of a press that was taken back");
+}
+
+#[test]
+fn the_undo_of_a_press_that_is_over_brings_nothing_back() {
+    let session = here("/work/api", "claude:s1");
+    // Its time came and the row was marked back: an Undo would put it to sleep again.
+    let mut came = Snoozes::default();
+    let pressed = came.snooze_pressed(&session, Some(T0 + HOUR), T0).unwrap();
+    came.wake_due(T0 + HOUR);
+    assert!(!came.undo(&pressed));
+    assert!(matches!(came.stand(&session, T0 + HOUR), Stand::Woke(_)), "it stays back");
+    // The person let it go and put it to sleep again: the line of the first press has nothing of it, and the second press is the one that stands.
+    let mut again = Snoozes::default();
+    let first = again.snooze_pressed(&session, Some(T0 + HOUR), T0).unwrap();
+    again.forget(&session);
+    let second = again.snooze_pressed(&session, Some(T0 + 4 * HOUR), T0 + MINUTE).unwrap();
+    assert!(!again.undo(&first), "the first press is over");
+    assert_eq!(again.stand(&session, T0 + 2 * MINUTE), Stand::Asleep { until: Some(T0 + 4 * HOUR) });
+    assert!(again.undo(&second));
+    assert!(again.is_empty());
+}
+
+#[test]
 fn what_nobody_looked_at_for_a_month_is_let_go_of_and_the_file_never_grows_past_its_most() {
     let mut snoozes = Snoozes::default();
     let session = here("/work/api", "claude:s1");

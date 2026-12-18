@@ -160,8 +160,8 @@ impl Workspace {
         let account = account_of(seen, &crate::accounts::accounts_dir());
         let machine = self.machine.clone();
         let whose = Whose { computer: machine.as_deref(), account: account.as_deref(), project: &item.cwd, session: &item.key };
-        match self.change_snoozes(cx, |all| all.snooze(&whose, until, now)) {
-            Some(Ok(())) => {}
+        let pressed = match self.change_snoozes(cx, |all| all.snooze_pressed(&whose, until, now)) {
+            Some(Ok(pressed)) => pressed,
             Some(Err(Refused::Past)) => {
                 cx.emit(WorkspaceEvent::Tell(tr!("That time has already passed").to_string()));
                 return;
@@ -171,12 +171,12 @@ impl Workspace {
                 return;
             }
             None => return,
-        }
+        };
         let said = match until {
             Some(until) => tr_f!("Snoozed until {when}", when = snooze::when_words(until, now, &Zone::local())),
             None => tr!("Snoozed until it needs you").to_string(),
         };
-        self.notice_offering(&said, notice::Action::UndoSnooze { machine, key: item.key.clone() }, cx);
+        self.notice_offering(&said, notice::Action::UndoSnooze(pressed), cx);
         cx.emit(WorkspaceEvent::Tell(said));
         self.arm_snooze_timer(cx);
         cx.notify();
@@ -191,9 +191,11 @@ impl Workspace {
         self.arm_snooze_timer(cx);
     }
 
-    /// The Undo of the line that follows a snooze: the session is in the list again.
-    pub(in crate::workspace) fn undo_session_snooze(&mut self, machine: Option<String>, key: &str, cx: &mut Context<Self>) {
-        self.forget_snooze_of(machine, key, cx);
+    /// The Undo of the line that follows a snooze: the session stands as it did before that press (`Snoozes::undo`), and is in the list again where it was awake. It takes back that press for
+    /// that session in that folder and nothing else, so another folder's snooze of an id that two share is left as it is.
+    pub(in crate::workspace) fn undo_session_snooze(&mut self, pressed: &snooze::Pressed, cx: &mut Context<Self>) {
+        self.change_snoozes(cx, |all| all.undo(pressed));
+        self.arm_snooze_timer(cx);
     }
 
     /// Lets go of the snoozes of a session of this window's Computer, asleep or back: what opening it, archiving it and deleting it do (a session that is gone from its agent has

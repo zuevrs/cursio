@@ -204,6 +204,16 @@ impl Woken {
     }
 }
 
+/// One press of Snooze, kept with the line that follows it so that the Undo of that line takes back that press and nothing else (`Snoozes::undo`): whose it was (the Computer, the account, the
+/// folder and the session, so that the same id in another folder or on another account is not touched), what the session had before it (a snooze that was asleep, or a return that was not looked
+/// at, comes back as it stood) and the snooze that the press made, which tells whether the press is still the one that stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pressed {
+    stored: String,
+    before: Option<Entry>,
+    made: Entry,
+}
+
 /// Every snooze, by what it is kept under.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snoozes {
@@ -227,9 +237,15 @@ impl Snoozes {
         self.snoozes.get(&whose.stored()).map_or(Stand::Awake, |entry| entry.stand(now))
     }
 
-    /// Puts the session to sleep until `until` (none: until it needs the person). A session has ONE snooze: a second press replaces the first
-    /// (and takes the mark of its having come back away), so that two presses never leave two.
+    /// `snooze_pressed` without the press that its Undo needs: what most of the tests of the rules ask.
+    #[cfg(test)]
     pub fn snooze(&mut self, whose: &Whose, until: Option<i64>, now: i64) -> Result<(), Refused> {
+        self.snooze_pressed(whose, until, now).map(drop)
+    }
+
+    /// Puts the session to sleep until `until` (none: until it needs the person), and says what the Undo of the line that follows needs (`undo`): the press, with how the session stood before it.
+    /// A session has ONE snooze: a second press replaces the first (and takes the mark of its having come back away), so that two presses never leave two.
+    pub fn snooze_pressed(&mut self, whose: &Whose, until: Option<i64>, now: i64) -> Result<Pressed, Refused> {
         if let Some(until) = until {
             if until <= now {
                 return Err(Refused::Past);
@@ -238,9 +254,25 @@ impl Snoozes {
                 return Err(Refused::TooFar);
             }
         }
-        self.snoozes.insert(whose.stored(), Entry { until, set_at: now, woke: None, later: BTreeMap::new() });
+        let stored = whose.stored();
+        let made = Entry { until, set_at: now, woke: None, later: BTreeMap::new() };
+        let before = self.snoozes.insert(stored.clone(), made.clone());
         self.keep_few(now);
-        Ok(())
+        Ok(Pressed { stored, before, made })
+    }
+
+    /// The Undo of the line that follows a press of Snooze: the session stands as it did before that press, which is awake, asleep for the time it had, or back and not looked at, for its own
+    /// Computer, account and folder and no other. A press whose snooze does not stand any more is passed over, for an Undo of a press that is over would bring back what is over: the snooze came
+    /// to its time or was ended by a question, the person opened the session or let it go, or a later press replaced it. It says whether it put anything back.
+    pub fn undo(&mut self, pressed: &Pressed) -> bool {
+        if self.snoozes.get(&pressed.stored) != Some(&pressed.made) {
+            return false;
+        }
+        match &pressed.before {
+            Some(before) => self.snoozes.insert(pressed.stored.clone(), before.clone()),
+            None => self.snoozes.remove(&pressed.stored),
+        };
+        true
     }
 
     /// Lets go of the snooze of a session, asleep or back: what Unsnooze does, and what archiving it and deleting it do. It says whether there was one.
