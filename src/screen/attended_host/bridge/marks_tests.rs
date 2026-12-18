@@ -1087,9 +1087,12 @@ fn a_double_escape_comes_to_the_strip_as_the_platform_saying_the_lease_is_revoke
     assert_eq!(told.iter().filter(|(_, shape)| shape == "ended Person").count(), 1, "{told:?}");
 }
 
+/// What brings a share to one of the states that a stop is pressed in.
+type Setup = fn(&Scene);
+
 #[test]
 fn the_stop_on_the_strip_ends_the_share_in_every_state_it_stands_in_and_what_waited_is_never_done() {
-    let states: [(&str, fn(&Scene)); 5] = [
+    let states: [(&str, Setup); 5] = [
         ("going", |_| {}),
         ("asked for the right to work", |scene| {
             scene.press("Save");
@@ -1122,7 +1125,7 @@ fn the_stop_on_the_strip_ends_the_share_in_every_state_it_stands_in_and_what_wai
         assert!(scene.bridge.asks.locked().open.is_empty(), "{state}");
         // Nothing of what stood is left to press: no answer, no go-on, no second stop.
         for late in [ui::Intent::Allow(FIRST_ASK), ui::Intent::Refuse(1), ui::Intent::Resume, ui::Intent::Pause, ui::Intent::Stop] {
-            assert_eq!(scene.strip.press(late.clone()), None, "{state}: {late:?}");
+            assert_eq!(scene.strip.press(late), None, "{state}: {late:?}");
         }
     }
 }
