@@ -231,6 +231,9 @@ mod dictation_target;
 pub(crate) use dictation_target::Seat as DictationSeat;
 // What the window tells window control each frame, and its one start (`screen::attended_host::station`).
 pub(crate) mod attended_front;
+// A Go lends a window to a Thread that a person began and to no other, and the Thread in front is the one with the keyboard in the window in use.
+#[cfg(all(test, feature = "offscreen"))]
+mod attended_front_tests;
 mod pane_names;
 mod pane_reset;
 mod focus_areas;

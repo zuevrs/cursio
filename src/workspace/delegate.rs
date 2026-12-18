@@ -546,6 +546,11 @@ impl Workspace {
         self.panes.iter().find(|(_, pane)| pane.terminal.read(cx).session() == Some(thread)).map(|(id, _)| *id)
     }
 
+    /// Whether the pane `pane` holds the Thread of a task that an assistant's Thread handed out, ended or not: work that no person sat down to begin.
+    pub(super) fn is_a_task_thread(&self, pane: PaneId) -> bool {
+        self.delegate.live.iter().any(|one| one.pane == pane)
+    }
+
     /// What the Thread in `pane` is told of the work that its assistant would hand over, as a copy: made again from the records once a second and at once after a change.
     pub(super) fn delegation_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Rc<Delegation> {
         let fresh = {

@@ -19,6 +19,8 @@ pub(super) struct Runs {
     asking: Option<Task<()>>,
     /// The history as it was last read for the lines that say what started a Thread (`started_by`), and when.
     seated: std::cell::RefCell<Seated>,
+    /// The panes that were seen to be a run's, for as long as they are here (`note_made`).
+    made: std::cell::RefCell<HashSet<PaneId>>,
 }
 
 /// The history of the runs, with the time it was read: a pane is asked about at every frame, the file at most every few seconds (`ASK_EVERY`), and only read again when it changed (`runs::asked`).
@@ -59,6 +61,27 @@ impl Runs {
     /// What started that run (`runs::Run::why`).
     fn started_by(&self, pane: PaneId, name: &str) -> Option<String> {
         self.began_by(pane, name).map(|run| run.why)
+    }
+
+    /// That the pane `pane` was seen to be a run's: a program can name its pane again (`cursio name`), and what a run made does not become a person's by that.
+    pub(super) fn note_made(&self, pane: PaneId) {
+        self.made.borrow_mut().insert(pane);
+    }
+
+    /// Whether the pane `pane` was seen to be a run's, whatever it is called now.
+    pub(super) fn was_made(&self, pane: PaneId) -> bool {
+        self.made.borrow().contains(&pane)
+    }
+
+    /// Forgets the panes that `here` does not say are here any more: the server numbers its panes from the same place each time it starts, so a number can come back for a pane that no run made.
+    pub(super) fn keep_made_among(&self, here: impl Fn(PaneId) -> bool) {
+        self.made.borrow_mut().retain(|pane| here(*pane));
+    }
+
+    /// The history as a test says it is, taken as read just now: it is not read from the disk again for the seconds a test takes.
+    #[cfg(test)]
+    pub(super) fn history_is(&self, history: Vec<Run>) {
+        *self.seated.borrow_mut() = Seated { read_at: Some(Instant::now()), history };
     }
 }
 

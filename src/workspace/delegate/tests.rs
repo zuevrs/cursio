@@ -562,6 +562,8 @@ fn the_thread_of_the_work_is_a_helper_of_the_thread_that_handed_it_over_and_its_
     assert_eq!(link_of(&world, &op).thread, "child-1", "the Thread of the work is the one that opened behind");
     let live = cx.update(|cx| world.ws.read(cx).delegate.live.iter().map(|one| (one.pane, one.ended)).collect::<Vec<_>>());
     assert_eq!(live, vec![(CHILD, false)], "it is looked after, and it is not at its end");
+    let tasks = cx.update(|cx| (world.ws.read(cx).is_a_task_thread(CHILD), world.ws.read(cx).is_a_task_thread(MINE)));
+    assert_eq!(tasks, (true, false), "the Thread of the work is a task's, which no person began, and the Thread that handed it over is not");
 
     // It works, says what it found, and rests.
     hears(cx, &world, CHILD, &[Event::User { text: "go".into(), queued: false, files: Vec::new() }, Event::Started]);

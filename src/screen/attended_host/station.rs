@@ -5,7 +5,8 @@
 //! consent is made here from that press and from nowhere else), and the assembly closes when the lease of that Thread is over, however it ends: stopped, run out, the Thread closed, the window
 //! gone, Escape twice, a Thread that is not the one in front. The next one needs another Go. No setting, no key and no file keeps a yes, and a start of the app begins closed.
 //!
-//! The Thread that asks is verified against what the window says it has open: a Go for a Thread that is not the selected one, or that has no agent running here, is refused and nothing is opened.
+//! The Thread that asks is verified against what the window says it has open: a Go for a Thread that is not the selected one, that has no agent running here, or that no person began (an
+//! Automation's, or one that another agent started), is refused and nothing is opened.
 //! What the window tells the station (`thread_began`, `thread_ended`, `select`) only says what is open and in front; it lends nothing.
 
 use super::bridge::{Bridge, Face, Runner};
@@ -181,6 +182,10 @@ impl Station {
             return self.refused(owner, "that Thread is not the one open in front of you: press Share in it");
         }
         let Some(facts) = facts else { return self.refused(owner, "that Thread has no agent running here") };
+        // A Thread that no person is at (an Automation's, or one that another agent started) would be refused every call by the door: the Go is refused here, where the person can read why.
+        if !facts.a_person_is_at_it {
+            return self.refused(owner, "that Thread was not started by you: a window is lent only to a Thread that you began");
+        }
         let mut task = self.task.locked();
         // One task at a time: what the last Go made is over when the next one is pressed.
         if let Some(old) = task.take() {
@@ -314,3 +319,5 @@ pub fn start() -> Option<Arc<Station>> {
 
 #[cfg(test)]
 pub(in crate::screen::attended_host) mod tests;
+#[cfg(test)]
+mod refusal_tests;
