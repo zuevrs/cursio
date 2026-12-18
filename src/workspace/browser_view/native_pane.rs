@@ -106,6 +106,12 @@ mod sleep_cycles_tests;
 // The zoom and the width of each tab come back with its page when the web view was let go of or the window starts again.
 #[cfg(all(test, feature = "offscreen"))]
 mod sleep_looks_tests;
+// The page in front stays the page in front when a page cannot be opened again, and a page that was refused takes nobody else's look.
+#[cfg(all(test, feature = "offscreen"))]
+mod sleep_refused_tests;
+// A web view that ends does not take the pages that were open from the layout.
+#[cfg(all(test, feature = "offscreen"))]
+mod down_pages_tests;
 // A page of a chosen width stands narrower in its card, and what a click, a pick or a zoom does there.
 #[cfg(all(test, feature = "offscreen"))]
 mod width_tests;
@@ -613,8 +619,9 @@ impl Workspace {
             if self.browser.native.is_some() {
                 self.native_stop(cx);
             }
-            // Pages that were let go of are not asked for again by a window that wants none.
+            // Pages that were let go of are not asked for again by a window that wants none, and the layout keeps none of them.
             self.giving.pages_asleep = None;
+            self.giving.pages_down = None;
             self.giving.pages_unseen_since = None;
             // A window that makes no pages of its own has no draw to bring the choice of an agent's page to.
             self.browser.agent_first = false;
@@ -696,6 +703,8 @@ impl Workspace {
             recording: None,
         });
         self.browser.native_failed = false;
+        // The pages of a web view that ended are the layout's alone: a web view that is here again holds what it holds.
+        self.giving.pages_down = None;
         self.native_open_tab(None, window, cx);
         // After a web view that was let go of for want of memory, its pages open again in the place of this blank tab (`sleep.rs`).
         self.native_wake_pages(window, cx);
@@ -1123,6 +1132,8 @@ impl Workspace {
             #[cfg(windows)]
             web::Event::Down { why } => {
                 warn!("the native page stopped: {why}");
+                // The pages it held are kept for the layout before they are let go of: the person did not close them, and the next start opens them.
+                self.native_pages_went_down();
                 self.native_stop(cx);
                 self.browser.native_failed = true;
                 // The browser process that ended told of each page, before the pages were made again, that it was loaded again, and they will not be: the foot does not keep that.

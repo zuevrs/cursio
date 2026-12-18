@@ -46,6 +46,9 @@ pub(in crate::workspace) struct Giving {
     pub(in crate::workspace) pages_unseen_since: Option<Instant>,
     /// The pages that were let go of with the web view, for `native_begin` to open again.
     pub(in crate::workspace) pages_asleep: Option<SleepingPages>,
+    /// The pages that the web view held when it ended (`native_pages_went_down`): the window makes no other web view in its life, so nothing opens them here, and only the layout keeps them for the next start.
+    /// They are not `pages_asleep`, which the tab says with its mark of rest: a web view that ended is not asleep.
+    pub(in crate::workspace) pages_down: Option<SleepingPages>,
 }
 
 impl Giving {
