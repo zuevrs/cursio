@@ -65,6 +65,8 @@ mod history_tests;
 #[cfg(test)]
 mod preview_tests;
 #[cfg(test)]
+mod restart_tests;
+#[cfg(test)]
 mod settle_tests;
 #[cfg(test)]
 mod specialist_tests;
