@@ -267,6 +267,7 @@ pub mod sidebar_list;
 pub mod blocks;
 pub mod remove;
 mod turn_asks;
+mod listed;
 mod prompts;
 // How many lines of a plugin's output may stand waiting for the supervisor: the reader of a plugin that writes faster waits for room (b4903).
 mod waiting;
@@ -1587,6 +1588,8 @@ pub struct PluginSlot {
     pub id: String,
     pub dir: PathBuf,
     pub manifest_sha256: Option<String>,
+    /// The digest of the files that its `run` names as the last look found them (`DiscoveredPlugin::run_sha256`): with the manifest's, what a window was told of this plugin (`listed`).
+    pub run_sha256: Option<String>,
     pub manifest: Result<PluginManifest, String>,
     pub enabled: bool,
     pub approved: bool,
@@ -1676,6 +1679,7 @@ impl PluginSlot {
             id: disc.id,
             dir: disc.dir,
             manifest_sha256: disc.manifest_sha256,
+            run_sha256: disc.run_sha256.clone(),
             manifest: disc.manifest,
             enabled: false,
             approved: false,
@@ -2101,6 +2105,7 @@ impl Engine {
             let manifest_changed = slot.manifest_sha256 != disc.manifest_sha256 || slot.manifest != disc.manifest;
             slot.dir = disc.dir;
             slot.manifest_sha256 = disc.manifest_sha256;
+            slot.run_sha256 = disc.run_sha256.clone();
             slot.manifest = disc.manifest;
             slot.enabled = enabled;
             slot.approved = approved;
@@ -2415,6 +2420,7 @@ impl Engine {
         };
         slot.dir = disc.dir;
         slot.manifest_sha256 = disc.manifest_sha256;
+        slot.run_sha256 = disc.run_sha256.clone();
         slot.manifest = disc.manifest;
         slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref(), disc.run_sha256.as_deref());
         slot.last_build = crate::plugin_build::load_build_status(
@@ -3567,6 +3573,7 @@ impl Engine {
         };
         slot.dir = disc.dir;
         slot.manifest_sha256 = disc.manifest_sha256;
+        slot.run_sha256 = disc.run_sha256.clone();
         slot.manifest = disc.manifest;
         slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref(), disc.run_sha256.as_deref());
         slot.last_build = crate::plugin_build::load_build_status(
@@ -3656,6 +3663,7 @@ impl Engine {
         let approvals = ApprovalStore::load(&self.data_dir);
         if let Some(slot) = self.slots.get_mut(id) {
             slot.manifest_sha256 = disc.manifest_sha256;
+            slot.run_sha256 = disc.run_sha256.clone();
             slot.manifest = disc.manifest;
             slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref(), disc.run_sha256.as_deref());
             slot.last_build = crate::plugin_build::load_build_status(
@@ -4434,6 +4442,21 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                         && let Some(refusal) = needs::turn_on_refusal(manifest, &disc.dir, needs::RUNNING)
                     {
                         let _ = reply.send(Err(refusal));
+                        continue;
+                    }
+                    // A window asks a person on the list that the host last gave it, so its yes is for the plugin as that list had it: a folder that was written again since is looked at again and is not approved
+                    // on that yes (`listed`). The command line reads the folder itself and holds it to what it read.
+                    let stale = (via == "window" && !crate::plugin_included::holds(&disc.dir))
+                        .then(|| engine.slots.get(&id))
+                        .flatten()
+                        .and_then(|slot| {
+                            let was = listed::Look { manifest: slot.manifest_sha256.as_deref(), run: slot.run_sha256.as_deref() };
+                            listed::refusal(&id, was, listed::Look { manifest: disc.manifest_sha256.as_deref(), run: disc.run_sha256.as_deref() })
+                        });
+                    if let Some(words) = stale {
+                        let effects = resync_all(&mut engine, &mut approvals, &setup, now);
+                        apply_effects(effects, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
+                        let _ = reply.send(Err(words));
                         continue;
                     }
                     // A plugin that comes with the app has the app's own record of it, so nothing is written for the person's turning it on.
@@ -5433,6 +5456,8 @@ mod script_live_tests;
 // The turn-on traced through the supervisor: an install is off and approved by nobody, only a person turns a plugin on, a removal takes the choice away.
 #[cfg(all(test, unix))]
 mod activation_tests;
+#[cfg(test)]
+mod listed_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

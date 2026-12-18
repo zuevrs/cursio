@@ -1,0 +1,30 @@
+//! What a window's turn-on is held to (`listed`): the digests of the manifest and of the program as the host last listed them. Nothing here reads a folder or starts a program: two looks are compared.
+
+use super::listed::{Look, refusal};
+
+fn look<'a>(manifest: &'a str, run: &'a str) -> Look<'a> {
+    Look { manifest: Some(manifest), run: Some(run) }
+}
+
+#[test]
+fn a_folder_as_it_was_listed_is_turned_on_and_one_that_was_written_again_since_is_not() {
+    let listed = look("m1", "r1");
+    assert_eq!(refusal("demo", listed, look("m1", "r1")), None, "a folder that was left alone is the one that was listed");
+
+    let words = refusal("demo", listed, look("m1", "r2")).expect("a program that was written again is not the one that was listed");
+    assert!(words.contains("`demo` changed since you looked at it") && words.contains("was not turned on") && words.contains("look at it again"), "{words}");
+    assert!(refusal("demo", listed, look("m2", "r1")).is_some(), "nor is a manifest that was written again");
+    assert!(refusal("demo", listed, look("m2", "r2")).is_some(), "nor both");
+}
+
+#[test]
+fn a_folder_that_has_no_program_to_hash_is_judged_by_its_manifest_alone_and_a_program_that_came_or_went_is_a_change() {
+    let bare = Look { manifest: Some("m1"), run: None };
+    assert_eq!(refusal("demo", bare, Look { manifest: Some("m1"), run: None }), None, "a plugin with nothing to hash is as listed while its manifest is");
+    assert!(refusal("demo", bare, Look { manifest: Some("m2"), run: None }).is_some());
+    assert!(refusal("demo", bare, look("m1", "r1")).is_some(), "a program that was put there since the list is not what was listed");
+    assert!(refusal("demo", look("m1", "r1"), bare).is_some(), "nor is one that was taken away");
+    let unreadable = Look { manifest: None, run: None };
+    assert_eq!(refusal("demo", unreadable, Look { manifest: None, run: None }), None, "two looks that read nothing are the same look; the host refuses such a folder for its own reasons");
+    assert!(refusal("demo", unreadable, look("m1", "r1")).is_some(), "and a manifest that came to be readable is a change");
+}

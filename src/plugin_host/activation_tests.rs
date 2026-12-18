@@ -254,3 +254,29 @@ fn a_turn_on_that_cannot_be_written_down_leaves_the_approvals_as_they_were() {
     let code = live.listed("code").unwrap();
     assert_eq!((code.status, code.approved), (PluginStatus::NeedsApproval, false), "the table that the host holds");
 }
+
+#[test]
+fn a_window_turns_on_a_plugin_as_it_was_listed_and_not_one_that_was_written_again_since() {
+    let scratch = Scratch::new("activation-live-window");
+    let root = scratch.create().to_path_buf();
+    let (plugins, data) = (root.join("plugins"), root.join("data"));
+    install(&luau_source(&root, "code", "return 1"), &plugins, &data);
+    let live = Live::start(&root, &plugins, &data);
+    let listed = live.listed("code").expect("what was installed is listed");
+    assert_eq!((listed.status, listed.enabled, listed.approved), (PluginStatus::Off, false, false));
+
+    // The window asked the person on that list, and the code was written again before the yes came: the yes is not for this code, so nothing is approved and nothing is chosen.
+    std::fs::write(plugins.join("code").join("init.luau"), "return 2 -- written again").unwrap();
+    let why = live.host.set_enabled("code", true, false, "window").unwrap_err();
+    assert!(why.contains("`code` changed since you looked at it") && why.contains("was not turned on"), "{why}");
+    assert!(!ApprovalStore::path(&data).exists() && live.kept.on.lock().unwrap().is_empty(), "nothing was approved and nothing was chosen");
+    let told = live.listed("code").unwrap();
+    assert_eq!((told.status, told.enabled, told.approved), (PluginStatus::Off, false, false), "the plugin is where it was, and the host has looked at it again");
+
+    // The person is asked on what is listed now, and that yes is for it: the code that is there is what is pinned.
+    live.host.set_enabled("code", true, false, "window").expect("a yes for what the host lists now is a turn-on");
+    let record = ApprovalStore::load(&data).plugins["code"].clone();
+    assert_eq!(record.via, "window");
+    assert!(record.run_sha256.is_some(), "the code that was there is pinned at once");
+    assert!(live.kept.on.lock().unwrap().contains("code"));
+}
