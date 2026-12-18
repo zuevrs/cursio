@@ -29,6 +29,12 @@ usage: cursio plugin list [--json]
            what is wrong with each plugin that is not running
        cursio plugin check DIR [--call NAME [--with JSON]] [--json]
            load the plugin in a folder and draw it once, changing nothing of yours (Luau code is run, a program is not); ends with 1 when anything is wrong
+       cursio plugin theme export ID [--scene SCENE]... [--name TEXT] [--out FILE] [--force]
+           say what sharing the scenes of a plugin as one theme file would hold and leave behind (never code); it writes the file only where --out says
+       cursio plugin theme check FILE
+           say what a theme file holds and what it leaves out; writes nothing
+       cursio plugin theme import FILE [--yes]
+           add a theme file as a plugin of its own, switched off; without --yes it only says what it would add, and it refuses --yes in an agent pane
        cursio plugin new ID [--rust | --python | --node | --luau] [--description TEXT]
            scaffold a new plugin in ~/.config/cursio/plugins/ID: a Rust program (the default, built with cargo), or a Python 3.8+ or a Node 18+ script (run as it is, nothing to build), or with --luau Luau code and the pictures of a first scene for how the window looks (it runs in the window and starts no program)
        cursio plugin build ID [--release] [--json]
@@ -98,6 +104,7 @@ pub const SUBCOMMANDS: &[(&str, Subcommand)] = &[
     ("search", search_plugin_cmd),
     ("remove", remove_plugin_cmd),
     ("check", check_plugin_cmd),
+    ("theme", crate::thread_theme::cli::command),
 ];
 
 pub fn command(args: &[String]) -> i32 {
@@ -1403,11 +1410,12 @@ mod tests {
     #[test]
     fn plugin_list_json_shape_and_subcommand_table_have_expected_entries() {
         let names: Vec<&str> = SUBCOMMANDS.iter().map(|(n, _)| *n).collect();
+        // Mended to the new fact: `theme` (share the scenes of a plugin as one file) is the last subcommand.
         assert_eq!(
             names,
             vec![
                 "list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev", "run", "install",
-                "update", "rollback", "outdated", "search", "remove", "check"
+                "update", "rollback", "outdated", "search", "remove", "check", "theme"
             ]
         );
 

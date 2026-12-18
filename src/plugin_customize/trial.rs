@@ -16,8 +16,12 @@ pub(crate) fn read(places: &Places, turned_on: &[String]) -> Vec<SceneData> {
         if turned_on.contains(&session.copy) || !dir.is_dir() {
             continue;
         }
-        let original = places.folder_of(&session.from);
-        let verdict = verdict::judge(original.as_deref().map(|folder| (session.from.as_str(), folder)), &session.copy, &dir);
+        let verdict = if session.from == record::FROM_FILE {
+            verdict::judge_imported(&session.copy, &dir)
+        } else {
+            let original = places.folder_of(&session.from);
+            verdict::judge(original.as_deref().map(|folder| (session.from.as_str(), folder)), &session.copy, &dir)
+        };
         let Verdict::Visual { scenes } = &verdict else { continue };
         if !verdict.offers_preview() {
             continue;

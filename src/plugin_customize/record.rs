@@ -4,12 +4,15 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// What `Session::from` says for a theme that was added from a file and so has no plugin that it was made from: no id is spelled like it, so it can never be taken for one.
+pub(crate) const FROM_FILE: &str = "+file";
+
 /// One copy's note.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Session {
     /// The id of the copy.
     pub copy: String,
-    /// The id of the plugin that it was made from.
+    /// The id of the plugin that it was made from, or `FROM_FILE` for a theme that was added from a file.
     pub from: String,
     /// The background of the Thread that the person had when the copy was made, as the settings file spells it (`ThreadBackground::word`): what Return to original gives back.
     pub background: String,

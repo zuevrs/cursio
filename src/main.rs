@@ -250,6 +250,7 @@ mod suggest;
 mod typeahead;
 mod term_images;
 mod text_find;
+mod thread_theme;
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]

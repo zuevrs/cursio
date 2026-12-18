@@ -164,7 +164,7 @@ pub(crate) fn renamed(text: &str, id: &str, name: &str) -> Result<String, String
 
 /// The folder that a copy is made in before it is put where plugins are: beside that place, so that it is moved there in one step, and under a name that begins with a dot, so that nothing
 /// takes it for a plugin while it is made or if it is left (`discover_plugins` leaves such a name out).
-fn staging_in(plugins_dir: &Path) -> PathBuf {
+pub(crate) fn staging_in(plugins_dir: &Path) -> PathBuf {
     let seq = STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_millis()).unwrap_or(0);
     plugins_dir.join(format!("{STAGE}{}-{now}-{seq}", std::process::id()))
@@ -230,6 +230,6 @@ pub(crate) fn make(original: &Path, from_id: &str, places: &Places) -> Result<Co
 }
 
 /// The look that an install gives a folder before it is let in: no way out of the folder, the caps, a manifest that reads and an id that is the folder's.
-fn plugin_host_validate(stage: &Path, id: &str) -> Result<(), String> {
+pub(crate) fn plugin_host_validate(stage: &Path, id: &str) -> Result<(), String> {
     crate::plugin_install::validate_staged_plugin(stage, Some(id), MAX_TOTAL_BYTES, MAX_SINGLE_FILE_BYTES).map(|_| ())
 }

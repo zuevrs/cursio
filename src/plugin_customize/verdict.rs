@@ -85,6 +85,31 @@ fn changed_scenes(original: &PluginManifest, original_dir: &Path, copy: &PluginM
         .collect()
 }
 
+/// What a theme that was added from a file comes to. There is no original to set it against: a theme file is a look and nothing else, so the copy is `Visual` with all its scenes for as long as it
+/// is still only that (a plugin that reads, whose scenes the window reads whole, with no code, no program and no word of access but `places`); anything else that it has become since (an agent
+/// added code to it) waits for the review like any change of code.
+pub(crate) fn judge_imported(copy_id: &str, copy_dir: &Path) -> Verdict {
+    let copy: DiscoveredPlugin = plugin_host::discover_one(copy_id, copy_dir);
+    let manifest = match &copy.manifest {
+        Ok(manifest) => manifest,
+        Err(why) => return Verdict::Broken(vec![why.clone()]),
+    };
+    if let Err(why) = validate_staged_plugin(copy_dir, Some(copy_id), MAX_TOTAL_BYTES, MAX_SINGLE_FILE_BYTES) {
+        return Verdict::Broken(vec![why]);
+    }
+    let found = crate::plugin_scenes::read_pack(manifest, copy_dir);
+    if !found.skipped.is_empty() {
+        return Verdict::Broken(found.skipped.iter().map(|left| format!("scene {}: {}", left.scene, left.why)).collect());
+    }
+    if manifest.is_luau() || !manifest.is_data_only() {
+        return Verdict::Review(vec![Because::Code]);
+    }
+    if manifest.capabilities.iter().any(|word| word != crate::plugin_host::places::PERMISSION) || !manifest.unknown.is_empty() {
+        return Verdict::Review(vec![Because::Declares]);
+    }
+    Verdict::Visual { scenes: found.scenes.iter().map(|scene| scene.id.clone()).collect() }
+}
+
 /// What the copy in `copy_dir` (the plugin `copy_id`) comes to against `original`, the id and the folder of the plugin that it was made from (none where that is gone).
 pub(crate) fn judge(original: Option<(&str, &Path)>, copy_id: &str, copy_dir: &Path) -> Verdict {
     let copy: DiscoveredPlugin = plugin_host::discover_one(copy_id, copy_dir);

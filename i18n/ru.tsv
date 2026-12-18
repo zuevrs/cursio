@@ -9370,6 +9370,44 @@ personal	личный
 Assignments and replies	Поручения и ответы
 what assistants asked for, and the replies	что поручали ассистенты, и ответы
 
+# A Thread theme as one file: the words of a refusal, of what it cannot carry and of what adding it comes to (src/thread_theme/)
+This is not a Thread theme file	Это не файл темы Треда
+This theme was made by a newer Cursio	Эта тема сделана более новой версией Cursio
+This theme file holds more than a theme may	В этом файле темы больше, чем может быть в теме
+A picture in this theme file has a name that is not allowed	У картинки в этом файле темы недопустимое имя
+A picture in this theme file is not usable	Картинка в этом файле темы не годится
+This theme file holds more than a look: it names something that would run or ask for a permission	В этом файле темы не только оформление: в нём названо то, что запускалось бы или просило бы разрешение
+This theme file is damaged	Файл темы повреждён
+A scene in this theme file does not follow the rules of scenes	Сцена в этом файле темы не подчиняется правилам сцен
+Luau code that runs in the window	Код на Luau, который работает в окне
+A program that Cursio starts for the plugin	Программа, которую Cursio запускает для плагина
+A step that builds the plugin	Шаг, который собирает плагин
+Chips in the head of a pane	Метки в шапке панели
+A line under the composer	Строка под полем ввода
+Items in the menu of a pane	Пункты в меню панели
+Panels	Панели плагина
+Commands in the palette	Команды в палитре
+Items in the rail	Пункты на боковой полосе
+Drawing of fenced blocks in messages	Особая отрисовка блоков кода в сообщениях
+Settings that the plugin's own code answers	Настройки, на которые отвечает собственный код плагина
+Actions in the head of a pane	Действия в шапке панели
+Actions at the composer	Действия у поля ввода
+Ways to open a file	Способы открыть файл
+Tools that agents can call	Инструменты, которые могут вызывать агенты
+Commands of the cursio command line	Команды командной строки cursio
+Viewers for files	Просмотр файлов
+The way messages are drawn	Способ отрисовки сообщений
+Checks of what an agent did in a turn	Проверки того, что агент сделал за ход
+The access that the plugin asked for	Доступ, который запросил плагин
+Other parts that this Cursio does not know	Другие части, которых эта версия Cursio не знает
+Something else that needs code ({code})	Что-то ещё, чему нужен код ({code})
+Not in the file, because it needs code, and a theme file carries none:	В файл не вошло: этому нужен код, а файл темы кода не несёт:
+Thread theme: {name}	Тема Треда: {name}
+{n} scene: {names}	{n} сцена: {names}	{n} сцены: {names}	{n} сцен: {names}
+{n} picture, {size}	{n} картинка, {size}	{n} картинки, {size}	{n} картинок, {size}
+It is added as the plugin {id}, switched off, beside your own plugins. Nothing that you have is changed.	Она добавляется как плагин {id}, выключенный, рядом с вашими плагинами. Ничего из того, что у вас есть, не меняется.
+A plugin already stands under the first id that this name makes. It is left as it is.	Под первым идентификатором, который даёт это имя, уже стоит плагин. Он остаётся как есть.
+
 # Scene card: src/chat_ui/scene_card.rs, src/palette.rs
 Scene…	Сцена…
 scene scenes background backdrop wallpaper picture image thread behind glyphs koi duck pond sand beetles ripple sparkle sea colony star chart field lines plain parallax plugin theme dark light choose pick preview	сцена сцены фон обои картинка изображение тред за глифы кои утки пруд песок жуки рябь искры море колония звёзды карта поле линии простой параллакс плагин тема тёмная светлая выбрать выбор предпросмотр

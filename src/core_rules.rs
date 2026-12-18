@@ -67,7 +67,7 @@ const CORE: &[&str] = &[
     "screen", "scrollback_kept", "scrollsave", "send_later", "send_policy", "sends_kept", "server",
     "server_cmd", "session_index", "sessions", "setting_cli", "sha256", "shellint", "sign_in_refused", "slept", "small_jobs", "snapshot",
     "ssh_agent", "ssh_ask", "start_folder", "start_log", "start_prompt", "stdio", "stop_watch", "stuck_disk", "suggest",
-    "switch_timeline", "tab_names", "task_find", "term_images", "text_find", "thread_scratch", "thread_states", "thread_titles",
+    "switch_timeline", "tab_names", "task_find", "term_images", "text_find", "thread_scratch", "thread_states", "thread_theme", "thread_titles",
     "thread_usage", "transfer", "tsp",
     "tsp_cards", "ttyio", "turn_check", "typeahead", "unpoisoned", "update_check", "update_version", "vendors", "wait_ladder", "waiting", "wake",
     "watch", "welcome", "win_exit_words", "win_git", "win_help", "win_install", "window_log", "wire", "worker_word",
