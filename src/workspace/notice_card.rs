@@ -290,6 +290,8 @@ pub(super) fn card(theme: &Theme, name: &'static str, id: impl Into<ElementId>, 
         .when(!picture, |card| card.occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
         .child(head)
         .children(body)
+        // A notice that warns or says what failed keeps its colours, as every warning does: the sheet that edits a look is told so where it is pressed (`window_spots`).
+        .children(matches!(level, Level::Warn | Level::Error).then(|| crate::window_spots::mark(crate::theme::custom::spots::Owner::Kept)).flatten())
 }
 
 /// Rex Beta's six numbers for the way a notice comes and goes, read from its code for his word of 2026-12-09 (`FloatingNotice.Configuration`, the initializer at 0x1000df67c): `transitionDuration` 0.24 s is

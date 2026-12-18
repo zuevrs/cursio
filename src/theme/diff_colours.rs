@@ -139,8 +139,12 @@ impl Theme {
     /// the setting has chosen the marks, and in a light look with the standard marks the same hue at a middle tone. A light look's marks are the dark end of their hue (they are words, and read 4.5 to 1 on the
     /// card), and a share of a dark ink laid on a pale ground is a grey that has only a hint of the hue (the rows of a patch were 3 to 5 of chroma, the added one and the removed one 7 apart); the same share of
     /// the hue at a middle tone is a pale tint that still has the hue, as Cursor's rows are (`TINT_LIGHTNESS`, `TINT_CHROMA`).
+    ///
+    /// A mark that has lost its hue is not the tint: on a ground of the middle no mark that reads is anything but the end of the scale (`readable_on`), both marks are white (or black) and a fill of
+    /// either would be the same grey for an added line and a removed one. The fill is then made of the family's own green and red (`own_change`), as a look with room for a hue has it.
     pub fn diff_tint(&self, added: bool) -> Hsla {
         let ink = if added { self.diff_add() } else { self.diff_del() };
+        let ink = if self.diff.is_none() && lch_of(ink).1 < LOST_HUE { own_change(self.appearance, added) } else { ink };
         if self.diff.is_some() || self.appearance == Appearance::Dark {
             return ink;
         }
@@ -274,10 +278,23 @@ pub const TINT_LIGHTNESS: f32 = 62.0;
 /// apart as the screen allows and not as far as a number says.
 pub const TINT_CHROMA: f32 = 70.0;
 
+/// How little chroma (CIELAB C*) a colour has before it is a grey: no hue to take a tint from.
+const LOST_HUE: f32 = 4.0;
+
+/// The green and the red of a change as the family itself has them, the colours that `Theme::derive` begins from before a ground moves them, for a fill whose mark has no hue left to give (`diff_tint`).
+fn own_change(family: Appearance, added: bool) -> Hsla {
+    match (family, added) {
+        (Appearance::Dark, true) => rgb(0x62d08c).into(),
+        (Appearance::Dark, false) => rgb(0xff6b63).into(),
+        (Appearance::Light, true) => rgb(0x1a7a42).into(),
+        (Appearance::Light, false) => rgb(0xe5352b).into(),
+    }
+}
+
 /// The hue of `ink` at `TINT_LIGHTNESS` and `TINT_CHROMA`: the colour that the fill behind a changed line of a light look is made of. A mark with no hue (a grey one) is its own tint.
 fn middle_tone_of(ink: Hsla) -> Hsla {
     let (_, chroma, hue) = lch_of(ink);
-    if chroma < 4.0 {
+    if chroma < LOST_HUE {
         return ink;
     }
     Hsla { a: ink.a, ..from_lch(TINT_LIGHTNESS, TINT_CHROMA, hue) }

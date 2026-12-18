@@ -283,7 +283,9 @@ pub(super) fn mark_element(mark: &Mark, theme: Theme) -> AnyElement {
         Some(path) => glyph(path, crate::controls::ICON_SMALL, ink).into_any_element(),
         None => widgets::dot(ink, CHIP_MARK).into_any_element(),
     };
-    named(div().flex_none().child(part), || "chat-opt-mode-mark".to_string()).into_any_element()
+    // The warning of a mode that asks about nothing keeps its colour whatever the look is: the sheet that edits a look says so where it is pressed (`window_spots`).
+    let kept = (mark.tone == ModeTone::Free).then(|| crate::window_spots::mark(crate::theme::custom::spots::Owner::Kept)).flatten();
+    named(div().flex_none().child(part).children(kept), || "chat-opt-mode-mark".to_string()).into_any_element()
 }
 
 /// The switch of the plan for an agent that has one: a value of the mode, or of the `collaboration_mode` option of the newest Codex.

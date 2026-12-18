@@ -71,7 +71,8 @@ pub fn at(spots: &[Spot], window: u64, x: f32, y: f32) -> Option<Spot> {
 }
 
 /// Every part of the window that is drawn with this colour, and so changes with it. A part that stands inside one that is kept is not among them: it is under the
-/// protection of what it is in (the buttons of a question that asks for permission are not shown as a place where the accent is changed).
+/// protection of what it is in (the buttons of a question that asks for permission are not shown as a place where the accent is changed). A part is inside a kept one only
+/// where it is no larger than it: the ground of the window has a kept row at its middle, and lies under it, so it is still drawn with the background.
 pub fn sharing(spots: &[Spot], window: u64, slot: Slot) -> Vec<Spot> {
     let kept: Vec<&Spot> = spots.iter().filter(|spot| spot.window == window && spot.is_kept()).collect();
     spots
@@ -79,7 +80,7 @@ pub fn sharing(spots: &[Spot], window: u64, slot: Slot) -> Vec<Spot> {
         .filter(|spot| spot.window == window && spot.owner == Owner::Colour(slot))
         .filter(|spot| {
             let (x, y) = (spot.x + spot.w / 2.0, spot.y + spot.h / 2.0);
-            !kept.iter().any(|keeper| keeper.contains(x, y))
+            !kept.iter().any(|keeper| keeper.contains(x, y) && spot.area() <= keeper.area())
         })
         .copied()
         .collect()
@@ -209,6 +210,17 @@ mod tests {
         let accent = sharing(&all, 1, Slot::Well(Well::Accent));
         assert_eq!(accent.len(), 1, "the button inside the question is not shown as a place that the accent changes");
         assert_eq!(accent[0].x, 0.0);
+    }
+
+    #[test]
+    fn sharing_counts_a_part_that_lies_under_a_kept_part_though_its_middle_is_in_it() {
+        // The ground of the window and a changes row that is kept, at the middle of it: the row stands on the ground, and the ground is still what the background is drawn on.
+        let all = [spot(1, Owner::BACKGROUND, 0.0, 0.0, 800.0, 600.0), spot(1, Owner::Kept, 300.0, 250.0, 200.0, 100.0)];
+        let ground = sharing(&all, 1, Slot::Well(Well::Background));
+        assert_eq!(ground.len(), 1, "the ground that has a kept part at its middle is still a place where the background is drawn");
+        // And a part of the colour that is the size of the kept part, or smaller, stays inside it, as before.
+        let inside = [spot(1, Owner::Kept, 300.0, 250.0, 200.0, 100.0), spot(1, Owner::BACKGROUND, 300.0, 250.0, 200.0, 100.0)];
+        assert!(sharing(&inside, 1, Slot::Well(Well::Background)).is_empty(), "a part as large as the kept one is in it");
     }
 
     #[test]

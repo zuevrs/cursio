@@ -16,6 +16,8 @@ pub(super) struct OpenEditor {
     pub(super) on: Entity<Workspace>,
     /// The side that the system turned to while the sheet was open: the window that the sheet tries colours on is not moved from under it, and takes the side up when the sheet is put away.
     pub(super) flipped: Option<crate::theme::Appearance>,
+    /// Where the keyboard was when the sheet was opened (a question that waits for the person's answer, the field of a Thread, a Terminal): it goes back there when the sheet is put away.
+    back_to: Option<gpui_kit::WeakFocusHandle>,
     _events: Subscription,
 }
 
@@ -39,9 +41,11 @@ impl Shell {
             (workspace.theme, start.unwrap_or_else(|| workspace.kept_look()))
         };
         let in_place = !new && edit::editable(base.id);
+        // Where the keyboard is, before the sheet takes it.
+        let back_to = window.focused(cx).map(|handle| handle.downgrade());
         let view = cx.new(|cx| ThemeEditorView::new(base, in_place, theme, window, cx));
         let events = cx.subscribe_in(&view, window, Self::on_theme_editor);
-        self.theme_editor = Some(OpenEditor { view, on: workspace, flipped: None, _events: events });
+        self.theme_editor = Some(OpenEditor { view, on: workspace, flipped: None, back_to, _events: events });
         cx.notify();
     }
 
@@ -59,10 +63,12 @@ impl Shell {
             let workspace = workspace.read(cx);
             (workspace.theme, workspace.kept_look())
         };
+        // Where the keyboard is, before the sheet takes it.
+        let back_to = window.focused(cx).map(|handle| handle.downgrade());
         let view = cx.new(|cx| ThemeEditorView::review(base, reading, theme, window, cx));
         let wanted = view.read(cx).preview();
         let events = cx.subscribe_in(&view, window, Self::on_theme_editor);
-        self.theme_editor = Some(OpenEditor { view, on: workspace, flipped: None, _events: events });
+        self.theme_editor = Some(OpenEditor { view, on: workspace, flipped: None, back_to, _events: events });
         self.wear_colours(&wanted, window, cx);
         cx.notify();
     }
@@ -70,12 +76,19 @@ impl Shell {
     /// The sheet is put away, and the window it made the preview in goes back to the look it wore before the first colour was tried.
     pub(super) fn close_theme_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.theme_editor.take() else { return };
-        open.on.update(cx, |workspace, cx| {
-            workspace.put_colours_back(window, cx);
-            workspace.focus(window, cx);
-        });
+        open.on.update(cx, |workspace, cx| workspace.put_colours_back(window, cx));
+        self.editor_gives_the_keyboard_back(open.back_to, &open.on, window, cx);
         self.take_up_the_side(open.flipped, window, cx);
         cx.notify();
+    }
+
+    /// The keyboard goes back to the place that had it when the sheet was opened, where that place is still in the window (a question of an agent that was waiting is not taken for the
+    /// field of the Thread it is in), else to the pane that had it (`remark_focus_back` is the same for the sheet of a remark).
+    fn editor_gives_the_keyboard_back(&mut self, back_to: Option<gpui_kit::WeakFocusHandle>, on: &Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) {
+        match back_to.and_then(|weak| weak.upgrade()).filter(|handle| self.focus.contains(handle, window)) {
+            Some(handle) => window.focus(&handle, cx),
+            None => on.update(cx, |workspace, cx| workspace.focus(window, cx)),
+        }
     }
 
     /// The system turned while the sheet was open: the windows are put on the side it is on now, as they would have been.
@@ -99,10 +112,8 @@ impl Shell {
     fn keep_saved_scheme(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.schemes_woken(window, cx);
         let Some(open) = self.theme_editor.take() else { return };
-        open.on.update(cx, |workspace, cx| {
-            workspace.keep_saved_look(id, window, cx);
-            workspace.focus(window, cx);
-        });
+        open.on.update(cx, |workspace, cx| workspace.keep_saved_look(id, window, cx));
+        self.editor_gives_the_keyboard_back(open.back_to, &open.on, window, cx);
         self.take_up_the_side(open.flipped, window, cx);
         cx.notify();
     }

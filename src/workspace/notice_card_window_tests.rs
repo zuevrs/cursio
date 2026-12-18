@@ -289,3 +289,25 @@ fn what_a_program_said_in_many_lines_is_its_first_line_in_the_list_and_the_rest_
     let kept = cx.update(|cx| view.read(cx).notices_list.list.get(id).and_then(|notice| notice.details.clone())).expect("it has its lines");
     assert_eq!(kept.lines().count(), 41, "every line that the program said is kept as it was said");
 }
+
+#[gpui_kit::test]
+fn a_notice_that_warns_or_says_what_failed_keeps_its_colours_for_the_sheet_that_edits_a_look_and_plain_words_do_not(cx: &mut TestAppContext) {
+    use crate::theme::custom::spots::Owner;
+    let _watch = crate::window_spots::Watch::begin();
+    let (_held, handle, ws) = open_with(cx, 1000.0, 1, |_| {});
+    edit(cx, &ws, |ws, cx| ws.notice_error("The remote refused the key", cx));
+    edit(cx, &ws, |ws, cx| ws.notice_at("Worktree removed", Level::Ok, cx));
+    frames(cx, handle);
+    let names = spots(cx, handle, "window-notice");
+    let (failed, said) = (names["window-notice-kept"], names["window-notice"]);
+    // What the frames before this one recorded is of the layout as it was moving.
+    crate::window_spots::take();
+    frames(cx, handle);
+    let seen = crate::window_spots::take();
+    let kept_at = |at: [f32; 4]| {
+        let (x, y) = (at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
+        seen.iter().any(|seen| seen.spot.owner == Owner::Kept && seen.spot.contains(x, y))
+    };
+    assert!(kept_at(failed), "a press on what failed is a press on a part that keeps its colours: {failed:?}");
+    assert!(!kept_at(said), "plain words are drawn with the colours of the look: {said:?}");
+}

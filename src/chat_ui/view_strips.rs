@@ -535,7 +535,8 @@ impl ChatView {
         if !ways.buttons.is_empty() || ways.copy_id.is_some() {
             card = card.foot(Foot::new().lead(ways.copy_id).actions(ways.buttons));
         }
-        Some(card.element())
+        // What went wrong keeps its colours whatever the look is: the sheet that edits a look says so where the card is pressed (`window_spots`).
+        Some(card.frame().children(crate::window_spots::mark(crate::theme::custom::spots::Owner::Kept)).into_any_element())
     }
 
     /// The cross of the card of a failed turn: the card is put away for this failure (its row and the words it ended with), and the line of the turn, which says nothing

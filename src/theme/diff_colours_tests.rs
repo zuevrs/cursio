@@ -283,3 +283,47 @@ fn high_contrast_keeps_the_added_and_the_removed_two_colours_on_a_look_of_any_gr
     assert!(crowded > 20, "the dice made {crowded} looks that the old way crowded into one colour: too few to say that the test sees the fault");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// A look with the ground and the text that a person typed into the sheet of the scheme editor, in the family it said.
+fn a_look_of(bg: Rgb, fg: Rgb, family: Appearance) -> Theme {
+    let mut scheme = *schemes::default_for(family);
+    scheme.term.bg = bg;
+    scheme.term.fg = fg;
+    scheme.chrome = Chrome::Derived { accent: Rgb { r: 0x8f, g: 0xbf, b: 0xff } };
+    Theme::from_scheme(&scheme)
+}
+
+/// How far to the red (positive) or the green (negative) a colour lies, in CIELAB's a*.
+fn redness(colour: Hsla) -> f32 {
+    let (_, chroma, hue) = diff_colours::lch_of(colour);
+    chroma * hue.to_radians().cos()
+}
+
+#[test]
+fn on_a_ground_of_the_middle_the_rows_of_a_patch_are_a_green_and_a_red_though_the_marks_are_neither() {
+    // A middle grey with a dark text, as a person can type it: no ink reads 4.5 to 1 on every surface of it but the end of the scale, so on some of these grounds both marks come to the same white
+    // (or black) and have no hue left. The rows of a patch are what is asked of every one of them, and the sweep must have such a ground in it, or it does not see the fault.
+    let mut without_hue = 0;
+    for family in [Appearance::Dark, Appearance::Light] {
+        for grey in [0x78u8, 0x80, 0x88] {
+            let theme = a_look_of(Rgb { r: grey, g: grey, b: grey }, Rgb { r: 0x10, g: 0x10, b: 0x10 }, family);
+            let (add, del) = (theme.diff_add(), theme.diff_del());
+            without_hue += usize::from(diff_colours::lch_of(add).1 < 4.0 && diff_colours::lch_of(del).1 < 4.0);
+            let ground = to_hsla(theme.term.bg);
+            let (added, removed) = (theme.diff_fill(ground, true, 0.12), theme.diff_fill(ground, false, 0.12));
+            assert!(lab_apart(added, removed) > 6.0, "{family:?} on #{grey:02x}{grey:02x}{grey:02x}: the row that was added and the row that was taken away are two colours, {:.1} apart", lab_apart(added, removed));
+            assert!(
+                redness(removed) > redness(ground) && redness(added) < redness(ground),
+                "{family:?} on #{grey:02x}{grey:02x}{grey:02x}: the removed row leans to the red and the added one to the green"
+            );
+        }
+    }
+    assert!(without_hue > 0, "no ground of the sweep has marks without a hue: the test does not see the fault");
+}
+
+#[test]
+fn where_the_marks_have_a_hue_the_fill_is_made_of_them_as_it_was() {
+    // A look that the catalogue has (the marks are lifted a little to read, and are still a green and a red): the fill is the mark's own colour in a dark look, and nothing of the middle is used.
+    let theme = Theme::from_scheme(schemes::default_for(Appearance::Dark));
+    assert_eq!((theme.diff_tint(true), theme.diff_tint(false)), (theme.diff_add(), theme.diff_del()));
+}

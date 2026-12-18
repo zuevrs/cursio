@@ -1703,6 +1703,8 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
             spaced(block, at.checked_sub(1).map(|up| gap_between(&parts[up], &parts[at])))
         })),
     };
+    // The words of an answer are the text of the look, in the answer that is one row as in the one that is a row for each block (`said_part_row`).
+    let body = body.children(crate::window_spots::mark(crate::theme::custom::spots::Owner::TEXT));
     let body = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
         Some(stop) => crate::controls::key_stop(body, &stop, format!("msg-row-{ix}"), &theme),
         None => body,

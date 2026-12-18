@@ -10,6 +10,7 @@ use crate::theme::custom::edit::{TRYING_ID, Well};
 use crate::theme::schemes;
 use crate::theme_editor_ui::ThemeEditorView;
 use alacritty_terminal::vte::ansi::Rgb;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 struct Opened {
@@ -286,4 +287,43 @@ fn the_system_turning_while_the_sheet_is_open_leaves_its_colours_on_the_window_a
     assert_eq!(worn(cx, &o), (TRYING_ID, rgb(0xd0, 0xe8, 0xff)), "the colours are the sheet's while it is open: the system turning does not take them from under it");
     ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
     assert_eq!(worn(cx, &o).0, schemes::default_for(Appearance::Dark).id, "and the window is on the side that the system is on when the sheet is put away");
+}
+
+/// A frame is drawn, so that the window has the tree of what is on it: the place that the keyboard goes back to is looked for there.
+fn draw(cx: &mut TestAppContext, o: &Opened) {
+    cx.run_until_parked();
+    cx.update_window(o.handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+}
+
+/// Where the keyboard is.
+fn focus_of(cx: &mut TestAppContext, o: &Opened) -> Option<gpui_kit::FocusHandle> {
+    o.handle.update(cx, |_, window, cx| window.focused(cx)).expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn closing_the_sheet_gives_the_keyboard_back_to_where_it_was_and_not_to_the_field_of_the_pane(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    draw(cx, &o);
+    // A Thread that waits for the person's answer has the keyboard on its question, which is no field of the pane: the window's own place stands for it here.
+    let there = o.shell.read_with(cx, |shell, _| shell.focus.clone());
+    o.handle.update(cx, |_, window, cx| window.focus(&there, cx)).expect("the window is open");
+    draw(cx, &o);
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(false, window, cx));
+    draw(cx, &o);
+    assert_ne!(focus_of(cx, &o), Some(there.clone()), "the sheet has the keyboard while it is open");
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert_eq!(focus_of(cx, &o), Some(there), "the keyboard is where it was when the sheet was opened");
+}
+
+#[gpui_kit::test]
+fn closing_the_sheet_does_not_give_the_keyboard_to_a_place_that_the_window_no_longer_holds(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    draw(cx, &o);
+    // A place that nothing in the window's tree holds: where the keyboard was when the sheet was opened, and is no more.
+    let gone = cx.update(|cx| cx.focus_handle());
+    o.handle.update(cx, |_, window, cx| window.focus(&gone, cx)).expect("the window is open");
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(false, window, cx));
+    draw(cx, &o);
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert_ne!(focus_of(cx, &o), Some(gone), "the keyboard is not given back to a place that is not in the window");
 }
