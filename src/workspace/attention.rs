@@ -1010,6 +1010,18 @@ impl Workspace {
         chat.update(cx, |chat, cx| chat.ask_answer_here(window, cx))
     }
 
+    /// The keyboard goes back to where a sheet over the window took it from: to the pane that had it and, in that pane's Thread, to the card that asks where the keyboard was in the card
+    /// and the question still waits (its keys and the ring on its buttons are as the person left them). Where the card has gone, or the keyboard was somewhere else, it is where
+    /// `focus` puts it, in the field of the pane: a card that goes with the keyboard in it leaves it there too (`ask_sync`).
+    pub(crate) fn give_the_keyboard_back(&mut self, place: Option<gpui_kit::FocusHandle>, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_current(window, cx);
+        let Some(place) = place else { return };
+        let Some(chat) = self.focused_pane().filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) else { return };
+        if chat.read(cx).card_keeps_the_place(&place, window, cx) {
+            window.focus(&place, cx);
+        }
+    }
+
     /// Lights the pane up for a moment, so that a bell is not missed by
     /// someone with the sound off. A pane that is still flashing from the
     /// last bell is left to finish: a program ringing in a loop must not

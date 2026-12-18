@@ -82,13 +82,12 @@ impl Shell {
         cx.notify();
     }
 
-    /// The keyboard goes back to the place that had it when the sheet was opened, where that place is still in the window (a question of an agent that was waiting is not taken for the
-    /// field of the Thread it is in), else to the pane that had it (`remark_focus_back` is the same for the sheet of a remark).
+    /// The keyboard goes back to the place that had it when the sheet was opened, where the window can say that place is still there (a question of an agent that was waiting is not taken
+    /// for the field of the Thread it is in), else to the pane that had it (`remark_focus_back` is the same for the sheet of a remark). The window's own handle (`self.focus`) holds
+    /// nothing of a window that shows a machine: it is only drawn for a machine that is not up, so it cannot say what the window holds, and the workspace is asked instead.
     fn editor_gives_the_keyboard_back(&mut self, back_to: Option<gpui_kit::WeakFocusHandle>, on: &Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) {
-        match back_to.and_then(|weak| weak.upgrade()).filter(|handle| self.focus.contains(handle, window)) {
-            Some(handle) => window.focus(&handle, cx),
-            None => on.update(cx, |workspace, cx| workspace.focus(window, cx)),
-        }
+        let place = back_to.and_then(|weak| weak.upgrade());
+        on.update(cx, |workspace, cx| workspace.give_the_keyboard_back(place, window, cx));
     }
 
     /// The system turned while the sheet was open: the windows are put on the side it is on now, as they would have been.

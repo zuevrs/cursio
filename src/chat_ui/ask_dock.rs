@@ -694,6 +694,14 @@ impl ChatView {
         true
     }
 
+    /// Whether `place`, where the keyboard was before a sheet over the window took it, is still in this Thread's card that asks: a question waits, its card is up (not shut to its pill)
+    /// and `place` is the card or the line for words drawn inside it. The handle of the card lives as long as the Thread, so it says nothing of whether the card is still there: a
+    /// question that went while the sheet was open leaves a handle that no element holds, and a keyboard given to it is dead.
+    pub(crate) fn card_keeps_the_place(&self, place: &FocusHandle, window: &Window, cx: &App) -> bool {
+        let Some((ask, _)) = self.ask_now(cx) else { return false };
+        !self.ask.draft.shut && self.ask.of == Some(place_of(&ask)) && self.ask.focus.contains(place, window)
+    }
+
     /// Words were written in the field of the last row, or the keyboard came into it: the row is the one that is picked now (and where one
     /// is to be chosen, what was picked before it is let go of). Words that were taken away, or a field that was emptied by the card
     /// itself, pick nothing.
