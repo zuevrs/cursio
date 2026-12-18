@@ -158,7 +158,8 @@ impl ChatView {
     }
 
     /// The files that were put aside join the files of the field in their order, each as it was (a chip of an `@` mention keeps its pill). What is gone since, or cannot be opened, is not put
-    /// back and is told as attaching it would tell it (the first few by name, the rest counted), and the files past what a message carries are told as attaching them would tell it.
+    /// back and is told as attaching it would tell it (the first few by name, the rest counted), and the files past what a message carries are told as attaching them would tell it. A file whose folder does not
+    /// answer in a moment (`metadata_in_time`) is not known to be gone: it was attached once, and it comes back as it was put aside, so that a share that is away does not cost the draft its files.
     fn stash_files_back(&mut self, files: Vec<Attached>, cx: &mut Context<Self>) {
         let (mut said, mut more, mut no_room, mut no_room_elements) = (0, 0, 0, 0);
         for file in files {
@@ -166,9 +167,10 @@ impl ChatView {
                 continue;
             }
             let path = Path::new(&file.path);
-            let gone = match std::fs::metadata(path) {
+            let gone = match metadata_in_time(path) {
                 Ok(meta) if !meta.is_file() => continue,
                 Ok(_) => std::fs::File::open(path).err(),
+                Err(error) if error.kind() == std::io::ErrorKind::TimedOut => None,
                 Err(error) => Some(error),
             };
             if let Some(error) = gone {

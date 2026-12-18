@@ -227,3 +227,42 @@ fn a_press_away_that_shuts_the_menu_of_the_boxs_chip_shuts_the_menu_and_leaves_t
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn the_plus_of_the_box_waits_for_no_folder_that_does_not_answer_and_the_files_that_answer_go_on_it(cx: &mut TestAppContext) {
+    use crate::testkit::stuck_disk::{WAITED_HERE, hold_out, until_back};
+    let (_guard, handle, terminal, view, _calm) = window_with(cx, two_models("sonnet"));
+    // Two folders of this test's own: the stand-in for a folder that stops answering is a question that is out for its place and does not come back, so that no other test asks under it.
+    let outer = crate::testkit::scratch::fresh("stall-edit");
+    let (away, here) = (outer.join("away"), outer.join("here"));
+    std::fs::create_dir_all(&away).unwrap();
+    std::fs::create_dir_all(&here).unwrap();
+    let (silent, fine) = (away.join("spec.md"), here.join("notes.md"));
+    std::fs::write(&silent, "the words of spec.md").unwrap();
+    std::fs::write(&fine, "the words of notes.md").unwrap();
+    let place = crate::stuck_disk::place_of("attach", &away);
+    let release = hold_out(&place);
+    let before = WAITED_HERE.with(std::cell::Cell::get);
+    cx.update_window(handle, |_, window, cx| {
+        click_named(window, cx, "msg-box-3");
+        // The dialog gave a file in the folder that does not answer (a real one, so a read that goes to the disk all the same would put it on the box) and one in a folder that does.
+        view.update(cx, |view, cx| view.edit_attach(3, &[silent.clone(), fine.clone()], cx));
+        let files = view.read(cx).editing.as_ref().map(|edit| edit.files.clone());
+        assert_eq!(files, Some(vec![fine.to_string_lossy().into_owned()]), "the file that answers is on the box and the one in the folder that does not is not");
+        let said = super::send_recovery::all_notes(&terminal, cx);
+        assert!(said.iter().any(|text| text.contains("spec.md") && text.contains("took too long")), "the Thread says which file did not go: {said:?}");
+        assert!(view.read(cx).files.is_empty(), "the field under the conversation has none of it");
+    })
+    .unwrap();
+    let waited = WAITED_HERE.with(std::cell::Cell::get) - before;
+    assert!(waited < crate::testkit::slack_below(std::time::Duration::from_secs(1), crate::stuck_disk::PATIENCE), "and nothing waited for the folder that does not answer: {waited:?}");
+    release.send(()).unwrap();
+    until_back(&place);
+    // The folder answers: the same file, picked again, goes on the box, after the one that is there.
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| view.edit_attach(3, std::slice::from_ref(&silent), cx));
+        let files = view.read(cx).editing.as_ref().map(|edit| edit.files.clone());
+        assert_eq!(files, Some(vec![fine.to_string_lossy().into_owned(), silent.to_string_lossy().into_owned()]), "the file goes on the box once the folder has answered");
+    })
+    .unwrap();
+}

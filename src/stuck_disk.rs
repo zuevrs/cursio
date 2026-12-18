@@ -289,6 +289,39 @@ pub fn among<T: Send + 'static>(kind: &str, paths: &[PathBuf], ask: impl Fn(&Pat
     looked(kind, folder_of(first), move || asked.iter().map(|path| ask(path)).collect())
 }
 
+/// How long what a person asked for by hand waits for a folder (a drop, a pick, a paste, a press on a card): `PATIENCE_ASKED`, and not a blink, so that a share that is a little slow is no share that is gone. A test
+/// waits longer, as it does for `patience`: a thread that is late on a busy machine is no folder that does not answer.
+pub fn patience_asked() -> Duration {
+    if cfg!(test) { Duration::from_secs(5) } else { PATIENCE_ASKED }
+}
+
+/// `looked_in` for what a person asked for by hand: it waits `patience_asked()`. A path whose folder did not answer says none, and the one who asked goes on without it.
+pub fn asked_in<T: Send + 'static>(kind: &str, path: &Path, read: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    within(&place_of(kind, folder_of(path)), patience_asked(), read)
+}
+
+/// What the disk says of one file that a draft or a message holds. The three answers are told apart because they ask for three things: a file that is `Gone` is let go of (the person took it away), a file that
+/// is `There` is kept as it is, and a file whose folder did not answer is `Silent`: it is neither known to be there nor known to be gone, so it is no reason to drop what the person put in a draft, and nothing waits for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seen {
+    /// A plain file: its size in bytes and when it was last changed, in seconds since 1970 (0 where the system says none).
+    There { size: u64, modified: u64 },
+    /// The disk answered, and no plain file lies at the path.
+    Gone,
+    /// The disk did not answer within the time, or a question that was asked of its folder before has not come back yet.
+    Silent,
+}
+
+/// What `read` says of the file at `path` (its size and its time, or none where no plain file lies there), asked on a thread of the disk's own under the folder that holds the path (`looked_in`) and waited
+/// for `patience`: `patience()` for what a frame or a key asks, `patience_asked()` for what a press asks.
+pub fn seen_in(kind: &str, path: &Path, patience: Duration, read: impl FnOnce() -> Option<(u64, u64)> + Send + 'static) -> Seen {
+    match within(&place_of(kind, folder_of(path)), patience, read) {
+        Some(Some((size, modified))) => Seen::There { size, modified },
+        Some(None) => Seen::Gone,
+        None => Seen::Silent,
+    }
+}
+
 /// The stand-in for a folder on a mount that never answers, for a test: a question that is out for `place` and does not come back until the sender that is given back is used or dropped. The folder itself is a real
 /// one that could be read at once, so a look that reads it all the same (as it did) is the one that fails.
 #[cfg(test)]
@@ -310,7 +343,7 @@ pub(crate) fn until_back(place: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
 
     fn place(name: &str) -> PathBuf {
@@ -341,6 +374,58 @@ mod tests {
         release.send(()).unwrap();
         until_back(&place);
         assert_eq!(dirs_among("layout", &paths), Some(vec![true, false]), "it is asked again once the question has come back");
+    }
+
+    #[test]
+    fn a_file_that_the_disk_says_is_not_there_is_gone_and_one_that_it_does_not_answer_for_is_silent() {
+        let folder = place("seen");
+        let file = folder.join("note.md");
+        let time = crate::testkit::slack_for(Duration::from_secs(2));
+        assert_eq!(seen_in("seen", &file, time, || Some((7, 9))), Seen::There { size: 7, modified: 9 }, "a file that the disk shows is there, as it is");
+        assert_eq!(seen_in("seen", &file, time, || None), Seen::Gone, "an answer that no file lies there is a file that is gone");
+        let release = hold_out(&place_of("seen", &folder));
+        // The read would say that no file lies there (a disk that is gone says so to a reader that does not wait for it): that is not what the folder said.
+        assert_eq!(seen_in("seen", &file, time, || None), Seen::Silent, "a folder that does not answer has not lost the file");
+        release.send(()).unwrap();
+        until_back(&place_of("seen", &folder));
+        assert_eq!(seen_in("seen", &file, time, || Some((7, 9))), Seen::There { size: 7, modified: 9 }, "and the file is seen again as soon as the folder has answered");
+    }
+
+    #[test]
+    fn the_files_of_a_folder_that_does_not_answer_are_turned_away_at_once_and_the_files_of_other_folders_are_asked_beside_it() {
+        let (stuck, fine) = (place("seen-stuck"), place("seen-fine"));
+        let release = hold_out(&place_of("seen", &stuck));
+        let asked = Arc::new(AtomicUsize::new(0));
+        let time = crate::testkit::slack_for(Duration::from_secs(5));
+        let began = Instant::now();
+        for n in 0..50 {
+            let counted = asked.clone();
+            let seen = seen_in("seen", &stuck.join(format!("file-{n}.png")), time, move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                None
+            });
+            assert_eq!(seen, Seen::Silent, "the file {n} of a folder that does not answer");
+        }
+        assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(2)), "fifty files of one folder were not waited for one by one");
+        assert_eq!(asked.load(Ordering::SeqCst), 0, "and none of them was asked: the question that is out for the folder is the only one");
+        assert_eq!(seen_in("seen", &fine.join("a.png"), time, || Some((1, 2))), Seen::There { size: 1, modified: 2 }, "a file of another folder is seen beside it");
+        release.send(()).unwrap();
+        until_back(&place_of("seen", &stuck));
+    }
+
+    #[test]
+    fn what_a_person_asks_for_by_hand_is_asked_the_same_way_and_says_none_where_the_folder_does_not_answer() {
+        let folder = place("by-hand");
+        let file = folder.join("pick.png");
+        assert_eq!(asked_in("pick", &file, || 5), Some(5));
+        let release = hold_out(&place_of("pick", &folder));
+        let began = Instant::now();
+        assert_eq!(asked_in("pick", &file, || 6), None, "a folder that does not answer says none, and the pick goes on without it");
+        assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(2)), "and nothing waited for it");
+        release.send(()).unwrap();
+        until_back(&place_of("pick", &folder));
+        assert_eq!(asked_in("pick", &file, || 7), Some(7), "the file is asked for again once the folder has answered");
+        assert!(patience_asked() >= patience(), "a press waits at least as long as a frame does");
     }
 
     #[test]

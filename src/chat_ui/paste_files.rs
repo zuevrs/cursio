@@ -11,9 +11,11 @@ use super::*;
 const MOST_WORDS: usize = 4096;
 
 /// Whether the file at `path` is a plain file, found without following a link. Nothing but a plain file is opened for what a clipboard says: a pipe or a device that is called `x.png`
-/// would stop whoever reads it, and a link may lead anywhere.
+/// would stop whoever reads it, and a link may lead anywhere. The disk is asked on a thread of its own and waited for a moment (`stuck_disk::asked_in`): a file in a folder that does not answer is not known to be a
+/// plain file, and stays its path in the words.
 fn is_plain_file(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file())
+    let asked = path.to_path_buf();
+    crate::stuck_disk::asked_in("paste", path, move || std::fs::symlink_metadata(&asked).is_ok_and(|meta| meta.file_type().is_file())).unwrap_or(false)
 }
 
 /// Whether the file at `path` is a picture that goes along with a message as a file: its ending says so (`is_picture`), or its first bytes do (`picture_files::sniff`: a photo that

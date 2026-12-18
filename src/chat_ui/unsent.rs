@@ -33,6 +33,7 @@ use crate::scrollsave::SavedChip;
 use crate::send_policy::{self, Facts, FileProblem, KeptFile, Origin, Refusal, Shown, Standing, Who};
 use crate::sends_kept::{self, Kept};
 use crate::session::Attempt;
+use crate::stuck_disk::Seen;
 use crate::terminal::{Sent, Trace};
 
 /// How many letters of the message the card shows: the first line of it.
@@ -79,10 +80,51 @@ pub(super) fn file_now(path: &str) -> Option<(u64, u64)> {
     Some((meta.len(), modified))
 }
 
-/// What a file is, to tell it from another file at the same path later.
+/// `file_now`, asked of the disk on a thread of its own and waited for `patience` (`stuck_disk::seen_in`): a file in a folder that does not answer is `Silent`, which is no file that is gone and none that has changed.
+/// `kind` says who asks: a frame that draws the card, a send, or a press each has a place of its own, so that a question that a frame left out for a slow folder does not turn the press away.
+fn file_seen(kind: &str, path: &str, patience: std::time::Duration) -> Seen {
+    let asked = path.to_string();
+    crate::stuck_disk::seen_in(kind, std::path::Path::new(path), patience, move || file_now(&asked))
+}
+
+/// What a file is, to tell it from another file at the same path later. A file whose folder did not answer in a blink is marked as one that was not known (`KeptFile`: no size and no time): the message goes
+/// out all the same, and only the place of the file is asked of it later.
 pub(super) fn file_mark(path: &str) -> KeptFile {
-    let (size, modified) = file_now(path).unwrap_or((0, 0));
+    let (size, modified) = match file_seen("mark", path, crate::stuck_disk::patience()) {
+        Seen::There { size, modified } => (size, modified),
+        Seen::Gone | Seen::Silent => (0, 0),
+    };
     KeptFile { path: path.to_string(), size, modified }
+}
+
+/// What the disk says now of each file that went with a message, asked one by one, each under the folder that holds it: a folder that does not answer holds back its own files for a blink and not the files of another.
+struct Looked<'a> {
+    marks: &'a [KeptFile],
+    /// The answer for each of `marks`, in their order.
+    seen: Vec<Seen>,
+}
+
+impl<'a> Looked<'a> {
+    /// Each of `marks` asked of the disk for a look of `kind` (`file_seen`), waiting `patience` for it.
+    fn of(marks: &'a [KeptFile], kind: &str, patience: std::time::Duration) -> Self {
+        Looked { marks, seen: marks.iter().map(|mark| file_seen(kind, &mark.path, patience)).collect() }
+    }
+
+    /// What `send_policy::files_problem` asks of the disk: the size and the time of the file at `path`, or none where the disk said that no file lies there. A file whose folder did not answer stands as it was marked:
+    /// a folder that is silent is no reason to say that a file is gone or has changed (`silent` says which did not answer).
+    fn stat(&self, path: &str) -> Option<(u64, u64)> {
+        let (mark, seen) = self.marks.iter().zip(&self.seen).find(|(mark, _)| mark.path == path)?;
+        match *seen {
+            Seen::There { size, modified } => Some((size, modified)),
+            Seen::Gone => None,
+            Seen::Silent => Some((mark.size, mark.modified)),
+        }
+    }
+
+    /// The first file whose folder did not answer.
+    fn silent(&self) -> Option<&str> {
+        self.marks.iter().zip(&self.seen).find(|(_, seen)| **seen == Seen::Silent).map(|(mark, _)| mark.path.as_str())
+    }
 }
 
 /// How many messages of the person's the Thread shows that the agent has been told. The row that the window put for what was said before the agent was up is the window's own until the
@@ -278,7 +320,10 @@ impl ChatView {
         }
         let facts = self.send_facts_of(cx);
         let mut again = true;
-        match send_policy::may_say_again(&sent.trace.who, now, facts, &sent.trace.marks, file_now) {
+        // The files that went with it are asked of the disk on threads of their own and waited for a blink, at every frame that draws the card: a folder that does not answer holds no frame. A file that it keeps
+        // stands as it was marked, and the press asks again and says so where the folder still does not answer (`unsent_say_again`).
+        let looked = Looked::of(&sent.trace.marks, "unsent", crate::stuck_disk::patience());
+        match send_policy::may_say_again(&sent.trace.who, now, facts, &sent.trace.marks, |path| looked.stat(path)) {
             Ok(()) => {}
             Err(Refusal::File(FileProblem::Missing(path))) => {
                 again = false;
@@ -412,7 +457,16 @@ impl ChatView {
         let now = self.who_now(cx);
         let Some(sent) = self.terminal.read(cx).sends().offered(&now).into_iter().find(|sent| sent.trace.id == id).cloned() else { return };
         let facts = self.send_facts_of(cx);
-        if send_policy::may_say_again(&sent.trace.who, &now, facts, &sent.trace.marks, file_now).is_err() {
+        // The files are asked again at the press, and a press waits longer than a frame does (`stuck_disk::patience_asked`). A file whose folder does not answer then is not known to be there as it was, so the words
+        // are not said again (they would not be known to be the message): the Thread says which file is not answering, and the card stays.
+        let looked = Looked::of(&sent.trace.marks, "unsent-asked", crate::stuck_disk::patience_asked());
+        if let Some(path) = looked.silent() {
+            let words = tr_f!("{shown} is not answering.", shown = file_name(path));
+            self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+            cx.notify();
+            return;
+        }
+        if send_policy::may_say_again(&sent.trace.who, &now, facts, &sent.trace.marks, |path| looked.stat(path)).is_err() {
             // The card is drawn again and says why it does not offer the press.
             cx.notify();
             return;

@@ -1102,6 +1102,8 @@ mod at_list_refresh;
 mod disk_looks;
 // The files that the words of a Thread name, on a folder that is slow and not silent: one moment is waited for it, the chips come when it has said, and typing and the wheel wait for none of it.
 mod links_responsive;
+// A draft whose file is in a folder that stops answering: the keys and the frames wait for none of it, nothing is said of a file that the disk did not say, and the words and the other files are kept.
+mod attachment_stall;
 mod shared_index;
 // Words typed on the page of a new pane that has no agent to give them to are kept in the field of the Thread.
 mod start_page_words;

@@ -1530,7 +1530,8 @@ impl ChatView {
                 self.terminal.update(cx, |terminal, cx| terminal.note(&not_attached_words(&name, tr!("its name is not text")), cx));
                 continue;
             };
-            let meta = match std::fs::metadata(path) {
+            // The disk is asked on a thread of its own and waited for a moment (`metadata_in_time`): a path in a folder that does not answer is one that `took too long`, and the files after it go on.
+            let meta = match metadata_in_time(path) {
                 Ok(meta) => meta,
                 Err(error) => {
                     let words = not_attached_words(&name, &crate::io_words::why_at(path, &error));
@@ -1727,11 +1728,12 @@ impl ChatView {
     /// Undo, when a chip was taken off the field and nothing else of the draft has changed since (no letter typed, no other chip put on, no message sent): the chip that was taken off last
     /// stands where it stood, and so, at the next Undo, the one before it, each in the place it had when it went. A chip is not a letter, so the field's own Undo does not know it, and a
     /// pasted text that was taken off by a stray Backspace would be gone for good. Whether the key was this one's: with nothing to put back, or a file that is not there any more, Undo is the
-    /// field's own, and what was taken off before that chip is let go of with it.
+    /// field's own, and what was taken off before that chip is let go of with it. The disk is asked on a thread of its own and waited for a blink (`stuck_disk::is_file_in`): a file that the disk says is not there is
+    /// not put back, and one in a folder that does not answer is: it is not known to be gone, and the chips of that folder that were never taken off stand in the row as well.
     pub(super) fn put_back_chip(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((at, file, left)) = self.detached.pop() else { return false };
         let now: Vec<&str> = self.files.iter().map(|file| file.path.as_str()).collect();
-        if now != left || !Path::new(&file.path).is_file() {
+        if now != left || crate::stuck_disk::is_file_in("undo", Path::new(&file.path)) == Some(false) {
             self.detached.clear();
             return false;
         }

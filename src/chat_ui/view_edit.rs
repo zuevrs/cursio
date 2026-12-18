@@ -610,7 +610,17 @@ impl ChatView {
         let (who, no_images) = self.terminal.read(cx).chat().map_or((String::new(), false), |log| (log.who.clone(), log.no_images));
         let mut added = false;
         for path in paths {
-            let (Some(text), Ok(meta)) = (path.to_str(), std::fs::metadata(path)) else { continue };
+            let Some(text) = path.to_str() else { continue };
+            // The disk is asked on a thread of its own and waited for a moment (`metadata_in_time`): a folder that does not answer is said so, and the files after it go on. Any other failure goes with nothing, as it did.
+            let meta = match metadata_in_time(path) {
+                Ok(meta) => meta,
+                Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+                    let words = not_attached_words(&called_in_words(path), &crate::io_words::why_at(path, &error));
+                    self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                    continue;
+                }
+                Err(_) => continue,
+            };
             if !meta.is_file() {
                 continue;
             }

@@ -875,6 +875,13 @@ fn count_lines(path: &Path, size: u64) -> Option<usize> {
     lines_in(&std::fs::read(path).ok()?)
 }
 
+/// `std::fs::metadata` for what a person asked for by hand (a drop, a pick, a paste, a draft that is put back), asked of the disk on a thread of its own and waited for a moment (`stuck_disk::asked_in`): a file in a folder
+/// that does not answer is a read that `took too long` (`io_words::why`), goes with nothing and says so, and the window goes on. A folder that has not answered is not asked again while the first question is out.
+fn metadata_in_time(path: &Path) -> std::io::Result<std::fs::Metadata> {
+    let asked = path.to_path_buf();
+    crate::stuck_disk::asked_in("attach", path, move || std::fs::metadata(&asked)).unwrap_or_else(|| Err(std::io::ErrorKind::TimedOut.into()))
+}
+
 /// How many of the messages that were sent the arrow up can bring back.
 const MOST_RECALLED: usize = 40;
 
