@@ -52,10 +52,15 @@ const MARK_DOT_ROOM: f32 = crate::design::rhythm::CONTROL + controls::SM;
 /// version, every one `MARK_SIZE` across (the picture in each is the 12 that a tile of 20 gives, bare since his A1085e) and a step of `MARK_STEP` from the one before, so that the gap between
 /// two pictures is one gap whatever the pictures are (their boxes overlap by 4 of 20, which leaves 4 points of air between the bare pictures: a disc never touches the ray of the next mark, as it
 /// did at a step of 13.5, and the edges fall on whole pixels at twice the size too), at most `MOST_MARKS` of them. After them stand words that say what the marks are for and how many
-/// (`tail_text`): `Update (3)` in the bar, the count alone in the foot of the list, which has less room (the word where its column has the room for it, `foot_word`).
+/// (`tail_text`): `Update (3)` in the bar, the count in the foot of the list, which has less room (the word where its column has the room for it, `foot_word`).
 pub(super) const MARK_SIZE: f32 = 20.0;
 pub(super) const MARK_STEP: f32 = 16.0;
 const MOST_MARKS: usize = 3;
+/// The sign of an update before the count where the chip has no word to say what the marks are for (`Shown::Count`): the arrow that the Updates page of Settings and the menus give an update
+/// (`assets::ARROW_DOWN`), small and a hair from the count. It takes the room of the last mark (`marks_drawn`), so the chip with it is no wider than the chip of the marks and a count was, from the
+/// second thing on, and nothing shifts when the pointer comes: the sign and the count are the chip's own and only their ink changes.
+const SIGN_SIZE: f32 = controls::ICON_SMALL;
+const SIGN_GAP: f32 = 2.0;
 /// The size of the words after the marks, in points: the medium weight of a loud word of the bar.
 const TAIL_SIZE: f32 = 12.5;
 /// What the chip has at each end, so that its words stand as the picture of a button of the bar does (a button is 28 across and its picture 16).
@@ -196,9 +201,13 @@ pub(super) fn mark_room_of(count: usize, shown: Shown) -> f32 {
     }
 }
 
-/// How many marks the chip draws for `count` newer things: all of them up to `MOST_MARKS`; the count after them says how many there are in all.
-pub(super) fn marks_drawn(count: usize) -> usize {
-    count.min(MOST_MARKS)
+/// How many marks the chip draws for `count` newer things in the form `shown`: all of them up to `MOST_MARKS`, and one fewer in the form with the count alone, where the sign of an update stands before
+/// the count in the room of the last mark (the first thing always keeps its own); the count says how many there are in all.
+pub(super) fn marks_drawn(count: usize, shown: Shown) -> usize {
+    match shown {
+        Shown::Count => count.min(MOST_MARKS).saturating_sub(1).max(1).min(count),
+        _ => count.min(MOST_MARKS),
+    }
 }
 
 /// How the mark is drawn, from what there is room for: the marks and the words `Update (3)` (`Word`: a window of `WORD_FROM` points and more, and a foot whose column has the room), the marks and the count
@@ -221,9 +230,10 @@ pub(super) fn tail_text(count: usize, shown: Shown) -> String {
 }
 
 /// The room that the words after the marks take, about (`rail::words_width`, counted by the kind of letter, a little over): the window is made before anything is drawn in it, and the bar and the
-/// foot keep this much for them. What is drawn is as wide as its words are.
+/// foot keep this much for them. What is drawn is as wide as its words are, and in the form with the count alone the sign of an update before it.
 fn tail_room(count: usize, shown: Shown) -> f32 {
-    crate::rail::words_width(&tail_text(count, shown), f64::from(TAIL_SIZE)).ceil() as f32
+    let words = crate::rail::words_width(&tail_text(count, shown), f64::from(TAIL_SIZE)).ceil() as f32;
+    if shown == Shown::Count { SIGN_SIZE + SIGN_GAP + words } else { words }
 }
 
 /// How wide the mark is for `count` newer things in the form `shown` (0 when nothing is drawn): the dot is a button of the bar's own size; the other forms are the padding at both ends, the marks (the first whole
@@ -235,7 +245,7 @@ pub(super) fn chip_width(count: usize, shown: Shown) -> f32 {
     if shown == Shown::Dot {
         return crate::design::rhythm::CONTROL;
     }
-    let drawn = marks_drawn(count);
+    let drawn = marks_drawn(count, shown);
     CHIP_PAD + MARK_SIZE + (drawn - 1) as f32 * MARK_STEP + controls::SM + tail_room(count, shown) + CHIP_PAD
 }
 
@@ -1037,7 +1047,7 @@ impl Workspace {
             button.child(widgets::dot(theme.done, 8.0))
         } else {
             let ink = if open { theme.text } else { theme.text_dim };
-            let drawn = marks_drawn(count);
+            let drawn = marks_drawn(count, shown);
             // The marks are bare pictures (`row_mark`), each in a box of one size that stands a step on from the one before, so their boxes lie over one another and their pictures, 12 points each, are one gap apart.
             let marks = div().relative().flex_none().w(px(MARK_SIZE + (drawn - 1) as f32 * MARK_STEP)).h(px(MARK_SIZE)).children(rows.iter().take(drawn).enumerate().map(|(at, row)| {
                 probe::named(row_mark(row, theme).absolute().top_0().left(px(at as f32 * MARK_STEP)), {
@@ -1046,17 +1056,23 @@ impl Workspace {
                 })
             }));
             // The words after the marks stand in the room that the bar was told they take (`tail_room`, a little over what they are), in the middle of it, so that the chip is as wide as the bar kept it
-            // and the little that is over is shared by both sides.
+            // and the little that is over is shared by both sides. Where the chip has no word (`Shown::Count`) the sign of an update stands before the count, in the same ink, so that the marks and a number
+            // read as what they are: the arrow is in the room of its own and never changes it, whatever the pointer does.
+            let sign = (shown == Shown::Count).then(|| probe::named(div().flex_none().child(glyph(assets::ARROW_DOWN, SIGN_SIZE, ink)), || "update-mark-sign".to_string()));
             let tail = probe::named(
                 div()
                     .flex_none()
                     .w(px(tail_room(count, shown)))
                     .ml(px(controls::SM))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(SIGN_GAP))
                     .whitespace_nowrap()
-                    .text_center()
                     .text_size(px(TAIL_SIZE))
                     .font_weight(crate::theme::medium())
                     .text_color(ink)
+                    .children(sign)
                     .child(SharedString::from(tail_text(count, shown))),
                 || "update-mark-word".to_string(),
             );
@@ -1737,24 +1753,46 @@ mod room_tests {
         assert_eq!(mark_room(2, 1440.0), mark_room_of(2, Shown::Word));
     }
 
-    /// What the chip asks of the bar is a mark for each thing, three at the most, and the words after them; it asks more for each mark and never less for a longer count, and nothing for no thing.
+    /// What the chip asks of the bar is a mark for each thing, three at the most (one fewer where the count has the sign of an update before it), and the words after them; it asks more for each mark and never
+    /// less for a longer count, and nothing for no thing. MENDED to the new fact: the form with the count alone draws one mark fewer (the first thing keeps its own), so "each of the first three things has a
+    /// mark of its own" is asked as "a thing asks more room exactly when it has a mark more".
     /// (The sizes themselves are no pin: the chip's pictures say how it looks.)
     #[test]
     fn the_chip_draws_three_marks_at_the_most_and_asks_the_room_of_what_it_draws() {
-        assert_eq!((chip_width(0, Shown::Word), chip_width(0, Shown::Count), chip_width(0, Shown::Dot), marks_drawn(0)), (0.0, 0.0, 0.0, 0));
-        assert_eq!((marks_drawn(1), marks_drawn(3), marks_drawn(4), marks_drawn(40)), (1, 3, 3, 3));
+        assert_eq!((chip_width(0, Shown::Word), chip_width(0, Shown::Count), chip_width(0, Shown::Dot), marks_drawn(0, Shown::Word)), (0.0, 0.0, 0.0, 0));
+        assert_eq!((marks_drawn(1, Shown::Word), marks_drawn(3, Shown::Word), marks_drawn(4, Shown::Word), marks_drawn(40, Shown::Word)), (1, 3, 3, 3));
+        assert_eq!((marks_drawn(0, Shown::Count), marks_drawn(1, Shown::Count), marks_drawn(2, Shown::Count), marks_drawn(3, Shown::Count), marks_drawn(40, Shown::Count)), (0, 1, 1, 2, 2));
         for shown in [Shown::Word, Shown::Count] {
             let widths: Vec<f32> = (1..=12).map(|count| chip_width(count, shown)).collect();
+            let last = (1..=12).find(|count| marks_drawn(*count, shown) == marks_drawn(usize::MAX, shown)).expect("a count that has every mark there is");
             assert!(widths.windows(2).all(|pair| pair[0] <= pair[1]), "{shown:?}: a thing more is never less room: {widths:?}");
-            assert!(widths[0] < widths[1] && widths[1] < widths[2], "{shown:?}: each of the first three things has a mark of its own: {widths:?}");
-            // Past the third thing no mark is drawn, and the count is the only thing that grows: by a digit at the most, from nine to ten.
-            assert!(widths[8] - widths[3] < 0.01, "{shown:?}: from the fourth thing to the ninth the chip is as wide as it was: {widths:?}");
+            for count in 2..=9 {
+                let more_room = widths[count - 1] > widths[count - 2] + 0.01;
+                assert_eq!(more_room, marks_drawn(count, shown) > marks_drawn(count - 1, shown), "{shown:?}: the {count}th thing asks more room when it has a mark: {widths:?}");
+            }
+            // Past the last mark none is drawn, and the count is the only thing that grows: by a digit at the most, from nine to ten.
+            assert!(widths[8] - widths[last - 1] < 0.01, "{shown:?}: from the last mark to the ninth thing the chip is as wide as it was: {widths:?}");
             assert!(widths[9] - widths[8] < 10.0, "{shown:?}: a count of two digits takes one digit more: {widths:?}");
         }
         assert!(chip_width(2, Shown::Count) < chip_width(2, Shown::Word), "the count alone asks less of its room than the word and the count");
         assert_eq!(chip_width(2, Shown::Dot), crate::design::rhythm::CONTROL, "the dot is a button of the bar's own size");
         assert_eq!(mark_room_of(3, Shown::Word), chip_width(3, Shown::Word) + controls::SM);
         assert_eq!(mark_room_of(3, Shown::Dot), MARK_DOT_ROOM);
+    }
+
+    /// The count alone has the sign of an update before it and, from the second thing on, no room more than it had: the sign has a room of its own in the words' box, and the chip that has it is no wider than the
+    /// chip of the marks and the count was (the foot of the usual column has no room to spare, so the sign takes the last mark's). The forms with the word or with no marks have no sign.
+    #[test]
+    fn the_count_alone_has_the_sign_of_an_update_in_the_room_of_the_last_mark() {
+        let count_room = |count: usize| crate::rail::words_width(&count.to_string(), f64::from(TAIL_SIZE)).ceil() as f32;
+        for count in [1usize, 2, 3, 4, 8, 9] {
+            assert!(tail_room(count, Shown::Count) >= SIGN_SIZE + SIGN_GAP + count_room(count), "{count}: the sign and the count each have room");
+        }
+        for count in [2usize, 3, 4, 8, 9] {
+            let before = CHIP_PAD + MARK_SIZE + (count.min(MOST_MARKS) - 1) as f32 * MARK_STEP + controls::SM + count_room(count) + CHIP_PAD;
+            assert!(chip_width(count, Shown::Count) <= before + 0.01, "{count}: no wider than the chip of the marks and the count: {} against {before}", chip_width(count, Shown::Count));
+        }
+        assert_eq!(tail_room(8, Shown::Word), crate::rail::words_width(&tail_text(8, Shown::Word), f64::from(TAIL_SIZE)).ceil() as f32, "the word has no sign in its room");
     }
 
     /// The words after the marks: `Update (3)`, for one thing too (the chip reads the same as it grows), or the count alone where the room is short.

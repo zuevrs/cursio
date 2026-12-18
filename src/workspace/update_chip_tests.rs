@@ -158,6 +158,27 @@ fn under_480_points_the_chip_is_the_green_dot_alone_and_has_no_marks_in_it(cx: &
     assert!(chip[0] + chip[2] <= search[0] && search[0] + search[2] <= more[0] && more[0] + more[2] <= 480.0, "{chip:?} {search:?} {more:?}");
 }
 
+/// The chip with the count alone has the sign of an update before the count, and two marks at the most, the sign standing in the room of the third: three marks and a bare number said nothing of what they
+/// were for. The sign stands in the box of the count's words, so what the pointer does to the chip moves nothing, and the chip with the word has none.
+#[gpui_kit::test]
+fn the_count_alone_has_the_sign_of_an_update_before_it_and_the_word_has_none(cx: &mut TestAppContext) {
+    let wide = update_notice::WORD_FROM;
+    {
+        let (_guard, handle, _, _) = open(cx, wide - 1.0, "chip-sign", record("", five()), true);
+        let all = boxes(cx, handle);
+        assert!(drawn(&all, "update-mark-claude") && drawn(&all, "update-mark-codex") && !drawn(&all, "update-mark-gemini"), "two marks at the most: {:?}", all.keys().collect::<Vec<_>>());
+        let (chip, codex, sign, word) = (all["update-mark"], all["update-mark-codex"], all["update-mark-sign"], all["update-mark-word"]);
+        // The box of the count is a little over its digits and the sign and the digits are centred in it, so the sign can stand a point or two out of its left end where the digits are the wider.
+        assert!(sign[0] >= word[0] - 2.0 && sign[0] + sign[2] <= word[0] + word[2], "the sign stands in the box of the count: {sign:?} {word:?}");
+        assert!(word[0] >= codex[0] + codex[2] && sign[0] + sign[2] <= chip[0] + chip[2], "after the marks and inside the chip: {codex:?} {sign:?} {chip:?}");
+        assert!(near(sign[1] + sign[3] / 2.0, chip[1] + chip[3] / 2.0), "in the middle of the chip's height: {sign:?} {chip:?}");
+        assert!(near(chip[2], update_notice::chip_width(5, Shown::Count)), "{chip:?}");
+    }
+    let (_guard, handle, _, _) = open(cx, wide, "chip-no-sign", record("", five()), true);
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-mark-sign"), "the word says what the marks are for: {:?}", all.keys().collect::<Vec<_>>());
+}
+
 /// The words of the chip (`Update (3)`) come with a window of `WORD_FROM` points: under it the marks have the count alone, which is the room the bar has to spare beside the clock, the strip's
 /// chip, the search and the menu.
 #[gpui_kit::test]

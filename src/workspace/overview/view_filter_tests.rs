@@ -175,6 +175,42 @@ fn a_computer_that_is_not_this_one_is_gone_for_a_board_that_has_one() {
     assert_eq!(elsewhere.gone(&seen.known), [(Facet::Computer, "laptop".to_string())]);
 }
 
+/// Two Computers on one set of cards (a Board has the cards of one Computer, so this is the rule alone, with the cards made up): a choice of one keeps its cards and takes the other's and this Mac's off, what there
+/// is to choose from counts the cards of each, a view that was kept with one of them comes back as it was, and a Computer that the cards do not name is let go of instead of emptying the Board.
+#[test]
+fn two_computers_on_one_set_of_cards_are_chosen_between_and_a_kept_choice_of_one_comes_back() {
+    use super::super::view_sets::{Saved, recall};
+    let (mut placed, mut facts) = five();
+    for (at, host) in [(0, "devbox"), (1, "devbox"), (2, "laptop"), (3, "laptop")] {
+        facts[at].as_mut().expect("a card of the five has its facts").computer = Some(host.to_string());
+    }
+    let computers = |names: &[&str]| View { computers: names.iter().map(|name| name.to_string()).collect(), ..View::default() };
+    assert_eq!(stay(&computers(&["devbox"]), &facts, &placed), [true, true, false, false, false], "the Computer that is chosen: the other's cards and the card of this Mac (it names none) are off");
+    assert_eq!(stay(&computers(&["devbox", "laptop"]), &facts, &placed), [true, true, true, true, false], "either of two");
+    let (_, whole) = lay_out_under(&View::default(), &facts, &mut placed, lay_out);
+    let known = whole.known;
+    let counted: Vec<(&str, usize)> = known.computers.iter().map(|value| (value.name.as_str(), value.cards)).collect();
+    assert_eq!(counted, [("devbox", 2), ("laptop", 2)], "each Computer is offered with its cards, and the card of this Mac counts for neither");
+    assert!(known.offers_choice());
+    // The cards that a choice takes off are marked in the cards it is given, so it is laid out over a set of its own.
+    let (mut own, _) = five();
+    let (laid, seen) = lay_out_under(&computers(&["laptop"]), &facts, &mut own, lay_out);
+    assert_eq!((laid.cards(), seen.hidden.cards), (2, 3), "what the other Computer and this Mac have is counted as taken off");
+    // A choice is let go of by the same press that made it, and the Board is whole again.
+    assert!(computers(&["devbox"]).toggled(Facet::Computer, "devbox").is_empty());
+    assert_eq!(stay(&computers(&["devbox"]).toggled(Facet::Computer, "devbox"), &facts, &placed), [true; 5]);
+    // A view kept with one of them comes back as it was while both are on the Board, and is let go of, said, where only the other is.
+    let kept = Saved::of("Devbox", &computers(&["devbox"]));
+    let back = recall(&kept, &known);
+    assert_eq!((back.view, back.gone), (computers(&["devbox"]), Vec::<String>::new()));
+    for facts in facts.iter_mut().flatten() {
+        facts.computer = Some("laptop".to_string());
+    }
+    let (_, alone) = lay_out_under(&View::default(), &facts, &mut placed, lay_out);
+    let back = recall(&kept, &alone.known);
+    assert_eq!((back.view.is_empty(), back.gone), (true, vec!["devbox".to_string()]), "the Board is not emptied by a Computer that is not on it, and it says so");
+}
+
 #[test]
 fn what_there_is_to_choose_from_counts_each_card_once_and_tells_two_projects_of_one_name_apart() {
     let (mut placed, mut facts) = five();

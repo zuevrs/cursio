@@ -51,6 +51,33 @@ fn a_tab_of_a_computer_says_its_name_in_its_card_and_a_tab_of_this_mac_says_none
     });
 }
 
+/// Two Computers, each with the window that the shell holds for it (the cards that a Board lays are its own window's, and the tabs of the other Computers reach only the sidebar's list): each Board has its own
+/// Computer to say and none to choose between, so the list of the view does not offer the kind in either, and the choice of the other Computer that a kept view carries is let go of and does not empty the Board.
+/// What is not tested here is a Board that lays the cards of both: there is none, and the choice between two Computers is `view_filter_tests`'.
+#[gpui_kit::test]
+fn the_board_of_each_of_two_computers_has_the_cards_of_that_computer_only_and_no_choice_between_them(cx: &mut TestAppContext) {
+    use super::super::view_filter::{Facet, View};
+    use super::super::view_menu::{Row, rows};
+    for (machine, expected) in [(Some("devbox"), vec![("devbox", 2)]), (Some("laptop"), vec![("laptop", 2)]), (None, Vec::new())] {
+        let opened = window_of(cx, machine);
+        open(cx, &opened);
+        opened.2.update(cx, |ws, cx| {
+            // What the Board has seen of its cards is written when it is laid out, which a drawing does and an opening alone does not.
+            let agents = ws.agents(cx);
+            let laid = ws.board_layout(&agents, cx);
+            assert_eq!(laid.cards(), 2, "{machine:?}: the two cards of this window");
+            let overview = ws.overview.as_ref().expect("the overview is open");
+            let seen = overview.seen.borrow();
+            let named: Vec<(&str, usize)> = seen.known.computers.iter().map(|value| (value.name.as_str(), value.cards)).collect();
+            assert_eq!(named, expected, "{machine:?}: the Computers that the cards of this Board name");
+            let listed = rows(&seen.known, &View::default(), &[]);
+            assert!(!listed.iter().any(|row| matches!(row, Row::Pick { facet: Facet::Computer, .. })), "{machine:?}: one Computer is nothing to choose between");
+            let other = View { computers: vec!["elsewhere".into()], ..View::default() };
+            assert!(other.effective(&seen.known).is_empty(), "{machine:?}: a Computer that is not on the Board is let go of, so the Board is not emptied by it");
+        });
+    }
+}
+
 #[gpui_kit::test]
 fn a_name_of_a_computer_that_is_nothing_but_blanks_is_no_name(cx: &mut TestAppContext) {
     let blank = window_of(cx, Some("   "));
