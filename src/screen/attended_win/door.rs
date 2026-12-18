@@ -1,0 +1,645 @@
+//! The Windows platform of the host: the door that the host drives when a person lends a Windows window.
+//!
+//! `attended::Live` lends a window through a `Platform`. On the Mac its door speaks the dialect that `link::Mac` writes and reads: the tree is an outline in a string, a look is
+//! told by its frame and generation, `show` and `act` name the element that a look found, and a refusal has the relay's words. This is the door that speaks that dialect for this
+//! adapter and nothing else: it puts the relay's requests into boundary version 1 (`handle`) and the adapter's answers back, and it keeps what the adapter cannot know of the host.
+//! It does not decide what may be done: whatever it lets through the adapter checks again, and where the two differ the refusal is the adapter's.
+//!
+//! What it holds, and nothing is served without it:
+//! - The person's yes. `arm` takes the thread, the lease, the window, whether the lease may act, and until when. A request of another thread, lease or window, of a generation
+//!   that is not the one `pick` named, of a scope that is not the window, or after the end of the time, is refused here and never reaches the adapter; a lease that was lent for
+//!   looking cannot act, whatever the adapter would do; nothing is served before `arm`, and nothing after `disarm`, `revoke` or a stop.
+//! - The generation. The host names a lease's generation once, when the window is picked, and a reply that names another one ends its lease. The adapter counts a new one at each
+//!   resume. The door keeps the host's word and the adapter's beside each other, and moves the adapter's only after a resume that the person allowed (`allow_resume`, once).
+//! - The tree that it told last. The controller finds an element by a look that carries a selector and the frame, before it points or acts; the door answers that look from the tree
+//!   it told, so that no second read is made between the look and the act and the frame that the host holds is the adapter's own.
+//! - Where the lease stands, for the host's `poll`: what the adapter said of its own lease in a refusal (held because the window left the front, ended because the program was
+//!   replaced) is the platform's `standing`.
+//!
+//! The relay's `act` is the act of what was found, and the adapter acts only on what it showed: the door shows the element and acts on it at once. The person's yes for that act is
+//! the host's (its policy asks before the request is made, and the lease must have been lent to act), and a pause or a stop that comes between the two is the adapter's to honour,
+//! as it does.
+
+use super::backend::{Backend, Process};
+use super::identity::Identity;
+use super::{ADAPTER, Adapter, handle, wire};
+use crate::screen::attended::{PausedBy, Picked, Platform, Standing};
+use crate::unpoisoned::Locked as _;
+use serde_json::{Map, Value, json};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
+
+/// The generation word of a lease that was just made. The host names a lease's generation when the window is picked, before any look; the adapter's first one is this
+/// (`Binding::generation_word`, counted from 1), and `arm` has the first look say so.
+pub(super) const FIRST_GENERATION: &str = "g1";
+
+/// What the door stands in front of: the adapter's boundary, and the two facts of the system that a pick and the person's time ask for.
+pub(super) trait Gate: Send + Sync {
+    /// One request of boundary version 1 in, one answer out.
+    fn call(&self, request: &Value) -> Value;
+
+    /// What the window with this number is, if the system knows it and the program that owns it.
+    fn name(&self, window: u32) -> Option<Named>;
+
+    /// Milliseconds, never going back.
+    fn now(&self) -> u64;
+}
+
+/// A window as a lease for it would name it, and as the person is told of it.
+pub(super) struct Named {
+    pub token: String,
+    pub app: String,
+    pub title: String,
+}
+
+impl<B: Backend> Adapter<B> {
+    /// What the window with this number is: its name for a lease, the program's name without its folder and `.exe`, and its title, made safe to say.
+    pub(super) fn named(&self, window: u32) -> Option<Named> {
+        let facts = self.backend.window(u64::from(window))?;
+        let Process::Alive(process) = self.backend.process(facts.pid) else { return None };
+        Some(Named { token: Identity::of(&facts, &process).token(), app: app_of(&process.image), title: wire::tidy(&facts.title) })
+    }
+}
+
+/// The shipped gate: the boundary of the adapter, which has no backend until one is wired, so that no window can be named and nothing is served.
+pub(super) struct Boundary;
+
+impl Gate for Boundary {
+    fn call(&self, request: &Value) -> Value {
+        handle(request)
+    }
+
+    fn name(&self, window: u32) -> Option<Named> {
+        ADAPTER.locked().named(window)
+    }
+
+    fn now(&self) -> u64 {
+        static START: OnceLock<Instant> = OnceLock::new();
+        u64::try_from(START.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+}
+
+/// Who is lent what, and until when: the person's yes as `arm` took it.
+#[derive(Clone)]
+struct Armed {
+    epoch: u64,
+    thread: String,
+    lease: String,
+    window: String,
+    /// The generation as the host holds it.
+    generation: String,
+    /// The generation as the adapter counts it now.
+    inside: String,
+    acts: bool,
+    until: u64,
+}
+
+/// An element of the tree that was told, as the door keeps it to find the element that a request names.
+#[derive(Clone)]
+struct Elem {
+    number: usize,
+    role: String,
+    name: String,
+    enabled: bool,
+    secure: bool,
+    actions: Vec<String>,
+}
+
+/// The tree that was told last, and the frame that the adapter gave it.
+struct Seen {
+    frame: String,
+    elements: Vec<Elem>,
+}
+
+struct Inner {
+    /// Counts the leases that were armed and let go of, so that what was started for one that was let go of changes nothing.
+    epoch: u64,
+    armed: Option<Armed>,
+    seen: Option<Seen>,
+    /// The person said go on, and no resume has used it.
+    allowed: bool,
+    standing: Standing,
+}
+
+/// The platform of the host for this adapter.
+pub(super) struct Door<G: Gate> {
+    gate: G,
+    inner: Mutex<Inner>,
+}
+
+impl<G: Gate> Door<G> {
+    pub(super) fn new(gate: G) -> Self {
+        Door { gate, inner: Mutex::new(Inner { epoch: 0, armed: None, seen: None, allowed: false, standing: Standing::Idle }) }
+    }
+
+    /// A request is for what the person lent, now: the door is armed, the lease is not ended or (but for a resume) held, the time is not over, and the thread, the lease, the
+    /// window, the scope and the generation are the ones that were lent. What is refused here never reaches the adapter.
+    fn vet(&self, request: &Map<String, Value>, resuming: bool) -> Result<Armed, Value> {
+        let (armed, standing) = {
+            let inner = self.inner.locked();
+            (inner.armed.clone(), inner.standing)
+        };
+        let Some(armed) = armed.filter(|_| standing != Standing::Revoked) else {
+            return Err(if standing == Standing::Revoked {
+                no("revoked", "the person took the lease back")
+            } else {
+                no("not_armed", "the person has not lent a window")
+            });
+        };
+        if self.gate.now() >= armed.until {
+            self.end(&armed, Standing::Revoked);
+            return Err(no("expired", "the time that the window was lent for is over"));
+        }
+        if matches!(standing, Standing::Paused(_)) && !resuming {
+            return Err(no("paused", "the work is held until the person hands it back"));
+        }
+        let said = |key: &str| request.get(key).and_then(Value::as_str);
+        if said("thread") != Some(armed.thread.as_str()) || said("lease") != Some(armed.lease.as_str()) || said("window") != Some(armed.window.as_str()) {
+            return Err(no("context_mismatch", "that is not the thread, the lease or the window that the person lent"));
+        }
+        if said("scope") != Some("window") {
+            return Err(no("scope", "a window was lent, and nothing wider"));
+        }
+        if request.get("generation").and_then(Value::as_str).is_some_and(|generation| generation != armed.generation) {
+            return Err(no("stale_frame", "that is not the generation of this lease"));
+        }
+        Ok(armed)
+    }
+
+    /// The request that the adapter is given for a lease: `extra` is what the operation takes besides the lease's own keys.
+    fn request(armed: &Armed, op: &str, extra: Value) -> Value {
+        let mut request = json!({
+            "v": 1, "op": op, "thread": armed.thread, "lease": armed.lease, "window": armed.window, "scope": "window", "generation": armed.inside,
+        });
+        if let (Some(request), Some(extra)) = (request.as_object_mut(), extra.as_object()) {
+            request.extend(extra.clone());
+        }
+        request
+    }
+
+    /// Ends what is armed: the adapter's lease is stopped, whatever it shows is dropped, and what the door holds is let go of. It does not wait for anything.
+    fn end(&self, armed: &Armed, standing: Standing) {
+        {
+            let mut inner = self.inner.locked();
+            if inner.epoch == armed.epoch {
+                inner.epoch += 1;
+                inner.armed = None;
+                inner.seen = None;
+                inner.allowed = false;
+                inner.standing = standing;
+            }
+        }
+        self.gate.call(&json!({ "v": 1, "op": "stop", "thread": armed.thread, "lease": armed.lease }));
+    }
+
+    /// The adapter's refusal, in the relay's words, and what it says of its own lease taken into where the lease stands.
+    fn refused(&self, armed: &Armed, reply: &Value) -> Value {
+        let evidence = reply.get("evidence");
+        let code = evidence.and_then(|evidence| evidence.get("code")).and_then(Value::as_str).unwrap_or_default();
+        let reason = reply.get("reason").and_then(Value::as_str).unwrap_or("the adapter did not do it");
+        let standing = match (evidence.and_then(|evidence| evidence.get("lease")).and_then(Value::as_str), code) {
+            (Some("revoked"), _) => Some(Standing::Revoked),
+            (Some("paused"), "paused") => Some(Standing::Paused(PausedBy::Asked)),
+            (Some("paused"), _) => Some(Standing::Paused(PausedBy::Focus)),
+            _ => None,
+        };
+        {
+            let mut inner = self.inner.locked();
+            if inner.epoch == armed.epoch {
+                if let Some(standing) = standing {
+                    inner.standing = standing;
+                }
+                // What the adapter did not take, or no longer stands by, is not what the next request may name.
+                if standing.is_some() || !matches!(word_of(code), "failed" | "no_element" | "ambiguous" | "secret_field" | "bad_request") {
+                    inner.seen = None;
+                }
+            }
+        }
+        // A window that is not in front, hidden or covered holds the lease: the relay has one word for a hold that the person did not ask for.
+        let word = match (standing, word_of(code)) {
+            (Some(Standing::Paused(_)), "failed") => "interrupted",
+            (_, word) => word,
+        };
+        no(word, reason)
+    }
+
+    /// The adapter speaks of another window or another generation than the one that was lent: the lease ends here and now.
+    fn unconfirmed(&self, armed: &Armed) -> Value {
+        self.end(armed, Standing::Revoked);
+        no("window_gone", "the adapter did not speak of the window that the person lent")
+    }
+
+    /// Whether an answer of the adapter is of the lent window, and of the generation that the adapter holds.
+    fn confirms(armed: &Armed, reply: &Value) -> bool {
+        let evidence = reply.get("evidence");
+        let said = |key: &str| evidence.and_then(|evidence| evidence.get(key)).and_then(Value::as_str);
+        said("window") == Some(armed.window.as_str()) && said("generation") == Some(armed.inside.as_str())
+    }
+
+    fn look(&self, request: &Map<String, Value>) -> Value {
+        let armed = match self.vet(request, false) {
+            Ok(armed) => armed,
+            Err(refusal) => return refusal,
+        };
+        if request.contains_key("selector") {
+            return self.find(request, &armed);
+        }
+        let reply = self.gate.call(&Self::request(&armed, "preview", json!({})));
+        if !is_ok(&reply) {
+            return self.refused(&armed, &reply);
+        }
+        if !Self::confirms(&armed, &reply) {
+            return self.unconfirmed(&armed);
+        }
+        let frame = reply.get("evidence").and_then(|evidence| evidence.get("frame")).and_then(Value::as_str);
+        let Some((frame, outline)) = frame.zip(reply.get("tree").and_then(outline_of)) else {
+            return no("failed", "the adapter's look has no frame, or a tree that the door cannot read");
+        };
+        {
+            let mut inner = self.inner.locked();
+            if inner.epoch == armed.epoch {
+                inner.seen = Some(Seen { frame: frame.to_string(), elements: outline.elements.clone() });
+            }
+        }
+        let evidence = json!({
+            "state": "running", "window": armed.window, "generation": armed.generation, "frame": frame, "app": outline.app, "title": outline.title,
+            "elements": outline.elements.len(),
+        });
+        json!({ "ok": true, "reason": "looked", "tree": outline.text, "evidence": evidence })
+    }
+
+    /// The look that finds an element (a selector with the frame of the tree): answered from the tree that was told, not from the window. The controller takes the answer for a
+    /// look only if it names the lease's generation and the frame that it asked about, and says what the element is.
+    fn find(&self, request: &Map<String, Value>, armed: &Armed) -> Value {
+        match self.found(request) {
+            Ok((elem, frame)) => {
+                let evidence = json!({ "state": "running", "window": armed.window, "generation": armed.generation, "frame": frame, "element": facts_of(&elem) });
+                json!({ "ok": true, "reason": "found", "evidence": evidence })
+            }
+            Err(refusal) => refusal,
+        }
+    }
+
+    /// The element that a request names, in the tree that was told last, if the request is about that tree.
+    fn found(&self, request: &Map<String, Value>) -> Result<(Elem, String), Value> {
+        let inner = self.inner.locked();
+        let Some(seen) = inner.seen.as_ref() else {
+            return Err(no("needs_lookup", "nothing is known of the window since the lease began or it last changed: look first"));
+        };
+        if request.get("frame").and_then(Value::as_str) != Some(seen.frame.as_str()) {
+            return Err(no("stale_frame", "that is not the tree that was told last: look again"));
+        }
+        let selector = request.get("selector").unwrap_or(&Value::Null);
+        select(seen, selector).map(|elem| (elem.clone(), seen.frame.clone()))
+    }
+
+    fn point(&self, request: &Map<String, Value>) -> Value {
+        let armed = match self.vet(request, false) {
+            Ok(armed) => armed,
+            Err(refusal) => return refusal,
+        };
+        let (elem, frame) = match self.found(request) {
+            Ok(found) => found,
+            Err(refusal) => return refusal,
+        };
+        if elem.secure {
+            return no("secret_field", "that field is typed by the person");
+        }
+        // What is shown is what the element can be asked to do, the plainest first; a field that is only written to has nothing to show.
+        let Some(action) = ["invoke", "toggle", "select", "expand", "collapse", "focus"].into_iter().find(|kind| elem.actions.iter().any(|have| have == kind)) else {
+            return no("failed", "that element has nothing to point at");
+        };
+        let reply = self.gate.call(&Self::request(&armed, "show", json!({ "frame": frame, "selector": { "ref": elem.number }, "action": { "kind": action } })));
+        if !is_ok(&reply) {
+            return self.refused(&armed, &reply);
+        }
+        // Pointing changes nothing in the window: the tree that was told is still the one to pick from, and the host keeps the frame of the reply.
+        let evidence = json!({
+            "state": "running", "window": armed.window, "generation": armed.generation, "frame": frame, "element": facts_of(&elem), "highlight": { "ref": elem.number },
+        });
+        json!({ "ok": true, "reason": "pointed", "evidence": evidence })
+    }
+
+    fn work(&self, request: &Map<String, Value>) -> Value {
+        let armed = match self.vet(request, false) {
+            Ok(armed) => armed,
+            Err(refusal) => return refusal,
+        };
+        if !armed.acts {
+            return no("view_only", "the window was lent to be looked at, and not to be worked");
+        }
+        if request.get("action").and_then(Value::as_str) != Some("press") {
+            return no("bad_request", "the door presses an element, and does nothing else");
+        }
+        let (elem, frame) = match self.found(request) {
+            Ok(found) => found,
+            Err(refusal) => return refusal,
+        };
+        if elem.secure {
+            return no("secret_field", "that field is typed by the person");
+        }
+        let both = json!({ "frame": frame, "selector": { "ref": elem.number }, "action": { "kind": "invoke" } });
+        let shown = self.gate.call(&Self::request(&armed, "show", both.clone()));
+        if !is_ok(&shown) {
+            return self.refused(&armed, &shown);
+        }
+        let done = self.gate.call(&Self::request(&armed, "act", both));
+        // Whatever came of it the window is not what the tree said, and the host holds no frame of it either.
+        {
+            let mut inner = self.inner.locked();
+            if inner.epoch == armed.epoch {
+                inner.seen = None;
+            }
+        }
+        if !is_ok(&done) {
+            return self.refused(&armed, &done);
+        }
+        let acted = json!({ "action": "press", "replay": false, "element": facts_of(&elem) });
+        let evidence = json!({ "state": "running", "window": armed.window, "generation": armed.generation, "element": facts_of(&elem), "acted": acted });
+        json!({ "ok": true, "reason": "pressed", "evidence": evidence })
+    }
+
+    /// A pause is not refused and does not ask who asks: whatever is armed is held, and whatever the adapter shows is dropped.
+    fn hold(&self) -> Value {
+        let armed = {
+            let mut inner = self.inner.locked();
+            inner.seen = None;
+            if inner.armed.is_some() && !matches!(inner.standing, Standing::Revoked | Standing::Paused(_)) {
+                inner.standing = Standing::Paused(PausedBy::Asked);
+            }
+            inner.armed.clone()
+        };
+        self.gate.call(&halt("pause", armed.as_ref()));
+        json!({ "ok": true, "reason": "paused", "evidence": { "state": "paused" } })
+    }
+
+    /// A stop is not refused either: the lease ends for good, here and in the adapter.
+    fn stop(&self) -> Value {
+        let armed = self.inner.locked().armed.clone();
+        match armed {
+            Some(armed) => self.end(&armed, Standing::Revoked),
+            None => {
+                self.gate.call(&halt("stop", None));
+            }
+        }
+        json!({ "ok": true, "reason": "stopped", "evidence": { "state": "stopped" } })
+    }
+
+    /// Hands a held lease back, once, if the person said go on. The host's generation stays what it was; the adapter's moves on.
+    fn resume(&self, request: &Map<String, Value>) -> Value {
+        let armed = match self.vet(request, true) {
+            Ok(armed) => armed,
+            Err(refusal) => return refusal,
+        };
+        if !std::mem::take(&mut self.inner.locked().allowed) {
+            return no("paused", "only the person hands a held lease back, and they have not said so");
+        }
+        let reply = self.gate.call(&Self::request(&armed, "resume", json!({})));
+        if !is_ok(&reply) {
+            return self.refused(&armed, &reply);
+        }
+        let Some(next) = reply.get("evidence").and_then(|evidence| evidence.get("generation")).and_then(Value::as_str) else {
+            return no("failed", "the adapter handed the lease back without a generation");
+        };
+        {
+            let mut inner = self.inner.locked();
+            if inner.epoch == armed.epoch {
+                if let Some(held) = inner.armed.as_mut() {
+                    held.inside = next.to_string();
+                }
+                inner.standing = Standing::Running;
+                inner.seen = None;
+            }
+        }
+        json!({ "ok": true, "reason": "went on", "evidence": { "state": "running", "window": armed.window, "generation": armed.generation } })
+    }
+}
+
+impl<G: Gate> Platform for Door<G> {
+    fn call(&self, request: &Value) -> Value {
+        let Some(request) = request.as_object() else { return no("bad_request", "a request is an object") };
+        let op = request.get("op").and_then(Value::as_str);
+        // As in the adapter, a pause or a stop is read first and loosely: no request can be made that does not end the work, and that the work does not stop for.
+        match op {
+            Some("pause") => return self.hold(),
+            Some("stop") => return self.stop(),
+            _ => {}
+        }
+        if request.get("v").and_then(Value::as_u64) != Some(1) {
+            return no("bad_request", "this door speaks version 1");
+        }
+        match op {
+            Some("preview") => self.look(request),
+            Some("show") => self.point(request),
+            Some("act") => self.work(request),
+            Some("resume") => self.resume(request),
+            _ => no("bad_request", "the door looks, points, presses, holds, stops and hands back, and does nothing else"),
+        }
+    }
+
+    fn pick(&self, window: u32) -> Result<Picked, String> {
+        let named = self.gate.name(window).ok_or_else(|| "that is not a window that a program of this user has open".to_string())?;
+        Ok(Picked { window: named.token, generation: FIRST_GENERATION.to_string(), app: named.app, title: named.title })
+    }
+
+    fn arm(&self, thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Result<(), String> {
+        if thread.is_empty() || lease.is_empty() || seconds == 0 {
+            return Err("a lease is for a thread, and for some time".to_string());
+        }
+        // One lease at a time: what was armed before is let go of.
+        let before = self.inner.locked().armed.clone();
+        if let Some(before) = before {
+            self.end(&before, Standing::Idle);
+        }
+        let epoch = {
+            let mut inner = self.inner.locked();
+            inner.epoch += 1;
+            (inner.seen, inner.allowed, inner.standing) = (None, false, Standing::Idle);
+            inner.epoch
+        };
+        let stopped = |why: &str| {
+            self.gate.call(&json!({ "v": 1, "op": "stop", "thread": thread, "lease": lease }));
+            Err(why.to_string())
+        };
+        // The first look makes the adapter's lease, and proves that it is for the window that was picked, with the generation that was named.
+        let first = self.gate.call(&json!({ "v": 1, "op": "preview", "thread": thread, "lease": lease, "window": picked.window, "scope": "window" }));
+        if !is_ok(&first) {
+            let why = first.get("reason").and_then(Value::as_str).unwrap_or("the adapter did not look at the window");
+            return stopped(why);
+        }
+        let said = |key: &str| first.get("evidence").and_then(|evidence| evidence.get(key)).and_then(Value::as_str);
+        if said("window") != Some(picked.window.as_str()) || said("generation") != Some(picked.generation.as_str()) {
+            return stopped("the adapter's lease is not for the window that was picked, or not of the generation that was named");
+        }
+        let until = self.gate.now().saturating_add(seconds.saturating_mul(1000));
+        {
+            let mut inner = self.inner.locked();
+            if inner.epoch != epoch {
+                drop(inner);
+                return stopped("the person took the lease back while it was being made");
+            }
+            inner.armed = Some(Armed {
+                epoch,
+                thread: thread.to_string(),
+                lease: lease.to_string(),
+                window: picked.window.clone(),
+                generation: picked.generation.clone(),
+                inside: picked.generation.clone(),
+                acts,
+                until,
+            });
+            inner.standing = Standing::Running;
+        }
+        Ok(())
+    }
+
+    fn disarm(&self) {
+        self.let_go(Standing::Idle);
+    }
+
+    fn revoke(&self) {
+        self.let_go(Standing::Revoked);
+    }
+
+    fn allow_resume(&self) {
+        let mut inner = self.inner.locked();
+        inner.allowed = inner.armed.is_some() && matches!(inner.standing, Standing::Paused(_));
+    }
+
+    fn standing(&self) -> Standing {
+        self.inner.locked().standing
+    }
+}
+
+impl<G: Gate> Door<G> {
+    /// The end of the lease, by the person or by the host: nothing that was armed or shown outlives it, and the adapter is asked to stop all that it holds, armed or not.
+    fn let_go(&self, standing: Standing) {
+        let armed = {
+            let mut inner = self.inner.locked();
+            inner.epoch += 1;
+            (inner.seen, inner.allowed, inner.standing) = (None, false, standing);
+            inner.armed.take()
+        };
+        self.gate.call(&halt("stop", armed.as_ref()));
+    }
+}
+
+fn is_ok(reply: &Value) -> bool {
+    reply.get("ok").and_then(Value::as_bool) == Some(true)
+}
+
+/// A refusal, as the relay reads one: the word to branch on is `evidence.code`.
+fn no(code: &str, reason: &str) -> Value {
+    json!({ "ok": false, "reason": reason, "evidence": { "code": code } })
+}
+
+/// A pause or a stop for the lease that is armed, or for all if none is.
+fn halt(op: &str, armed: Option<&Armed>) -> Value {
+    match armed {
+        Some(armed) => json!({ "v": 1, "op": op, "thread": armed.thread, "lease": armed.lease }),
+        None => json!({ "v": 1, "op": op }),
+    }
+}
+
+/// The relay's word for a code of the adapter. What the relay has no word for is `failed`, and the adapter's own words, which are the reason, say the rest.
+fn word_of(code: &str) -> &'static str {
+    match code {
+        "bad_request" | "bad_version" | "bad_op" | "bad_action" | "bad_scope" | "bad_selector" | "bad_token" => "bad_request",
+        "no_lease" => "not_armed",
+        "too_many_leases" => "busy",
+        "lease_other_thread" | "lease_other_window" | "lease_other_display" | "scope_mismatch" | "mode_mismatch" => "context_mismatch",
+        "view_only" => "view_only",
+        "paused" => "paused",
+        "halted" => "interrupted",
+        "revoked" => "revoked",
+        // The window is not the one that was lent, or is not there: the host ends its lease on this word.
+        "window_gone" | "process_gone" | "process_replaced" | "window_reused" | "not_top_level" | "display_gone" => "window_gone",
+        "ambiguous" => "ambiguous",
+        "own_window" => "own_window",
+        // The tree that the request is about is not the window's now: look again.
+        "stale_frame" | "stale_generation" | "expired" | "not_shown" => "stale_frame",
+        "display_changed" => "display_changed",
+        "element_changed" | "element_gone" => "tree_mismatch",
+        "not_found" | "offscreen_element" => "no_element",
+        "password" => "secret_field",
+        _ => "failed",
+    }
+}
+
+/// The name of a program without its folder and its `.exe`: what the host's guard knows Cursio's own window by.
+fn app_of(image: &str) -> String {
+    let name = wire::tidy(image);
+    let name = name.rsplit(['\\', '/']).next().unwrap_or_default();
+    let stem = match name.len().checked_sub(4).filter(|at| name.is_char_boundary(*at)) {
+        Some(at) if name[at..].eq_ignore_ascii_case(".exe") => &name[..at],
+        _ => name,
+    };
+    stem.to_string()
+}
+
+fn facts_of(elem: &Elem) -> Value {
+    json!({ "ref": elem.number, "role": elem.role, "label": elem.name, "enabled": elem.enabled, "secure": elem.secure })
+}
+
+/// The element that a selector names in a tree that was told: by its number, or by its role and its label (`nth` of several, from 0).
+fn select<'a>(seen: &'a Seen, selector: &Value) -> Result<&'a Elem, Value> {
+    let none = || no("no_element", "no element of the tree that was told is like that");
+    if let Some(number) = selector.get("ref") {
+        let number = number.as_u64().or_else(|| number.as_str().and_then(|word| word.parse().ok())).and_then(|number| usize::try_from(number).ok());
+        return number.and_then(|number| seen.elements.iter().find(|elem| elem.number == number)).ok_or_else(none);
+    }
+    let (Some(role), Some(label)) = (selector.get("role").and_then(Value::as_str), selector.get("label").and_then(Value::as_str)) else {
+        return Err(no("bad_request", "an element is named by its number, or by its role and its label"));
+    };
+    let like: Vec<&Elem> = seen.elements.iter().filter(|elem| elem.role.eq_ignore_ascii_case(role) && elem.name == label).collect();
+    match (selector.get("nth").and_then(Value::as_u64), like.as_slice()) {
+        (_, []) => Err(none()),
+        (Some(nth), like) => usize::try_from(nth).ok().and_then(|nth| like.get(nth).copied()).ok_or_else(none),
+        (None, [one]) => Ok(one),
+        (None, many) => Err(no("ambiguous", &format!("{} elements of the tree are like that: say which, from 0", many.len()))),
+    }
+}
+
+/// The tree that the adapter told, as the lines that the relay reads, and the elements that go with them.
+struct Outline {
+    text: String,
+    elements: Vec<Elem>,
+    app: String,
+    title: String,
+}
+
+/// One element to a line, two spaces for each level: `[12] Button "Save" enabled`. A field that holds a secret is a `SecureTextField` and has no value; text is quoted, a quote in
+/// it is written `\"`, and a backslash is a slash, for the outline does not double one and a label that ends in one would never close.
+fn outline_of(tree: &Value) -> Option<Outline> {
+    let window = tree.get("window")?;
+    let said = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let quoted = |text: &str| text.replace('\\', "/").replace('"', "\\\"");
+    let (mut lines, mut elements) = (Vec::new(), Vec::new());
+    for item in tree.get("elements")?.as_array()? {
+        let number = usize::try_from(item.get("ref")?.as_u64()?).ok()?;
+        let depth = usize::try_from(item.get("depth")?.as_u64()?).ok()?;
+        let flag = |key: &str| item.get(key).and_then(Value::as_bool).unwrap_or(false);
+        let secure = flag("secure");
+        // One word, for the line is read by its spaces.
+        let role = if secure { "SecureTextField".to_string() } else { said(item, "role").split_whitespace().collect::<Vec<_>>().join("_") };
+        let role = if role.is_empty() { "Unknown".to_string() } else { role };
+        let name = said(item, "name");
+        let mut line = format!("{}[{number}] {role}", "  ".repeat(depth));
+        if !name.is_empty() {
+            line.push_str(&format!(" \"{}\"", quoted(&name)));
+        }
+        if let Some(value) = item.get("value").and_then(Value::as_str).filter(|_| !secure) {
+            line.push_str(&format!(" = \"{}\"", quoted(value)));
+        }
+        let enabled = !flag("disabled");
+        line.push_str(if enabled { " enabled" } else { " disabled" });
+        lines.push(line);
+        let actions = item.get("actions").and_then(Value::as_array).map(|actions| actions.iter().filter_map(|action| action.as_str().map(str::to_string)).collect());
+        elements.push(Elem { number, role, name, enabled, secure, actions: actions.unwrap_or_default() });
+    }
+    let left_out = ["omitted", "foreign"].iter().filter_map(|key| tree.get(key).and_then(Value::as_u64)).sum::<u64>();
+    if left_out > 0 {
+        lines.push(format!("... ({left_out} more elements left out)"));
+    }
+    Some(Outline { text: lines.join("\n"), elements, app: app_of(&said(window, "app")), title: said(window, "title") })
+}

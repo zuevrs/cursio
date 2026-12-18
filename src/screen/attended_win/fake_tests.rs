@@ -108,9 +108,9 @@ pub(super) fn mail_tree() -> Snapshot {
 }
 
 /// What a test does to the world after a tree was read: the world and the number of the read.
-pub(super) type OnRead = Box<dyn FnMut(&mut Fake, usize)>;
+pub(super) type OnRead = Box<dyn FnMut(&mut Fake, usize) + Send>;
 /// What a test does to the world in the instant before a call is made.
-pub(super) type BeforePerform = Box<dyn FnOnce(&mut Fake)>;
+pub(super) type BeforePerform = Box<dyn FnOnce(&mut Fake) + Send>;
 /// A rule that every call on an element is held to: the world as it is, the window, the element, the call; what is wrong with it, if anything.
 pub(super) type Guard = fn(&Fake, Hwnd, &[i32], &Do) -> Option<String>;
 

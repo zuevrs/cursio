@@ -41,9 +41,17 @@
 //! for a display can neither be moved onto a window nor do anything, and a lease for a window can not be widened to its display.
 //!
 //! Until a backend is wired the adapter has nothing behind it, and every request but a pause or a stop is refused with `unwired`.
+//!
+//! # The host's door
+//!
+//! The host does not speak this boundary: it drives a `Platform`, and its relay puts the controller's requests into the dialect of the Mac's adapter (the tree is an outline, a
+//! look is found by its frame, the words of a refusal are the relay's). [`door`] is the `Platform` for this adapter: it takes that dialect, holds the person's yes (thread, lease,
+//! window, whether the lease may act, until when) and the generation that the host names, and answers from this boundary. It decides nothing that the adapter does not, and
+//! is not wired to the app until a backend is.
 
 mod backend;
 mod display;
+mod door;
 mod geometry;
 mod identity;
 mod lookup;
@@ -53,6 +61,8 @@ mod protect;
 mod revoke;
 mod wire;
 
+#[cfg(test)]
+mod door_tests;
 #[cfg(test)]
 mod fake_tests;
 #[cfg(test)]
