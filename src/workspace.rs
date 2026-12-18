@@ -1734,6 +1734,9 @@ mod quote_source_window_tests;
 // The commands `Change light theme...` and `Change dark theme...`: a look picked for one side of the pair, written as that side only (b3360).
 #[cfg(all(test, feature = "offscreen"))]
 mod look_pair_commands_tests;
+// A look that the editor of a colour scheme wrote: a window that follows the system keeps it for the side of its kind, any other window wears it.
+#[cfg(all(test, feature = "offscreen"))]
+mod look_save_tests;
 // The panes of a tab as rows under it in the list (`b3340`): the chevron that opens them, a press on a line, its close cross, the card, the row that is shut again.
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_well_tests;

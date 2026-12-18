@@ -6,6 +6,7 @@
 //! tones as the real window has (the Ground it stands on, the pane that is a card on it, the tab that is raised), solid, so that a
 //! picture cannot say what the window does not look like.
 
+use super::theme_carousel::Tries;
 use super::*;
 use crate::theme::{mix, to_hsla};
 use gpui_kit::{Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _, img, relative};
@@ -204,12 +205,14 @@ impl SettingsView {
             Pick::Theme(choice) => Some(*choice),
             _ => None,
         };
-        self.preset_stop(id, group, at, chosen, true, try_as, None, picture, cx)
+        self.preset_stop(id, group, at, chosen, true, try_as, None, None, picture, cx)
     }
 
     /// `preset`, and whether the card is a stop of the Tab key, and which look the window is asked to wear while the pointer is on the card (`try_as`: a card of the theme says its own
     /// choice, a card of a strip of looks says the look it shows, whatever it writes when it is pressed; none for a card that is no look). A row of a few cards makes each a stop; a
     /// strip of a few dozen (the strips of looks, b3478) makes only one a stop, as a row of segments does, and the arrows go from that one to the others, which a press or an arrow key still reaches.
+    /// `keys_try` is given by the cards of a strip of looks: an arrow key goes to the next card and shows its look on the window as the pointer does, and keeps nothing (a press, Enter or Space keeps it, Escape
+    /// puts the window back); a row of cards that are no looks (`None`) chooses the card an arrow goes to, as a row of segments does.
     /// `max_w` is the most the card may be wide: a card in a strip of looks is never wider than its place in the strip, so a name of wide letters is cut by the card and not grown over its neighbours.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn preset_stop(
@@ -220,6 +223,7 @@ impl SettingsView {
         chosen: bool,
         tab_stop: bool,
         try_as: Option<ThemeChoice>,
+        keys_try: Option<Tries>,
         max_w: Option<f32>,
         picture: Div,
         cx: &mut Context<Self>,
@@ -245,18 +249,29 @@ impl SettingsView {
                         this.pick(keyed.clone(), cx);
                         cx.stop_propagation();
                     } else if let Some(to) = keys::choice_key(key, at, row.len(), event.is_held) {
-                        // The card that the key goes to is chosen and has the keyboard; a key that goes nowhere is still the row's, so
-                        // that it does not go on to turn the page.
+                        // The card that the key goes to has the keyboard, and is chosen, or, in a strip of looks, is only shown on the window and
+                        // brought into view; a key that goes nowhere is still the row's, so that it does not go on to turn the page.
                         if to != at {
                             let (next, pick) = &row[to];
-                            this.pick(pick.clone(), cx);
+                            match &keys_try {
+                                Some(tries) => {
+                                    this.try_look(Some(tries.looks[to]), cx);
+                                    this.carousel_of(tries.mode).reveal(to, tries.looks.len());
+                                }
+                                None => this.pick(pick.clone(), cx),
+                            }
                             let handle = this.stop(next, cx);
                             window.focus(&handle, cx);
                         }
                         cx.stop_propagation();
                     }
                 }))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
+                // Enter and Space are the key handler's above: the click that the toolkit makes of them when the key is let go would pick the card a second time.
+                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                    if !event.is_keyboard() {
+                        this.pick(pick.clone(), cx);
+                    }
+                }))
                 .when_some(hover, |card, hover| card.on_hover(hover))
                 .when(ring, move |card| card.child(super::keys::ring_over(&theme, Form::Control.corner()))),
             move || name.clone(),

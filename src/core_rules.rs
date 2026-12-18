@@ -116,7 +116,7 @@ const WINDOW: &[&str] = &[
     "text_memo",
     "theme", "theme_editor_ui", "this_computer", "thread_title", "thumb", "tray",
     "tsp_cards_view", "tsp_view", "uninstall", "update_tried", "version_info", "view", "voice", "welcome_ui", "wheel", "while_away", "whole_letters", "widgets",
-    "window_capture", "windows", "words_running", "work_motion", "workspace",
+    "window_capture", "window_spots", "windows", "words_running", "work_motion", "workspace",
 ];
 
 /// What a finding is about; each kind has its own rows in `ALLOWED`.

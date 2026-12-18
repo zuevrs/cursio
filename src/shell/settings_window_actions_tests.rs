@@ -2,7 +2,7 @@
 //! that shows its result there leaves the settings window where it is and brings the first window forward (`Shell::show_in_main`); asked from the sheet of Customize, which covers the first
 //! window, it puts the sheet away first. Where each of the twelve is tried:
 //! - `CustomizeButtons`, `OpenMachine`, `StartChat`, `TypeInNewTab`, `SetUpComputer` and `OpenAgentSheet`: here, in the windows, with stand-ins that start nothing;
-//! - `OpenCustomize` and `OpenCustomizeFor`: `workspace::customize_doors_tests`; `ChooseScene`: `shell::scene_tests`; `EditLook` and `NewLook`: `shell::theme_editor_tests`;
+//! - `OpenCustomize` and `OpenCustomizeFor`: `workspace::customize_doors_tests`; `ChooseScene`: `shell::scene_tests`; `EditLook`, `NewLook` and `ReviewLook`: `shell::theme_editor_tests`;
 //! - `PointAtScreen`, `OpenPath`, `Plugin(New)` and `Import` would frame the screen, open a file, start a chat or read the files of other terminals: they are tried by the source of their arms
 //!   (`the_arms_that_show_something_in_the_first_window_bring_it_forward_first`);
 //! - `QuitAndEnd` and `EndAndOpenAgain` would quit the program. They are the yes of a question that a row of the settings put, so nothing is said in the first window and it does not come forward
@@ -177,6 +177,7 @@ fn the_arms_that_show_something_in_the_first_window_bring_it_forward_first() {
         "Import",
         "EditLook",
         "NewLook",
+        "ReviewLook",
         "Plugin",
     ] {
         let arm = arm_of(source, name);

@@ -1317,11 +1317,13 @@ pub fn forget_spoken() {
 /// and filled with that colour only in its confirm step, the press after the first, where the words say what the next press
 /// does. What the first press does is for the caller to add (it asks; it does not do).
 pub fn destructive_button(id: impl Into<ElementId>, label: &'static str, confirming: bool, theme: Theme) -> Button {
-    if confirming {
+    let button = if confirming {
         widgets::button(id, label, widgets::Kind::Secondary, theme).danger()
     } else {
         widgets::button(id, label, widgets::Kind::Secondary, theme).text_color(theme.danger)
-    }
+    };
+    // The red of an act that cannot be taken back is no colour of the look: the sheet that edits a look says so where it is pressed (`window_spots`).
+    button.children(crate::window_spots::mark_button(crate::theme::custom::spots::Owner::Kept))
 }
 
 // ---- the field ---------------------------------------------------------------------------------------------------------

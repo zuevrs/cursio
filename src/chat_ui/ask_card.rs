@@ -183,6 +183,8 @@ pub(super) fn frame(theme: Theme, id: u64) -> Stateful<Div> {
         .bg(ground(theme))
         .shadow(design::CARD.shadow.of(&theme))
         .edged(ring(theme))
+        // A question that asks for permission keeps its colours whatever the look is: the sheet that edits a look says so where it is pressed (`window_spots`).
+        .children(crate::window_spots::mark(crate::theme::custom::spots::Owner::Kept))
 }
 
 // ---- what the card is told ------------------------------------------------------------------

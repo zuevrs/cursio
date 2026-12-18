@@ -23,6 +23,7 @@ pub mod delete;
 pub mod edit;
 pub mod pick;
 pub mod save;
+pub mod spots;
 
 // The editor's own check of "a scheme called that" holds two names up one against the other by the fold of every place that looks for a person's words.
 #[cfg(test)]

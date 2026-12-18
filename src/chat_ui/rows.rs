@@ -2711,6 +2711,8 @@ pub(super) fn details_placed(
                 .children(cells.into_iter().flatten())
                 .child(div().w(px(S3)).flex_none().text_color(sign).when(!matches!(line, Detail::Output(_)), |this| this.child(mark)))
                 .child(div().when(slides, |this| this.flex_none().whitespace_nowrap()).when(!slides, |this| this.flex_1().min_w_0().when(!wrap, |this| this.truncate())).child(body))
+                // What was added and what was taken away keep their colours whatever the look is (`window_spots`).
+                .children(fill.and_then(|_| crate::window_spots::mark(crate::theme::custom::spots::Owner::Kept)))
     };
     // The rows go into blocks: a run of the lines that were printed is one block with its rule, every other row (a head, a line added or taken away, a
     // gap) stands by itself.

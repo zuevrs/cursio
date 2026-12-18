@@ -141,6 +141,8 @@ fn a_press_on_a_card_picks_that_look_for_its_mode_and_a_look_that_is_worn_is_bro
     assert_eq!(standing(cx, &view, Appearance::Dark).0, 1, "a strip that was taken by hand is not pulled back to the look worn");
 }
 
+// MENDED to the new fact: an arrow key from the card of a strip used to PICK the card it came to, as in a row of segments. In a strip of looks it now shows that look on the window and picks
+// nothing (`theme_carousel_try.rs`), and Enter keeps it. The stops of the Tab key are as they were.
 #[gpui_kit::test]
 fn the_tab_key_stops_on_one_card_of_each_strip_and_the_arrows_go_on_from_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
@@ -156,10 +158,12 @@ fn the_tab_key_stops_on_one_card_of_each_strip_and_the_arrows_go_on_from_it(cx: 
     // The look that a mode wears is the stop of its strip: with the file silent, Cursio's own look of each.
     let (light_stop, dark_stop) = (card_name(light[0].label), card_name(dark[0].label));
     assert_eq!(in_strips, [&light_stop, &dark_stop].into_iter().collect(), "one card of each strip is a stop, and not {} of them: {stops:?}", light.len() + dark.len());
-    // From that card the arrows go to the next and pick it, as in a row of segments, and the keyboard goes with the pick.
+    // From that card the arrows go to the next and show it on the window, and the keyboard goes with them; Enter keeps the look that is shown.
     assert!(tab_to(cx, handle, &view, &dark_stop, 140), "Tab comes to the card of the Dark strip");
     tap(cx, handle, "right");
     assert_eq!(keyboard_is(cx, &view).0, card_name(dark[1].label));
+    assert!(picked.borrow().is_empty(), "an arrow only shows the look it comes to: {:?}", picked.borrow());
+    tap(cx, handle, "enter");
     assert_eq!(*picked.borrow(), [dark[1].pick.clone()]);
 }
 

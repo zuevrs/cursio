@@ -976,10 +976,14 @@ mod sheet_rows;
 mod display_p3_row;
 // The row `Import theme` of the Appearance page: a button for the file panel, and what a file that is chosen comes to (b3521).
 mod theme_import_row;
+// A theme of VS Code chosen on `Import theme` is handed to the window to be looked at and nothing is written; an answer of the file panel for an earlier press is not read.
+mod theme_import_review;
 // The red line that says a change could not be made: under the head of the page and above its rows.
 mod problem_line;
 // The row `Color schemes` of the Appearance page: a strip of cards, a pocket for each page, and what a press on either comes to (b3478).
 mod theme_carousel_row;
+// The keys of a strip of looks: an arrow shows the look on the window and picks nothing, Enter keeps it, Escape or another page puts the window back.
+mod theme_carousel_try;
 // The banner at the top of the Keyboard page while the file's keys have a problem (b3525): the title counts, the words name the slip, the link opens the file.
 mod banner;
 // The caption under the row `Animation style` (b3447): the row says that animation is disabled while the style is Off or the window moves less, and the search's copy says the same.

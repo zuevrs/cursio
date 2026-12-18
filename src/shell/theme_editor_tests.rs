@@ -220,3 +220,70 @@ fn a_pair_that_is_hard_to_read_is_told_and_worn_all_the_same(cx: &mut TestAppCon
     let words = said(cx, &o);
     assert!(words.contains("hard to read: no") && !words.contains("worry:"), "{words}");
 }
+
+/// A theme of VS Code as the marketplace has them: a comment, a comma before a bracket, and keys that a look has no place for.
+const MOONLIT: &str = r##"
+// A dark theme of the VS Code kind.
+{
+    "name": "Moonlit",
+    "type": "dark",
+    "colors": {
+        "editor.background": "#1f1f1f",
+        "editor.foreground": "#cccccc",
+        "textLink.foreground": "#4daafc",
+        "terminal.ansiRed": "#f14c4c",
+        "activityBar.background": "#181818",
+    },
+}
+"##;
+
+fn moonlit() -> crate::import::vscode::Reading {
+    crate::import::vscode::read(MOONLIT, "moonlit").expect("a theme that reads")
+}
+
+#[gpui_kit::test]
+fn a_theme_of_vs_code_is_worn_by_the_window_while_its_sheet_is_open_and_closing_it_puts_the_look_back(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    let before = worn(cx, &o);
+    ask(cx, &o, |shell, window, cx| shell.open_theme_review(moonlit(), window, cx));
+    assert!(the_sheet(cx, &o).is_some(), "the sheet is open over the window");
+    assert_eq!(worn(cx, &o), (TRYING_ID, rgb(0x1f, 0x1f, 0x1f)), "the window wears the colours of the file before anything is kept");
+    let words = said(cx, &o);
+    assert!(words.contains("name: Moonlit") && words.contains("review: Colors read from the file: 4 of 21"), "{words}");
+    // Not accepted: the sheet is put away, and the window is in the look it wore, which a save of the settings would still write.
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert!(the_sheet(cx, &o).is_none());
+    assert_eq!(worn(cx, &o), before, "the window is in the look it wore");
+    let kept = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).kept_look().id);
+    assert_eq!(kept, "nord");
+}
+
+#[gpui_kit::test]
+fn a_theme_of_vs_code_does_not_take_the_place_of_a_sheet_that_is_open_and_the_settings_say_why(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(false, window, cx));
+    typed(cx, &o, Well::Background, "#102030");
+    let sheet = the_sheet(cx, &o).expect("the sheet is open");
+    ask(cx, &o, |shell, window, cx| shell.open_theme_review(moonlit(), window, cx));
+    assert_eq!(the_sheet(cx, &o).map(|open| open.entity_id()), Some(sheet.entity_id()), "the sheet that was open is the one still");
+    assert!(said(cx, &o).contains("background: #102030"), "what was typed in it is still there: {}", said(cx, &o));
+    assert_eq!(worn(cx, &o).1, rgb(0x10, 0x20, 0x30));
+    let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
+    let line = cx.update(|cx| settings.read(cx).describe(cx));
+    assert!(line.contains("problem: Close the scheme editor to import a theme"), "the page says why nothing came of it: {line}");
+}
+
+#[gpui_kit::test]
+fn the_system_turning_while_the_sheet_is_open_leaves_its_colours_on_the_window_and_is_taken_up_when_it_closes(cx: &mut TestAppContext) {
+    use crate::theme::Appearance;
+    // A window that follows the system and wears Cursio's own light look, as a Mac in the light does.
+    let o = opened(cx, schemes::default_for(Appearance::Light));
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(true, window, cx));
+    typed(cx, &o, Well::Background, "#d0e8ff");
+    assert_eq!(worn(cx, &o), (TRYING_ID, rgb(0xd0, 0xe8, 0xff)));
+    ask(cx, &o, |shell, window, cx| shell.system_look_is(Appearance::Dark, window, cx));
+    assert_eq!(worn(cx, &o), (TRYING_ID, rgb(0xd0, 0xe8, 0xff)), "the colours are the sheet's while it is open: the system turning does not take them from under it");
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert_eq!(worn(cx, &o).0, schemes::default_for(Appearance::Dark).id, "and the window is on the side that the system is on when the sheet is put away");
+}

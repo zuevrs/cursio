@@ -745,6 +745,9 @@ mod file_icon_colour;
 // The sheet that edits a colour scheme: a name, five colours, and the window as the preview (build185).
 #[cfg(feature = "gui")]
 mod theme_editor_ui;
+// Which colour of the look a part of the window is drawn with, said by the part as it is painted, for the sheet that edits a look.
+#[cfg(feature = "gui")]
+mod window_spots;
 // What a terminal would act on in a stranger's text, read by ONE grammar for the places that read it.
 mod escapes;
 // The models of an agent that no Thread of the window has run, read for the first menu's tab of that agent (build322). It is of the window's build by its own first line.

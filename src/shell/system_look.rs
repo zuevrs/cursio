@@ -19,9 +19,17 @@ impl Shell {
     /// Windows, which is told the side by the system, says the side it was told (`follow_the_system_look`).
     pub(crate) fn system_look_is(&mut self, system: Appearance, window: &mut Window, cx: &mut Context<Self>) {
         let mut moved = false;
+        let editing = self.theme_editor.as_ref().map(|open| open.on.entity_id());
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
-                moved |= workspace.update(cx, |workspace, cx| workspace.follow_system(system, window, cx));
+                // The sheet that edits a look is trying colours on this window: the side is not taken from under it, it is taken up when the sheet is put away.
+                if editing == Some(workspace.entity_id()) {
+                    if let Some(open) = &mut self.theme_editor {
+                        open.flipped = Some(system);
+                    }
+                } else {
+                    moved |= workspace.update(cx, |workspace, cx| workspace.follow_system(system, window, cx));
+                }
                 // The windows that hold an agent taken out of this one are windows of the app: they are no part of the list, and turn with the system as it does.
                 moved |= workspace.update(cx, |workspace, cx| workspace.follow_system_in_agent_windows(system, cx));
             }

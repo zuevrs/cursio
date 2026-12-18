@@ -863,15 +863,6 @@ impl Workspace {
         self.tell_agent_windows(cx, |workspace, window, cx| workspace.sync_appearance(appearance, window, cx));
     }
 
-    /// The settings are pointed at a look (`Some`), or away from all of them (`None`; `Shell::try_looks`): the windows that hold an agent wear the look for as long as the settings stay on it and
-    /// go back to the look they wore when they leave, as the windows of the shell's list do. Nothing is saved.
-    pub(crate) fn try_choice_in_agent_windows(&self, choice: Option<ThemeChoice>, cx: &mut Context<Self>) {
-        self.tell_agent_windows(cx, |workspace, window, cx| match choice {
-            Some(choice) => workspace.try_choice(choice, window, cx),
-            None => workspace.untry_choice(window, cx),
-        });
-    }
-
     /// A look was picked in the settings (`Pick::Theme`, `Shell::picks`): the windows that hold an agent wear it as the windows of the shell's list do (`choose_theme`). The settings that the file
     /// says now reach them too (`follow_in_agent_windows`), but only where the file changed: a pick of what the file already says (Auto, after a window was flipped by hand) is this one's.
     pub(crate) fn choose_theme_in_agent_windows(&self, choice: ThemeChoice, cx: &mut Context<Self>) {

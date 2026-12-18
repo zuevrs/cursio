@@ -94,6 +94,13 @@ pub(super) fn label(look: &'static Scheme) -> &'static str {
     cut
 }
 
+/// What the keys of a card know of its strip: which strip it is, and the look that each card shows, card by card, so that an arrow key can show the look it comes to.
+#[derive(Clone)]
+pub(super) struct Tries {
+    pub(super) mode: Appearance,
+    pub(super) looks: Rc<[ThemeChoice]>,
+}
+
 /// The cards of the strip of `mode`: the looks of that kind only, the person's own first (`Custom`), Cursio's own look of the mode (`Default`, always there, whatever the catalogue
 /// holds) and the rest of the catalogue in the order of the picker (`Built-in`). The one that the mode wears is chosen (`lit_in`); a press writes what `pick_for` says.
 pub(super) fn cards(mode: Appearance, wears: Wears) -> Vec<Card> {
@@ -219,6 +226,15 @@ impl Carousel {
         }
     }
 
+    /// Brings card `at` of the `cards` into view when it is not in the window of the strip, by the page that holds it: a key that goes to a card that is out of sight does not leave the person behind it.
+    pub(super) fn reveal(&self, at: usize, cards: usize) {
+        let pager = self.pager(cards);
+        let first = (self.offset() / Pager::PITCH).round().max(0.0) as usize;
+        if at < first || at >= first + pager.per_page() {
+            self.go_to(pager.page_of(at), pager, true);
+        }
+    }
+
     /// The one card of the strip that the Tab key stops on: the look in use where it stands in the window of the strip, otherwise the first card in the window. The others are reached by the
     /// arrows from that one, or by a press, as the cards of a row of segments are.
     pub(super) fn stop_card(&self, cards: &[Card], pager: Pager) -> usize {
@@ -286,6 +302,7 @@ impl SettingsView {
         let blocks = window(config::TabsLayout::Horizontal);
         let group: Vec<(&'static str, Pick)> = shown.iter().map(|card| (card.label, card.pick.clone())).collect();
         let stop = carousel.stop_card(shown, pager);
+        let keys_try = Tries { mode, looks: shown.iter().map(|card| card.try_as).collect() };
         let begins = |at: usize| at == 0 || shown[at - 1].group != shown[at].group;
         // A card stands in a place `CARD` wide with its picture and its room in the middle of it; the name of a group stands where the card begins.
         let inset = ((CARD - (PICTURE.0 + 2.0 * controls::SM)) / 2.0).max(0.0);
@@ -311,7 +328,7 @@ impl SettingsView {
                 .flex()
                 .justify_center()
                 .overflow_hidden()
-                .child(self.preset_stop("look", &group, at, card.chosen, at == stop, Some(card.try_as), Some(CARD), picture, cx))
+                .child(self.preset_stop("look", &group, at, card.chosen, at == stop, Some(card.try_as), Some(keys_try.clone()), Some(CARD), picture, cx))
         }));
         // The strip is a row of its own, and the cards are one child of it that does not shrink to it: a scroll is as long as its children are, so a child as wide as the strip would leave nothing to scroll.
         let strip = div()

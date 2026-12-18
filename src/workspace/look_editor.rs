@@ -29,4 +29,20 @@ impl Workspace {
         let back = schemes::find(began).unwrap_or_else(|| schemes::default_for(super::theme_pair::system_appearance(cx)));
         self.set_scheme(back, window, cx);
     }
+
+    /// The sheet wrote a look and it is kept. A window that follows the system keeps it for the side of its own kind (`keep_pair_side`), is put back in the look it wore, and goes on
+    /// following the system: saving a look does not take the window off Auto. Any other window wears the look and keeps it as its own (`keep_scheme`). A look that is gone by now puts the
+    /// window back.
+    pub(crate) fn keep_saved_look(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scheme) = schemes::find(id) else {
+            self.put_colours_back(window, cx);
+            return;
+        };
+        if self.follows_the_system() {
+            self.put_colours_back(window, cx);
+            self.keep_pair_side(scheme.family, scheme.id, cx);
+        } else {
+            self.keep_scheme(scheme.id, window, cx);
+        }
+    }
 }

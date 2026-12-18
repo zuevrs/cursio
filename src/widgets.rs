@@ -93,7 +93,8 @@ fn base_button(id: impl Into<ElementId>, kind: Kind, theme: Theme) -> Button {
         .text_size(px(14.0))
         .font_weight(crate::theme::medium());
     match kind {
-        Kind::Primary => button.primary(),
+        // The fill is the accent of the look: the sheet that edits a look is told so where the button is pressed (`window_spots`).
+        Kind::Primary => button.primary().children(crate::window_spots::mark_button(crate::theme::custom::spots::Owner::ACCENT)),
         // The colours of the library's secondary are the quiet tones (`theme::apply_component_theme`).
         Kind::Secondary => button.secondary(),
         // The same with nothing under it at rest: the tone comes when it is pointed at.

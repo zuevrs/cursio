@@ -26,12 +26,16 @@ pub(super) fn nord() -> &'static Scheme {
 
 /// The sheet over this look in a window of its own, with what it asks of the window written down.
 pub(super) fn sheet_over(cx: &mut TestAppContext, base: &Scheme, in_place: bool) -> Sheet {
-    let guard = probe::lock_window();
     let (base, theme) = (*base, Theme::from_scheme(base));
+    sheet_made(cx, move |window, cx| ThemeEditorView::new(base, in_place, theme, window, cx))
+}
+
+/// The sheet that `make` makes, in a window of its own, with what it asks of the window written down.
+pub(super) fn sheet_made(cx: &mut TestAppContext, make: impl FnOnce(&mut Window, &mut Context<ThemeEditorView>) -> ThemeEditorView + 'static) -> Sheet {
+    let guard = probe::lock_window();
     let (handle, view) = cx.update(|cx| {
         gpui_kit::init(cx);
-        gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| cx.new(|cx| ThemeEditorView::new(base, in_place, theme, window, cx)))
-            .expect("a window")
+        gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| cx.new(|cx| make(window, cx))).expect("a window")
     });
     let heard = Rc::new(RefCell::new(Vec::<String>::new()));
     let said = heard.clone();

@@ -416,6 +416,9 @@ pub enum SettingsEvent {
     /// The first steps are to be opened again over the first window, which comes forward (`General`, `Add another agent`): the same three steps as the first run, with every pane and
     /// everything that was set up before left as it is until the review is confirmed. The settings window stays open.
     OpenSetup,
+    /// A theme file of VS Code was chosen on `Import theme`: its colours are made into a look and put in the sheet that edits a colour scheme, over the first window, with what the file said that
+    /// a look has no place for. The window wears the colours while the sheet is open; nothing is written until the person saves it (`Shell::open_theme_review`).
+    ReviewLook(Box<crate::import::vscode::Reading>),
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -1306,6 +1309,8 @@ pub struct SettingsView {
     theme: Theme,
     /// The look of the rows of the theme that the window wears only to show it, while the pointer or the keys are on it (`try_look`).
     tried_look: Option<ThemeChoice>,
+    /// How many times the file panel of `Import theme` was asked for: an answer that comes for a press that is not the last one is not taken up (`choose_theme_file`).
+    import_asked: u64,
     /// What went wrong with the last change, if something did.
     problem: Option<String>,
     program: Entity<Field>,
@@ -1656,6 +1661,7 @@ impl SettingsView {
             chosen,
             theme,
             tried_look: None,
+            import_asked: 0,
             problem: None,
             program,
             bad_name: false,
@@ -2017,6 +2023,10 @@ impl SettingsView {
     fn go_to(&mut self, page: Page, way: visits::Way, window: &mut Window, cx: &mut Context<Self>) {
         // The Accounts page and the Subscriptions page are parts of the cards on the page of the agents: a door that opens one of them (a palette row, the line of the `...` menu, a script) opens that page.
         let page = agent_card::landing(page);
+        // The strips of looks are the Appearance page's: a look that was only being tried on the window does not stay on it when the page goes.
+        if page != self.page && self.tried_look.is_some() {
+            self.try_look(None, cx);
+        }
         // How the place stands is written down before anything of it is put away: the search, the line the keyboard is on, the scroll. A walk has written it before it moved.
         if !matches!(way, visits::Way::Walk(_)) {
             self.keep_place(cx);
@@ -2672,6 +2682,10 @@ impl SettingsView {
 
     fn pick(&mut self, pick: Pick, cx: &mut Context<Self>) {
         self.problem = None;
+        // A look that is picked is kept by the window, which wears it: what was only tried is no more, so Escape does not come to take it off.
+        if matches!(pick, Pick::Theme(_) | Pick::ThemeLight(_) | Pick::ThemeDark(_)) {
+            self.tried_look = None;
+        }
         // An agent that this pick puts on has its adapter put on this computer now, so that its first Thread does not wait for npm (`adapters::ahead`).
         let put_on = agents_page::switch_on::put_on_by(&pick, &self.config);
         self.put_adapters_on(put_on, cx);
@@ -3102,6 +3116,12 @@ impl SettingsView {
             return;
         }
         if event.keystroke.key == "escape" && self.cancel_number_pull(window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        // A look that the keys or the pointer only try on the window is put back first, and that Escape is all it does: the settings stay.
+        if event.keystroke.key == "escape" && self.tried_look.is_some() {
+            self.try_look(None, cx);
             cx.stop_propagation();
             return;
         }

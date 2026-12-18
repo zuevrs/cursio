@@ -83,3 +83,16 @@ fn the_settings_going_away_with_a_look_on_put_the_window_back(cx: &mut TestAppCo
     assert_eq!(worn(cx, &o), "nord", "a look that was only shown does not stay on the window");
     assert_eq!(kept(cx, &o), "nord");
 }
+
+#[gpui_kit::test]
+fn a_look_that_is_pointed_at_after_the_settings_were_put_away_is_not_worn(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    ask(cx, &o, |shell, window, cx| {
+        shell.close_settings_window(window, cx);
+    });
+    assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_none()), "the settings are gone");
+    // What a pointer or a key said late is nobody's preview any more: nothing would put it back.
+    ask(cx, &o, |shell, window, cx| shell.try_looks(Some(ThemeChoice::Light), window, cx));
+    assert_eq!(worn(cx, &o), "nord", "a look is only tried for as long as the settings are there to try it");
+}

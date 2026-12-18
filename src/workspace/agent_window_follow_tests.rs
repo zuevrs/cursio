@@ -93,8 +93,9 @@ fn a_zoom_in_the_window_of_an_agent_reaches_the_first_window_and_the_window_of_a
 }
 
 // What the shell tells each window of its list by walking the list reaches the windows that hold an agent too (`Workspace::*_agent_windows`, called where the shell walks its list): the folder of
-// looks read again, what the system says of transparency, the dots of the queue, the lock of the keyboard, a link to pick up, the memory, the side that was picked, a look that the settings point
-// at and a look that they pick. Each of these stood as it was in the window of an agent until the agent came back. What the shell tells of the window being away is no such push (see the last test).
+// looks read again, what the system says of transparency, the dots of the queue, the lock of the keyboard, a link to pick up, the memory, the side that was picked and a look that they pick. Each
+// of these stood as it was in the window of an agent until the agent came back. A look that the settings only point at is the exception, by the person's order: it is shown in the windows of the shell's
+// list and the other windows stay as they are until it is picked. What the shell tells of the window being away is no such push (see the last test).
 
 #[gpui_kit::test]
 fn a_look_that_was_written_while_an_agent_is_out_is_in_the_list_of_its_window_when_the_folder_is_read_again(cx: &mut TestAppContext) {
@@ -250,20 +251,34 @@ fn the_side_that_was_picked_in_a_window_reaches_the_window_of_an_agent_that_is_o
     assert_eq!(side(cx, &agent), other, "the window of the agent is on the side that was picked");
 }
 
+// MENDED to the new fact: the windows of agents were shown a look that the settings only pointed at, and are not any more. Other windows stay as they are until the look is picked.
 #[gpui_kit::test]
-fn a_look_that_the_settings_point_at_is_worn_in_the_window_of_an_agent_that_is_out_until_they_leave(cx: &mut TestAppContext) {
+fn a_look_that_the_settings_only_point_at_stays_off_the_window_of_an_agent_that_is_out_until_it_is_picked(cx: &mut TestAppContext) {
     let (_guard, handle, first) = three_tabs(cx);
     assert!(move_it(cx, handle, &first, 2), "the agent is out");
     let (_agent_handle, agent) = seat_of(cx, &first, 2);
     let wore = worn(cx, &agent);
     assert_ne!(wore, "nord", "the look that is tried is another one");
-    // What the shell does when the settings point at a look, and when they leave the looks, for each window of its list: the window, and the windows that hold an agent of it.
-    let point = |cx: &mut TestAppContext, choice: Option<ThemeChoice>| cx.update(|cx| first.update(cx, |ws, cx| ws.try_choice_in_agent_windows(choice, cx)));
+    // What the shell does when the settings point at a look (`Shell::try_looks`): each window of its list wears it, and the windows that hold an agent are not told.
+    let point = |cx: &mut TestAppContext, choice: Option<ThemeChoice>| {
+        handle
+            .update(cx, |_, window, cx| {
+                first.update(cx, |ws, cx| match choice {
+                    Some(choice) => ws.try_choice(choice, window, cx),
+                    None => ws.untry_choice(window, cx),
+                })
+            })
+            .expect("the first window is open");
+        cx.run_until_parked();
+    };
     point(cx, Some(ThemeChoice::from_word("nord")));
-    assert_eq!(worn(cx, &agent), "nord", "the window of the agent wears the look that the settings are on");
-    assert_eq!(agent.read_with(cx, |ws, _| ws.kept_scheme()), wore, "and a save would still write the look it wore");
+    assert_eq!(worn(cx, &first), "nord", "the window that the settings belong to shows the look");
+    assert_eq!(worn(cx, &agent), wore, "the window of the agent is not shown a look that is only pointed at");
     point(cx, None);
-    assert_eq!(worn(cx, &agent), wore, "the settings left the looks: the window of the agent is back in the one it wore");
+    assert_eq!(worn(cx, &agent), wore, "and nothing is put back in it, for nothing was put on");
+    // A pick is what reaches it.
+    cx.update(|cx| first.update(cx, |ws, cx| ws.choose_theme_in_agent_windows(ThemeChoice::from_word("nord"), cx)));
+    assert_eq!(worn(cx, &agent), "nord", "the look that was picked is worn in the window of the agent");
 }
 
 #[gpui_kit::test]

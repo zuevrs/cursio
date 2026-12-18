@@ -1768,7 +1768,9 @@ pub(super) fn said_part_row(
             cx.stop_propagation();
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
-        .child(column_block_view(&block, ix, part, open_block, theme, mono, view, cx, motion.as_ref(), lights));
+        .child(column_block_view(&block, ix, part, open_block, theme, mono, view, cx, motion.as_ref(), lights))
+        // The words of an answer are the text of the look: the sheet that edits a look is told so where they are pressed (`window_spots`).
+        .children(crate::window_spots::mark(crate::theme::custom::spots::Owner::TEXT));
     let one = if motion.is_some() { named(one, move || reveal::fade_mark(ix)) } else { one };
     let body = if part == 0 {
         let one = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {

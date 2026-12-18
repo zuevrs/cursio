@@ -1911,6 +1911,11 @@ impl Shell {
                 self.show_in_main(from_sheet, window, cx);
                 self.open_theme_editor_from(true, Some(*crate::theme::schemes::default_for(*mode)), window, cx);
             }
+            // A theme of VS Code that `Import theme` read: its colours are in the sheet over the first window, which wears them, and the report of what was left out is with them.
+            SettingsEvent::ReviewLook(reading) => {
+                self.show_in_main(from_sheet, window, cx);
+                self.open_theme_review((**reading).clone(), window, cx);
+            }
             SettingsEvent::CheckForUpdates => self.check_for_updates(cx),
             // The page of the updates was opened with no answer on it: this Mac's window looks again, by itself and with no note.
             SettingsEvent::LookAgain => self.local().update(cx, |workspace, cx| workspace.look_for_updates_again(cx)),
@@ -1968,21 +1973,23 @@ impl Shell {
     }
 
     /// The settings are pointed at a look of the theme (`Some`), or away from all of them (`None`): the window of every machine wears it, or goes back to the look it
-    /// wore, as the picker of looks does while it is open. The settings and the rail are dressed in it too. Nothing is written.
+    /// wore, as the picker of looks does while it is open. The settings and the rail are dressed in it too. Nothing is written, and the windows of agents that were taken out are
+    /// not shown it: they wear the look when it is picked (`picks`), and until then stay as they were.
     fn try_looks(&mut self, choice: Option<crate::config::ThemeChoice>, window: &mut Window, cx: &mut Context<Self>) {
         // The settings window stays open beside the sheet that edits a colour scheme, and the window's colours are that sheet's to try (it is the preview): a look that the pointer
         // is on is not worn meanwhile, and the colours of the sheet are not put back from under it when the pointer leaves.
         if self.theme_editor.is_some() {
             return;
         }
+        // A look is only tried for as long as the settings (or the sheet of Customize) are there to try it: what a pointer or a key said after they were put away is not worn.
+        if choice.is_some() && self.settings_window.is_none() && self.customize.is_none() {
+            return;
+        }
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
-                workspace.update(cx, |workspace, cx| {
-                    match choice {
-                        Some(choice) => workspace.try_choice(choice, window, cx),
-                        None => workspace.untry_choice(window, cx),
-                    }
-                    workspace.try_choice_in_agent_windows(choice, cx);
+                workspace.update(cx, |workspace, cx| match choice {
+                    Some(choice) => workspace.try_choice(choice, window, cx),
+                    None => workspace.untry_choice(window, cx),
                 });
             }
         }
@@ -5569,6 +5576,8 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .on_action(cx.listener(|this, _: &OpenRemark, window, cx| this.open_remark(crate::remarks::is_trial(), window, cx)))
             .child(body)
+            // The ground of the window, for the sheet that edits a look (`window_spots`): what lies on it says what it is drawn with, and what says nothing is the ground.
+            .children(crate::window_spots::mark(crate::theme::custom::spots::Owner::BACKGROUND))
             // Over everything else, with the keyboard.
             // The sheet of Customize is not drawn while the card that chooses the background is open (it is the Thread behind that the card is for) and is not closed either (`scene.rs`).
             .children(self.customize.clone().filter(|_| self.scene_card.is_none()).map(|sheet| over_the_window(layer_deferred, sheet)))

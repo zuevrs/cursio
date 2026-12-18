@@ -5,6 +5,9 @@
 //! as Ghostty reads a theme file, lines of `key = value` with `background`, `foreground`, `cursor-color`, `selection-background` and the sixteen `palette = N=#rrggbb`. Only the
 //! colours are taken: a whole config that was chosen by mistake gives its colours and its fonts and keys stay where they were (the dialog of `Import from another terminal` is for those).
 //! The look is called what the file is called, so a file `Nord` or `Nord.itermcolors` is `Nord` in the list of looks, and the same file chosen again is the same look.
+//!
+//! A text that is JSON, with comments in it or not, is a theme of VS Code (`vscode`): `choose` does not write it, it gives the colours that were mapped and a report of what has no place in
+//! a look, and the window shows both in the sheet of looks, where nothing is kept until the person keeps it.
 
 use super::*;
 
@@ -46,15 +49,46 @@ pub fn read(path: &Path) -> Result<SchemeFile, String> {
     if let Some(line) = wide_line(path, &bytes) {
         return Err(line);
     }
+    look_of(path, &bytes)
+}
+
+/// What a theme file chosen by hand is: a look to be kept as it is, or the colours of a VS Code theme, which a person is shown before they are kept.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Chosen {
+    /// A Ghostty or iTerm file: its look, whole.
+    Look(SchemeFile),
+    /// A theme of VS Code, mapped to the colours of a look and with the report of what was left out.
+    Review(vscode::Reading),
+}
+
+/// The theme file at `path`, read and not written: what is in it decides what it is (`vscode::looks_like` for JSON with or without comments, a property list for iTerm, any
+/// other text for Ghostty), so a file is read by what it says and not by what it is called.
+pub fn choose(path: &Path) -> Result<Chosen, String> {
+    let bytes = read_limited(path, MOST_BYTES)?;
+    if let Some(line) = wide_line(path, &bytes) {
+        return Err(line);
+    }
+    if plist_kind(&bytes).is_none() {
+        let text = String::from_utf8_lossy(&bytes);
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        if vscode::looks_like(text) {
+            return vscode::read(text, &name_of(path)).map(Chosen::Review).map_err(|why| format!("{} {why}", path.display()));
+        }
+    }
+    look_of(path, &bytes).map(Chosen::Look)
+}
+
+/// The look of the bytes of a Ghostty or an iTerm file that was read from `path`.
+fn look_of(path: &Path, bytes: &[u8]) -> Result<SchemeFile, String> {
     let said_by = |why: String| format!("{} {why}", path.display());
-    let imported = match plist_kind(&bytes) {
+    let imported = match plist_kind(bytes) {
         Some(Written::Binary) => plist::parse_iterm(&plist::read_xml(path)?).map_err(said_by)?,
         Some(Written::Xml) => {
-            let text = String::from_utf8_lossy(&bytes);
+            let text = String::from_utf8_lossy(bytes);
             plist::parse_iterm(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(said_by)?
         }
         None => {
-            let text = String::from_utf8_lossy(&bytes);
+            let text = String::from_utf8_lossy(bytes);
             ghostty::parse(text.strip_prefix('\u{feff}').unwrap_or(&text), &|_| None)
         }
     }

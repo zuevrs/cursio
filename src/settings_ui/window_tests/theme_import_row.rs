@@ -78,7 +78,7 @@ fn a_file_that_is_no_theme_says_why_on_the_page_and_a_good_one_after_it_takes_th
 #[gpui_kit::test]
 fn a_search_for_what_a_person_has_in_hand_finds_the_row(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    for query in ["import theme", "ghostty", "itermcolors", "theme file"] {
+    for query in ["import theme", "ghostty", "itermcolors", "theme file", "vscode", "jsonc"] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
                 view.search.update(cx, |field, cx| field.clear(window, cx));

@@ -3983,7 +3983,7 @@ Dark Mode	Тёмный режим
 Active	Активен
 Built-in	Встроенные
 + New	+ Новая
-A Ghostty or iTerm theme file; it goes under Light or Dark by its background	Файл темы Ghostty или iTerm; по цвету фона он попадает в светлый или тёмный режим
+A Ghostty, iTerm or VS Code theme file; it goes under Light or Dark by its background	Файл темы Ghostty, iTerm или VS Code; по цвету фона он попадает в светлый или тёмный режим
 Check for updates	Проверить обновления
 Updates	Обновления
 The newest release, without pre-releases	Самый новый релиз, без предварительных
@@ -5041,6 +5041,17 @@ New scheme	Новая схема
 Revert	Отменить правки
 Discard unsaved theme changes?	Отбросить несохранённые изменения схемы?
 Keep editing	Продолжить редактирование
+Colors read from the file: {taken} of 21	Цветов взято из файла: {taken} из 21
+See-through colors laid over the background: {laid}	Полупрозрачных цветов, наложенных на фон: {laid}
+Not in the file, so filled in: {filled}	Нет в файле, поэтому подставлено: {filled}
+Colors of the file with no place here: {left} ({groups})	Цветов файла, которым здесь нет места: {left} ({groups})
+Rules that color code by its syntax, not used: {rules}	Правил подсветки синтаксиса, которые не используются: {rules}
+Named in the file and not opened: {names}	Названо в файле и не открывалось: {names}
+Not read as colors: {keys}	Не прочитано как цвета: {keys}
+Close the scheme editor to import a theme	Закройте редактор схемы, чтобы импортировать тему
+Press a part of the window to pick its color. The parts that share it are outlined.	Нажмите на часть окна, чтобы выбрать её цвет. Части с тем же цветом обведены.
+Warnings, permission questions and changes keep their own colors.	Предупреждения, вопросы о разрешении и правки сохраняют свои цвета.
+A program chose this color, not the scheme.	Этот цвет выбрала программа, а не схема.
 
 # Settings: src/settings_ui/catalogue_page/health.rs
 Hooks are installed	Установка хуков завершена

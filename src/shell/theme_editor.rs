@@ -14,6 +14,8 @@ use crate::theme_editor_ui::{ThemeEditorEvent, ThemeEditorView};
 pub(super) struct OpenEditor {
     pub(super) view: Entity<ThemeEditorView>,
     pub(super) on: Entity<Workspace>,
+    /// The side that the system turned to while the sheet was open: the window that the sheet tries colours on is not moved from under it, and takes the side up when the sheet is put away.
+    pub(super) flipped: Option<crate::theme::Appearance>,
     _events: Subscription,
 }
 
@@ -39,7 +41,29 @@ impl Shell {
         let in_place = !new && edit::editable(base.id);
         let view = cx.new(|cx| ThemeEditorView::new(base, in_place, theme, window, cx));
         let events = cx.subscribe_in(&view, window, Self::on_theme_editor);
-        self.theme_editor = Some(OpenEditor { view, on: workspace, _events: events });
+        self.theme_editor = Some(OpenEditor { view, on: workspace, flipped: None, _events: events });
+        cx.notify();
+    }
+
+    /// A theme of VS Code was chosen in Settings (`Import theme`): its colours are put in the sheet over the window in front, which wears them while the sheet is open, and the sheet says what the
+    /// file had that a look has no place for. Nothing is written until the person saves the look there; closing puts the window back in the look it wore. A sheet that is open already is not
+    /// replaced (what was typed in it is the person's): it has the keyboard back and the settings say why nothing came of the import.
+    pub(super) fn open_theme_review(&mut self, reading: crate::import::vscode::Reading, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(open) = &self.theme_editor {
+            open.view.update(cx, |view, cx| view.take_keyboard(window, cx));
+            self.in_settings_window(cx, |settings, _, cx| settings.fail(tr!("Close the scheme editor to import a theme").to_string(), cx));
+            return;
+        }
+        let Some(workspace) = self.workspace() else { return };
+        let (theme, base) = {
+            let workspace = workspace.read(cx);
+            (workspace.theme, workspace.kept_look())
+        };
+        let view = cx.new(|cx| ThemeEditorView::review(base, reading, theme, window, cx));
+        let wanted = view.read(cx).preview();
+        let events = cx.subscribe_in(&view, window, Self::on_theme_editor);
+        self.theme_editor = Some(OpenEditor { view, on: workspace, flipped: None, _events: events });
+        self.wear_colours(&wanted, window, cx);
         cx.notify();
     }
 
@@ -50,7 +74,15 @@ impl Shell {
             workspace.put_colours_back(window, cx);
             workspace.focus(window, cx);
         });
+        self.take_up_the_side(open.flipped, window, cx);
         cx.notify();
+    }
+
+    /// The system turned while the sheet was open: the windows are put on the side it is on now, as they would have been.
+    fn take_up_the_side(&mut self, side: Option<crate::theme::Appearance>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(side) = side {
+            self.system_look_is(side, window, cx);
+        }
     }
 
     fn on_theme_editor(&mut self, _: &Entity<ThemeEditorView>, event: &ThemeEditorEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -67,14 +99,11 @@ impl Shell {
     fn keep_saved_scheme(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.schemes_woken(window, cx);
         let Some(open) = self.theme_editor.take() else { return };
-        let kept = crate::theme::schemes::find(id).map(|scheme| scheme.id);
         open.on.update(cx, |workspace, cx| {
-            match kept {
-                Some(id) => workspace.keep_scheme(id, window, cx),
-                None => workspace.put_colours_back(window, cx),
-            }
+            workspace.keep_saved_look(id, window, cx);
             workspace.focus(window, cx);
         });
+        self.take_up_the_side(open.flipped, window, cx);
         cx.notify();
     }
 

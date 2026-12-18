@@ -23,17 +23,20 @@ use crate::theme::custom::edit::{self, Draft, Pair, Reading, Slot, Well};
 use crate::theme::custom::save;
 use crate::theme::{Appearance, Scheme, Theme, names, to_hsla};
 use crate::widgets::{self, Kind};
+use crate::window_spots;
 use crate::workspace::{BAR_HEIGHT, glyph, round_button};
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Window, div,
+    MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Window, div,
     px,
 };
 
+mod from_window;
 mod picker;
+mod review;
 
 use crate::theme::custom::pick::Pick;
 use picker::{Carried, Ghost, Seen};
@@ -146,6 +149,16 @@ pub struct ThemeEditorView {
     scroll: ScrollHandle,
     /// Whether the sheet asks `Discard unsaved theme changes?`: a way out was pressed while there was a change that was not saved (b4268). Typing is the answer Keep editing.
     asking: bool,
+    /// What the file that the colours came from gave and did not give, in lines, when the sheet is the review of a theme of VS Code (`review.rs`); none otherwise.
+    review_lines: Vec<String>,
+    /// The parts of the window under the sheet as the last frame painted them, for a press on the window beside the card (`from_window.rs`).
+    parts: from_window::Parts,
+    /// What the pointer is over in the window under the sheet.
+    over: Option<from_window::Over>,
+    /// What the last press on the window found that it cannot pick (a colour that is kept, one that a program chose), as the words that the line over the buttons says.
+    found: Option<&'static str>,
+    /// While the sheet is open the parts of the window say what they are drawn with.
+    _watch: window_spots::Watch,
     _typing: Vec<Subscription>,
 }
 
@@ -188,6 +201,11 @@ impl ThemeEditorView {
             seen: Default::default(),
             scroll: ScrollHandle::new(),
             asking: false,
+            review_lines: Vec::new(),
+            parts: Default::default(),
+            over: None,
+            found: None,
+            _watch: window_spots::Watch::begin(),
             _typing: typing,
         };
         window.focus(&view.focus, cx);
@@ -213,6 +231,7 @@ impl ThemeEditorView {
     /// Something was typed in a field: the draft reads every field again, and the window is asked to wear the colours when they are different.
     fn typed(&mut self, cx: &mut Context<Self>) {
         self.refusal = None;
+        self.found = None;
         // A person who types again has answered the question: Keep editing.
         self.asking = false;
         let name = self.name.read(cx).text().to_string();
@@ -450,6 +469,10 @@ impl ThemeEditorView {
         if let Some(picked) = self.picked {
             out.push_str(&format!("  picked: {}\n", picked.word()));
         }
+        out.push_str(&self.describe_window());
+        for line in &self.review_lines {
+            out.push_str(&format!("  review: {line}\n"));
+        }
         out.push_str(&format!("  family: {}\n", self.draft.family().name().to_lowercase()));
         out.push_str(&format!("  hard to read: {}\n", if self.draft.hard_to_read() { "yes" } else { "no" }));
         out.push_str(&format!("  changed: {}\n", if self.draft.changed() { "yes" } else { "no" }));
@@ -484,6 +507,7 @@ impl ThemeEditorView {
         let (said, tone) = match &self.refusal {
             _ if self.asking => (Some(SharedString::from(tr!(LEAVE_QUESTION))), self.theme.text),
             Some(refusal) => (Some(refusal.clone()), self.theme.danger),
+            None if self.found.is_some() => (self.found_words(), self.theme.text_dim),
             None if self.draft.hard_to_read() => (Some(SharedString::from(tr!(edit::HARD_TO_READ))), self.theme.warn),
             None => (None, self.theme.warn),
         };
@@ -804,8 +828,10 @@ impl ThemeEditorView {
                     .pb(px(controls::MD))
                     .text_size(px(12.0))
                     .text_color(self.theme.text_dim)
-                    .child(tr!("The window shows each color as you type it. Revert puts back what the sheet began with, and closing puts the window back.")),
+                    .child(tr!("The window shows each color as you type it. Revert puts back what the sheet began with, and closing puts the window back."))
+                    .child(div().pt(px(4.0)).child(tr!("Press a part of the window to pick its color. The parts that share it are outlined."))),
             )
+            .children(self.review_block().map(|block| named(block, || "theme-editor-review".to_string())))
             .child(self.name_row(window, cx))
             .children(rows)
             .child(self.ansi_rows(window, cx))
@@ -821,6 +847,8 @@ impl Focusable for ThemeEditorView {
 impl Render for ThemeEditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         probe::forget();
+        // What the sheet is made of is no part of the window under it: its own buttons say nothing of what they are drawn with (`window_spots`).
+        let _quiet = window_spots::Quiet::begin();
         let theme = self.theme;
         let viewport = window.viewport_size();
         let top = BAR_HEIGHT + MARGIN;
@@ -848,12 +876,19 @@ impl Render for ThemeEditorView {
                 this.leave(cx);
                 cx.stop_propagation();
             }))
-            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+            // The window beside the card is what a colour is picked from: a press on it is no press on what is under the sheet, and finds the colour that the part is drawn with (`from_window.rs`).
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| this.point_at(event, window, cx)))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| this.press_window(event, window, cx)))
+            .child(self.outlines())
             .child(
                 widgets::card(theme)
                     .w(px(WIDTH))
                     .max_w_full()
                     .max_h(px(height))
+                    .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
+                        this.point_at_the_card(cx);
+                        cx.stop_propagation();
+                    }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _: &MouseDownEvent, window, cx| {
@@ -929,3 +964,7 @@ mod dice_window_tests;
 // Leaving the sheet with a change that was not saved asks first (b4268).
 #[cfg(all(test, feature = "offscreen"))]
 mod leave_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod from_window_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod review_window_tests;

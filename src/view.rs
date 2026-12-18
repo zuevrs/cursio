@@ -54,6 +54,7 @@ use crate::design::{Form, Lit, Shaped};
 
 mod alt_click;
 mod app_link;
+mod colour_at;
 mod copy_mode_pane;
 mod echo;
 mod quick_look;
@@ -3624,7 +3625,9 @@ impl Render for TerminalView {
             .on_scroll(cx.listener(Self::scroll_wheel))
             .on_drop(cx.listener(Self::drop_paths))
             .on_drag_move::<ExternalPaths>(file_drag::wake_the_pointer)
-            .child(TerminalElement::new(cx.entity(), self.focus.clone()));
+            .child(TerminalElement::new(cx.entity(), self.focus.clone()))
+            // While a sheet that edits a look is open the pane says which colour of the look each of its cells is drawn with (`colour_at.rs`).
+            .children(crate::window_spots::mark_with(crate::theme::custom::spots::Owner::BACKGROUND, self.colour_finder(cx)));
         // What stands on rows of the pane: inline terminal images (Kitty graphics `ESC _ G` and iTerm2 `OSC 1337`), the strip of ticks
         // at the left edge and the chips of a block for a shell that says where its commands are, the row that stands for the rows of
         // a folded block that are left out, and the header strips of active TSP nodes. A pane drawn shifted (`smooth`) has them in a
@@ -4319,6 +4322,8 @@ mod tests {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod hint_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod colour_at_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod copy_flash_window_tests;
 #[cfg(all(test, feature = "offscreen"))]

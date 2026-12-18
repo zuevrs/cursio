@@ -24,6 +24,8 @@ pub mod keys_cli;
 pub mod keys_agent;
 // A theme file that the window's Appearance page takes by hand (b3521): only the window asks for it, so the headless program does not have it.
 pub mod theme_file;
+// A theme of VS Code, read for its colours as data (Settings, Appearance, `Import theme`): it is shown to a person to look at before it is kept.
+pub mod vscode;
 
 pub use key_files::KeySource;
 // Only the window's own parts ask which files of keys there are and read them: the headless program has no window to show them in.
@@ -2017,6 +2019,8 @@ mod windows_terminal_tests;
 mod padding_tests;
 #[cfg(all(test, feature = "gui"))]
 mod theme_file_tests;
+#[cfg(test)]
+mod vscode_tests;
 #[cfg(test)]
 mod json_shape_tests;
 #[cfg(test)]
