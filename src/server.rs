@@ -3441,6 +3441,12 @@ impl Server {
         // after it, and after everything before it: both are queued under
         // this lock.
         if client.send(Arc::new(frame)) {
+            // What the picture lacks of what the terminal is in the middle of (a letter, a sequence, a string: `Taps::pending`) is queued right after it, before anything that is printed
+            // after it: the window starts from nothing at a picture, and the output that comes next would begin in the middle of what it did not see begin.
+            let pending = inner.taps.pending();
+            if !pending.is_empty() {
+                client.send(Arc::new(wire::output(id, &pending)));
+            }
             inner.subscribers.retain(|other| other.id != client.id);
             inner.subscribers.push(client.clone());
             // A window that draws the document starts from all of it, also when it was there before and came back: what it
@@ -3485,6 +3491,13 @@ impl Server {
                     continue;
                 }
                 paid = true;
+                // What the picture lacks of what the terminal is in the middle of (`Taps::pending`) is queued right after it, as `attach` does. The debt is forgiven first: the writer lets go of
+                // the output of a pane that is owed (`Lag::stale`), and what is queued here is such output.
+                client.lag.forgive(id);
+                let pending = inner.taps.pending();
+                if !pending.is_empty() {
+                    let _ = client.out.try_send(Arc::new(wire::output(id, &pending)));
+                }
             }
             client.lag.forgive(id);
         }

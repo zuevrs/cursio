@@ -132,6 +132,11 @@ impl Guard {
         give(&work[from..]);
     }
 
+    /// What is held back now, from the `ESC` that begins it: a string that has not ended, or the one byte (`ESC`) of what is too short to be told yet. Empty where nothing is held.
+    pub(super) fn held(&self) -> &[u8] {
+        &self.held
+    }
+
     /// Whether anything is held back.
     #[cfg(test)]
     pub(super) fn is_holding(&self) -> bool {

@@ -157,6 +157,8 @@ mod osc;
 mod outside;
 // The arithmetic of arranging panes from a command line (`cursio pane split|move|swap|resize`): the room for a split, the divider that a resize moves.
 mod pane_arrange;
+// The end of what a program printed that a read left unfinished (a letter, a sequence, a string), which a window that is shown the pane is sent after its picture.
+mod pane_tail;
 mod pane_tape;
 // A line of JSON that a program written in JavaScript wrote with half of a letter in a string (`"\ud83d"`), which `serde_json` refuses: read with the replacement character in its place.
 mod lone_halves;
@@ -274,6 +276,9 @@ mod term_hostile_guard_tests;
 // A letter that two reads share (b2685) and what the image store charges for a picture (b2687).
 #[cfg(test)]
 mod osc_letters_tests;
+// What a window is sent after the picture of a pane, held to the terminal itself in streams of every kind of sequence cut at every byte (`pane_tail`).
+#[cfg(test)]
+mod pane_tail_tests;
 // Streams made up like the ones a pane on Windows is given, in every cut of their reads: the whole state of the pane, not its text alone.
 #[cfg(test)]
 mod term_stream_replay_tests;

@@ -18,6 +18,7 @@
 //! All of them are picked out of the bytes on the way in. The bytes arrive in
 //! pieces cut anywhere, so the scanner remembers where it was.
 
+use crate::pane_tail::Tail;
 use alacritty_terminal::event::{Event as PtyEvent, EventListener};
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, Processor, StdSyncHandler};
@@ -420,6 +421,8 @@ pub struct Taps {
     long: bool,
     /// A title or a clipboard write that may still be cancelled, held back from the emulator until it ends (`guard`, b479).
     guard: guard::Guard,
+    /// What the emulator was given and has not been given the end of: the sequence that is open and the part of a letter (`pending`).
+    tail: Tail,
     /// The first part of a letter that the last read ended in, held back from the emulator until the rest of it comes (`Letter`, b2685).
     letter: Letter,
     /// The painting of a console of Windows that a read ended in the middle of, from its `ESC [ H` on, held back from the emulator until the next read (`os_pty::advance`). Empty
@@ -483,6 +486,15 @@ fn is_the_probe_so_far(command: &[u8]) -> bool {
 const TSP_KEPT: usize = 16_384;
 
 impl Taps {
+    /// The bytes that begin what the reads so far left unfinished, from the `ESC` of a sequence or a string that has not ended (and the `ESC` that a read ended in, which the guard holds back) or
+    /// from the first byte of a letter that has some of its bytes to come; none where they ended whole. A window that is shown the pane is sent them right after the picture of it, so that the
+    /// reads that come after the picture end what the terminal was in the middle of (`pane_tail`).
+    pub fn pending(&self) -> Vec<u8> {
+        let mut bytes = self.tail.pending();
+        bytes.extend_from_slice(self.guard.held());
+        bytes
+    }
+
     /// What was said in `bytes`, with the offset just after each.
     pub fn hear(&mut self, bytes: &[u8]) -> Vec<(usize, Tap)> {
         let mut found = Vec::new();
@@ -881,10 +893,10 @@ pub fn advance<L: EventListener>(
         let asks_mode = matches!(tap, Tap::SchemeModeQuestion);
         let given = if asks_mode { end - 1 } else { end };
         if given > from {
-            advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &mut taps.repainting, &bytes[from..given]);
+            advance_guarded(parser, term, &mut taps.guard, &mut taps.tail, &mut taps.letter, &mut taps.repainting, &bytes[from..given]);
         }
         if asks_mode {
-            advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &mut taps.repainting, &[CAN]);
+            advance_guarded(parser, term, &mut taps.guard, &mut taps.tail, &mut taps.letter, &mut taps.repainting, &[CAN]);
         }
         from = end;
         match tap {
@@ -987,21 +999,25 @@ pub fn advance<L: EventListener>(
             }
         }
     }
-    advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &mut taps.repainting, &bytes[from..]);
+    advance_guarded(parser, term, &mut taps.guard, &mut taps.tail, &mut taps.letter, &mut taps.repainting, &bytes[from..]);
     // A pane that is scrolled back is not left further back than its history by what the program scrolled under it.
     crate::scrollback_kept::keep(term);
 }
 
-/// Feeds `bytes` to the terminal emulator, except a title or a write to the clipboard that the program cancels (`guard`).
+/// Feeds `bytes` to the terminal emulator, except a title or a write to the clipboard that the program cancels (`guard`), and tells `tail` what the emulator was given.
 fn advance_guarded<L: EventListener>(
     parser: &mut Processor<StdSyncHandler>,
     term: &mut Term<L>,
     guard: &mut guard::Guard,
+    tail: &mut Tail,
     letter: &mut Letter,
     repainting: &mut Vec<u8>,
     bytes: &[u8],
 ) {
-    guard.pass(bytes, |part| advance_without_chat(parser, term, letter, repainting, part));
+    guard.pass(bytes, |part| {
+        tail.feed(part);
+        advance_without_chat(parser, term, letter, repainting, part);
+    });
 }
 
 /// The first part of a letter of two to four bytes that a read ended in the middle of: one to three bytes, kept until the rest of the letter comes. A pty gives a program's output in reads that end
