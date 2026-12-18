@@ -617,7 +617,7 @@ impl Sink {
         *lock(&self.taps) = osc::Taps::default();
         // The screen is let go of between the pieces, as `feed` does (`FEED_PIECE`). The first goes in under the lock that sets the size, so a
         // picture of the usual size is put in whole, as it was.
-        let mut pieces = bytes.chunks(FEED_PIECE);
+        let mut pieces = pieces_of(bytes);
         {
             let mut term = self.term.lock();
             let (cols, rows) = (cols.clamp(2, MOST_COLS) as usize, rows.clamp(1, MOST_ROWS) as usize);
@@ -665,6 +665,25 @@ impl Sink {
 /// smaller, so it is parsed as it was; a frame of megabytes (a snapshot of a very long history, a far end that means harm) is not one stop
 /// of the window for as long as its parse.
 const FEED_PIECE: usize = 64 << 10;
+
+/// The pieces that a picture is put in by (`Sink::restore`): `FEED_PIECE` at most, each ending where a letter does. The parser of the emulator (`vte` 0.15.0) drops the character that follows a letter that two of
+/// its calls share, when one whole character and the beginning of another letter come after it (the blank between two Russian letters), so a cut that falls in the middle of a letter goes back to where the letter
+/// begins (`osc::unfinished_letter`), as `osc::advance` holds the first part of a letter back for what a program prints. The last piece ends where the picture does.
+fn pieces_of(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut rest = bytes;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let mut end = rest.len().min(FEED_PIECE);
+        if end < rest.len() {
+            end -= osc::unfinished_letter(&rest[..end]);
+        }
+        let (piece, after) = rest.split_at(end);
+        rest = after;
+        Some(piece)
+    })
+}
 
 pub use crate::remote::Connector;
 
@@ -5985,6 +6004,11 @@ sleep 30
 #[cfg(test)]
 #[path = "session_burst_tests.rs"]
 mod burst_tests;
+
+/// A picture of a pane that is put in by pieces: a piece that ends in the middle of a letter, and the letters after it (`Sink::restore`).
+#[cfg(test)]
+#[path = "session_restore_letters_tests.rs"]
+mod restore_letters_tests;
 
 /// The far ends of the hostile tests of a Computer's wire, and the tests by topic (`night_computer_wire_hostile`).
 #[cfg(test)]

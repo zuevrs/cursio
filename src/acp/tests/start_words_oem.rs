@@ -62,3 +62,22 @@ fn text_that_is_not_utf8_is_read_in_the_page_it_is_given_and_where_there_is_none
         assert_eq!(cli::oem_page(), None, "no code page of a console where there is no Windows");
     }
 }
+
+/// The sentence in each page that a Russian text comes in, made by an encoder that is not the system's: the OEM page of a console (866), the ANSI page (1251, for a program that was made for the old interface),
+/// and the two that text from other systems has (KOI8-R, ISO 8859-5). Each is read in the page that it is given, one line of it and then a line of UTF-8 as an output says them when it changes its page in
+/// between (`chcp 65001`), each line by itself as the terminal of the client reads them, and a page that the system does not have is the same as no page.
+#[cfg(windows)]
+#[test]
+fn the_sentence_is_read_in_each_page_that_a_russian_text_comes_in_and_each_line_of_an_output_in_its_own() {
+    for (page, encoding) in [(866, encoding_rs::IBM866), (1251, encoding_rs::WINDOWS_1251), (20866, encoding_rs::KOI8_R), (28595, encoding_rs::ISO_8859_5)] {
+        let (bytes, _, unmappable) = encoding.encode(RUSSIAN);
+        assert!(!unmappable, "page {page}: the sentence has a letter that the page has not");
+        assert!(std::str::from_utf8(&bytes).is_err(), "page {page}: bytes that are not UTF-8, or the page is never asked");
+        assert_eq!(cli::line_text(&bytes, Some(page)), RUSSIAN, "page {page}");
+        let output = [&bytes[..], b"\r\n", RUSSIAN.as_bytes(), b"\r\n", &bytes[..], b"\n"].concat();
+        let lines: Vec<String> = output.split_inclusive(|byte| *byte == b'\n').map(|line| cli::line_text(line, Some(page))).collect();
+        assert_eq!(lines, [format!("{RUSSIAN}\r\n"), format!("{RUSSIAN}\r\n"), format!("{RUSSIAN}\n")], "page {page}: the lines of an output that goes from the page to UTF-8 and back");
+        // A page that the system has not leaves the bytes as `each_line` has them.
+        assert_eq!(cli::line_text(&bytes, Some(99_999)), String::from_utf8_lossy(&bytes), "page {page}: no such page as 99999");
+    }
+}

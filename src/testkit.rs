@@ -35,7 +35,7 @@ pub mod recorder;
 /// Whether the window of a test says its keys as a PC's (`as_a_pc`), which `os_words::windows_keys` asks in a test build.
 pub mod pc_keys;
 /// How many files and threads the program holds, for the tests that open and close a thing many times (the consoles of a pane on Windows, a thousand sessions of a window).
-#[cfg(any(windows, feature = "offscreen"))]
+#[cfg(any(windows, unix))]
 pub mod process_counts;
 /// A measurement that is made on purpose, in a program of its own, and ends at once in an ordinary run of the tests. A measure of a window test (`pictures_idle_memory`) asks it on every system,
 /// so that the tests of the window build on Windows too; its own tests start programs of a Unix (`/bin/sh`, `kill`) and are tried there only.

@@ -1024,7 +1024,7 @@ impl Letter {
 
 /// How many bytes at the end of `bytes` are the first part of a letter that the bytes after them would finish: none where the text ends in a whole letter, in a byte that is no part of one, or in a
 /// byte that no letter begins with (a lead byte followed by a byte that is no continuation is an error already, and is drawn as one).
-fn unfinished_letter(bytes: &[u8]) -> usize {
+pub(crate) fn unfinished_letter(bytes: &[u8]) -> usize {
     let tail = &bytes[bytes.len().saturating_sub(3)..];
     let Some(at) = tail.iter().rposition(|&byte| byte >= 0xC2) else { return 0 };
     let want = match tail[at] {

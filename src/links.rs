@@ -61,6 +61,8 @@ mod glued_prose_tests;
 mod open_told_tests;
 #[cfg(test)]
 mod marks_tests;
+#[cfg(test)]
+mod stream_tests;
 pub mod screen;
 #[cfg(test)]
 mod screen_tests;

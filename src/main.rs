@@ -254,6 +254,9 @@ mod term_hostile_guard_tests;
 // A letter that two reads share (b2685) and what the image store charges for a picture (b2687).
 #[cfg(test)]
 mod osc_letters_tests;
+// Streams made up like the ones a pane on Windows is given, in every cut of their reads: the whole state of the pane, not its text alone.
+#[cfg(test)]
+mod term_stream_replay_tests;
 #[cfg(test)]
 mod term_images_charge_tests;
 #[cfg(test)]
@@ -340,7 +343,7 @@ mod app;
 mod chat_checkpoint;
 #[cfg(feature = "gui")]
 mod chat_offer;
-#[cfg(feature = "gui")]
+#[cfg(any(feature = "gui", test))]
 mod chat_branch;
 #[cfg(feature = "gui")]
 mod chat_msgs;
