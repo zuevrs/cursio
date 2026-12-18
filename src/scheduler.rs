@@ -1713,7 +1713,7 @@ fn waits(at: Unix, now: Unix) -> bool {
 
 /// What the answer to a run by hand says while the config cannot be read: the schedules are as the thread had them before the mistake, and the reason.
 fn unread_words(why: &str) -> String {
-    format!("the settings file cannot be read, so the schedules are as they were before: {why}")
+    format!("the settings file cannot be read, so the Automations are as they were before: {why}")
 }
 
 /// The scheduler thread without its waiting: the engine, how the config file stood when it was read, and what is still to be written. A turn is told the time and is given the host, so that all of it can be
