@@ -246,6 +246,8 @@ pub trait Host {
     fn check(&mut self, _command: &str, _cwd: Option<&str>) -> Checked {
         Checked::Said
     }
+    /// The config that is in force now, told when the thread has read it again: the computers and the other words that the host looks things up in. A host that looks nothing up in it ignores it.
+    fn config_read(&mut self, _config: &Config) {}
 }
 
 struct Slot {
@@ -839,6 +841,17 @@ impl Engine {
         self.queued_chains.remove(name);
         self.skip(name, runs::GUARD, now, format!("switched off after {} failures in a row", runs::GUARD_AFTER));
         self.switched_off.push(name.to_string());
+    }
+
+    /// Keeps an Automation off that the guard switched off and whose `enabled = false` is not written in the config yet: a read of the config that brings it back on, as the file still says it, must not
+    /// start it again before the mark is written. `entry` is the entry as the config had it when the guard switched it off; one that has been changed since is the person's newer word, and is left as it is.
+    fn hold_off(&mut self, entry: &ScheduleConfig) {
+        for slot in self.slots.iter_mut().filter(|slot| slot.schedule.enabled && slot.schedule == *entry) {
+            slot.schedule.enabled = false;
+            slot.queued = None;
+            slot.changed = None;
+            self.queued_chains.remove(&entry.name);
+        }
     }
 
     /// Ends the panes of the runs that are twice as old as they may be.
@@ -1461,6 +1474,10 @@ impl Host for Live {
     fn check(&mut self, command: &str, cwd: Option<&str>) -> Checked {
         schedule_check::run(command, cwd.map(Path::new), schedule_check::PATIENCE)
     }
+
+    fn config_read(&mut self, config: &Config) {
+        self.configure(config.clone());
+    }
 }
 
 /// The files that a glob matches, with when they were changed and how big they are. Folders that git ignores are not
@@ -1523,8 +1540,9 @@ pub struct Setup {
     /// The socket of the session server whose panes the runs are in.
     pub socket: PathBuf,
     pub history: PathBuf,
-    /// The config as it is now, asked again when `watched` changes.
-    pub config: Box<dyn Fn() -> Config + Send>,
+    /// The config as it is now, asked again when `watched` changes, or why there is none to be had: a file that cannot be read says nothing of what is to run, and the thread goes on with the
+    /// config it has (`Thread::reread`) instead of taking the defaults for it.
+    pub config: Box<dyn Fn() -> Result<Config, String> + Send>,
     /// A file whose change means that the config may have changed.
     pub watched: Option<PathBuf>,
     /// How often the thread looks, at most; it sleeps in between.
@@ -1544,11 +1562,27 @@ impl Setup {
         Setup {
             socket: crate::config::socket_path(),
             history: runs::path(),
-            config: Box::new(|| Config::load().0),
+            config: Box::new(|| read_config(&crate::config::config_path())),
             watched: Some(crate::config::config_path()),
             tick: Duration::from_secs(1),
             idle_tick: IDLE_TICK,
         }
+    }
+}
+
+/// The config in the file at `path`, as `Config::load` reads it, except for what it does with a file that cannot be read: that is no config, and is told as the reason (`Err`). `Config::load` gives the
+/// defaults then, and the defaults have no Automation in them, so a thread that took them for the person's word would forget every Automation it had while a mistake stands in the file (a person
+/// is in the middle of typing it, an editor writes it in two steps), and would find each of them new when the mistake is put right. A file that is not there is the defaults, as it is for `Config::load`;
+/// a value that is not what its key takes is left out and the rest is read.
+fn read_config(path: &Path) -> Result<Config, String> {
+    let text = match crate::os_fs::read_text(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Config::default()),
+        Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
+    };
+    match Config::parse_keeping_the_good_keys(&text) {
+        Ok((config, _left_out)) => Ok(config),
+        Err(error) => Err(format!("{}: {}", path.display(), Config::mistake_in(&text, &error))),
     }
 }
 
@@ -1653,20 +1687,193 @@ fn stamp(path: Option<&Path>) -> Option<(Option<SystemTime>, u64)> {
     Some((meta.modified().ok(), meta.len()))
 }
 
-fn work(setup: Setup, inbox: Receiver<Message>) {
-    let config = (setup.config)();
-    let (mut engine, recovered) = Engine::new(config.clone(), runs::load_to_begin(&setup.history), unix_now());
-    for run in &recovered {
-        let _ = runs::record(&setup.history, run);
+/// How long, in seconds, the thread waits before it tries again to write what could not be written (what is new is tried at once): a disk that is full, or a config that cannot be changed, is not likely to be
+/// better a moment later, and a file that is never writable (a link into a folder that is kept as it is) would be tried at every turn for ever.
+const RETRY_EVERY: i64 = 15;
+
+/// What the thread has decided and could not write yet. A run is kept as its newest state, which is all that the history takes of it (the last line of a run is the run); the two marks of the config are each
+/// written only into the entry that they were decided for, so that a try that comes late never writes over a word that the person has put there since (`Thread::save_marks`).
+#[derive(Default)]
+struct Unsaved {
+    /// The runs by their numbers, as they stood when they last changed.
+    runs: BTreeMap<u64, Run>,
+    /// A moment that has come: the name of its entry and the `when` that it ran as (`Engine::take_finished`).
+    moments: Vec<(String, String)>,
+    /// An Automation that the guard switched off, as its entry stood in the config when it did (`Engine::take_switched_off`).
+    switched_off: Vec<ScheduleConfig>,
+    /// The runs are not tried again before this time, nor the marks before `marks_at`: the history and the config are two files that fail each by itself.
+    runs_at: Unix,
+    marks_at: Unix,
+}
+
+/// Whether a try that is to be made at `at` still waits at `now`. A clock that was put back leaves `at` further off than a wait is long, and that wait is over: a retry is never put off by the hours that the clock lost.
+fn waits(at: Unix, now: Unix) -> bool {
+    now < at && at - now <= RETRY_EVERY
+}
+
+/// What the answer to a run by hand says while the config cannot be read: the schedules are as the thread had them before the mistake, and the reason.
+fn unread_words(why: &str) -> String {
+    format!("the settings file cannot be read, so the schedules are as they were before: {why}")
+}
+
+/// The scheduler thread without its waiting: the engine, how the config file stood when it was read, and what is still to be written. A turn is told the time and is given the host, so that all of it can be
+/// driven with a clock and a host of a test, and files of its own.
+struct Thread {
+    setup: Setup,
+    engine: Engine,
+    /// How the config file stood when it was last read.
+    seen: Option<(Option<SystemTime>, u64)>,
+    /// Why the config file could not be read at the last look, for as long as it cannot be: the thread goes on with the Automations that it has, and looks at the file again at each turn.
+    unread: Option<String>,
+    unsaved: Unsaved,
+}
+
+impl Thread {
+    /// A thread for `setup` that begins at `now`, and the config its engine began with (the host is made from it). A config that cannot be read at the start is the defaults, and is looked at again at each turn.
+    fn begin(setup: Setup, now: Unix) -> (Thread, Config) {
+        // The stamp is taken before the file is read, so that a change that is made while it is being read is seen at the next turn.
+        let seen = stamp(setup.watched.as_deref());
+        let (config, unread) = match (setup.config)() {
+            Ok(config) => (config, None),
+            Err(why) => (Config::default(), Some(why)),
+        };
+        let (engine, recovered) = Engine::new(config.clone(), runs::load_to_begin(&setup.history), now);
+        let mut thread = Thread { setup, engine, seen, unread, unsaved: Unsaved::default() };
+        thread.unsaved.runs.extend(recovered.into_iter().map(|run| (run.id, run)));
+        thread.save_runs(now);
+        (thread, config)
     }
-    let mut host = Live::new(config, setup.socket.clone());
-    let mut seen = stamp(setup.watched.as_deref());
+
+    /// A run that a person asked for by hand, and what is told of it. While the config cannot be read the run is of the Automation as the thread has it, which is what the file said before, and the answer says so.
+    fn run_now(&mut self, name: &str, now: Unix, host: &mut dyn Host) -> Result<String, String> {
+        let result = self.engine.run_now(name, now, host).and_then(|run| match (run.status, &run.note) {
+            (Status::Failed, note) => Err(format!("run {} of {} did not start: {}", run.id, run.schedule, note.as_deref().unwrap_or("it failed"))),
+            _ => Ok(format!("run {} of {} started", run.id, run.schedule)),
+        });
+        self.save(now);
+        match (result, &self.unread) {
+            (Ok(told), Some(why)) => Ok(format!("{told} ({})", unread_words(why))),
+            (Err(told), Some(why)) => Err(format!("{told} ({})", unread_words(why))),
+            (result, None) => result,
+        }
+    }
+
+    /// One turn of the loop at `now`: the config is read again when its file has changed, what is due is done, and what that came to is written.
+    fn turn(&mut self, now: Unix, host: &mut dyn Host) {
+        self.reread(now, host);
+        self.engine.step(now, host);
+        self.save(now);
+    }
+
+    /// Reads the config again when its file is not as it was when it was last read, or could not be read then. A file that cannot be read says nothing of what is to run (the defaults that `Config::load`
+    /// gives for it have no Automation in them): the engine goes on with what it has, its times, what waits and what has run, and is told the new config when the file can be read, and not before.
+    fn reread(&mut self, now: Unix, host: &mut dyn Host) {
+        let stamped = stamp(self.setup.watched.as_deref());
+        if stamped == self.seen && self.unread.is_none() {
+            return;
+        }
+        match (self.setup.config)() {
+            Ok(config) => {
+                (self.seen, self.unread) = (stamped, None);
+                host.config_read(&config);
+                self.engine.reload(config, now);
+                // An Automation that the guard switched off, whose mark the file has not got yet, is not brought back on by what the file still says.
+                for entry in &self.unsaved.switched_off {
+                    self.engine.hold_off(entry);
+                }
+            }
+            Err(why) => self.unread = Some(why),
+        }
+    }
+
+    /// Writes what the engine has to be written: the runs that changed into the history, then the moments that came and the Automations that the guard switched off into the config. What cannot be written is
+    /// kept and tried again (`RETRY_EVERY`), and what is written is not written again.
+    fn save(&mut self, now: Unix) {
+        for run in self.engine.take_changed() {
+            self.unsaved.runs.insert(run.id, run);
+        }
+        while self.unsaved.runs.len() > runs::MOST_RUNS {
+            self.unsaved.runs.pop_first();
+        }
+        self.unsaved.moments.extend(self.engine.take_finished());
+        for name in self.engine.take_switched_off() {
+            if let Some(entry) = self.engine.config.schedules.list.iter().find(|one| one.name == name) {
+                self.unsaved.switched_off.push(entry.clone());
+            }
+        }
+        // The runs are written first: a write of the config that fails leaves the history, which the next start reads (`once_due`).
+        self.save_runs(now);
+        self.save_marks(now);
+    }
+
+    fn save_runs(&mut self, now: Unix) {
+        if waits(self.unsaved.runs_at, now) {
+            return;
+        }
+        while let Some((&id, run)) = self.unsaved.runs.first_key_value() {
+            if runs::record(&self.setup.history, run).is_err() {
+                self.unsaved.runs_at = now + RETRY_EVERY;
+                return;
+            }
+            self.unsaved.runs.remove(&id);
+        }
+    }
+
+    /// Writes the marks into the config, each into the entry that it was decided for and into no other: an entry that is gone, or has been changed since, is the person's newer word and is not written over.
+    fn save_marks(&mut self, now: Unix) {
+        let Some(path) = self.setup.watched.clone() else {
+            // There is no file to write in.
+            self.unsaved.moments.clear();
+            self.unsaved.switched_off.clear();
+            return;
+        };
+        if waits(self.unsaved.marks_at, now) {
+            return;
+        }
+        let mut failed = false;
+        for (name, when) in std::mem::take(&mut self.unsaved.moments) {
+            if !self.owes_done(&name, &when) {
+                continue;
+            }
+            if failed || mark_done(&path, &name, &when).is_err() {
+                failed = true;
+                self.unsaved.moments.push((name, when));
+            }
+        }
+        for entry in std::mem::take(&mut self.unsaved.switched_off) {
+            if self.engine.config.schedules.list.iter().find(|one| one.name == entry.name) != Some(&entry) {
+                continue;
+            }
+            if failed || switch_off_in(&path, &entry.name).is_err() {
+                failed = true;
+                self.unsaved.switched_off.push(entry);
+            }
+        }
+        if failed {
+            self.unsaved.marks_at = now + RETRY_EVERY;
+        }
+    }
+
+    /// Whether the config still has the entry called `name` as the moment that ran as `when`, and does not say that it has run: the one thing that `mark_done` is for. An entry that is gone, or whose moment has been
+    /// changed to another, is not marked (the key says which `when` ran, so a mark on the new moment would be no word of it), and one that says so already needs nothing.
+    fn owes_done(&self, name: &str, when: &str) -> bool {
+        let Some(entry) = self.engine.config.schedules.list.iter().find(|one| one.name == name) else {
+            return false;
+        };
+        matches!((Spec::parse(when), entry.spec()), (Ok(ran @ Spec::Once { .. }), Ok(now)) if ran == now) && !entry.is_done()
+    }
+}
+
+fn work(setup: Setup, inbox: Receiver<Message>) {
+    let socket = setup.socket.clone();
+    let (mut thread, config) = Thread::begin(setup, unix_now());
+    let mut host = Live::new(config, socket);
     let (mut wall, mut steady) = (unix_now(), Instant::now());
     loop {
-        let heard = inbox.recv_timeout(setup.pause(engine.wanted()));
+        let heard = inbox.recv_timeout(thread.setup.pause(thread.engine.wanted()));
         // The wall clock went on and the steady one, which stands still while the computer sleeps, did not: the runs that go on were not working in that time.
         let now = unix_now();
-        engine.slept(slept_by(now - wall, steady.elapsed()));
+        thread.engine.slept(slept_by(now - wall, steady.elapsed()));
         (wall, steady) = (now, Instant::now());
         match heard {
             Err(RecvTimeoutError::Disconnected) => break,
@@ -1674,39 +1881,12 @@ fn work(setup: Setup, inbox: Receiver<Message>) {
             Ok(Message::Stop) => break,
             Err(RecvTimeoutError::Timeout) => {}
             Ok(Message::RunNow { name, reply }) => {
-                let result = engine.run_now(&name, unix_now(), &mut host).and_then(|run| match (run.status, &run.note) {
-                    (Status::Failed, note) => Err(format!("run {} of {} did not start: {}", run.id, run.schedule, note.as_deref().unwrap_or("it failed"))),
-                    _ => Ok(format!("run {} of {} started", run.id, run.schedule)),
-                });
-                for run in engine.take_changed() {
-                    let _ = runs::record(&setup.history, &run);
-                }
+                let result = thread.run_now(&name, unix_now(), &mut host);
                 let _ = reply.send(result);
             }
         }
-        let now = stamp(setup.watched.as_deref());
-        if now != seen {
-            seen = now;
-            let config = (setup.config)();
-            host.configure(config.clone());
-            engine.reload(config, unix_now());
-        }
-        engine.step(unix_now(), &mut host);
-        for run in engine.take_changed() {
-            let _ = runs::record(&setup.history, &run);
-        }
-        // The runs are written first: a write of the config that fails leaves the history, which the next start reads (`once_due`).
-        for (name, when) in engine.take_finished() {
-            if let Some(path) = &setup.watched {
-                let _ = mark_done(path, &name, &when);
-            }
-        }
-        for name in engine.take_switched_off() {
-            if let Some(path) = &setup.watched {
-                let _ = switch_off_in(path, &name);
-            }
-        }
-        WANTED.store(engine.wanted(), Ordering::Relaxed);
+        thread.turn(unix_now(), &mut host);
+        WANTED.store(thread.engine.wanted(), Ordering::Relaxed);
     }
 }
 
@@ -1773,6 +1953,9 @@ mod lifecycle_tests;
 
 #[cfg(test)]
 mod server_life_tests;
+
+#[cfg(test)]
+mod thread_tests;
 
 #[cfg(test)]
 mod tests {

@@ -10485,7 +10485,7 @@ sleep 6
         let setup = crate::scheduler::Setup {
             socket: socket.clone(),
             history: history.clone(),
-            config: Box::new(move || config.clone()),
+            config: Box::new(move || Ok(config.clone())),
             watched: None,
             tick: Duration::from_millis(100),
             idle_tick: Duration::from_millis(100),
