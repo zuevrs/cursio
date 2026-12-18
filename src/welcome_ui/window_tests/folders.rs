@@ -352,9 +352,11 @@ fn a_return_that_is_held_presses_nothing_on_any_step_whatever_time_has_passed(cx
     finish(&scene.home);
 }
 
+/// Mended to the new fact (the row that asks for the recent folders of the person's editors is one more stop, the last of the rows, for as long as it asks): the walk is the folders, the row of the
+/// dialog, the row of the editors and the three buttons, and round to the first folder.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn tab_walks_the_folders_the_last_row_and_the_three_buttons_and_the_tick_goes_where_the_keyboard_does(cx: &mut TestAppContext) {
+fn tab_walks_the_folders_the_last_two_rows_and_the_three_buttons_and_the_tick_goes_where_the_keyboard_does(cx: &mut TestAppContext) {
     let scene = first_run(cx, three(), "folders-tab", WIDE);
     click(cx, scene.handle, &scene.view, "welcome-next");
     drawn(cx, scene.handle);
@@ -367,7 +369,11 @@ fn tab_walks_the_folders_the_last_row_and_the_three_buttons_and_the_tick_goes_wh
     assert_eq!(ticked(&describe(cx, &scene.view)), Some(2));
     key(cx, scene.handle, "tab");
     key(cx, scene.handle, "tab");
-    assert_eq!(at(cx), Some(3), "the last row is a stop, and is not ticked");
+    assert_eq!(at(cx), Some(3), "the row of the dialog is a stop, and is not ticked");
+    assert_eq!(ticked(&describe(cx, &scene.view)), Some(3));
+    // The row of the editors comes next, and is not ticked either.
+    key(cx, scene.handle, "tab");
+    assert_eq!(at(cx), Some(4), "the row of the editors is the last stop of the rows");
     assert_eq!(ticked(&describe(cx, &scene.view)), Some(3));
     // Then Back, Skip and Continue, which are buttons (Back is the one that the three steps added), and round to the first folder.
     for _ in 0..3 {
