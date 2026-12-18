@@ -8,13 +8,15 @@
 //!
 //! ONE interceptor on the app (`install`) writes down every key that is pressed and not yet let go of; it hears every press, whoever takes it, and the keyboard is one for all the windows. The pane's
 //! `key_down` says that it heard the press (`reached`), so a key that is still written down as not heard when it is let go of (`released`) was taken before a pane could tell of it. A key that the table
-//! does not know is left as it was: its release is told, so that a press that the program was told of never loses its release. A PC only (`os_words::windows_keys`): what a Mac does is kept.
+//! does not know was never pressed here: the system kept the press for itself (the key that shows the Quick Terminal is registered with it, and the Tab of Alt-Tab is its own) and the release
+//! came to whatever has the keyboard by then, so it is taken too, and a program is told of a release only for a press that came to a pane. A PC only (`os_words::windows_keys`): what a Mac does is
+//! kept, where nothing is written down.
 
 use gpui_kit::{App, Global, Subscription};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-/// More keys than a hand holds down at once: a table that grows to this keeps releases that never came, and starts over.
+/// More keys than a hand holds down at once: a table that grows to this keeps releases that never came. It gives up what no pane heard first, and starts over if that is not enough.
 const MOST: usize = 64;
 
 thread_local! {
@@ -50,7 +52,11 @@ fn heard(key: &str) {
     DOWN.with(|down| {
         let mut down = down.borrow_mut();
         if down.len() >= MOST {
-            down.clear();
+            // A key that is not written down is taken as one that no pane heard (`released`), so those go first, and the keys that a pane told of keep the release that is waited for.
+            down.retain(|_, taken| !*taken);
+            if down.len() >= MOST {
+                down.clear();
+            }
         }
         down.entry(key.to_string()).or_insert(true);
     });
@@ -65,7 +71,8 @@ pub(super) fn reached(key: &str) {
     });
 }
 
-/// `key` is let go of: whether its press was taken before a pane could hear it. The key is no longer down.
+/// `key` is let go of: whether its press was taken before a pane could hear it, or never came to the app (the system kept it). The key is no longer down. On a PC a key that is not written down is
+/// one of those; elsewhere nothing is written down, and every release is told as it was.
 pub(super) fn released(key: &str) -> bool {
-    DOWN.with(|down| down.borrow_mut().remove(key).unwrap_or(false))
+    DOWN.with(|down| down.borrow_mut().remove(key).unwrap_or_else(crate::os_words::windows_keys))
 }

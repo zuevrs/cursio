@@ -360,3 +360,26 @@ fn a_press_that_the_pane_heard_keeps_its_release_when_the_window_takes_its_repea
     assert!(release(&pane, cx, &a), "the release of a key that the program was told of");
     assert_eq!(sent(&pane, cx), vec![b"\x1b[97u".to_vec(), b"\x1b[97;1:3u".to_vec()]);
 }
+
+#[gpui_kit::test]
+fn the_release_of_a_press_that_the_system_kept_is_told_to_nobody(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 7416, false);
+    pane.print(cx, EVERY_KEY);
+    // The system keeps a press for itself: the key that shows the Quick Terminal is registered with it (`RegisterHotKey`), and the Tab of Alt-Tab is the switcher's. The window is given the keyboard, and the release
+    // comes to the pane with no press of its own: the app never heard the key go down, so a program that hears of releases is told of none, whatever the layout calls the key when it is let go of.
+    for keystroke in [chord("t", None, true, true), key("tab", Modifiers { alt: true, ..Modifiers::none() }), typing("\u{445}", "\u{445}")] {
+        assert!(!release(&pane, cx, &keystroke), "{keystroke:?}: the release of a press that the app never saw is told to nobody");
+    }
+    let nothing = sent(&pane, cx);
+    assert!(nothing.is_empty(), "nothing was sent for keys that the program never saw go down, and these were: {nothing:?}");
+    // The keys that are pressed in the pane are its own, told with their releases, two that overlap among them.
+    let (chord_pressed, key_pressed) = (chord("q", None, true, true), typing("a", "a"));
+    assert!(press(&pane, cx, &chord_pressed, false, false), "the pane takes the chord");
+    assert!(press(&pane, cx, &key_pressed, false, false), "and a key that goes down while the chord is held");
+    assert!(release(&pane, cx, &chord_pressed), "the release of the chord");
+    assert!(release(&pane, cx, &key_pressed), "and of the key");
+    let told = sent(&pane, cx);
+    assert_eq!(told.len(), 4, "two presses and two releases, and these were: {told:?}");
+    let words: Vec<String> = told.iter().map(|bytes| String::from_utf8_lossy(bytes).to_string()).collect();
+    assert!(!words[0].contains(":3") && !words[1].contains(":3") && words[2].contains(":3") && words[3].contains(":3"), "the presses, then their releases: {words:?}");
+}

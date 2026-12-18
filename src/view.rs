@@ -1281,7 +1281,8 @@ impl TerminalView {
 
     /// A key is let go. Only a program that asked, with the kitty keyboard protocol, is told.
     fn key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        // A press that a binding ran, that a wait took or that was made in another element came to no pane: its release comes to whatever has the keyboard now, and tells of no key (`taken_presses`).
+        // A press that a binding ran, that a wait took, that was made in another element or that the system kept (the key of the Quick Terminal, the Tab of Alt-Tab) came to no pane: its release comes to
+        // whatever has the keyboard now, and tells of no key (`taken_presses`).
         let taken = taken_presses::released(&event.keystroke.key);
         // The keys of copy mode are not the program's, a release of one included.
         if self.copy_mode.is_some() {
