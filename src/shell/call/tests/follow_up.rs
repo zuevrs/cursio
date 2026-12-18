@@ -184,24 +184,42 @@ fn a_hand_over_that_the_thread_never_answers_is_a_doubt_that_only_the_person_set
     assert_eq!(spoken().len(), 3, "their press sends it, once");
 }
 
+/// The person presses a way of the strip that is drawn in the Thread of `pane`, as the strip does it (`Shell::call_pressed`): the conversation takes it only if it is tied to that Thread.
+fn press_in(s: &Scene, cx: &mut TestAppContext, ms: u64, pane: PaneId, event: CallPanelEvent) {
+    s.set_time(ms);
+    ask(cx, &s.o, move |shell, window, cx| {
+        let workspace = shell.local();
+        shell.call_pressed(&workspace, pane, &event, window, cx);
+    });
+}
+
+// MENDED TO WHAT THE WINDOW DOES: the pin expected a conversation that stands still (`Paused(Inactive)`) when its Thread is left, and presses that it ignored for that reason, and it never ran
+// to the end. A conversation that only waits for the agent has nothing to stop when its Thread is left (`Machine::focused` lets go of a capture that is open or a microphone that is armed, and
+// of nothing else), so it goes on waiting; and the strip that asks for a place is drawn in the Thread it is tied to and in no other, so a press from another Thread is nobody's. What the pin
+// holds stays, and is checked as the window does it: leaving hands nothing over, by time or by a press, and what was kept is still the person's, with its places, when they are back.
 #[gpui_kit::test]
 fn words_kept_for_a_turn_at_work_are_not_handed_over_after_the_person_left_the_thread_or_ended_the_conversation(cx: &mut TestAppContext) {
     let (s, _end) = kept_beside_a_turn(cx, "Codex", Agent::Codex);
     s.thread(cx, OTHER);
     s.go_to(cx, OTHER);
     s.at(cx, 6000);
-    assert!(matches!(s.phase(cx), Phase::Paused(Pause::Inactive)), "{:?}", s.phase(cx));
+    assert_eq!(s.phase(cx), Phase::Waiting, "a conversation that waits for the agent goes on waiting while its Thread is left");
     for (ms, event) in [(6100, CallPanelEvent::Steer), (6200, CallPanelEvent::Queue)] {
-        s.press(cx, ms, event);
-    }
-    assert_eq!(spoken().len(), 1, "a conversation that stands still hands nothing over");
-    // Back in the Thread, and ended: the words are gone with it and nothing was handed over behind the person's back.
-    s.go_to(cx, PANE);
-    s.press(cx, 7000, CallPanelEvent::End);
-    for (ms, event) in [(7100, CallPanelEvent::Steer), (7200, CallPanelEvent::Queue), (7300, CallPanelEvent::Resend)] {
-        s.press(cx, ms, event);
+        press_in(&s, cx, ms, OTHER, event);
     }
     s.at(cx, 30_000);
+    assert_eq!(spoken().len(), 1, "neither a press from another Thread nor the time hands anything over");
+    assert_eq!(s.stops_told(), 0);
+    assert_eq!(s.snapshot(cx).kept.map(|kept| kept.text), Some(MORE.to_string()), "the words are still the person's");
+    // Back in the Thread the places are offered again, and they stay the person's to ask for; ended, the words are gone with the conversation and nothing was handed over behind their back.
+    s.go_to(cx, PANE);
+    s.at(cx, 31_000);
+    assert_eq!(s.snapshot(cx).kept_ways, places_of(Agent::Codex));
+    s.press(cx, 32_000, CallPanelEvent::End);
+    for (ms, event) in [(32_100, CallPanelEvent::Steer), (32_200, CallPanelEvent::Queue), (32_300, CallPanelEvent::Resend)] {
+        s.press(cx, ms, event);
+    }
+    s.at(cx, 60_000);
     assert_eq!(spoken().len(), 1);
     assert_eq!(s.stops_told(), 0);
     assert!(s.o.shell.read_with(cx, |shell, _| shell.call_snapshot().is_none()));

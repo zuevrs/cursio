@@ -98,41 +98,48 @@ fn words_kept_for_a_turn_at_work_go_behind_it_or_into_it_only_where_the_session_
     }
 }
 
+// Each Thread of this test is opened and let go of before the next: a window opened while the guard of another is held waits for itself (`probe::lock_window`).
 #[gpui_kit::test]
 fn nothing_is_handed_over_beside_a_turn_while_something_else_stands_in_the_way(cx: &mut TestAppContext) {
     let _link = crate::terminal::pretend_link_up();
-    // A message of the person's that waits for the turn comes first: a spoken one does not take a place in the line, so neither place is offered or taken.
-    let mut waiting = at_work("Codex");
-    waiting.push(Event::User { text: "typed while it works".into(), queued: true, files: Vec::new() });
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, waiting);
-    a_draft(cx, handle, &view);
-    let before = kept(cx, &view);
-    forget_told();
-    assert_eq!(places(cx, &view), AtWork::default());
-    for delivery in [Delivery::Queue, Delivery::Steer] {
-        assert_eq!(said_as(cx, &view, WORDS, delivery), Err(Refusal::Busy), "{delivery:?}");
+    {
+        // A message of the person's that waits for the turn comes first: a spoken one does not take a place in the line, so neither place is offered or taken.
+        let mut waiting = at_work("Codex");
+        waiting.push(Event::User { text: "typed while it works".into(), queued: true, files: Vec::new() });
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, waiting);
+        a_draft(cx, handle, &view);
+        let before = kept(cx, &view);
+        forget_told();
+        assert_eq!(places(cx, &view), AtWork::default());
+        for delivery in [Delivery::Queue, Delivery::Steer] {
+            assert_eq!(said_as(cx, &view, WORDS, delivery), Err(Refusal::Busy), "{delivery:?}");
+        }
+        assert!(said_so().is_empty(), "{:?}", said_so());
+        assert_eq!(kept(cx, &view), before);
     }
-    assert!(said_so().is_empty(), "{:?}", said_so());
-    assert_eq!(kept(cx, &view), before);
-    // A question that waits on the screen is answered there: no place is offered or taken, and the reason is the question.
-    let mut asking = at_work("Codex");
-    asking.push(ask());
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, asking);
-    a_draft(cx, handle, &view);
-    forget_told();
-    assert_eq!(places(cx, &view), AtWork::default());
-    for delivery in [Delivery::Queue, Delivery::Steer] {
-        assert_eq!(said_as(cx, &view, WORDS, delivery), Err(Refusal::AskWaits), "{delivery:?}");
+    {
+        // A question that waits on the screen is answered there: no place is offered or taken, and the reason is the question.
+        let mut asking = at_work("Codex");
+        asking.push(ask());
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, asking);
+        a_draft(cx, handle, &view);
+        forget_told();
+        assert_eq!(places(cx, &view), AtWork::default());
+        for delivery in [Delivery::Queue, Delivery::Steer] {
+            assert_eq!(said_as(cx, &view, WORDS, delivery), Err(Refusal::AskWaits), "{delivery:?}");
+        }
+        assert!(said_so().is_empty(), "{:?}", said_so());
+        assert_eq!(kept(cx, &view), (DRAFT.to_string(), 1, 0));
     }
-    assert!(said_so().is_empty(), "{:?}", said_so());
-    assert_eq!(kept(cx, &view), (DRAFT.to_string(), 1, 0));
-    // What would run a command is no message in any place, and is refused as the turn that is at work refuses everything.
-    let (_guard, _handle, _terminal, view) = chat_window(cx, true, at_work("Codex"));
-    forget_told();
-    for delivery in [Delivery::Queue, Delivery::Steer] {
-        assert_eq!(said_as(cx, &view, "/compact", delivery), Err(Refusal::Busy), "{delivery:?}");
+    {
+        // What would run a command is no message in any place, and is refused as the turn that is at work refuses everything.
+        let (_guard, _handle, _terminal, view) = chat_window(cx, true, at_work("Codex"));
+        forget_told();
+        for delivery in [Delivery::Queue, Delivery::Steer] {
+            assert_eq!(said_as(cx, &view, "/compact", delivery), Err(Refusal::Busy), "{delivery:?}");
+        }
+        assert!(said_so().is_empty(), "{:?}", said_so());
     }
-    assert!(said_so().is_empty(), "{:?}", said_so());
 }
 
 #[gpui_kit::test]

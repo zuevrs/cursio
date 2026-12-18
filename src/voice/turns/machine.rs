@@ -682,9 +682,10 @@ impl Machine {
                 return;
             }
             // Words that could not be sent are not listened for: the person is told why instead. A message that is put together may be written while the Thread cannot take it yet: it is
-            // sent when it can.
+            // sent when it can. A question of the agent is answered on the screen, never by what is said, and the turn that was waited for may have seen it before the last look at the Thread did,
+            // so it is the fact that stands (`ask_waits`) and not only what that look says.
             if self.edit.is_none()
-                && let Err(why) = listen_verdict(&look.facts)
+                && let Err(why) = listen_verdict(&Facts { ask_waits: self.ask_waits, ..look.facts.clone() })
             {
                 self.tell(Notice::Cannot(why), now);
                 if self.mode == Mode::HandsFree {
@@ -1231,6 +1232,12 @@ impl Machine {
         }
         let way = match verdict_by(&look.facts, &kept.text, by) {
             Ok(way) => way,
+            // A question that waits is answered on the screen and passes by itself. The words stay kept for the turn that is at work, as they were, so that the places it offers are back when the
+            // question is answered; the person is only told why nothing went.
+            Err(Refusal::AskWaits) => {
+                self.tell(Notice::Cannot(Refusal::AskWaits), now);
+                return;
+            }
             Err(why) => {
                 self.keep(kept.text, KeptWhy::NotSent(why.clone()), Notice::NotSent(why), now);
                 return;

@@ -106,6 +106,27 @@ fn a_question_that_waits_is_answered_on_the_screen_and_no_microphone_is_opened_f
 }
 
 #[test]
+fn a_press_for_a_place_that_comes_while_a_question_waits_changes_nothing_that_was_kept_and_the_places_are_back_when_it_is_answered() {
+    let (mut b, _turn) = working(Agent::Codex, Config::default(), STEERS);
+    say_again(&mut b, 2000, "also run the tests");
+    let kept = Kept { text: "also run the tests".into(), why: KeptWhy::NotSent(Refusal::Busy) };
+    assert_eq!(b.snap(3100).kept, Some(kept.clone()));
+    assert_eq!(b.snap(3100).kept_ways, KeptWays { resend: false, queue: true, steer: true });
+    // The question comes: no place is offered, and a press that was already on its way is refused as the question that waits, and nothing more.
+    b.at(3200, Input::Look(look_with(Agent::Codex, Facts { working: true, ask_waits: true, at_work: STEERS, ..Facts::open() })));
+    assert_eq!(b.snap(3200).kept_ways, KeptWays::default());
+    assert!(b.at(3300, Input::Queue).is_empty() && b.at(3301, Input::Steer).is_empty());
+    assert_eq!(b.snap(3400).notice, Some(Notice::Cannot(Refusal::AskWaits)));
+    assert_eq!(b.snap(3400).kept, Some(kept.clone()), "the words are still kept for the turn that is at work, and not for the question");
+    assert_eq!((b.submitted().len(), handed_over(&b)), (1, 0));
+    // Answered on the screen, the places are back and still the person's to ask for.
+    b.at(4000, Input::Look(at_work(Agent::Codex, STEERS)));
+    assert_eq!(b.snap(4000).kept_ways, KeptWays { resend: false, queue: true, steer: true });
+    let fx = b.at(4100, Input::Steer);
+    assert!(matches!(&fx[..], [Effect::HandOver { delivery: Delivery::Steer, tracked: false, .. }]), "{fx:?}");
+}
+
+#[test]
 fn hands_free_does_not_open_the_microphone_by_itself_while_the_agent_is_at_work() {
     let mut b = Bench::new(hands_free_config());
     b.at(0, Input::Look(at_work(Agent::Claude, QUEUES)));
@@ -129,7 +150,8 @@ fn hands_free_does_not_open_the_microphone_by_itself_while_the_agent_is_at_work(
 #[test]
 fn nothing_is_offered_for_words_kept_for_a_turn_at_work_until_the_session_says_it_takes_them_there() {
     for (place, queue, steer) in [(NEITHER, false, false), (QUEUES, true, false), (STEERS, true, true)] {
-        let mut b = Bench::new(Config::default());
+        // The conversation is with a Codex Thread, as the look is: a bench of another agent would stand still at once, tied to another Thread.
+        let mut b = Bench::with(Agent::Codex, Config::default());
         b.at(0, Input::Look(at_work(Agent::Codex, place)));
         say_again(&mut b, 100, "check the logs");
         let ways = b.snap(1200).kept_ways;
@@ -171,7 +193,7 @@ fn a_press_of_queue_hands_words_kept_for_another_turn_over_once_and_the_reply_to
 
 #[test]
 fn a_press_of_steer_puts_words_kept_for_another_turn_into_it_and_the_reply_is_waited_for_from_them() {
-    let mut b = Bench::new(Config::default());
+    let mut b = Bench::with(Agent::Codex, Config::default());
     b.at(0, Input::Look(at_work(Agent::Codex, STEERS)));
     say_again(&mut b, 100, "also check the logs");
     let fx = b.at(1300, Input::Steer);
@@ -388,7 +410,7 @@ fn a_press_after_the_thread_changed_hands_over_nothing() {
         Binding { generation: 2, ..binding(Agent::Codex) },
         Binding { host: "build-box".into(), ..binding(Agent::Codex) },
     ] {
-        let mut b = Bench::new(Config::default());
+        let mut b = Bench::with(Agent::Codex, Config::default());
         b.at(0, Input::Look(at_work(Agent::Codex, STEERS)));
         say_again(&mut b, 100, "check the logs");
         b.at(1250, Input::Look(Look { binding: Some(other.clone()), facts: Facts { working: true, at_work: STEERS, ..Facts::open() } }));

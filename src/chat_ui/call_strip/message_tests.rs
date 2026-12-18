@@ -2,7 +2,7 @@
 //! offered where there is nothing to take in hand, that the send is the one way that goes on, and where the message and the reasons stand. No window is drawn here.
 
 use super::*;
-use crate::voice::turns::{Agent, Binding, Call, End, Kept, KeptWhy, Refusal};
+use crate::voice::turns::{Agent, Binding, Call, End, Kept, KeptWays, KeptWhy, Refusal};
 
 fn snapshot(phase: Phase) -> Snapshot {
     Snapshot {
@@ -58,12 +58,20 @@ fn a_phrase_that_is_said_or_waits_or_did_not_go_can_be_taken_in_hand_and_nothing
     waiting.mode = Mode::HandsFree;
     waiting.words = "run the tests".into();
     assert!(ways(waiting).contains(&"call-edit"), "the phrase that waits to go can be taken in hand");
+    // MENDED TO THE NEW FACT: the strip itself used to offer `Send again` for any words that did not go. It decides nothing now: it offers what the engine says (`Snapshot::kept_ways`), and
+    // at these two stages the engine says it, so the fixture says it as the engine does. The two ways that were asked for before still come first, and the edit stands beside them.
     for phase in [Phase::Idle, Phase::Paused(Pause::Uncertain)] {
         let mut kept = snapshot(phase);
         kept.kept = Some(Kept { text: "run the tests".into(), why: KeptWhy::Uncertain });
-        let offered = ways(kept);
+        let mut engine_says = kept.clone();
+        engine_says.kept_ways = KeptWays { resend: true, ..Default::default() };
+        let offered = ways(engine_says);
         assert!(offered.contains(&"call-edit"), "{phase:?}: words that did not go can be written over");
         assert_eq!(&offered[..2], ["call-discard", "call-resend"], "{phase:?}: what was asked for before comes first");
+        // Where the engine says nothing of sending them again (the turn is still at work, or words went beside it), the strip does not say it either, and the edit is still there.
+        let offered = ways(kept);
+        assert!(!offered.contains(&"call-resend") && offered.contains(&"call-edit"), "{phase:?}: the strip decides nothing: {offered:?}");
+        assert_eq!(offered[0], "call-discard", "{phase:?}");
     }
 }
 

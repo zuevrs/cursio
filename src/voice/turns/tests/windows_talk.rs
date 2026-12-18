@@ -248,8 +248,9 @@ fn a_question_of_the_agent_is_never_answered_by_voice_and_no_recognizer_is_opene
             assert_eq!(talk.look(), None);
         }
         assert_eq!(talk.pc.opened().len(), 1, "{agent:?}: no second recognizer was opened");
-        // The turn that asked is still the one that is waited for, so the key is refused as it is while the agent works: the question stays on the screen, and it is shown as one that waits.
-        assert_eq!(talk.snap().notice, Some(Notice::Cannot(Refusal::Busy)), "{agent:?}");
+        // MENDED TO THE NEW FACT: the key used to be told as `Busy`, the turn that asked being at work. A question that waits comes before the turn in the order of reasons
+        // (`thread::verdict`), so the key is refused as the question and says so: it stays on the screen, and it is shown as one that waits.
+        assert_eq!(talk.snap().notice, Some(Notice::Cannot(Refusal::AskWaits)), "{agent:?}");
         assert!(talk.snap().ask_waits, "{agent:?}: the question still waits");
         // The question is answered where it is, and the agent's own reply after it is read.
         talk.jump(1000);
