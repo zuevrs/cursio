@@ -265,6 +265,9 @@ pub(super) enum TabDo {
     ContinueInProject,
     /// Write one reply for the Threads of the chosen tabs and send it to each of them as a message of its own (`reply_sheet.rs`): a line only the menu of several chosen tabs has, where two or more hold a Thread.
     Reply,
+    /// Show a pane of another tab beside the pane that names the tab, for a while, picked from the page that the palette's `Compare with...` opens (`compare_panes.rs`): a line of every tab while the window has
+    /// another one.
+    CompareWith,
 }
 
 /// What the window keeps of the sidebar.
@@ -604,7 +607,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter | TabDo::CloseDone => assets::CLOSE,
         TabDo::Hook => assets::CROWN,
         TabDo::Mute | TabDo::Unmute => assets::BELL_OFF,
-        TabDo::Beside | TabDo::MergeIntoFront => assets::SPLIT_RIGHT,
+        TabDo::Beside | TabDo::MergeIntoFront | TabDo::CompareWith => assets::SPLIT_RIGHT,
         TabDo::MoveBack => assets::ARROW_LEFT,
         TabDo::MoveForward => assets::ARROW_RIGHT,
         TabDo::MoveToWindow => super::menus::picture::TO_WINDOW,
@@ -765,7 +768,7 @@ pub(super) fn tab_menu_group(what: TabDo) -> u8 {
         TabDo::Beside => 0,
         TabDo::Rename | TabDo::Mark | TabDo::Hook => 1,
         TabDo::Pin | TabDo::Unpin | TabDo::Mute | TabDo::Unmute | TabDo::MarkUnread | TabDo::MarkRead | TabDo::TurnIntoProject | TabDo::Reply => 2,
-        TabDo::MoveBack | TabDo::MoveForward | TabDo::MergeIntoFront | TabDo::MoveToWindow => 3,
+        TabDo::MoveBack | TabDo::MoveForward | TabDo::MergeIntoFront | TabDo::MoveToWindow | TabDo::CompareWith => 3,
         TabDo::ContinueInProject | TabDo::MoveToProject | TabDo::LetGo | TabDo::Fold => 4,
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter | TabDo::CloseDone => TAB_MENU_CLOSE,
     }
@@ -828,6 +831,19 @@ pub(super) fn with_window_line(mut lines: Vec<(&'static str, &'static str, TabDo
     if can {
         let at = lines.iter().position(|(_, _, what, _)| *what == TabDo::MergeIntoFront).or_else(|| lines.iter().position(|(_, _, what, _)| *what == TabDo::MoveForward)).map_or(lines.len(), |at| at + 1);
         lines.insert(at, (tr!("Move to window"), "move-to-window", TabDo::MoveToWindow, true));
+    }
+    lines
+}
+
+/// The line of the menu of a tab that shows a pane of another tab beside the pane that names it (`can`: the window has another tab; `compare_panes.rs`): with the lines that say where the tab stands, after the
+/// one that takes it out into a window where it has that. It opens the page that the palette's `Compare with...` opens.
+pub(super) fn with_compare_line(mut lines: Vec<(&'static str, &'static str, TabDo, bool)>, can: bool) -> Vec<(&'static str, &'static str, TabDo, bool)> {
+    if can {
+        let at = [TabDo::MoveToWindow, TabDo::MergeIntoFront, TabDo::MoveForward]
+            .iter()
+            .find_map(|after| lines.iter().position(|(_, _, what, _)| what == after))
+            .map_or(lines.len(), |at| at + 1);
+        lines.insert(at, (tr!("Compare with\u{2026}"), "compare-with", TabDo::CompareWith, true));
     }
     lines
 }
@@ -3732,6 +3748,7 @@ impl Workspace {
             self.can_merge_into_front(ix),
         );
         let items = with_window_line(items, self.can_move_to_window(self.tabs[ix].focused, cx));
+        let items = with_compare_line(items, self.can_compare(ix));
         let items = with_continue_line(items, self.block_of(tab).len() <= 1 && self.can_continue_in_a_project(tab, cx));
         let items = with_move_to_project_line(items, self.can_move_to_a_project(tab));
         let items = with_done_line(items, self.done_helpers_of_tab(ix, cx).iter().map(|(_, done)| done.len()).sum());
@@ -4242,6 +4259,7 @@ impl Workspace {
             TabDo::ContinueInProject => self.begin_continue_in_project(tab, window, cx),
             // A line of the menu of several chosen tabs only (`tab_group.rs`): the menu of one tab never offers it.
             TabDo::Reply => {}
+            TabDo::CompareWith => self.open_compare_for_tab(tab, window, cx),
         }
         cx.notify();
     }

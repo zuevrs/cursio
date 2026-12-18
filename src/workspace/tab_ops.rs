@@ -649,6 +649,11 @@ impl Workspace {
         if ix >= self.tabs.len() {
             return;
         }
+        // Whatever closes it, the tab that holds a comparison ends it: its panes go back to their tabs and none of them is closed (`compare_panes.rs`).
+        if self.is_compare_tab(ix) {
+            self.end_compare(window, cx);
+            return;
+        }
         // The tab in front gives way to the tab the person came to it from (`tab_history`); a tab behind it leaves the one in front where it is.
         let back_to = if ix == self.active { self.tab_to_return_to(ix) } else { None };
         let letting = keeping.as_ref().map_or(Letting::End, |keeping| Letting::Keep(keeping.secs));
@@ -1125,6 +1130,11 @@ impl Workspace {
 
     /// The same, for a press that knows whether it is the second of a double click (`repeated`): that one is not the answer.
     pub(super) fn request_close_tab_with(&mut self, ix: usize, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // The tab that holds two panes that are compared is not closed, and nothing is asked: the panes go back to the tabs they came from (`compare_panes.rs`).
+        if self.is_compare_tab(ix) {
+            self.end_compare(window, cx);
+            return;
+        }
         let Some(tab) = self.tabs.get(ix) else {
             return;
         };

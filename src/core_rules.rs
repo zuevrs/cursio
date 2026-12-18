@@ -53,6 +53,8 @@ const CORE: &[&str] = &[
     "firstrun", "flavour", "fold", "font_cells", "font_face", "fuzzy", "git_pace", "gitops", "graphemes", "handoff",
     "helper_worktree", "hint", "history", "hooks", "host", "hotkey", "i18n", "import", "install", "io_words",
     "issue_ref", "json_fold", "kept_pictures", "known_bad_file", "layout", "library", "library_cmd", "library_import",
+    // The pure parts of the layouts of a project and of two panes shown side by side, which work on `layout`: they run with no window.
+    "compare", "named_layouts",
     "later_kept", "library_mcp", "library_skills", "limits", "lineage", "loadmeter", "log_tidy", "lone_halves", "luau_host", "machine_order",
     "manager", "manager_notes", "marks", "mcp", "mcp_http", "mcp_setup", "memory", "menu", "models_probe",
     "motion_flags", "moved_homes", "notify_verb", "omp_config", "open_door", "os_conpty", "os_console", "os_exec", "os_fonts", "os_fs",

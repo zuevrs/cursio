@@ -343,6 +343,7 @@ impl Workspace {
             parked_panes: Vec::new(),
             park: Default::default(),
             float: Default::default(),
+            layouts: layouts::Kept::from_saved(state, persist),
             empty_focus: cx.focus_handle(),
             keys: Default::default(),
             _subscriptions: subscriptions,

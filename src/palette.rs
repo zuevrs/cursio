@@ -70,6 +70,8 @@ mod path_page;
 use path_page::PathPage;
 // `Move pane to tab...` (b5118): the name typed in the list of the other tabs stands last as a row that makes a new tab for the pane.
 mod typed_rows;
+// `Layouts...`, `Delete layout...` and `Compare with...`: their pages, and the row that a name typed in the first makes at its foot (`workspace/layouts.rs`, `workspace/compare.rs`).
+mod layout_rows;
 // A command whose name begins with the typed words stands above the door to a row of the settings that they find too.
 mod door_order;
 
@@ -1095,6 +1097,14 @@ pub enum Command {
     /// The rail's card of what the Threads did while the person was away: the questions that wait first, then what failed and what finished, a row for each Thread, with the way to its
     /// own card or to the Thread (`while_away`). It is listed where a pane rang while nobody looked or an agent waits, and has no key of its own.
     ShowWhileAway,
+    /// The layouts of the project in front, as a page (`workspace/layouts.rs`): each is the tabs of the project kept under a name (which pane stands in which tab, how big each is, where the keyboard was, how big the window was),
+    /// and a pick puts it back by moving the panes that are open, never by starting or closing one. A name typed that no layout has keeps the tabs as they stand under it. It has no key of its own.
+    Layouts,
+    /// A list of the layouts of the project in front, to take the one that is picked away (`workspace/layouts.rs`). It is listed where the project has some, and has no key of its own.
+    DeleteLayout,
+    /// A list of the panes of the other tabs, to show the one that is picked beside the pane that has the keyboard for a while, each in the tab that it is in still (`workspace/compare.rs`); while two are compared, its first row
+    /// puts them back. It has no key of its own.
+    CompareWith,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1463,6 +1473,9 @@ impl Command {
         Command::QuoteTerminal,
         Command::ExplainShortcut,
         Command::ShowWhileAway,
+        Command::Layouts,
+        Command::DeleteLayout,
+        Command::CompareWith,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1832,6 +1845,9 @@ impl Command {
             Command::QuoteTerminal => tr_const!("Quote selection in Thread"),
             Command::ExplainShortcut => tr_const!("Explain a shortcut"),
             Command::ShowWhileAway => tr_const!("Show what happened while away"),
+            Command::Layouts => tr_const!("Layouts\u{2026}"),
+            Command::DeleteLayout => tr_const!("Delete layout\u{2026}"),
+            Command::CompareWith => tr_const!("Compare with\u{2026}"),
         }
     }
 
@@ -2268,7 +2284,10 @@ impl Command {
             | Command::TalkToAssistant
             | Command::QuoteTerminal
             | Command::ExplainShortcut
-            | Command::ShowWhileAway => return None,
+            | Command::ShowWhileAway
+            | Command::Layouts
+            | Command::DeleteLayout
+            | Command::CompareWith => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
@@ -2409,6 +2428,9 @@ impl Command {
                 | Command::KeepPortForward
                 | Command::NewChatWith
                 | Command::TalkToAssistant
+                | Command::Layouts
+                | Command::DeleteLayout
+                | Command::CompareWith
                 | Command::OpenFileAtRevision
                 | Command::ChangeKeybinding
                 | Command::JoinSession
@@ -2876,6 +2898,9 @@ impl Command {
             Command::QuoteTerminal => tr_const!("quote selected selection text terminal output excerpt command lines add attach chip thread agent prompt ask"),
             Command::ExplainShortcut => tr_const!("explain shortcut shortcuts key keys keyboard binding bound chord press what does this do conflict precedence fallback"),
             Command::ShowWhileAway => tr_const!("while away missed absence absent back returned review catch up activity news threads agents asks questions waiting finished failed unread rail card"),
+            Command::Layouts => tr_const!("layout layouts arrangement arrange save saved keep name named project tabs panes switch restore back undo previous sizes window"),
+            Command::DeleteLayout => tr_const!("delete remove forget layout layouts arrangement saved name project"),
+            Command::CompareWith => tr_const!("compare comparison tabs panes side by side two both next to each other beside diff end stop"),
         }
     }
 }
@@ -3071,6 +3096,12 @@ pub enum Choice {
     /// The name typed in the list of `Move pane to tab...`, as a row of its own at the foot of the list (`typed_rows.rs`): the pane is taken out of its tab into a new tab with that name. Never found by the one
     /// search and never kept among what was picked lately (`key` is none).
     MovePaneToNewTab { pane: u32, name: String },
+    /// A row of the page of `Layouts...` or of `Delete layout...` (`named_layouts.rs`, `workspace/layouts.rs`): put a layout back, put back what the last switch took away, keep the tabs as they stand under a typed name (the
+    /// row that `layout_rows.rs` makes at the foot of the page), or take a layout away. Never found by the one search and never kept among what was picked lately (`key` is none).
+    Layout(crate::named_layouts::Pick),
+    /// A row of the page of `Compare with...` and of the line `Compare with...` of a pane's menu (`compare.rs`, `workspace/compare.rs`): show two panes of different tabs side by side, or put them back. Never found by the one search and
+    /// never kept among what was picked lately (`key` is none).
+    Compare(crate::compare::Pick),
     /// Take the computer of this name off the list that Settings, Computers keeps (b5107, Rex Beta's `client.host.remove`), after one question: the entry of the file goes and a connection that is open ends, and
     /// what runs there carries on, as the button of the page and the `Remove` of the computer's menu do it (`Workspace::forget_computer`). Found by the word and by the name as `Disconnect NAME` is, never listed at
     /// rest and never kept among what was picked lately (`key` is none): a computer that was removed is not there to be removed again.
@@ -3148,6 +3179,8 @@ impl Choice {
             | Choice::Assistant(_)
             | Choice::MovePaneTo { .. }
             | Choice::MovePaneToNewTab { .. }
+            | Choice::Layout(_)
+            | Choice::Compare(_)
             | Choice::Reconnect(_)
             | Choice::KeyHelp(_) => return None,
             Choice::Task(_) => return None,
@@ -3896,6 +3929,17 @@ impl Entry {
         }
     }
 
+    /// A row of the page of the layouts of a project (`Layouts...`, `Delete layout...`): its name, and quietly what it holds (`detail`). It has no words but its name: what is typed in the page is a name, and a word such as `layout`
+    /// that every row was found by would hide the row that keeps the tabs under the name (`layout_rows.rs`).
+    pub fn layout(pick: crate::named_layouts::Pick, title: &str, detail: Option<String>) -> Entry {
+        Entry { choice: Choice::Layout(pick), title: title.to_string(), detail, keywords: String::new(), urgent: false, tint: None, show: Show::Nothing, copy: None, logo: None }
+    }
+
+    /// A row of the page of `Compare with...`: a pane of another tab, as the strip names it, and quietly the tab it is in (`detail`), or the row that puts the two panes back. The words are the names only.
+    pub fn compare(pick: crate::compare::Pick, title: &str, detail: Option<String>) -> Entry {
+        Entry { choice: Choice::Compare(pick), title: title.to_string(), detail, keywords: String::new(), urgent: false, tint: None, show: Show::Nothing, copy: None, logo: None }
+    }
+
     /// A session of an agent that can be gone back to: what it was called, and a quiet line of whose it is, where, and how long ago.
     pub fn session(past: &crate::sessions::Past, title: &str, project: &str, ago: &str) -> Entry {
         Entry {
@@ -4564,6 +4608,8 @@ pub struct Palette {
     paths: Option<PathPage>,
     /// Set when the entries are the other tabs of the window, to move a pane to (`Palette::move_pane_to_tab`, `typed_rows.rs`): the pane, and whether a name typed may make a new tab for it.
     pane_to_tab: Option<typed_rows::PaneToTab>,
+    /// Set when the entries are the layouts of a project or the panes of the other tabs to compare (`Palette::layouts`, `Palette::compare_with`, `layout_rows.rs`).
+    layouts: Option<layout_rows::Page>,
     /// Set while a key is recorded for a command of the list, in place (`record_key`).
     key_recording: Option<key_recorder::Recording>,
     /// Set when this page was opened from another one that stays under it (`Workspace::stack_page`): Esc, and Backspace in an empty field, go back to that one and leave this.
@@ -5020,6 +5066,7 @@ impl Palette {
             recent_path_list: false,
             paths: None,
             pane_to_tab: None,
+            layouts: None,
             key_recording: None,
             returns: false,
             came_from,
@@ -5209,6 +5256,8 @@ impl Palette {
                 "pick"
             } else if self.pane_to_tab.is_some() {
                 "pane to tab"
+            } else if let Some(page) = &self.layouts {
+                page.kind
             } else if self.note.is_some() {
                 "projects"
             } else if self.tabs {
@@ -5308,6 +5357,8 @@ impl Palette {
                     | Choice::Reconnect(_)
                     | Choice::Forward { .. }
                     | Choice::MovePaneTo { .. }
+                    | Choice::Layout(_)
+                    | Choice::Compare(_)
                     | Choice::Setting { .. }
                     | Choice::SettingRow { .. },
                     Some(detail),
@@ -6532,6 +6583,15 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         // `ctl palette-move-pane-to-0`: the rows of `Move pane to tab...`, the other tabs in the order of the row; `ctl palette-move-pane-to-new` is the row that a typed name makes at the foot of that list.
         Choice::MovePaneTo { .. } => "move-pane-to",
         Choice::MovePaneToNewTab { .. } => return "palette-move-pane-to-new".to_string(),
+        // `ctl palette-layout-0`: the layouts of `Layouts...`, in the order they were made; `ctl palette-layout-delete-0` the rows of `Delete layout...`; `ctl palette-layout-save` the row that a typed name makes at the foot of the page and
+        // `ctl palette-layout-back` the one that puts back what the last switch took away.
+        Choice::Layout(crate::named_layouts::Pick::Save(_)) => return "palette-layout-save".to_string(),
+        Choice::Layout(crate::named_layouts::Pick::Undo) => return "palette-layout-back".to_string(),
+        Choice::Layout(crate::named_layouts::Pick::Delete(_)) => "layout-delete",
+        Choice::Layout(crate::named_layouts::Pick::Switch(_)) => "layout",
+        // `ctl palette-compare-0`: the panes of the other tabs in `Compare with...`, in the order of the row; `ctl palette-compare-end` is the row that puts the two panes back.
+        Choice::Compare(crate::compare::Pick::End) => return "palette-compare-end".to_string(),
+        Choice::Compare(crate::compare::Pick::Begin { .. }) => "compare",
         // `ctl palette-screen-link-0`: the rows of `Open a link on the screen...`, the one nearest the foot of the screen first.
         Choice::ScreenLink(_) => "screen-link",
         // `ctl palette-join-0`: the rows of `Join a session...`, in the order they are listed.
@@ -6708,6 +6768,9 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Command(_) | Choice::Rebind(_) | Choice::KeyHelp(_) => assets::ZAP,
         Choice::Tab(_) | Choice::Pane(_) | Choice::History(_) | Choice::Closed(_) | Choice::MovePaneTo { .. } => assets::PROMPT,
         Choice::MovePaneToNewTab { .. } => assets::PLUS,
+        Choice::Layout(crate::named_layouts::Pick::Save(_)) => assets::PLUS,
+        Choice::Layout(crate::named_layouts::Pick::Delete(_)) => assets::TRASH,
+        Choice::Layout(_) | Choice::Compare(_) => assets::SPLIT_RIGHT,
         Choice::Machine(_) | Choice::SshHost(_) | Choice::ThreadOn(_) | Choice::Reconnect(_) => assets::SERVER,
         Choice::Disconnect(_) => assets::PLUG,
         Choice::ForgetComputer(_) => assets::TRASH,
@@ -7089,6 +7152,11 @@ impl Palette {
             Choice::ContinueIn { .. } => vec![(ENTER, tr_const!("continue here"))],
             Choice::Assistant(_) => vec![(ENTER, tr_const!("talk"))],
             Choice::MovePaneToNewTab { .. } => vec![(ENTER, tr_const!("new tab"))],
+            Choice::Layout(crate::named_layouts::Pick::Switch(_) | crate::named_layouts::Pick::Undo) => vec![(ENTER, tr_const!("switch"))],
+            Choice::Layout(crate::named_layouts::Pick::Save(_)) => vec![(ENTER, tr_const!("save"))],
+            Choice::Layout(crate::named_layouts::Pick::Delete(_)) => vec![(ENTER, tr_const!("delete"))],
+            Choice::Compare(crate::compare::Pick::Begin { .. }) => vec![(ENTER, tr_const!("compare"))],
+            Choice::Compare(crate::compare::Pick::End) => vec![(ENTER, tr_const!("put back"))],
             // The page is for reading: the one key it has is the one that leaves it.
             Choice::KeyHelp(_) => vec![(ENTER, tr_const!("close"))],
             Choice::ScreenLink(_) => vec![(ENTER, tr_const!("open"))],
@@ -8039,11 +8107,15 @@ mod tests {
         // MENDED to the new fact: forty-seven with `Go to folder in new tab...`, which lists the folders under a typed path, to pick the one to open in a new tab.
         // MENDED to the new fact: forty-nine with `Close a port forward...` and `Keep a port forward...`, which list the port forwards of the Computer that are open (or that were made on demand), to pick one.
         // MENDED to the new fact: fifty with `Talk to assistant...`, which lists the assistants that are in use, to pick the one whose Thread to open.
-        assert_eq!(lists.len(), 50);
+        // MENDED to the new fact: fifty-three with `Layouts...`, `Delete layout...` and `Compare with...`, which list the layouts of the project in front, the same to take one away, and the panes of the other tabs to show beside the pane in front.
+        assert_eq!(lists.len(), 53);
         for command in [
             Command::ClosePortForward,
             Command::KeepPortForward,
             Command::MovePaneToTab,
+            Command::Layouts,
+            Command::DeleteLayout,
+            Command::CompareWith,
             Command::GoToPane,
             Command::ChangeOptionKeyBehavior,
             Command::ChangeQuickTerminalDisplay,

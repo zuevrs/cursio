@@ -9510,6 +9510,45 @@ Move {pane} to a tab	Переместить «{pane}» на вкладку
 No other tab in this window: type a name to make one for the pane	В этом окне нет другой вкладки: введите имя, чтобы создать её для панели
 No other tab in this window to move the pane to	В этом окне нет другой вкладки, куда можно переместить панель
 New tab “{name}”	Новая вкладка «{name}»
+# Named layouts of a project and two panes side by side: src/workspace/layouts.rs, src/workspace/compare_panes.rs, src/palette/layout_rows.rs, src/palette.rs
+Layouts…	Раскладки…
+Delete layout…	Удалить раскладку…
+Compare with…	Сравнить с…
+layout layouts arrangement arrange save saved keep name named project tabs panes switch restore back undo previous sizes window	раскладка раскладки расположение расставить сохранить сохранённая хранить имя названная проект вкладки панели переключить вернуть назад отменить предыдущая размеры окно
+delete remove forget layout layouts arrangement saved name project	удалить убрать забыть раскладка раскладки расположение сохранённая имя проект
+compare comparison tabs panes side by side two both next to each other beside diff end stop	сравнить сравнение вкладки панели рядом бок о бок две обе друг возле разница завершить остановить
+switch	переключить
+save	сохранить
+compare	сравнить
+put back	вернуть
+Replace layout “{name}”	Заменить раскладку «{name}»
+Save layout “{name}”	Сохранить раскладку «{name}»
+Pick a layout, or type a name to keep these tabs	Выберите раскладку или введите имя, чтобы сохранить эти вкладки
+Pick a layout to delete	Выберите раскладку для удаления
+Pick a pane to compare with	Выберите панель для сравнения
+No layouts yet: type a name to keep the tabs of this project	Раскладок пока нет: введите имя, чтобы сохранить вкладки этого проекта
+This project has no layouts to delete	У этого проекта нет раскладок для удаления
+Back to the layout from before	Вернуться к прежней раскладке
+{n} not open	{n} не открыто
+Saved layout “{name}”	Раскладка «{name}» сохранена
+Replaced layout “{name}”	Раскладка «{name}» заменена
+Switched to layout “{name}”	Включена раскладка «{name}»
+Switched to layout “{name}”; {missing} not open	Включена раскладка «{name}»; не открыто: {missing}
+Layout “{name}” is already in place	Раскладка «{name}» уже на месте
+Nothing of layout “{name}” is open now	Из раскладки «{name}» сейчас ничего не открыто
+Nothing of the layout from before is open now	Из прежней раскладки сейчас ничего не открыто
+The layout from before is in place already	Прежняя раскладка уже на месте
+Went back to the layout from before	Возвращена прежняя раскладка
+Went back to the layout from before; {missing} not open	Возвращена прежняя раскладка; не открыто: {missing}
+Deleted layout “{name}”	Раскладка «{name}» удалена
+This project keeps the most layouts it can: delete one first	У проекта уже максимум раскладок: сначала удалите одну
+top, row, col and grid are built-in arrangements: use another name	top, row, col и grid — встроенные расположения: выберите другое имя
+A floating pane could not be put in its tab, so nothing was moved	Плавающую панель не удалось вернуть во вкладку, поэтому ничего не перемещено
+These two are in one tab already	Эти две панели уже в одной вкладке
+Comparison	Сравнение
+Compare {pane} with…	Сравнить «{pane}» с…
+No other tab to compare with	Нет другой вкладки для сравнения
+Put the two panes back	Вернуть две панели на место
 
 # src/mac_install.rs (the update of a Mac: the words of what stopped it)
 the new Cursio names no program that can be started	в новом Cursio не указана программа, которую можно запустить

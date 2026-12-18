@@ -192,6 +192,7 @@ const THE_REPORT: &str = "looks at the computer (the session server, the agents'
 const A_RING_THAT_A_FILE_KEEPS: &str = "rings the pane that has the keyboard as an unread one and writes the mark to a file of the person's own: what rings is the window's drawing and the file is no part of the model, which arranges tabs and panes";
 const A_PAGE_OF_PANES: &str = "opens a page of the palette that lists the window's projects, tabs and panes as a tree to pick one: the page is no part of the model, and a pick runs what the tab and pane commands run";
 const A_PAGE_OF_PROJECTS: &str = "opens a page of the palette that lists the window's projects to pick one: the page is no part of the model, and a pick runs what the two commands beside it run";
+const A_PAGE_OF_LAYOUTS: &str = "opens a page of the palette that lists the layouts of the project in front, or the panes of the other tabs to show beside the pane in front: the page is no part of the model, and what a pick does is a move of the panes that are open (their window tests are `layouts_window_tests`)";
 const A_PAGE_OF_TABS: &str = "opens a page of the palette that lists the window's other tabs to pick one for the pane in front, or a name for a new tab: the page is no part of the model, and a pick runs what the line `Move to...` of the pane's menu and `Break pane out to a tab` run";
 const A_FORWARD: &str = "closes or keeps a port forward of the Computer that the window is on, which is an ssh of this program; the walk's window is on no Computer, so the commands are not even listed there";
 const A_MUTE: &str = "mutes the tab in front or lets it speak again: what a muted tab holds back is told to the system (a banner, a sound, the Dock's number), which the walk has no ears for, and no check of it reads the arrangement";
@@ -241,6 +242,7 @@ fn part_of(command: Command) -> Part {
         LetGoOfProject => Part::In(3),
         MoveTabToProject => Part::Out(A_PAGE_OF_PROJECTS),
         MovePaneToTab => Part::Out(A_PAGE_OF_TABS),
+        Layouts | DeleteLayout | CompareWith => Part::Out(A_PAGE_OF_LAYOUTS),
         MoveTabToPreviousProject | MoveTabToNextProject => Part::In(2),
         // The walk from one project to the next or the one before (`project_walk.rs`): it comes to a tab as `Next tab` does, and a project folded away is passed over.
         NextProject | PreviousProject | GoToRecentProject | GoToRecentTabInProject => Part::In(2),

@@ -117,6 +117,10 @@ impl Workspace {
             Command::MoveTabToProject => self.move_front_tab_to_project(window, cx),
             // The pane that has the keyboard, to another tab picked by its name or to a new tab that a typed name makes (`pane_to_tab.rs`).
             Command::MovePaneToTab => self.open_move_front_pane_to_tab(window, cx),
+            // The layouts of the project in front, and two panes of different tabs side by side for a while (`layouts.rs`, `compare_panes.rs`).
+            Command::Layouts => self.open_layouts(window, cx),
+            Command::DeleteLayout => self.open_delete_layout(window, cx),
+            Command::CompareWith => self.open_compare_front(window, cx),
             Command::MoveTabToPreviousProject => self.move_front_tab_beside(super::tab_to_project::Beside::Before, cx),
             Command::MoveTabToNextProject => self.move_front_tab_beside(super::tab_to_project::Beside::After, cx),
             Command::CloseOtherTabs | Command::CloseTabsToTheRight => {

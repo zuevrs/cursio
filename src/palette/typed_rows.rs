@@ -53,6 +53,10 @@ impl Palette {
 
     /// The row that the typed words make, after the rows that matched: called where the rows are made from the entries.
     pub(super) fn typed_rows(&mut self, query: &str) {
+        if self.layouts.is_some() {
+            self.layout_typed_rows(query);
+            return;
+        }
         let Some(page) = self.pane_to_tab.filter(|page| page.may_make) else {
             return;
         };

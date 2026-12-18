@@ -750,6 +750,11 @@ mod tab_to_project_tests;
 mod tab_to_project_window_tests;
 // A pane moved to another tab by words: the page of the other tabs, and the new tab that a typed name makes (b5118).
 mod pane_to_tab;
+// The tabs of a project kept under a name and put back by it (`Layouts...`, `Delete layout...`), and two panes of different tabs shown side by side for a while (`Compare with...`).
+mod layouts;
+mod compare_panes;
+#[cfg(all(test, feature = "offscreen"))]
+mod layouts_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_to_tab_tests;
 // `Next project`, `Previous project` and `Go to recent project`: a walk from one project to another by words (b5103, b5104, b5105).
@@ -3697,6 +3702,8 @@ pub struct Workspace {
     park: park::Park,
     /// The panes that float over their tab, by the tab (`float`): each is in `panes` and in no tree.
     float: float::Floats,
+    /// The layouts that a person named for the projects of this Computer, and the comparison of two panes that may be going on (`layouts.rs`, `compare_panes.rs`).
+    layouts: layouts::Kept,
     /// Where the keyboard is when no tab is open (`empty_window.rs`): the window itself, which hears Cmd-T and the palette's key.
     empty_focus: FocusHandle,
     /// What the window has seen of where its keyboard is, so that one that is nowhere is given back to the pane in front (`keys_kept.rs`).

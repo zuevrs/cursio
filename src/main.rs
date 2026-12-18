@@ -60,6 +60,8 @@ mod closed_pipe;
 mod cmdblocks;
 mod codex_bridge;
 mod codex_hooks;
+// Two panes of different tabs shown side by side in a tab of their own for a while, and the way back (`compare.rs`, `workspace/compare.rs`).
+mod compare;
 mod complete;
 mod completions;
 mod config;
@@ -335,6 +337,8 @@ mod open_door;
 mod answer_files;
 mod helper_worktree;
 mod notify_verb;
+// The tabs of a project kept under a name and put back by it (`named_layouts.rs`, `workspace/layouts.rs`).
+mod named_layouts;
 // The toast of Windows as the XML of the words of a banner (`build267`): GPUI posts it, so it is read in tests and called by nothing.
 #[cfg(test)]
 mod toast;

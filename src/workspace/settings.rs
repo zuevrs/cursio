@@ -155,7 +155,9 @@ impl Workspace {
         let tab_state = |tab: &Tab| self.tab_saved(tab, cx);
         let (list_sections, list_tabs) = self.list_saved();
         // An agent that is out in a window of its own is saved as the tab it was (`agent_window.rs`).
-        let (tabs, active) = self.tabs_with_moved(self.tabs.iter().map(&tab_state).collect(), self.active, cx);
+        // While two panes are compared, the tabs are saved as the end of it would leave them (`compare_panes.rs`).
+        let (kept_tabs, kept_active) = self.tabs_saved(cx);
+        let (tabs, active) = self.tabs_with_moved(kept_tabs, kept_active, cx);
         State {
             version: 0,
             restoring: 0,
@@ -245,6 +247,7 @@ impl Workspace {
             task_worktree_told: self.isolation.told(),
             side_card: self.files.side_card.get(),
             pane_names: self.pane_names_saved(),
+            layouts: self.layouts_saved(),
             // The keys of a newer layout are put in by the save, from what was read of the file (`State::save_to_in`): a window has none.
             unknown: Default::default(),
             mended: Default::default(),

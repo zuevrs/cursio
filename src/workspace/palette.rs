@@ -1191,6 +1191,11 @@ impl Workspace {
                     Command::MoveTabToNextProject => front.is_some_and(|tab| self.neighbour_project(tab.id, tab_to_project::Beside::After, cx).is_some()),
                     // The pane that has the keyboard, where there is another tab to put it in or company in its tab to leave, so that a name typed can make a tab (b5118, `pane_to_tab.rs`).
                     Command::MovePaneToTab => front.is_some_and(|tab| self.can_move_pane_by_words(tab.focused)),
+                    // The layouts are of the project of the tab in front: the page is listed over any tab, and the one that takes a layout away where the project has one (`layouts.rs`).
+                    Command::Layouts => front.is_some(),
+                    Command::DeleteLayout => self.has_layouts_here(),
+                    // A pane is shown beside another of a tab of its own: the window needs two tabs, a comparison that is on has them (`compare_panes.rs`).
+                    Command::CompareWith => self.can_compare(self.active),
                     // The lock is of the project the tab in front is grouped under: offered to lock one that is not locked, to unlock one that is.
                     Command::LockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| !self.is_project_locked(root)),
                     Command::UnlockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| self.is_project_locked(root)),
@@ -1653,6 +1658,10 @@ impl Workspace {
             // A tab of the page that `Move pane to tab...` opens: the pane goes there as a drop on the tab does; a name typed that no tab has makes a tab of that name for it (`pane_to_tab.rs`, b5118).
             Choice::MovePaneTo { pane, tab } => self.move_pane_picked(pane, tab, window, cx),
             Choice::MovePaneToNewTab { pane, name } => self.move_pane_to_new_tab(pane, &name, window, cx),
+            // A row of the page of the layouts of the project in front: one is put back, kept, or taken away (`layouts.rs`).
+            Choice::Layout(pick) => self.layout_picked(pick, window, cx),
+            // A pane of another tab of the page of `Compare with...`, or the row that puts the two panes back (`compare_panes.rs`).
+            Choice::Compare(pick) => self.compare_picked(pick, window, cx),
             Choice::RecentDirectory(path) => self.go_to_recent_directory(&path, window, cx),
             // The link opens as a Command-click on it opens it, in the Terminal that had the keyboard (`screen_link_list.rs`, b3628).
             Choice::ScreenLink(found) => self.open_screen_link(&found, window, cx),

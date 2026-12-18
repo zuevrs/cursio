@@ -9568,6 +9568,11 @@ pub struct State {
     /// the pane is. A pane that has none is not listed, and a layout from before the names has none.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub pane_names: std::collections::BTreeMap<u32, String>,
+    /// The layouts that a person named for the tabs of a project (`Layouts...`, `named_layouts.rs`), and the one that a switch leaves behind for the project to be gone back to: this Computer's, as its layout
+    /// file is. Each says its tabs, which pane stood where, and who each pane was (the session of a Thread, the number of a Terminal in the run of the session server that is named in the tab), so it is no
+    /// part of `LAYOUT_KEYS`: it stands whatever the server does. It is the person's memory, and a save keeps the file's list unless this process changed it. A layout from before has none, and none writes no key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layouts: Vec<crate::named_layouts::Layout>,
     /// The keys of the file that this build has no field for, as they were read: a newer build wrote them (`Unknown`). The window never
     /// has them, for it builds its layout from what it knows; a save puts them in from what this process read of the file (`save_to_in`).
     #[serde(flatten)]
@@ -10317,6 +10322,7 @@ fn read_what_can_be_read(text: &str) -> Option<State> {
     keep_the_entries_that_read::<u32>(object, "unstarted");
     keep_the_entries_that_read::<ListTab>(object, "list_tabs");
     keep_the_entries_that_read::<String>(object, "list_sections");
+    keep_the_entries_that_read::<crate::named_layouts::Layout>(object, "layouts");
     let keys: Vec<String> = object.keys().cloned().collect();
     for key in keys {
         let alone = Value::Object(std::iter::once((key.clone(), object[&key].clone())).collect());
@@ -11569,6 +11575,13 @@ mod tests {
             task_worktree_told: true,
             side_card: Some(SideCardState { dx: -120.0, dy: 36.0, width: Some(520.0), height: Some(420.0) }),
             pane_names: [(4, "api server".to_string())].into(),
+            layouts: vec![crate::named_layouts::Layout {
+                name: "review".into(),
+                project: "/Users/me/code/app".into(),
+                tabs: vec![crate::named_layouts::Slot { root: NodeState::Leaf { pane: 1, cwd: None }, run: 7, focused: 1, ..Default::default() }],
+                front: Some(0),
+                ..Default::default()
+            }],
             unknown: Default::default(),
             mended: Default::default(),
             unread: Default::default(),
@@ -11602,6 +11615,10 @@ mod tests {
         assert!(text.contains(r#""browsers":[2]"#), "{text}");
         assert!(!serde_json::to_string(&State { browsers: Vec::new(), ..state.clone() }).unwrap().contains("browsers"));
         assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().browsers.is_empty());
+        // The layouts that a person named are written with the window, and a layout with none writes no key (`workspace/layouts.rs`; the rest is `config/layouts_kept_tests.rs`).
+        assert!(text.contains(r#""layouts":[{"name":"review","project":"/Users/me/code/app","tabs":[{"root":{"leaf":{"pane":1"#), "{text}");
+        assert!(!serde_json::to_string(&State { layouts: Vec::new(), ..state.clone() }).unwrap().contains("layouts"));
+        assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().layouts.is_empty());
         // The projects that are locked are written as their folders; the rest is `config/project_lock_state_tests.rs`.
         assert!(text.contains(r#""locked":["/Users/me/code/app"]"#), "{text}");
         // The files marked as viewed are written as a list of ticks, and a layout with none writes no key (`viewed_state_tests`).
@@ -12440,6 +12457,10 @@ mod half_typed_tests;
 
 #[cfg(test)]
 mod restore_deep_tests;
+
+// The named layouts of a project in the layout file: what comes back, what is left out, and what a save of another window leaves.
+#[cfg(test)]
+mod layouts_kept_tests;
 
 // The keys of the pack "agents you can name and hear" (build105): what an empty file says, what the file's words give, the line of the
 // template and the row of the reference for each.
