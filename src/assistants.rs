@@ -71,6 +71,8 @@ mod agent_tests;
 mod binding_tests;
 #[cfg(test)]
 mod boundary_tests;
+#[cfg(all(test, windows))]
+mod boundary_windows_tests;
 #[cfg(test)]
 mod derive_tests;
 #[cfg(test)]

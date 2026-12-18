@@ -97,6 +97,8 @@ mod held_wakes_dropped;
 mod omp_windows;
 mod roster_thousands;
 mod account_restart;
+// The same restarts of a program that runs, on Windows, where the stand-in is a copy of the test program (the shell one of the Unix tests cannot run there).
+#[cfg(windows)] mod account_restart_windows;
 mod start_stages;
 // The budget of each stage of a start (the stand-in's own delay and the half of it that the engine may add), and `Stop waiting` on the line of a start that goes on.
 mod start_budget;

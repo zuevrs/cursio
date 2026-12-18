@@ -59,6 +59,8 @@ mod fixtures;
 mod handoffs_tests;
 #[cfg(test)]
 mod isolation_tests;
+#[cfg(all(test, windows))]
+mod links_windows_tests;
 #[cfg(test)]
 mod policy_tests;
 #[cfg(test)]

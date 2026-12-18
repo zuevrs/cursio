@@ -126,3 +126,5 @@ pub fn place_labels(places: &[&str]) -> Vec<String> {
 pub(crate) mod fixtures;
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, windows))]
+mod links_windows_tests;

@@ -72,6 +72,8 @@ mod specialist_tests;
 mod status_tests;
 #[cfg(test)]
 mod watch_tests;
+#[cfg(all(test, windows))]
+mod watch_windows_tests;
 
 use record::TriggerId;
 

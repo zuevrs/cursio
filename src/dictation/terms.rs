@@ -213,3 +213,5 @@ mod hostile_tests;
 mod learn_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod windows_scope_tests;
