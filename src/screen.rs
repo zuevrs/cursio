@@ -72,11 +72,12 @@ usage: cursio screen windows [--app NAME] [--all] [--json]
                               mouse and keyboard; --ask has it ask the user
        cursio screen log [-n LINES]
                               what was done with the mouse and keyboard
-       cursio screen attended
+       cursio screen attended [--help]
                               one call of window control, from the pane of the Thread that was
                               lent a window: the arguments of the tool as one JSON object on
                               standard input, the answer as one line. It works only while the
-                              person has said Go in that Thread
+                              person has said Go in that Thread; --help says what the tool
+                              is and what it takes, and calls nothing
        --only APP[,APP]       with any of them: only the windows of these apps, and
                               only while one of them is in front, or it is refused
        --hid                  post to the global HID stream (moves the mouse cursor)
@@ -90,7 +91,8 @@ const MACOS_ONLY: &str = "the screen tools are for macOS only";
 /// The most that is typed in one go.
 const MOST_TYPED: usize = 20_000;
 
-/// What a person says to the Thread, or types, read as a word for the screen or not. It asks and never does, and nothing calls it until the Thread's screen control is wired.
+/// What a person says to the Thread, or types, read as a word for the screen or not. It asks and never does: the Thread's ears (`attended::Ears`) put the words to it through the one controller
+/// (`Controller::hear`), and the voice of a conversation, a dictation and the keyboard all reach it the same way.
 pub(crate) mod attended_voice;
 
 /// Said when a mouse or keyboard command would land in a window of Cursio itself.
@@ -948,14 +950,39 @@ fn check_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     Ok((if record && control { 0 } else { 1 }, out))
 }
 
+/// What `cursio screen attended --help` says: the tool as it is offered to an agent (`attended_agent::mcp::tool`, its own words as it gives them) and how it is called here, so that an agent that was
+/// told of the command in its Thread (`briefing::Fact::Window`) reads the contract from the command itself. It is the one place besides the tool's list that says it, and it speaks to nobody: no door is
+/// looked for, nothing is asked of a window and nothing is lent by it.
+#[cfg(unix)]
+fn attended_help() -> String {
+    let tool = attended_agent::mcp::tool();
+    let said = |key: &str| tool[key].as_str().unwrap_or_default().to_string();
+    let input = serde_json::to_string_pretty(&tool["inputSchema"]).unwrap_or_default();
+    format!(
+        "cursio screen attended: {title}\n\n{description}\n\n\
+         The call is one JSON object on standard input: the arguments of the tool `{name}`, below. The answer is one JSON object on standard output.\n\
+         It says nothing of who you are, which Thread you are in or which window is lent: the window's own process knows that from the pane this command runs in, and a call that names them is not believed.\n\
+         Nothing is lent until the person says Go in your Thread, and what is lent is one window. A call before the Go, after a Stop, after the person has taken the window back, while they hold it, \
+         and from the pane of another Thread is refused, and nothing is done. A step that works the window waits for the person's yes on their screen.\n\
+         Exit 0 when the tool did what was asked, 1 when it answered that it did not (its answer says why), 2 when window control does not answer here.\n\n\
+         The input of the call:\n{input}\n",
+        title = said("title"),
+        description = said("description"),
+        name = said("name"),
+    )
+}
+
 /// `cursio screen attended`: one call of window control, from the pane of the Thread that was lent a window. It speaks to the window's own process, which tells who is calling from the
-/// connection and not from anything said here. Exit 0 when the tool did what was asked, 1 when it answered that it did not.
+/// connection and not from anything said here. Exit 0 when the tool did what was asked, 1 when it answered that it did not. With `--help` it says what the tool takes and calls nothing.
 #[cfg(unix)]
 fn attended_command(rest: &[String]) -> Done {
     use attended_host::relay_system;
     use std::io::Read as _;
+    if matches!(rest, [word] if matches!(word.as_str(), "--help" | "-h" | "help")) {
+        return Ok((0, attended_help()));
+    }
     if !rest.is_empty() {
-        return Err("attended takes no words: the call is one JSON object on standard input (`cursio screen --help`)".to_string());
+        return Err("attended takes no words but --help: the call is one JSON object on standard input (`cursio screen attended --help`)".to_string());
     }
     let mut call = String::new();
     std::io::stdin()
@@ -2961,3 +2988,6 @@ mod disk_failure_tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod words_tests;
+// The command's own contract, `cursio screen attended --help`: unix only, as the command is.
+#[cfg(all(test, unix))]
+mod attended_help_tests;

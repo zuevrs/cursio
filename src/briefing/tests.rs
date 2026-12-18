@@ -45,16 +45,18 @@ fn every_fact_is_named_once_and_in_the_order_of_the_words() {
             Fact::Where => 0,
             Fact::Manual => 1,
             Fact::Tools => 2,
-            Fact::Act => 3,
-            Fact::Ask => 4,
-            Fact::Plugins => 5,
-            Fact::Pictures => 6,
-            Fact::Who => 7,
-            Fact::Visuals => 8,
-            Fact::Name => 9,
+            Fact::Window => 3,
+            Fact::Act => 4,
+            Fact::Ask => 5,
+            Fact::Plugins => 6,
+            Fact::Pictures => 7,
+            Fact::Who => 8,
+            Fact::Visuals => 9,
+            Fact::Name => 10,
         }
     }
-    assert_eq!(Fact::IN_ORDER.map(place), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    // Mended to the new fact: the window fact sits after the tools and before the rest, so the places after it moved by one.
+    assert_eq!(Fact::IN_ORDER.map(place), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     let mut names: Vec<&str> = Fact::IN_ORDER.iter().map(|fact| fact.name()).collect();
     names.sort_unstable();
     names.dedup();
@@ -63,7 +65,7 @@ fn every_fact_is_named_once_and_in_the_order_of_the_words() {
     let core: Vec<Fact> = Fact::IN_ORDER.into_iter().filter(|fact| fact.line().is_some_and(|line| line != Line::Name)).collect();
     assert_eq!(core, Fact::CORE, "the core is what the five switches keep");
     let only_a_thread: Vec<Fact> = Fact::IN_ORDER.into_iter().filter(|fact| fact.of_a_thread()).collect();
-    assert_eq!(only_a_thread, [Fact::Tools, Fact::Ask, Fact::Visuals]);
+    assert_eq!(only_a_thread, [Fact::Tools, Fact::Window, Fact::Ask, Fact::Visuals]);
     assert_eq!(Fact::Name.line(), Some(Line::Name));
     // Each line keeps at least one fact and every fact is kept by at most one line.
     for line in Line::IN_ORDER {
@@ -85,7 +87,11 @@ fn every_agent_is_told_the_core_on_every_surface_it_has_a_way_for_and_the_same_f
         if card.lacks_question_tool {
             expected.push(Fact::Ask);
         }
-        assert_eq!(thread, in_order(expected), "{}: a Thread tells the core, its tools, and how to ask only where the card says that the agent has no question tool", card.key);
+        // Mended to the new fact: an agent that window control is offered to, on a computer that has a window to lend, is also told what the person may lend it; no other agent is.
+        if crate::screen::attended_agent::capabilities::offered_here(agent) {
+            expected.push(Fact::Window);
+        }
+        assert_eq!(thread, in_order(expected), "{}: a Thread tells the core, its tools, how to ask only where the card says that the agent has no question tool, and the window only where it is offered", card.key);
         // Its own screen: the core, by the way the card says, or nothing where the card says there is no way (and says why).
         match told(agent, Surface::Terminal, Kept::TODAY) {
             Some(screen) => {
@@ -131,6 +137,9 @@ fn what_is_told_to_one_agent_is_told_to_another_with_the_same_data_and_nothing_h
     // In a Thread: agents with the same facts about themselves are told the same, byte for byte (the briefing takes no agent, so there is no word that one gets and another does not); the one
     // fact that differs is how to ask, and it differs by the mode that the card names, and only then.
     let thread = |card: &'static crate::vendors::VendorSpec| thread_briefing(Some(card), ChatTools::Panes, true, false, Kept::TODAY);
+    // Mended to the new fact: the agents that window control is offered to are told what the person may lend them besides, which the others are not (`window_tests` holds that), so the comparison of what
+    // the rest is the same takes that one line out of what they are told.
+    let plain = |card: &'static crate::vendors::VendorSpec| thread(card).text().replace(&format!("\n{WINDOW}"), "");
     let cards: Vec<&'static crate::vendors::VendorSpec> = VendorId::ALL.into_iter().map(VendorId::spec).collect();
     // Mended to the new fact: an agent whose card says that it keeps the tools of a server out of its own list (`tool_search`) is told how to find them, so it is no longer told the same bytes as the others whose data
     // are the same. The cards that name no search are held to the same bytes as before, and a card that names one is held to differ from them by the words of the search and by nothing else.
@@ -139,13 +148,13 @@ fn what_is_told_to_one_agent_is_told_to_another_with_the_same_data_and_nothing_h
             let same: Vec<String> = cards
                 .iter()
                 .filter(|card| card.lacks_question_tool == lacks && card.acp_quirks.question_tool_in_one_mode().map(|own| own.mode) == mode && card.acp_quirks.tool_search().is_none())
-                .map(|card| thread(card).text())
+                .map(|card| plain(card))
                 .collect();
             assert!(same.windows(2).all(|pair| pair[0] == pair[1]), "lacks {lacks}, mode {mode:?}: agents with the same data are told different words");
             let searching = cards.iter().filter(|card| card.lacks_question_tool == lacks && card.acp_quirks.question_tool_in_one_mode().map(|own| own.mode) == mode);
             for card in searching {
                 let Some(search) = card.acp_quirks.tool_search() else { continue };
-                let told = thread(card).text();
+                let told = plain(card);
                 assert!(told.contains(&search_words(search)), "{}: the words of the search are in its briefing", card.key);
                 if let Some(plain) = same.first() {
                     assert_eq!(&told.replace(&format!(" {}", search_words(search)), ""), plain, "{}: told what the others are, and the words of the search besides", card.key);
@@ -166,7 +175,7 @@ fn what_is_told_to_one_agent_is_told_to_another_with_the_same_data_and_nothing_h
 #[test]
 fn a_fact_that_only_a_thread_tells_is_told_by_a_thread_and_only_for_what_it_has() {
     let none = Inputs::of_lines(Kept::TODAY);
-    let rich = Inputs { kept: Kept::TODAY, tools: Some("look".to_string()), ask: Ask::Ours, visuals: true, search: None };
+    let rich = Inputs { kept: Kept::TODAY, tools: Some("look".to_string()), ask: Ask::Ours, visuals: true, search: None, window: true };
     for surface in [Surface::Terminal, Surface::Either] {
         // Off a Thread the inputs that are a Thread's change nothing.
         assert_eq!(briefing(surface, &rich).facts(), briefing(surface, &none).facts(), "{surface:?}");
@@ -174,16 +183,17 @@ fn a_fact_that_only_a_thread_tells_is_told_by_a_thread_and_only_for_what_it_has(
     }
     // A Thread always says what tools it has (it says that it has none), and says the rest where it has them.
     let bare = briefing(Surface::Thread, &none).facts();
-    assert!(bare.contains(&Fact::Tools) && !bare.contains(&Fact::Ask) && !bare.contains(&Fact::Visuals), "{bare:?}");
+    assert!(bare.contains(&Fact::Tools) && !bare.contains(&Fact::Ask) && !bare.contains(&Fact::Visuals) && !bare.contains(&Fact::Window), "{bare:?}");
     assert_eq!(briefing(Surface::Thread, &none).words_of(Fact::Tools), Some("You have none of Cursio's tools in this Thread."));
     let full = briefing(Surface::Thread, &rich);
-    assert!(full.facts().contains(&Fact::Ask) && full.facts().contains(&Fact::Visuals));
+    assert!(full.facts().contains(&Fact::Ask) && full.facts().contains(&Fact::Visuals) && full.facts().contains(&Fact::Window));
     assert!(full.words_of(Fact::Tools).is_some_and(|words| words.contains("look")), "the tools are said in the words that the inputs give");
-    // Each of the three is its own input: one on does not bring another.
+    // Each of the four is its own input: one on does not bring another.
     for (inputs, only) in [
         (Inputs { tools: Some("look".to_string()), ..none.clone() }, None),
         (Inputs { ask: Ask::Ours, ..none.clone() }, Some(Fact::Ask)),
         (Inputs { visuals: true, ..none.clone() }, Some(Fact::Visuals)),
+        (Inputs { window: true, ..none.clone() }, Some(Fact::Window)),
     ] {
         let extra: Vec<Fact> = briefing(Surface::Thread, &inputs).facts().into_iter().filter(|fact| !bare.contains(fact)).collect();
         assert_eq!(extra, only.into_iter().collect::<Vec<_>>());
@@ -201,7 +211,7 @@ fn where_is_the_one_fact_that_is_worded_for_the_surface_and_the_door_is_the_same
     heads.sort();
     heads.dedup();
     assert_eq!(heads.len(), Surface::ALL.len(), "each surface says its own place: a screen has a pane variable, a Thread has none to name");
-    for fact in [Fact::Manual, Fact::Act, Fact::Plugins, Fact::Pictures, Fact::Who, Fact::Name, Fact::Tools, Fact::Ask, Fact::Visuals] {
+    for fact in [Fact::Manual, Fact::Act, Fact::Plugins, Fact::Pictures, Fact::Who, Fact::Name, Fact::Tools, Fact::Window, Fact::Ask, Fact::Visuals] {
         let words: Vec<String> = Surface::ALL.into_iter().map(|surface| fact_words(fact, surface)).collect();
         assert!(words.windows(2).all(|pair| pair[0] == pair[1]), "{fact:?} is worded alike on every surface: {words:?}");
     }
@@ -238,8 +248,8 @@ fn a_switch_that_is_off_takes_out_the_facts_it_keeps_on_every_surface_and_only_t
 fn the_words_are_pure_one_line_for_each_fact_with_no_number_or_path_of_this_machine_and_the_same_every_time() {
     let inputs = [
         Inputs::of_lines(Kept::TODAY.with(Line::Name, true)),
-        Inputs { kept: Kept::TODAY.with(Line::Name, true), tools: Some("look at what Cursio shows".to_string()), ask: Ask::OursOutside("Plan".to_string()), visuals: true, search: None },
-        Inputs { kept: Kept::TODAY, tools: None, ask: Ask::Ours, visuals: false, search: None },
+        Inputs { kept: Kept::TODAY.with(Line::Name, true), tools: Some("look at what Cursio shows".to_string()), ask: Ask::OursOutside("Plan".to_string()), visuals: true, search: None, window: true },
+        Inputs { kept: Kept::TODAY, tools: None, ask: Ask::Ours, visuals: false, search: None, window: false },
     ];
     for input in &inputs {
         for surface in Surface::ALL {
@@ -385,6 +395,10 @@ fn a_switch_is_followed_everywhere(line: Line) {
             let mut want = expected.clone();
             if surface == Surface::Thread {
                 want.push(Fact::Tools);
+                // Mended to the new fact: Claude is offered window control, so on a computer that has a window to lend its Thread tells that too, whatever the five switches keep.
+                if crate::screen::attended_agent::capabilities::offered_here(VendorId::Claude) {
+                    want.push(Fact::Window);
+                }
             }
             assert_eq!(facts, in_order(want), "{key}, {surface:?}");
         }

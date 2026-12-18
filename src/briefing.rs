@@ -6,7 +6,7 @@
 //! and a test (`briefing::tests`) holds the property: for every agent and every surface the briefing carries the same facts.
 //!
 //! A FACT is one thing worth telling, named as data (`Fact`), so that a test counts facts and never matches a sentence. Its words are built from what the place
-//! knows (`Inputs`): the surface it tells on, the lines that the person's switches keep, and, in a Thread, the tools the agent was given. The words are PURE: the
+//! knows (`Inputs`): the surface it tells on, the lines that the person's switches keep, and, in a Thread, the tools the agent was given and whether window control is offered to it. The words are PURE: the
 //! same inputs give the same bytes, with no number, path, clock or random in them, because Codex refuses a changed text for a thread at work and Claude Code keeps
 //! the first it was given.
 //!
@@ -48,6 +48,9 @@ pub enum Fact {
     Manual,
     /// What the agent of a Thread can do with the Cursio tools it was given, or that it has none. Only a Thread knows its level, so only a Thread says it.
     Tools,
+    /// That the person may show the agent one window of this computer to work in, that nothing is lent before they say yes in the Thread, and where the call is told. Only a Thread tells it, and only
+    /// to an agent that window control is offered to (`Inputs::window`).
+    Window,
     /// When it may act on other agents: only when the user asks, and where a helper that may write works.
     Act,
     /// That Cursio's own question tool is the one to ask the user with, for an agent that has none of its own. Only a Thread gives it.
@@ -66,8 +69,8 @@ pub enum Fact {
 
 impl Fact {
     /// Every fact, in the order of the words.
-    pub const IN_ORDER: [Fact; 10] =
-        [Fact::Where, Fact::Manual, Fact::Tools, Fact::Act, Fact::Ask, Fact::Plugins, Fact::Pictures, Fact::Who, Fact::Visuals, Fact::Name];
+    pub const IN_ORDER: [Fact; 11] =
+        [Fact::Where, Fact::Manual, Fact::Tools, Fact::Window, Fact::Act, Fact::Ask, Fact::Plugins, Fact::Pictures, Fact::Who, Fact::Visuals, Fact::Name];
 
     /// The facts that every surface and every agent carries while the person's switches keep them: the property of the whole.
     #[cfg(test)]
@@ -83,7 +86,7 @@ impl Fact {
             Fact::Pictures => Some(Line::Pictures),
             Fact::Who => Some(Line::Sender),
             Fact::Name => Some(Line::Name),
-            Fact::Tools | Fact::Ask | Fact::Visuals => None,
+            Fact::Tools | Fact::Ask | Fact::Visuals | Fact::Window => None,
         }
     }
 
@@ -106,6 +109,7 @@ impl Fact {
             Fact::Who => "who",
             Fact::Visuals => "visuals",
             Fact::Name => "name",
+            Fact::Window => "window",
         }
     }
 }
@@ -136,12 +140,15 @@ pub struct Inputs {
     /// The tool through which the agent looks up the tools it was given, where its card says that it keeps them out of its own list (`VendorAcpQuirks::tool_search`) and the tools it was given can start another
     /// agent: the Tools fact then says how to find them and which of them starts an agent, because such an agent reads no `instructions` of a tool server, where Cursio says it. Read by a Thread only.
     pub search: Option<&'static str>,
+    /// Whether window control is offered to the agent of the Thread, so that it is told what the person may lend it and where the call is told (`attended_agent::capabilities::offered_here`): a fact
+    /// of the agent and of this computer, never of whether the person has said yes, which the words would then have to follow and a text that does not change cannot. Read by a Thread only.
+    pub window: bool,
 }
 
 impl Inputs {
     /// The inputs of a place that is no Thread, or that knows nothing of the tools: the lines the person keeps and nothing more.
     pub fn of_lines(kept: Kept) -> Inputs {
-        Inputs { kept, tools: None, ask: Ask::No, visuals: false, search: None }
+        Inputs { kept, tools: None, ask: Ask::No, visuals: false, search: None, window: false }
     }
 }
 
@@ -154,7 +161,7 @@ fn tools_options(tools: ChatTools) -> Option<crate::mcp::Options> {
 
 /// What a Thread gives the briefing: the lines that the person keeps (`kept`), the tools at the level `tools`, how to ask the user where Cursio's own tool that asks is among them (`question_tool`) and the
 /// agent has none of its own (`VendorSpec::lacks_question_tool`), or only in one mode (`acp_quirks`), how to find the tools where the agent keeps them out of its own list (`acp_quirks.tool_search`) and they can start
-/// an agent: all of them facts of the card, never a name; and whether the visuals are on.
+/// an agent: all of them facts of the card, never a name; whether the visuals are on; and whether window control is offered to the agent (`attended_agent::capabilities::offered_here`, the table that the host binds Threads by).
 pub fn thread_inputs(card: Option<&VendorSpec>, tools: ChatTools, question_tool: bool, visuals: bool, kept: Kept) -> Inputs {
     let ask = match card {
         Some(card) if question_tool && tools != ChatTools::None && card.lacks_question_tool => match card.acp_quirks.question_tool_in_one_mode() {
@@ -165,7 +172,8 @@ pub fn thread_inputs(card: Option<&VendorSpec>, tools: ChatTools, question_tool:
     };
     let options = tools_options(tools);
     let search = card.and_then(|card| card.acp_quirks.tool_search()).filter(|_| options.as_ref().is_some_and(|options| options.starts_agents()));
-    Inputs { kept, tools: options.map(|options| options.can()), ask, visuals, search }
+    let window = card.is_some_and(|card| crate::screen::attended_agent::capabilities::offered_here(card.id));
+    Inputs { kept, tools: options.map(|options| options.can()), ask, visuals, search, window }
 }
 
 /// The briefing of a Thread whose agent is `card` (none for a program that is no known agent) and has Cursio's tools at the level `tools`.
@@ -228,6 +236,7 @@ fn says(fact: Fact, surface: Surface, inputs: &Inputs) -> bool {
                     Fact::Tools => true,
                     Fact::Ask => inputs.ask != Ask::No,
                     Fact::Visuals => inputs.visuals,
+                    Fact::Window => inputs.window,
                     _ => false,
                 }
         }
@@ -238,7 +247,7 @@ fn says(fact: Fact, surface: Surface, inputs: &Inputs) -> bool {
 /// and the visuals would word it.
 #[cfg(test)]
 pub fn fact_words(fact: Fact, surface: Surface) -> String {
-    let inputs = Inputs { kept: Kept::TODAY.with(Line::Name, true), tools: Some("look at what Cursio shows".to_string()), ask: Ask::Ours, visuals: true, search: None };
+    let inputs = Inputs { kept: Kept::TODAY.with(Line::Name, true), tools: Some("look at what Cursio shows".to_string()), ask: Ask::Ours, visuals: true, search: None, window: true };
     words(fact, surface, &inputs)
 }
 
@@ -274,6 +283,11 @@ const ASK: &str = "Ask the user with Cursio's ask_user_question tool, not in you
 /// with no network. Said only while the switch is on.
 const VISUALS: &str = "To draw a chart, mockup or demo in your reply, write one small page of HTML in a fenced block whose language is visual: it is shown in place with no network, so it must hold everything it needs.";
 
+/// What an agent that window control is offered to is told of it: that the person may show it one window, that nothing is lent before they say yes in its Thread (a call before then is refused), and where
+/// the call is told. It lends nothing and is no word of the person: the lending is their own yes on the screen (`attended_host`), which no agent asks for and no word of any kind gives. Said only to a Thread
+/// whose agent is offered window control (`Inputs::window`); the command's own words are `cursio screen attended --help`, which are the tool's (`attended_agent::mcp::tool`).
+const WINDOW: &str = "The person may show you one window to work in while they watch. Nothing is lent until they say yes in this Thread, and a call before then is refused; once they have, `cursio screen attended --help` says how to call it.";
+
 /// What a Thread says of its agent that was given none of Cursio's tools.
 const NO_TOOLS: &str = "You have none of Cursio's tools in this Thread.";
 
@@ -307,6 +321,7 @@ fn words(fact: Fact, surface: Surface, inputs: &Inputs) -> String {
         Fact::Who => WHO.to_string(),
         Fact::Visuals => VISUALS.to_string(),
         Fact::Name => NAME.to_string(),
+        Fact::Window => WINDOW.to_string(),
     }
 }
 
@@ -412,6 +427,8 @@ mod tests;
 mod kept_tests;
 #[cfg(test)]
 mod plugins_tests;
+#[cfg(test)]
+mod window_tests;
 
 // The line is run by a real shell, which is on a Mac and on Linux.
 #[cfg(all(test, unix))]

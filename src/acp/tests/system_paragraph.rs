@@ -102,7 +102,13 @@ fn the_briefing_of_a_thread_has_the_facts_of_every_surface_and_those_of_the_tool
         // Claude Code asks in every mode with a tool of its own, so it is told nothing of Cursio's, whether or not the Thread has one.
         for question_tool in [false, true] {
             let facts = thread_facts(VendorId::Claude.spec(), tools, question_tool);
-            assert_eq!(facts, [Fact::Where, Fact::Manual, Fact::Tools, Fact::Act, Fact::Plugins, Fact::Pictures, Fact::Who], "Claude Code, {tools:?}, question tool {question_tool}");
+            // Mended to the new fact: Claude is offered window control, so on a computer that has a window to lend its Thread also tells what the person may lend it, after the tools.
+            let mut expected = vec![Fact::Where, Fact::Manual, Fact::Tools];
+            if crate::screen::attended_agent::capabilities::offered_here(VendorId::Claude) {
+                expected.push(Fact::Window);
+            }
+            expected.extend([Fact::Act, Fact::Plugins, Fact::Pictures, Fact::Who]);
+            assert_eq!(facts, expected, "Claude Code, {tools:?}, question tool {question_tool}");
             assert!(core.iter().all(|fact| facts.contains(fact)));
         }
         // Codex is told how to ask where it has the tool that does, and at no level of tools where it has none.
@@ -135,8 +141,9 @@ fn the_briefing_of_a_thread_has_the_facts_of_every_surface_and_those_of_the_tool
 }
 
 /// The most words that any variant of the paragraph may have: the longest, Codex with every tool, its question tool and the visuals on, measured at 2026-11-28 (the briefing's six facts and the
-/// most a Thread can add to them), and a few words above.
-const MOST_WORDS: usize = 320;
+/// most a Thread can add to them), and a few words above. Mended to the new fact: the longest variant now also tells what the person may lend the agent (`Fact::Window`, 42 words, on a Mac), so
+/// the bound moved from 320 to 370.
+const MOST_WORDS: usize = 370;
 
 // Mended to the new fact: the bound was 60 words for a paragraph of three sentences; the briefing says its facts and the most a Thread can add to them (its tools, how to ask the user, the
 // visuals), so it is `MOST_WORDS`, and what was true of the paragraph and is still true is kept: nothing in it is of this one Thread (no digit, no folder of a machine, no time, no id, no

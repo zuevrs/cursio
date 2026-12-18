@@ -1249,6 +1249,8 @@ mod custom_instructions;
 mod secret_request;
 // The sentence of the paragraph about the visuals that a reply may draw, said only while the switch is on.
 mod system_paragraph_visuals;
+// The sentence about the window that the person may lend, which only the agents that window control is offered to are told, by the field or by the note of the first turn.
+mod system_paragraph_window;
 // The chip `Transcript` of a finished helper of Claude Code reads what the helper said from the file that Claude Code keeps of it (b2854).
 mod claude_helper_record;
 // A choice of many that omp 19.0.0 asks as a list of ticks (a `select` that is asked again after every pick) is one card, and the bridge makes its picks; tested against the recorded wire.
