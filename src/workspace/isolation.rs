@@ -47,6 +47,8 @@ struct Making {
     work: Task<()>,
     /// Set when a step of the making did not end well: the making is held, and the Thread goes on only when the person says so (`halt`).
     halt: Option<halt::Halt>,
+    /// Set when git stopped before it had made the Worktree: the making is held with the message and files above, and Retry makes the Worktree again from them (`halt::Stopped`).
+    stopped: Option<halt::Stopped>,
 }
 
 /// What the window keeps of one Thread's choice of where its work runs.
@@ -229,7 +231,7 @@ impl Workspace {
             words: making.words.clone(),
             stopping: making.stop.asked(),
             age: making.began.elapsed(),
-            halt: making.halt.as_ref().map(|halt| halt.shown(home.as_deref())),
+            halt: making.halt.as_ref().map(|halt| halt.shown(home.as_deref())).or_else(|| making.stopped.as_ref().map(halt::Stopped::shown)),
         });
         // Where the copy would go, as the chip says it: the folder of this project's tasks, with `~` for the home folder. Where `worktree_dir` is no whole path
         // there is none to say, and making says why in its own words (`isolation_make`).
@@ -444,7 +446,7 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| this.isolation_made(token, &plan, made, sealed, window, cx));
         });
         if let Some(held) = self.isolation.panes.get_mut(&id) {
-            held.making = Some(Making { token, stop, step: Step::Git, words: tr!(ISOLATION_MAKING).to_string(), began: std::time::Instant::now(), said, files, work, halt: None });
+            held.making = Some(Making { token, stop, step: Step::Git, words: tr!(ISOLATION_MAKING).to_string(), began: std::time::Instant::now(), said, files, work, halt: None, stopped: None });
         }
         cx.notify();
     }
@@ -494,14 +496,19 @@ impl Workspace {
         Some((id, making))
     }
 
-    /// The worktree could not be made: the Thread says why in its own words and keeps what was typed, with the chip as it was, so that the same words can be
-    /// sent again. After a Cancel the reason is said in a note of the window (the person asked to be out of it).
+    /// The worktree could not be made: the Thread says why in its own words, in a note of the pane and on the card that holds the making (`halt::Stopped`), and keeps what was typed, with
+    /// the chip as it was. The making stays held until the person presses Retry, which makes the Worktree afresh from the same message and files, or Cancel, which lets go with the words
+    /// still in the field: nothing is made again by itself. After a Cancel that came while git worked the reason is said in a note of the window (the person asked to be out of it).
     fn isolation_failed(&mut self, token: u64, problem: String, cx: &mut Context<Self>) {
-        let Some((id, making)) = self.isolation_done(token) else { return };
+        let Some((id, mut making)) = self.isolation_done(token) else { return };
         if making.stop.asked() {
             let said = if problem == sentence(worktree::STOPPED_FIRST) { tr!("Stopped: nothing was made.").to_string() } else { tr_f!("Stopped. {problem}", problem = problem) };
             cx.emit(WorkspaceEvent::Tell(said));
         } else {
+            making.stopped = Some(halt::Stopped::new(&problem));
+            if let Some(held) = self.isolation.panes.get_mut(&id) {
+                held.making = Some(making);
+            }
             self.say_why(id, problem, true, cx);
         }
         cx.notify();

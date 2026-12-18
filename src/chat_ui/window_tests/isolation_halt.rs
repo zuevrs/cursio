@@ -25,6 +25,7 @@ fn halt(failed: bool, retry: bool, busy: bool) -> IsolationHalt {
         age: Duration::ZERO,
         retry,
         failed,
+        git: false,
     }
 }
 
@@ -176,4 +177,53 @@ fn escape_cancels_a_held_making(cx: &mut TestAppContext) {
     cx.run_until_parked();
     heard.borrow_mut().retain(|choice| *choice != IsolationChoice::Look);
     assert_eq!(heard.borrow().as_slice(), [IsolationChoice::Cancel]);
+}
+
+/// A making that git stopped has no Worktree to open or to go on in: its card has Cancel and Retry and nothing else, says no line was run, each way asks for its own choice, and the card
+/// stands whole inside the pane or is not drawn, as the card of a failed step does.
+#[gpui_kit::test]
+fn the_card_of_a_making_that_git_stopped_has_cancel_and_retry_only_and_stands_whole_inside_the_pane(cx: &mut TestAppContext) {
+    let stopped = || IsolationHalt {
+        words: "Making the Worktree stopped after <1s".into(),
+        command: String::new(),
+        output: ["Cannot make a worktree of the project: the folder for the worktrees", "is not a folder"].into_iter().map(String::from).collect(),
+        note: "Retry makes the Worktree again from the same message and files.".into(),
+        git: true,
+        ..halt(true, true, false)
+    };
+    let mut found = Vec::new();
+    for (width, height, boxes) in walk(cx, held(stopped(), false)) {
+        found.extend(faults(width, height, &boxes));
+        if boxes.contains_key("chat-isolation-halt") {
+            for way in ["chat-isolation-terminal", "chat-isolation-continue"] {
+                if boxes.contains_key(way) {
+                    found.push(format!("{width}x{height}: a making with no Worktree has {way}"));
+                }
+            }
+            if !boxes.contains_key("chat-isolation-retry") {
+                found.push(format!("{width}x{height}: the card has no Retry"));
+            }
+            if boxes.contains_key("chat-isolation-halt-command") {
+                found.push(format!("{width}x{height}: the card says a line was run"));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{} faults:\n{}", found.len(), found.join("\n"));
+
+    let (_guard, handle, _terminal, view, _said) = thread_with(cx, Some(held(stopped(), false)));
+    let (heard, _listening) = listen(&view, cx);
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn(window, cx, 900.0, 700.0);
+        let ways: Vec<&str> = WAYS.iter().copied().filter(|name| boxes.contains_key(*name)).collect();
+        assert_eq!(ways, ["chat-isolation-cancel", "chat-isolation-retry"], "Cancel and Retry are the ways of a making that has no Worktree");
+        assert!(boxes.contains_key("chat-isolation-halt-output"), "what git said stands in the card");
+        heard.borrow_mut().clear();
+        for way in ["chat-isolation-retry", "chat-isolation-cancel"] {
+            click_named(window, cx, way);
+        }
+    })
+    .unwrap();
+    cx.run_until_parked();
+    heard.borrow_mut().retain(|choice| *choice != IsolationChoice::Look);
+    assert_eq!(heard.borrow().as_slice(), [IsolationChoice::Retry, IsolationChoice::Cancel], "each press is its own choice");
 }

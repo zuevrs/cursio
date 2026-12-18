@@ -1,7 +1,7 @@
 //! A Worktree whose making stopped halfway (`halt`): what stands at its folder, what a retry is run on and what stops it, and what a person is shown of what the step said. Real git
 //! in a repository of the test's own and a setup that is a line of `sh`; no agent, no network, nothing outside the test's own folder. A test that finds no git says SKIPPED.
 
-use super::halt::{self, Drift, Seal, Stage, Stand, drift, output_of, retry, seal, stand};
+use super::halt::{self, Drift, Seal, Stage, Stand, drift, output_of, retry, rows_of, seal, stand};
 use super::own_command_tests::{a_task, git_ok, project};
 use super::*;
 use crate::testkit::scratch::Scratch;
@@ -243,4 +243,29 @@ fn what_git_left_where_it_stopped_is_told_as_a_whole_worktree_that_was_there_or_
     let told = halt::left_behind(&planned, None).expect("a Worktree is there");
     assert!(told.contains("is a Worktree of this project already") && told.ends_with("and was not touched"), "{told}");
     assert!(made.path.join(".git").exists(), "and it is still there");
+}
+
+#[test]
+fn what_a_refusal_said_is_cut_into_rows_at_the_blanks_and_the_first_rows_are_kept_with_a_sign_of_what_was_left_out() {
+    // A short refusal is one row, as it was said.
+    assert_eq!(rows_of("Cannot make a worktree: the folder is not a folder", 5, 72), ["Cannot make a worktree: the folder is not a folder"]);
+    // A long one is broken at a blank, no row is wider than asked, and nothing is lost where the rows are enough.
+    let long = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau";
+    let rows = rows_of(long, 10, 24);
+    assert!(rows.len() > 1 && rows.iter().all(|row| row.chars().count() <= 24 && !row.is_empty() && row.trim() == row), "{rows:?}");
+    assert_eq!(rows.join(" "), long, "every word is there, in order");
+    // Where the rows are not enough the first ones are kept, and the last says that something was left out.
+    let cut = rows_of(long, 2, 24);
+    assert_eq!(cut.len(), 2, "{cut:?}");
+    assert!(cut[1].ends_with('\u{2026}') && !cut[0].ends_with('\u{2026}'), "{cut:?}");
+    assert!(long.starts_with(cut[0].as_str()), "the start is kept: {cut:?}");
+    // A word wider than a row is cut at the row; a line that says nothing and what a terminal would act on are left out; no rows asked for gives none, and a row of no width is no endless loop.
+    assert_eq!(rows_of("abcdefghij", 5, 4), ["abcd", "efgh", "ij"]);
+    // A path has no blank to break at: it is broken after a slash, so that no name is split, and cut at the row only where a name is wider than the row.
+    assert_eq!(rows_of("/usr/local/share/tool", 5, 12), ["/usr/local/", "share/tool"]);
+    let wide = format!("a /{}", "a".repeat(20));
+    assert_eq!(rows_of(&wide, 5, 12), ["a".to_string(), format!("/{}", "a".repeat(11)), "a".repeat(9)]);
+    assert_eq!(rows_of("one\n\n\u{1b}[31mtwo\u{1b}[0m\r\n", 5, 72), ["one", "two"]);
+    assert!(rows_of("anything", 0, 72).is_empty());
+    assert!(!rows_of("anything", 3, 0).is_empty());
 }

@@ -254,7 +254,8 @@ fn a_worktree_that_cannot_be_made_says_why_and_the_thread_stays_where_it_was_wit
     let (pane, folder) = front(cx, &scene);
     assert_eq!((pane, folder.as_deref()), (68, Some(app.as_path())), "the Thread is in its pane and its folder still");
     let said = chip(cx, &scene, 68).expect("the chip is there");
-    assert!(said.worktree && said.making.is_none(), "New worktree is still what is chosen and nothing is being made: {said:?}");
+    // Mended to the new fact: a refusal holds the making at git's step, with Retry and Cancel, where it used to let go of it (`tests/git_stop.rs` has the rest).
+    assert!(said.worktree && said.making.as_ref().and_then(|making| making.halt.as_ref()).is_some_and(|halt| halt.git && halt.retry), "New worktree is still what is chosen and the making is held at the refusal: {said:?}");
     let note = cx.update(|cx| scene.2.read(cx).panes[&68].note.as_ref().map(|note| (note.text.clone(), note.bad)));
     assert!(note.as_ref().is_some_and(|(text, bad)| *bad && !text.is_empty()), "the Thread says why, in a line of its own: {note:?}");
     let _ = std::fs::remove_dir_all(&dir);
@@ -436,3 +437,4 @@ mod said;
 mod made_command;
 mod halt;
 mod existing;
+mod git_stop;

@@ -283,3 +283,47 @@ fn what_stands_where_the_folders_are_to_be_made_is_told_from_a_folder_that_is_th
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// `feature/x` as only the remote has it (the remote is no server: its branch is written as git leaves it after a fetch), and the commit it is at.
+fn remote_only(top: &Path) -> String {
+    git_ok(top, &["branch", "feature/x"]);
+    let theirs = git_ok(top, &["rev-parse", "feature/x"]);
+    git_ok(top, &["remote", "add", "origin", &top.with_file_name("origin.git").to_string_lossy()]);
+    git_ok(top, &["update-ref", "refs/remotes/origin/feature/x", &theirs]);
+    git_ok(top, &["branch", "-q", "-D", "feature/x"]);
+    theirs
+}
+
+#[test]
+fn a_task_on_the_remote_s_branch_is_made_once_the_file_is_gone_with_one_branch_that_follows_the_remote() {
+    let Some((dir, top, holder)) = with_a_file_in_the_way("remote-made") else { return };
+    let theirs = remote_only(&top);
+    let planned = plan_on(&look(&top).unwrap(), "ex", "feature/x", None, &Options::default()).unwrap();
+    assert_eq!(planned.start, Start::Remote);
+    // The file is in the way: nothing is made, and the remote's branch is not made here.
+    assert!(create(&planned).is_err());
+    assert!(branches(&top, "feature").is_empty(), "no branch of the remote's name was made by the refusal");
+    // The same plan, with the file gone: the Worktree is made on a branch that is made here at the remote's commit, follows the remote, and is the only one.
+    fs::remove_file(&holder).unwrap();
+    let made = create(&planned).expect("the Worktree is made once nothing stands in the way");
+    assert_eq!(branches(&top, "feature"), ["feature/x"]);
+    assert_eq!(git_ok(&made.path, &["symbolic-ref", "--short", "HEAD"]), "feature/x");
+    assert_eq!(git_ok(&top, &["rev-parse", "feature/x"]), theirs, "at the remote's commit");
+    assert_eq!(git_ok(&top, &["config", "branch.feature/x.remote"]), "origin", "and it follows the remote");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_branch_of_the_remote_s_name_that_somebody_made_after_the_plan_is_kept_and_no_worktree_is_made() {
+    let Some((dir, top)) = repository("remote-race") else { return };
+    let theirs = remote_only(&top);
+    let planned = plan_on(&look(&top).unwrap(), "ex", "feature/x", None, &Options::default()).unwrap();
+    assert_eq!(planned.start, Start::Remote);
+    // Somebody makes the branch of that name, at the same commit, after the plan: git says no to the name, and the branch is theirs, as it was.
+    git_ok(&top, &["branch", "feature/x", &theirs]);
+    assert!(create(&planned).is_err(), "the name is taken");
+    assert_eq!(branches(&top, "feature"), ["feature/x"], "their branch is still there");
+    assert_eq!(git_ok(&top, &["rev-parse", "feature/x"]), theirs, "and where it was");
+    assert!(!planned.path.exists() && list(&top).unwrap().len() == 1, "no Worktree was made");
+    let _ = fs::remove_dir_all(&dir);
+}

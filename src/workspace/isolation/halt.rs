@@ -12,6 +12,9 @@
 //!
 //! Nothing here runs by itself and nothing goes on by itself, and no press ever falls back on the project's own folder: where the Worktree is gone the Thread stays held until the
 //! person cancels. A press while a step runs, or after the making was let go of, finds nothing to do.
+//!
+//! A making that git stopped before it had made the Worktree is held on the same card (`Stopped`), with two ways: Retry makes the Worktree afresh from the message and files that the
+//! Thread kept, and Cancel lets go with the words still in the field. The first message is never lost and nothing is made again by itself.
 
 use super::*;
 use crate::chat_ui::IsolationHalt;
@@ -42,6 +45,39 @@ pub(super) struct Sealed {
 pub(super) struct Doing {
     pub since: Instant,
     pub words: String,
+}
+
+/// How wide a row of what git said is drawn on the card: the card cuts a row at the pane's edge, so the words are broken here, where most panes have the room, and not left to be cut.
+const STOPPED_WIDTH: usize = 72;
+
+/// A making that git stopped before it had made the Worktree, or that was refused before git was asked. There is no folder to go on in, so the making is held with what it kept of the
+/// first message and its files (`Making::said`, `Making::files`), the Thread says what git said and offers Retry and Cancel: Retry makes the Worktree afresh from the same words
+/// (`isolation_make`), which plans again, and Cancel lets go with the words still in the field. Nothing is made, run or removed until one of the two is pressed.
+pub(super) struct Stopped {
+    /// What git said, in rows, from its start: the reason comes first.
+    rows: Vec<String>,
+}
+
+impl Stopped {
+    pub(super) fn new(problem: &str) -> Stopped {
+        Stopped { rows: ground::rows_of(problem, ground::OUTPUT_LINES, STOPPED_WIDTH) }
+    }
+
+    /// What the Thread draws for it: the sentence that says the Worktree was not made, what git said, and the quiet sentence that says what Retry does.
+    pub(super) fn shown(&self) -> IsolationHalt {
+        IsolationHalt {
+            words: tr!("The Worktree was not made").to_string(),
+            command: String::new(),
+            output: self.rows.clone(),
+            note: tr!("Retry makes the Worktree again from the same message and files.").to_string(),
+            refused: None,
+            busy: false,
+            age: Duration::ZERO,
+            retry: true,
+            failed: true,
+            git: true,
+        }
+    }
 }
 
 /// A making that waits for the person.
@@ -140,7 +176,7 @@ impl Halt {
     pub(super) fn shown(&self, home: Option<&Path>) -> IsolationHalt {
         let folder = worktree::shown(&self.made.path, home);
         if let Some(doing) = &self.doing {
-            return IsolationHalt { words: doing.words.clone(), command: String::new(), output: Vec::new(), note: String::new(), refused: None, busy: true, age: doing.since.elapsed(), retry: false, failed: !self.failed.is_empty() };
+            return IsolationHalt { words: doing.words.clone(), command: String::new(), output: Vec::new(), note: String::new(), refused: None, busy: true, age: doing.since.elapsed(), retry: false, failed: !self.failed.is_empty(), git: false };
         }
         match self.failed.first() {
             Some(step) => {
@@ -159,12 +195,13 @@ impl Halt {
                     age: Duration::ZERO,
                     retry: step.seal.is_some(),
                     failed: true,
+                    git: false,
                 }
             }
             None => {
                 let words = self.mended.clone().unwrap_or_else(|| tr!("Nothing is left that failed.").to_string());
                 let note = tr_f!("The Worktree is in {folder}. Continue goes on in it.", folder = folder);
-                IsolationHalt { words, command: String::new(), output: Vec::new(), note, refused: self.refused.clone(), busy: false, age: Duration::ZERO, retry: false, failed: false }
+                IsolationHalt { words, command: String::new(), output: Vec::new(), note, refused: self.refused.clone(), busy: false, age: Duration::ZERO, retry: false, failed: false, git: false }
             }
         }
     }
@@ -233,6 +270,13 @@ impl Workspace {
     /// Retry, in the Thread in pane `id`: the first step that did not end well is run again, in its folder and with its line, where nothing has moved (asked away from the
     /// window). A press while a step runs, or where nothing is held or left to run, does nothing.
     pub(super) fn isolation_retry(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        // A making that git stopped has no Worktree to run a step in: the Worktree is made afresh from the message and files that were kept, as the first message makes it, and so a press
+        // that comes again while that runs finds a making with nothing stopped in it, and does nothing.
+        if self.isolation.panes.get(&id).and_then(|held| held.making.as_ref()).is_some_and(|making| making.stopped.is_some()) {
+            let Some(making) = self.isolation.panes.get_mut(&id).and_then(|held| held.making.take()) else { return };
+            self.isolation_make(id, making.said, making.files, window, cx);
+            return;
+        }
         let own_now = self.config.worktree_made_command.clone();
         let Some(making) = self.isolation.panes.get_mut(&id).and_then(|held| held.making.as_mut()) else { return };
         if making.stop.asked() {
@@ -371,6 +415,11 @@ impl Workspace {
     /// Worktree is kept, which the line at the foot of the window says with the button that takes it away.
     pub(super) fn isolation_release(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(making) = self.isolation.panes.get_mut(&id).and_then(|held| held.making.take()) else { return };
+        // Where git stopped nothing was made: there is no Worktree to keep or to take away, and the words are still in the field.
+        if making.stopped.is_some() {
+            cx.notify();
+            return;
+        }
         if let Some(halt) = &making.halt {
             self.notice_asking(tr!(CANCELLED), notice::Action::RemoveWorktree(halt.made.path.clone()), window, cx);
         }
@@ -378,8 +427,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Whether the making in pane `id` is held with nothing running: a Cancel then lets go of it at once.
+    /// Whether the making in pane `id` is held with nothing running (a step that did not end well, or git's refusal): a Cancel then lets go of it at once.
     pub(super) fn isolation_waits(&self, id: PaneId) -> bool {
-        self.isolation.panes.get(&id).and_then(|held| held.making.as_ref()).and_then(|making| making.halt.as_ref()).is_some_and(|halt| halt.doing.is_none())
+        let Some(making) = self.isolation.panes.get(&id).and_then(|held| held.making.as_ref()) else { return false };
+        making.stopped.is_some() || making.halt.as_ref().is_some_and(|halt| halt.doing.is_none())
     }
 }

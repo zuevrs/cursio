@@ -21,7 +21,8 @@ const OUTPUT_READ: u64 = 16 << 10;
 /// Which step of the making stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
-    /// Git made the folder, or tried to. No step of it is run again from here: the first message is sent again to make a Worktree afresh.
+    /// Git made the folder, or tried to. No step of it is run again in place, there being no Worktree to stand on: the Thread holds the first message and the files, and Retry makes the
+    /// Worktree afresh from them (`workspace::isolation`), which plans again and so is safe where a name was taken meanwhile.
     Git,
     /// The project's setup (`.cursio/worktree.toml`).
     Setup,
@@ -189,6 +190,36 @@ fn clean_line(line: &str, width: usize) -> Option<String> {
     let shown: String = plain.chars().map(|ch| if ch == '\t' { ' ' } else { ch }).filter(|ch| !ch.is_control() && !crate::graphemes::is_unseen(*ch)).collect();
     let shown = shown.trim();
     (!shown.is_empty()).then(|| crate::graphemes::head(shown, width).to_string())
+}
+
+/// What a refusal said, from its words and not from a log: cleaned as `output_of` cleans a line, broken into rows of at most `width` at a blank where there is one, and the first
+/// `lines` rows of them (a refusal says why at its start, and what it left behind after that), with an ellipsis at the end of the last where something was left out. A row with no blank
+/// in it (a path) is broken after a slash, so that no name is split in the middle. Nothing is read from a disk.
+pub fn rows_of(text: &str, lines: usize, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut rows: Vec<String> = Vec::new();
+    let mut left_out = false;
+    'text: for line in text.lines().filter_map(|line| clean_line(line, usize::MAX)) {
+        let mut rest = line.as_str();
+        while !rest.is_empty() {
+            if rows.len() == lines {
+                left_out = true;
+                break 'text;
+            }
+            let row = crate::graphemes::head(rest, width);
+            let cut = if row.len() < rest.len() {
+                row.rfind(' ').filter(|at| *at > 0).or_else(|| row.rfind('/').filter(|at| *at > 0).map(|at| at + 1)).unwrap_or(row.len())
+            } else {
+                row.len()
+            };
+            rows.push(rest[..cut].trim_end().to_string());
+            rest = rest[cut..].trim_start();
+        }
+    }
+    if let Some(last) = rows.last_mut().filter(|_| left_out) {
+        last.push('\u{2026}');
+    }
+    rows
 }
 
 /// The last `lines` lines of what a step said, from the log that it wrote (`Setup::Failed::log`): the end of the file only is read, a line is at most `width` wide and has nothing in

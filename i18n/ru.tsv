@@ -12346,6 +12346,8 @@ The folder is no whole Worktree of this task any more ({why}), so the Thread can
 The Worktree is in {folder}. Retry runs the line again there, and what it did the first time stays as it is.	Рабочее дерево в {folder}. «Повторить» снова запустит там эту строку; то, что шаг сделал в первый раз, останется как есть.
 The Worktree is in {folder}.	Рабочее дерево в {folder}.
 Nothing is left that failed.	Не осталось ничего, что завершилось ошибкой.
+The Worktree was not made	Рабочее дерево не создано
+Retry makes the Worktree again from the same message and files.	«Повторить» создаст рабочее дерево заново из того же сообщения и файлов.
 The Worktree is in {folder}. Continue goes on in it.	Рабочее дерево в {folder}. «Продолжить» продолжит работу в нём.
 Your command for a new Worktree ended well on the second try.	Ваша команда для нового рабочего дерева успешно завершилась со второй попытки.
 The setup ended well on the second try.	Настройка успешно завершилась со второй попытки.

@@ -2,6 +2,9 @@
 //! draws them as the card of the foot that every other card of the Thread is (`FootCard`): a sign, the one sentence that says which step stopped and after how long, at its right the ways
 //! on, and under it the line that was run, the end of what the step said and the quiet sentence that says what Retry does. Nothing here runs anything: each way is a press that the
 //! window answers, and a press that came while a step runs is one that the window finds nothing to do for.
+//!
+//! The same card holds a making that git stopped before any Worktree was made (`Halt::git`): there is no folder to open a shell in or to go on in, so its ways are Cancel and Retry,
+//! which makes the Worktree again from the same words and files, and it says what git said from its start, where the reason is.
 
 use super::foot_card::{FootCard, Sign, Way};
 use super::isolation::{making_words, Choice, Making};
@@ -29,6 +32,8 @@ pub struct Halt {
     pub retry: bool,
     /// Whether a step is still failed: the sign is a warning. Where none is (the step that was run again ended well) the sign is a quiet mark and Continue is the way on.
     pub failed: bool,
+    /// Git stopped before it had made the Worktree: the output is what git said, to be read from its start, and the ways are Cancel and Retry only, for there is no folder to go on in.
+    pub git: bool,
 }
 
 /// A line of what the step said, in the mono face of the Thread's code.
@@ -135,7 +140,12 @@ impl ChatView {
         if !making.stopping {
             ways.push(Way::new("chat-isolation-cancel", tr!("Cancel"), ask(Choice::Cancel)));
         }
-        if !running {
+        if !running && halt.git {
+            // No Worktree is there to open or to go on in: Retry makes it again, and Cancel is the other way.
+            if halt.retry {
+                ways.push(Way::new("chat-isolation-retry", tr!("Retry"), ask(Choice::Retry)).main());
+            }
+        } else if !running {
             ways.push(Way::new("chat-isolation-terminal", tr!("Terminal"), ask(Choice::Terminal)));
             let go = Way::new("chat-isolation-continue", tr!("Continue"), ask(Choice::GoOn));
             if halt.retry {
@@ -151,7 +161,8 @@ impl ChatView {
             // line each and cut at the pane's edge, and the refusal in the ink of a warning.
             let mut under = div().flex().flex_col().w_full().min_w_0();
             let code = |theme: Theme| div().flex().flex_col().w_full().min_w_0().text_size(px(THREAD_META)).line_height(px(OUTPUT_LINE)).text_color(dim(theme)).font_family(self.mono.clone());
-            let shown = &halt.output[halt.output.len().saturating_sub(lines)..];
+            // The end of a step's output says why it stopped; what git said says it at its start.
+            let shown = if halt.git { &halt.output[..lines.min(halt.output.len())] } else { &halt.output[halt.output.len().saturating_sub(lines)..] };
             if !halt.command.is_empty() {
                 let line = div().w_full().min_w_0().truncate().text_color(theme.text).child(SharedString::from(format!("$ {}", halt.command)));
                 under = under.child(named(code(theme).child(line), || "chat-isolation-halt-command".to_string()));

@@ -277,7 +277,9 @@ impl ChatView {
         });
         self.empty = draft.trim().is_empty();
         self.sync(cx);
-        self.address(window, cx);
+        // The window is being updated when a Thread is put back (`Workspace::replace_chat_in_pane`), and what the field says of whom the Thread is with is read from that window
+        // (`addressee`), which cannot be read while it is updated: the field is told as soon as that update is over, and every frame tells it again.
+        cx.defer_in(window, |this, window, cx| this.address(window, cx));
         window.focus(&self.focus, cx);
         cx.notify();
     }
