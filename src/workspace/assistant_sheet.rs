@@ -1107,8 +1107,15 @@ impl Workspace {
                 .occlude()
                 .track_focus(&sheet.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.assistant_sheet_key(event, window, cx)))
-                // A click away is Cancel: what was typed is not kept.
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.leave_assistant_sheet(window, cx)))
+                // A click away is Cancel: what was typed is not kept. `prevent_default`, as `tasks/click_away_tests.rs` says: the layer tracks a focus handle, and GPUI gives the focus
+                // to such an element after its listeners ran, so the keyboard that `leave_assistant_sheet` puts back would go into the handle of the card that is gone.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        window.prevent_default();
+                        this.leave_assistant_sheet(window, cx);
+                    }),
+                )
                 .child(controls::mount(probe::named(card, || "assistant-sheet".to_string()), "assistant-sheet"))
                 .into_any_element(),
         )

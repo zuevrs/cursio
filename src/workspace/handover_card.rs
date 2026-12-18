@@ -51,11 +51,20 @@ pub(super) struct Card {
     pub(super) preview: Preview,
     handing: Handing,
     /// The place of the keyboard while the card is open.
-    focus: FocusHandle,
+    pub(super) focus: FocusHandle,
     /// The button that a Return presses.
     pub(super) stand: Stand,
     /// The assistant was not as it was when the card was first shown: this is how it is now, and it has not been handed anything.
     pub(super) changed: bool,
+    /// Tab and Shift-Tab, asked for before the window root's binding of them is, for as long as the card is open (`handover_tab`).
+    _tab: Subscription,
+}
+
+impl Card {
+    /// The ring goes to the other button.
+    fn step(&mut self) {
+        self.stand = if self.stand == Stand::Hand { Stand::Cancel } else { Stand::Hand };
+    }
 }
 
 /// What a refusal of the hand-over says, in the words of the window.
@@ -149,7 +158,20 @@ impl Workspace {
             Ok(preview) => {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
-                self.assistants.handing = Some(Card { pane, preview, handing, focus, stand: Stand::Hand, changed: false });
+                // Tab and Shift-Tab move the ring between the two buttons. The window root binds them to move the keyboard on, and a binding is used before a listener of keys is asked: with the
+                // key left to the card's listener the keyboard went to a button of the card and then to the stops behind it, and the Return after one Tab pressed Hand over with the ring drawn
+                // on Cancel. So the key is asked for first, as the reply sheet's is (`reply_sheet.rs`): only the card of this window hears it, and only while the keyboard is in the card.
+                let (mine, this) = (window.window_handle(), cx.weak_entity());
+                let tab = cx.intercept_keystrokes(move |event, window, cx| {
+                    let key = &event.keystroke;
+                    if key.key != "tab" || key.modifiers.control || key.modifiers.platform || key.modifiers.alt || window.window_handle() != mine {
+                        return;
+                    }
+                    if this.update(cx, |workspace, cx| workspace.handover_tab(window, cx)).unwrap_or(false) {
+                        cx.stop_propagation();
+                    }
+                });
+                self.assistants.handing = Some(Card { pane, preview, handing, focus, stand: Stand::Hand, changed: false, _tab: tab });
                 cx.notify();
             }
             Err((_, words)) => self.say_here(words, true, cx),
@@ -243,6 +265,17 @@ impl Workspace {
         );
     }
 
+    /// Tab or Shift-Tab with the card open: the ring goes to the other button. False where there is no card or the keyboard is not in it, and the key is then the window's own.
+    fn handover_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(card) = self.assistants.handing.as_mut() else { return false };
+        if !card.focus.contains_focused(window, cx) {
+            return false;
+        }
+        card.step();
+        cx.notify();
+        true
+    }
+
     /// The keys of the card: Escape leaves, Tab steps between the buttons and Return presses the one that the keyboard is on (not while a key is held down, so that the Return that chose the
     /// assistant, if it is held, does not hand anything over).
     fn handover_card_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -254,7 +287,7 @@ impl Workspace {
             }
             "tab" | "left" | "right" => {
                 cx.stop_propagation();
-                card.stand = if card.stand == Stand::Hand { Stand::Cancel } else { Stand::Hand };
+                card.step();
                 cx.notify();
             }
             "enter" => {
@@ -401,8 +434,15 @@ impl Workspace {
                 .occlude()
                 .track_focus(&card.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.handover_card_key(event, window, cx)))
-                // A click away is Cancel: nothing was handed over.
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.leave_handover_card(window, cx)))
+                // A click away is Cancel: nothing was handed over. `prevent_default`, as `tasks/click_away_tests.rs` says: the layer tracks a focus handle, and GPUI gives the focus
+                // to such an element after its listeners ran, so the keyboard that `leave_handover_card` puts back would go into the handle of the card that is gone.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        window.prevent_default();
+                        this.leave_handover_card(window, cx);
+                    }),
+                )
                 .child(controls::mount(probe::named(frame, || "handover-card".to_string()), "handover-card"))
                 .into_any_element(),
         )

@@ -100,6 +100,26 @@ fn the_agent_that_does_the_work_is_kept_only_where_it_is_another() {
 }
 
 #[test]
+fn a_model_for_the_work_with_the_same_agent_is_kept_as_that_agent_with_that_model() {
+    let store = store("works-same");
+    let mut fields = named(Reach::Personal, "Mira", "claude", &[]);
+    fields.model = "big".into();
+    fields.works_model = "small".into();
+    let id = save(&store, &Form::New, &fields, "").unwrap();
+    let works = store.read().get(&id).unwrap().works.clone().expect("the work has a model of its own");
+    assert_eq!((works.agent.as_str(), works.model.as_deref()), ("claude", Some("small")), "the model typed for the work is the talking agent's");
+    // The model that it talks with, said for the work too, is the one agent; and no model for the work with no agent for it is no seat at all.
+    fields.name = "Rhea".into();
+    fields.works_model = "big".into();
+    let same = save(&store, &Form::New, &fields, "").unwrap();
+    assert_eq!(store.read().get(&same).unwrap().works, None);
+    fields.name = "Ada".into();
+    fields.works_model = String::new();
+    let none = save(&store, &Form::New, &fields, "").unwrap();
+    assert_eq!(store.read().get(&none).unwrap().works, None);
+}
+
+#[test]
 fn a_name_is_free_in_a_scope_once_and_the_same_word_in_the_other_scope_is_another_name() {
     let (one, _) = two_projects("names");
     let store = store("names");

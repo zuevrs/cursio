@@ -1609,6 +1609,10 @@ mod handover_card;
 #[cfg(all(test, feature = "offscreen"))]
 mod handover_card_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod assistant_sheets_click_away_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod handover_card_keys_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod handover_late_words_tests;
 // One reply that is written once and sent to several Threads that stay apart: the sheet, from the menu of the chosen tabs and the menu of a Manager's pane.
 mod reply_sheet;

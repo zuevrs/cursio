@@ -40,6 +40,8 @@ const MARK: f32 = 12.0;
 const DOT: f32 = 7.0;
 /// How wide the room is that a row keeps at its end for the `...` that its menu opens.
 const MORE: f32 = 20.0;
+/// How much more readily the word at the right of a twin's row gives up its width than the name does (the way `chat_ui/newroom.rs` orders what gives way): all of it goes before any of the name.
+const RIGHT_GIVES_FIRST: f32 = 1_000.0;
 
 impl Workspace {
     /// The strip under the tabs: a line for each of `lines`, named `side-assistants` and, for each, `side-assistant-NAME`. None where there is no line, and then no name is left behind.
@@ -79,7 +81,8 @@ impl Workspace {
             (None, _) => (look.word().to_string(), rail_ui::word_tone(look, &theme)),
         };
         // Two assistants of one name are told apart by whose they are.
-        let whose = line.twin.then(|| super::assistants::whose_words(line.reach, &line.place));
+        let twin = line.twin;
+        let whose = twin.then(|| super::assistants::whose_words(line.reach, &line.place));
         let title = match &whose {
             Some(whose) => format!("{} \u{b7} {whose}", line.name),
             None => line.name.clone(),
@@ -131,8 +134,27 @@ impl Workspace {
             .cursor_pointer()
             .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Ground)))
             .child(self.assistant_mark(line.pulse, &stem))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_dim).child(SharedString::from(title.clone())))
-            .child(div().flex_none().max_w(px(96.0)).truncate().text_size(px(WORDS)).text_color(ink).child(SharedString::from(right)))
+            // Where two share one name, what tells them apart is the last thing a narrow row gives up: the word at the right gives way first, then the name, cut at its end, and whose it is stays whole.
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .overflow_hidden()
+                    .text_size(px(WORDS))
+                    .text_color(theme.text_dim)
+                    .map(|words| if twin { words.flex_grow(1.0).flex_shrink(1.0) } else { words.flex_1() })
+                    .child(div().min_w_0().truncate().child(SharedString::from(line.name.clone())))
+                    .children(whose.map(|whose| div().flex_none().whitespace_nowrap().child(SharedString::from(format!(" \u{b7} {whose}"))))),
+            )
+            .child(
+                div()
+                    .max_w(px(96.0))
+                    .truncate()
+                    .text_size(px(WORDS))
+                    .text_color(ink)
+                    .map(|label| if twin { label.flex_grow(0.0).flex_shrink(RIGHT_GIVES_FIRST).min_w_0() } else { label.flex_none() })
+                    .child(SharedString::from(right)),
+            )
             .child(more)
             .tooltip(widgets::tip_with(title, tip, theme))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {

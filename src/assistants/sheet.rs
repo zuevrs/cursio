@@ -116,10 +116,12 @@ impl Fields {
         self.missing().or_else(|| (matches!(form, Form::New) && self.folders.is_empty()).then_some(Missing::Project))
     }
 
-    /// The agent that it talks with and the one that does its work, where that is another one: the same agent with the same model is the one agent.
+    /// The agent that it talks with and the one that does its work, where that is another one: the same agent with the same model is the one agent. A model typed for the work where «the same
+    /// agent» is chosen is that agent's, and is kept: the line has to say the other model, and a word that the sheet takes and then drops is a fault.
     fn seats(&self) -> (Seat, Option<Seat>) {
         let talks = seat_of(&self.agent, &self.model);
-        let works = Some(seat_of(&self.works_agent, &self.works_model)).filter(|seat| !seat.agent.is_empty() && *seat != talks);
+        let works_agent = if self.works_agent.trim().is_empty() && !self.works_model.trim().is_empty() { &self.agent } else { &self.works_agent };
+        let works = Some(seat_of(works_agent, &self.works_model)).filter(|seat| !seat.agent.is_empty() && *seat != talks);
         (talks, works)
     }
 
