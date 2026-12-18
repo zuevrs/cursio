@@ -17,7 +17,7 @@ impl Ssh for Far<'_> {
     fn run(&self, script: &str) -> Result<Executed, String> {
         let path = script.strip_prefix("p='").and_then(|rest| rest.split_once("'; ")).map_or("", |(path, _)| path);
         let kind = if path.trim_end_matches('/') == "/srv/in" { "folder" } else { "nothing" };
-        Ok(Executed { code: 0, stdout: format!("{kind}\nparent folder\npath {path}\n"), stderr: String::new() })
+        Ok(Executed { code: 0, stdout: format!("{kind}\nparent folder\npath {path}\n{FAR_FACTS}"), stderr: String::new() })
     }
 
     fn put(&self, _: &str, body: &mut dyn Read) -> Result<Executed, String> {

@@ -628,6 +628,7 @@ impl Workspace {
                 // A Computer that is reached again may answer with another server than the one it had (it restarted): the panes that went with the old one are made again (`carry_on_lost`).
                 if link == crate::session::Condition::Up {
                     self.carry_on_lost_soon(window, cx);
+                    self.channels_after_link();
                 }
                 cx.notify();
             }

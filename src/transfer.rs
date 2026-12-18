@@ -7,13 +7,19 @@
 //! what a progress row and a cancel need. `far` answers questions a line at a time and cannot carry a file.
 //!
 //! What is done is careful, in this order: the far end is asked what is at the place (a file that is there is not
-//! written over without a yes, a folder that is not there is not made, a file over 200 MB is not moved without a yes),
-//! the bytes are written to a name of their own beside the place, counted against what was asked, and only then
-//! renamed to it. A cancel, a connection that broke and a file that came short leave nothing behind.
+//! written over without a yes, a link is not written over at all, a folder that is not there is not made, a file over
+//! 200 MB is not moved without a yes, a computer that has no program to sum a file is not moved to or from), and what it
+//! said is kept in the plan (`Guard`). When the person has said yes the scripts look at that again before they move
+//! anything: it is the same computer, the folder is the one that was looked at, and the file that is there is the one that
+//! was said yes to. The bytes are written to a name of their own beside the place, counted against what was asked, summed,
+//! and only then put in place: a file that was not there is put by a link that fails when something was made there in the
+//! meantime, and one that was is replaced by one rename. A cancel, a connection that broke, a file that came short or
+//! different and a place that changed leave nothing behind, and what was there is as it was.
 
 use crate::remote::{Executed, Ssh, quote};
+use sha2::{Digest as _, Sha256};
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 use crate::os_fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,6 +28,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub const BIG: u64 = 200 << 20;
 /// What the script that receives a file ends with when fewer bytes came than were sent.
 const SHORT: i32 = 43;
+/// What a script ends with when the place is not what the plan looked at: a file was made there, the one that was is not the same, the folder is another.
+const CHANGED: i32 = 44;
+/// What a script ends with when the computer that answers is not the one that was asked.
+const ELSEWHERE: i32 = 45;
+/// What the script that receives a file ends with when what came is not what was sent.
+const DIFFERS: i32 = 46;
 
 /// Which way a file goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +54,45 @@ pub enum Kind {
     Other,
 }
 
+/// The program that sums a file on the far end, which is what a copy is checked against. A computer that has none of them is not moved to or from: the
+/// bytes would be counted and never checked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sum {
+    Sha256sum,
+    Shasum,
+    /// The `sha256` of the BSDs.
+    Sha256,
+    Openssl,
+}
+
+impl Sum {
+    /// The program that `stat_script` named. Only these four words are ever put into a script.
+    fn of(word: &str) -> Option<Sum> {
+        match word {
+            "sha256sum" => Some(Sum::Sha256sum),
+            "shasum" => Some(Sum::Shasum),
+            "sha256" => Some(Sum::Sha256),
+            "openssl" => Some(Sum::Openssl),
+            _ => None,
+        }
+    }
+
+    /// Words of a script that print the sum of the file that `file` (a quoted word) names, as 64 hex digits and nothing else.
+    fn command(self, file: &str) -> String {
+        match self {
+            Sum::Sha256sum => format!("sha256sum < {file} | cut -d' ' -f1"),
+            Sum::Shasum => format!("shasum -a 256 < {file} | cut -d' ' -f1"),
+            Sum::Sha256 => format!("sha256 -q < {file}"),
+            Sum::Openssl => format!("openssl dgst -sha256 < {file} | sed 's/^.*= *//'"),
+        }
+    }
+}
+
+/// Whether this is what a program prints for the sum of a file: 64 hex digits.
+fn is_sum(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 /// What `stat_script` said of a path there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stat {
@@ -50,19 +101,42 @@ pub struct Stat {
     pub parent_is_folder: bool,
     /// The path as the far end has it, with `~` made the home folder.
     pub path: String,
+    /// Whether the last name of the path is a link (`kind` is what it leads to).
+    pub link: bool,
+    /// What the far end calls itself and its account (`who`): the same words every time it is asked, whatever the name that it was reached by.
+    pub who: Option<String>,
+    /// What tells the file that is there from another at the same place: where it is kept, its size and the time it changed.
+    pub ident: Option<String>,
+    /// The folder the path is in, as the disk has it: links on the way followed.
+    pub real: Option<String>,
+    /// The program that sums a file there, when there is one.
+    pub sum: Option<Sum>,
 }
 
 /// Makes the path in `p` a full one: `~` is the home folder, and a path with no beginning is taken from it.
 const RESOLVE: &str = "case \"$p\" in \"~\") p=\"$HOME\";; \"~/\"*) p=\"$HOME/${p#\"~/\"}\";; /*) ;; *) p=\"$HOME/$p\";; esac;";
 
-/// Asks what is at a path there (`~` is the home folder). Changes nothing.
+/// Words of a script that print what tells the file at `$p` from another there (GNU `stat` first, and then the one of the BSDs and macOS): the disk and the place on it, the size
+/// and the time of change. What is a link is looked through, so that a file that is swapped for another by a link is told, and one that changed in place is too.
+const IDENT: &str = "stat -L -c '%d:%i:%s:%Y' -- \"$p\" 2>/dev/null || stat -L -f '%d:%i:%z:%m' -- \"$p\" 2>/dev/null";
+
+/// The test, in a script, that this is the computer that was asked about: what it calls itself, the account and its home.
+const WHO: &str = "\"$(uname -n 2>/dev/null)|$(id -u 2>/dev/null)|$HOME\"";
+
+/// Asks what is at a path there (`~` is the home folder), and what the far end is and has. Changes nothing.
 pub fn stat_script(path: &str) -> String {
     format!(
         "p={}; {RESOLVE} \
+         if [ -L \"$p\" ]; then echo link; fi; \
          if [ -d \"$p\" ]; then echo folder; elif [ -f \"$p\" ]; then printf 'file %s\\n' \"$(wc -c < \"$p\" | tr -d ' ')\"; \
          elif [ -e \"$p\" ]; then echo other; else echo nothing; fi; \
          d=$(dirname -- \"$p\"); if [ -d \"$d\" ]; then echo 'parent folder'; else echo 'parent none'; fi; \
-         printf 'path %s\\n' \"$p\"",
+         printf 'path %s\\n' \"$p\"; printf 'who %s\\n' {WHO}; \
+         i=$({IDENT}); if [ -n \"$i\" ]; then printf 'ident %s\\n' \"$i\"; fi; \
+         r=$(cd -P -- \"$d\" 2>/dev/null && pwd -P); if [ -n \"$r\" ]; then printf 'real %s\\n' \"$r\"; fi; \
+         if command -v sha256sum >/dev/null 2>&1; then echo 'tool sha256sum'; elif command -v shasum >/dev/null 2>&1; then echo 'tool shasum'; \
+         elif command -v sha256 >/dev/null 2>&1; then echo 'tool sha256'; elif command -v openssl >/dev/null 2>&1; then echo 'tool openssl'; \
+         else echo 'tool none'; fi",
         quote(path)
     )
 }
@@ -72,6 +146,7 @@ impl Stat {
     /// before a path are let go, the path is not: a blank at the end of a name is a letter of it, and the file that has it is not the file without it.
     pub fn parse(said: &str) -> Option<Stat> {
         let (mut kind, mut parent, mut path) = (None, false, None);
+        let (mut link, mut who, mut ident, mut real, mut sum) = (false, None, None, None, None);
         for line in said.lines().map(str::trim_start) {
             let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
             match (word.trim_end(), rest.trim_end()) {
@@ -79,36 +154,87 @@ impl Stat {
                 ("nothing", "") => kind = Some(Kind::Nothing),
                 ("other", "") => kind = Some(Kind::Other),
                 ("file", size) => kind = size.trim().parse().ok().map(Kind::File).or(kind),
+                ("link", "") => link = true,
                 ("parent", "folder") => parent = true,
                 ("path", _) if rest.starts_with('/') => path = Some(rest.to_string()),
+                ("who", _) if !rest.is_empty() => who = Some(rest.to_string()),
+                ("real", _) if rest.starts_with('/') => real = Some(rest.to_string()),
+                ("ident", words) if !words.is_empty() && words.len() <= 100 && words.bytes().all(|byte| byte.is_ascii_digit() || byte == b':' || byte == b'-') => {
+                    ident = Some(words.to_string());
+                }
+                ("tool", name) => sum = Sum::of(name),
                 _ => {}
             }
         }
-        Some(Stat { kind: kind?, parent_is_folder: parent, path: path? })
+        Some(Stat { kind: kind?, parent_is_folder: parent, path: path?, link, who, ident, real, sum })
     }
 }
 
-/// Receives a file on its input under a name of its own beside the place it goes to, counts it against `size`, and only then
-/// renames it there. What is half made is removed whatever happens. The name is made by `mktemp` (a file that is new, private
-/// to its owner and never a link): a name worked out from the process number could be guessed by another user of a shared
-/// folder, who would make a link of it to a file of the person's, and `cat >` would write through it.
-pub fn receive_script(path: &str, size: u64) -> String {
+/// Receives a file on its input under a name of its own beside the place it goes to, and puts it there when it is what it should be. What is half made
+/// is removed whatever happens. The name is made by `mktemp` (a file that is new, private to its owner and never a link): a name worked out from the
+/// process number could be guessed by another user of a shared folder, who would make a link of it to a file of the person's, and `cat >` would write
+/// through it. Nothing is made before the computer is known to be the one that was asked and the folder the one that was looked at. The input is the sum
+/// of the file on a line, and then the file: what came is counted against `size` and summed, and a sum that is not the one said ends it. Then the place
+/// is looked at once more: a file that was not there is put by a link, which fails when something was made there in the meantime, and one that was is
+/// put by a rename when it is still the one that was said yes to.
+pub fn receive_script(path: &str, size: u64, guard: &Guard) -> String {
+    let who = quote(&guard.who);
+    let folder = guard.real.as_ref().map_or(String::new(), |real| {
+        format!(
+            "r=$(cd -P -- \"$d\" 2>/dev/null && pwd -P) || r=; \
+             if [ \"$r\" != {} ]; then echo 'the folder is not the one that was looked at' >&2; exit {CHANGED}; fi; ",
+            quote(real)
+        )
+    });
+    let sum = guard.sum.command("\"$tmp\"");
+    let put = match &guard.place {
+        Place::Nothing => format!(
+            "if [ -e \"$p\" ] || [ -L \"$p\" ]; then echo 'something was put there while you looked' >&2; exit {CHANGED}; fi; \
+             if ln \"$tmp\" \"$p\" 2>/dev/null; then rm -f \"$tmp\"; \
+             else mv -n \"$tmp\" \"$p\"; if [ -e \"$tmp\" ]; then echo 'something was put there while you looked' >&2; exit {CHANGED}; fi; fi"
+        ),
+        Place::File { ident } => format!(
+            "if [ -L \"$p\" ] || [ ! -f \"$p\" ]; then echo 'what is there is not the file that was looked at' >&2; exit {CHANGED}; fi; {}mv -f \"$tmp\" \"$p\"",
+            same_file(ident)
+        ),
+    };
     format!(
         "set -e; p={}; {RESOLVE} \
-         d=$(dirname -- \"$p\"); b=$(basename -- \"$p\"); tmp=$(mktemp \"$d/.$b.cursio-part-XXXXXX\"); \
+         if [ {WHO} != {who} ]; then echo 'this is not the computer that was asked about' >&2; exit {ELSEWHERE}; fi; \
+         d=$(dirname -- \"$p\"); b=$(basename -- \"$p\"); {folder}tmp=$(mktemp \"$d/.$b.cursio-part-XXXXXX\"); \
          trap 'rm -f \"$tmp\"' EXIT; trap 'exit 1' HUP INT TERM; \
-         cat > \"$tmp\"; \
+         IFS= read -r want; cat > \"$tmp\"; \
          got=$(wc -c < \"$tmp\" | tr -d ' '); \
          if [ \"$got\" != '{size}' ]; then printf 'only %s of {size} bytes came\\n' \"$got\" >&2; exit {SHORT}; fi; \
-         mv -f \"$tmp\" \"$p\"",
+         sum=$({sum}); \
+         if [ \"$sum\" != \"$want\" ]; then echo 'what came is not what was sent' >&2; exit {DIFFERS}; fi; \
+         {put}",
         quote(path)
     )
 }
 
-/// Prints a file.
-pub fn read_script(path: &str) -> String {
+/// The words of a script that end it when the file at `$p` is not the one that has `ident`: nothing, where the far end could not tell one from another.
+fn same_file(ident: &str) -> String {
+    if ident.is_empty() {
+        return String::new();
+    }
+    format!("now=$({IDENT}); if [ \"$now\" != {} ]; then echo 'the file there changed while you looked' >&2; exit {CHANGED}; fi; ", quote(ident))
+}
+
+/// Prints a file, after the sum of it on the line of what it prints of itself (standard error): what comes is held to that when it has come. Nothing is read
+/// before the computer is known to be the one that was asked, and the file the one that was said yes to.
+pub fn read_script(path: &str, guard: &Guard) -> String {
+    let who = quote(&guard.who);
+    let ident = match &guard.place {
+        Place::File { ident } => same_file(ident),
+        Place::Nothing => String::new(),
+    };
+    let sum = guard.sum.command("\"$p\"");
     format!(
-        "p={}; {RESOLVE} exec cat -- \"$p\"",
+        "p={}; {RESOLVE} \
+         if [ {WHO} != {who} ]; then echo 'this is not the computer that was asked about' >&2; exit {ELSEWHERE}; fi; \
+         if [ ! -f \"$p\" ]; then echo 'what is there is not the file that was looked at' >&2; exit {CHANGED}; fi; \
+         {ident}want=$({sum}); printf 'sum %s\\n' \"$want\" >&2; exec cat -- \"$p\"",
         quote(path)
     )
 }
@@ -153,6 +279,27 @@ impl Seen {
     }
 }
 
+/// What was at the place on the far end when the plan was made: for a send the place the file goes to, for a fetch the file that is fetched.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    Nothing,
+    /// A file, and what told it from another at the place (`Stat::ident`, empty when the far end could not tell).
+    File { ident: String },
+}
+
+/// What the scripts of a move hold the far end to before they move anything, so that what is done is what the person looked at: the computer that answers is
+/// the one that was asked, the folder is the one that was looked at, the place is what it was, and what came is what was sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Guard {
+    /// What the far end called itself and its account when it was asked (`Stat::who`).
+    pub who: String,
+    /// The program that sums a file there.
+    pub sum: Sum,
+    pub place: Place,
+    /// For a send: the folder it goes into, as the disk has it.
+    pub real: Option<String>,
+}
+
 /// What is to be done, once it is known where to and what the far end holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
@@ -163,8 +310,69 @@ pub struct Plan {
     pub size: u64,
     /// What is to be said yes to before it is moved.
     pub confirm: Vec<Confirm>,
-    /// For a fetch: what was at `to` here when it was planned. A send has none: the far end writes over by one rename of its own.
+    /// For a fetch: what was at `to` here when it was planned. A send has none: the far end looks at the place itself, in the script that puts the file there.
     pub seen: Option<Seen>,
+    /// What the far end was when it was asked, and what it held.
+    pub guard: Guard,
+    /// How the computer was reached when it was asked (`target_of`): a plan is for that one, and not for what the name of the computer has come to mean since.
+    pub target: String,
+}
+
+impl Plan {
+    /// The same plan, for the computer that is reached as `target` says.
+    pub fn for_target(mut self, target: String) -> Plan {
+        self.target = target;
+        self
+    }
+}
+
+/// How a computer is reached, as one text: the host, the options of ssh and the command. A plan is held to it when it is gone on with, because a Computer
+/// that was edited between the question and the yes is not the one that was looked at.
+pub fn target_of(machine: &crate::config::MachineConfig) -> String {
+    let mut parts = vec![machine.host.clone()];
+    parts.extend(machine.ssh_args.iter().cloned());
+    parts.push(machine.command.clone().unwrap_or_default());
+    parts.join("\u{1f}")
+}
+
+/// Where a move goes, for the person to read before it begins and while it goes: the two computers, the full folders, the name and the size.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Route {
+    pub name: String,
+    pub size: u64,
+    pub from_computer: String,
+    pub from_folder: String,
+    pub to_computer: String,
+    pub to_folder: String,
+}
+
+impl Plan {
+    /// The route of this plan, with `computer` for the other computer and `this` for this one, in the words of a sentence.
+    pub fn route(&self, computer: &str, this: &str) -> Route {
+        let (from_computer, to_computer, from_folder, to_folder) = match self.direction {
+            Direction::Send => (this, computer, folder_here(&self.from), folder_there(&self.to)),
+            Direction::Fetch => (computer, this, folder_there(&self.from), folder_here(&self.to)),
+        };
+        let name = match self.direction {
+            Direction::Send => Path::new(&self.from).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
+            Direction::Fetch => base_of(&self.from).to_string(),
+        };
+        Route { name, size: self.size, from_computer: from_computer.to_string(), from_folder, to_computer: to_computer.to_string(), to_folder }
+    }
+}
+
+/// The folder that a path of this computer is in.
+fn folder_here(path: &str) -> String {
+    Path::new(path).parent().map(|folder| folder.display().to_string()).unwrap_or_default()
+}
+
+/// The folder that a path of the far end is in.
+fn folder_there(path: &str) -> String {
+    match path.trim_end_matches('/').rsplit_once('/') {
+        Some(("", _)) => "/".to_string(),
+        Some((folder, _)) => folder.to_string(),
+        None => String::new(),
+    }
 }
 
 /// Whether what a far end called a file is a name that can be a file here: one name, not a place, nothing in it that is
@@ -215,32 +423,66 @@ pub fn prepare_send(ssh: &dyn Ssh, host: &str, local: &Path, typed: &str) -> Res
             let inside = format!("{}/{name}", first.path.trim_end_matches('/'));
             let second = stat_of(ssh, host, &inside)?;
             match second.kind {
-                Kind::Nothing => (second.path, false),
-                Kind::File(_) => (second.path, true),
+                Kind::Nothing => (second, false),
+                Kind::File(_) => (second, true),
                 Kind::Folder => return Err(tr_f!("{inside} is a folder there: choose another name.", inside = inside)),
                 Kind::Other => return Err(tr_f!("{inside} is not a file there, and is not written over.", inside = inside)),
             }
         }
-        Kind::File(_) => (first.path, true),
+        Kind::File(_) => (first, true),
         Kind::Nothing if typed.trim().ends_with('/') => {
             return Err(tr_f!("The folder {folder} is not there on {host}. Cursio does not make folders: make it there first.", folder = first.path, host = host));
         }
-        Kind::Nothing if first.parent_is_folder => (first.path, false),
+        Kind::Nothing if first.parent_is_folder => (first, false),
         Kind::Nothing => {
             let folder = first.path.rsplit_once('/').map_or("", |(folder, _)| folder);
             return Err(tr_f!("The folder {folder} is not there on {host}. Cursio does not make folders: make it there first.", folder = folder, host = host));
         }
         Kind::Other => return Err(tr_f!("{path} is not a file or a folder there, and is not written over.", path = first.path)),
     };
+    // A link at the place is neither what is looked at nor what a rename would leave: the rename replaces the link, and the file that it leads to stays.
+    if target.link {
+        return Err(tr_f!("{path} is a link there, and is not written over.", path = target.path));
+    }
+    let guard = guard_of(&target, host, Place::of(&target))?;
     let size = meta.len();
     let mut confirm = Vec::new();
     if confirm_overwrite {
-        confirm.push(Confirm::Overwrite(target.clone()));
+        confirm.push(Confirm::Overwrite(target.path.clone()));
     }
     if size > BIG {
         confirm.push(Confirm::Big(size));
     }
-    Ok(Plan { direction: Direction::Send, from: local.to_string_lossy().into_owned(), to: target, size, confirm, seen: None })
+    Ok(Plan {
+        direction: Direction::Send,
+        from: local.to_string_lossy().into_owned(),
+        to: target.path,
+        size,
+        confirm,
+        seen: None,
+        guard,
+        target: String::new(),
+    })
+}
+
+impl Place {
+    /// What was at the place that `stat` says.
+    fn of(stat: &Stat) -> Place {
+        match stat.kind {
+            Kind::File(_) => Place::File { ident: stat.ident.clone().unwrap_or_default() },
+            _ => Place::Nothing,
+        }
+    }
+}
+
+/// What the far end said of itself, as the scripts of the move hold it to. A far end that did not say who it is, or that has no program to sum a file with, is not
+/// moved to or from: what came could not be told from what was sent.
+fn guard_of(stat: &Stat, host: &str, place: Place) -> Result<Guard, String> {
+    let who = stat.who.clone().ok_or_else(|| tr_f!("{host} did not answer as it should.", host = host))?;
+    let sum = stat.sum.ok_or_else(|| {
+        tr_f!("{host} has no program that sums a file (sha256sum, shasum, sha256 or openssl), so what comes could not be checked. Nothing was moved.", host = host)
+    })?;
+    Ok(Guard { who, sum, place, real: stat.real.clone() })
 }
 
 /// What it takes to fetch `typed` from the far end into the folder `into` here: it must be a file there, and the folder
@@ -268,6 +510,7 @@ pub fn prepare_fetch(ssh: &dyn Ssh, host: &str, typed: &str, into: &Path) -> Res
     if !into.is_dir() {
         return Err(tr_f!("The folder {folder} is not there. Cursio does not make folders: make it first.", folder = into.display()));
     }
+    let guard = Guard { real: None, ..guard_of(&found, host, Place::of(&found))? };
     let target = into.join(name);
     let mut confirm = Vec::new();
     let mut seen = Seen::Nothing;
@@ -289,6 +532,8 @@ pub fn prepare_fetch(ssh: &dyn Ssh, host: &str, typed: &str, into: &Path) -> Res
         size,
         confirm,
         seen: Some(seen),
+        guard,
+        target: String::new(),
     })
 }
 
@@ -358,12 +603,45 @@ impl<T: Write> Write for Watching<'_, T> {
     }
 }
 
-/// Sends the file of `plan`. `tell` is given how many bytes have gone, now and then; `cancel` set ends it.
+/// Sums what is read from `file` to its end, and says so when `cancel` is set while it is read. The sum is what the far end holds what it receives to.
+fn sum_of(file: &mut File, cancel: &AtomicBool) -> Result<String, Failure> {
+    let mut sha = Sha256::new();
+    let mut chunk = vec![0_u8; 256 << 10];
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(Failure::Cancelled);
+        }
+        let read = file.read(&mut chunk).map_err(|error| Failure::Said(crate::io_words::why(&error)))?;
+        if read == 0 {
+            break;
+        }
+        sha.update(&chunk[..read]);
+    }
+    Ok(sha.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Sends the file of `plan`. `tell` is given how many bytes have gone, now and then; `cancel` set ends it. The file is summed first, and the sum goes
+/// before it: the far end sums what it receives and puts it in place only when the two are the same, so that a file that changed while it was read,
+/// or bytes that were damaged on the way, are not put in place. A file that is not the size it had when the person looked is not sent.
 pub fn send(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64)) -> Result<(), Failure> {
-    let file = File::open(&plan.from).map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?;
-    let size = file.metadata().map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?.len();
-    let mut body = Watching::new(file, cancel, tell);
-    let done = ssh.put(&receive_script(&plan.to, size), &mut body);
+    let mut file = File::open(&plan.from).map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?;
+    let meta = file.metadata().map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?;
+    if !meta.is_file() {
+        return Err(Failure::Said(tr_f!("{path} is not a file: only files are sent.", path = plan.from)));
+    }
+    let size = meta.len();
+    if size != plan.size {
+        return Err(Failure::Said(tr_f!(
+            "{path} changed while you looked: it is {now} now and was {then}. It was not sent.",
+            path = plan.from,
+            now = crate::figures::size_words(size),
+            then = crate::figures::size_words(plan.size)
+        )));
+    }
+    let sum = sum_of(&mut file, cancel)?;
+    file.rewind().map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?;
+    let mut body = io::Cursor::new(format!("{sum}\n").into_bytes()).chain(Watching::new(file, cancel, tell));
+    let done = ssh.put(&receive_script(&plan.to, size, &plan.guard), &mut body);
     match done {
         Err(_) if cancel.load(Ordering::SeqCst) => Err(Failure::Cancelled),
         Err(said) => Err(Failure::Said(said)),
@@ -373,6 +651,15 @@ pub fn send(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &
             host = host,
             said = done.stderr.trim()
         ))),
+        Ok(done) if done.code == DIFFERS => Err(Failure::Said(tr_f!(
+            "What came to {host} is not what was sent (the sums differ): it was not put in place, and nothing was left there. The file may have changed while it was sent.",
+            host = host
+        ))),
+        Ok(done) if done.code == CHANGED => Err(Failure::Said(tr_f!(
+            "The place on {host} changed while you looked: nothing was put there, and what was there is as it was. Send it again to see what is there now.",
+            host = host
+        ))),
+        Ok(done) if done.code == ELSEWHERE => Err(Failure::Said(tr_f!("{host} is not the computer that was asked about any more: nothing was sent.", host = host))),
         Ok(done) => Err(Failure::Said(failed(host, &done))),
     }
 }
@@ -431,9 +718,46 @@ impl Sendings {
     }
 }
 
-/// Fetches the file of `plan`: it is written beside the place it goes to, under a name of its own, and renamed when it has
-/// all come.
+/// Sums what is written through it, as it goes by, and keeps what the disk said when it would not take it: the copy then ends with the words of the disk, and
+/// not with those of a connection that broke.
+struct Summing<T> {
+    inner: T,
+    sha: Sha256,
+    part: PathBuf,
+    refused: Option<String>,
+}
+
+impl<T: Write> Write for Summing<T> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        let written = match self.inner.write(buffer) {
+            Ok(written) => written,
+            Err(error) => {
+                self.refused.get_or_insert_with(|| crate::io_words::cannot("write", self.part.display(), &error));
+                return Err(error);
+            }
+        };
+        self.sha.update(&buffer[..written]);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// The sum that the far end said of the file before it printed it (`read_script`), when it said one that is a sum.
+fn sum_said(stderr: &str) -> Option<String> {
+    stderr.lines().filter_map(|line| line.trim().strip_prefix("sum ")).map(str::trim).rfind(|text| is_sum(text)).map(str::to_ascii_lowercase)
+}
+
+/// Fetches the file of `plan`: it is written beside the place it goes to, under a name of its own, summed as it comes, and renamed when it has all
+/// come and is what the far end said it is.
 pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64)) -> Result<(), Failure> {
+    fetch_onto(ssh, host, plan, cancel, tell, &|file| -> Box<dyn Write> { Box::new(file) })
+}
+
+/// `fetch` with what the part of the file is written to: the file that was made for it, or a stand-in for a disk that has no room left (a test's).
+fn fetch_onto(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64), disk: &dyn Fn(File) -> Box<dyn Write>) -> Result<(), Failure> {
     let target = PathBuf::from(&plan.to);
     let (Some(folder), Some(name)) = (target.parent(), target.file_name().and_then(|name| name.to_str())) else {
         return Err(Failure::Said(tr_f!("{path} is not a place a file can go to.", path = plan.to)));
@@ -458,17 +782,30 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
         crate::atomic_file::take_away(&part);
         failure
     };
-    let mut sink = Watching::new(io::BufWriter::new(file), cancel, tell);
-    let done = ssh.get(&read_script(&plan.from), &mut sink);
+    let summing = Summing { inner: io::BufWriter::new(disk(file)), sha: Sha256::new(), part: part.clone(), refused: None };
+    let mut sink = Watching::new(summing, cancel, tell);
+    let done = ssh.get(&read_script(&plan.from, &plan.guard), &mut sink);
     let flushed = sink.flush();
     let written = sink.done;
+    let sum_here: String = sink.inner.sha.finalize_reset().iter().map(|byte| format!("{byte:02x}")).collect();
+    let refused = sink.inner.refused.take();
     drop(sink);
-    match done {
+    let said = match done {
         Err(_) if cancel.load(Ordering::SeqCst) => return Err(gone(Failure::Cancelled)),
-        Err(said) => return Err(gone(Failure::Said(said))),
+        Err(said) => return Err(gone(Failure::Said(refused.unwrap_or(said)))),
+        Ok(done) if done.code == CHANGED => {
+            return Err(gone(Failure::Said(tr_f!(
+                "{path} changed on {host} while you looked: it was not fetched. Fetch it again to see what it is now.",
+                path = plan.from,
+                host = host
+            ))));
+        }
+        Ok(done) if done.code == ELSEWHERE => {
+            return Err(gone(Failure::Said(tr_f!("{host} is not the computer that was asked about any more: nothing was fetched.", host = host))));
+        }
         Ok(done) if done.code != 0 => return Err(gone(Failure::Said(failed(host, &done)))),
-        Ok(_) => {}
-    }
+        Ok(done) => done.stderr,
+    };
     if let Err(error) = flushed {
         return Err(gone(Failure::Said(crate::io_words::cannot("write", part.display(), &error))));
     }
@@ -480,19 +817,47 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
             host = host
         ))));
     }
+    // What came is what the far end summed before it sent it: a file that changed in place, or bytes that were damaged on the way, are not put in place.
+    if sum_said(&said).as_deref() != Some(sum_here.as_str()) {
+        return Err(gone(Failure::Said(tr_f!(
+            "What came from {host} is not what it has (the sums differ): it was not put in place. The file may have changed while it was fetched.",
+            host = host
+        ))));
+    }
+    // The cancel that came with the last bytes is the person's: nothing is put in place after it.
+    if cancel.load(Ordering::SeqCst) {
+        return Err(gone(Failure::Cancelled));
+    }
     // The yes was given for what was there when the plan was made, minutes ago perhaps: a file that was made or changed since is not
     // taken away by a rename that has no say in it.
-    if let Some(seen) = &plan.seen {
-        let changed = Seen::at(&target) != *seen;
-        if changed {
-            return Err(gone(Failure::Said(tr_f!(
-                "{path} changed while you looked: what came was not put in place. Fetch it again to see what is there now.",
-                path = target.display()
-            ))));
-        }
+    let changed = || {
+        Failure::Said(tr_f!("{path} changed while you looked: what came was not put in place. Fetch it again to see what is there now.", path = target.display()))
+    };
+    let not_put = |error: io::Error| Failure::Said(tr_f!("cannot put {path} in place: {why}", path = target.display(), why = crate::io_words::why(&error)));
+    match &plan.seen {
+        // Where nothing was, something may have been made since, and a rename would take it away: the part is made a second name of the place, which the system refuses then.
+        Some(Seen::Nothing) => match put_where_nothing_was(&part, &target) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(gone(changed())),
+            Err(error) => Err(gone(not_put(error))),
+        },
+        Some(seen) if Seen::at(&target) != *seen => Err(gone(changed())),
+        _ => crate::os_fs::rename_over(&part, &target).map_err(|error| gone(not_put(error))),
     }
-    crate::os_fs::rename_over(&part, &target)
-        .map_err(|error| gone(Failure::Said(tr_f!("cannot put {path} in place: {why}", path = target.display(), why = crate::io_words::why(&error)))))
+}
+
+/// Puts the part where nothing was: as a second name of it, which the system refuses when something has been made there since (false), and then the first name is
+/// taken away. A disk that has no second names (a card, a share) is given the rename after one more look at the place.
+fn put_where_nothing_was(part: &Path, target: &Path) -> io::Result<bool> {
+    match std::fs::hard_link(part, target) {
+        Ok(()) => {
+            crate::atomic_file::take_away(part);
+            Ok(true)
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(_) if Seen::at(target) != Seen::Nothing => Ok(false),
+        Err(_) => crate::os_fs::rename_over(part, target).map(|()| true),
+    }
 }
 
 // ---- the path that is typed, and what the far disk offers for it -------------------------------------------------------
@@ -555,10 +920,20 @@ pub fn common(offers: &[String]) -> Option<String> {
 #[path = "transfer_far_names_tests.rs"]
 mod far_names_tests;
 
+/// What a far end that is the computer `devbox` and sums files says of itself, after what it says of a place (the stand-ins of the tests add it to every answer).
+#[cfg(test)]
+pub(crate) const FAR_FACTS: &str = "who devbox|501|/home/me\ntool sha256sum\n";
+
 /// Files dropped on a tab of another computer, and the person ending the sending: what comes after the file that was ended is not started.
 #[cfg(test)]
 #[path = "transfer_drop_cancel_tests.rs"]
 mod drop_cancel_tests;
+
+/// What a move is held to before it puts anything in place: the computer that was asked, the place that was looked at, the sum of what was sent. A move that is cut off, finds the place
+/// changed or does not add up leaves what was there as it was, and nothing of its own.
+#[cfg(all(test, unix))]
+#[path = "transfer_guard_tests.rs"]
+mod guard_tests;
 
 /// A fetch that fails while a program holds the part that it wrote or the file that it was to replace: what it tells, what is left in the folder, and what goes once the program lets go.
 #[cfg(all(test, windows))]
@@ -575,15 +950,15 @@ mod tests {
 
     /// A folder of its own for a test, and a stand-in for ssh that runs what it is told to run here, in a home inside it.
     #[cfg(unix)]
-    struct World {
-        root: PathBuf,
+    pub(super) struct World {
+        pub(super) root: PathBuf,
         program: PathBuf,
     }
 
     #[cfg(unix)]
     impl World {
         #[cfg(unix)]
-        fn new(name: &str) -> World {
+        pub(super) fn new(name: &str) -> World {
             let root = std::env::temp_dir().join(format!("cursio-transfer-test-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(root.join("home/inbox")).unwrap();
@@ -593,21 +968,21 @@ mod tests {
             World { root, program }
         }
 
-        fn over(&self) -> crate::remote::Over {
+        pub(super) fn over(&self) -> crate::remote::Over {
             let machine = crate::config::MachineConfig { name: "devbox".into(), host: "me@devbox".into(), command: None, ssh_args: Vec::new(), watch: false };
             crate::remote::Over::standing_in(self.program.to_str().unwrap(), &machine)
         }
 
-        fn there(&self, path: &str) -> PathBuf {
+        pub(super) fn there(&self, path: &str) -> PathBuf {
             self.root.join("home").join(path)
         }
 
-        fn here(&self, path: &str) -> PathBuf {
+        pub(super) fn here(&self, path: &str) -> PathBuf {
             self.root.join("here").join(path)
         }
 
         /// Every file under the folder of the far end and the folder here, hidden ones too.
-        fn left(&self) -> Vec<String> {
+        pub(super) fn left(&self) -> Vec<String> {
             let mut names = Vec::new();
             for (place, tag) in [(self.root.join("home"), "there"), (self.root.join("here"), "here")] {
                 let mut stack = vec![place.clone()];
@@ -640,7 +1015,18 @@ mod tests {
     #[test]
     fn what_the_far_end_says_of_a_place_is_read_and_a_login_s_talk_is_not() {
         let said = "Welcome\nfile 12\nparent folder\npath /home/me/a.txt\n";
-        assert_eq!(Stat::parse(said), Some(Stat { kind: Kind::File(12), parent_is_folder: true, path: "/home/me/a.txt".into() }));
+        let plain = Stat { kind: Kind::File(12), parent_is_folder: true, path: "/home/me/a.txt".into(), link: false, who: None, ident: None, real: None, sum: None };
+        assert_eq!(Stat::parse(said), Some(plain.clone()));
+        // What the far end says of itself and of the place is read with it.
+        let more = format!("{said}link\nwho devbox|501|/home/me\nident 66306:1234:12:1700000000\nreal /home/me\ntool shasum\n");
+        let more = Stat::parse(&more).unwrap();
+        assert_eq!(
+            (more.link, more.who.as_deref(), more.ident.as_deref(), more.real.as_deref(), more.sum),
+            (true, Some("devbox|501|/home/me"), Some("66306:1234:12:1700000000"), Some("/home/me"), Some(Sum::Shasum))
+        );
+        // A program that is not one of the four, and what is not a sum's own letters in an ident, are not taken.
+        let odd = Stat::parse(&format!("{said}tool rm\nident $(id)\nreal relative\n")).unwrap();
+        assert_eq!((odd.sum, odd.ident, odd.real), (None, None, None));
         assert_eq!(Stat::parse("folder\nparent folder\npath /x\n").unwrap().kind, Kind::Folder);
         assert!(!Stat::parse("nothing\nparent none\npath /x/y\n").unwrap().parent_is_folder);
         assert_eq!(Stat::parse("other\nparent folder\npath /dev/null\n").unwrap().kind, Kind::Other);
@@ -837,7 +1223,7 @@ mod tests {
         let over = world.over();
         let plan = prepare_send(&over, "me@devbox", &world.here("key.txt"), "~/inbox/key.txt").unwrap();
         // No process number in a name: another user of the folder could make a link at it, ahead of time.
-        let script = receive_script(&plan.to, 6);
+        let script = receive_script(&plan.to, 6, &plan.guard);
         assert!(script.contains("mktemp \"$d/.$b.cursio-part-XXXXXX\"") && !script.contains("part-$$"), "{script}");
         // The stand-in runs it here, with the umask of whoever runs the test: the file is private all the same.
         send(&over, "me@devbox", &plan, &NOT, &mut |_| {}).unwrap();
@@ -863,8 +1249,9 @@ mod tests {
         // Sent as larger than it is: the far end counts, and refuses.
         std::fs::write(world.here("s.txt"), b"abc").unwrap();
         let plan = prepare_send(&over, "me@devbox", &world.here("s.txt"), "~/inbox/s.txt").unwrap();
-        let script = receive_script(&plan.to, 99);
-        let done = over.put(&script, &mut &b"abc"[..]).unwrap();
+        let script = receive_script(&plan.to, 99, &plan.guard);
+        // The far end is given a sum first, and then the bytes (`send`): what the sum is is for after the count.
+        let done = over.put(&script, &mut format!("{}\nabc", "0".repeat(64)).as_bytes()).unwrap();
         assert_eq!(done.code, SHORT);
         assert!(!world.there("inbox/s.txt").exists());
         assert_eq!(world.left(), ["here:s.txt", "there:inbox/grow.txt"]);
@@ -977,7 +1364,7 @@ mod tests {
     impl Ssh for Asked {
         fn run(&self, script: &str) -> Result<Executed, String> {
             self.0.borrow_mut().push(script.to_string());
-            Ok(Executed { code: 0, stdout: "nothing\nparent folder\npath /home/me/new.txt\n".into(), stderr: String::new() })
+            Ok(Executed { code: 0, stdout: format!("nothing\nparent folder\npath /home/me/new.txt\n{FAR_FACTS}"), stderr: String::new() })
         }
 
         fn put(&self, script: &str, _: &mut dyn Read) -> Result<Executed, String> {
@@ -998,16 +1385,17 @@ mod tests {
         std::fs::write(world.here("a.txt"), b"x").unwrap();
         let asked = Asked(RefCell::new(Vec::new()));
         let nasty = "~/it's $(rm -rf /); `id` \"x\".txt";
-        prepare_send(&asked, "me@devbox", &world.here("a.txt"), nasty).unwrap();
+        let plan = prepare_send(&asked, "me@devbox", &world.here("a.txt"), nasty).unwrap();
         let said = asked.0.borrow()[0].clone();
         assert!(said.starts_with("p='~/it'\\''s $(rm -rf /); `id` \"x\".txt'"), "{said}");
         // And the scripts that move it have the same.
-        let script = receive_script(nasty, 3);
+        let script = receive_script(nasty, 3, &plan.guard);
         assert!(script.contains("p='~/it'\\''s $(rm -rf /); `id` \"x\".txt'"), "{script}");
-        assert!(read_script(nasty).contains("p='~/it'\\''s $(rm -rf /); `id` \"x\".txt'"));
-        // The file is written beside its place, under a name of its own, counted, and only then renamed.
+        assert!(read_script(nasty, &plan.guard).contains("p='~/it'\\''s $(rm -rf /); `id` \"x\".txt'"));
+        // The file is written beside its place, under a name of its own, counted, summed, and only then put in place: where nothing was, by a name that is refused when
+        // something was made there meanwhile.
         let at = |needle: &str| script.find(needle).unwrap_or_else(|| panic!("{needle} is not in {script}"));
-        assert!(at("cat > \"$tmp\"") < at("wc -c") && at("wc -c") < at("mv -f \"$tmp\" \"$p\""));
+        assert!(at("cat > \"$tmp\"") < at("wc -c") && at("wc -c") < at("sha256sum") && at("sha256sum") < at("ln \"$tmp\" \"$p\""));
         assert!(script.contains("trap 'rm -f \"$tmp\"' EXIT"));
     }
 

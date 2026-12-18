@@ -256,6 +256,8 @@ pub enum Computing {
     Download(String),
     /// Its line, open: what the computer says of itself and what can be done to it (`Edit` of the menu of its heading in the list, b3339).
     Show,
+    /// A file of this Mac that was picked for a folder of that computer (in the files of a project there): the form is shown with both in it, and the file goes when `Send file` is pressed.
+    Upload { file: String, folder: String },
 }
 
 /// The part of a computer's row that is open under it.
@@ -346,6 +348,17 @@ impl Moving {
             Moving::Preparing { machine } | Moving::Confirming { machine, .. } | Moving::Underway { machine, .. } | Moving::Finished { machine, .. } => machine,
         }
     }
+}
+
+/// The lines that say where a file goes, for the person to read before it goes and while it goes: its name and size, and the computer and the whole folder that it comes from and goes to.
+/// `computer` is the other computer, by its name; this one is said as the lists say it.
+fn route_lines(plan: &transfer::Plan, computer: &str) -> [String; 3] {
+    let route = plan.route(&remote::one_line(computer), crate::this_computer::in_a_list());
+    [
+        tr_f!("{name} ({size})", name = route.name, size = crate::figures::size_words(route.size)),
+        tr_f!("From: {computer}, {folder}", computer = route.from_computer, folder = route.from_folder),
+        tr_f!("To: {computer}, {folder}", computer = route.to_computer, folder = route.to_folder),
+    ]
 }
 
 /// What a folder on the far disk holds, as asked for the path that is typed.
@@ -981,6 +994,7 @@ impl SettingsView {
         }
         let Some(machine) = self.machine_named(name) else { return };
         let name = name.to_string();
+        let target = transfer::target_of(&machine);
         let here = self.computers.path_here.read(cx).text().trim().to_string();
         let there = self.computers.path_there.read(cx).text().trim().to_string();
         self.computers.moving = Some(Moving::Preparing { machine: name.clone() });
@@ -1008,7 +1022,7 @@ impl SettingsView {
                     }
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| match planned {
+            let _ = this.update(cx, |this, cx| match planned.map(|plan| plan.for_target(target)) {
                 Ok(plan) if plan.confirm.is_empty() => this.begin_moving(&name, plan, cx),
                 Ok(plan) => {
                     this.computers.moving = Some(Moving::Confirming { machine: name, plan });
@@ -1027,6 +1041,13 @@ impl SettingsView {
     fn begin_moving(&mut self, name: &str, plan: transfer::Plan, cx: &mut Context<Self>) {
         let Some(machine) = self.machine_named(name) else { return };
         let name = name.to_string();
+        // The plan is for the computer that was asked: one that was edited since (another host, another way in) is not the one that the person looked at, whatever its name.
+        if plan.target != transfer::target_of(&machine) {
+            let words = tr_f!("{name} was changed while you looked: nothing was moved. Send or fetch again to see what is there now.", name = remote::one_line(&name));
+            self.computers.moving = Some(Moving::Finished { machine: name, words, failed: true });
+            cx.notify();
+            return;
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         self.computers.moving = Some(Moving::Underway { machine: name.clone(), plan: plan.clone(), done: 0, cancel: cancel.clone() });
         cx.notify();
@@ -1254,6 +1275,19 @@ impl SettingsView {
                 self.computers.moving = None;
                 self.computers.path_here.update(cx, |field, cx| field.clear(window, cx));
                 self.computers.path_there.update(cx, |field, cx| field.preset(&file, window, cx));
+                let focus = self.computers.path_here.read(cx).focus.clone();
+                window.focus(&focus, cx);
+                self.bring_into_sight(Page::Computers, "files-here");
+                cx.notify();
+            }
+            Computing::Upload { file, folder } => {
+                // Both are where the person put them: the file that was picked, and the folder that the file goes into there (with the slash that says it is a folder). Nothing is sent here:
+                // the person looks at what is in the form and presses `Send file`, as for any file, and that asks before it replaces anything.
+                self.open_block(name, Block::Files, window, cx);
+                self.computers.moving = None;
+                self.computers.path_here.update(cx, |field, cx| field.preset(&file, window, cx));
+                let folder = format!("{}/", folder.trim_end_matches('/'));
+                self.computers.path_there.update(cx, |field, cx| field.preset(&folder, window, cx));
                 let focus = self.computers.path_here.read(cx).focus.clone();
                 window.focus(&focus, cx);
                 self.bring_into_sight(Page::Computers, "files-here");
@@ -1807,10 +1841,11 @@ impl SettingsView {
         let line = |text: String, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text));
         match moving {
             Moving::Preparing { machine } => div().flex().flex_col().child(line(tr_f!("Asking {machine}\u{2026}", machine = machine), theme.text_dim)),
-            Moving::Confirming { plan, .. } => div()
+            Moving::Confirming { machine, plan } => div()
                 .flex()
                 .flex_col()
                 .gap(px(controls::XS))
+                .children(route_lines(plan, machine).into_iter().map(|text| line(text, theme.text_dim)))
                 .children(plan.confirm.iter().map(|confirm| line(confirm.words(), theme.warn)))
                 .child(
                     div()
@@ -1822,13 +1857,16 @@ impl SettingsView {
                         ))
                         .child(cancel(tr!("Cancel"), cx)),
                 ),
-            Moving::Underway { plan, done, cancel: flag, .. } => {
+            Moving::Underway { machine, plan, done, cancel: flag } => {
                 let fraction = if plan.size == 0 { 1.0 } else { (*done as f32 / plan.size as f32).clamp(0.0, 1.0) };
                 let ending = flag.load(Ordering::SeqCst);
+                let [_, from, to] = route_lines(plan, machine);
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(controls::XS))
+                    .child(line(from, theme.text_dim))
+                    .child(line(to, theme.text_dim))
                     .child(line(
                         if ending {
                             tr!("Stopping\u{2026}").to_string()
@@ -1854,6 +1892,12 @@ impl SettingsView {
                 div().flex().flex_col().children(words.lines().map(|text| line(text.to_string(), if *failed { theme.danger } else { theme.text_dim })))
             }
         }
+    }
+
+    /// What the two boxes of the sheet that sends and fetches hold, for tests: the path on this Mac, and the path on the other computer.
+    #[cfg(test)]
+    pub(super) fn transfer_fields(&self, cx: &gpui_kit::App) -> (String, String) {
+        (self.computers.path_here.read(cx).text().to_string(), self.computers.path_there.read(cx).text().to_string())
     }
 
     /// What the computers' rows keep, for tests: one line for each thing that is going on or was done.
@@ -3167,6 +3211,8 @@ mod base_name_tests;
 mod no_agent_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod route_tests;
 #[cfg(test)]
 mod tests {
     use super::{keeps_redrawing, says_how_it_stands, Standing};

@@ -252,6 +252,9 @@ pub(crate) mod thread_states {
 pub(crate) mod thread_usage {
     pub(crate) use crate::thread_usage::use_test_dir;
 }
+pub(crate) mod transfer {
+    pub(crate) use crate::transfer::FAR_FACTS;
+}
 pub(crate) mod update_check {
     pub(crate) use crate::update_check::{agents_tests, real_feeds_tests};
     pub(crate) mod agents {

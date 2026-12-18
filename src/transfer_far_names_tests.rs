@@ -10,7 +10,7 @@ struct Says(&'static str);
 
 impl Ssh for Says {
     fn run(&self, _: &str) -> Result<Executed, String> {
-        Ok(Executed { code: 0, stdout: format!("file 5\nparent folder\npath {}\n", self.0), stderr: String::new() })
+        Ok(Executed { code: 0, stdout: format!("file 5\nparent folder\npath {}\n{FAR_FACTS}", self.0), stderr: String::new() })
     }
 
     fn put(&self, _: &str, _: &mut dyn Read) -> Result<Executed, String> {
@@ -59,7 +59,7 @@ fn a_path_is_kept_to_its_last_letter_and_a_blank_at_its_end_is_one_of_the_name()
     assert_eq!(path("nothing\r\nparent folder\r\npath /srv/in/a \r\n").as_deref(), Some("/srv/in/a "), "the line end of a terminal is none of the name");
     assert_eq!(path("nothing\nparent folder\npath /srv/in/ a\n").as_deref(), Some("/srv/in/ a"));
     // The words before it are read as they were, with the blanks round them let go.
-    assert_eq!(Stat::parse("  file 12 \n parent folder \npath /x\n"), Some(Stat { kind: Kind::File(12), parent_is_folder: true, path: "/x".into() }));
+    assert_eq!(Stat::parse("  file 12 \n parent folder \npath /x\n"), Some(Stat { kind: Kind::File(12), parent_is_folder: true, path: "/x".into(), link: false, who: None, ident: None, real: None, sum: None }));
     assert_eq!(Stat::parse("folder \nparent none\npath /x\n").map(|stat| stat.kind), Some(Kind::Folder));
 }
 
@@ -72,7 +72,7 @@ impl Ssh for Echo {
     fn run(&self, script: &str) -> Result<Executed, String> {
         let path = script.strip_prefix("p='").and_then(|rest| rest.split_once("'; ")).map_or("", |(path, _)| path);
         let first = if path == "/srv/in" { "folder" } else { "nothing" };
-        Ok(Executed { code: 0, stdout: format!("{first}\nparent folder\npath {path}\n"), stderr: String::new() })
+        Ok(Executed { code: 0, stdout: format!("{first}\nparent folder\npath {path}\n{FAR_FACTS}"), stderr: String::new() })
     }
 
     fn put(&self, _: &str, _: &mut dyn Read) -> Result<Executed, String> {

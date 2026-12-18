@@ -226,8 +226,16 @@ impl Run {
         self.bell.notify_all();
     }
 
-    /// Waits for as long as `pause` (for ever, when it is none) unless it is asked to try now. False when it was ended.
+    /// Waits for as long as `pause` (for ever, when it is none) unless it is asked to try now, or the computer slept while it waited (the pause was
+    /// made for a network that is gone, and the clock that it is counted on stands still in a sleep). False when it was ended.
     fn wait(&self, pause: Option<Duration>) -> bool {
+        let mut clocks = crate::slept::Watch::new();
+        self.wait_while(pause, Duration::from_secs(1), &mut || clocks.woke())
+    }
+
+    /// `wait` with how the sleep is told as a function of its own (a test has none to give) and the longest sleep between two looks. A forward that
+    /// waits for a person (no `pause`) is not woken by a sleep: what it waits for is not the network.
+    fn wait_while(&self, pause: Option<Duration>, most: Duration, woke: &mut dyn FnMut() -> bool) -> bool {
         let deadline = pause.map(|pause| Instant::now() + pause);
         let mut rung = self.rung.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         loop {
@@ -238,10 +246,10 @@ impl Run {
                 return true;
             }
             let left = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
-            if left == Some(Duration::ZERO) {
+            if left == Some(Duration::ZERO) || deadline.is_some() && woke() {
                 return true;
             }
-            let slice = left.map_or(Duration::from_secs(1), |left| left.min(Duration::from_secs(1)));
+            let slice = left.map_or(most, |left| left.min(most));
             rung = self.bell.wait_timeout(rung, slice).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
         }
     }
@@ -839,12 +847,17 @@ pub(crate) struct StandIn {
 impl StandIn {
     /// Listening on `local` here for `remote` there; `auto` is a forward made on demand, and not one of the file.
     pub(crate) fn open(machine: &str, local: u16, remote: u16, auto: bool) -> StandIn {
+        StandIn::standing(machine, local, remote, auto, State::Listening)
+    }
+
+    /// The same, in the state that a test needs a forward to be in (`Lost`, `Failed`).
+    pub(crate) fn standing(machine: &str, local: u16, remote: u16, auto: bool, state: State) -> StandIn {
         let run = Arc::new(Run {
             machine: machine.to_string(),
             local,
             remote,
             auto,
-            state: Mutex::new(State::Listening),
+            state: Mutex::new(state),
             stop: AtomicBool::new(false),
             rung: Mutex::new(false),
             bell: Condvar::new(),
@@ -882,11 +895,12 @@ fn end_and_wait(list: &[Arc<Run>], within: Duration) {
     }
 }
 
-/// Asks the forwards of a computer that gave up to try again now: the computer was opened again, or its Try again was
-/// pressed.
+/// Asks the forwards of a computer that gave up, or that wait out a pause, to try again now: the computer was opened again, its Try again was
+/// pressed, or its session is up again, which a person may have seen to by signing in. A forward that is up or being made is not touched (what
+/// is up is not made twice), and one that was ended is not made.
 pub fn retry_machine(machine: &str) {
     for run in runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter() {
-        if same(&run.machine, machine) && !run.stopped() && matches!(run.state(), State::Failed(_)) {
+        if same(&run.machine, machine) && !run.stopped() && matches!(run.state(), State::Failed(_) | State::Lost(_)) {
             run.ring();
         }
     }
@@ -938,6 +952,8 @@ mod stop_all_tests;
 mod close_one_tests;
 #[cfg(test)]
 mod end_tests;
+#[cfg(test)]
+mod wake_tests;
 #[cfg(test)]
 mod start_tests;
 #[cfg(all(test, windows))]

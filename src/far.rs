@@ -584,6 +584,10 @@ type Answers = Arc<Mutex<HashMap<u64, Pending>>>;
 /// How often the questions that were not answered in their time are looked for.
 const WATCH: Duration = Duration::from_millis(500);
 
+/// How long a connection that is up when the computer wakes has to answer the one thing that it is asked then (`Far::look`): as long as the session
+/// is given to answer its heartbeat (`session::Pace::FAR`).
+const AFTER_SLEEP: Duration = Duration::from_secs(10);
+
 enum State {
     /// Not tried yet.
     Idle,
@@ -592,8 +596,11 @@ enum State {
     Connecting(Vec<Waiting>, u32),
     Up(Up),
     /// It did not work, when, why, and how many times in a row. Asked again
-    /// after a while, a longer while each time.
+    /// after a while, a longer while each time, unless a person has to see to
+    /// what is wrong first (`waits_for_a_person`).
     Down(Instant, String, u32),
+    /// The computer was let go of (`Far::close`): nothing is dialled again.
+    Closed,
 }
 
 struct Up {
@@ -684,10 +691,14 @@ impl Far {
                 }
             }
             State::Connecting(waiting, _) => waiting.push(Waiting { id, line, done, until }),
-            State::Down(at, why, failures) if at.elapsed() < self.pause(*failures) => {
+            State::Down(at, why, failures) if waits_for_a_person(why) || at.elapsed() < self.pause(*failures) => {
                 let why = why.clone();
                 drop(state);
                 done(Err(why));
+            }
+            State::Closed => {
+                drop(state);
+                done(Err(format!("{} was let go of", self.host)));
             }
             State::Idle | State::Down(..) => {
                 let failures = match &*state {
@@ -715,7 +726,7 @@ impl Far {
         });
         match rx.recv_timeout(patience) {
             Ok(told) => told,
-            Err(RecvTimeoutError::Timeout) => Err(format!("{} did not answer", self.host)),
+            Err(RecvTimeoutError::Timeout) => Err(no_answer(&self.host)),
             Err(RecvTimeoutError::Disconnected) => Err("the connection was lost".to_string()),
         }
     }
@@ -743,8 +754,61 @@ impl Far {
         }
         answers
             .into_iter()
-            .map(|answer| answer.unwrap_or_else(|| Err(format!("{} did not answer", self.host))))
+            .map(|answer| answer.unwrap_or_else(|| Err(no_answer(&self.host))))
             .collect()
+    }
+
+    /// A person asked for it to be tried again (a login was seen to, Cursio was put there, "Try again" was pressed), or the session of the same
+    /// computer is up again: a connection that was given up on, or is waiting out its while, is made again by the next question, with no while to
+    /// wait for. Only a connection that is down is touched: one that is up or being made is left as it is, so nothing is dialled twice.
+    pub fn try_again(&self) {
+        let mut state = self.state();
+        if matches!(&*state, State::Down(..)) {
+            *state = State::Idle;
+        }
+    }
+
+    /// Asks a connection that is up whether it still answers, and cuts it when it says nothing within `within`. After a sleep or a change of
+    /// network the keep-alive of ssh takes 45 s to see that a connection is dead, and one that a sleeping computer left behind may not be seen by it
+    /// at all: every question waits out its patience on it until then. A far end that answers with an error is there, and is left alone. What is
+    /// asked after the cut makes a connection again, after the short while that any failure has, and nothing that was asked is asked again: those
+    /// that waited on the old one are told why. A connection that is being made, is down, was never asked for or was let go of is left as it
+    /// is: nothing is dialled for a look.
+    pub fn look(&self, within: Duration) {
+        let id = self.next.fetch_add(1, Ordering::SeqCst);
+        let Ok(mut line) = serde_json::to_string(&Asked { id, question: Question::Home }) else { return };
+        line.push('\n');
+        let state = self.state();
+        let State::Up(up) = &*state else { return };
+        let (answers, me, said) = (up.answers.clone(), self.me.clone(), no_answer(&self.host));
+        let done: Done = Box::new(move |told| {
+            if let (Err(why), Some(far)) = (told, me.upgrade())
+                && why == said
+            {
+                far.broke(&answers, why);
+            }
+        });
+        up.answers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id, Pending { done, until: Instant::now() + within });
+        let _ = up.to.send(line);
+    }
+
+    /// The computer was let go of: what waits for it is told so, the connection is hung up, and nothing is dialled again, not for a question that
+    /// a thread of the window asks a moment later.
+    pub fn close(&self) {
+        let old = std::mem::replace(&mut *self.state(), State::Closed);
+        let why = format!("{} was let go of", self.host);
+        match old {
+            State::Up(mut up) => {
+                (up.hang_up)();
+                fail_all(&up.answers, &why);
+            }
+            State::Connecting(waiting, _) => {
+                for Waiting { done, .. } in waiting {
+                    done(Err(why.clone()));
+                }
+            }
+            State::Idle | State::Down(..) | State::Closed => {}
+        }
     }
 
     /// Makes the connection, on a thread of its own, and puts what waited on it.
@@ -787,6 +851,14 @@ impl Far {
             let mut state = self.state();
             let waiting = match std::mem::replace(&mut *state, State::Idle) {
                 State::Connecting(waiting, _) => waiting,
+                // Let go of while it was being made: what was made is not kept.
+                State::Closed => {
+                    *state = State::Closed;
+                    drop(state);
+                    let mut hang_up = line.hang_up;
+                    hang_up();
+                    return;
+                }
                 _ => Vec::new(),
             };
             *state = State::Up(Up { to: to.clone(), answers: answers.clone(), hang_up: line.hang_up });
@@ -800,13 +872,13 @@ impl Far {
         // would else keep it for ever, and whoever waited for it would wait as long. It ends when the connection has.
         let watching = Arc::downgrade(&answers);
         let late_host = self.host.clone();
+        let waker = me.clone();
         let _ = std::thread::Builder::new().name("far patience".into()).spawn(move || {
+            let mut clocks = crate::slept::Watch::new();
             loop {
                 std::thread::sleep(WATCH);
                 let Some(answers) = watching.upgrade() else { return };
-                for done in take_late(&answers, Instant::now()) {
-                    done(Err(format!("{late_host} did not answer")));
-                }
+                patience_turn(&answers, &late_host, clocks.woke().then_some((&waker, AFTER_SLEEP)));
             }
         });
         // What it says is given to those who asked, as it comes.
@@ -854,6 +926,11 @@ impl Far {
             let mut state = self.state();
             let (waiting, failures) = match std::mem::replace(&mut *state, State::Idle) {
                 State::Connecting(waiting, failures) => (waiting, failures),
+                // Let go of while it was being made: it stays so, and `close` told what waited.
+                State::Closed => {
+                    *state = State::Closed;
+                    return;
+                }
                 _ => (Vec::new(), 0),
             };
             *state = State::Down(Instant::now(), why.clone(), failures.saturating_add(1));
@@ -896,6 +973,20 @@ fn take_late(answers: &Answers, now: Instant) -> Vec<Done> {
     let mut waiting = answers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let late: Vec<u64> = waiting.iter().filter(|(_, pending)| pending.until <= now).map(|(id, _)| *id).collect();
     late.into_iter().filter_map(|id| waiting.remove(&id)).map(|pending| pending.done).collect()
+}
+
+/// What the thread that keeps the patience of the questions does at each turn: what was not answered in its time is told so, and when the computer
+/// slept since the turn before, the connection is asked after at once (`Far::look`, given `within` to answer). The file connection looks after
+/// itself in this, as the session does in its heartbeat and a forward in its wait: one of them failing leaves the others as they are.
+fn patience_turn(answers: &Answers, host: &str, slept: Option<(&Weak<Far>, Duration)>) {
+    for done in take_late(answers, Instant::now()) {
+        done(Err(no_answer(host)));
+    }
+    if let Some((far, within)) = slept
+        && let Some(far) = far.upgrade()
+    {
+        far.look(within);
+    }
 }
 
 fn fail_all(answers: &Answers, why: &str) {
@@ -955,6 +1046,19 @@ fn connect_to(dial: &Dial, host: &str) -> Result<Connected, String> {
             Err(format!("{host} did not answer in time"))
         }
     }
+}
+
+/// What a question is told that was not answered in its time.
+fn no_answer(host: &str) -> String {
+    format!("{host} did not answer")
+}
+
+/// Whether what a connection said when it failed is what no waiting mends: a login that is refused, a host key that is not trusted, no Cursio
+/// there, a Cursio there that is older than this one (`remote::Needs`). A connection that is tried again by itself then only repeats the refusal,
+/// and a computer that is refused again and again may shut its door for longer: it is not dialled again until a person asks for it (`Far::try_again`).
+/// A question of ssh that nobody answered is none of these: ssh is never asked here, and asking again is the cure for that one.
+pub fn waits_for_a_person(why: &str) -> bool {
+    is_older(why) || crate::remote::needs_of(why).is_some_and(|needs| needs != crate::remote::Needs::Unanswered)
 }
 
 /// Whether an error that was told is the far end saying it does not know the question, which an older Cursio does
@@ -1092,7 +1196,7 @@ mod tests {
 
     /// A far end in this process, joined to the window's side by sockets, with
     /// `banner` said first as a login would. `dials` counts the connections.
-    fn there(banner: &'static str, dials: Arc<AtomicUsize>) -> Dial {
+    pub(super) fn there(banner: &'static str, dials: Arc<AtomicUsize>) -> Dial {
         there_in(banner, dials, Arc::new(asked::Place::here))
     }
 
@@ -1123,7 +1227,7 @@ mod tests {
     }
 
     /// A far end that says it is ready, reads what it is asked, and never answers.
-    fn silent() -> Dial {
+    pub(super) fn silent() -> Dial {
         Arc::new(|| {
             let (window_in, mut far_in) = UnixStream::pair()?;
             let (far_out, window_out) = UnixStream::pair()?;
@@ -2153,3 +2257,8 @@ mod far_link_tests;
 #[cfg(test)]
 #[path = "far_folders_tests.rs"]
 mod far_folders_tests;
+
+// What the file connection does apart from the session and the forwards: after a sleep, with a login that waits for a person, when asked to try again, and when the Computer is let go of.
+#[cfg(test)]
+#[path = "far_channels_tests.rs"]
+mod far_channels_tests;

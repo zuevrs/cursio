@@ -910,6 +910,10 @@ impl Workspace {
     /// The button of a trouble in reaching the other computer: ask again now, not at the next tick.
     pub(super) fn files_again(&mut self, cx: &mut Context<Self>) {
         if self.machine.is_some() && self.files.finding.is_none() {
+            // A connection that was given up on, for a login that a person has to see to, is made again by this press and by nothing else.
+            if let Some(far) = &self.far {
+                far.try_again();
+            }
             self.files.following = None;
             self.files.card.ship.failed_at = None;
             self.files.card.ship.stale = true;

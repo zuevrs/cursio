@@ -55,6 +55,9 @@ mod pane_view;
 mod panes;
 mod peek;
 mod port_forwards;
+// What the window says to the file connection and the port forwards of a Computer when its session is up again or the Computer is let go of.
+mod computer_channels;
+mod far_upload;
 mod project_follow;
 mod project_rows;
 mod open_from_outside;
@@ -3421,6 +3424,8 @@ enum FilesDo {
     CopyRemoteUrl,
     /// The text of the file that is read is changed where it is read, in the panel (`preview_edit_here`).
     EditHere,
+    /// A folder of another computer that a file of this Mac is chosen for (a panel asks which one): the sheet that sends is shown, with both in it, and nothing is sent until it is pressed.
+    Upload,
 }
 
 pub struct Workspace {
@@ -4871,8 +4876,10 @@ mod tests {
         let keys = |dir: bool, far: bool, changed: bool, agent: &Who| -> Vec<String> {
             Workspace::files_menu_items(dir, far, changed, agent, None).into_iter().map(|(_, key, _)| key).collect()
         };
-        // A folder on another computer has no Finder in its menu; one on this Mac has.
-        assert_eq!(keys(true, true, false, &Who::Nobody), ["mention", "tab", "copy", "copy-relative"]);
+        // A folder on another computer has no Finder in its menu, and has the way to send a file into it; one on this Mac has the Finder and nothing to send.
+        assert_eq!(keys(true, true, false, &Who::Nobody), ["mention", "tab", "upload", "copy", "copy-relative"]);
+        assert!(!keys(true, false, false, &Who::Nobody).contains(&"upload".to_string()), "a folder here has nothing to send a file to");
+        assert!(!keys(false, true, false, &Who::Nobody).contains(&"upload".to_string()), "a file there is not a place a file goes");
         assert_eq!(keys(true, false, false, &Who::Nobody), ["mention", "tab", "show", "copy", "copy-relative"]);
         // A file on another computer can be downloaded, and one on this Mac has nothing to download.
         assert_eq!(keys(false, true, false, &Who::Nobody), ["mention", "download", "copy", "copy-relative"]);
@@ -4893,7 +4900,7 @@ mod tests {
         let keys = |list: &[(String, String, FilesDo)]| list.iter().map(|(_, key, _)| key.clone()).collect::<Vec<_>>();
         // After the Finder where there is one, and after what stands in for it on another computer.
         assert_eq!(keys(&items(true, false, Some(&zed))), ["mention", "tab", "show", "open-editor", "copy", "copy-relative"]);
-        assert_eq!(keys(&items(true, true, Some(&zed))), ["mention", "tab", "open-editor", "copy", "copy-relative"]);
+        assert_eq!(keys(&items(true, true, Some(&zed))), ["mention", "tab", "upload", "open-editor", "copy", "copy-relative"]);
         assert_eq!(keys(&items(false, true, Some(&zed))), ["mention", "download", "open-editor", "copy", "copy-relative"]);
         let file = items(false, false, Some(&zed));
         let at = keys(&file).iter().position(|key| key == "open-editor").unwrap();
@@ -4901,7 +4908,7 @@ mod tests {
         // It says what the door says, and opens a file or a folder as such.
         assert_eq!(file[at].0, "Open in Zed on devbox");
         assert_eq!(file[at].2, FilesDo::OpenInEditor(false));
-        assert_eq!(items(true, true, Some(&zed))[2].2, FilesDo::OpenInEditor(true));
+        assert_eq!(items(true, true, Some(&zed))[3].2, FilesDo::OpenInEditor(true));
         // With no editor there is no entry; the editor of the door is not also offered as an app of the Mac.
         assert!(!keys(&items(true, false, None)).contains(&"open-editor".to_string()));
         let cursor = (Editor::Cursor, "Open in Cursor".to_string());

@@ -196,12 +196,12 @@ fn the_program_that_is_started_is_given_exactly_the_list_with_the_host_after_the
     }
 }
 
-/// A far end that answers every question as if the file asked about were `path`, and says nothing else.
+/// A far end that answers every question as if the file asked about were `path`, and says only what a far end that can be moved from says of itself besides.
 struct Says(&'static str);
 
 impl Ssh for Says {
     fn run(&self, _: &str) -> Result<Executed, String> {
-        Ok(Executed { code: 0, stdout: format!("file 5\nparent folder\npath {}\n", self.0), stderr: String::new() })
+        Ok(Executed { code: 0, stdout: format!("file 5\nparent folder\npath {}\n{}", self.0, crate::testkit::transfer::FAR_FACTS), stderr: String::new() })
     }
 
     fn put(&self, _: &str, _: &mut dyn Read) -> Result<Executed, String> {

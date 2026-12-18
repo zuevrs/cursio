@@ -12,6 +12,12 @@ use std::fs::OpenOptions;
 use std::process::Command;
 use std::time::Duration;
 
+/// The sum of `bytes` as the far end prints it: 64 hex digits.
+fn sum_hex(bytes: &[u8]) -> String {
+    use sha2::Digest as _;
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// What was at the place before the fetch.
 const OLD: &[u8] = b"the file that was there, whole";
 /// What the far end has.
@@ -54,7 +60,8 @@ impl Ssh for Far<'_> {
         // What ends the fetch in between is told here as the copy that broke: the sink says no to the next write.
         sink.write_all(second).map_err(|error| format!("the copy from me@devbox broke: {error}"))?;
         match self.ends {
-            Ends::Whole => Ok(Executed { code: 0, stdout: String::new(), stderr: String::new() }),
+            // What the far end sums the file to be, before the bytes, as the script that prints it says it.
+            Ends::Whole => Ok(Executed { code: 0, stdout: String::new(), stderr: format!("sum {}\n", sum_hex(self.body)) }),
             Ends::Code(code) => Ok(Executed { code, stdout: String::new(), stderr: "it said no".into() }),
             Ends::Broken => Err("the connection broke".into()),
         }
@@ -132,6 +139,8 @@ impl World {
             size: size as u64,
             confirm: Vec::new(),
             seen: Some(Seen::at(&self.target)),
+            guard: Guard { who: "devbox|501|/home/me".into(), sum: Sum::Sha256sum, place: Place::Nothing, real: None },
+            target: String::new(),
         };
         fetch(&Far { body, between, ends }, "me@devbox", &plan, cancel, &mut |_| {})
     }

@@ -1094,6 +1094,7 @@ impl Workspace {
     pub fn disconnect(&mut self, cx: &mut Context<Self>) {
         self.save_now(cx);
         self.session.close();
+        self.channels_let_go();
     }
 }
 

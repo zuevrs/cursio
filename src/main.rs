@@ -234,6 +234,8 @@ mod session_index;
 mod sha256;
 mod shellint;
 mod sign_in_refused;
+// Whether this computer slept, read from two clocks: what the file connection and the forwards ask for themselves after a sleep.
+mod slept;
 mod snapshot;
 mod ssh_agent;
 // What ssh asks while a Computer is reached, answered in the window: the hub, and the program that ssh runs in place of a terminal (b4036).

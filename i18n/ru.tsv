@@ -1658,6 +1658,10 @@ Go on	Продолжить
 Stopping…	Останавливаем…
 Sending {}: {} of {}	Отправка {}: {} из {}
 Fetching {}: {} of {}	Получение {}: {} из {}
+{name} was changed while you looked: nothing was moved. Send or fetch again to see what is there now.	{name} изменён, пока вы смотрели: ничего не перемещено. Отправьте или получите файл снова, чтобы увидеть, что там сейчас.
+{name} ({size})	{name} ({size})
+From: {computer}, {folder}	Откуда: {computer}, {folder}
+To: {computer}, {folder}	Куда: {computer}, {folder}
 CPU	CPU
 Memory	Память
 Disk	Диск
@@ -3508,6 +3512,15 @@ cannot write in {folder}: {why}	не удаётся записать в {folder}
 {written} bytes came and {size} were expected: the file changed on {host} while it was fetched, or the connection broke. It was not put in place.	Пришло байт: {written} (ожидалось: {size}). Файл изменился на {host}, пока загружался, или соединение оборвалось. Он не поставлен на место.
 {path} changed while you looked: what came was not put in place. Fetch it again to see what is there now.	{path} изменился, пока вы смотрели: то, что пришло, не поставлено на место. Загрузите его снова, чтобы увидеть, что там сейчас.
 cannot put {path} in place: {why}	не удаётся поставить {path} на место: {why}
+{path} is a link there, and is not written over.	{path} там — ссылка, и поверх неё не записывается.
+{host} has no program that sums a file (sha256sum, shasum, sha256 or openssl), so what comes could not be checked. Nothing was moved.	На {host} нет программы, которая считает сумму файла (sha256sum, shasum, sha256 или openssl), поэтому проверить пришедшее нельзя. Ничего не перемещено.
+{path} changed while you looked: it is {now} now and was {then}. It was not sent.	{path} изменился, пока вы смотрели: сейчас он {now}, а был {then}. Он не отправлен.
+What came to {host} is not what was sent (the sums differ): it was not put in place, and nothing was left there. The file may have changed while it was sent.	То, что дошло до {host}, не совпадает с отправленным (суммы разные): оно не поставлено на место, и там ничего не осталось. Возможно, файл изменился, пока отправлялся.
+The place on {host} changed while you looked: nothing was put there, and what was there is as it was. Send it again to see what is there now.	Место на {host} изменилось, пока вы смотрели: туда ничего не положено, а то, что там было, осталось как было. Отправьте файл снова, чтобы увидеть, что там сейчас.
+{host} is not the computer that was asked about any more: nothing was sent.	{host} больше не тот компьютер, о котором спрашивали: ничего не отправлено.
+{path} changed on {host} while you looked: it was not fetched. Fetch it again to see what it is now.	{path} изменился на {host}, пока вы смотрели: он не загружен. Загрузите его снова, чтобы увидеть, каким он стал.
+{host} is not the computer that was asked about any more: nothing was fetched.	{host} больше не тот компьютер, о котором спрашивали: ничего не загружено.
+What came from {host} is not what it has (the sums differ): it was not put in place. The file may have changed while it was fetched.	То, что пришло с {host}, не совпадает с тем, что там лежит (суммы разные): оно не поставлено на место. Возможно, файл изменился, пока загружался.
 # src/vendors/cursor.rs
 None of these	Ни один из них
 # src/vendors/dsh.rs
@@ -5712,6 +5725,7 @@ View at HEAD	Показать в HEAD
 File history	История файла
 Open a tab here	Открыть вкладку здесь
 Fetch…	Получить…
+Send a file here…	Отправить файл сюда…
 Copy path from the project	Копировать путь от корня проекта
 # src/workspace/move_pane.rs
 closes tab	закроет вкладку

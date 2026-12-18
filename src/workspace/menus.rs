@@ -1224,6 +1224,7 @@ impl Workspace {
             // What is on another computer is not for the Finder or the apps of this Mac: a file of it is brought here first.
             if dir {
                 items.push(item(tr!("Open a tab here"), "tab", FilesDo::Tab));
+                items.push(item(tr!("Send a file here\u{2026}"), "upload", FilesDo::Upload));
             } else {
                 items.push(item(tr!("Fetch\u{2026}"), "download", FilesDo::Download));
             }
@@ -1291,6 +1292,7 @@ impl Workspace {
             }
             // The settings are where the computers are, and the sheet that sends and fetches files is theirs.
             FilesDo::Download => self.computer_do(crate::settings_ui::Computing::Download(path.to_string_lossy().into_owned()), cx),
+            FilesDo::Upload => self.choose_file_to_send(path.to_string_lossy().into_owned(), cx),
             // Copy keeps the name for Paste; Move to Trash hands it to the system's Trash. Nothing in this menu removes a file for good.
             FilesDo::CopyFile => self.files_copy(path, cx),
             FilesDo::PasteFile => self.files_paste(path, cx),

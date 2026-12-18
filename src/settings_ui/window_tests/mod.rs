@@ -41,6 +41,7 @@ mod computers;
 mod computers_calm;
 mod computers_form;
 mod computers_idle;
+mod computers_upload;
 mod folds_open;
 mod general_setup;
 mod keyboard;
