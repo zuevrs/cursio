@@ -42,6 +42,7 @@ mod limits;
 mod machine;
 mod message;
 mod mic;
+mod news;
 mod onset;
 mod ports;
 mod reply;
@@ -59,6 +60,7 @@ pub use limits::{Fix, Lack, Limits, Place, Ready, Reading, chosen_lack, local_la
 pub use limits::{lack_of, ready_from};
 pub use machine::{Effect, Input, Machine};
 pub use mic::SenseMic;
+pub use news::announcement;
 #[cfg(any(windows, test))]
 pub use mic::WindowsInput;
 pub use onset::Tuning;

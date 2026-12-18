@@ -41,6 +41,21 @@ impl Workspace {
         self.assistants.keeper = keeper;
     }
 
+    /// A script cannot hold a spoken conversation, which needs a microphone: it puts the line that one leaves into the Thread in front, through the same call that the end of one makes
+    /// (`voice_say_end`), so that the line, the way to the words and the way back can be looked at in the app.
+    ///
+    /// `first` says which of the person's messages the call began at (the first of the Thread is 1), as the conversation hands it over when it ends; 0 is a call with no message to go back to, which
+    /// is how the line stands where the Thread was told again and its rows are not the ones that were counted. The words of that message are the ones that its row says.
+    #[cfg(feature = "offscreen")]
+    pub(crate) fn put_call_end(&self, secs: u64, messages: usize, first: usize, cx: &mut Context<Self>) {
+        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        let began = self.panes.get(&pane).and_then(|found| found.terminal.read(cx).chat()).and_then(|log| {
+            let words = log.items.iter().filter_map(|item| if let crate::chat::Item::User { text, .. } = item { Some(text.clone()) } else { None }).nth(first.checked_sub(1)?)?;
+            Some((first, words))
+        });
+        self.voice_say_end(pane, crate::chat::call_note::Ended { secs, messages }, began, cx);
+    }
+
     /// Types as the input method would: into whatever has the keyboard.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(palette) = self.palette.clone() {

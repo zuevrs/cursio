@@ -868,3 +868,5 @@ mod local_choice;
 mod paused;
 mod strip;
 mod timer;
+mod ended;
+mod first_message;

@@ -14,7 +14,7 @@ pub(super) fn row(ix: usize, text: &str, theme: Theme, view: &WeakEntity<ChatVie
         words: "chat-note-instruction",
         button: "chat-note-instruction-new",
         bad: false,
-        press: ChatView::new_thread_from_note,
+        press: |this, _, cx| this.new_thread_from_note(cx),
     };
     button::row(ix, text, offer, theme, view, cx)
 }

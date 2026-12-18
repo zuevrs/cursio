@@ -35,6 +35,9 @@
 //! sshanswer hunter2   type in the card of a question that ssh asks while a computer is reached (`ssh_ask_ui`; a yes or a no has its buttons)
 //! recall /tmp/n.json  the notes that a switch of agent is told were written down for the work are the JSON list in the file (an offscreen build; `recall_file.rs` has its
 //!                     shape), read again at each look at them, so that the file may change between the card and the press; `recall off` is no notes
+//! callend 192 3 5     the line that a spoken conversation leaves in the Thread in front when it ends (3:12, three messages said in it, the first of them the fifth message of the person's
+//!                     in the Thread), put as its end puts it, for a script cannot hold the conversation, which needs a microphone (an offscreen build); `callend 65 0` is one that said
+//!                     nothing, and `callend 192 3` one that has no message to go back to (the button of its words is not there, as where a Thread was told again)
 //! wake Mira [BRIEF]   one trigger for the assistant called Mira (every hour, switched off, reading only) made in her Thread that is open, as nothing in the product makes one yet, so that
 //!                     the card of her background work has something to try and turn on (an offscreen build; `wake_seed.rs`); where it was not made `cursio: wake:` says why
 //! share on|off        a controller of the run's own is connected to the screen share (an offscreen build; no station stands in a scripted run), so that the screen button of a
@@ -1110,6 +1113,17 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = window.update(cx, |_, _, cx| {
                         if let Some(workspace) = front(&shell, cx) {
                             workspace.update(cx, |workspace, _| workspace.keep_notes_with(recall_file::keeper(rest.trim())));
+                        }
+                    });
+                }
+                // The line that a spoken conversation leaves in the Thread in front when it ends, where a script cannot hold the conversation: `callend SECS MESSAGES [FIRST]`.
+                #[cfg(feature = "offscreen")]
+                "callend" => {
+                    let mut numbers = rest.split_whitespace().map(|word| word.parse::<u64>().unwrap_or(0));
+                    let (secs, messages, first) = (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0) as usize, numbers.next().unwrap_or(0) as usize);
+                    let _ = window.update(cx, |_, _, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.put_call_end(secs, messages, first, cx));
                         }
                     });
                 }

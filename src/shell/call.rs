@@ -76,6 +76,11 @@ struct Seat {
     begun: Option<Instant>,
     over: Option<Instant>,
     shown: Option<Model>,
+    /// The messages that the conversation handed to the Thread, in the order it handed them: the line that it leaves when it ends says how many there were, and is the way back to the first of them
+    /// (`chat::call_note`). What the person wrote by hand in the Thread meanwhile is none of them.
+    handed: Vec<Handed>,
+    /// How many reports of helpers the Thread held when it was last looked at: what comes after is news for the person, and is told once (`Workspace::voice_helper_news`).
+    helpers: usize,
     /// The voice of the window is the conversation's for as long as the seat is (see `HasTheVoice`).
     _voice: HasTheVoice,
 }
@@ -112,6 +117,17 @@ struct Intro {
 struct Followed {
     turn: TurnId,
     attempt: Attempt,
+}
+
+/// One message that the conversation handed to the Thread, as the line that the end leaves needs it.
+struct Handed {
+    attempt: Attempt,
+    /// Which of the person's messages the Thread said it would show it as, counted from the first of the Thread (`ChatView::say_by_voice_placed`), or none where its book said none.
+    place: Option<usize>,
+    /// The words as they went, for the row to be told from another by when it has come back from the agent.
+    words: String,
+    /// The line said that it never left, so it is no message of the call (a message that was given again later is another).
+    lost: bool,
 }
 
 impl Shell {
@@ -183,6 +199,8 @@ impl Shell {
             begun: None,
             over: None,
             shown: None,
+            handed: Vec::new(),
+            helpers: 0,
             _voice: HasTheVoice::new(),
         });
         if let Some(reading) = reading {
@@ -338,10 +356,13 @@ impl Shell {
         let wants_hands_free = self.talk.seat.as_ref().is_some_and(|seat| seat.hands_free);
         let _ = turns.hands_free(wants_hands_free, now);
         self.talk.turns = Some(turns);
+        // What the helpers had told before the call began is not news in it.
+        let reports = workspace.read(cx).voice_reports(pane, cx);
         if let Some(seat) = self.talk.seat.as_mut() {
             seat.intro = None;
             seat.wall = (SystemTime::now(), now);
             seat.begun = Some(now);
+            seat.helpers = reports;
         }
         self.call_beat_on(window, cx);
     }
@@ -369,6 +390,7 @@ impl Shell {
     /// keyboard, where it was on a button of the strip, is the Thread's again (`ChatView::call_pressed`).
     pub(super) fn end_call(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let now = self.call_clock();
+        self.call_leave_line(now, cx);
         if let Some(mut turns) = self.talk.turns.take() {
             turns.end(now);
             self.talk.turns = Some(turns);
@@ -387,6 +409,27 @@ impl Shell {
         self.talk.checking = None;
         self.talk.beating = false;
         cx.notify();
+    }
+
+    /// The conversation that ends leaves one line in its Thread: how long it went, and the way back to what was said in it (`chat::call_note`, drawn by `chat_ui::notes::call_end`). What was said is
+    /// the Thread's own rows, as it always was: there is no second chat, no recording and no store of its own. A conversation that never began, whose Thread was closed, or that is over already
+    /// leaves none, and a window that quits leaves none either: nothing is written for a Thread that is going away.
+    fn call_leave_line(&mut self, now: Instant, cx: &mut Context<Self>) {
+        let Some(seat) = self.talk.seat.as_ref() else { return };
+        let Some(begun) = seat.begun else { return };
+        if seat.intro.is_some() || seat.closed {
+            return;
+        }
+        let (workspace, pane) = (seat.workspace.clone(), seat.pane);
+        let secs = seat.over.unwrap_or(now).saturating_duration_since(begun).as_secs();
+        // The line has said what became of every message but the last, which may be waiting still: it is asked once more, for a message that never left is no message of the call.
+        let waiting = seat.followed.as_ref().map(|followed| followed.attempt);
+        let waiting_lost = waiting.is_some_and(|attempt| matches!(workspace.read(cx).voice_outcome(pane, attempt, cx), Some(Outcome::NotSent)));
+        let said: Vec<&Handed> = seat.handed.iter().filter(|handed| !handed.lost && !(waiting_lost && Some(handed.attempt) == waiting)).collect();
+        let ended = crate::chat::call_note::Ended { secs, messages: said.len() };
+        // The first message of the call, by where the Thread counted it and what it said: the end finds its row among the Thread's and believes it only where it is that row.
+        let first = said.first().and_then(|handed| handed.place.map(|place| (place, handed.words.clone())));
+        workspace.update(cx, |workspace, cx| workspace.voice_say_end(pane, ended, first, cx));
     }
 
     /// The first explanation was read and the conversation may begin.
@@ -551,13 +594,14 @@ impl Shell {
             // model that is being updated cannot be read.
             let chat = workspace.read(cx).voice_chat_to_say(pane, cx);
             let said = match chat {
-                Some((chat, account_moved)) => chat.update(cx, |chat, cx| chat.say_by_voice_as(&submission.text, account_moved, submission.delivery, cx)),
+                Some((chat, account_moved)) => chat.update(cx, |chat, cx| chat.say_by_voice_placed(&submission.text, account_moved, submission.delivery, cx)),
                 None => Err(Refusal::NoText),
             };
             match said {
-                Ok(attempt) => {
+                Ok((attempt, place)) => {
                     if let Some(seat) = self.talk.seat.as_mut() {
                         seat.followed = Some(Followed { turn: submission.turn, attempt });
+                        seat.handed.push(Handed { attempt, place, words: submission.text.clone(), lost: false });
                     }
                 }
                 Err(refusal) => {
@@ -634,6 +678,12 @@ impl Shell {
             };
             if let Some(seat) = self.talk.seat.as_mut() {
                 seat.followed = None;
+                // A message that never left is no message of the call; one that may have arrived is one, as the book keeps it too.
+                if matches!(outcome, Outcome::NotSent)
+                    && let Some(lost) = seat.handed.iter_mut().find(|handed| handed.attempt == attempt)
+                {
+                    lost.lost = true;
+                }
             }
             if let Some(turns) = self.talk.turns.as_mut() {
                 submissions.extend(turns.submitted(turn, verdict, now));
@@ -659,6 +709,18 @@ impl Shell {
             }
             if let Some(turns) = self.talk.turns.as_mut() {
                 submissions.extend(turns.observe(look, now));
+            }
+            // What the helpers that this Thread's agent started have to tell, a question or an end, since the last look: said once by the voice, where the conversation can say it. The Thread
+            // shows them as it always did, and a question is answered there and nowhere else.
+            let seen = self.talk.seat.as_ref().map_or(0, |seat| seat.helpers);
+            let (count, news) = workspace.read(cx).voice_helper_news(pane, seen, cx);
+            if let Some(seat) = self.talk.seat.as_mut() {
+                seat.helpers = count;
+            }
+            if let Some(turns) = self.talk.turns.as_mut() {
+                for (key, words) in news {
+                    submissions.extend(turns.announce(key, words, now));
+                }
             }
         }
         if let Some(turns) = self.talk.turns.as_mut() {

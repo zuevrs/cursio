@@ -44,7 +44,7 @@ pub(super) fn row(ix: usize, text: &str, theme: Theme, view: &WeakEntity<ChatVie
         words: "chat-note-refused",
         button: "chat-note-refused-tab",
         bad: true,
-        press: ChatView::open_refused_in_a_new_tab,
+        press: |this, _, cx| this.open_refused_in_a_new_tab(cx),
     };
     button::row(ix, text, offer, theme, view, cx)
 }

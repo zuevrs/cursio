@@ -879,7 +879,9 @@ impl Find {
                     || files.iter().any(|file| matcher.says(crate::os_paths::last_part(file)))
             }
             Item::Said(_) => unreachable!(),
-            Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => self.says_in(text, matcher),
+            // The part of the line of a call's end that says where its words begin is no words of it (`call_note::shown`).
+            Item::Note { text, .. } => self.says_in(crate::chat::call_note::shown(text), matcher),
+            Item::Thought(text) | Item::Undone { words: text, .. } => self.says_in(text, matcher),
             Item::Report { name, state, said, .. } => matcher.says(&report_words(name, *state, said)),
             Item::Failure(failure) => matcher.says(&super::notes::failure_words(failure)),
             Item::Tool(tool) => {
@@ -1261,7 +1263,8 @@ fn words(item: &Item) -> String {
             }
         }
         Item::Said(text) => out = plain_of_said(text),
-        Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => out.push_str(text),
+        Item::Note { text, .. } => out.push_str(crate::chat::call_note::shown(text)),
+        Item::Thought(text) | Item::Undone { words: text, .. } => out.push_str(text),
         Item::Report { name, state, said, .. } => out.push_str(&report_words(name, *state, said)),
         Item::Failure(failure) => out.push_str(&super::notes::failure_words(failure)),
         Item::Tool(tool) => {

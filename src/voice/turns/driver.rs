@@ -281,6 +281,12 @@ impl Turns {
         self.run([Input::Look(look)], now)
     }
 
+    /// A helper of the Thread's own agent has something to tell the person: a question that waits on the screen, or its end (`Input::Announce`). It is said aloud once, when nothing else is
+    /// going on, and let go of when it can no longer be true. `key` names the event, so that the same one told twice is one.
+    pub fn announce(&mut self, key: u64, text: String, now: Instant) -> Option<Submission> {
+        self.run([Input::Announce { key, text }], now)
+    }
+
     /// One event of the Thread `thread`, as the Thread takes it. An event of another Thread is let go of.
     pub fn thread_event(&mut self, thread: u64, event: &Event, now: Instant) -> Option<Submission> {
         let Some(machine) = &self.machine else { return None };

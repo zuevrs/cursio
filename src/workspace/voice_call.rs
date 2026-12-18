@@ -125,6 +125,63 @@ impl Workspace {
         self.panes.get(&pane).and_then(|found| found.terminal.read(cx).spoken_outcome(attempt))
     }
 
+    /// The Thread of `pane` is left one line by the conversation that ends in it (`chat::call_note`): a note of the Thread, as the Thread keeps every note of its own, so that what was said in the
+    /// call stays where it always was, with how long it went. It is no second Thread, no recording and no store of its own. Nothing is put where the Thread is gone.
+    ///
+    /// `first` is the first message that the call handed over: which of the person's messages the Thread counted it as, and the words that went. Its row is looked for among the Thread's rows as
+    /// they are now, and is believed only where it says those words (`call_note::opening_of`): then the line keeps its name, and holds what it takes to find the row again once the Thread is told
+    /// from its session (`call_note::note`). Where the rows are not as they were counted, the line has the words alone and goes nowhere. What the person wrote by hand while the call went is
+    /// nowhere in it: it is counted by what the conversation handed over, never by the rows.
+    pub(crate) fn voice_say_end(&self, pane: PaneId, ended: crate::chat::call_note::Ended, first: Option<(usize, String)>, cx: &mut Context<Self>) {
+        use crate::chat::call_note;
+        let Some(found) = self.panes.get(&pane) else { return };
+        found.terminal.update(cx, |terminal, cx| {
+            let (opening, row) = match (first, terminal.chat()) {
+                // A message that waited for the agent before the call has a row that no count of the book names: nothing of this Thread's count is believed while one stands.
+                (Some((place, words)), Some(log)) if ended.messages > 0 && log.early_row().is_none() => {
+                    let at = crate::chat::rows_end(&log.items).0;
+                    match call_note::opening_of(&log.items, at, place, &words) {
+                        // The words are written only where they find that very row again, and not another that says the same after the same.
+                        Some((row, opening)) => (call_note::first_row(&log.items, at, opening).filter(|again| *again == row).map(|_| opening), Some(row)),
+                        None => (None, None),
+                    }
+                }
+                _ => (None, None),
+            };
+            terminal.chat_put_call_end(call_note::note(ended, opening), row, cx);
+        });
+    }
+
+    /// How many reports of helpers the Thread of `pane` holds (`Item::Report`): where a conversation counts from, so that what was there before it began is not told as news.
+    pub(crate) fn voice_reports(&self, pane: PaneId, cx: &App) -> usize {
+        let Some(log) = self.panes.get(&pane).and_then(|found| found.terminal.read(cx).chat()) else { return 0 };
+        log.items.iter().filter(|item| matches!(item, crate::chat::Item::Report { .. })).count()
+    }
+
+    /// What the helpers that the agent of `pane` started have to tell since the first `seen` reports of them: a key for each event, and what is said aloud of it (`voice::turns::announcement`),
+    /// with how many reports the Thread holds now, which is where the next look counts from. Only the Thread that the conversation is tied to is read, so a helper of another Thread is never told
+    /// into this one. A Thread that holds fewer than before (it was cleared, or told again from its beginning) goes on from what it holds, and none of that is news.
+    pub(crate) fn voice_helper_news(&self, pane: PaneId, seen: usize, cx: &App) -> (usize, Vec<(u64, String)>) {
+        use std::hash::{Hash, Hasher};
+        let Some(log) = self.panes.get(&pane).and_then(|found| found.terminal.read(cx).chat()) else { return (seen, Vec::new()) };
+        let reports: Vec<&crate::chat::Item> = log.items.iter().filter(|item| matches!(item, crate::chat::Item::Report { .. })).collect();
+        if reports.len() <= seen {
+            return (reports.len(), Vec::new());
+        }
+        let news = reports[seen..]
+            .iter()
+            .filter_map(|item| {
+                let crate::chat::Item::Report { pane: helper, name, state, said } = item else { return None };
+                let words = crate::voice::turns::announcement(name, *state, said)?;
+                // The same helper, ending the same way, in the same words, is the same event, whichever way the Thread was told of it.
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                (*helper, *state as u8, name, said).hash(&mut hasher);
+                Some((hasher.finish(), words))
+            })
+            .collect();
+        (reports.len(), news)
+    }
+
     /// A test brings the tab of the pane to the front and the keyboard to it, as a person who goes to another Thread does.
     #[cfg(test)]
     pub(crate) fn voice_show(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {

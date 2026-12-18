@@ -107,6 +107,13 @@ pub enum Input {
     Refused { capture: CaptureId, why: String },
     /// The talk was ended before its microphone was ever opened (the voice was still being said): it ends as one that heard nothing, and nothing is told of the microphone.
     Unheard { capture: CaptureId },
+
+    // The helpers of the Thread.
+    /// Something that a helper of the Thread's own agent has to tell the person, that is no reply to anything they said: a question that waits for them on the screen, or its end. `key` names the
+    /// event, so that the same one told twice is said once. It is said aloud once, when the conversation is not saying or hearing anything else, and let go of, never said late, when it can no
+    /// longer be what is true: a pause, a mute, the end of the conversation, another Thread, a Mac that slept, or `NEWS_STALE` of waiting. Nothing that it says is answered by voice: a question is
+    /// answered where it stands, on the screen, and what is said here allows nothing.
+    Announce { key: u64, text: String },
 }
 
 /// What the conversation asks for.
@@ -187,7 +194,22 @@ struct Talk {
     id: SpeechId,
     text: String,
     until: Instant,
+    /// What is said is something of the conversation's own (`Input::Announce`) and no reply to the person: a mute and a reply that comes while it is said go by it.
+    aside: bool,
 }
+
+/// Something that a helper of the Thread's agent has to say (`Input::Announce`), until it is said or can no longer be true.
+struct News {
+    text: String,
+    at: Instant,
+}
+
+/// How long an announcement waits for a quiet moment: after it, it is let go of and not said late. The Thread has it on the screen, as it always had.
+const NEWS_STALE: Duration = Duration::from_secs(60);
+/// The most announcements that wait at once: a helper that has more to say than that has said it in the Thread, and the oldest are let go of.
+const MOST_NEWS: usize = 3;
+/// How many events are remembered as told, so that one that is told again is said once.
+const MOST_TOLD: usize = 32;
 
 /// What was said last, for the words that it is taken to be when they come back through the microphone.
 struct Spoken {
@@ -248,6 +270,10 @@ pub struct Machine {
     adopted: Option<(CaptureId, Instant)>,
     /// The same talk, until it ends: what it comes to says whether it was a person or the voice in the microphone.
     cut_talk: Option<CaptureId>,
+    /// What the Thread's helpers have to tell that waits for a quiet moment, the oldest first (`Input::Announce`).
+    news: VecDeque<News>,
+    /// The events that were announced, said or not, newest last: the same event told again is no news.
+    told: VecDeque<u64>,
 }
 
 /// The most levels of the microphone that are kept for the live chart (`voice::LEVELS`).
@@ -293,6 +319,8 @@ impl Machine {
             onsets: 0,
             adopted: None,
             cut_talk: None,
+            news: VecDeque::new(),
+            told: VecDeque::new(),
         }
     }
 
@@ -426,6 +454,7 @@ impl Machine {
             Input::Overheard { capture } => self.overheard(capture, now, &mut fx),
             Input::Refused { capture, why } => self.refused(capture, why, now, &mut fx),
             Input::Unheard { capture } => self.unheard(capture, now, &mut fx),
+            Input::Announce { key, text } => self.announce(key, text, now),
         }
         self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
@@ -535,6 +564,14 @@ impl Machine {
 
     fn mute(&mut self, on: bool, now: Instant, fx: &mut Vec<Effect>) {
         self.muted = on;
+        // What a helper has to tell is no reply: a conversation that is muted says none of it, and what was being said of it stops.
+        if on {
+            self.news.clear();
+            if self.talk.as_ref().is_some_and(|talk| talk.aside) {
+                self.silence_quietly(now, fx);
+                self.rest(now, Duration::ZERO);
+            }
+        }
         if on && matches!(self.phase, Phase::Listening | Phase::Finalizing | Phase::Pending | Phase::Editing) {
             self.drop_capture(fx);
             self.rest(now, Duration::ZERO);
@@ -563,6 +600,8 @@ impl Machine {
         if matches!(self.phase, Phase::Paused(Pause::Uncertain)) && why != Pause::Uncertain {
             return;
         }
+        // A conversation that stands still says nothing of its helpers, and what waited to be said is not said when it goes on: it is no longer news.
+        self.news.clear();
         if self.phase == Phase::Speaking {
             self.silence_quietly(now, fx);
         }
@@ -623,6 +662,7 @@ impl Machine {
         self.armed = false;
         self.reopen_at = None;
         self.held = None;
+        self.news.clear();
         self.phase = Phase::Ended(why);
     }
 
@@ -1064,8 +1104,9 @@ impl Machine {
                 self.took(true, now);
                 self.over_turn();
                 let speakable = clean::speakable(&text, self.cfg.most_spoken);
-                if matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) || self.cap.is_some() {
-                    // It is said when the person resumes, or when the person has finished talking, and not before: the voice never talks over the microphone.
+                if matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) || self.cap.is_some() || self.talk.is_some() {
+                    // It is said when the person resumes, when the person has finished talking, or when what a helper had to tell has been said, and not before: the voice never talks over the
+                    // microphone, and never over itself.
                     self.held = Some(speakable);
                 } else {
                     self.read(speakable, now, fx);
@@ -1075,7 +1116,8 @@ impl Machine {
                 self.took(true, now);
                 self.over_turn();
                 self.tell(Notice::NoReply(how), now);
-                if !matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) {
+                // What a helper had to tell is still being said: the conversation stands where it is until that is over.
+                if !matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) && self.talk.is_none() {
                     self.rest(now, Duration::ZERO);
                 }
             }
@@ -1110,14 +1152,65 @@ impl Machine {
         if reply.cut {
             self.tell(Notice::CutShort, now);
         }
+        self.speak(reply.text, false, now, fx);
+    }
+
+    /// Begins to say `text`, which is the voice's alone from here: the microphone is not opened over it, and a reply that comes while it is said waits. `aside`: it is something that the
+    /// conversation says of its own (`Input::Announce`) and no reply to the person.
+    fn speak(&mut self, text: String, aside: bool, now: Instant, fx: &mut Vec<Effect>) {
         self.speeches += 1;
         let id = SpeechId::new(self.call, self.speeches);
         let t = &self.cfg.timing;
-        let until = now + t.per_char * reply.text.chars().count() as u32 + t.speech_slack;
-        self.spoken = Some(Spoken { text: reply.text.clone(), until: None });
-        fx.push(Effect::Speak { id, text: reply.text.clone() });
-        self.talk = Some(Talk { id, text: reply.text, until });
+        let until = now + t.per_char * text.chars().count() as u32 + t.speech_slack;
+        self.spoken = Some(Spoken { text: text.clone(), until: None });
+        fx.push(Effect::Speak { id, text: text.clone() });
+        self.talk = Some(Talk { id, text, until, aside });
         self.phase = Phase::Speaking;
+    }
+
+    /// A helper of the Thread's agent has something to tell. It waits for a quiet moment (`speak_news`); where the conversation cannot say it, it is let go of, and the same event told
+    /// again is no news (`key`). What the person is told is on the screen, in the Thread, as it always was: this is no more than the voice of it.
+    fn announce(&mut self, key: u64, text: String, now: Instant) {
+        if self.told.contains(&key) {
+            return;
+        }
+        if self.told.len() == MOST_TOLD {
+            self.told.pop_front();
+        }
+        self.told.push_back(key);
+        let text = squeezed(&text);
+        if text.is_empty() || self.muted || matches!(self.phase, Phase::Paused(_)) || !self.is_ours() {
+            return;
+        }
+        if self.news.len() == MOST_NEWS {
+            self.news.pop_front();
+        }
+        self.news.push_back(News { text, at: now });
+    }
+
+    /// Whether the Thread that was last looked at is the one that the conversation is held with, and is there to take what is said to it.
+    fn is_ours(&self) -> bool {
+        self.look.as_ref().is_some_and(|look| look.binding.as_ref() == Some(&self.binding) && look.facts.link_up && !look.facts.over)
+    }
+
+    /// The oldest of what the helpers had to tell is said once nothing else is going on; what went stale, or what the conversation can no longer stand behind, is let go of.
+    fn speak_news(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.news.is_empty() {
+            return;
+        }
+        if self.muted || matches!(self.phase, Phase::Paused(_) | Phase::Ended(_)) || !self.is_ours() {
+            self.news.clear();
+            return;
+        }
+        self.news.retain(|news| now.saturating_duration_since(news.at) < NEWS_STALE);
+        // The voice is never over the microphone or over itself, a reply that waits goes first, and a message that is put together is the person's.
+        let quiet = self.cap.is_none() && self.talk.is_none() && self.held.is_none() && self.edit.is_none();
+        if !quiet || !matches!(self.phase, Phase::Idle | Phase::Waiting) {
+            return;
+        }
+        if let Some(news) = self.news.pop_front() {
+            self.speak(news.text, true, now, fx);
+        }
     }
 
     fn spoke(&mut self, id: SpeechId, how: Spoke, now: Instant) {
@@ -1143,6 +1236,10 @@ impl Machine {
 
     /// The voice is stopped by the person: it stops and the microphone waits a moment less than after a reply that was said to its end.
     fn silence(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        // What a helper had to tell and the person cut short is not followed by the next of them at once: they are all on the screen, and the person asked for quiet.
+        if self.talk.as_ref().is_some_and(|talk| talk.aside) {
+            self.news.clear();
+        }
         self.silence_quietly(now, fx);
         self.rest(now, self.cfg.timing.after_cut);
     }
@@ -1302,6 +1399,7 @@ impl Machine {
                 self.read(held, now, fx);
             }
         }
+        self.speak_news(now, fx);
     }
 
     fn keep(&mut self, text: String, why: KeptWhy, notice: Notice, now: Instant) {

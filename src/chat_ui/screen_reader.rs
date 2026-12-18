@@ -96,7 +96,8 @@ pub(super) fn voice_of(item: &Item, who: &str) -> Option<Voice> {
             How::Failed => Voice::new(Role::Group, cut(tr_f!("Failed: {words}", words = squeeze(words)))),
         },
         Item::Note { text, bad } => {
-            let words = squeeze(text);
+            // The part of the line of a call's end that says where its words begin is no words (`call_note::shown`).
+            let words = squeeze(crate::chat::call_note::shown(text));
             // The mark that says something went wrong is no name of its own: a note of no words says nothing.
             if words.is_empty() {
                 return None;

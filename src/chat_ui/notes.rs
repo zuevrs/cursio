@@ -209,6 +209,10 @@ fn escape(words: &str, out: &mut String) {
 /// said more than the line, `Details` at the end of the line, which opens the rest under it. The line is as long as the list is wide, and
 /// no longer: a note that said a sentence of a child agent stands whole in a wide pane and is cut in a narrow one.
 pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEntity<ChatView>, window: &Window, cx: &App) -> AnyElement {
+    // The line that a spoken call leaves when it ends has a row of its own: how long it went, and `Replies`, the way to what was said in it (`call_end.rs`).
+    if !bad && let Some(ended) = crate::chat::call_note::read(text) {
+        return call_end::row(ix, ended, theme, view, cx);
+    }
     // The note that says an instruction file changed has a row of its own: its words whole, and the button of a new Thread (`instruction.rs`).
     if !bad && crate::chat::is_instruction_note(text) {
         return instruction::row(ix, text, theme, view, cx);
@@ -395,6 +399,7 @@ fn details_toggle(ix: usize, expanded: bool, theme: Theme, view: &WeakEntity<Cha
 }
 
 mod button;
+mod call_end;
 mod closed_folder;
 mod failure;
 mod instruction;

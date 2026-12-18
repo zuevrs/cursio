@@ -92,7 +92,15 @@ impl ChatView {
     /// `say_by_voice` by the place that the person asked for. The plain place is a turn of its own, which a Thread at work refuses. Words that were kept for a turn at work go behind it (`Queue`)
     /// or into it (`Steer`) only because the person pressed the one or the other, and only where the session of the Thread says it takes them there at this moment; where it does not, or has
     /// stopped saying so, they are refused as busy and stay kept, never put into the other place instead. A Thread that has become free takes them as a turn of their own.
+    /// The conversation asks for the place of the message too and says it by `say_by_voice_placed`; this is that without the place, for the tests that only ask whether the words went.
+    #[cfg(test)]
     pub(crate) fn say_by_voice_as(&mut self, words: &str, account_moved: bool, delivery: Delivery, cx: &mut Context<Self>) -> Result<Attempt, Refusal> {
+        self.say_by_voice_placed(words, account_moved, delivery, cx).map(|(attempt, _)| attempt)
+    }
+
+    /// `say_by_voice_as`, and where the Thread will show the message among the messages of the person's (`Sends::place_of`, the first is 1), asked of the book right after the hand-over while it holds the
+    /// message as open: a conversation keeps it for the line that it leaves when it ends, to find its first message by (`chat::call_note`). None where the book holds nothing of it.
+    pub(crate) fn say_by_voice_placed(&mut self, words: &str, account_moved: bool, delivery: Delivery, cx: &mut Context<Self>) -> Result<(Attempt, Option<usize>), Refusal> {
         // The cost is read again: another Thread of the Task may have spent the budget since this one looked, as it is before a press of Return.
         self.budget_look_again(cx);
         let delivery = verdict_by(&self.voice_facts(cx), words, delivery)?;
@@ -133,6 +141,8 @@ impl ChatView {
             return Err(Refusal::LinkDown);
         }
         self.terminal.update(cx, |terminal, _| terminal.follow_spoken(attempt));
+        // Asked here, before anything is looked at again (`sync` lets the book go of what the rows show): the message is open in it now, and its place is what the Thread will count it at.
+        let place = self.terminal.read(cx).sends().place_of(attempt, &self.who_now(cx));
         if let Some((at, text)) = steer_at {
             self.tell(&chat::Input::SendNow { at, text }, cx);
         }
@@ -146,7 +156,7 @@ impl ChatView {
         self.rest.top.sent(false, items_before);
         self.sync(cx);
         cx.notify();
-        Ok(attempt)
+        Ok((attempt, place))
     }
 }
 

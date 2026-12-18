@@ -18,28 +18,37 @@ pub(super) struct Offer {
     pub button: &'static str,
     /// Whether the note is a failure's, which has a failure's ink.
     pub bad: bool,
-    /// What a press asks of the window.
-    pub press: fn(&mut ChatView, &mut Context<ChatView>),
+    /// What a press asks of the window, with the number of the note that was pressed.
+    pub press: fn(&mut ChatView, usize, &mut Context<ChatView>),
 }
 
 /// The row of the note number `ix`: its words and its button, on one line where the pane is wide and the words on two where it is not.
 pub(super) fn row(ix: usize, text: &str, offer: Offer, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let ink = ink_of(offer.bad, theme);
-    let words = div()
-        .flex_1()
-        .min_w_0()
-        .text_size(px(THREAD_META))
-        .text_color(ink)
-        .line_height(relative(1.5))
-        .child(prose_view_inked(("chat-note", part_id(ix, 0)), SharedString::from(markdown_of(text)), theme, Some(ink), view));
     div()
         .w_full()
         .flex()
         .items_center()
         .gap(px(S2))
-        .child(named(words, || offer.words.to_string()))
+        .child(named(words_of(ix, text, offer.bad, theme, view), || offer.words.to_string()))
         .child(press_button(ix, offer, theme, view, cx))
         .into_any_element()
+}
+
+/// The same words with no button at their end, for the note that has nothing to go to (the line of a call that said nothing).
+pub(super) fn plain_row(ix: usize, text: &str, words: &'static str, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    div().w_full().flex().items_center().child(named(words_of(ix, text, false, theme, view), || words.to_string())).into_any_element()
+}
+
+/// The words of a note that stands whole, in the ink of its kind.
+fn words_of(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEntity<ChatView>) -> Div {
+    let ink = ink_of(bad, theme);
+    div()
+        .flex_1()
+        .min_w_0()
+        .text_size(px(THREAD_META))
+        .text_color(ink)
+        .line_height(relative(1.5))
+        .child(prose_view_inked(("chat-note", part_id(ix, 0)), SharedString::from(markdown_of(text)), theme, Some(ink), view))
 }
 
 /// The button at the end of the note: as high as the other small buttons of a row, so that a thumb finds it, and quiet as the `Details` of a note is.
@@ -63,7 +72,7 @@ fn press_button(ix: usize, offer: Offer, theme: Theme, view: &WeakEntity<ChatVie
         .lit_shaped(&theme, Lit::Link)
         .child(offer.label)
         .on_click(move |_: &ClickEvent, _, cx| {
-            asked.update(cx, press).ok();
+            asked.update(cx, |this, cx| press(this, ix, cx)).ok();
         });
     named(crate::controls::key_stop(button, &handle, stop, &theme), || offer.button.to_string()).into_any_element()
 }

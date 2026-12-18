@@ -15,6 +15,7 @@ mod evidence;
 pub(crate) mod fixtures;
 mod interplay;
 mod follow_up;
+mod news;
 mod local_choice;
 mod machine;
 mod overhear;

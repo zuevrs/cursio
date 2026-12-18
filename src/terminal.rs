@@ -1704,6 +1704,16 @@ impl Terminal {
         cx.notify();
     }
 
+    /// The line that a spoken call leaves when it ends (`chat::call_note`), put as any row of the window's own is, and the row that the call's words begin at (`first`, a row of this Thread) kept
+    /// by its name beside it, so that the line finds it again for as long as the Thread is told as it is.
+    pub fn chat_put_call_end(&mut self, text: String, first: Option<usize>, cx: &mut Context<Self>) {
+        let at = self.chat.as_ref().map_or(0, |log| chat::rows_end(&log.items).0);
+        self.chat_put(chat::Item::Note { text, bad: false }, cx);
+        if let (Some(first), Some(log)) = (first, self.chat.as_mut()) {
+            log.remember_call_start(at, first);
+        }
+    }
+
     /// The first message that a person said before the agent was up, as a row of the conversation with the mark of a message that waits
     /// (`ChatLog::put_early`). Nothing is done where the pane has no conversation to put it in.
     pub fn chat_put_early(&mut self, text: String, files: Vec<String>, cx: &mut Context<Self>) {

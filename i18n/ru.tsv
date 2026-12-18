@@ -11159,6 +11159,8 @@ Stopping the voice does not stop the agent's work	Остановка голос�
 The call ended. The words stay in the Thread	Звонок завершён. Слова остаются в Треде
 The Thread was closed, so the call ended	Тред закрыли, поэтому звонок завершён
 The call ended	Звонок завершён
+Replies	Реплики
+{n} message	{n} сообщение	{n} сообщения	{n} сообщений
 Paused. Nothing is heard or sent	Пауза. Ничего не слушается и не отправляется
 Paused while this Thread is not in front	Пауза, пока этот Тред не на переднем плане
 Paused while the Mac was asleep	Пауза: Mac спал

@@ -15,7 +15,7 @@ pub(super) fn row(ix: usize, text: &str, theme: Theme, view: &WeakEntity<ChatVie
         words: "chat-note-closed-folder",
         button: "chat-note-closed-folder-settings",
         bad: true,
-        press: ChatView::open_folder_settings,
+        press: |this, _, cx| this.open_folder_settings(cx),
     };
     button::row(ix, text, offer, theme, view, cx)
 }

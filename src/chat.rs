@@ -2311,6 +2311,9 @@ pub struct ChatLog {
     /// The notes of `put_notes` that a replay from the beginning (`Event::Reset`) took out with the rows and that have not come back yet, each with how many messages
     /// of the person stood before it: they are put back where the replay has said as many (`carried_notes`, `b968`).
     pub(crate) carried: carried_notes::Carried,
+    /// The note that each call that ended in this Thread left, with the message that its words begin at, both by the names of rows (`call_note`, `Rows::id_of`): kept for as long as the Thread
+    /// is told as it is, and none after a replay from the beginning, which has other names. A note that has none finds its place by what it holds.
+    pub(crate) call_starts: Vec<(filed_rows::RowId, filed_rows::RowId)>,
     /// What omp said of the tools that its servers mounted (`xd://: mounted mcp__...`): the servers and their tools, which the Thread says once as one
     /// quiet note, and where that note stands (`mounts`, build225 item 2).
     pub(crate) mounts: mounts::Mounts,
@@ -4708,7 +4711,7 @@ impl ChatLog {
                         Fold::Plain | Fold::Again => String::new(),
                     }
                 ),
-                Item::Note { text, bad } => format!("note{}: {}", if *bad { " (bad)" } else { "" }, one_line(text)),
+                Item::Note { text, bad } => format!("note{}: {}", if *bad { " (bad)" } else { "" }, one_line(call_note::shown(text))),
                 // A report is said as the note it replaced was, word for word: the scripts and the checks that read what a Manager was told of its helpers
                 // wait for these words. That the name is a button is told by the controls of the frame (`chat-report-name-N`), not by this line.
                 Item::Report { name, state, said, .. } => {
@@ -5034,6 +5037,9 @@ mod report_item_tests;
 
 /// The notes of a compaction that was done, read by their words, and the one note that the two reports of one compaction make.
 pub mod compaction_words;
+
+/// The line that a spoken call leaves in its Thread when it ends: how long it went, and the way back to what was said in it.
+pub mod call_note;
 
 /// What omp says of the tools that its servers mounted, as the one quiet note that it is (`build225`, item 2).
 mod mounts;
