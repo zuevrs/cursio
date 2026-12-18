@@ -403,6 +403,32 @@ impl ChatView {
         self.put_text(text, false, window, cx);
     }
 
+    /// The messages that waited in the queue of a Thread that a switch of agent let go of come back in the field of the Thread that takes its place: the queue was the old session's own and
+    /// the new agent's session knows none of it, so what a person sent while the agent was busy, or while it held the queue back after a turn that failed, is not lost with the switch
+    /// (`Workspace::replace_for_agent_switch`). They stand IN FRONT of what is written, a paragraph for each, in the order they were sent (the other way of a switch does the same,
+    /// `carry_waiting_messages`), and their files are added after the ones on the field, each once. The keyboard stays where it is.
+    pub(crate) fn take_back_waiting(&mut self, waiting: &[(String, Vec<String>)], window: &mut Window, cx: &mut Context<Self>) {
+        let words: Vec<&str> = waiting.iter().map(|(words, _)| words.trim()).filter(|words| !words.is_empty()).collect();
+        if !words.is_empty() {
+            let blank = self.composer.read(cx).value().trim().is_empty();
+            let front = if blank { words.join("\n\n") } else { format!("{}\n\n", words.join("\n\n")) };
+            self.composer.update(cx, |input, cx| {
+                input.set_selected_range(0..0, cx);
+                input.insert(front, window, cx);
+                let end = input.value().len();
+                input.set_selected_range(end..end, cx);
+            });
+            self.empty = self.composer.read(cx).value().trim().is_empty();
+        }
+        let files: Vec<PathBuf> = waiting.iter().flat_map(|(_, files)| files.iter().map(PathBuf::from)).collect();
+        if !files.is_empty() {
+            self.attach(&files, cx);
+        }
+        self.draft_edited = true;
+        self.draft_save_now(cx);
+        cx.notify();
+    }
+
     /// `add_text` and `add_text_apart`: where `keyboard` is true the field that takes the words has the keyboard after them, as a caret put in a field gives it (`set_cursor_position`).
     fn put_text(&mut self, text: &str, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {

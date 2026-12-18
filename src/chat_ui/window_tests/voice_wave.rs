@@ -143,32 +143,41 @@ fn a_bar_with_no_room_for_the_wave_lists_it_and_the_row_begins_the_conversation(
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items }]);
     let asked = asked_for(cx, &view);
     let mut listed_at = None;
-    cx.update_window(handle, |_, window, cx| {
-        // From a wide pane to the narrowest Thread that works (174 points, in a pane of 200) and below it, to the narrowest that the layout makes (116 points).
-        for width in [860.0, 420.0, 360.0, 300.0, 240.0, 200.0, 180.0, 174.0, 173.0, 116.0] {
-            let boxes = drawn_in(window, cx, width);
-            if boxes.contains_key("chat-voice-call") {
-                continue;
-            }
-            // A Thread in a pane with no room to work in draws no bar at all (`give_up`, `narrow::SMALL_FROM`): it says so and offers `Zoom pane`, which gives the pane the whole tab, and the bar
-            // its room. It is no bar that has left the wave out, and it has no overflow; the rule is pinned by its own test (`narrow`).
-            if boxes.contains_key("chat-give-up") {
-                continue;
-            }
-            // Not in the bar: the way in is a row of the overflow's list, at every width that has a bar and no room in it for the button.
-            assert!(boxes.contains_key("chat-more"), "{width}: the wave is left out of the bar, so the overflow is there: {:?}", names_with(&boxes, "chat-"));
-            click_on(window, cx, "chat-more");
-            let open = drawn_again(window, cx);
-            assert!(open.contains_key("chat-more-wave"), "{width}: the list of the overflow has the wave: {:?}", names_with(&open, "chat-"));
-            window.press("escape", cx);
-            window.render_frame(cx);
+    // From a wide pane to the narrowest Thread that works (174 points, in a pane of 200) and below it, to the narrowest that the layout makes (116 points). Each width is a turn of its own, as every press of
+    // a person is: what a press raises (a list that Escape puts away says so by an event) reaches its listeners when the turn ends, not between two widths of one turn, so a list that was still open at
+    // the end of the last width is put away by a press on its button, and the click that opens it at this width is the first click of the turn.
+    for width in [860.0, 420.0, 360.0, 300.0, 240.0, 200.0, 180.0, 174.0, 173.0, 116.0] {
+        let listed = cx
+            .update_window(handle, |_, window, cx| {
+                let boxes = drawn_in(window, cx, width);
+                if boxes.contains_key("chat-voice-call") {
+                    return false;
+                }
+                // A Thread in a pane with no room to work in draws no bar at all (`give_up`, `narrow::SMALL_FROM`): it says so and offers `Zoom pane`, which gives the pane the whole tab, and the bar
+                // its room. It is no bar that has left the wave out, and it has no overflow; the rule is pinned by its own test (`narrow`).
+                if boxes.contains_key("chat-give-up") {
+                    return false;
+                }
+                // Not in the bar: the way in is a row of the overflow's list, at every width that has a bar and no room in it for the button.
+                assert!(boxes.contains_key("chat-more"), "{width}: the wave is left out of the bar, so the overflow is there: {:?}", names_with(&boxes, "chat-"));
+                shut_the_list(window, cx, &boxes);
+                click_on(window, cx, "chat-more");
+                let open = drawn_again(window, cx);
+                assert!(open.contains_key("chat-more-wave"), "{width}: the list of the overflow has the wave: {:?}", names_with(&open, "chat-"));
+                window.press("escape", cx);
+                window.render_frame(cx);
+                true
+            })
+            .unwrap();
+        cx.run_until_parked();
+        if listed {
             listed_at.get_or_insert(width);
         }
-    })
-    .unwrap();
+    }
     let width = listed_at.expect("a bar that is narrow enough has the wave behind its overflow");
     cx.update_window(handle, |_, window, cx| {
-        drawn_in(window, cx, width);
+        let boxes = drawn_in(window, cx, width);
+        shut_the_list(window, cx, &boxes);
         click_on(window, cx, "chat-more");
         drawn_again(window, cx);
         click_on(window, cx, "chat-more-wave");
@@ -176,6 +185,14 @@ fn a_bar_with_no_room_for_the_wave_lists_it_and_the_row_begins_the_conversation(
     .unwrap();
     cx.run_until_parked();
     assert_eq!(*asked.borrow(), [false], "the row of the list does what the button does: one conversation, push to talk");
+}
+
+/// Puts away the list of the overflow when it is still open in what was just drawn, by a press on the button that opens it (the press toggles), the way a person who finds it open would.
+fn shut_the_list(window: &mut Window, cx: &mut App, boxes: &std::collections::BTreeMap<String, (f32, f32, f32, f32)>) {
+    if boxes.contains_key("chat-more-wave") {
+        click_on(window, cx, "chat-more");
+        drawn_again(window, cx);
+    }
 }
 
 // ---- the menu of the microphone and of the wave has a way in that needs no pointer: the menu key ----

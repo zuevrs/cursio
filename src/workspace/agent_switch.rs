@@ -915,7 +915,7 @@ impl Workspace {
         let wish = from_tabs && carried.is_none() && hand_off.is_none();
         if !said {
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
-            let new_pane = self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &[], String::new(), None, None, window, cx);
+            let new_pane = self.replace_for_agent_switch(pane, &line, cwd, entry.name.clone(), &[], String::new(), None, None, window, cx);
             self.switched_into(new_pane, &entry, &line, (wish, false), window, cx);
             return;
         }
@@ -1067,6 +1067,34 @@ impl Workspace {
         Some(new)
     }
 
+    /// `replace_chat_in_pane` for a switch to another agent. The messages that waited in the queue of the Thread that is let go of (sent while the agent was busy, or held back after a turn
+    /// that failed) were that session's own, and the new agent's session knows none of them: they come back in the field of the Thread that takes its place, with their files, as a stop
+    /// gives them back (`dropped_queue`), where they were lost with the old pane. An agent that is at work is not switched (`pick_agent_then`), so these are the ones that waited behind a
+    /// turn that ended.
+    #[allow(clippy::too_many_arguments)]
+    fn replace_for_agent_switch(
+        &mut self,
+        pane: PaneId,
+        line: &str,
+        cwd: Option<PathBuf>,
+        who: String,
+        items: &[(chat::Item, String)],
+        note: String,
+        prelude: Option<String>,
+        first_prompt: Option<(String, Vec<String>, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<PaneId> {
+        let waiting = self.panes.get(&pane).map(|held| super::forms::waiting_messages_of(held.terminal.read(cx))).unwrap_or_default();
+        let new_pane = self.replace_chat_in_pane(pane, line, cwd, who, items, note, prelude, first_prompt, window, cx)?;
+        if !waiting.is_empty()
+            && let Some(chat) = self.panes.get(&new_pane).and_then(|held| held.chat.clone())
+        {
+            chat.update(cx, |chat, cx| chat.take_back_waiting(&waiting, window, cx));
+        }
+        Some(new_pane)
+    }
+
     /// The Thread in `pane`, which has said something, goes on with `entry` in the same pane: the session of the old agent ends (its file is left
     /// as it is, and it stays in the list of sessions), the new agent starts in the same folder, the old messages stay above a quiet note
     /// (`Continued with Codex \u{b7} Summary`), and the new agent's first message is the pointer to the brief that a hand-off writes, exactly as it
@@ -1130,7 +1158,7 @@ impl Workspace {
             }
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
             self.keep_visits(pane, visits, cx);
-            let new_pane = self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
+            let new_pane = self.replace_for_agent_switch(pane, &line, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
             self.switched_into(new_pane, &entry, &line, (wish, false), window, cx);
             return;
         }
@@ -1251,7 +1279,7 @@ impl Workspace {
                 whole: (prompt, unsent),
                 quiet,
             };
-            let new_pane = self.replace_chat_in_pane(pane, &go, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
+            let new_pane = self.replace_for_agent_switch(pane, &go, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
             if let Some(new_pane) = new_pane {
                 if let Some(terminal) = self.panes.get(&new_pane).map(|held| held.terminal.clone()) {
                     terminal.update(cx, |terminal, _| terminal.goes_back_to(&asked));
@@ -1268,9 +1296,9 @@ impl Workspace {
             };
             if quiet {
                 let prelude = handoff::quiet_prelude(&prompt);
-                self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, Some(prelude), None, window, cx)
+                self.replace_for_agent_switch(pane, &line, cwd, entry.name.clone(), &kept, note, Some(prelude), None, window, cx)
             } else {
-                self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx)
+                self.replace_for_agent_switch(pane, &line, cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx)
             }
         };
         self.switched_into(new_pane, &entry, &line, (wish, resumes), window, cx);

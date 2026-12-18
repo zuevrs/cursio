@@ -1618,7 +1618,7 @@ fn form_gone_to(from: Form, screen: impl FnOnce() -> bool) -> Option<Form> {
 
 /// The messages that the agent of a Thread holds in its own queue, as the words and the files of each in the order they were sent: the rows of the Thread that wait for their turn
 /// (`chat::Item::User` with `queued`). None for a pane that is no Thread.
-fn waiting_messages_of(terminal: &crate::terminal::Terminal) -> Vec<(String, Vec<String>)> {
+pub(super) fn waiting_messages_of(terminal: &crate::terminal::Terminal) -> Vec<(String, Vec<String>)> {
     let Some(log) = terminal.chat() else { return Vec::new() };
     log.items
         .iter()

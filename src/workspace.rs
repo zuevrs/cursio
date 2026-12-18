@@ -1532,6 +1532,9 @@ mod plugin_lines_menu_window_tests;
 // The door between a Thread and the agent's own screen, by the id of a session, for the agents that are asked what they have (Droid first), and the Sessions panel that lists what they said.
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_agents_door_tests;
+// The messages that waited in the queue of a Thread come back in the field of the Thread that goes on with another agent.
+#[cfg(all(test, feature = "offscreen"))]
+mod switch_waiting_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_tools_window_tests;
 // The head of a pane at rest is one rule for every card: a Thread of each card of the registry is walked through one table of states.
