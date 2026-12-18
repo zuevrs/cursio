@@ -1438,6 +1438,7 @@ impl Engine {
     /// What the agent says can be changed: the options of its configuration (`configOptions`), or, in the
     /// older way of saying it, its modes and its models. A window is told all of it each time it changes.
     pub(super) fn learn_settings(&mut self, said: &Value, out: &mut Vec<Out>) {
+        let fresh = self.scope_fresh();
         self.learn_models_flags(said);
         // What this agent's card reads of the window of each model, kept for the answers of the turns to come; a later word that lists none leaves what was kept.
         if let Some(windows) = self.vendor().map(|card| card.acp_quirks.model_windows(said)).filter(|windows| !windows.is_empty()) {
@@ -1482,8 +1483,13 @@ impl Engine {
                     older.push(("mode".to_string(), "session/set_mode"));
                 }
             } else if self.older.iter().any(|(own, m)| own == "mode" && *m == "session/set_mode")
-                && let Some(prev) = self.settings.iter().find(|s| s.id == "mode").cloned()
+                && let Some(mut prev) = self.settings.iter().find(|s| s.id == "mode").cloned()
             {
+                // An update that lists no modes leaves the mode as it was. A session that was made again and lists none does not say that it is in the mode that the session before it was in: the list
+                // stays, to pick from and to ask again, and what is on is not said (`scope.rs`).
+                if fresh {
+                    prev.current.clear();
+                }
                 settings.insert(0, prev);
                 older.push(("mode".to_string(), "session/set_mode"));
             }

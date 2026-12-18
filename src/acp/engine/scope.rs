@@ -5,8 +5,8 @@
 //! offer now (renamed, removed, or forbidden by a policy) is its default mode, with no word of it. The chip says the new mode and nothing else does, and the next message would go out
 //! with rights that the person never gave the Thread.
 //!
-//! The access is the agent's `mode` setting. What the Thread had is the value that the agent last said of it (`Guard::seen`), and for a Thread that is opened again the one that was kept on
-//! disk under its session (`scopes/`). When the new session is up and what was asked of it again has been answered, the value that it says is compared with the one the Thread had: by
+//! The access is the agent's `mode` setting, or where the agent names its mode by an id of its own (Droid's `autonomy_level`) the setting of the category `mode`. What the Thread had is the value
+//! that the agent last said of it (`Guard::seen`), and for a Thread that is opened again the one that was kept on disk under its session (`scopes/`). When the new session is up and what was asked of it again has been answered, the value that it says is compared with the one the Thread had: by
 //! the id, and by what the card of the agent says of that id (`vendors::power::mode_row`), never by the name, which the agent may change, and never by a guess. A value that is wider, or
 //! that is not known to be as narrow (an id that no row names, or none said at all), holds what would be sent: the messages stay where they are and are shown waiting, with a line that
 //! says what changed, until the person presses Send now on one or picks an access. A narrower value holds nothing and is said. An agent whose card has no row for its modes is not
@@ -15,8 +15,13 @@
 use super::*;
 use crate::vendors::power::{Level, mode_row};
 
-/// The setting that is the access of a Thread: the agent's mode, as `mode_now` reads it.
+/// The setting that is the access of a Thread: the agent's mode, as `mode_is` reads it.
 const ACCESS: &str = "mode";
+
+/// The setting that holds the access: the one called `mode`, and where the agent calls its mode by another id (Droid's `autonomy_level`), the one of the category `mode`.
+fn access_of(settings: &[chat::Setting]) -> Option<&chat::Setting> {
+    settings.iter().find(|setting| setting.id == ACCESS).or_else(|| settings.iter().find(|setting| setting.category == ACCESS))
+}
 
 /// The most records that the folder keeps: one for each session that said its access, the oldest go first.
 const KEPT: usize = 256;
@@ -59,6 +64,8 @@ pub(super) struct Guard {
     restoring: Option<Scope>,
     /// What was asked of the new session again has been asked, and may be answered: only then is it judged.
     ready: bool,
+    /// The settings that the next answer says are those of a session that was made again (`learn_settings` asks once): what it does not say is not what the session before it said.
+    fresh: bool,
     /// What waits for the person's word.
     pub(super) held: Option<Held>,
     /// What was last written, and where, so that it is written once.
@@ -97,14 +104,15 @@ impl Engine {
 
     /// What the agent says its access is now: the value of its `mode` setting, when the setting lists it. None where there is no such setting, or it says no value that it lists.
     fn access_now(&self) -> Option<Scope> {
-        let setting = self.settings.iter().find(|setting| setting.id == ACCESS)?;
+        let setting = access_of(&self.settings)?;
         let choice = setting.choices.iter().find(|choice| choice.value == setting.current)?;
         Some(Scope { agent: self.who.clone(), value: choice.value.clone(), name: words_of(choice) })
     }
 
     /// Whether a change of the access waits for the agent's answer: the setting says what was asked then, and not yet what the agent holds.
     fn access_change_waits(&self) -> bool {
-        self.changes.values().any(|change| change.id == ACCESS && !change.taken_back)
+        let own = access_of(&self.settings).map(|setting| setting.id.as_str());
+        self.changes.values().any(|change| !change.taken_back && (change.id == ACCESS || Some(change.id.as_str()) == own))
     }
 
     /// How `now` stands against `was`, by the ids and by the rows of the card. The same id is the same, whatever the card knows of it. Two ids that the card names are as the card ranks them. Anything
@@ -132,9 +140,11 @@ impl Engine {
     pub(super) fn scope_begin(&mut self, carrying: bool) {
         self.scope.restoring = None;
         self.scope.ready = false;
+        self.scope.fresh = false;
         if !self.scope_tracked() {
             return;
         }
+        self.scope.fresh = true;
         self.scope.restoring = if carrying {
             self.scope.seen.clone()
         } else if self.opts.fork.is_none() {
@@ -142,6 +152,11 @@ impl Engine {
         } else {
             None
         };
+    }
+
+    /// Whether the settings that are about to be learned are those that a session made again says (`scope_begin` asked): once, for the answer to the request that makes the session.
+    pub(super) fn scope_fresh(&mut self) -> bool {
+        std::mem::take(&mut self.scope.fresh)
     }
 
     /// What was asked of the new session again has been asked: the access that it says is judged, as soon as no change of it waits for the agent.
@@ -228,10 +243,10 @@ impl Engine {
     /// The person picks an access: that is their word for what the Thread has, whatever the agent came up with. Where something waits for the access, it waits for the agent to have the one that was
     /// picked, and not for the request: an agent that refuses it keeps what waits where it was, and says again what it has.
     pub(super) fn scope_chosen(&mut self, id: &str, value: &str) {
-        if id != ACCESS || !self.scope_tracked() {
+        if !self.scope_tracked() {
             return;
         }
-        let chosen = self.settings.iter().find(|setting| setting.id == ACCESS).and_then(|setting| setting.choices.iter().find(|choice| choice.value == value));
+        let chosen = access_of(&self.settings).filter(|setting| setting.id == id).and_then(|setting| setting.choices.iter().find(|choice| choice.value == value));
         let Some(choice) = chosen else { return };
         let picked = Scope { agent: self.who.clone(), value: choice.value.clone(), name: words_of(choice) };
         if self.scope.held.is_some() || self.scope.restoring.is_some() {

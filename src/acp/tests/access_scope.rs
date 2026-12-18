@@ -9,6 +9,7 @@ use super::asleep::{claude, comes_back};
 use super::dialect_helpers::{ends_turn, say, setting, thread_of, values};
 use super::*;
 use crate::accounts;
+use crate::chat_options::fixtures;
 use crate::sessions::Product;
 use crate::testkit::scratch::Scratch;
 use crate::vendors::VendorId;
@@ -64,6 +65,21 @@ fn claude_said(current: &str, offers: &[&str]) -> Value {
     let names = [("default", "Default"), ("acceptEdits", "Accept Edits"), ("bypassPermissions", "Bypass Permissions")];
     let options: Vec<Value> = names.iter().filter(|(id, _)| offers.contains(id)).map(|(id, name)| json!({"value": id, "name": name})).collect();
     json!({"sessionId": "s1", "configOptions": [{"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": current, "options": options}]})
+}
+
+/// What an agent says of its session when it lists its modes in the older way, `current` of the `ids`: the one dialect that every card is read in.
+fn modes_said(current: &str, ids: &[&str]) -> Value {
+    let modes: Vec<Value> = ids.iter().map(|id| json!({"id": id, "name": id})).collect();
+    json!({"sessionId": "s1", "modes": {"currentModeId": current, "availableModes": modes}})
+}
+
+/// What Droid says of its session, as it was recorded: its mode is the option `autonomy_level` and not one called `mode`, with `current` on.
+fn droid_said(current: &str) -> Value {
+    let mut said = fixtures::droid();
+    said["sessionId"] = json!("s1");
+    said["modes"]["currentModeId"] = json!(current);
+    said["configOptions"][0]["currentValue"] = json!(current);
+    said
 }
 
 /// The lines that say what the access of the Thread came to, each with whether it holds what waits (it is red then).
@@ -465,31 +481,174 @@ fn a_side_that_only_reads_keeps_no_record_of_its_access() {
     assert!(!state.path().join("scopes").exists(), "nothing was kept: {:?}", std::fs::read_dir(state.path()).map(|entries| entries.flatten().map(|entry| entry.file_name()).collect::<Vec<_>>()));
 }
 
+// ---- what each agent says its access is
+
+/// What a Thread that is opened again comes to, where the card of its agent rates the modes.
+#[derive(Clone, Copy)]
+enum Verdict {
+    /// A wider access, or one that is not known to be as narrow: what waits is held, and the Thread says so in red.
+    Holds,
+    /// A narrower access: the Thread says what it came to and holds nothing.
+    Tells,
+    /// The same access, or another mode at the same step of the card: nothing is said and nothing is held.
+    Quiet,
+}
+
+#[test]
+fn every_agent_whose_card_rates_its_modes_is_held_to_what_its_thread_had() {
+    use Verdict::{Holds, Quiet, Tells};
+    // (agent, the mode the Thread had, the mode the session comes up in, what comes of it). The ids are those that the card of the agent rates, and what a card does not rate is not known to be narrow.
+    let cases = [
+        (VendorId::Antigravity, "default", "accept-edits", Holds),
+        (VendorId::Antigravity, "accept-edits", "plan", Tells),
+        (VendorId::Antigravity, "default", "plan", Quiet),
+        (VendorId::Claude, "default", "bypassPermissions", Holds),
+        (VendorId::Claude, "bypassPermissions", "plan", Tells),
+        (VendorId::Claude, "default", "dontAsk", Quiet),
+        (VendorId::Codex, "read-only", "agent-full-access", Holds),
+        (VendorId::Codex, "agent-full-access", "workspace-write", Tells),
+        (VendorId::Codex, "agent", "workspace-write", Quiet),
+        (VendorId::Cursor, "plan", "agent", Holds),
+        (VendorId::Cursor, "ask", "plan", Quiet),
+        (VendorId::Devin, "ask", "bypass", Holds),
+        (VendorId::Devin, "bypass", "accept-edits", Tells),
+        (VendorId::Devin, "accept-edits", "smart", Quiet),
+        (VendorId::Dsh, "plan", "agent", Holds),
+        (VendorId::Gemini, "default", "yolo", Holds),
+        (VendorId::Gemini, "yolo", "autoEdit", Tells),
+        (VendorId::Gemini, "default", "plan", Quiet),
+        (VendorId::OpenCode, "plan", "build", Holds),
+        (VendorId::Claude, "default", "a-mode-of-its-own", Holds),
+        (VendorId::Gemini, "plan", "a-mode-of-its-own", Holds),
+        (VendorId::Devin, "ask", "a-mode-of-its-own", Holds),
+    ];
+    for (n, (vendor, had, now, verdict)) in cases.into_iter().enumerate() {
+        let at = format!("{}: {had}, then {now}", vendor.spec().display_name);
+        let state = Scratch::new(&format!("access-card-{n}"));
+        closed(&state, thread_of(vendor), modes_said(had, &[had, now]), &[]);
+        let mut talk = reopened(&state, thread_of(vendor), modes_said(now, &[had, now]));
+        let told = talk.heard();
+        let said = access_notes(&told);
+        match verdict {
+            Holds => {
+                assert!(said.len() == 1 && said[0].1, "{at}: {told:?}");
+                say(&mut talk, "go");
+                assert!(prompts_sent(&talk).is_empty(), "{at}: {:?}", talk.sent_methods());
+                assert_eq!(talk.engine.queued_words(), ["go"], "{at}");
+            }
+            Tells => assert!(said.len() == 1 && !said[0].1, "{at}: {told:?}"),
+            Quiet => assert!(said.is_empty(), "{at}: {told:?}"),
+        }
+    }
+}
+
+#[test]
+fn an_agent_whose_card_rates_none_of_its_modes_is_left_as_it_was() {
+    for (n, vendor) in [VendorId::Grok, VendorId::Hermes].into_iter().enumerate() {
+        let at = vendor.spec().display_name;
+        let state = Scratch::new(&format!("access-unrated-{n}"));
+        closed(&state, thread_of(vendor), modes_said("default", &["default", "yolo"]), &[]);
+        let mut talk = reopened(&state, thread_of(vendor), modes_said("yolo", &["default", "yolo"]));
+        assert!(access_notes(&talk.heard()).is_empty(), "{at}: nothing is said of a mode that no row of its card rates");
+        assert!(!state.path().join("scopes").exists(), "{at}: and nothing is kept of it");
+    }
+}
+
+#[test]
+fn an_agent_that_names_its_mode_by_an_id_of_its_own_is_held_to_what_the_thread_had_as_well() {
+    // Droid's mode is the option `autonomy_level` of the category `mode`, and the card of the agent has a row for each of its values.
+    let state = Scratch::new("access-droid");
+    closed(&state, thread_of(VendorId::Droid), droid_said("spec"), &["then this"]);
+    let mut talk = reopened(&state, thread_of(VendorId::Droid), droid_said("auto-high"));
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1 && said[0].0.contains("Auto (High)") && said[0].0.contains("Spec"), "{said:?}");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent on the person's behalf: {:?}", talk.sent_methods());
+    // The person picks the level that the Thread had, under the id that Droid gives its mode: that is asked, and what waits goes when the agent has it.
+    talk.says(chat::Input::Set { id: "autonomy_level".into(), value: "spec".into() });
+    let asked = talk
+        .sent
+        .iter()
+        .rev()
+        .find(|sent| sent["method"] == "session/set_config_option" && sent["params"]["configId"] == "autonomy_level")
+        .cloned()
+        .expect("asked of the agent");
+    assert!(prompts_sent(&talk).is_empty(), "the pick is not the agent having it: {:?}", talk.sent_methods());
+    agent_takes(&mut talk, &asked, droid_said("spec"));
+    assert_eq!(prompts_sent(&talk), ["then this"]);
+}
+
+/// A Thread of Codex that came up in `read-only` of the older list of modes, has had a turn, and is let go of and woken by a message: the session that it loads says `said`.
+fn woken_saying(said: Value) -> Talk {
+    let mut talk = Talk::new(thread_of(VendorId::Codex));
+    up_with(&mut talk, comes_back());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": modes_said("read-only", &["read-only", "agent", "agent-full-access"])}));
+    say(&mut talk, "hi");
+    ends_turn(&mut talk, "end_turn");
+    talk.heard();
+    wakes_saying(&mut talk, said);
+    talk
+}
+
+/// The request that asked the agent for a mode by the older request, the last one.
+fn mode_set(talk: &Talk) -> Option<Value> {
+    talk.sent.iter().rev().find(|sent| sent["method"] == "session/set_mode").cloned()
+}
+
+#[test]
+fn a_session_made_again_that_lists_no_modes_is_asked_for_the_mode_the_thread_had_and_what_waits_goes_when_it_is_taken() {
+    // An update that lists no modes leaves the mode as it was, but a session that was made again and lists none does not say that it is in the mode that the session before it was in.
+    let mut talk = woken_saying(json!({"sessionId": "s1"}));
+    let asked = mode_set(&talk).expect("what the Thread had is asked of the agent again, by the older request");
+    assert_eq!(asked["params"]["modeId"], "read-only", "{asked}");
+    assert_eq!(prompts_sent(&talk), ["hi"], "the message that waited does not go in an access that the agent has not said");
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked["id"], "result": {}}));
+    assert_eq!(prompts_sent(&talk), ["hi", "again"], "it goes when the agent has taken what the Thread had");
+    assert!(access_notes(&talk.heard()).is_empty());
+}
+
+#[test]
+fn a_session_made_again_that_lists_no_modes_and_refuses_the_mode_the_thread_had_holds_what_waits_and_says_nothing_of_its_mode() {
+    let mut talk = woken_saying(json!({"sessionId": "s1"}));
+    let asked = mode_set(&talk).expect("asked of the agent again");
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked["id"], "error": {"code": -32602, "message": "no such mode"}}));
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1 && said[0].0.contains("read-only"), "it holds what waits and says what the Thread had: {said:?}");
+    assert_eq!(prompts_sent(&talk), ["hi"]);
+    assert_eq!(picked_now(&mut talk, "mode"), "", "the chip does not say that the agent is in the mode that the session before it was in");
+    talk.says(chat::Input::SendNow { at: 0, text: "again".into() });
+    assert_eq!(prompts_sent(&talk), ["hi", "again"], "the person's word lets it go");
+}
+
 // ---- an agent that is begun again for another account
 
 const NOW: i64 = 1_760_000_000;
 
-/// Two accounts of Claude in a folder of the test's own, `alpha` in use and `work` made.
+/// Two accounts of an agent in a folder of the test's own, `alpha` in use and `work` made.
 struct Profiles {
     _scratch: Scratch,
     base: PathBuf,
+    product: Product,
 }
 
 impl Profiles {
-    fn new(name: &str) -> Profiles {
+    fn new(name: &str, product: Product) -> Profiles {
         let scratch = Scratch::new(name);
         let base = scratch.create().join("accounts");
-        accounts::add_in(&base, Product::Claude, "alpha", NOW).unwrap();
-        accounts::add_in(&base, Product::Claude, "work", NOW).unwrap();
-        Profiles { _scratch: scratch, base }
+        accounts::add_in(&base, product, "alpha", NOW).unwrap();
+        accounts::add_in(&base, product, "work", NOW).unwrap();
+        Profiles { _scratch: scratch, base, product }
     }
 
     fn dir(&self, name: &str) -> PathBuf {
-        accounts::profile_dir_in(&self.base, Product::Claude, name)
+        accounts::profile_dir_in(&self.base, self.product, name)
     }
 
     fn switch_to(&self, name: &str) {
-        accounts::use_profile_in(&self.base, Product::Claude, name, NOW).unwrap();
+        accounts::use_profile_in(&self.base, self.product, name, NOW).unwrap();
     }
 }
 
@@ -509,7 +668,7 @@ fn comes_up(talk: &mut Talk, session: &str, mut said: Value) {
 
 #[test]
 fn a_session_begun_again_for_another_account_is_judged_like_any_other_and_what_the_one_that_was_left_says_late_changes_nothing() {
-    let profiles = Profiles::new("access-account");
+    let profiles = Profiles::new("access-account", Product::Claude);
     let mut talk = Talk::new(claude());
     talk.engine.watch_account(profiles.base.clone(), Product::Claude, Some(profiles.dir("alpha")));
     talk.up_saying(claude_said("acceptEdits", &["default", "acceptEdits", "bypassPermissions"]));
@@ -539,4 +698,32 @@ fn a_session_begun_again_for_another_account_is_judged_like_any_other_and_what_t
     talk.says(chat::Input::Set { id: "mode".into(), value: "acceptEdits".into() });
     let prompt = talk.sent.iter().rev().find(|sent| sent["method"] == "session/prompt").expect("the turn that waited began");
     assert_eq!((prompt["params"]["sessionId"].as_str(), prompt["params"]["prompt"][0]["text"].as_str()), (Some("s2"), Some("and then this")), "{prompt}");
+}
+
+#[test]
+fn a_session_of_another_account_that_refuses_the_access_the_thread_had_holds_what_waited_for_the_account() {
+    let profiles = Profiles::new("access-account-codex", Product::Codex);
+    let mut talk = Talk::new(thread_of(VendorId::Codex));
+    talk.engine.watch_account(profiles.base.clone(), Product::Codex, Some(profiles.dir("alpha")));
+    talk.up_saying(said_in("read-only", &[]));
+    talk.heard();
+    profiles.switch_to("work");
+    say(&mut talk, "and then this");
+    assert_eq!(talk.restarts, 1, "the agent is begun again for the account that is in use");
+    talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
+    // The session of the other account comes up in the agent's own default, and what the Thread had is asked of it again.
+    comes_up(&mut talk, "s2", said_in("agent", &[]));
+    let asked = mode_asked(&talk).expect("what the Thread had is asked of the session of the other account");
+    assert_eq!(asked["params"]["value"], "read-only", "{asked}");
+    assert!(prompts_sent(&talk).is_empty(), "the turn that waited for the account does not begin before the agent has the access: {:?}", talk.sent_methods());
+    agent_refuses(&mut talk, &asked);
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1 && said[0].0.contains("Auto review") && said[0].0.contains("Read-only"), "{said:?}");
+    assert!(prompts_sent(&talk).is_empty(), "{:?}", talk.sent_methods());
+    // The person's word lets it go, in the session of the other account.
+    talk.says(chat::Input::Set { id: "mode".into(), value: "agent".into() });
+    let prompt = talk.sent.iter().rev().find(|sent| sent["method"] == "session/prompt").expect("the turn that waited began");
+    assert_eq!(prompt["params"]["sessionId"], "s2", "{prompt}");
 }
