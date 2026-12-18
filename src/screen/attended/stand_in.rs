@@ -1,0 +1,183 @@
+//! What stands on either side of the controller, as stand-ins that touch no window: the Mac's adapter as one window with a Save button, the platform around it that keeps
+//! what the host did to it, and the agent's adapter that puts what the agent said together with what the host knows, as the real one does.
+
+use super::{AgentPort, Door, Picked, Platform, Standing};
+use crate::unpoisoned::Locked as _;
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex, OnceLock};
+
+pub const OUTLINE: &str = "\
+[1] AXWindow \"Notes\" enabled
+  [2] AXButton \"Save\" enabled at 10,8 60x24
+  [3] AXTextField \"Name\" = \"Ada\" enabled at 10,40 200x24
+  [4] AXSecureTextField \"Password\" = \"hunter2\" enabled at 10,80 200x24
+";
+
+/// The Mac's adapter as a stand-in with the part of it that matters here: one window, one frame that holds until the person is heard. It keeps what it was asked.
+pub fn the_mac(asked: Arc<Mutex<Vec<Value>>>) -> impl Fn(&Value) -> Value + Send + Sync + 'static {
+    move |request: &Value| {
+        asked.locked().push(request.clone());
+        let element = |number: u64, role: &str, label: &str| json!({ "ref": number, "role": role, "label": label, "enabled": true, "can_press": true, "at": [1, 2, 3, 4] });
+        match request["op"].as_str() {
+            Some("preview") => json!({
+                "ok": true, "reason": "", "tree": OUTLINE,
+                "evidence": {
+                    "state": "running", "window": "w1", "generation": "g1", "frame": "f1.0", "app": "Notes", "title": "Notes", "elements": 4,
+                    "element": element(2, "AXButton", "Save"),
+                    "image": { "available": true, "path": "/private/tmp/pictures/p1.png", "width": 800, "height": 600 },
+                },
+            }),
+            Some("act") if request["frame"] == "f1.0" && request["selector"] == json!({ "ref": 2 }) && request["action"] == "press" => json!({
+                "ok": true, "reason": "",
+                "evidence": { "state": "running", "acted": { "action": "press", "replay": false, "element": element(2, "AXButton", "Save") } },
+            }),
+            Some("act") => json!({ "ok": false, "reason": "no such element", "evidence": { "code": "no_element", "state": "running" } }),
+            Some("show") => json!({ "ok": true, "reason": "", "evidence": { "state": "running", "highlight": { "x": 1.0, "y": 2.0 } } }),
+            Some(op @ ("pause" | "stop" | "resume")) => json!({ "ok": true, "reason": "", "evidence": { "state": if op == "stop" { "idle" } else { "running" } } }),
+            _ => json!({ "ok": false, "reason": "not understood", "evidence": { "code": "bad_request", "state": "running" } }),
+        }
+    }
+}
+
+/// The platform: the Mac's adapter above, and a log of what the host did to the adapter that no request reaches.
+pub struct Machine {
+    /// What the Mac's adapter was asked.
+    pub asked: Arc<Mutex<Vec<Value>>>,
+    /// What the host did and what the adapter was asked, in order.
+    pub log: Mutex<Vec<String>>,
+    /// What `pick` says.
+    pub picks: Mutex<Result<Picked, String>>,
+    /// What `arm` says.
+    pub arms: Mutex<Result<(), String>>,
+    pub standing: Mutex<Standing>,
+    /// What happens while the platform is being armed.
+    pub during_arm: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    mac: Box<dyn Fn(&Value) -> Value + Send + Sync>,
+}
+
+impl Machine {
+    pub fn new() -> Machine {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let picked = Picked { window: "w1".to_string(), generation: "g1".to_string(), app: "Notes".to_string(), title: "Notes".to_string() };
+        Machine {
+            mac: Box::new(the_mac(asked.clone())),
+            asked,
+            log: Mutex::new(Vec::new()),
+            picks: Mutex::new(Ok(picked)),
+            arms: Mutex::new(Ok(())),
+            standing: Mutex::new(Standing::Running),
+            during_arm: Mutex::new(None),
+        }
+    }
+
+    pub fn said(&self) -> Vec<String> {
+        self.log.locked().clone()
+    }
+
+    pub fn stands(&self, standing: Standing) {
+        *self.standing.locked() = standing;
+    }
+}
+
+impl Platform for Machine {
+    fn call(&self, request: &Value) -> Value {
+        self.log.locked().push(format!("call {}", request["op"].as_str().unwrap_or("?")));
+        (self.mac)(request)
+    }
+
+    fn pick(&self, window: u32) -> Result<Picked, String> {
+        self.log.locked().push(format!("pick {window}"));
+        self.picks.locked().clone()
+    }
+
+    fn arm(&self, thread: &str, lease: &str, _picked: &Picked, acts: bool, seconds: u64) -> Result<(), String> {
+        self.log.locked().push(format!("arm {thread} {lease} acts={acts} seconds={seconds}"));
+        let hook = self.during_arm.locked().clone();
+        if let Some(hook) = hook {
+            hook();
+        }
+        self.arms.locked().clone()
+    }
+
+    fn disarm(&self) {
+        self.log.locked().push("disarm".to_string());
+    }
+
+    fn revoke(&self) {
+        self.log.locked().push("revoke".to_string());
+    }
+
+    fn allow_resume(&self) {
+        self.log.locked().push("allow_resume".to_string());
+    }
+
+    fn standing(&self) -> Standing {
+        *self.standing.locked()
+    }
+}
+
+/// What the agent's adapter was handed by the host for a call of the tool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Handed {
+    pub thread: String,
+    pub lease: String,
+    pub window: Option<String>,
+    pub generation: String,
+}
+
+/// The agent's adapter: it keeps what it was told, and answers a call by writing the host's words into what the agent said and asking the door it was connected to.
+pub struct Port {
+    pub log: Mutex<Vec<String>>,
+    /// What `bind` says.
+    pub binds: Mutex<Result<(), String>>,
+    pub handed: Mutex<Vec<Handed>>,
+    door: OnceLock<Arc<Door>>,
+}
+
+impl Port {
+    pub fn new() -> Port {
+        Port { log: Mutex::new(Vec::new()), binds: Mutex::new(Ok(())), handed: Mutex::new(Vec::new()), door: OnceLock::new() }
+    }
+
+    pub fn said(&self) -> Vec<String> {
+        self.log.locked().clone()
+    }
+}
+
+impl AgentPort for Port {
+    fn connect(&self, door: Arc<Door>) {
+        self.log.locked().push("connect".to_string());
+        let _ = self.door.set(door);
+    }
+
+    fn bind(&self, thread: &str, agent: &str, _initialize: &Value, a_person_is_at_it: bool) -> Result<(), String> {
+        self.log.locked().push(format!("bind {thread} {agent} {}", if a_person_is_at_it { "person" } else { "bot" }));
+        self.binds.locked().clone()
+    }
+
+    fn unbind(&self, thread: &str) {
+        self.log.locked().push(format!("unbind {thread}"));
+    }
+
+    fn tool(&self) -> Value {
+        json!({ "name": "screen_attended" })
+    }
+
+    fn call(&self, thread: &str, lease: &str, window: Option<&str>, generation: &str, arguments: &Value) -> Value {
+        let handed = Handed { thread: thread.to_string(), lease: lease.to_string(), window: window.map(str::to_string), generation: generation.to_string() };
+        self.handed.locked().push(handed);
+        let mut request = arguments.clone();
+        request["v"] = json!(1);
+        request["thread"] = json!(thread);
+        request["lease"] = json!(lease);
+        request["generation"] = json!(generation);
+        if let Some(window) = window {
+            request["window"] = json!(window);
+        }
+        let answer = match self.door.get() {
+            Some(door) => door.ask(&request),
+            None => json!({ "ok": false, "reason": "not connected" }),
+        };
+        json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": answer["ok"] != true })
+    }
+}

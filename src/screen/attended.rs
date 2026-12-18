@@ -112,7 +112,10 @@
 //!   installed there are no ears, and nothing is changed;
 //! - the person's hands: `signal(Signal)` from the monitors of the native layers; `grant`, `resume`, `approve` and `decline` from the strip, which are the person's alone;
 //! - the strip: `subscribe(listener)` for `Event`s, `state(thread)` for what to draw when it opens, and `State::apply` to keep it up to date;
-//! - the Threads: `thread_began` and `thread_ended`, from the window that owns them.
+//! - the Threads: `thread_began` and `thread_ended`, from the window that owns them;
+//! - the joined host: `Live` builds all of the above over a platform's adapter and an agent's adapter (two small traits), opens a Thread's door and binds its agent, and keeps the
+//!   order of what the pieces cannot do alone; it opens only for the person's own switch and a checked policy. `Door` and `Mac` are the two translations it joins: the agent
+//!   adapter's words into the controller's, and the controller's into the Mac adapter's.
 //!
 //! ## What a risky action needs
 //!
@@ -147,12 +150,16 @@ mod budget;
 mod control;
 mod ears;
 mod lease;
+mod link;
+mod live;
 mod route;
 mod state;
 #[cfg(test)]
 pub mod fake;
 #[cfg(test)]
 pub mod rig;
+#[cfg(test)]
+pub mod stand_in;
 #[cfg(test)]
 mod approval_tests;
 #[cfg(test)]
@@ -167,6 +174,8 @@ mod ears_tests;
 mod garbage_tests;
 #[cfg(test)]
 mod lifetime_tests;
+#[cfg(test)]
+mod live_tests;
 #[cfg(test)]
 mod replay_tests;
 #[cfg(test)]
@@ -185,6 +194,8 @@ pub use budget::{MOST_IMAGE_BYTES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Stats};
 pub use control::{Controller, DOUBLE_ESC_MS, Grant, Heard, Mic, Signal};
 pub use ears::{Ears, Hearing, Told, thread_name};
 pub use lease::{Ended, Pause};
+pub use link::{Door, Mac, Picked};
+pub use live::{AgentPort, Consent, Live, PausedBy, Platform, Standing};
 pub use route::{Event, Rect, Target};
 pub use state::{Asking, Doing, Lent, State};
 

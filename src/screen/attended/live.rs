@@ -1,0 +1,258 @@
+//! The host's one assembly of attended window control: the controller, the agent's door and the platform's backend, joined, and the flows that the Threads' lives
+//! and the person's presses need of them.
+//!
+//! Nothing is open until the host opens it, and it opens only for what the person did and what was checked: their own switch (`Consent`), a policy that guards what
+//! is done to a window, and the guard of Cursio's own window, which has to say that it knows Cursio's own window before anything else is built. A host that has none of
+//! these gets a refusal and nothing is installed, so everything stays closed. The agent's adapter and the platform's adapter are reached through two small traits
+//! (`AgentPort`, `Platform`), so that this holds no other module's types and is tested whole with stand-ins that touch no window.
+//!
+//! The order of things that the pieces cannot do for themselves is kept here, and nowhere else:
+//! - a yes is a pick, then a lease, then the platform armed with the lease's id: the controller looks at the window before it lends it, and the platform looks only
+//!   at a lease that is armed, which needs the controller's id (`share`);
+//! - the platform's word that the person's hands or another window took the lease back goes into the controller as a signal (`poll`), and the controller's word
+//!   that it holds back or lets go goes to the platform as a call, so that neither believes the lease is live when the other does not;
+//! - the person's go-on lets one resume through the platform before the controller asks for it (`go_on`), and a stop lets go of the platform at once, before the
+//!   controller tells it (`take_back`);
+//! - a Thread's tool is offered only where the Thread is bound and the lease's own facts are put into every call (`call`): the agent says what to do and never which
+//!   Thread, lease, window or generation it is.
+//!
+//! Some of these wait for a request that is being served on the platform (`share`, `take_back`, `thread_ended`, `go_on`, and `poll` when it ends or holds a lease): a host calls
+//! them off its interface thread.
+//!
+//! What a host still joins, so that nothing here runs until it does: the platform and the agent's adapter of the system it runs on; `open` once the setting is read and a policy
+//! that was checked is at hand; `thread_began` and `thread_ended` as Threads come and go; `share`, `take_back` and `go_on` from the person's presses and `poll` from a tick; the
+//! mark over the element that is meant, which the platform draws from its own word of where it is; and the tool, listed to a Thread that `offers` it and answered with `call`.
+
+use super::{Adapter, Authority, Code, Controller, Door, Grant, Mac, Picked, Refusal, Scope, Signal, install};
+use crate::unpoisoned::Locked as _;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+
+/// The person's own switch for window control. It exists only where they switched it on.
+#[derive(Clone, Copy, Debug)]
+pub struct Consent(());
+
+impl Consent {
+    /// A setting that is on gives consent; one that is off, or was never read, gives none.
+    pub fn when(switched_on: bool) -> Option<Consent> {
+        switched_on.then_some(Consent(()))
+    }
+}
+
+/// Where the platform says the lease stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    Idle,
+    Running,
+    Paused(PausedBy),
+    Revoked,
+}
+
+/// Who held the platform's lease back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PausedBy {
+    /// The agent or the host asked for it: a question for the person, for one.
+    Asked,
+    /// The person used the mouse or the keyboard.
+    Manual,
+    /// The window is no longer in front.
+    Focus,
+}
+
+/// The platform's adapter as the host drives it: its door, and the host's side of it that nothing in a request can reach.
+pub trait Platform: Send + Sync {
+    /// The adapter's door: one request of boundary version 1 in, one answer out.
+    fn call(&self, request: &Value) -> Value;
+
+    /// Binds the window that the person picked, by the system's number for it, and says what it is.
+    fn pick(&self, window: u32) -> Result<Picked, String>;
+
+    /// The person's yes, for this lease and this window: nothing is served before it, and only a lease that was told it may act acts.
+    fn arm(&self, thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Result<(), String>;
+
+    /// The end of the lease, whatever is being served.
+    fn disarm(&self);
+
+    /// The person takes the lease back for good. It never waits.
+    fn revoke(&self);
+
+    /// The person said go on after a pause: one resume goes through.
+    fn allow_resume(&self);
+
+    fn standing(&self) -> Standing;
+}
+
+/// The agent's adapter as the host drives it.
+pub trait AgentPort: Send + Sync {
+    /// From now on the adapter asks `door` for what the window does.
+    fn connect(&self, door: Arc<Door>);
+
+    /// Binds a Thread: the key of its agent's card, what that agent said when it started, and whether a person is at the Thread.
+    fn bind(&self, thread: &str, agent: &str, initialize: &Value, a_person_is_at_it: bool) -> Result<(), String>;
+
+    fn unbind(&self, thread: &str);
+
+    /// The tool as an MCP server lists it.
+    fn tool(&self) -> Value;
+
+    /// One call of the tool, with what the host knows of the lease (the window is none for a display) and what the agent said.
+    fn call(&self, thread: &str, lease: &str, window: Option<&str>, generation: &str, arguments: &Value) -> Value;
+}
+
+/// The assembly, open.
+pub struct Live {
+    controller: Arc<Controller>,
+    door: Arc<Door>,
+    mac: Arc<Mac>,
+    platform: Arc<dyn Platform>,
+    agent: Arc<dyn AgentPort>,
+    /// The Threads that this bound, and so the ones that are offered the tool.
+    bound: Mutex<HashSet<String>>,
+    /// A yes in the making: the controller has the lease and the platform is not yet armed, which a look at the platform's word must not take for a lease that ended.
+    making: Mutex<()>,
+}
+
+impl Live {
+    /// Opens it, or says why not. The one controller of the process is built, handed to `install`, and the agent's adapter is connected to its door; if any
+    /// of what is needed is missing nothing is built.
+    pub fn open(
+        consent: Option<Consent>,
+        policy: Option<Arc<dyn Adapter>>,
+        platform: Arc<dyn Platform>,
+        agent: Arc<dyn AgentPort>,
+    ) -> Result<Arc<Live>, Refusal> {
+        let closed = |why: &str| Err(Refusal::new(Code::NotConnected, why));
+        if consent.is_none() {
+            return closed("the person has not switched window control on");
+        }
+        let Some(policy) = policy else { return closed("there is no policy to guard what is done to a window") };
+        if !crate::screen::is_cursio_name_or_bundle("Cursio", None) {
+            return closed("the guard of Cursio's own window does not know it");
+        }
+        let mac = Arc::new(Mac::new({
+            let platform = platform.clone();
+            move |request: &Value| platform.call(request)
+        }));
+        let controller = Arc::new(Controller::new(mac.clone()).with_guard(policy));
+        install(controller.clone()).map_err(|_| Refusal::new(Code::Busy, "window control is already open"))?;
+        let door = Arc::new(Door::new(controller.clone()));
+        agent.connect(door.clone());
+        Ok(Arc::new(Live { controller, door, mac, platform, agent, bound: Mutex::new(HashSet::new()), making: Mutex::new(()) }))
+    }
+
+    /// The controller, for what the window shows of the share and for the person's own answers to a question.
+    pub fn controller(&self) -> &Arc<Controller> {
+        &self.controller
+    }
+
+    // ---- the Threads --------------------------------------------------------------------------------------------------------
+
+    /// A Thread begins: it is open for a lease, its agent's adapter is bound to it, and a person is at it or nobody is (an Automation, or an agent that another
+    /// agent started, which looks and prepares and never acts). A Thread whose agent cannot be bound is not open.
+    pub fn thread_began(&self, thread: &str, agent: &str, initialize: &Value, a_person_is_at_it: bool) -> Result<(), Refusal> {
+        self.controller.thread_began(thread)?;
+        if let Err(why) = self.agent.bind(thread, agent, initialize, a_person_is_at_it) {
+            self.controller.thread_ended(thread);
+            return Err(Refusal::new(Code::Failed, why));
+        }
+        self.door.bind(thread, a_person_is_at_it);
+        self.bound.locked().insert(thread.to_string());
+        Ok(())
+    }
+
+    /// A Thread ends, or its agent is switched: nothing is offered to it, its lease ends with it, and the platform is let go of.
+    pub fn thread_ended(&self, thread: &str) {
+        self.bound.locked().remove(thread);
+        self.door.unbind(thread);
+        self.agent.unbind(thread);
+        if self.controller.lease_of(thread).is_some() {
+            self.platform.disarm();
+            self.mac.forget();
+        }
+        self.controller.thread_ended(thread);
+    }
+
+    // ---- the person ---------------------------------------------------------------------------------------------------------
+
+    /// The person's yes: `thread` may look at the window numbered `window`, and work it with `Authority::Do`, for `ttl_ms`.
+    pub fn share(&self, thread: &str, window: u32, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
+        let _making = self.making.locked();
+        if self.controller.lent_to_another(thread) {
+            return Err(Refusal::new(Code::Busy, "another Thread is using the screen: stop it first"));
+        }
+        let picked = self.platform.pick(window).map_err(|why| Refusal::new(Code::Failed, why))?;
+        self.mac.pick(picked.clone());
+        let lent = self
+            .controller
+            .grant(thread, &picked.window, Scope::Window, authority, ttl_ms)
+            .and_then(|grant| self.controller.lease_facts(thread).map(|facts| (grant, facts)).ok_or_else(|| Refusal::new(Code::NoLease, "the lease ended at once")));
+        let (grant, facts) = match lent {
+            Ok(lent) => lent,
+            Err(refusal) => {
+                self.mac.forget();
+                return Err(refusal);
+            }
+        };
+        let seconds = facts.left_ms.div_ceil(1000).max(1);
+        if let Err(why) = self.platform.arm(thread, &grant.lease, &picked, authority == Authority::Do, seconds) {
+            self.controller.signal(Signal::Stop);
+            self.mac.forget();
+            return Err(Refusal::new(Code::Failed, why));
+        }
+        Ok(grant)
+    }
+
+    /// The person's stop: the platform lets go at once, then the controller ends the lease and the platform is told.
+    pub fn take_back(&self) {
+        self.platform.revoke();
+        self.controller.signal(Signal::Stop);
+    }
+
+    /// The person's go on, after the lease was held back: the platform lets one resume through, then the controller asks for it.
+    pub fn go_on(&self, thread: &str) -> Result<(), Refusal> {
+        self.platform.allow_resume();
+        self.controller.resume(thread)
+    }
+
+    /// Takes the platform's word of the lease into the controller's. It is called often, from wherever the host ticks: what changes nothing costs nothing.
+    pub fn poll(&self) {
+        let Ok(_making) = self.making.try_lock() else { return };
+        match self.platform.standing() {
+            Standing::Paused(PausedBy::Manual) => self.controller.signal(Signal::ManualInput),
+            Standing::Paused(PausedBy::Focus) => self.controller.signal(Signal::FocusLost),
+            Standing::Revoked | Standing::Idle => self.controller.signal(Signal::Stop),
+            Standing::Paused(PausedBy::Asked) | Standing::Running => false,
+        };
+    }
+
+    // ---- the agent ----------------------------------------------------------------------------------------------------------
+
+    /// Whether the tool is offered to this Thread: it is bound, and the assembly is open.
+    pub fn offers(&self, thread: &str) -> bool {
+        self.bound.locked().contains(thread)
+    }
+
+    /// The tool, as an MCP server lists it for a Thread that is offered it.
+    pub fn tool(&self) -> Value {
+        self.agent.tool()
+    }
+
+    /// One call of the tool by the agent of `thread`, answered as the tool is: the host's own words for the lease are put in, and an agent that has none is told so.
+    pub fn call(&self, thread: &str, arguments: &Value) -> Value {
+        if !self.offers(thread) {
+            return refused(Code::NotConnected, "window control is not offered to this Thread");
+        }
+        let Some(facts) = self.controller.lease_facts(thread) else {
+            return refused(Code::NoLease, "no window is lent to this Thread: ask the person to share one, and look when they have");
+        };
+        let window = (facts.scope == Scope::Window).then_some(facts.window.as_str());
+        self.agent.call(thread, &facts.id, window, &facts.generation, arguments)
+    }
+}
+
+/// A call of the tool that was not made: the answer is the one a refused call has.
+fn refused(code: Code, reason: &str) -> Value {
+    let answer = json!({ "ok": false, "reason": reason, "evidence": { "code": code.word() } });
+    json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": true })
+}

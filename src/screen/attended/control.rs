@@ -19,7 +19,7 @@ use super::lease::{Desk, Ended, Lease, Pause, Seen};
 use super::route::{Event, Intent, Target};
 use super::state::{Asking, Lent, State};
 use super::{
-    Action, Adapter, Asker, Authority, Caller, Code, HOST_KEY, Host, Op, Refusal, Request, Response, Scope, Selector, Step, forwarded,
+    Action, Adapter, Asker, Authority, Caller, Code, HOST_KEY, Host, LeaseFacts, Op, Refusal, Request, Response, Scope, Selector, Step, forwarded,
 };
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
@@ -311,6 +311,31 @@ impl Controller {
         };
         self.flush();
         held
+    }
+
+    /// What the lease of `thread` says of itself, as an adapter is told of it: none where the Thread holds no lease. The host puts these into what it asks an agent's
+    /// adapter for, so that the agent never says them.
+    pub fn lease_facts(&self, thread: &str) -> Option<LeaseFacts> {
+        let now = self.now();
+        let facts = {
+            let mut desk = self.desk.locked();
+            desk.expire(now);
+            desk.lease.as_ref().filter(|lease| lease.thread == thread).map(|lease| lease.facts(now))
+        };
+        self.flush();
+        facts
+    }
+
+    /// Whether the screen is another Thread's: a lease of a Thread that is not `thread` is in force. The host asks before it binds a window for a Thread, so that
+    /// the window another Thread is working is never disturbed by a yes that the controller would refuse.
+    pub fn lent_to_another(&self, thread: &str) -> bool {
+        let busy = {
+            let mut desk = self.desk.locked();
+            desk.expire(self.now());
+            desk.lease.as_ref().is_some_and(|lease| lease.thread != thread)
+        };
+        self.flush();
+        busy
     }
 
     // ---- the agent's side: untrusted words, with the host beside them ------------------------------------------------------
