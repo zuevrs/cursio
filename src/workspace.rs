@@ -1606,6 +1606,8 @@ mod assistants_like_tests;
 mod assistant_allow_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod assistant_models_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod assistant_recovery_tests;
 // The work that an assistant hands to another agent: the preview a person says yes to, the Thread it is begun in and the result that comes back (`delegate.rs`).
 mod delegate;
 // What an assistant keeps in mind and what it did in the background, on a card.

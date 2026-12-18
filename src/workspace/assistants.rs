@@ -42,6 +42,15 @@ struct Pending {
     who: Identity,
 }
 
+impl Pending {
+    /// Whether the tie that the Thread waits for could still be made, as `Store::bind` asks it: the assistant is in use, talks with the agent that the Thread was begun with and is allowed in its
+    /// Project. A Thread that was begun before the assistant was changed to another agent, or before a Project was taken back from it, is a Thread like any other: it is not said to be the
+    /// assistant's, and a press on the assistant does not go to it.
+    fn still_holds(&self, one: &Assistant) -> bool {
+        one.is_active() && one.seat_for(Part::Talks).agent == self.who.agent && one.allowed.iter().any(|allowed| allowed.project == self.cleared.project)
+    }
+}
+
 /// What a press on an assistant comes to (`assistant_act`).
 pub(super) enum Act {
     /// The Thread in front is the assistant's: the press goes back to the place before it.
@@ -308,7 +317,10 @@ impl Workspace {
             let whose = terminal
                 .session()
                 .and_then(|session| by_conversation.get(session).copied())
-                .or_else(|| self.assistants.pending.iter().find(|waiting| waiting.pane == *pane_id).map(|waiting| &waiting.id));
+                .or_else(|| {
+                    let waiting = self.assistants.pending.iter().find(|waiting| waiting.pane == *pane_id)?;
+                    snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one)).map(|_| &waiting.id)
+                });
             let Some(whose) = whose else { continue };
             let pulse = pulse_of(pane, terminal);
             let slot = said.entry(whose.clone()).or_insert(Pulse::Quiet);
@@ -356,7 +368,10 @@ impl Workspace {
                 .find(|one| one.bindings.iter().any(|binding| binding.is_active() && binding.conversation.as_deref() == Some(session.as_str())))
                 .map(|one| one.id.clone())
         });
-        tied.or_else(|| self.assistants.pending.iter().find(|waiting| waiting.pane == pane).map(|waiting| waiting.id.clone()))
+        tied.or_else(|| {
+            let waiting = self.assistants.pending.iter().find(|waiting| waiting.pane == pane)?;
+            snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one)).map(|one| one.id.clone())
+        })
     }
 
     /// Whose Thread `pane` is, where it is an assistant's: the assistant's name and the Project the Thread works in, for the line over the Thread and the words of its empty field
@@ -436,8 +451,13 @@ impl Workspace {
             return Act::Restore { id, revision: one.revision };
         }
         let Some(folder) = self.assistant_folder(&one, cx) else { return Act::Allow(id) };
-        // A Thread that was begun for it and has not said its conversation yet is the one that opens: a second press does not begin another agent.
-        if let Some(waiting) = self.assistants.pending.iter().find(|waiting| waiting.id == id && self.panes.contains_key(&waiting.pane)) {
+        // A Thread that was begun for it, in this Project and with the agent that it talks with, and has not said its conversation yet is the one that opens: a second press does not begin another
+        // agent. One that was begun in another Project, or before the assistant was given another agent, is not the Thread that it has here.
+        let project = one.allowed.iter().find(|allowed| Path::new(&allowed.root) == folder.as_path()).map(|allowed| &allowed.project);
+        let waiting = self.assistants.pending.iter().find(|waiting| {
+            waiting.id == id && Some(&waiting.cleared.project) == project && waiting.still_holds(&one) && self.panes.contains_key(&waiting.pane)
+        });
+        if let Some(waiting) = waiting {
             return Act::Front(waiting.pane);
         }
         let key = one.seat_for(Part::Talks).agent.clone();
