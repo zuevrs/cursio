@@ -2042,6 +2042,14 @@ mod mac {
         tree::mac::press_element(window, path)
     }
 
+    pub fn press_element_if(
+        window: &Window,
+        path: &[usize],
+        meant: &dyn Fn(&tree::mac::Found) -> bool,
+    ) -> Result<tree::mac::Pressed, String> {
+        tree::mac::press_element_if(window, path, meant)
+    }
+
     fn source() -> Result<CGEventSource, String> {
         CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|()| "the system gives no source of events".to_string())
     }

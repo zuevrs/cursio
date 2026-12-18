@@ -560,4 +560,60 @@ pub mod mac {
             Err(format!("AXPress failed on window {} (AXError {err})", window.id))
         }
     }
+
+    /// What is found at the end of a path in a window, as it stands when it is read: the number and the place of the window when it names them,
+    /// and the element, read for what tells one element from another (its kind, its names and its place) and for nothing more.
+    #[derive(Clone, Debug)]
+    pub struct Found {
+        pub window_number: Option<i64>,
+        pub window_frame: Option<(f64, f64, f64, f64)>,
+        pub element: AxNode,
+    }
+
+    /// What came of a press that is made only on the element that was meant.
+    #[derive(Debug, PartialEq)]
+    pub enum Pressed {
+        Done,
+        /// What stands there is not the one that was meant, so nothing was pressed.
+        Another,
+    }
+
+    /// What tells an element from another and no more of it: no value, no children and no actions are read.
+    fn read_identity(element: AXUIElementRef) -> AxNode {
+        AxNode {
+            role: attr_string(element, "AXRole").unwrap_or_else(|| "AXUnknown".to_string()),
+            subrole: attr_string(element, "AXSubrole"),
+            title: attr_string(element, "AXTitle").unwrap_or_default(),
+            description: attr_string(element, "AXDescription").unwrap_or_default(),
+            frame: attr_frame(element),
+            ..AxNode::default()
+        }
+    }
+
+    /// Presses the element at the end of `path`, but only if `meant` says that what is found there now is the one that was meant. The window and
+    /// the element are found again by this call, as `press_element` finds them, and the press is made on the very element that `meant` was shown:
+    /// nothing is looked up between the two, so that what changed since an earlier look is not pressed in the place of what was looked at.
+    pub fn press_element_if(window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String> {
+        let ax_win = find_ax_window(window)?;
+        let window_number = attr_number(ax_win.as_CFTypeRef() as AXUIElementRef, "AXWindowNumber");
+        let window_frame = attr_frame(ax_win.as_CFTypeRef() as AXUIElementRef);
+        let mut current = ax_win;
+        for &idx in path {
+            let children = attr_children(current.as_CFTypeRef() as AXUIElementRef);
+            current = children.into_iter().nth(idx).ok_or_else(|| {
+                format!("the element is stale: window {} changed since `cursio screen tree` was run", window.id)
+            })?;
+        }
+        let element = current.as_CFTypeRef() as AXUIElementRef;
+        if !meant(&Found { window_number, window_frame, element: read_identity(element) }) {
+            return Ok(Pressed::Another);
+        }
+        let action = CFString::from_static_string("AXPress");
+        let err = unsafe { AXUIElementPerformAction(element, action.as_concrete_TypeRef()) };
+        if err == K_AX_ERROR_SUCCESS {
+            Ok(Pressed::Done)
+        } else {
+            Err(format!("AXPress failed on window {} (AXError {err})", window.id))
+        }
+    }
 }

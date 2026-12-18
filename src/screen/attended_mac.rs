@@ -24,7 +24,9 @@
 //!
 //! An action is sent only after one more look, at the screen as it is at that moment: the window has the keyboard (one that lost it
 //! pauses the lease), is on the screen and has not moved; the screens are those of the look, each with a scale that is known; and what a
-//! person would look at to see the element shows this window and no other.
+//! person would look at to see the element shows this window and no other. The press itself then finds the window and the element again and
+//! judges what it finds before it presses: a path only says where to look, and a window that closed or a list that was laid out again would
+//! leave another thing at the end of it.
 //!
 //! What is read has to be the window's own: its elements lie in its frame, and a window that has a twin (the same app, title and place)
 //! is not worked on, since the system could not tell which of the two is meant. `show` only says where an element is (`highlight`), for
@@ -46,6 +48,7 @@
 //! For the host: `state`, `revoke`, `highlight`, `allow_resume` and `permissions` never wait for a request that is being served, so an
 //! interface thread may call them on every frame; `bind`, `arm` and `disarm` do wait, so they are called off it.
 
+use super::tree::mac::{Found, Pressed};
 use super::tree::{AxNode, MOST_ELEMENT_TEXT, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, TreeRef, TreeSnapshot, build_outline};
 use super::{Front, OWN_WINDOW_REFUSAL, Window, is_cursio_window, one_line, platform};
 use serde_json::{Value, json};
@@ -1618,6 +1621,32 @@ fn places(frame: (f64, f64, f64, f64)) -> Option<[(f64, f64); 5]> {
     Some([at(0.5, 0.5), at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)])
 }
 
+/// Whether the window that the platform found for the press is the one that was approved. One that names its number is the window with that
+/// number and no other; one that does not is told by where it is. The platform takes the nearest window of the app when the one it is asked for
+/// is gone, so that a window that closed would leave its place in the app to the next.
+fn is_the_window(window: &Window, number: Option<i64>, frame: Option<(f64, f64, f64, f64)>) -> bool {
+    match number {
+        Some(number) => number == i64::from(window.id),
+        None => frame.is_some_and(|(x, y, width, height)| {
+            let near = |a: f64, b: f64| (a - b).abs() <= 2.0;
+            near(x, window.x) && near(y, window.y) && near(width, window.width) && near(height, window.height)
+        }),
+    }
+}
+
+/// Whether the element found at the end of the path is the one that was looked at: the same kind, the same name and the same place, to within
+/// half a point. Its number among its neighbours says nothing, since a list that was laid out again puts another element at the same one. A
+/// password field is never the one.
+fn is_the_element(entry: &TreeRef, found: &AxNode) -> bool {
+    let role = if found.role.trim().is_empty() { "AXUnknown" } else { found.role.trim() };
+    let same_place = match (entry.frame, found.frame) {
+        (Some(was), Some(now)) => [(was.0, now.0), (was.1, now.1), (was.2, now.2), (was.3, now.3)].iter().all(|(a, b)| (a - b).abs() <= 0.5),
+        (None, None) => true,
+        _ => false,
+    };
+    role == entry.role && found.label() == entry.label && !found.is_secure() && same_place
+}
+
 /// The last look before an action is sent, at the screen as it is then: the element can be seen (`seeable`) and its window has the
 /// keyboard. A window that lost the keyboard pauses the lease, since the person or something else took it and going on is the person's
 /// to say; every other thing is a refusal, and the next look is a new one.
@@ -1746,7 +1775,13 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
     if !interlock.unchanged_since(epoch) {
         return Err(Refusal::Interrupted);
     }
-    mac.press(&window, &entry.path).map_err(Refusal::Platform)?;
+    // The press finds the window and the element again, and what it finds is judged there, in the same moment, by what was looked at: a window
+    // that closed leaves the app's next window to be taken for it, and a list that was laid out again puts another element at the end of the
+    // same path. What is found is not told to the agent or written down.
+    let meant = |found: &Found| is_the_window(&window, found.window_number, found.window_frame) && is_the_element(entry, &found.element);
+    if mac.press(&window, &entry.path, &meant).map_err(Refusal::Platform)? == Pressed::Another {
+        return Err(Refusal::Stale);
+    }
     session.ran.record(&armed.grant.thread, armed.identity);
     Ok(done(
         None,
@@ -1821,7 +1856,9 @@ trait Mac {
     /// When the process began, in microseconds since 1970, or `None` if it cannot be asked (it is gone, or not let be asked).
     fn started(&self, pid: i32) -> Option<u64>;
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String>;
-    fn press(&mut self, window: &Window, path: &[usize]) -> Result<(), String>;
+    /// Presses the element at the end of `path` in the window, but only if `meant` says that what is found there at that moment is the one
+    /// that was looked at: a path says where to look, and nothing says that what stands at its end now is what stood there before.
+    fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String>;
     /// Whether macOS has let this record the screen (Screen Recording). Asking for it is the host's, never this module's.
     fn can_record(&self) -> bool;
     /// A folder for pictures that only the person who runs this can open, made if it is not there.
@@ -1869,8 +1906,8 @@ impl Mac for RealMac {
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
         platform::tree(window, depth)
     }
-    fn press(&mut self, window: &Window, path: &[usize]) -> Result<(), String> {
-        platform::press_element(window, path)
+    fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String> {
+        platform::press_element_if(window, path, meant)
     }
     fn can_record(&self) -> bool {
         platform::can_record()
@@ -2176,6 +2213,9 @@ mod tests {
     /// When the made-up process began (the 14th of November 2023), in microseconds since 1970.
     const FIXTURE_STARTED: u64 = 1_700_000_000_000_000;
 
+    /// A change of the made-up app that a test lets happen at a moment of its choosing.
+    type Change = Box<dyn FnOnce(&mut Fixture)>;
+
     /// A window of an app that does not exist, with a small form in it, and a record of what was done to it.
     struct Fixture {
         own_pid: i32,
@@ -2218,6 +2258,12 @@ mod tests {
         watching: std::cell::Cell<bool>,
         watches: std::cell::Cell<usize>,
         unwatches: std::cell::Cell<usize>,
+        /// Whether the app names its windows by number (`AXWindowNumber`); when it does not, the platform finds one by title and place.
+        ax_numbers: bool,
+        /// What was really pressed: the window whose tree was walked, and the kind and the name of the element that stood at the end of the path.
+        pressed_objects: Vec<(u32, String, String)>,
+        /// A change in the app that comes after the last check and before the press, which is when the platform walks the path again.
+        after_the_last_check: Option<Change>,
     }
 
     /// Gives each fixture a folder of its own for pictures.
@@ -2312,6 +2358,9 @@ mod tests {
                 watching: std::cell::Cell::new(false),
                 watches: std::cell::Cell::new(0),
                 unwatches: std::cell::Cell::new(0),
+                ax_numbers: true,
+                pressed_objects: Vec::new(),
+                after_the_last_check: None,
             }
         }
 
@@ -2356,6 +2405,41 @@ mod tests {
             let (x, y, width, height) = at;
             let cover = Window { id, pid: 8000 + id as i32, app: "Cover App".into(), title: String::new(), alpha, x, y, width, height, ..first };
             self.windows.insert(0, cover);
+        }
+
+        /// Another window of the same app (the same process) with the same form, under the title that the test gives it and `x` points to
+        /// the right of the first.
+        fn add_window_of_the_app(&mut self, id: u32, title: &str, x: f64) {
+            let first = self.windows[0].clone();
+            self.windows.push(Window { id, title: title.into(), x: first.x + x, ..first });
+            let mut tree = form();
+            shift(&mut tree, x);
+            self.trees.insert(id, tree);
+        }
+
+        /// The window of the app that the platform takes for `asked` when it is asked for one: the one that has its number where the app gives
+        /// numbers, else the nearest by title and place, and always some window when the app has any, since it has no way of saying that the
+        /// one asked for is gone (`find_ax_window` takes the best of what is left, whatever it scores).
+        fn ax_window(&self, asked: &Window) -> Option<Window> {
+            let of_the_app: Vec<&Window> = self.windows.iter().filter(|one| one.pid == asked.pid).collect();
+            if self.ax_numbers
+                && let Some(exact) = of_the_app.iter().find(|one| one.id == asked.id)
+            {
+                return Some((*exact).clone());
+            }
+            let near = |a: f64, b: f64| (a - b).abs() <= 2.0;
+            let score = |one: &Window| {
+                u32::from(!asked.title.is_empty() && one.title == asked.title) * 4
+                    + u32::from(near(one.x, asked.x) && near(one.y, asked.y)) * 3
+                    + u32::from(near(one.width, asked.width) && near(one.height, asked.height)) * 2
+            };
+            let mut best: Option<(u32, &Window)> = None;
+            for one in of_the_app {
+                if best.is_none_or(|(most, _)| score(one) > most) {
+                    best = Some((score(one), one));
+                }
+            }
+            best.map(|(_, one)| one.clone())
         }
 
         /// Another made-up window with the same form, of another process (a rebuilt app, say), put behind the first.
@@ -2407,9 +2491,33 @@ mod tests {
             self.read_ids.borrow_mut().push(window.id);
             self.trees.get(&window.id).cloned().ok_or_else(|| "no accessible windows".to_string())
         }
-        fn press(&mut self, window: &Window, path: &[usize]) -> Result<(), String> {
+        fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String> {
+            // As the platform does it: the window is found again, the path is walked in it, what stands at its end is shown to `meant`, and if that
+            // says yes it is pressed.
+            let at = self.ax_window(window).ok_or_else(|| format!("{} has no accessible windows", window.app))?;
+            let node = self.trees.get(&at.id).and_then(|roots| node_at(roots, path)).ok_or_else(|| "the element is stale".to_string())?;
+            let found = Found {
+                window_number: self.ax_numbers.then_some(i64::from(at.id)),
+                window_frame: Some((at.x, at.y, at.width, at.height)),
+                element: AxNode {
+                    role: node.role.clone(),
+                    subrole: node.subrole.clone(),
+                    title: node.title.clone(),
+                    description: node.description.clone(),
+                    frame: node.frame,
+                    ..AxNode::default()
+                },
+            };
+            if !meant(&found) {
+                return Ok(Pressed::Another);
+            }
+            if !node.can_press {
+                return Err("AXPress failed".to_string());
+            }
+            let object = (at.id, node.role.clone(), node.label());
             self.pressed.push((window.id, path.to_vec()));
-            Ok(())
+            self.pressed_objects.push(object);
+            Ok(Pressed::Done)
         }
         fn can_record(&self) -> bool {
             self.record
@@ -2454,6 +2562,11 @@ mod tests {
                 && let Some(interlock) = &self.takes_back_at_note
             {
                 interlock.revoke();
+            }
+            if what.starts_with("attended press")
+                && let Some(change) = self.after_the_last_check.take()
+            {
+                change(self);
             }
             self.log.push(what.to_string());
         }
@@ -2877,8 +2990,8 @@ mod tests {
             fn tree(&self, _: &Window, _: usize) -> Result<Vec<AxNode>, String> {
                 panic!("a fault in the platform")
             }
-            fn press(&mut self, window: &Window, path: &[usize]) -> Result<(), String> {
-                self.0.press(window, path)
+            fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String> {
+                self.0.press(window, path, meant)
             }
             fn can_record(&self) -> bool {
                 self.0.can_record()
@@ -3386,7 +3499,8 @@ mod tests {
         // Of the platform it uses the list of windows, the app in front, the tree, the press of one element, and (for the pictures) the
         // permission, the capture and the shrinking of one: nothing that clicks at a place or types a key. The last three came with the
         // pictures. The three names of the listening (`watch`, `unwatch`, `watching`) in the list below came with the take-over: they hear the
-        // person and do nothing to the computer.
+        // person and do nothing to the computer. The press is `press_element_if`, which judges what it finds before it presses; the plain
+        // `press_element` of the command line is not used.
         let mut used: Vec<&str> = code
             .split("platform::")
             .skip(1)
@@ -3394,7 +3508,7 @@ mod tests {
             .collect();
         used.sort_unstable();
         used.dedup();
-        assert_eq!(used, ["can_control", "can_record", "capture", "front", "press_element", "resize", "tree", "windows"]);
+        assert_eq!(used, ["can_control", "can_record", "capture", "front", "press_element_if", "resize", "tree", "windows"]);
         // And what it is given to do with the computer is only this.
         let seam = code.split("trait Mac {").nth(1).and_then(|rest| rest.split("\n}\n").next()).expect("the seam of the platform");
         let mut names: Vec<&str> = seam
@@ -4217,5 +4331,176 @@ mod tests {
         assert_eq!(end(), Some(50_000), "its end is pushed out to the new lease's");
         assert!(listen::reuse(&going, 20_000));
         assert_eq!(end(), Some(50_000), "and never brought in: the lease that goes on is still served");
+    }
+
+    // ---- what is pressed is what was approved ---------------------------------------------------------------------------
+
+    /// The children of the group of the form: the text, the name, the password, then `Save`, `Remove` and two buttons called `More`.
+    fn the_group(fixture: &mut Fixture, window: u32) -> &mut Vec<AxNode> {
+        &mut fixture.trees.get_mut(&window).expect("the tree of the window")[0].children
+    }
+
+    /// What was wrong with one case, if anything: it was to be refused as stale and nothing was to be pressed anywhere.
+    fn wrong_with(what: &str, rig: &Rig, reply: &Value) -> Option<String> {
+        let pressed = &rig.fixture.pressed_objects;
+        (!pressed.is_empty() || code(reply) != "stale_frame").then(|| format!("{what}: answered `{}` and pressed {pressed:?}", code(reply)))
+    }
+
+    #[test]
+    fn an_element_that_became_another_after_the_last_check_is_not_pressed() {
+        // The path is the same and so is the place: only what stands there is another thing by now.
+        type Edit = fn(&mut AxNode);
+        let cases: [(&str, Edit); 3] = [
+            ("another name", |node| node.title = "Delete everything".into()),
+            ("another kind", |node| node.role = "AXCheckBox".into()),
+            ("another kind and name", |node| {
+                node.role = "AXPopUpButton".into();
+                node.title = "Delete everything".into();
+            }),
+        ];
+        let mut wrong = Vec::new();
+        for (what, change) in cases {
+            let mut rig = Rig::armed(true);
+            rig.fixture.after_the_last_check = Some(Box::new(move |fixture: &mut Fixture| change(&mut the_group(fixture, FIXTURE_WINDOW)[3])));
+            let reply = rig.act(json!({ "ref": 5 }));
+            wrong.extend(wrong_with(what, &rig, &reply));
+            if reply.to_string().contains("Delete everything") {
+                wrong.push(format!("{what}: what stands there now is told to the agent: {reply}"));
+            }
+            if state_of(&rig) != State::Running {
+                wrong.push(format!("{what}: the lease did not go on"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn siblings_that_trade_places_after_the_last_check_do_not_put_another_element_under_the_press() {
+        // What is meant is told by its kind, its name and its place, and not by its number among its neighbours.
+        let cases = [("a button of another name comes to its place", 5, (3, 5)), ("a button of the same name comes to its place", 7, (5, 6))];
+        let mut wrong = Vec::new();
+        for (what, meant, trade) in cases {
+            let mut rig = Rig::armed(true);
+            rig.fixture.after_the_last_check = Some(Box::new(move |fixture: &mut Fixture| the_group(fixture, FIXTURE_WINDOW).swap(trade.0, trade.1)));
+            let reply = rig.act(json!({ "ref": meant }));
+            wrong.extend(wrong_with(what, &rig, &reply));
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn a_window_that_closed_after_the_last_check_is_not_taken_for_another_window_of_the_app() {
+        // The platform has no way of saying that the window it is asked for is gone while the app has another: it takes the nearest.
+        // (what happens, whether the app names its windows, the title of another window of the app if there is one, whether that window
+        // has a button where the first one's was, whether the same window is opened again as a new one at the same place)
+        let cases = [
+            ("another window of an app that names its windows", true, Some("Fixture Window"), false, false),
+            ("another window of an app that does not", false, Some("Notes"), false, false),
+            ("another window of an app that does not, with a button where the first one's was", false, Some("Notes"), true, false),
+            ("the same window opened again as a new one", true, None, false, true),
+        ];
+        let mut wrong = Vec::new();
+        for (what, numbers, other, button_in_place, comes_back) in cases {
+            let mut rig = Rig::armed(true);
+            rig.fixture.ax_numbers = numbers;
+            if let Some(title) = other {
+                rig.fixture.add_window_of_the_app(42, title, 700.0);
+                if button_in_place {
+                    rig.fixture.trees.insert(42, form());
+                }
+            }
+            let old = rig.fixture.windows[0].clone();
+            rig.fixture.after_the_last_check = Some(Box::new(move |fixture: &mut Fixture| {
+                fixture.windows.retain(|window| window.id != FIXTURE_WINDOW);
+                fixture.trees.remove(&FIXTURE_WINDOW);
+                if comes_back {
+                    fixture.windows.push(Window { id: 43, ..old });
+                    fixture.trees.insert(43, form());
+                }
+            }));
+            let reply = rig.act(json!({ "ref": 5 }));
+            wrong.extend(wrong_with(what, &rig, &reply));
+            if !rig.fixture.pressed.is_empty() {
+                wrong.push(format!("{what}: a press was made"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn a_window_that_closed_with_no_other_window_of_the_app_left_is_refused_and_nothing_is_pressed() {
+        let mut rig = Rig::armed(true);
+        rig.fixture.after_the_last_check = Some(Box::new(|fixture: &mut Fixture| {
+            fixture.windows.clear();
+            fixture.trees.clear();
+        }));
+        let reply = rig.act(json!({ "ref": 5 }));
+        assert_eq!((reply["ok"].as_bool(), code(&reply)), (Some(false), "platform"), "{reply}");
+        assert!(rig.fixture.pressed_objects.is_empty() && rig.fixture.pressed.is_empty());
+    }
+
+    #[test]
+    fn what_did_not_change_is_pressed_once_and_what_changed_before_the_last_check_is_refused_as_ever() {
+        let mut rig = Rig::armed(true);
+        let reply = rig.act(json!({ "role": "AXButton", "label": "Save" }));
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(rig.fixture.pressed_objects, [(FIXTURE_WINDOW, "AXButton".to_string(), "Save".to_string())]);
+        assert_eq!(rig.fixture.pressed, [(FIXTURE_WINDOW, vec![0, 3])]);
+        // A change that came before the last check is not in the look that the agent has: the refusal that has always been given for it.
+        let mut rig = Rig::armed(true);
+        let frame = rig.frame();
+        the_group(&mut rig.fixture, FIXTURE_WINDOW)[3].title = "Delete everything".into();
+        let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+        let reply = rig.ask(request);
+        assert_eq!(code(&reply), "stale_frame", "{reply}");
+        assert!(rig.fixture.pressed_objects.is_empty());
+    }
+
+    #[test]
+    fn the_window_and_the_element_that_were_found_are_judged_by_number_kind_name_and_place() {
+        let window = Fixture::new().windows[0].clone();
+        let here = Some((window.x, window.y, window.width, window.height));
+        // A window that names its number is that number and no other, wherever it is; one that does not is told by where it is.
+        assert!(is_the_window(&window, Some(i64::from(window.id)), None));
+        assert!(!is_the_window(&window, Some(i64::from(window.id) + 1), here));
+        assert!(is_the_window(&window, None, here));
+        assert!(is_the_window(&window, None, here.map(|(x, y, width, height)| (x + 1.5, y, width, height - 1.0))));
+        assert!(!is_the_window(&window, None, here.map(|(x, y, width, height)| (x + 3.0, y, width, height))));
+        assert!(!is_the_window(&window, None, None));
+        // An element is the one that was looked at by its kind, its name and its place, to within half a point.
+        let place = (120.0, 240.0, 80.0, 28.0);
+        let entry = TreeRef { index: 5, path: vec![0, 3], role: "AXButton".into(), label: "Save".into(), frame: Some(place), can_press: true };
+        let found = button("Save", place);
+        assert!(is_the_element(&entry, &found));
+        assert!(is_the_element(&entry, &button("Save", (120.3, 240.0, 80.0, 28.4))));
+        assert!(!is_the_element(&entry, &button("Save", (121.0, 240.0, 80.0, 28.0))), "another place");
+        assert!(!is_the_element(&entry, &button("Delete", place)), "another name");
+        assert!(!is_the_element(&entry, &AxNode { role: "AXCheckBox".into(), ..found.clone() }), "another kind");
+        assert!(!is_the_element(&entry, &AxNode { frame: None, ..found.clone() }), "no place is not the place");
+        // A name that is given as a description is read as the look read it, and a kind that is not given is the unknown kind.
+        assert!(is_the_element(&entry, &AxNode { title: String::new(), description: " Save ".into(), ..found.clone() }));
+        let unknown = TreeRef { role: "AXUnknown".into(), ..entry.clone() };
+        assert!(is_the_element(&unknown, &AxNode { role: " ".into(), ..found.clone() }));
+        // A password field is never the one, even when it is what was looked at.
+        let secret = AxNode { role: "AXSecureTextField".into(), ..found };
+        assert!(!is_the_element(&TreeRef { role: "AXSecureTextField".into(), ..entry }, &secret));
+    }
+
+    #[test]
+    fn a_press_that_found_another_element_is_a_refusal_in_the_log_and_not_a_run_to_replay() {
+        let mut rig = Rig::armed(true);
+        rig.fixture.after_the_last_check = Some(Box::new(|fixture: &mut Fixture| the_group(fixture, FIXTURE_WINDOW)[3].title = "Delete everything".into()));
+        let reply = rig.act(json!({ "ref": 5 }));
+        assert_eq!(code(&reply), "stale_frame", "{reply}");
+        // The person's log says what was about to be done and then that it was refused, and nothing of what stands there now.
+        let log = &rig.fixture.log;
+        assert!(log[log.len() - 2].starts_with("attended press [5] AXButton \"Save\""), "{log:?}");
+        assert_eq!(log[log.len() - 1], "attended: refused stale_frame", "{log:?}");
+        assert!(!log.iter().any(|line| line.contains("Delete everything")), "{log:?}");
+        assert!(rig.session.ran.last("thread-1").is_none(), "a press that was not made is no run to replay");
+        // The next look finds the app as it is now, and the lease goes on.
+        let reply = rig.act(json!({ "role": "AXButton", "label": "Delete everything" }));
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(rig.fixture.pressed_objects, [(FIXTURE_WINDOW, "AXButton".to_string(), "Delete everything".to_string())]);
     }
 }
