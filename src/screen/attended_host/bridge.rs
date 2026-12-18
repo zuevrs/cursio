@@ -174,11 +174,11 @@ fn tell(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event) {
                 strip.apply(ui::Event::Ended(why));
             }
         }
-        Heard::Pointed { target, .. } => {
-            if let Some(rect) = target.rect {
-                strip.apply(ui::Event::Marked(ui::Highlight { rect: rect_of(rect), label: label_of(target), says: String::new(), doing: false }));
-            }
-        }
+        Heard::Pointed { target, .. } => match target.rect {
+            Some(rect) => strip.apply(ui::Event::Marked(ui::Highlight { rect: rect_of(rect), label: label_of(target), says: String::new(), doing: false })),
+            // The window named no place for this element, and the ring that stands is over the one that was pointed at before: it is taken off, not left to point at the wrong thing.
+            None => strip.apply(ui::Event::Unmarked),
+        },
         Heard::Worked { .. } => strip.apply(ui::Event::Unmarked),
         Heard::Approval { id, target, kind, .. } => {
             let number = asks.put(thread, id);
@@ -353,5 +353,7 @@ impl ui::Controller for Bridge {
     }
 }
 
+#[cfg(test)]
+mod marks_tests;
 #[cfg(test)]
 mod tests;
