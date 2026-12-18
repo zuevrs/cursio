@@ -6,6 +6,7 @@ use crate::config::{Density, InterfaceStyle, ThemeChoice};
 use crate::config_edit::Pick;
 
 mod ledger;
+mod moved_list;
 mod policy;
 mod undo;
 

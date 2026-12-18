@@ -136,6 +136,12 @@ mod result_cards;
 mod roots;
 mod tools_page;
 mod project_scope;
+// The settings that projects say for themselves, as a list (`search_filters.rs` gives it to `@project`).
+mod project_overrides;
+// The row that each setting of the general file is told on, which a line of `@changed` goes to.
+mod rows_of_keys;
+// The filters of the search: `@changed` and `@project`, and the Reset of a line that they list.
+mod search_filters;
 mod bring;
 mod lit_row;
 mod selection_rows;
@@ -1145,6 +1151,8 @@ struct Found {
     group: Option<&'static str>,
     /// The card it stands in, when it was found by something else than its title and the title is a bare word (`result_cards`).
     card: Option<&'static str>,
+    /// What a line of a filter of the search does besides going to its row (`search_filters.rs`): none for a row that a search found.
+    aim: Option<search_filters::Aim>,
 }
 
 /// The row that a search took the person to, lit for a moment so that it is seen among the others.
@@ -1428,6 +1436,10 @@ pub struct SettingsView {
     command_line: command_row::CommandLine,
     /// The rows that the search showed in the last frame, in the order they were shown, and the one the keyboard is on.
     results_shown: Vec<(Page, &'static str, Option<&'static str>)>,
+    /// What each of them does besides going to its row, in the same order (`search_filters.rs`).
+    results_aim: Vec<Option<search_filters::Aim>>,
+    /// The list that the filter typed in the search gives, made where an event comes in and never in a frame.
+    filters: search_filters::Looked,
     /// The offer of the link of a found row (`row_link.rs`): which row, by its place in `results_shown`, and where the right button was pressed. One at most.
     result_menu: Option<(usize, gpui_kit::Point<gpui_kit::Pixels>)>,
     /// The number that is pulled sideways now, if one is (`number_drag.rs`).
@@ -1606,6 +1618,7 @@ impl SettingsView {
         let search_changes = cx.subscribe(&search, |this, _, _: &FieldEvent, cx| {
             // What was typed is a new search: the keyboard is on its best row again.
             this.cursor = 0;
+            this.filters_look(false, cx);
             cx.notify();
         });
         let own_filter = cx.new(|cx| Field::new(tr!(own_themes::FILTER_HINT), theme, 13.0, window, cx));
@@ -1711,6 +1724,8 @@ impl SettingsView {
             login_item_slow: None,
             command_line: Default::default(),
             results_shown: Vec::new(),
+            results_aim: Vec::new(),
+            filters: Default::default(),
             result_menu: None,
             pulled: None,
             cursor: 0,
@@ -1855,6 +1870,8 @@ impl SettingsView {
         self.absent = row_reset::absent_keys(config);
         // The strip that says `This project` names the projects as the file now does, and a project that the file has taken out is not the one that is chosen any more.
         self.refresh_choices();
+        // A list of a filter of the search is the file as it is now.
+        self.filters_look(true, cx);
         // The window that took up the file has put its word for Reduce motion over the system's already (`Shell::apply_config`), so this is what the app does now.
         self.motion_less = cx.reduce_motion();
         for group in self.groups_set(self.page) {
@@ -5424,6 +5441,7 @@ impl SettingsView {
                     card: if hit.marks.is_empty() { result_cards::card_of(one.page, one.title) } else { None },
                     marks: hit.marks,
                     group: one.group,
+                    aim: None,
                 }
             })
             .collect();
@@ -5581,6 +5599,10 @@ impl SettingsView {
     /// lit for a moment where it is.
     fn open_result(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(&(page, title, group)) = self.results_shown.get(at) else { return };
+        // A line of a filter of the search is seen as its own project, or as all of them: a project that is gone from the window's list is not replaced by another one.
+        if !self.arrive_as_found(at, cx) {
+            return;
+        }
         // A family of commands that was found as one goes to the first of them.
         let title = if page == Page::Shortcuts { keyboard_page::first_of_family(title).unwrap_or(title) } else { title };
         // What was typed, before the page puts the search away: it says whether the row that holds the hit is to be open. What was found in a group of advanced settings is shown there,
@@ -6134,8 +6156,9 @@ impl Render for SettingsView {
         // body opens with a line of its own), and not in a window too low to leave the page its three rows (`Shape::lead`).
         let lead = (!searching && !self.sheet && shape.lead).then(|| page_leads::lead_of(self.page)).filter(|lead| !lead.is_empty());
         self.lead_shown.set(lead.is_some());
-        let found = if searching { self.found_rows(&query) } else { Vec::new() };
+        let found = if searching { self.found_for(&query) } else { Vec::new() };
         let shown: Vec<_> = found.iter().map(|hit| (hit.page, hit.title, hit.group)).collect();
+        self.results_aim = found.iter().map(|hit| hit.aim.clone()).collect();
         // The offer of a link belongs to one of the rows that were found: when other rows are found, it goes.
         if shown != self.results_shown {
             self.result_menu = None;
@@ -6186,7 +6209,7 @@ impl Render for SettingsView {
         }
         // A search that found nothing says so in one line, where the results would be. To a reader it is a status, told once it has stood for half a second (`reader.rs`).
         let nothing = none_found.then(|| {
-            let words = tr_f!("Nothing named \u{201c}{query}\u{201d}", query = query);
+            let words = search_filters::nothing_said(&query);
             let line = named(
                 div()
                     .w_full()

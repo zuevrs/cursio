@@ -329,7 +329,7 @@ fn written(doc: &DocumentMut, entry: &Entry) -> Option<Value> {
 /// it and when it puts it back. The reader still reads them where the key says nothing, and for some of them over what the key says (`thread_calls = "grouped"` beside a `hide_calls`,
 /// `bold_italic = "both"` beside a `force_styles`, a `cursor_blink_interval` beside a `cursor_blink_speed` that is not `custom`), so a `set` that left them would not be what the reader reads, and a
 /// `reset` that left them would bring the older word back. `min_contrast` is the older name of `terminal_min_contrast`, which the reader takes for it: both in a table are the key given twice, which it refuses.
-fn older_keys(entry: &Entry) -> &'static [(&'static str, &'static str)] {
+pub fn older_keys(entry: &Entry) -> &'static [(&'static str, &'static str)] {
     match (entry.table, entry.key) {
         ("font", "stroke_weight") => &[("font", "weight"), ("font", "thicken"), ("font", "thin")],
         ("", "thread_calls") => &[("", "show_thoughts"), ("", "hide_calls")],

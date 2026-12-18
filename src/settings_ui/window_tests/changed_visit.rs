@@ -11,10 +11,10 @@ use crate::settings_ui::changed;
 use crate::settings_ui::visits::changes::{Scope, SettingId};
 
 /// The shell, standing in: the settings file in memory, and what it does with the choices and the Undos of the window.
-struct Standing {
-    file: Rc<RefCell<String>>,
+pub(super) struct Standing {
+    pub(super) file: Rc<RefCell<String>>,
     /// The disk's refusal, in its own words, while there is one.
-    refuse: Rc<RefCell<Option<String>>>,
+    pub(super) refuse: Rc<RefCell<Option<String>>>,
     /// Every save that went through, as the changes it made.
     wrote: Rc<RefCell<Vec<Vec<Change>>>>,
     view: Entity<SettingsView>,
@@ -45,7 +45,7 @@ fn write(standing: (&Rc<RefCell<String>>, &Rc<RefCell<Option<String>>>, &Rc<RefC
 }
 
 impl Standing {
-    fn on(cx: &mut TestAppContext, view: &Entity<SettingsView>, file: &str) -> Standing {
+    pub(super) fn on(cx: &mut TestAppContext, view: &Entity<SettingsView>, file: &str) -> Standing {
         let file = Rc::new(RefCell::new(file.to_string()));
         changed::set_test_file(Some(file.borrow().clone()));
         let refuse = Rc::new(RefCell::new(None::<String>));
@@ -57,6 +57,11 @@ impl Standing {
                     let changes = match event {
                         SettingsEvent::Pick(pick) => pick.changes(),
                         SettingsEvent::Restore(changes) => changes.clone(),
+                        // A project's own setting that is taken out of its table (`Shell`: `ResetForProject`).
+                        SettingsEvent::ResetForProject { folder, key } => {
+                            let row = key.row();
+                            vec![Change::ResetForProject { folder: folder.clone(), table: row.table, key: row.name }]
+                        }
                         _ => return,
                     };
                     write((&file, &refuse, &wrote), &target, changes, cx);
@@ -72,27 +77,27 @@ impl Standing {
     }
 
     /// A hand, or another window, writes the file: no save of Settings is behind it, and the window is not told until the shell takes the file up (`taken_up`).
-    fn edit(&self, change: impl FnOnce(&str) -> String) {
+    pub(super) fn edit(&self, change: impl FnOnce(&str) -> String) {
         let text = change(&self.file.borrow());
         *self.file.borrow_mut() = text.clone();
         changed::set_test_file(Some(text));
     }
 
     /// The shell has read the file again, as it does when it sees the file change.
-    fn taken_up(&self, cx: &mut TestAppContext) {
+    pub(super) fn taken_up(&self, cx: &mut TestAppContext) {
         let config = Config::parse_keeping_the_good_keys(&self.file.borrow()).map(|(config, _)| config).unwrap_or_default();
         cx.update(|cx| self.view.update(cx, |view, cx| view.show(&config, ThemeChoice::Auto, cx)));
     }
 
-    fn saves(&self) -> usize {
+    pub(super) fn saves(&self) -> usize {
         self.wrote.borrow().len()
     }
 
-    fn last(&self) -> Vec<Change> {
+    pub(super) fn last(&self) -> Vec<Change> {
         self.wrote.borrow().last().cloned().unwrap_or_default()
     }
 
-    fn says(&self, word: &str) -> bool {
+    pub(super) fn says(&self, word: &str) -> bool {
         self.file.borrow().contains(word)
     }
 }
@@ -117,7 +122,7 @@ fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
 }
 
 /// What the strip of the window says, as the window tells a script: the count (and whether the tray is open), each change as `name | from -> to`, and what was said last.
-fn strip_says(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<String> {
+pub(super) fn strip_says(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<String> {
     let text = said(cx, view);
     let mut lines = text.lines().peekable();
     let mut out = Vec::new();

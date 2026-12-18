@@ -103,7 +103,7 @@ impl Visit {
 }
 
 /// A text as its letters and digits in lower case: how a key and a title are told to be the same words.
-fn letters(text: &str) -> String {
+pub(super) fn letters(text: &str) -> String {
     text.chars().filter(|ch| ch.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
@@ -144,7 +144,7 @@ pub(super) fn words_of(value: &Option<Setting>) -> String {
 
 /// The text of the settings file as it is now, empty where there is none: what an Undo is weighed against, so that nothing a hand or another window wrote since is written over.
 #[cfg(not(test))]
-fn settings_text() -> String {
+pub(super) fn settings_text() -> String {
     crate::os_fs::read_text(&config::config_path()).unwrap_or_default()
 }
 
@@ -157,7 +157,7 @@ thread_local! {
 }
 
 #[cfg(test)]
-fn settings_text() -> String {
+pub(super) fn settings_text() -> String {
     READS.with(|reads| reads.set(reads.get() + 1));
     FILE.with(|file| file.borrow().clone()).unwrap_or_default()
 }

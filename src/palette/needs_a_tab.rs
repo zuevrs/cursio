@@ -25,6 +25,7 @@ impl Command {
                 | Command::ClearScreen
                 | Command::AskAgent
                 | Command::QuoteTerminal
+                | Command::ExplainShortcut
                 | Command::GlanceAtHeads
         )
     }

@@ -855,6 +855,8 @@ mod theme_pair_tests;
 mod keybinding_pick;
 // A key set on a command in the palette, and the Undo of the line that says so (b2510).
 mod key_remap;
+// `Explain a shortcut`: the next press is said in words and run by nobody.
+mod explain_key;
 mod version_copy;
 // `Copy recent events` (b2577): what the window tells the diary, and the method that copies it.
 mod diagnostics_copy;
@@ -1210,6 +1212,9 @@ mod key_mode_chip_tests;
 // A key that runs a program of the person's own: the question of the first run, the run, the notice of a failure (k3 of build184).
 #[cfg(all(test, feature = "offscreen"))]
 mod key_run_tests;
+// `Explain a shortcut`: the next press is said in a line and run by nobody, and each end of the wait leaves the next press to go where it goes.
+#[cfg(all(test, feature = "offscreen"))]
+mod explain_key_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod key_mode_palette_tests;
 // The window as the editor of a colour scheme sees it: the preview and the way back (`build185_rex_theme_editor`).
@@ -3443,6 +3448,8 @@ pub struct Workspace {
     reported_attention: usize,
     /// Where the last run of presses of the key to the next pane that wants a look has been (`next_walk.rs`).
     next_walk: next_walk::Walk,
+    /// The wait for one press to say in words and run by nobody, while `Explain a shortcut` has one (`explain_key.rs`).
+    explaining: Option<explain_key::Explaining>,
     /// The panes whose finish was told to the system and has not been looked at since: the next finish of one of them is marked but not told again (`attend`).
     finish_told: HashSet<PaneId>,
     /// What was told of the ends of each Manager's helpers since the person last looked: the notice of the ends that came together is made from it (`helper_notice.rs`).

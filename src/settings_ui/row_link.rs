@@ -62,15 +62,20 @@ impl SettingsView {
         true
     }
 
-    /// The offer of the link of the found row `n`: one line, `Copy link`, in a card where the right button was pressed. A press on the line copies the link and puts the card away; a press
-    /// anywhere else on the row, a second press of the right button and the Escape key put it away too.
-    pub(super) fn result_menu_layer(&self, n: usize, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) -> AnyElement {
+    /// One line of the card of the found row `n`: a glyph and its words, and what a press does, which then puts the card away.
+    pub(super) fn result_menu_line(
+        &self,
+        id: &'static str,
+        n: usize,
+        icon: &'static str,
+        words: String,
+        press: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = self.theme;
-        let Some(&(page, title, _)) = self.results_shown.get(n) else { return div().into_any_element() };
-        let link = link_of(page, title);
-        let item = named(
+        named(
             div()
-                .id(("settings-result-copy-link", n))
+                .id((id, n))
                 .w_full()
                 .h(px(controls::MENU_ROW))
                 .px(px(controls::SM))
@@ -81,25 +86,44 @@ impl SettingsView {
                 .text_color(theme.text)
                 .cursor_pointer()
                 .lit(&theme, Lit::Menu)
-                .child(glyph(assets::LINK, controls::ICON, theme.text_dim))
-                .child(tr!("Copy link"))
+                .child(glyph(icon, controls::ICON, theme.text_dim))
+                .child(SharedString::from(words))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(link.clone()));
+                    press(this, cx);
                     this.result_menu = None;
                     cx.stop_propagation();
                     cx.notify();
                 })),
-            || "settings-result-copy-link".to_string(),
+            move || id.to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// The offer of the link of the found row `n`: `Copy link`, and the Reset of the row where the row is a line of a filter of the search that has one, in a card where the right button was pressed.
+    /// A press on a line does it and puts the card away; a press anywhere else on the row, a second press of the right button and the Escape key put it away too.
+    pub(super) fn result_menu_layer(&self, n: usize, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let Some(&(page, title, _)) = self.results_shown.get(n) else { return div().into_any_element() };
+        let link = link_of(page, title);
+        let copy = self.result_menu_line(
+            "settings-result-copy-link",
+            n,
+            assets::LINK,
+            tr!("Copy link").to_string(),
+            move |_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(link.clone())),
+            cx,
         );
+        let reset = self.result_reset_line(n, cx);
         let card = widgets::card_of(theme, design::POP)
-            .w(px(168.0))
+            .w(px(if reset.is_some() { search_filters::MENU_WIDE } else { 168.0 }))
             .p(px(design::HALF))
             .flex()
             .flex_col()
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .child(item);
+            .child(copy)
+            .children(reset);
         gpui_kit::deferred(
             div()
                 .id(("settings-result-menu-scrim", n))

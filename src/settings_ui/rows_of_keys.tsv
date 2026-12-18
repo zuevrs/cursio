@@ -1,0 +1,197 @@
+# The row of Settings that each setting of the general file is told on, which is where a line of `@changed` goes to (`search_filters.rs`): the setting as the file names it (`table.key`, or the
+# key alone for a setting that stands in no table), a tab, and the title of its row as `rows.tsv` has it (a Mac's words), or a dash for a setting that no row of a page writes.
+# Two settings of one row are one line of the list. An older key stands with the row of the key that took its place. `tests/rows_of_keys.rs` says which setting of `visits/changes/allowed.rs` has no
+# line here, which line names no such setting, and which title is no row.
+theme	Theme
+theme_light	Color schemes
+theme_dark	Color schemes
+language	Display language
+interface_style	Interface style
+glass	Interface style
+glass_amount	Glass amount
+pane_glass	Pane glass
+animation_style	Animation style
+app_icon_art	App icon artwork
+ui_scale	Interface size
+density	Compact layout
+pane_style	Compact layout
+pane_head	Pane head
+pane_buttons_at_rest	Buttons at rest
+pane_surface	Panes stand on
+ui_font	Interface font
+text_contrast	Text contrast
+tint_with_theme	Tint bars
+font_smoothing	Text smoothing
+diff_colours	Diff colors
+chrome	Toolbar
+fade_inactive	Fade inactive panes
+fade_amount	Fade inactive panes
+fade_window_inactive	Fade inactive panes
+focus_border	Highlight active pane
+focus_border_animation	Highlight active pane
+focus_border_color	Highlight active pane
+focus_border_opacity	Highlight active pane
+focus_border_strength	Highlight active pane
+sheet_lines	Sheet lines
+sheet_line_tone	Sheet lines
+thread_background	Thread background
+file_icons	File icons
+shell_icons	Shell icons
+agent_icons	Agent icons
+tab_icon_colour	Tab icon color
+tab_icon_count	Tab icon count
+tab_icon_tint	Tab icon tint
+tabs	Tab position
+tabs_side	Tab position
+tabs_fill	Stretch tabs
+tabs_hide	Tab list
+tabs_wheel	Wheel switches tabs
+tab_bounce	Tab icon bounce
+tab_facts	Tab details
+tab_numbers	Tab numbers
+tab_status	Tab status
+tab_words	Tab status
+activity_each_process	Busy pane lines
+activity_idle	Programs in list
+list_buttons	Button order
+list_rows	Model under Threads
+# The tab list's own menu writes it, and no row of a page does.
+list_sort	-
+project_order	Project order
+window_follows_list	Resize with list
+nav_buttons	Back and forward
+strip_at	Tab position
+put_away_at	Put-away windows
+# The funnel at the foot of the tab list writes it, and no row of a page does.
+eye_group	-
+show_status_bar	Status bar
+show_tips	Show tips
+show_ignored_files	Show ignored files
+sidebar_text_size	Sidebar text size
+computer_card	Computer windows
+computers_only_online	Only online
+limits_in_list	Limits under tabs
+limits_left	Show what's left
+limit_near	Limit warning
+dock_badge	Dock badge
+chain_hints	Key sequence hints
+palette_keeps_text	Keep palette text
+palette_panes	Panes in palette
+autobalance_panes	Keep panes even
+bar_buttons_hidden	Buttons
+pane_buttons_hidden	Buttons
+thread_calls	Thread detail
+show_thoughts	Thread detail
+hide_calls	Thread detail
+thread_sleep	Idle tabs sleep
+thread_text	Thread text size
+thread_width	Thread width
+# A switch on the page of Claude Code alone, and the pages of agents are not rows of the table of doors.
+thinking_summaries	-
+wrap_code	Wrap long lines
+sticky_prompt	Pin message
+sticky_todos	Pin to-dos
+suggest_next	Suggest next message
+spell_check	Check spelling
+send_with	Send with
+send_while_working	While working
+queue_send_now	Send now
+offer_compact	Offer to compact
+diff_view	Diff view
+new_tab	New tab opens
+show_window_on_launch	Window on launch
+keep_awake	Keep awake
+menubar_click	Menu bar click
+trackpad_gestures	Trackpad gestures
+focus_follows_mouse	Focus follows mouse
+browser_panel	Open browser panel
+browser_zoom	Default zoom
+browser_search	Search engine
+checkpoints	Keep checkpoints
+default_chat_agent	Default agent
+merge_drop_agent_line	Drop agent credit
+font.bold_italic	Bold and italic
+font.cell_width	Cell width
+font.code_family	Code font
+font.code_size	Code size
+font.fallback	Fallback fonts
+font.family	Font
+font.ligatures	Ligatures
+font.line_height	Line height
+font.size	Font size
+font.stroke_weight	Stroke weight
+font.style	Font style
+font.weight	Stroke weight
+font.thicken	Stroke weight
+font.thin	Stroke weight
+font.force_styles	Bold and italic
+menubar.dock	Show app icon
+menubar.icon	Show app icon
+notifications.agent_idle	Agent goes quiet
+notifications.bell	Bell banner
+notifications.enabled	Banners
+notifications.finished_after	Long commands
+notifications.focus_mute	Mute in Focus
+notifications.limit_reset	Limit reset banner
+notifications.position	Notification position
+notifications.programs	Messages from programs
+notifications.sound_volume	Sound volume
+rail.haptics	Trackpad taps
+rail.outside	Outside agents
+rail.peeks	Peeks
+rail.show	Show
+rail.side	Side
+rail.tile_keys	Tile keys
+rail.undo	Undo an answer
+terminal.alt_click_moves_cursor	Option-click moves cursor
+terminal.command_blocks	Mark each command
+terminal.copy_flash	Flash copied text
+terminal.copy_on_select	Copy on select
+terminal.cursor_blink	Blink
+terminal.cursor_blink_interval	Blink interval
+terminal.cursor_fade	Fade
+terminal.cursor_glide	Smooth cursor movement
+terminal.cursor_glow	Cursor glow
+terminal.cursor_shape	Cursor
+terminal.cursor_trail	Cursor trail
+terminal.cursor_trail_style	Trail style
+terminal.display_p3	Use Display P3
+terminal.extended_palette	Extended palette
+terminal.extended_palette_dark	Extended palette
+terminal.extended_palette_light	Extended palette
+terminal.force_palette	Force theme palette
+terminal.match_program_background	Match program background
+terminal.match_program_head	Match the head
+terminal.notify_commands	Exit code banner
+terminal.option_as_meta	Option as Meta
+terminal.overscroll	Overscroll
+terminal.padding_colour	Padding color
+terminal.padding_x	Padding
+terminal.padding_y	Padding
+terminal.pane_tape	Record agent panes
+terminal.recent_paths	Show recent paths
+terminal.remote_echo	Instant remote echo
+terminal.scroll_speed	Scroll speed
+terminal.scrollbar	Scrollbar
+terminal.selection_bg	Selection colors
+terminal.selection_fg	Selection colors
+terminal.selection_reverse	Reversed selection
+terminal.selection_round	Round selection corners
+terminal.smooth_scroll	Smooth scrolling
+terminal.suggest	Command suggestions
+terminal.tab_menu	Completion menu
+terminal.tab_title	Prefer generated titles
+terminal.terminal_min_contrast	Fix low contrast
+terminal.transient_prompts	Fold old prompts
+terminal.visual_bell	Bell flash
+terminal.cursor_blink_speed	Blink interval
+terminal.min_contrast	Fix low contrast
+terminal.padding	Padding
+quick_terminal.display	Opens on
+quick_terminal.edge	Pinned to
+quick_terminal.height	Height
+quick_terminal.hide_during_sharing	Hide from sharing
+quick_terminal.hide_on_blur	Hide when unfocused
+quick_terminal.width	Width
+agent_menu.hidden	Agents on this computer
+agent_menu.order	Agents on this computer

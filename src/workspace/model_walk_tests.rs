@@ -195,6 +195,7 @@ const A_PAGE_OF_PROJECTS: &str = "opens a page of the palette that lists the win
 const A_PAGE_OF_TABS: &str = "opens a page of the palette that lists the window's other tabs to pick one for the pane in front, or a name for a new tab: the page is no part of the model, and a pick runs what the line `Move to...` of the pane's menu and `Break pane out to a tab` run";
 const A_FORWARD: &str = "closes or keeps a port forward of the Computer that the window is on, which is an ssh of this program; the walk's window is on no Computer, so the commands are not even listed there";
 const A_MUTE: &str = "mutes the tab in front or lets it speak again: what a muted tab holds back is told to the system (a banner, a sound, the Dock's number), which the walk has no ears for, and no check of it reads the arrangement";
+const A_PRESS_TO_EXPLAIN: &str = "waits for one press of a key in the window, which it takes before any key binding hears it and answers in a line at the foot: the walk's steps make no press of the keyboard, and the wait is a subscription and a timer of the window that no step of the model arranges";
 const NEEDS_A_CHIP: &str = "needs a Thread whose agent is up and has said what it can change, so that the chip at its foot has a menu to open; a stand-in pane is no Thread, so the command only says so (its own window test is in `palette_goes_somewhere_tests`)";
 const NEEDS_A_LIMIT_STOP: &str = "needs a Thread that stopped at a limit whose reset the agent said, so that its line offers `Resume at`; a stand-in pane is no Thread, so the command only says so (its own window test is `resume_compact_doors_window_tests`)";
 const NEEDS_AN_AGENT_THAT_COMPACTS: &str = "needs a Thread whose agent has `/compact` or `/compress` and is up, so that the ring's tray has the button; a stand-in pane is no Thread, so the command only says so (its own window test is `resume_compact_doors_window_tests`)";
@@ -409,6 +410,8 @@ fn part_of(command: Command) -> Part {
         RestartAgent => Part::Out(NEEDS_A_THREAD_TO_BEGIN_AGAIN),
         // The sheet that makes an assistant and the list of the ones in use (`workspace/assistants.rs`).
         NewAssistant | TalkToAssistant => Part::Out(THE_ASSISTANTS),
+        // `Explain a shortcut` waits for one press that it takes before any key binding hears it, and says what the press would have done (`explain_key_window_tests`).
+        ExplainShortcut => Part::Out(A_PRESS_TO_EXPLAIN),
     }
 }
 

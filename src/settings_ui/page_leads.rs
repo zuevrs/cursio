@@ -73,7 +73,7 @@ pub(super) fn found_by_lead(query: &str, has_rows: impl Fn(Page) -> bool) -> Vec
         .into_iter()
         .map(|hit| {
             let page = pages[hit.index];
-            Found { page, title: page.title(), detail: SharedString::from(lead_of(page)), marks: hit.marks, group: None, card: None }
+            Found { page, title: page.title(), detail: SharedString::from(lead_of(page)), marks: hit.marks, group: None, card: None, aim: None }
         })
         .collect()
 }

@@ -13,7 +13,7 @@ use crate::config::project::Key;
 /// The keys of the general settings that may be listed, by table (the table is empty for a key at the top of the file). Every one of them is
 /// written by a row of Settings, or is an older key that such a row takes out of the file with the newer one, and a test holds a real row of
 /// each table to this list.
-pub(super) const GENERAL: &[(&str, &[&str])] = &[
+pub(in crate::settings_ui) const GENERAL: &[(&str, &[&str])] = &[
     // How the window looks.
     (
         "",
@@ -232,7 +232,7 @@ pub(super) const GENERAL: &[(&str, &[&str])] = &[
 ];
 
 /// Whether a change to this setting may be listed and put back.
-pub(super) fn may_hold(id: &SettingId) -> bool {
+pub(in crate::settings_ui) fn may_hold(id: &SettingId) -> bool {
     match &id.scope {
         Scope::General => GENERAL.iter().any(|(table, keys)| *table == id.table && keys.contains(&id.key)),
         Scope::Project(_) => Key::of(id.table, id.key).is_some_and(a_project_preference),

@@ -745,6 +745,12 @@ impl Config {
     pub fn project_table_key(&self, folder: &Path) -> Option<&str> {
         self.projects.entry_of(folder).map(|entry| entry.key.as_str())
     }
+
+    /// Every table of a project that the file has and that holds, each as the file wrote its folder and as a cleaned path, in the order of the file: what a list of the settings that projects say for
+    /// themselves walks, so that the project of a table that is no longer in any list is walked too. A table that was ignored (not a folder, the whole disk, the home folder) is none.
+    pub fn project_tables(&self) -> Vec<(String, PathBuf)> {
+        self.projects.entries.iter().map(|entry| (entry.key.clone(), entry.folder.clone())).collect()
+    }
 }
 
 /// The least of the numbers that are on, of the general one and of what the projects say; 0 where none is.

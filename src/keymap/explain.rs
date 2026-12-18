@@ -1,0 +1,227 @@
+//! One press, explained and run by nobody: what the keymap would do with it where the keyboard is now (`Explain a shortcut` in the palette).
+//!
+//! It asks the keymap that dispatches (`Keymap::bindings_for_input`, over the contexts of the element that has the keyboard), so the order is the one a real press takes: the deepest place first
+//! and, within a place, the key that was bound last. Nothing is dispatched and nothing is written; what comes back is the facts a person asks for, and `Said::words` says them in one
+//! sentence: the key as it arrived, the commands that have it (the first runs; the others stand behind it and get the press only if it is passed on), what the window waits for after it
+//! (the prefix, the start of a sequence: `live::armed`), and, where no command has it, who gets it instead and why. A key that the system keeps for itself never arrives, so it is not asked.
+
+use super::chains::Armed;
+use super::chord::Chord;
+use super::edit::{self, Token};
+use super::layout::Layout;
+use super::table::{self, Row};
+use crate::config::KeysConfig;
+use gpui_kit::{KeyContext, Keymap, Keystroke};
+
+/// The key context of the palette, spelled with `stringify!` as `table::CHAT` is: a name of the keymap that nobody reads as words.
+const PALETTE: &str = stringify!(Palette);
+
+/// What has the keyboard, as far as a press that no command has is concerned: the one that is given it then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Where {
+    /// A Terminal pane: the shell or the program in it.
+    Terminal,
+    /// A Thread: its message field.
+    Thread,
+    /// Any other pane or panel: whatever it keeps its keyboard for.
+    Other,
+}
+
+/// Where a command's key works, as the table has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// The whole window.
+    Window,
+    /// A Terminal pane.
+    Terminal,
+    /// A Terminal whose shell waits for a command.
+    Prompt,
+    /// A Thread.
+    Thread,
+    /// The palette.
+    Palette,
+    /// Another place of the window (a change that is looked at, a Browser).
+    Else,
+}
+
+impl Place {
+    fn of(context: &str) -> Place {
+        match context {
+            "" | table::WORKSPACE => Place::Window,
+            table::TERMINAL => Place::Terminal,
+            table::PROMPT => Place::Prompt,
+            table::CHAT => Place::Thread,
+            PALETTE => Place::Palette,
+            _ => Place::Else,
+        }
+    }
+
+    /// The place as one noun, for the line that says where a command's key works.
+    pub fn word(self) -> &'static str {
+        match self {
+            Place::Window => tr!("window"),
+            Place::Terminal => tr!("Terminal"),
+            Place::Prompt => tr!("shell prompt"),
+            Place::Thread => tr!("Thread"),
+            Place::Palette => tr!("palette"),
+            Place::Else => tr!("this place"),
+        }
+    }
+}
+
+/// A command that has the press.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Holder {
+    /// What the command is called: its words in the palette; a key of a field or of an editor, which no row of the table has, is called by the name of its action.
+    pub title: String,
+    /// Where its key works; none for a key that is no row of the table.
+    pub place: Option<Place>,
+    /// The key the command is bound to, when the press arrived as another (the key that stands for it on this keyboard).
+    pub bound: Option<String>,
+}
+
+impl Holder {
+    /// `Clear screen (Terminal)`.
+    fn said(&self) -> String {
+        match self.place {
+            Some(place) => tr_f!("{command} ({place})", command = self.title, place = place.word()),
+            None => self.title.clone(),
+        }
+    }
+}
+
+/// What the window waits for after the press, which no command of the keymap is asked about: the listener reads it before the keymap does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Starts {
+    /// The press is the prefix: the key after it picks a command, and the pane is not given it.
+    Prefix,
+    /// The press is the first key of a sequence of this command.
+    Sequence(&'static str),
+}
+
+/// What a press comes to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    /// The chord as it arrived, written as the window writes keys.
+    pub received: String,
+    /// The commands that have it, the one that runs first first.
+    pub holders: Vec<Holder>,
+    pub starts: Option<Starts>,
+    /// Who is given the press when no command has it; none when one does.
+    pub goes_to: Option<Where>,
+    /// What the window's taking the key costs the programs in a pane, when it does.
+    pub cost: Option<String>,
+}
+
+/// What the keymap would do with `press`, with the contexts of the element that has the keyboard as they stand (`stack`, from the root of the window), asked as a dry run.
+/// `keys` is what the file says of the keys, `layout` the keyboard in use where the system can say it (the key that stands for a chord is told from it), `armed` what the window listens for besides
+/// chords, and `here` what has the keyboard.
+pub fn said(press: &Keystroke, stack: &[KeyContext], keymap: &Keymap, keys: &KeysConfig, layout: Option<&Layout>, armed: &Armed, here: Where) -> Said {
+    let chord = Chord::new(edit::mods_of(press), &press.key);
+    let (found, _) = keymap.bindings_for_input(std::slice::from_ref(press), stack);
+    let mut holders: Vec<Holder> = Vec::new();
+    for binding in &found {
+        let action = binding.action();
+        let row = table::all().iter().find(|row| row.action().partial_eq(action));
+        let holder = match row {
+            Some(row) => Holder { title: row.title().to_string(), place: place_in(row, stack), bound: stands_for(row, keys, &chord, layout) },
+            None => Holder { title: plain_words(action.name()), place: None, bound: None },
+        };
+        if !holders.iter().any(|held| held.title == holder.title && held.place == holder.place) {
+            holders.push(holder);
+        }
+    }
+    let starts = starts_of(&chord, layout, armed, here);
+    let goes_to = (holders.is_empty() && starts.is_none()).then_some(here);
+    let cost = (!holders.is_empty() && here == Where::Terminal).then(|| edit::care(&Token::Chord(edit::same_key(&chord)))).flatten();
+    Said { received: chord.glyphs(), holders, starts, goes_to, cost }
+}
+
+/// The key that a command is written under when the press is not it but arrives for it: the key that stands for it on this keyboard (its twin).
+fn stands_for(row: &Row, keys: &KeysConfig, press: &Chord, layout: Option<&Layout>) -> Option<String> {
+    let own: Vec<Chord> = edit::tokens_of(row, keys).into_iter().filter_map(|token| if let Token::Chord(held) = token { Some(held) } else { None }).collect();
+    if own.iter().any(|held| edit::same_key(held) == edit::same_key(press)) {
+        return None;
+    }
+    own.iter().find(|held| edit::arrives_as(held, press, layout)).map(Chord::glyphs)
+}
+
+/// What the window waits for after this press. A sequence that begins with a plain character is heard in a pane and never in a field of text, which is what a Thread has (`listen.rs`).
+fn starts_of(chord: &Chord, layout: Option<&Layout>, armed: &Armed, here: Where) -> Option<Starts> {
+    let same = |held: &Chord| edit::arrives_as(held, chord, layout);
+    if armed.prefix.as_ref().is_some_and(same) {
+        return Some(Starts::Prefix);
+    }
+    let plain = !chord.mods.cmd && !chord.mods.ctrl && !chord.mods.alt && chord.is_char_key();
+    if plain && here != Where::Terminal {
+        return None;
+    }
+    armed.sequences.iter().find(|(_, path)| path.first().is_some_and(same)).map(|(row, _)| Starts::Sequence(row.title()))
+}
+
+/// The deepest place of the stack in which the row has a key. A context that has no word of its own (the bar over a selection, which is inside a Thread) is said by the nearest one around it that has.
+fn place_in(row: &Row, stack: &[KeyContext]) -> Option<Place> {
+    let at = |name: &str| stack.iter().rposition(|context| context.contains(name));
+    let own = row.contexts().filter(|name| !name.is_empty() && *name != table::WORKSPACE);
+    let deepest = own.filter_map(|name| at(name).map(|depth| (depth, name))).max_by_key(|(depth, _)| *depth);
+    match deepest {
+        Some((depth, name)) => match Place::of(name) {
+            Place::Else => stack[..=depth].iter().rev().find_map(known_place).or(Some(Place::Else)),
+            place => Some(place),
+        },
+        None => row.contexts().any(|name| name.is_empty() || name == table::WORKSPACE).then_some(Place::Window),
+    }
+}
+
+/// The place that a context of the stack is, when it is one that has a word.
+fn known_place(context: &KeyContext) -> Option<Place> {
+    [PALETTE, table::CHAT, table::PROMPT, table::TERMINAL].into_iter().find(|name| context.contains(name)).map(Place::of)
+}
+
+/// The name of an action as a person reads it: `MoveToBeginning` is `Move to beginning`.
+fn plain_words(action: &str) -> String {
+    let last = action.rsplit("::").next().unwrap_or(action);
+    let mut out = String::new();
+    for (at, ch) in last.chars().enumerate() {
+        if at == 0 {
+            out.extend(ch.to_uppercase());
+        } else if ch.is_uppercase() {
+            out.push(' ');
+            out.extend(ch.to_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+impl Said {
+    /// The whole answer in one line, in the order a person asks: what the key does, and then what is behind it.
+    pub fn words(&self) -> String {
+        let keys = self.received.as_str();
+        let first = match (&self.starts, self.holders.first(), self.goes_to) {
+            (Some(Starts::Prefix), _, _) => tr_f!("{keys} is the prefix: the key after it picks a command, and the pane is not given it", keys = keys),
+            (Some(Starts::Sequence(command)), _, _) => tr_f!("{keys} starts the keys of {command}: the next keys follow one after another", keys = keys, command = *command),
+            (None, Some(first), _) => {
+                let others: Vec<String> = self.holders.iter().skip(1).map(Holder::said).collect();
+                if others.is_empty() {
+                    tr_f!("{keys} runs {command}", keys = keys, command = first.said())
+                } else {
+                    tr_f!("{keys} runs {command}, and then {others} if it is passed on", keys = keys, command = first.said(), others = others.join(", "))
+                }
+            }
+            (None, None, Some(Where::Terminal)) => tr_f!("{keys} is no key of a command here, so the shell or program in this pane gets it", keys = keys),
+            (None, None, Some(Where::Thread)) => tr_f!("{keys} is no key of a command here, so the message field of this Thread gets it", keys = keys),
+            (None, None, _) => tr_f!("{keys} is no key of a command here, so this pane gets it", keys = keys),
+        };
+        // A press that arrived as another key than the command's own (its twin on this keyboard): the key the command is written under.
+        let stands_for = self.holders.first().and_then(|held| held.bound.as_deref()).filter(|_| self.starts.is_none());
+        let stands_for = stands_for.map(|bound| tr_f!("On this keyboard {keys} stands for {bound}", keys = keys, bound = bound));
+        let behind = match (&self.starts, self.holders.first()) {
+            (Some(Starts::Prefix), Some(held)) => Some(tr_f!("{command} has the same key and never gets it", command = held.said())),
+            (Some(Starts::Sequence(_)), Some(held)) => Some(tr_f!("When no next key comes, {command} runs", command = held.said())),
+            _ => None,
+        };
+        [Some(first), stands_for, behind, self.cost.clone()].into_iter().flatten().collect::<Vec<_>>().join(". ")
+    }
+}

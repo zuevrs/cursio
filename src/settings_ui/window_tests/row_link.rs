@@ -4,7 +4,7 @@
 use super::*;
 
 /// A press and a let-go of the right button on the middle of what is called `name`.
-fn right_press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+pub(super) fn right_press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     let (x, y) = (0..4)
         .find_map(|_| {
             crate::probe::centre(name).or_else(|| {

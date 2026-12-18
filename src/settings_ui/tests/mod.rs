@@ -21,6 +21,10 @@ mod account_row;
 mod account_order;
 mod cursor_rows;
 mod project_choice;
+// The filters of the search, `@changed` and `@project`, as words, and the list of what projects say for themselves.
+mod search_filters_words;
+// The row that each setting of the general file is told on, which a line of `@changed` goes to.
+mod key_rows_table;
 // The row `Scene` of a plugin's card: which plugins have it (A1145).
 mod plugin_scene_row;
 // The words of the row that holds the scene behind the Threads, and of the plugin that gives scenes (A1145).

@@ -12014,3 +12014,33 @@ it is a kind of picture that has to be made first	это картинка так
 {first}; and one more was not added	{first}; ещё один не добавлен
 {first}; and {more} more were not added	{first}; ещё {more} не добавлены
 {most} files are the most that go with one message	С одним сообщением уходит не больше {most} файлов
+# src/settings_ui/search_filters.rs
+Nothing differs from the defaults	Ничего не отличается от значений по умолчанию
+No project says a setting of its own	Ни один проект не задаёт собственных настроек
+@changed lists what differs from the defaults, @project what projects say for themselves	@изменён показывает отличия от значений по умолчанию, @проект — настройки, заданные проектами
+{now} (default {default})	{now} (по умолчанию {default})
+{now} (set in your file)	{now} (задано в вашем файле)
+{project} (not among your projects): {now}	{project} (нет среди ваших проектов): {now}
+{project}: {now} (same as all projects)	{project}: {now} (как у всех проектов)
+{project}: {now} (all projects: {general})	{project}: {now} (все проекты: {general})
+{project} is not among your projects, so there is no page to show it on	{project} нет среди ваших проектов, поэтому его настройку негде показать
+# src/keymap/explain.rs, src/workspace/explain_key.rs, src/palette.rs
+window	окно
+shell prompt	приглашение оболочки
+palette	палитра
+this place	это место
+{command} ({place})	{command} ({place})
+{keys} is the prefix: the key after it picks a command, and the pane is not given it	{keys} — префикс: следующая клавиша выбирает команду, а панель её не получает
+{keys} starts the keys of {command}: the next keys follow one after another	{keys} начинает сочетание команды {command}: следующие клавиши нажимаются друг за другом
+{keys} runs {command}	{keys} запускает {command}
+{keys} runs {command}, and then {others} if it is passed on	{keys} запускает {command}, а затем {others}, если нажатие передано дальше
+{keys} is no key of a command here, so the shell or program in this pane gets it	{keys} здесь не клавиша команды, поэтому её получает оболочка или программа в этой панели
+{keys} is no key of a command here, so the message field of this Thread gets it	{keys} здесь не клавиша команды, поэтому её получает поле сообщения этого Треда
+{keys} is no key of a command here, so this pane gets it	{keys} здесь не клавиша команды, поэтому её получает эта панель
+On this keyboard {keys} stands for {bound}	На этой клавиатуре {keys} заменяет {bound}
+{command} has the same key and never gets it	У команды {command} та же клавиша, но она её не получает
+When no next key comes, {command} runs	Если следующей клавиши нет, запускается {command}
+A password is being typed here, so no key is listened for	Здесь вводят пароль, поэтому клавиши не слушаются
+Press the shortcut to explain. Esc cancels	Нажмите сочетание, чтобы его объяснить. Esc — отмена
+Explain a shortcut	Объяснить сочетание клавиш
+explain shortcut shortcuts key keys keyboard binding bound chord press what does this do conflict precedence fallback	объяснить сочетание сочетания клавиша клавиши клавиатура привязка нажатие что делает конфликт приоритет

@@ -215,6 +215,7 @@ impl Workspace {
             extras,
             reported_attention: 0,
             next_walk: Default::default(),
+            explaining: None,
             layout: Layout::default(),
             surface: std::cell::Cell::new(one_surface::Surface::GROUND),
             drag: None,

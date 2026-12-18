@@ -261,6 +261,7 @@ impl SettingsView {
         }
         if place.is_results() {
             self.search.update(cx, |field, cx| field.preset(&place.query, window, cx));
+            self.filters_look(true, cx);
             self.cursor = place.cursor;
             // The keys of the results (the arrows, Return) are the search's: the keyboard is there, as it was when they were found.
             if !self.sheet {

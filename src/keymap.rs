@@ -24,6 +24,8 @@ pub mod commands;
 // The other commands that a key about to be given to a command meets: the Keyboard page asks it before a key is saved.
 pub mod conflict;
 pub mod edit;
+// One press said in words, run by nobody: the palette's `Explain a shortcut`.
+pub mod explain;
 pub mod keys_apply;
 pub mod layout;
 pub mod listen;

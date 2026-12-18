@@ -31,8 +31,12 @@ use crate::config_edit::{Change, Setting, apply};
 use toml_edit::{DocumentMut, Item, TableLike};
 
 mod allowed;
+mod moved;
 #[cfg(test)]
 mod tests;
+
+pub(in crate::settings_ui) use allowed::{GENERAL, may_hold};
+pub(in crate::settings_ui) use moved::{Moved, moved};
 
 /// Where a setting is written.
 #[derive(Clone, Debug, PartialEq, Eq)]

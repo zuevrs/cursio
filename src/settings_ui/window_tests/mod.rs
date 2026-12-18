@@ -866,6 +866,9 @@ mod reset_rows;
 // A link to one setting from the menu of a found row (b3477): the right button offers it, a press copies it.
 mod row_link;
 
+// The filters of the search, `@changed` and `@project`: their lines, where a press goes, and the Reset of a line.
+mod search_filters_window;
+
 // The row `Use trackpad gestures`: one switch over the pinch of a pane and the swipe of the tab list (b3489).
 mod trackpad_gestures_row;
 

@@ -1063,6 +1063,10 @@ mod place_restart_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_edit_tests;
 
+// `Explain a shortcut`: what the app's keymap would do with a press where the keyboard is, said as a dry run (`keymap::explain`).
+#[cfg(all(test, feature = "offscreen"))]
+mod key_explain_tests;
+
 #[cfg(all(test, feature = "offscreen"))]
 mod prefix_tests;
 // Control-S is the key of the field of a Thread and no other place's: a pane with a program in it, a field of a page and the Files panel hear it as they did.

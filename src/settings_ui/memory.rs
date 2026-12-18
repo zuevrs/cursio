@@ -57,6 +57,7 @@ impl SettingsView {
         if kept.page == self.page {
             if !kept.search.is_empty() {
                 self.search.update(cx, |field, cx| field.preset(&kept.search, window, cx));
+                self.filters_look(true, cx);
             }
             self.scroll.set_offset(kept.scroll);
         }

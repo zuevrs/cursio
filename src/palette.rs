@@ -1089,6 +1089,9 @@ pub enum Command {
     /// What is selected in a Terminal, kept as ONE quote that goes along with the next message of an agent's Thread, as its own chip with a way back to the command that printed it
     /// (`Workspace::quote_terminal`). Ask agent is not changed: it puts the words on the line. It has no key of its own.
     QuoteTerminal,
+    /// The next press, said in words and run by nobody: the key as it arrived, the commands that have it in the order they would run, what the window waits for after it, and who is given it
+    /// where no command has it (`Workspace::explain_a_shortcut`, `keymap::explain`). It is listed over a window that has a pane, and has no key of its own.
+    ExplainShortcut,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1455,6 +1458,7 @@ impl Command {
         Command::NewAssistant,
         Command::TalkToAssistant,
         Command::QuoteTerminal,
+        Command::ExplainShortcut,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1822,6 +1826,7 @@ impl Command {
             Command::NewAssistant => tr_const!("New assistant"),
             Command::TalkToAssistant => tr_const!("Talk to assistant\u{2026}"),
             Command::QuoteTerminal => tr_const!("Quote selection in Thread"),
+            Command::ExplainShortcut => tr_const!("Explain a shortcut"),
         }
     }
 
@@ -2256,7 +2261,8 @@ impl Command {
             | Command::ConnectionHelp => return None,
             | Command::NewAssistant
             | Command::TalkToAssistant
-            | Command::QuoteTerminal => return None,
+            | Command::QuoteTerminal
+            | Command::ExplainShortcut => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
@@ -2862,6 +2868,7 @@ impl Command {
             Command::NewAssistant => tr_const!("assistant assistants new create make add helper specialist role personal project agent thread ask"),
             Command::TalkToAssistant => tr_const!("assistant assistants talk ask open helper specialist thread chat agent personal project"),
             Command::QuoteTerminal => tr_const!("quote selected selection text terminal output excerpt command lines add attach chip thread agent prompt ask"),
+            Command::ExplainShortcut => tr_const!("explain shortcut shortcuts key keys keyboard binding bound chord press what does this do conflict precedence fallback"),
         }
     }
 }
@@ -6473,6 +6480,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Command(Command::ShowAutomations) => return "palette-show-automations".to_string(),
         // `ctl palette-change-model`: the row that opens the menu of the model's chip over a Thread; not counted among the commands either, so that the names of the rows after it do not move.
         Choice::Command(Command::ChangeModel) => return "palette-change-model".to_string(),
+        // `ctl palette-explain-shortcut`: the row that waits for one press and says what it would do; not counted among the commands either, so that the names of the rows after it do not move.
+        Choice::Command(Command::ExplainShortcut) => return "palette-explain-shortcut".to_string(),
         // `ctl palette-resume-at-reset` and `ctl palette-compact-context`: the rows that press `Resume at` of the limit line and `Compact context` of the ring's tray over a Thread; not counted among the
         // commands either, so that the names of the rows after them do not move.
         Choice::Command(Command::ResumeAtReset) => return "palette-resume-at-reset".to_string(),
