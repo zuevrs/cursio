@@ -332,22 +332,33 @@ enum Progress {
     Done(Result<remote_update::Outcome, String>),
 }
 
-/// The one file that is being sent or fetched, or was just.
+/// The one file that is being sent or fetched, or was just. Each file that is asked about has a number (`op`, from `Extras::next_move`), and what comes back from the far end or from the job that moves it says
+/// the number that it is for: what is for another file than the one that stands here is no word about this one.
 enum Moving {
     /// The far end is asked what is at the place.
-    Preparing { machine: String },
+    Preparing { machine: String, op: u64 },
     /// There is something to say yes to first.
-    Confirming { machine: String, plan: transfer::Plan },
-    Underway { machine: String, plan: transfer::Plan, done: u64, cancel: Arc<AtomicBool> },
+    Confirming { machine: String, plan: transfer::Plan, op: u64 },
+    Underway { machine: String, plan: transfer::Plan, done: u64, cancel: Arc<AtomicBool>, op: u64 },
     Finished { machine: String, words: String, failed: bool },
 }
 
 impl Moving {
     fn machine(&self) -> &str {
         match self {
-            Moving::Preparing { machine } | Moving::Confirming { machine, .. } | Moving::Underway { machine, .. } | Moving::Finished { machine, .. } => machine,
+            Moving::Preparing { machine, .. } | Moving::Confirming { machine, .. } | Moving::Underway { machine, .. } | Moving::Finished { machine, .. } => machine,
         }
     }
+}
+
+/// Whether a file holds the sheet: the far end is being asked about it, or it is on its way. A question that waits for a yes, and the words of what has ended, are taken over by the next press.
+fn is_live(moving: Option<&Moving>) -> bool {
+    matches!(moving, Some(Moving::Preparing { .. } | Moving::Underway { .. }))
+}
+
+/// What the sheet says of a file that was not gone on with because its Computer is reached another way than when the far end was asked.
+fn changed_words(name: &str) -> String {
+    tr_f!("{name} was changed while you looked: nothing was moved. Send or fetch again to see what is there now.", name = remote::one_line(name))
 }
 
 /// The lines that say where a file goes, for the person to read before it goes and while it goes: its name and size, and the computer and the whole folder that it comes from and goes to.
@@ -393,6 +404,8 @@ pub(super) struct Extras {
     path_here: Entity<Field>,
     path_there: Entity<Field>,
     moving: Option<Moving>,
+    /// How many files the sheet was asked to move in this run: the number of the last one (`Moving`'s `op`).
+    moves: u64,
     far: Option<(String, Arc<Far>)>,
     home: HashMap<String, String>,
     listing: Option<Listing>,
@@ -483,6 +496,7 @@ impl Extras {
             path_here,
             path_there,
             moving: None,
+            moves: 0,
             far: None,
             home: HashMap::new(),
             listing: None,
@@ -517,7 +531,7 @@ impl Extras {
     /// a forward), an update that runs, a file that is on its way or is being asked about.
     fn is_changing(&self) -> bool {
         let updating = self.updates.values().filter(|state| state.is_busy()).count();
-        let moving = matches!(self.moving, Some(Moving::Preparing { .. } | Moving::Underway { .. }));
+        let moving = is_live(self.moving.as_ref());
         keeps_redrawing(self.open.is_some(), updating, moving)
     }
 
@@ -575,13 +589,64 @@ impl Extras {
             self.renaming = None;
             self.rename_note = None;
         }
+        self.let_go_moving(name);
     }
 
     /// Whether something runs under a computer that is not done: an update that is on its way, or a file that is being asked about, answered or sent. What comes back from it
     /// comes back to the name it was started under, so a computer that is busy keeps its name until it is done.
     pub(super) fn is_busy(&self, name: &str) -> bool {
         self.updates.get(name).is_some_and(Updating::is_busy)
-            || matches!(&self.moving, Some(Moving::Preparing { machine } | Moving::Confirming { machine, .. } | Moving::Underway { machine, .. }) if machine == name)
+            || matches!(&self.moving, Some(Moving::Preparing { machine, .. } | Moving::Confirming { machine, .. } | Moving::Underway { machine, .. }) if machine == name)
+    }
+
+    /// The number of the file that the sheet is about to ask about.
+    pub(super) fn next_move(&mut self) -> u64 {
+        self.moves += 1;
+        self.moves
+    }
+
+    /// `name` is not on the list any more: what is on its way to it is told to stop, and the sheet lets its file go whole, so that what the far end or the job says later is for no sheet and a file may
+    /// be asked about for another computer.
+    pub(super) fn let_go_moving(&mut self, name: &str) {
+        if !self.moving.as_ref().is_some_and(|moving| moving.machine() == name) {
+            return;
+        }
+        if let Some(Moving::Underway { cancel, .. }) = &self.moving {
+            cancel.store(true, Ordering::SeqCst);
+        }
+        self.moving = None;
+    }
+
+    /// `name` is reached another way than it was when its file was asked about (another host, other options of ssh, another command): the computer that was looked at is not the one that is there. A question
+    /// that waits, and the far end that is being asked, are refused on the sheet; a file that is on its way is told to stop, and the sheet says what came of it when its job has ended; the words of a file that
+    /// has ended are put away.
+    pub(super) fn refuse_moving(&mut self, name: &str) {
+        let Some(moving) = self.moving.as_ref().filter(|moving| moving.machine() == name) else { return };
+        let then = match moving {
+            Moving::Underway { cancel, .. } => {
+                cancel.store(true, Ordering::SeqCst);
+                return;
+            }
+            Moving::Finished { .. } => None,
+            Moving::Preparing { .. } | Moving::Confirming { .. } => Some(Moving::Finished { machine: name.to_string(), words: changed_words(name), failed: true }),
+        };
+        self.moving = then;
+    }
+
+    /// The boxes are filled for another file (a door of a Thread): what waits for a yes, and the words of what has ended, are put away; a file that is being asked about or is on its way is not, it ends on the sheet
+    /// and its news is its own.
+    fn put_away_moving(&mut self) {
+        if !is_live(self.moving.as_ref()) {
+            self.moving = None;
+        }
+    }
+
+    /// A window test that opens the sheet of a computer: the folder that is typed is listed by asking the far end, which a computer that is not there would be dialled for with ssh. This is a far
+    /// end that no one answers for, so that nothing is dialled.
+    #[cfg(test)]
+    pub(super) fn no_far_end(&mut self, name: &str) {
+        let dial: crate::far::Dial = Arc::new(|| Err(std::io::Error::other("no computer stands behind this test")));
+        self.far = Some((name.to_string(), Far::over(name.to_string(), Duration::from_secs(3600), dial)));
     }
 
     /// A window test that answers a check on its own: the computer that answered is asked for its load next, which is a connection of its own, and no test makes one. A computer that is
@@ -989,15 +1054,16 @@ impl SettingsView {
 
     /// Send or Fetch: the far end is asked what is at the place, then whatever needs a yes is asked, then it moves.
     fn start_moving(&mut self, name: &str, direction: transfer::Direction, cx: &mut Context<Self>) {
-        if matches!(self.computers.moving, Some(Moving::Preparing { .. } | Moving::Underway { .. })) {
+        if is_live(self.computers.moving.as_ref()) {
             return;
         }
         let Some(machine) = self.machine_named(name) else { return };
         let name = name.to_string();
+        let op = self.computers.next_move();
         let target = transfer::target_of(&machine);
         let here = self.computers.path_here.read(cx).text().trim().to_string();
         let there = self.computers.path_there.read(cx).text().trim().to_string();
-        self.computers.moving = Some(Moving::Preparing { machine: name.clone() });
+        self.computers.moving = Some(Moving::Preparing { machine: name.clone(), op });
         cx.notify();
         cx.spawn(async move |this, cx| {
             let planned = cx
@@ -1022,34 +1088,49 @@ impl SettingsView {
                     }
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| match planned.map(|plan| plan.for_target(target)) {
-                Ok(plan) if plan.confirm.is_empty() => this.begin_moving(&name, plan, cx),
-                Ok(plan) => {
-                    this.computers.moving = Some(Moving::Confirming { machine: name, plan });
-                    cx.notify();
-                }
-                Err(why) => {
-                    this.computers.moving = Some(Moving::Finished { machine: name, words: why, failed: true });
-                    cx.notify();
-                }
-            });
+            let _ = this.update(cx, |this, cx| this.planned(op, &name, planned.map(|plan| plan.for_target(target)), cx));
         })
         .detach();
     }
 
-    /// The file moves, with the count of what has gone shown, and a way to end it.
-    fn begin_moving(&mut self, name: &str, plan: transfer::Plan, cx: &mut Context<Self>) {
-        let Some(machine) = self.machine_named(name) else { return };
+    /// The far end said what is at the place for the file numbered `op`: a question to say yes to, the move itself, or why it cannot be. Only the file that the sheet is asking about takes the answer: one that
+    /// was refused, put away or let go since (its computer was edited or taken off the list), or asked about again, is not told anything by it.
+    fn planned(&mut self, op: u64, name: &str, planned: Result<transfer::Plan, String>, cx: &mut Context<Self>) {
+        if !matches!(&self.computers.moving, Some(Moving::Preparing { op: asking, .. }) if *asking == op) {
+            return;
+        }
+        match planned {
+            Ok(plan) if plan.confirm.is_empty() => self.begin_moving(op, name, plan, cx),
+            Ok(plan) => {
+                self.computers.moving = Some(Moving::Confirming { machine: name.to_string(), plan, op });
+                cx.notify();
+            }
+            Err(why) => {
+                self.computers.moving = Some(Moving::Finished { machine: name.to_string(), words: why, failed: true });
+                cx.notify();
+            }
+        }
+    }
+
+    /// The file numbered `op` moves, with the count of what has gone shown, and a way to end it.
+    fn begin_moving(&mut self, op: u64, name: &str, plan: transfer::Plan, cx: &mut Context<Self>) {
         let name = name.to_string();
+        let Some(machine) = self.machine_named(&name) else {
+            // The computer is not on the list: nothing is moved, and a sheet that was asking about this file does not stay asking.
+            if matches!(&self.computers.moving, Some(Moving::Preparing { op: asking, .. }) if *asking == op) {
+                self.computers.moving = None;
+                cx.notify();
+            }
+            return;
+        };
         // The plan is for the computer that was asked: one that was edited since (another host, another way in) is not the one that the person looked at, whatever its name.
         if plan.target != transfer::target_of(&machine) {
-            let words = tr_f!("{name} was changed while you looked: nothing was moved. Send or fetch again to see what is there now.", name = remote::one_line(&name));
-            self.computers.moving = Some(Moving::Finished { machine: name, words, failed: true });
+            self.computers.moving = Some(Moving::Finished { words: changed_words(&name), machine: name, failed: true });
             cx.notify();
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
-        self.computers.moving = Some(Moving::Underway { machine: name.clone(), plan: plan.clone(), done: 0, cancel: cancel.clone() });
+        self.computers.moving = Some(Moving::Underway { machine: name.clone(), plan: plan.clone(), done: 0, cancel: cancel.clone(), op });
         cx.notify();
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Result<u64, Result<(), transfer::Failure>>>();
         let job = plan.clone();
@@ -1070,7 +1151,7 @@ impl SettingsView {
         cx.spawn(async move |this, cx| {
             while let Some(news) = rx.next().await {
                 let last = news.is_err();
-                if this.update(cx, |this, cx| this.moved(&name, &plan, news, cx)).is_err() || last {
+                if this.update(cx, |this, cx| this.moved(op, &name, &plan, news, cx)).is_err() || last {
                     break;
                 }
             }
@@ -1078,7 +1159,12 @@ impl SettingsView {
         .detach();
     }
 
-    fn moved(&mut self, name: &str, plan: &transfer::Plan, news: Result<u64, Result<(), transfer::Failure>>, cx: &mut Context<Self>) {
+    /// What the job of the file numbered `op` says: how much has gone, or how it ended. Only the file that is on its way takes its news: a job that was let go (its computer was edited or taken off the list, the sheet
+    /// was put away) may still say how it ended, and that is no word about the file that stands here now.
+    fn moved(&mut self, op: u64, name: &str, plan: &transfer::Plan, news: Result<u64, Result<(), transfer::Failure>>, cx: &mut Context<Self>) {
+        if !matches!(&self.computers.moving, Some(Moving::Underway { op: going, .. }) if *going == op) {
+            return;
+        }
         match news {
             Ok(bytes) => {
                 if let Some(Moving::Underway { done, .. }) = &mut self.computers.moving {
@@ -1106,8 +1192,10 @@ impl SettingsView {
 
     /// The yes to what was asked before it moves.
     fn confirm_moving(&mut self, cx: &mut Context<Self>) {
-        if let Some(Moving::Confirming { machine, plan }) = self.computers.moving.take() {
-            self.begin_moving(&machine, plan, cx);
+        match self.computers.moving.take() {
+            Some(Moving::Confirming { machine, plan, op }) => self.begin_moving(op, &machine, plan, cx),
+            // A press on a question that was refused or put away since it was drawn: what the sheet says now stays.
+            other => self.computers.moving = other,
         }
     }
 
@@ -1272,7 +1360,7 @@ impl SettingsView {
                 // The file is where it is on that computer; where it goes here is the person's to say (the Downloads folder when
                 // it is left empty), so the keyboard is in that field.
                 self.open_block(name, Block::Files, window, cx);
-                self.computers.moving = None;
+                self.computers.put_away_moving();
                 self.computers.path_here.update(cx, |field, cx| field.clear(window, cx));
                 self.computers.path_there.update(cx, |field, cx| field.preset(&file, window, cx));
                 let focus = self.computers.path_here.read(cx).focus.clone();
@@ -1284,7 +1372,7 @@ impl SettingsView {
                 // Both are where the person put them: the file that was picked, and the folder that the file goes into there (with the slash that says it is a folder). Nothing is sent here:
                 // the person looks at what is in the form and presses `Send file`, as for any file, and that asks before it replaces anything.
                 self.open_block(name, Block::Files, window, cx);
-                self.computers.moving = None;
+                self.computers.put_away_moving();
                 self.computers.path_here.update(cx, |field, cx| field.preset(&file, window, cx));
                 let folder = format!("{}/", folder.trim_end_matches('/'));
                 self.computers.path_there.update(cx, |field, cx| field.preset(&folder, window, cx));
@@ -1776,7 +1864,8 @@ impl SettingsView {
         let here = self.computers.path_here.read(cx).text().trim().to_string();
         let moving = self.computers.moving.as_ref().filter(|moving| moving.machine() == name);
         let (send_name, fetch_name) = (name.to_string(), name.to_string());
-        let idle = !matches!(moving, Some(Moving::Preparing { .. } | Moving::Underway { .. } | Moving::Confirming { .. }));
+        // The sheet holds one file for all the computers: while one is asked about or is on its way no line can start another (a press would be turned away), and a question that waits is its own line's.
+        let idle = !is_live(self.computers.moving.as_ref()) && !matches!(moving, Some(Moving::Confirming { .. }));
         div()
             .ml(px(controls::LG))
             .mt(px(controls::HAIR))
@@ -1840,8 +1929,8 @@ impl SettingsView {
         };
         let line = |text: String, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text));
         match moving {
-            Moving::Preparing { machine } => div().flex().flex_col().child(line(tr_f!("Asking {machine}\u{2026}", machine = machine), theme.text_dim)),
-            Moving::Confirming { machine, plan } => div()
+            Moving::Preparing { machine, .. } => div().flex().flex_col().child(line(tr_f!("Asking {machine}\u{2026}", machine = machine), theme.text_dim)),
+            Moving::Confirming { machine, plan, .. } => div()
                 .flex()
                 .flex_col()
                 .gap(px(controls::XS))
@@ -1857,7 +1946,7 @@ impl SettingsView {
                         ))
                         .child(cancel(tr!("Cancel"), cx)),
                 ),
-            Moving::Underway { machine, plan, done, cancel: flag } => {
+            Moving::Underway { machine, plan, done, cancel: flag, .. } => {
                 let fraction = if plan.size == 0 { 1.0 } else { (*done as f32 / plan.size as f32).clamp(0.0, 1.0) };
                 let ending = flag.load(Ordering::SeqCst);
                 let [_, from, to] = route_lines(plan, machine);
@@ -1943,8 +2032,8 @@ impl SettingsView {
             out.push_str(&format!("  forward note: {note}\n"));
         }
         match &self.computers.moving {
-            Some(Moving::Preparing { machine }) => out.push_str(&format!("  transfer: asking {machine}\n")),
-            Some(Moving::Confirming { machine, plan }) => {
+            Some(Moving::Preparing { machine, .. }) => out.push_str(&format!("  transfer: asking {machine}\n")),
+            Some(Moving::Confirming { machine, plan, .. }) => {
                 out.push_str(&format!("  transfer: waits for a yes on {machine}: {}\n", plan.confirm.iter().map(transfer::Confirm::words).collect::<Vec<_>>().join(" ")))
             }
             Some(Moving::Underway { machine, plan, done, .. }) => out.push_str(&format!(
@@ -3213,6 +3302,8 @@ mod no_agent_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod route_tests;
+#[cfg(test)]
+mod move_tests;
 #[cfg(test)]
 mod tests {
     use super::{keeps_redrawing, says_how_it_stands, Standing};

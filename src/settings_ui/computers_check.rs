@@ -244,12 +244,16 @@ impl SettingsView {
     }
 
     /// The list of computers was read again: a computer that points somewhere else than it did is not the one that was asked, so what the window knew of it and what is on its way
-    /// to it are let go. (A computer is changed in the settings file, or by hand.)
+    /// to it are let go, and so is the file that was asked about for it. (A computer is changed in the settings file, or by hand.)
     pub(super) fn computers_retargeted(&mut self, before: &[MachineConfig], cx: &mut Context<Self>) {
         let mut moved = false;
         for machine in &self.config.machines.clone() {
             let name = machine.name.trim();
             let Some(older) = before.iter().find(|one| one.name.trim() == name) else { continue };
+            // A file is held to the way its computer was reached when the far end was asked, as the press of `Go on` holds it (`transfer::target_of`: the host as it is written, the options of ssh, the command).
+            if crate::transfer::target_of(older) != crate::transfer::target_of(machine) {
+                self.computers.refuse_moving(name);
+            }
             if Target::of(older) == Target::of(machine) {
                 continue;
             }
@@ -258,6 +262,13 @@ impl SettingsView {
             self.builds.remove(name);
             self.computers.heard.remove(name);
             moved = true;
+        }
+        // A computer that the file does not list any more takes its file with it: what is on its way to it is told to stop, and the sheet is free for the others.
+        for older in before {
+            let name = older.name.trim();
+            if !self.config.machines.iter().any(|machine| machine.name.trim() == name) {
+                self.computers.let_go_moving(name);
+            }
         }
         if moved {
             cx.notify();
