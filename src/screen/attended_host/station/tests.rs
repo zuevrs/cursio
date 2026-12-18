@@ -253,3 +253,40 @@ fn the_agent_works_the_window_through_the_guard_once_the_person_says_yes_to_work
     let acts_after = scene.machine.asked.locked().iter().filter(|request| request["op"] == "act").count();
     assert_eq!(acts_before, acts_after, "nothing reached the window");
 }
+
+#[test]
+fn a_call_from_a_thread_with_no_task_is_refused_and_reaches_no_window() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.station.select(Some(THREAD));
+    let (told, was_error) = said(&scene.station.relay(THREAD, &json!({ "op": "preview" })));
+    assert!(was_error && told["evidence"]["code"] == "not_connected", "{told}");
+    assert_eq!(scene.asked_of_the_platform(), 0);
+    assert!(scene.machine.asked.locked().is_empty());
+}
+
+#[test]
+fn a_call_is_answered_for_the_sender_the_window_verified_and_never_for_a_thread_the_call_names() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.thread(OTHER);
+    scene.station.select(Some(THREAD));
+    scene.go(THREAD);
+    scene.station.request(ui::Request::Work { scope: window() });
+    scene.settle();
+
+    let (looked, was_error) = said(&scene.station.relay(THREAD, &json!({ "op": "preview" })));
+    assert!(!was_error, "{looked}");
+    let asked = scene.machine.asked.locked().len();
+
+    // Another sender holds no task, whatever it asks, and nothing of it reaches the window.
+    let (told, was_error) = said(&scene.station.relay(OTHER, &json!({ "op": "preview" })));
+    assert!(was_error && told["evidence"]["code"] == "not_connected", "{told}");
+    assert_eq!(scene.machine.asked.locked().len(), asked, "nothing of that reached the window");
+    // A call that names another Thread is answered for the sender it came from: the host's words for the Thread are the sender's.
+    for key in ["thread", "lease"] {
+        scene.station.relay(THREAD, &json!({ "op": "preview", key: OTHER }));
+    }
+    let handed = scene.port.handed.locked().clone();
+    assert!(!handed.is_empty() && handed.iter().all(|call| call.thread == THREAD), "{handed:?}");
+}

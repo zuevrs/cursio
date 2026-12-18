@@ -10,11 +10,11 @@
 
 use super::bridge::{Bridge, Face, Runner};
 use super::policy::{GuardPolicy, Sight};
-use crate::screen::attended::{AgentPort, Consent, Live, Platform, Standing};
+use crate::screen::attended::{AgentPort, Code, Consent, Live, Platform, Standing};
 use crate::screen::attended_ui as ui;
 use crate::screen::attended_ui::Controller as _;
 use crate::unpoisoned::Locked as _;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -126,6 +126,17 @@ impl Station {
         }
     }
 
+    /// One call of the tool, as the window's side of the relay hands it over from the process of an agent. `sender` is the Thread that the window verified of the line the call came
+    /// on, and no word of the call itself names a Thread: what it says in `arguments` is the agent's request and nothing more (a request that names a Thread, a lease or a host is
+    /// refused by the guard's parse). It is answered only for the Thread that the open task is for; any other sender, and every call while nothing is open, is refused and reaches no window.
+    pub fn relay(&self, sender: &str, arguments: &Value) -> Value {
+        let live = self.task.locked().as_ref().filter(|task| task.thread == sender).map(|task| task.live.clone());
+        match live {
+            Some(live) => live.call(sender, arguments),
+            None => closed(),
+        }
+    }
+
     // ---- opening and closing ------------------------------------------------------------------------------------------------
 
     /// The person's Go for `owner`: verified against what the window says, then the assembly is opened for that Thread alone and the request goes on to it.
@@ -230,6 +241,12 @@ impl ui::Controller for Station {
     fn displays(&self) -> Vec<ui::Scope> {
         Vec::new()
     }
+}
+
+/// What a call is told when window control is not open for the Thread that made it: as every refusal of the tool is told, and the same word the host uses for a tool that is not offered.
+fn closed() -> Value {
+    let answer = json!({ "ok": false, "reason": "window control is not open for this Thread: the person opens it with Share", "evidence": { "code": Code::NotConnected.word() } });
+    json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": true })
 }
 
 /// The station of the app, once the window has made it.
