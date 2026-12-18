@@ -3,10 +3,10 @@
 
 use super::rig::ALONE;
 use super::stand_in::{Handed, Machine, Port};
-use super::{Adapter, Authority, Code, Consent, Live, Pause, PausedBy, Picked, Refusal, Response, Signal, Standing, shared, uninstall};
+use super::{Adapter, Authority, Code, Consent, Ended, Event, Live, Pause, PausedBy, Picked, Refusal, Response, Signal, Standing, live, shared, uninstall};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
-use std::sync::{Arc, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 const THREAD: &str = "thread-1";
 
@@ -78,7 +78,7 @@ fn nothing_is_built_without_the_persons_switch_or_a_policy() {
     let (code, why) = refusal_of(Live::open(Consent::when(true), None, machine.clone(), port.clone()));
     assert_eq!(code, Code::NotConnected);
     assert!(why.contains("policy"), "{why}");
-    assert!(shared().is_none(), "no controller stands in the process");
+    assert!(shared().is_none() && live().is_none(), "no controller and no assembly stand in the process");
     assert!(port.said().is_empty() && machine.said().is_empty(), "nothing was connected and nothing was asked");
     assert!(Consent::when(false).is_none());
 }
@@ -89,6 +89,7 @@ fn opening_connects_the_door_installs_the_one_controller_and_a_second_is_refused
     assert_eq!(open.port.said(), ["connect"]);
     let controller = shared().expect("the controller is installed");
     assert!(Arc::ptr_eq(&controller, open.live.controller()));
+    assert!(live().is_some_and(|handle| Arc::ptr_eq(&handle, &open.live)), "the assembly is found where the controller is");
     let other = Arc::new(Port::new());
     let (code, _) = refusal_of(Live::open(Consent::when(true), Some(policy()), Arc::new(Machine::new()), other.clone()));
     assert_eq!(code, Code::Busy);
@@ -109,6 +110,17 @@ fn a_thread_is_open_for_a_lease_and_bound_to_the_adapter_and_the_door_until_it_e
     assert_eq!(open.port.said().last().map(String::as_str), Some("unbind thread-1"));
     let said = open.live.call(THREAD, &json!({ "op": "preview" }));
     assert_eq!(said["isError"], true, "{said}");
+}
+
+#[test]
+fn a_thread_that_begins_again_with_another_agent_does_not_keep_the_lease_of_the_one_that_went() {
+    let open = lent();
+    open.live.thread_began(THREAD, "codex", &json!({}), true).expect("bound again");
+    assert!(lease_of(&open).is_none(), "the person's yes was for the agent that went");
+    assert!(open.live.offers(THREAD));
+    assert!(open.machine.said().iter().any(|line| line == "disarm"), "the platform let go of the window");
+    let said = open.port.said();
+    assert_eq!(said[said.len() - 2..], ["unbind thread-1", "bind thread-1 codex person"]);
 }
 
 #[test]
@@ -178,6 +190,37 @@ fn a_yes_for_another_thread_while_one_holds_the_screen_binds_no_window() {
 }
 
 #[test]
+fn a_second_yes_of_the_same_thread_takes_the_place_of_the_first_and_the_platform_lets_go_first() {
+    let open = lent();
+    let first = lease_of(&open).expect("lent");
+    let told = Arc::new(Mutex::new(Vec::<Event>::new()));
+    open.live.controller().subscribe({
+        let told = told.clone();
+        move |event| told.locked().push(event.clone())
+    });
+    let before = open.machine.said().len();
+    let grant = open.live.share(THREAD, 9, Authority::View, 60_000).expect("lent again");
+    assert_ne!(grant.lease, first);
+    assert_eq!(lease_of(&open), Some(grant.lease));
+    let said = open.machine.said()[before..].to_vec();
+    let position = |word: &str| said.iter().position(|line| line.starts_with(word)).unwrap_or_else(|| panic!("no {word} in {said:?}"));
+    assert!(position("disarm") < position("pick 9"), "{said:?}");
+    assert!(position("pick 9") < position("arm "), "{said:?}");
+    let told = told.locked().clone();
+    assert!(matches!(told.as_slice(), [Event::Ended { why: Ended::Replaced, .. }, Event::Lent { .. }]), "{told:?}");
+}
+
+#[test]
+fn a_second_yes_that_does_not_come_to_be_leaves_nothing_lent() {
+    let open = lent();
+    *open.machine.picks.locked() = Err("no such window".to_string());
+    let refusal = open.live.share(THREAD, 9, Authority::Do, 60_000).expect_err("refused");
+    assert_eq!((refusal.code, refusal.reason.as_str()), (Code::Failed, "no such window"));
+    assert!(lease_of(&open).is_none(), "the platform let go of the first window, so the first lease is over");
+    assert!(open.machine.said().iter().any(|line| line == "disarm"));
+}
+
+#[test]
 fn what_the_platform_says_of_the_lease_goes_into_the_controller() {
     assert_eq!(after(Standing::Running), (None, true), "a lease that runs is not held");
     assert_eq!(after(Standing::Paused(PausedBy::Asked)), (None, true), "the host's own pause is the controller's already");
@@ -216,6 +259,14 @@ fn going_on_lets_one_resume_through_the_platform_before_the_controller_asks_for_
 }
 
 #[test]
+fn a_go_on_for_a_lease_that_is_not_held_back_lets_the_platform_allow_nothing() {
+    let open = lent();
+    let _ = open.live.go_on(THREAD);
+    assert!(open.machine.said().iter().all(|line| line != "allow_resume"), "{:?}", open.machine.said());
+    assert_eq!(held(&open), None);
+}
+
+#[test]
 fn taking_back_lets_the_platform_go_at_once_and_ends_the_lease() {
     let open = lent();
     open.live.take_back();
@@ -243,7 +294,8 @@ fn a_thread_that_ends_while_it_holds_the_lease_takes_the_platform_with_it_and_an
 fn a_call_of_the_tool_is_given_the_leases_own_facts_and_a_thread_with_no_lease_is_told_so() {
     let open = opened();
     open.live.thread_began(THREAD, "claude-code", &json!({}), true).expect("bound");
-    assert_eq!(open.live.tool()["name"], "screen_attended");
+    assert_eq!(open.live.tool(THREAD).expect("offered")["name"], "screen_attended");
+    assert!(open.live.tool("thread-9").is_none(), "a Thread that was not bound is not shown the tool");
 
     let said = open.live.call(THREAD, &json!({ "op": "preview" }));
     assert_eq!(said["isError"], true, "{said}");

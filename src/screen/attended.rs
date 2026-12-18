@@ -195,7 +195,7 @@ pub use control::{Controller, DOUBLE_ESC_MS, Grant, Heard, Mic, Signal};
 pub use ears::{Ears, Hearing, Told, thread_name};
 pub use lease::{Ended, Pause};
 pub use link::{Door, Mac, Picked};
-pub use live::{AgentPort, Consent, Live, PausedBy, Platform, Standing};
+pub use live::{AgentPort, Consent, Live, PausedBy, Platform, Standing, live};
 pub use route::{Event, Rect, Target};
 pub use state::{Asking, Doing, Lent, State};
 
@@ -1096,6 +1096,7 @@ pub fn door(asker: &Asker, request: &Value) -> Value {
 #[cfg(test)]
 pub fn uninstall() {
     *SHARED.locked() = None;
+    live::forget();
 }
 
 /// Who is asking, as the host knows it: the Thread it authenticated and the kind of caller.
