@@ -942,6 +942,9 @@ mod hover_focus_window_tests;
 mod limit_continue_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_continue_hostile_window_tests;
+// The same line in a Thread that was begun on one account while another is in use: retry or Continue with goes by the account in use.
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_continue_account_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod model_agent_switch_tests;
 #[cfg(all(test, feature = "offscreen"))]

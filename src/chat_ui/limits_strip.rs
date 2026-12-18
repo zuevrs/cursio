@@ -117,8 +117,10 @@ impl ChatView {
         }
         let who = setup.who.clone();
         let here = self.placing.list_limits.as_ref().map(|source| source(&who, cx)).unwrap_or_default();
+        // How the agent stands (it asks for a sign-in, it did not answer) is the account in use's, as the numbers are: a Thread that runs on another has no state of its own told, and says none.
+        let account = self.terminal.read(cx).chat().and_then(|log| log.account_told().map(str::to_string));
         let standing = Standing {
-            kind: kind_here(at_hand::standing_of(&who, here.signed_out), &here),
+            kind: kind_here(at_hand::standing_of(&who, here.signed_out), &here).filter(|_| crate::limits::feed_is_of(&who, account.as_deref())),
             said: setup.left.as_ref().map(|left| &left.said),
             chip_in_bar: setup.left.is_some() && calm::plan(&setup.facts()).has(slots::Slot::Left),
         };

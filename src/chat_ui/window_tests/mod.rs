@@ -720,6 +720,8 @@ mod leaving_card;
 mod resume_at_line;
 // What the agent told of its plan is the account in use's: a Thread that runs on another has no chip, no line and no reset of it (`limits::shown_on`).
 mod thread_account_plan;
+// The card of the plan that a Thread opens is of the account it runs on, also while the account in use moves with the card open (`limits_card::Fallback::account`).
+mod thread_account_card;
 // The last row of a Thread has air over the strip docked on the field, the line of finished tasks too (his A984f).
 mod last_row_air;
 // A card that ends the Thread is not behind that strip (b2254, b2222, b2317).

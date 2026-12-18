@@ -721,10 +721,14 @@ impl Workspace {
         if !self.is_switchable_thread(id, cx) || self.session.is_manager(id) {
             return None;
         }
-        let who = self.panes.get(&id)?.terminal.read(cx).chat()?.who.clone();
+        let terminal = self.panes.get(&id)?.terminal.read(cx);
+        let who = terminal.chat()?.who.clone();
         // The limit lifts while its line is shown: the agent that stopped tells, freshly, that it has room. The offer of the limit line goes and the retry is the
-        // way on (`Next::lifted`); the card that asks to sign in has no limit and does not read it.
-        let lifted = crate::limits::said_for(&who).is_some_and(|said| continue_with::has_room(&said));
+        // way on (`Next::lifted`); the card that asks to sign in has no limit and does not read it. It is the plan of the account that the next turn runs on that is read, and not that of the
+        // account the Thread was begun on: a turn runs on the account that the Thread's folder works on, the one in use or the project's own (`Engine::account_moved`), in a new session where the
+        // Thread was begun on another. The feed holds the account in use's reading and no other's, so where the folder works on another account the plan is not known and the limit has not lifted.
+        let next = limit_go_on::account_of(&who, terminal.cwd.as_deref()).map(|dir| crate::vendors::session_actions::Said::account_name(&dir));
+        let lifted = crate::limits::said_on(&who, next.as_deref()).is_some_and(|said| continue_with::has_room(&said));
         let merged = catalogue::merged(&self.config);
         let vendor_of = |entry: &catalogue::Entry| crate::vendors::by_name(&entry.name);
         // One candidate for each agent of the catalogue that speaks to a Thread and is one of the cards, but for the one the Thread is with.

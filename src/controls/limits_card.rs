@@ -602,12 +602,46 @@ pub type Door = std::rc::Rc<dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App)>;
 pub const MENU_MIN: f32 = 300.0;
 pub const MENU_MAX: f32 = 320.0;
 
-/// What a place knew of an agent's numbers when it opened its card: they stand in where the agent's own are gone since (a window that has reset).
+/// What a place knew of an agent's numbers when it opened its card: they stand in where the agent's own are gone since (a window that has reset), and are all of the card where the place is of an
+/// account that is not the one in use any more (`Read`).
 #[derive(Clone, Debug)]
 pub struct Fallback {
     pub said: Said,
     pub updated: Option<String>,
     pub plan: Option<String>,
+    /// The account that the place was of when it opened, as the Thread's program told it (`Said::account`: the name of the folder of its profile, empty for the person's own login). None where the
+    /// program told nothing of it, which is taken to be on the account in use, as before accounts were told apart (`limits::feed_is_of`).
+    pub account: Option<String>,
+}
+
+/// What the card of an agent reads of the limits for the frame (`read_of`). What the feed holds is of the account in use and of no other (`limits::feed_is_of`), so a card that was opened for a Thread
+/// of another account reads none of it: its numbers, its age and its plan are what the place held when it opened (`Fallback`), and there is no sign on it, since a press on the sign asks the account in
+/// use and the answer would be put on a card that is of another. Where the place has no account (`Fallback::account`, or no `Fallback` at all) every read is the account in use's, as it always was.
+struct Read {
+    said: Option<Said>,
+    updated: Option<String>,
+    plan: Option<String>,
+    /// How asking stands, for an agent that can be asked: none for a card that is not of the account in use.
+    ask: Option<Ask>,
+}
+
+/// What the card of `who` reads now, for the account that its place was of (`fallback`); see `Read`.
+fn read_of(who: &str, fallback: Option<&Fallback>) -> Read {
+    let account = fallback.and_then(|held| held.account.as_deref());
+    if !crate::limits::feed_is_of(who, account) {
+        return Read {
+            said: fallback.map(|held| held.said.clone()),
+            updated: fallback.and_then(|held| held.updated.clone()),
+            plan: fallback.and_then(|held| held.plan.clone()),
+            ask: None,
+        };
+    }
+    let told = crate::limits::shown_on(who, account);
+    let updated = told.as_ref().and_then(|told| updated_words(told.seen_at, crate::limits::now())).or_else(|| fallback.and_then(|held| held.updated.clone()));
+    let plan = told.and_then(|told| told.plan).or_else(|| fallback.and_then(|held| held.plan.clone()));
+    let ask = crate::limits::can_ask(who).then(|| crate::limits::ask_state_for(who));
+    let said = crate::limits::said_on(who, account).or_else(|| fallback.map(|held| held.said.clone()));
+    Read { said, updated, plan, ask }
 }
 
 /// What the card says under its head for an agent that told no numbers, by how it stands (`at_hand::Kind`): one plain line, in the words that the pages already have. For an agent that is read only by
@@ -631,17 +665,14 @@ fn door_button(door: &Door, stem: &str, theme: Theme) -> AnyElement {
 
 /// The card of the plan of the agent `who` as it stands now, read afresh at each frame: the numbers where the agent told them (`body`), and where it has not, its head with the sign and one line of what is the matter
 /// (`plain`), and, where the card says that the agent asks for a sign-in (its last answer did) and the place gave a `door`, the button that goes to the agent's own sign-in. It is the one drawing of the foot of the
-/// tab list, the line under the field and the chip of the bar; `fallback` is what the place knew when it opened, which stands in where the agent's numbers are gone since.
+/// tab list, the line under the field and the chip of the bar; `fallback` is what the place knew when it opened, which stands in where the agent's numbers are gone since, and is all of the card where the
+/// place was of an account that is not the one in use now (`Read`).
 pub fn card_for(who: &str, fallback: Option<&Fallback>, door: Option<&Door>, stem: &str, on: Tone, theme: &Theme) -> Div {
     let name = Product::named(who).map_or(who.to_string(), |product| product.name().to_string());
     let mark = crate::welcome_ui::agent_tile(*theme, &name, card_kit::TILE, None).into_any_element();
-    let shown = crate::limits::shown();
-    let told = shown.of(who);
-    let updated = told.and_then(|told| updated_words(told.seen_at, crate::limits::now())).or_else(|| fallback.and_then(|held| held.updated.clone()));
-    let plan = told.and_then(|told| told.plan.clone()).or_else(|| fallback.and_then(|held| held.plan.clone()));
-    let ask = crate::limits::can_ask(who).then(|| crate::limits::ask_state_for(who));
+    let Read { said, updated, plan, ask } = read_of(who, fallback);
     let tail: Vec<AnyElement> = ask.iter().map(|ask| sign(stem, who, *ask == Ask::Asking, on, *theme)).collect();
-    match crate::limits::said_for(who).or_else(|| fallback.map(|held| held.said.clone())) {
+    match said {
         Some(said) => body(Facts { name: &name, said: &said, updated, ask, plan }, mark, tail, stem, on, theme),
         None => {
             let kind = at_hand::kind_of(who, false).unwrap_or(Kind::NotRead);
@@ -1032,6 +1063,8 @@ mod tests {
     }
 }
 
+#[cfg(all(test, feature = "offscreen"))]
+mod account_tests;
 #[cfg(test)]
 mod pace_tests;
 #[cfg(test)]
