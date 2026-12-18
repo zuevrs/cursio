@@ -4,7 +4,8 @@
 //! way to stop it (Stop). A pane that asks has its question under its row and, under that, what the person does about it where it stands: the
 //! offers of the ask itself as buttons when it has some (`Allow once`, `Always allow`, `Reject`: the Board's card for the same ask has the
 //! same buttons, and a press is the Board's press), else a place to write the answer (`Answer...`, Send), which is typed into that pane, as an
-//! answer in the rail is. A start that the caps refused is one row over the others.
+//! answer in the rail is. A set of questions has neither: no press answers it, so it has one door, `Open all questions`, which opens its Thread
+//! and sends nothing. A start that the caps refused is one row over the others.
 //!
 //! The bar took over what the feed over the field said (a second card with a line for each thing the panes did, newest first, and an Open on
 //! each line: every pane twice, and a pane that did five things five times). What happened over time is in the Sessions panel, which keeps the
@@ -32,6 +33,11 @@ pub(super) const MOST_HEIGHT: f32 = 230.0;
 /// How many lines of what a helper asks its row shows. The question is the agent's own words and may hold line breaks, which `line_clamp` does not
 /// count (gpui counts only the lines that a wrap makes), so the words are cut at this many lines by `graphemes::clamp_lines` before they are laid out.
 pub(super) const QUESTION_LINES: usize = 3;
+
+/// The word of the door that a set of questions has in the place of buttons of answers (`questions_door`).
+const OPEN_QUESTIONS: &str = tr_const!("Open all questions");
+/// What the door says when it is pointed at: that it only opens, as the Open of a row does.
+const OPEN_QUESTIONS_TIP: &str = tr_const!("Opens its Thread. Nothing is sent.");
 
 /// What the chip `Agents` counts of the panes that a chat started (`ChatView::family_counts`).
 pub(super) struct FamilyCounts {
@@ -82,8 +88,8 @@ pub(super) struct Roster {
 }
 
 /// The names of the controls of one row, which a script clicks.
-fn names(pane: u32) -> [String; 7] {
-    ["row", "open", "stop", "answer", "field", "beside", "to-tab"].map(|what| format!("chat-family-{what}-{pane}"))
+fn names(pane: u32) -> [String; 8] {
+    ["row", "open", "stop", "answer", "field", "beside", "to-tab", "questions"].map(|what| format!("chat-family-{what}-{pane}"))
 }
 
 /// What the names of the buttons of the offers of one row begin with (`chat-family-choose-4-0`, `-1`, ...): the dash at the end keeps pane 4
@@ -266,6 +272,10 @@ impl ChatView {
             let event = bar.event_of(kin, latest.get(&kin.pane).copied());
             let asks = kin.said.as_deref().filter(|_| event == Event::Asking).map(|said| format!(" | asks: {said}")).unwrap_or_default();
             let offers = kin.offers.as_ref().filter(|_| event == Event::Asking).map(|offers| {
+                // A set of questions offers no answer, only the door to its Thread.
+                if let Some(questions) = offers.questions() {
+                    return format!(" | offers: {} ({questions})", tr!(OPEN_QUESTIONS));
+                }
                 let labels: Vec<&str> = offers.options().iter().map(|choice| choice.label.as_str()).collect();
                 format!(" | offers: {}", labels.join(" / "))
             });
@@ -321,6 +331,10 @@ impl ChatView {
         for kin in bar.kids.iter().filter(|kin| open && (kin.look != Look::Waiting || kin.offers.is_some())) {
             forget_named(&format!("chat-family-answer-{}", kin.pane));
             forget_named(&format!("chat-family-field-{}", kin.pane));
+        }
+        // The door of a set of questions is there only while the pane asks one.
+        for kin in bar.kids.iter().filter(|kin| open && !(kin.look == Look::Waiting && kin.offers.as_ref().is_some_and(|offers| offers.questions().is_some()))) {
+            crate::probe::forget_exact(&names(kin.pane)[7]);
         }
         // The same for the door of a row that has none now, or whose room for the word is gone (the list says how wide it is).
         let door_room = self.family.room.get() == 0.0 || self.family.room.get() - 2.0 * anatomy::PAD >= DOOR_AT;
@@ -975,6 +989,9 @@ fn ask_under(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, vie
 /// (`Offers::in_column`). A press says which offer it was (`ChatEvent::FamilyChoose`); the window presses it as it presses the card's. They
 /// are no stops of the Tab key, as the words of the row are not: Tab belongs to the pane.
 fn offer_buttons(pane: u32, offers: &Offers, theme: Theme, view: &WeakEntity<ChatView>) -> Div {
+    if offers.questions().is_some() {
+        return questions_door(pane, theme, view);
+    }
     let primary = offers.primary();
     let column = offers.in_column();
     let buttons = offers.options().iter().enumerate().filter_map(|(at, choice)| {
@@ -999,4 +1016,20 @@ fn offer_buttons(pane: u32, offers: &Offers, theme: Theme, view: &WeakEntity<Cha
         .when(column, |this| this.flex_col().items_start())
         .when(!column, |this| this.flex_row().flex_wrap())
         .children(buttons)
+}
+
+/// What a set of questions has in the place of buttons of answers: no press answers the set, which the Thread's card pages through and sends together, and a button for an
+/// answer of its first question would look like the answer and only open the Thread. The one door is quiet, says what it does, and opens the Thread as the Open of the row does
+/// (`ChatEvent::FamilyOpen`): nothing is sent, and nothing that was begun in the Thread's card or in this Thread's field is touched. It is no stop of the Tab key.
+fn questions_door(pane: u32, theme: Theme, view: &WeakEntity<ChatView>) -> Div {
+    let open = view.clone();
+    let name = names(pane)[7].clone();
+    let door = widgets::button(SharedString::from(name.clone()), tr!(OPEN_QUESTIONS), widgets::Kind::Secondary, theme)
+        .max_w_full()
+        .tab_stop(false)
+        .tooltip(tr!(OPEN_QUESTIONS_TIP))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            open.update(cx, |_, cx| cx.emit(ChatEvent::FamilyOpen(pane))).ok();
+        });
+    div().w_full().min_w_0().flex().flex_row().child(named(door, move || name.clone()).into_any_element())
 }

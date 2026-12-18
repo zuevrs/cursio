@@ -248,7 +248,25 @@ impl Workspace {
             crate::waiting::Route::Acp { ask, .. } if item.source == Source::Acp => Some(ask),
             _ => None,
         };
+        // A set of questions is answered in its Thread, and the offers that the queue has of it are those of its first question: a button for one would look like the answer and
+        // only open the Thread, so the row has the one door that says what it does instead.
+        if item.source == Source::Acp
+            && let Some(questions) = self.question_set_of(pane, cx)
+        {
+            return Some(family::Offers::of_set(questions, ask));
+        }
         family::Offers::new(options, item.source == Source::Acp).map(|offers| offers.for_ask(ask))
+    }
+
+    /// How many questions the Thread of `pane` asks now as ONE set, when its ask is such a set: several questions that its card pages through and sends together
+    /// (`Shape::step` of more than one). One press of an offer cannot answer them (`ChatView::answer_from_board` says `NotHere` for it), so no card of the window draws the
+    /// answers of the first question as buttons: they would look like the answer and only open the Thread.
+    pub(in crate::workspace) fn question_set_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<usize> {
+        let ask = self.panes.get(&pane)?.terminal.read(cx).chat()?.asked()?;
+        if ask.what != crate::chat::AskKind::Question {
+            return None;
+        }
+        ask.shape.step.map(|(_, of)| of).filter(|of| *of > 1)
     }
 
     /// An offer of the ask of a pane that the chat started was pressed in the bar over its field. The press is the Board's, made for the tab

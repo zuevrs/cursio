@@ -8237,6 +8237,11 @@ mod wake_mode_tests;
 #[path = "server_replaced_tests.rs"]
 mod replaced_tests;
 
+/// What a Manager is typed when its worker on another Computer asks or ends: into the pane that is the Manager now, a Thread's own queue or a screen's idle moment, and never a shell.
+#[cfg(all(test, unix))]
+#[path = "server_manager_notice_tests.rs"]
+mod manager_notice_tests;
+
 /// A helper that is done for now: its engine says how many background tasks still run with its Done, and its Manager is told so in words (b4277).
 #[cfg(test)]
 #[path = "server_background_tests.rs"]

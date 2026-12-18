@@ -225,13 +225,19 @@ pub const OFFER_LETTERS: usize = 26;
 /// whether the ask is a Thread's (its own buttons can be pressed from another place of the window) or a Terminal agent's (a dialog on
 /// its screen). The bar over a Manager's field draws them as the Board's card of the same ask does (`ask_buttons`), and a press of one is
 /// the Board's press (`Workspace::board_choose`), so what the person reads and what is sent are the same in both. An ask that offers
-/// nothing has no `Offers`: it needs words, and the bar keeps its well for it as the Board keeps its `Open`.
+/// nothing has no `Offers`: it needs words, and the bar keeps its well for it as the Board keeps its `Open`. A SET of questions is the one ask
+/// whose offers are no answers: the offers it has are of its first question, one press cannot answer the set, and a button for one would look
+/// like an answer and only open the Thread. It offers one door instead (`Offers::of_set`), which opens the Thread with all its questions and
+/// sends nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offers {
     options: Vec<Choice>,
     thread: bool,
     /// The Thread's number of the ask that these offers are of: a press is given only to that very ask, never to the one that came after it.
     ask: Option<u64>,
+    /// How many questions the ask has, where it is a set that the Thread's card pages through and sends together (`Shape::step`): the bar then
+    /// draws the door to the Thread and no button of an answer.
+    questions: Option<usize>,
 }
 
 /// An offer of an ask that was pressed in the bar: its place in the agent's list, how much it costs to say yes, the words it was drawn
@@ -249,12 +255,23 @@ pub struct Press {
 impl Offers {
     /// The offers of an ask in the agent's order, or none when it made none.
     pub fn new(options: Vec<Choice>, thread: bool) -> Option<Offers> {
-        (!options.is_empty()).then_some(Offers { options, thread, ask: None })
+        (!options.is_empty()).then_some(Offers { options, thread, ask: None, questions: None })
+    }
+
+    /// What a Thread's ask of `questions` questions offers, which is no answer: no button of an answer to press, and the door that opens the
+    /// Thread with all of them (`questions`). It is for the ask `ask` of the Thread, as the offers of a single question are (`for_ask`).
+    pub fn of_set(questions: usize, ask: Option<u64>) -> Offers {
+        Offers { options: Vec::new(), thread: true, ask, questions: Some(questions) }
     }
 
     /// The same offers, drawn for the ask `ask` of a Thread (`Press::ask`).
     pub fn for_ask(self, ask: Option<u64>) -> Offers {
         Offers { ask, ..self }
+    }
+
+    /// How many questions the ask has when it is a set, which has no offer to press (`of_set`): the bar draws one door to its Thread.
+    pub fn questions(&self) -> Option<usize> {
+        self.questions
     }
 
     /// The offers, in the agent's order.

@@ -461,7 +461,8 @@ fn a_line_for_a_manager_is_typed_only_into_a_pane_of_an_agent_and_never_into_a_s
     assert!(matches!(real::may_be_told(&[], 7), Err(Handed::Gone(_))), "a pane that is closed is nobody to tell");
     assert!(matches!(real::may_be_told(std::slice::from_ref(&bare), 7), Err(Handed::Gone(why)) if why.contains("shell")), "what is typed into a shell runs there");
     assert!(real::may_be_told(&[PaneInfo { thread: true, ..bare.clone() }], 7).is_ok(), "a Thread");
-    assert!(real::may_be_told(&[PaneInfo { manager: true, ..bare.clone() }], 7).is_ok(), "a pane marked as a Manager");
+    // Mended to the new fact: the mark of a Manager stays when its agent ends and the shell comes back, so it counts only with a program in front that is no shell (`manager_pane.rs` has the shell).
+    assert!(real::may_be_told(&[PaneInfo { manager: true, process: "claude".into(), ..bare.clone() }], 7).is_ok(), "a pane marked as a Manager with its agent in front");
     assert!(real::may_be_told(&[PaneInfo { status: Some(status(AgentState::Working)), ..bare.clone() }], 7).is_ok(), "a program that has said how it stands");
     assert!(matches!(real::may_be_told(&[PaneInfo { thread: true, ..bare }], 8), Err(Handed::Gone(_))), "another number is another pane");
 }

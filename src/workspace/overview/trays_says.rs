@@ -124,8 +124,12 @@ impl Workspace {
             crate::waiting::Route::Acp { ask, .. } if thread => Some(ask),
             _ => None,
         };
-        let mut options = item.options.clone();
+        // The offers of a set of questions are those of its first, and a press cannot answer the set: the card does not draw them as buttons that look like the answer and only open
+        // the Thread, and keeps its `Open`, as for an ask that offers nothing.
+        let set = thread && self.question_set_of(pane, cx).is_some();
+        let mut options = if set { Vec::new() } else { item.options.clone() };
         if options.is_empty()
+            && !set
             && let Some(menu) = self.pane_screen_marked(pane, cx).as_deref().and_then(crate::menu::find)
         {
             options = crate::waiting::choices(&menu.options);

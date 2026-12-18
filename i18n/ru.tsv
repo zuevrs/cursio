@@ -3869,6 +3869,8 @@ copy diagnostics diagnose what happened typing keys keyboard focus events log is
 # src/workspace/roster_card.rs and src/family.rs: the roster chip in the head of a Terminal Manager, and the doors Beside and To tab
 Beside	Рядом
 Show beside its Manager	Показать рядом с Менеджером
+Open all questions	Открыть все вопросы
+Opens its Thread. Nothing is sent.	Открывает его Тред. Ничего не отправляется.
 Close done workers	Закрыть завершённых воркеров
 Workers	Воркеры
 The workers it started. A press opens the list	Воркеры, которых он запустил. Нажатие открывает список

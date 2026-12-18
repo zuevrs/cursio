@@ -2312,16 +2312,17 @@ pub fn say(line: &mut Line, pane: u32, text: &str, enter: bool) -> Result<(), St
 
 /// Types `text` and Return into the pane `pane` of the server that `line` is a conversation with, as an AGENT's words, for the part of Cursio that tells a Manager what its worker on another computer
 /// asks or did (`dispatch::relay`). It is from no pane that exists (`UNNAMED_AGENT`), so the server takes it for an agent's and never for the person's own (a person may allow what a helper asks, where an agent
-/// may not), and it waits for the pane to be idle (`when_idle`) instead of typing over a turn that goes on. A pane that waits for its person, or has no room for one more waiting line, refuses it, and the
+/// may not). With `when_idle` it waits for the pane to be idle instead of typing over a turn that goes on, which is for a program on a screen: the server holds the line and types it once, and holds
+/// nothing for a Thread, whose turn takes a line that comes while it is at work from its own queue. A pane that waits for its person, or has no room for one more waiting line, refuses it, and the
 /// caller tries again later. Nothing is forced.
-pub fn tell_manager(line: &mut Line, pane: u32, text: &str) -> Result<(), String> {
+pub fn tell_manager(line: &mut Line, pane: u32, text: &str, when_idle: bool) -> Result<(), String> {
     expect_ok(
         line.call(&Request::Say {
             pane,
             text: text.to_string(),
             enter: true,
             from: Some(UNNAMED_AGENT),
-            when_idle: true,
+            when_idle,
             force: false,
         })
         .map_err(io)?,

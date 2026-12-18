@@ -331,6 +331,10 @@ mod cost;
 #[path = "family_decide_tests.rs"]
 mod decide;
 
+/// A helper that asks a set of questions has one door to its Thread in that bar and no button that looks like an answer; a question asked alone keeps its buttons.
+#[path = "family_question_set_tests.rs"]
+mod question_set;
+
 /// `Close done` and `Review` in the head of that bar (`build214`): the helpers that are done are closed as a person closes each, and the Board opens on the family.
 #[path = "family_close_done_tests.rs"]
 mod close_done;

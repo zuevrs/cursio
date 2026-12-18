@@ -157,13 +157,58 @@ fn one_line(said: &str) -> String {
     crate::graphemes::head(line, 200).to_string()
 }
 
-/// Whether a line may be typed into the pane `manager` of this Computer for the Manager that handed work out: the pane is there, and is an agent's (a Thread, a pane marked as a Manager, or one whose
-/// program has said how it stands). What is typed into a shell runs there, so a pane that is none of these is never told. The answer is the end of the telling (`Told::Gone`).
-pub fn may_be_told(panes: &[PaneInfo], manager: u32) -> Result<(), Told> {
-    match panes.iter().find(|pane| pane.id == manager) {
-        None => Err(Told::Gone("the Manager's pane is gone".to_string())),
-        Some(pane) if !(pane.thread || pane.manager || pane.status.is_some()) => Err(Told::Gone("the Manager's pane is no agent's, and what is typed into a shell runs".to_string())),
-        Some(_) => Ok(()),
+/// The pane that is the Manager `manager` now. A Manager whose pane was replaced (its agent was restarted or switched in the same place) is the pane that took its place
+/// (`PaneInfo::replaced`), and what its workers say goes there, to the Thread that the person is looking at; the number alone would say that the Manager is gone.
+pub fn manager_pane(panes: &[PaneInfo], manager: u32) -> Option<&PaneInfo> {
+    let successor = panes.iter().filter(|pane| pane.replaced.contains(&manager)).max_by_key(|pane| (pane.replaced.len(), pane.id));
+    successor.or_else(|| panes.iter().find(|pane| pane.id == manager))
+}
+
+/// Which of `managers` have no pane among `panes` any more (`manager_pane`). A server that lists no pane at all (its panes may not be back yet) does not say that a Manager is gone.
+pub fn closed_among(panes: &[PaneInfo], managers: &[u32]) -> Vec<u32> {
+    if panes.is_empty() {
+        return Vec::new();
+    }
+    managers.iter().copied().filter(|manager| manager_pane(panes, *manager).is_none()).collect()
+}
+
+/// Whether the program in front of a pane is not a shell. The mark of a Manager is the person's and stays when its agent ends and the shell comes back, so it is no proof of an agent by itself (what a
+/// program says of how it stands goes with the program, and a Thread says when it is over).
+fn program_in_front(pane: &PaneInfo) -> bool {
+    let program = crate::os_paths::last_part(pane.process.split_whitespace().next().unwrap_or(""));
+    !program.is_empty() && !crate::procinfo::is_shell(program)
+}
+
+/// Which pane a line may be typed into for the Manager `manager` of this Computer, who handed work out: the pane that is that Manager now (`manager_pane`), when it is an agent's (a Thread, a pane
+/// whose program has said how it stands, or one marked as a Manager with a program in front that is no shell). What is typed into a shell runs there, so a pane that is none of these is never told:
+/// the end of the telling (`Told::Gone`), or, for a pane that is marked as a Manager and whose agent has ended, a refusal, since the agent may be started in it again.
+pub fn may_be_told(panes: &[PaneInfo], manager: u32) -> Result<u32, Told> {
+    let Some(pane) = manager_pane(panes, manager) else { return Err(Told::Gone("the Manager's pane is gone".to_string())) };
+    if pane.thread || pane.status.is_some() || (pane.manager && program_in_front(pane)) {
+        return Ok(pane.id);
+    }
+    if pane.manager {
+        return Err(Told::Refused("the Manager's pane is at its shell, and what is typed into a shell runs".to_string()));
+    }
+    Err(Told::Gone("the Manager's pane is no agent's, and what is typed into a shell runs".to_string()))
+}
+
+/// What is told to the Manager `manager` over the conversation `line` with this Computer's session server (`World::tell`): to the pane that is the Manager now, and to a pane that is no agent's, never.
+/// A Thread keeps a line that comes while its turn goes on in its own queue, where the person sees it wait (`Queued`) until the turn that takes it begins, so it is told at once. A program on a screen is
+/// typed into only when it is idle and its person is not typing, and the server holds the line until then.
+pub fn tell_over(line: &mut crate::server::Line, manager: u32, text: &str) -> Told {
+    let panes = match crate::control::panes_of(line) {
+        Ok(panes) => panes,
+        Err(why) => return Told::Refused(why),
+    };
+    let pane = match may_be_told(&panes, manager) {
+        Ok(pane) => pane,
+        Err(not) => return not,
+    };
+    let thread = panes.iter().any(|info| info.id == pane && info.thread);
+    match crate::control::tell_manager(line, pane, text, !thread) {
+        Ok(()) => Told::Delivered,
+        Err(why) => Told::Refused(why),
     }
 }
 
@@ -437,9 +482,8 @@ impl Computers for World {
     }
 
     fn closed(&self, managers: &[u32]) -> Vec<u32> {
-        // A server that cannot be asked, or that has no pane at all (its panes may not be back yet), does not say that a Manager is gone.
-        let Some(panes) = panes_here().filter(|panes| !panes.is_empty()) else { return Vec::new() };
-        managers.iter().copied().filter(|manager| !panes.iter().any(|pane| pane.id == *manager)).collect()
+        // A server that cannot be asked does not say that a Manager is gone.
+        panes_here().map_or_else(Vec::new, |panes| closed_among(&panes, managers))
     }
 
     fn elsewhere(&self, manager: u32) -> u32 {
@@ -480,19 +524,8 @@ impl Computers for World {
     }
 
     fn tell(&self, manager: u32, text: &str) -> Told {
-        let mut line = match crate::control::connect_to(None, false) {
-            Ok(line) => line,
-            Err(why) => return Told::Refused(why),
-        };
-        let panes = match crate::control::panes_of(&mut line) {
-            Ok(panes) => panes,
-            Err(why) => return Told::Refused(why),
-        };
-        if let Err(not) = may_be_told(&panes, manager) {
-            return not;
-        }
-        match crate::control::tell_manager(&mut line, manager, text) {
-            Ok(()) => Told::Delivered,
+        match crate::control::connect_to(None, false) {
+            Ok(mut line) => tell_over(&mut line, manager, text),
             Err(why) => Told::Refused(why),
         }
     }

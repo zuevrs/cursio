@@ -351,6 +351,7 @@ mod start_line;
 mod switch_first_frame;
 mod ways_up;
 mod family_offers;
+mod family_question_set;
 mod letter_on_words;
 mod live_line;
 mod first_words_window;
@@ -977,6 +978,8 @@ mod queue_send_now;
 mod link_rule;
 // A queued message or the goal taken into the field to be changed: the banner and its Cancel, Escape, Send keeping the place, the words of the empty field (b3285).
 mod edit_session;
+// A line that a worker on another Computer has the Manager's Thread typed waits in the strip behind a turn and is a row of the conversation once its turn begins, while a queued message is changed.
+mod relay_notice;
 // A queued message taken into the field to be changed shares nothing with the draft that stood there: its own words and files, and the draft whole afterwards.
 mod queue_edit_apart;
 // The listening strip over the field while dictation is on: its chart, its words and the three buttons that end the talk (b3286).
