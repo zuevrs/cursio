@@ -257,3 +257,29 @@ fn an_adapter_reads_back_the_request_and_the_host_beside_it_and_refuses_a_call_w
     assert!(Request::unforwarded(&claiming).is_ok(), "a whole host is read where it stands: only the controller is trusted to write one");
     assert_eq!(rig.ask(&Rig::agent("thread-1"), claiming)["code"], "bad_request", "and the door refuses the key");
 }
+
+#[test]
+fn a_person_looks_and_points_and_working_a_window_is_the_agents_alone() {
+    let rig = Rig::new();
+    let grant = rig.grant("thread-1", Authority::Do);
+    let person = super::Asker::new("thread-1", super::Caller::Person);
+    let looked = rig.ask(&person, json!({ "v": 1, "op": "preview", "lease": grant.lease, "window": grant.window, "generation": grant.generation }));
+    assert_eq!(looked["ok"], true, "{looked}");
+    let frame = looked["frame"].clone();
+    assert_eq!(rig.ask(&person, aimed("show", &grant, &frame, "Save", None))["ok"], true);
+
+    let replay = json!({
+        "v": 1, "op": "replay", "lease": grant.lease, "window": grant.window, "generation": grant.generation,
+        "recipe": [{ "selector": selector("Save"), "action": "click" }],
+    });
+    for request in [aimed("act", &grant, &frame, "Save", Some(json!("click"))), replay] {
+        let refused = rig.ask(&person, request);
+        assert_eq!((refused["ok"].clone(), refused["code"].clone()), (json!(false), json!("denied")), "{refused}");
+    }
+    assert!(rig.fake.clicks().is_empty(), "nothing was worked on the person's words");
+
+    // The same words from the agent are the agent's act, with every check it has.
+    let done = rig.ask(&Rig::agent("thread-1"), aimed("act", &grant, &frame, "Save", Some(json!("click"))));
+    assert_eq!(done["ok"], true, "{done}");
+    assert_eq!(rig.fake.clicks(), ["Save"]);
+}

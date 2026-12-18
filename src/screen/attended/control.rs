@@ -328,6 +328,10 @@ impl Controller {
     fn run(&self, asker: &Asker, request: &Request) -> Response {
         let app = self.desk.locked().lease.as_ref().map(|lease| lease.app.clone()).unwrap_or_default();
         let reply = match request.op {
+            // The person works a window with their own hands; to do it for them is the agent's, under a lease and with every check an agent's act has.
+            Op::Act | Op::Replay if asker.caller == Caller::Person => {
+                Refusal::new(Code::Denied, "the person works a window with their own hands: an act and a replay are the agent's").into()
+            }
             Op::Stop => self.stop_by(asker, request),
             Op::Pause => self.pause_by(asker, request),
             Op::Resume => self.resume_by(asker, request),

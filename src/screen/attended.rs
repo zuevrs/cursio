@@ -36,7 +36,7 @@
 //! The controller adds `"host"` to what it forwards (`Host`; `Host::of(&request)` reads it): the Thread it authenticated (never the one the agent
 //! said), who is asking (`agent`, `bot` or `person`), the time, the lease it holds with its authority, and once an element is found the facts of it
 //! (`target`). A request that arrives with a `host` key is refused as an unknown key, so the key is the host's alone. A bot prepares and never
-//! acts; a display is view only; an agent never resumes.
+//! acts; a display is view only; an agent never resumes; an act and a replay are the agent's alone, since a person works a window with their own hands.
 //!
 //! ## The host's side (`Controller`, one for the whole app)
 //!
@@ -151,6 +151,8 @@ mod budget_tests;
 mod door_tests;
 #[cfg(test)]
 mod e2e_tests;
+#[cfg(test)]
+mod garbage_tests;
 #[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]
