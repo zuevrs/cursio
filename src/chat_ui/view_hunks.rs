@@ -361,6 +361,8 @@ impl ChatView {
             let in_middle = route.is_some() || chat_options::cut_in_middle(&words);
             let name = if in_middle { chip_words(words).text_ellipsis_middle() } else { chip_words(words) };
             let name = name.text_color(inks.name);
+            // The name is words in the text of the look, as the words of an answer are: the sheet that edits a look is told so where it is pressed, and does not take it for the ground behind it.
+            let name = name.children(crate::window_spots::mark(crate::theme::custom::spots::Owner::TEXT));
             parts.push(named(name, || "chat-model-name".to_string()).into_any_element());
         }
         if matches!(form, Chip::Whole | Chip::Full) {

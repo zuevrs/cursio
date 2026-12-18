@@ -1,5 +1,5 @@
 //! What the Thread tells the sheet that edits a look of its parts (`window_spots`): the words of an answer are the text of the look, whether the answer is one row (the usual one) or a row for each of its
-//! blocks (the one that is longer than a row holds, `SPLIT_BYTES`), and the card of a failed turn keeps its colours, as the card of a question does. The sheet itself is `theme_editor_ui/from_window.rs`;
+//! blocks (the one that is longer than a row holds, `SPLIT_BYTES`), so is the name of the model in its chip, and the card of a failed turn keeps its colours, as the card of a question does. The sheet itself is `theme_editor_ui/from_window.rs`;
 //! here is only what the Thread says where it is pressed, read at the middle of the part from one frame that is drawn with the sheet open.
 
 use super::strip_narrow::{boxes, size_to, turns};
@@ -36,6 +36,20 @@ fn an_answer_that_is_a_row_for_each_block_tells_the_sheet_the_same(cx: &mut Test
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     let (first_block, owner) = told_at_the_middle_of(cx, handle, "chat-said-1");
     assert_eq!(owner, Some(Owner::TEXT), "the first block of the answer {first_block:?} is the text of the look");
+}
+
+#[gpui_kit::test]
+fn the_name_of_the_model_tells_the_sheet_that_it_is_the_text_of_the_look(cx: &mut TestAppContext) {
+    let _watch = crate::window_spots::Watch::begin();
+    let said = vec![
+        Event::User { text: "hello".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Settings { items: vec![super::composer_and_bar::setting("model", "Model", "model", "sonnet", "Opus 4.5")] },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    let (name, owner) = told_at_the_middle_of(cx, handle, "chat-model-name");
+    assert_eq!(owner, Some(Owner::TEXT), "the name {name:?} in the chip of the model is words in the text of the look, as the words of an answer are, and no ground");
 }
 
 #[gpui_kit::test]
