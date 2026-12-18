@@ -53,11 +53,13 @@ fn offer(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<(String, St
 #[gpui_kit::test]
 fn the_words_of_a_talk_are_written_with_the_entries_put_in_and_a_send_word_still_sends(cx: &mut TestAppContext) {
     let _store = own_accounts("dictation-terms-write");
-    let (_guard, handle, view) = begun(cx, "", 0..0);
+    let (guard, handle, view) = begun(cx, "", 0..0);
     let wrote = arrive_with(cx, handle, &view, true, &said("открой курсио и запусти"), &mine("курсио", "Cursio"));
     assert_eq!(wrote, Wrote::Written);
     assert_eq!(draft(cx, &view), "открой Cursio и запусти ", "the entry is put in, in the words that were said");
     assert_eq!(offer(cx, &view), None, "words that were typed as they were corrected are no correction");
+    // The window that is open holds the one lock of the windows: the second opens when the first has let go of it, as the other tests of two windows do (`probe::lock_window`).
+    drop(guard);
     // The word that sends is decided on the words as they were said: the same entry changes nothing about it, and the message that goes is the corrected one.
     let (_guard, handle, view) = begun(cx, "", 0..0);
     forget_told();
@@ -71,10 +73,12 @@ fn an_entry_that_would_end_with_a_send_word_changes_nothing_and_a_correction_nev
     let _store = own_accounts("dictation-terms-send");
     // A file that was written by hand with an entry that the window would not keep: the send word is taken off the words before any entry is looked at, so it cannot match.
     let by_hand = Corrections { terms: vec![entry("запусти send", "Run")], send_words: vec!["send".into()], ..Corrections::default() };
-    let (_guard, handle, view) = begun(cx, "", 0..0);
+    let (guard, handle, view) = begun(cx, "", 0..0);
     forget_told();
     assert_eq!(arrive_with(cx, handle, &view, true, &said_with_send_word("запусти"), &by_hand), Wrote::Sent);
     assert_eq!(told_words(), vec!["запусти".to_string()], "the message is what was said, and it was sent");
+    // The first window lets go of the lock of the windows before the second is opened (`probe::lock_window`).
+    drop(guard);
     // Words that no send word ended are not sent, whatever an entry makes of them: the word that an entry types is text and nothing else.
     let into_a_send_word = Corrections { terms: vec![entry("отправь", "send")], send_words: vec!["send".into()], ..Corrections::default() };
     let (_guard, handle, view) = begun(cx, "", 0..0);
@@ -219,7 +223,7 @@ fn an_offer_goes_with_a_dismiss_a_send_or_a_draft_that_is_emptied_and_is_not_mad
 #[gpui_kit::test]
 fn a_change_that_cannot_be_told_from_the_words_round_them_is_no_offer_and_a_new_talk_ends_the_old_one(cx: &mut TestAppContext) {
     let _store = own_accounts("dictation-terms-lost");
-    let (_guard, handle, view) = begun(cx, "start ", 6..6);
+    let (guard, handle, view) = begun(cx, "start ", 6..6);
     arrive_with(cx, handle, &view, true, &said("курсио"), &Corrections::default());
     assert_eq!(draft(cx, &view), "start курсио ");
     // An edit that begins before the words and ends inside them (over two letters of the first word): where they are cannot be told, and a guess is worse than none.
@@ -228,6 +232,8 @@ fn a_change_that_cannot_be_told_from_the_words_round_them_is_no_offer_and_a_new_
     stand_still(cx);
     assert_eq!(cx.update(|cx| view.read(cx).term_words_for_test()), None);
     assert_eq!(offer(cx, &view), None);
+    // The first window lets go of the lock of the windows before the second is opened (`probe::lock_window`).
+    drop(guard);
     // Words of a new talk are followed in their turn, and the offer is for them and not for the talk before.
     let (_guard, handle, view) = begun(cx, "", 0..0);
     arrive_with(cx, handle, &view, true, &said("первое слово"), &Corrections::default());

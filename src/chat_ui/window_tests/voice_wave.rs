@@ -3,6 +3,7 @@
 //! that has no room for it lists it, so that the way in is never gone and never a button that does nothing. No agent runs: the Thread is told by hand, and what the window is asked is read
 //! from the Thread's events.
 
+use super::composer_and_bar::setting;
 use super::composer_axis::drawn_in;
 use super::menus_and_slash::{drawn_again, names_with};
 use super::mentions_and_drafts::click_on;
@@ -135,16 +136,26 @@ fn there_is_no_wave_where_there_is_no_conversation_to_begin_and_none_where_nothi
 #[gpui_kit::test]
 fn a_bar_with_no_room_for_the_wave_lists_it_and_the_row_begins_the_conversation(cx: &mut TestAppContext) {
     let _wave = WaveOn::held();
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Claude Code")]);
+    // The Thread of an agent has the chip of its model, and one setting that is not the usual (the sandbox). They take the room that the wave would have, and the setting is a control that is no
+    // part of the row of the model and the buttons, so the bar has an overflow (`slots::plan_with_bare`) where the room is short. A bar that holds the `+`, the model, the wave and the send and nothing
+    // else keeps all of them in one row (`slots::stacked_forms`) and has no overflow to list the wave in.
+    let items = vec![setting("model", "Model", "model", "sonnet", "Claude Sonnet 4.5"), setting("sandbox", "Sandbox", "other", "ws", "workspace-write")];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items }]);
     let asked = asked_for(cx, &view);
     let mut listed_at = None;
     cx.update_window(handle, |_, window, cx| {
-        for width in [860.0, 420.0, 360.0, 300.0, 240.0, 200.0, 180.0, 160.0, 140.0, 120.0] {
+        // From a wide pane to the narrowest Thread that works (174 points, in a pane of 200) and below it, to the narrowest that the layout makes (116 points).
+        for width in [860.0, 420.0, 360.0, 300.0, 240.0, 200.0, 180.0, 174.0, 173.0, 116.0] {
             let boxes = drawn_in(window, cx, width);
             if boxes.contains_key("chat-voice-call") {
                 continue;
             }
-            // Not in the bar: the way in is a row of the overflow's list, at every width that has no room for the button.
+            // A Thread in a pane with no room to work in draws no bar at all (`give_up`, `narrow::SMALL_FROM`): it says so and offers `Zoom pane`, which gives the pane the whole tab, and the bar
+            // its room. It is no bar that has left the wave out, and it has no overflow; the rule is pinned by its own test (`narrow`).
+            if boxes.contains_key("chat-give-up") {
+                continue;
+            }
+            // Not in the bar: the way in is a row of the overflow's list, at every width that has a bar and no room in it for the button.
             assert!(boxes.contains_key("chat-more"), "{width}: the wave is left out of the bar, so the overflow is there: {:?}", names_with(&boxes, "chat-"));
             click_on(window, cx, "chat-more");
             let open = drawn_again(window, cx);
