@@ -33,12 +33,18 @@ impl Workspace {
             }
             return;
         };
+        // A Terminal that let go of its older lines is given them back when it is shown, in a picture of the pane that begins with a reset: that takes a selection and the place that the pane is
+        // scrolled to with it, so the lines are shown once the picture has come.
+        let coming = held.and_then(|pane| pane.terminal.read(cx).picture_to_come());
         if !self.reveal(record.pane, window, cx) {
             self.say_for(from, tr!("That Terminal cannot be shown now").to_string(), true, TROUBLED, cx);
             return;
         }
         if let Some(pane) = self.panes.get(&record.pane) {
-            pane.terminal.update(cx, |terminal, _| terminal.show_excerpt(run.started, top, bottom));
+            pane.terminal.update(cx, |terminal, _| match coming {
+                Some(pictures) => terminal.show_excerpt_when_whole(record.clone(), words, pictures),
+                None => terminal.show_excerpt(run.started, top, bottom),
+            });
             pane.view.update(cx, |_, cx| cx.notify());
         }
         self.nav.quote_return = Some((from, record.pane));

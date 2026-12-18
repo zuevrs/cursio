@@ -9,6 +9,17 @@ use crate::cmdblocks::{Block, Rows};
 use crate::excerpt::{self, Capture, Record, Refusal, Run, Standing};
 use alacritty_terminal::event::EventListener;
 
+/// How long a press on a quote waits for the picture that the server sends of the pane (`Terminal::show_excerpt_when_whole`) before it shows the rows that the pane has.
+const PICTURE_WAITS: Duration = Duration::from_secs(5);
+
+/// A press on a quote that waits for the picture of its pane: the quote as the chip holds it, and how many pictures had come when it was pressed.
+pub(super) struct Wait {
+    record: Record,
+    words: String,
+    pictures: u64,
+    since: Instant,
+}
+
 /// What of `block` the row `from` is in, with the first and the last row of that part: what it printed, or the command as it was typed. A row of the prompt is in neither.
 fn place(block: &Block, from: Line) -> Option<(Part, (Line, Line))> {
     if let Some((first, last)) = block.output_range
@@ -121,6 +132,31 @@ impl Terminal {
         match standing_in(&term, &blocks, record, text) {
             Standing::Gone | Standing::Changed if self.light && history_was_cut(term.history_size()) => Standing::Light,
             standing => standing,
+        }
+    }
+
+    /// How many pictures of the pane have come, when showing the pane now brings its older lines back from the server (`restore`): that picture begins with a reset of the screen, which takes a
+    /// selection and the place that the pane is scrolled to with it, so lines that are to be shown wait for it (`show_excerpt_when_whole`). None where no picture is on its way.
+    pub fn picture_to_come(&self) -> Option<u64> {
+        (self.light && self.restore_asks(history_was_cut(self.history()))).then(|| self.sink.restores())
+    }
+
+    /// `show_excerpt` for a pane that `picture_to_come` spoke of: nothing is shown yet. The rows are looked for again and shown (`show_excerpt_if_whole`) once more than `pictures` have come, which is
+    /// the whole of what the server has of the pane, or, where none comes, after `PICTURE_WAITS`, as the pane stands.
+    pub fn show_excerpt_when_whole(&mut self, record: Record, words: String, pictures: u64) {
+        self.excerpt_wait = Some(Wait { record, words, pictures, since: Instant::now() });
+    }
+
+    /// What `show_excerpt_when_whole` waits for, when it has come: looked at with each look at what the pane was told. A quote that the whole pane does not hold is not shown, and the pane is as it was.
+    pub(super) fn show_excerpt_if_whole(&mut self, cx: &mut Context<Self>) {
+        let Some(wait) = self.excerpt_wait.as_ref() else { return };
+        if self.sink.restores() <= wait.pictures && wait.since.elapsed() < PICTURE_WAITS {
+            return;
+        }
+        let Some(Wait { record, words, .. }) = self.excerpt_wait.take() else { return };
+        if let (Standing::Here { top, bottom }, Some(run)) = (self.excerpt_standing(&record, &words), record.run.as_ref()) {
+            self.show_excerpt(run.started, top, bottom);
+            cx.notify();
         }
     }
 

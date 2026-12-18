@@ -16,6 +16,8 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 /// The two runs that every shell here has had: where each one's output began, by the clock of the marks.
 const SEQ: u64 = 9_000_000;
 const ECHO: u64 = 9_000_100;
+/// A command that is run after a long build, where the Terminals that let go of their older lines still hold it.
+const LATE: u64 = 9_000_500;
 
 /// What a shell with its marks says as its commands run.
 struct Shell {
@@ -49,6 +51,16 @@ impl Shell {
         self.say(terminal, Some(ECHO), "\x1b]133;C\x07hi there\r\n", cx);
         self.say(terminal, Some(ECHO + 50), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
     }
+}
+
+/// A long build, and after it a short command, `date`, that printed two lines: they are among the newest lines of the pane. Typed at the prompt that `two_runs` left waiting.
+fn a_long_build_and_then_date(marks: &mut Shell, terminal: &Entity<Terminal>, cx: &mut TestAppContext) {
+    let filler: String = (1..=1_000).map(|n| format!("line {n}\r\n")).collect();
+    marks.say(terminal, None, "make\r\n", cx);
+    marks.say(terminal, Some(SEQ + 1_000), &format!("\x1b]133;C\x07{filler}"), cx);
+    marks.say(terminal, Some(SEQ + 2_000), &format!("\x1b]133;D;0\x07{PROMPT}date\r\n"), cx);
+    marks.say(terminal, Some(LATE), "\x1b]133;C\x07late one\r\nlate two\r\n", cx);
+    marks.say(terminal, Some(LATE + 50), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
 }
 
 /// What a program that began a conversation would have told: the pane shows a Thread (what the Thread has written is kept under its session, so each pane has its own).
@@ -172,6 +184,21 @@ impl Scene {
     /// The Thread has the keyboard, as it has when its chip is pressed.
     fn go_to_the_thread(&self, cx: &mut TestAppContext) {
         cx.update_window(self.handle, |_, window, cx| self.workspace.update(cx, |ws, cx| ws.reveal(self.thread, window, cx))).unwrap();
+    }
+
+    /// The server's own copy of the shell: a pane that keeps `scrollback` rows, has been told what the shell was told and never lets go of any of it. What a window is sent of a pane that it asks for again
+    /// is a picture of such a copy.
+    fn server_copy(&self, scrollback: usize, cx: &mut TestAppContext) -> Entity<Terminal> {
+        let id = self.shell + 50;
+        cx.update(|cx| {
+            self.workspace.update(cx, |ws, cx| {
+                let info = PaneInfo { scrollback, ..super::door_tests::pane_info(id) };
+                let (session, palette) = (ws.session.clone(), ws.theme.term);
+                let copy = cx.new(|cx| Terminal::attach(&session, &info, palette, cx));
+                ws.session.unregister(id);
+                copy
+            })
+        })
     }
 
     /// The shell keeps `scrollback` rows of history, as the pane of a person does (the stand-ins keep a hundred, and a pane is let go of only where it keeps more than a few hundred), and has its
@@ -338,6 +365,48 @@ fn a_press_on_the_chip_of_a_terminal_that_let_go_of_its_older_lines_says_so_and_
     assert!(said.contains("older lines") && !said.contains("no longer"), "{said}");
     assert_eq!(scene.words_selected_in_the_shell(cx), None, "nothing in the Terminal was selected for it");
     assert_eq!(std::fs::read_to_string(&chip).unwrap(), "2\n", "the words are the quote's whatever the Terminal does");
+    assert_eq!(scene.chips(cx), [chip]);
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_chip_of_a_terminal_that_let_go_of_its_older_lines_shows_the_lines_it_kept_once_the_server_has_given_the_rest_back(cx: &mut TestAppContext) {
+    let mut scene = stage(cx, 200);
+    scene.keep_history(1_400, cx);
+    let terminal = scene.terminal(scene.shell, cx);
+    // What the server holds of the pane is what the pane was told, and the pane is shown a picture of it when it asks again.
+    let server = scene.server_copy(1_400, cx);
+    let mut server_marks = Shell::new();
+    server_marks.two_runs(&server, cx);
+    a_long_build_and_then_date(&mut scene.marks, &terminal, cx);
+    a_long_build_and_then_date(&mut server_marks, &server, cx);
+    scene.select_line(LATE, 1, 8, cx);
+    assert!(scene.quote(scene.shell, cx));
+    let chip = scene.chips(cx).remove(0);
+    assert_eq!(std::fs::read_to_string(&chip).unwrap(), "late two\n");
+    // The tab of the Terminal waits behind the Thread's: it lets go of all but its newest lines, and the two lines of `date` are among them.
+    assert!(cx.update(|cx| terminal.update(cx, |terminal, _| terminal.lighten())), "the Terminal lets go of its older lines");
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.term.lock().selection = None));
+    // The Thread has the keyboard, as it has when its chip is pressed. A change of focus would give the history back to the shell, which stands in the tab in front, so the keyboard is only noted there.
+    cx.update(|cx| scene.workspace.update(cx, |ws, _| {
+        let active = ws.active;
+        ws.tabs[active].focused = scene.thread;
+    }));
+    assert_eq!(scene.focused(cx), scene.thread);
+    scene.press(&chip, cx);
+    assert_eq!(scene.focused(cx), scene.shell, "the Terminal is brought in front: its newest lines are held");
+    assert!(!cx.update(|cx| terminal.read(cx).is_light()), "bringing it in front gives its history back, which is what asks the server for the picture");
+    assert!(!excerpt::is_lost(&chip));
+    assert_eq!(scene.words_selected_in_the_shell(cx), None, "but nothing is selected yet: the picture of the server that brings the older lines back begins with a reset, which would take it away");
+    // The picture comes, and the lines are shown in the Terminal that has everything again.
+    let picture = cx.update(|cx| crate::snapshot::snapshot(&mut *server.read(cx).term.lock(), None));
+    cx.update(|cx| terminal.read(cx).first_screen_for_test(&picture));
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.flush_incoming(cx)));
+    assert_eq!(scene.words_selected_in_the_shell(cx).map(|words| words.trim_end().to_string()).as_deref(), Some("late two"));
+    assert!(cx.update(|cx| terminal.read(cx).history()) > 600, "the lines that were let go of are back");
+    assert!(!excerpt::is_lost(&chip));
+    // Back is the Thread, with the chip in it.
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.nav_go(false, window, cx))).unwrap();
+    assert_eq!(scene.focused(cx), scene.thread);
     assert_eq!(scene.chips(cx), [chip]);
 }
 

@@ -384,6 +384,8 @@ pub struct Terminal {
     /// Most of the history is let go of, for the time that the tab is in the
     /// background (see `lighten`).
     light: bool,
+    /// A press on a quote that waits for the picture that the server sends of a pane that is shown again after it let go of its older lines (`show_excerpt_when_whole`).
+    excerpt_wait: Option<excerpt::Wait>,
     /// Whether the pane stands where a person looks at it: in the tab in front, or in a float of it that is shown. The window tells it at each change of tab and at its own look
     /// (`set_in_front`); a pane that was told nothing is in front.
     in_front: bool,
@@ -862,6 +864,7 @@ impl Terminal {
             wake_pending,
             scrollback,
             light: false,
+            excerpt_wait: None,
             in_front: true,
             told_output_at: None,
             output_withheld: false,
@@ -3197,7 +3200,7 @@ impl Terminal {
             self.sink.found.changed();
             cut
         };
-        let ask_server = cut && matches!(self.link, Link::Live) && !self.lost && !self.reconnecting;
+        let ask_server = self.restore_asks(cut);
         if !ask_server {
             take_light_offset(self.computer().as_deref(), self.id);
         }
@@ -3212,6 +3215,12 @@ impl Terminal {
                 cell_h: 0,
             });
         }
+    }
+
+    /// Whether giving the history back asks the server for it, as `restore` does where `cut` says that lines may have been let go of: a terminal that is not up (still to start, or its server
+    /// gone) has nothing to be asked, and one that is being reconnected asks for itself.
+    fn restore_asks(&self, cut: bool) -> bool {
+        cut && matches!(self.link, Link::Live) && !self.lost && !self.reconnecting
     }
 
     /// Whether most of the history is let go of at the moment.
@@ -3679,6 +3688,7 @@ impl Terminal {
         if !self.light {
             self.put_back_place();
         }
+        self.show_excerpt_if_whole(cx);
         self.take_inbox();
         if self.rest.is_empty() {
             return;
@@ -3705,6 +3715,7 @@ impl Terminal {
         if !self.light {
             self.put_back_place();
         }
+        self.show_excerpt_if_whole(cx);
         self.take_inbox();
         if self.rest.is_empty() {
             return false;

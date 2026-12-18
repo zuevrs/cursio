@@ -64,6 +64,29 @@ impl Marks {
         self.say(terminal, Some(STARTED + 1_000), &format!("\x1b]133;C\x07{filler}"), cx);
         self.say(terminal, Some(STARTED + 2_000), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
     }
+
+    /// The same long build, before anything else was run: `first_run` comes after it, and its lines are among the newest that the pane has.
+    fn earlier_long_run(&mut self, terminal: &Entity<Terminal>, cx: &mut TestAppContext) {
+        let filler: String = (1..=1_000).map(|n| format!("line {n}\r\n")).collect();
+        self.say(terminal, None, &format!("{PROMPT}make\r\n"), cx);
+        self.say(terminal, Some(STARTED - 3_000), &format!("\x1b]133;C\x07{filler}"), cx);
+        self.say(terminal, Some(STARTED - 2_000), "\x1b]133;D;0\x07", cx);
+    }
+}
+
+/// What is selected in the pane now.
+fn selected(terminal: &Entity<Terminal>, cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| terminal.read(cx).selection_text()).map(|words| words.trim_end().to_string())
+}
+
+/// The pane looks at what it was told, as it does with each frame.
+fn look(terminal: &Entity<Terminal>, cx: &mut TestAppContext) {
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.flush_incoming(cx)));
+}
+
+/// The server's picture of a pane that it has all of: what a copy that let go of nothing holds, and begins with a reset of the screen.
+fn picture_of(whole: &Entity<Terminal>, cx: &mut TestAppContext) -> Vec<u8> {
+    cx.update(|cx| crate::snapshot::snapshot(&mut *whole.read(cx).term.lock(), None))
 }
 
 /// The second line of the first command's output, selected and quoted.
@@ -114,4 +137,44 @@ fn a_pane_that_let_go_of_nothing_that_was_quoted_keeps_saying_that_erased_lines_
     assert!(cx.update(|cx| terminal.update(cx, |terminal, _| terminal.lighten())), "a pane that keeps more than the newest lines is let go of");
     assert!(cx.update(|cx| terminal.read(cx).is_light()));
     assert_eq!(standing(&terminal, &capture, cx), Standing::Gone, "the lines were erased, and a pane that is light says so as well");
+}
+
+#[gpui_kit::test]
+fn a_pane_that_is_shown_again_shows_the_quoted_lines_once_the_picture_of_its_server_has_come_and_not_before_it(cx: &mut TestAppContext) {
+    // The pane, and the server's own copy of it, which let go of nothing: both were told the same.
+    let (_session, terminal) = pane(83, LIGHT_LINES + 1_000, cx);
+    let (_server, whole) = pane(84, LIGHT_LINES + 1_000, cx);
+    for copy in [&terminal, &whole] {
+        let mut marks = Marks::new();
+        marks.earlier_long_run(copy, cx);
+        marks.first_run(copy, cx);
+    }
+    let capture = quote_of_the_second_line(&terminal, cx);
+    assert_eq!(capture.text, "2");
+    // The pane waits behind another tab, and lets go of all but its newest lines: the quoted line is among them.
+    assert!(cx.update(|cx| terminal.update(cx, |terminal, _| terminal.lighten())));
+    assert!(matches!(standing(&terminal, &capture, cx), Standing::Here { .. }), "a line among the newest is where it was");
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.term.lock().selection = None));
+    // The pane is shown: it asks the server for what it let go of, and the quote is to be shown when that has come.
+    let pictures = cx.update(|cx| terminal.read(cx).picture_to_come()).expect("a picture is on its way once the pane is shown");
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.restore()));
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.show_excerpt_when_whole(capture.record.clone(), capture.text.clone(), pictures)));
+    look(&terminal, cx);
+    assert_eq!(selected(&terminal, cx), None, "nothing is selected while the picture is on its way: it begins with a reset, which would take the selection with it");
+    // The picture comes, and at the next look the quote is shown, in a pane that has all its lines again.
+    let picture = picture_of(&whole, cx);
+    cx.update(|cx| terminal.read(cx).first_screen_for_test(&picture));
+    look(&terminal, cx);
+    assert_eq!(selected(&terminal, cx).as_deref(), Some("2"));
+    assert!(cx.update(|cx| terminal.read(cx).history()) > LIGHT_LINES, "the lines that were let go of are back");
+}
+
+#[gpui_kit::test]
+fn no_picture_is_on_its_way_to_a_pane_that_holds_all_its_lines_or_let_go_of_none(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(85, LIGHT_LINES + 1_000, cx);
+    let mut marks = Marks::new();
+    marks.first_run(&terminal, cx);
+    assert_eq!(cx.update(|cx| terminal.read(cx).picture_to_come()), None, "a pane that holds all of its lines is given none");
+    assert!(cx.update(|cx| terminal.update(cx, |terminal, _| terminal.lighten())));
+    assert_eq!(cx.update(|cx| terminal.read(cx).picture_to_come()), None, "nor is a pane whose history is short: nothing of it was let go of");
 }
