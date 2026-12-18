@@ -1103,8 +1103,12 @@ impl Engine {
         }
         self.session = Some(session);
         // What the chips of the session that was left showed (`account.rs`) is what the Thread shows, and the new session says its own: it is asked for again below.
-        let shown: Vec<(String, String)> =
-            if self.switching.is_some() { self.settings.iter().map(|setting| (setting.id.clone(), setting.current.clone())).collect() } else { Vec::new() };
+        let shown: Vec<(String, String)> = if self.switching.is_some() {
+            self.carried_chips()
+        } else {
+            self.carried = None;
+            Vec::new()
+        };
         // What the Thread may do is what it had before this session says its own (`scope.rs`); it is judged when what the chips showed has been asked again.
         self.scope_begin(self.switching.is_some());
         // The window of each model that the agent lists, for the ring of an agent that says only the count of tokens (`total_tokens.rs`).
@@ -1932,6 +1936,7 @@ impl Engine {
         // loaded the session.
         if self.phase == Phase::Asleep || self.waking || self.switching.is_some() {
             self.set_current(id, value, out);
+            self.carry_choice(id, value);
             return;
         }
         let before = setting.current.clone();

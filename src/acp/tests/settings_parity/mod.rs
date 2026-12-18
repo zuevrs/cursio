@@ -12,6 +12,7 @@ mod modes;
 mod ladders;
 mod starts;
 mod reopened;
+mod restore;
 mod screen;
 #[cfg(feature = "gui")]
 mod slash;

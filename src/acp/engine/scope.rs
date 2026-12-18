@@ -7,9 +7,10 @@
 //!
 //! The access is the agent's `mode` setting, or where the agent names its mode by an id of its own (Droid's `autonomy_level`) the setting of the category `mode`. What the Thread had is the value
 //! that the agent last said of it (`Guard::seen`), and for a Thread that is opened again the one that was kept on disk under its session (`scopes/`). When the new session is up and what was asked of it again has been answered, the value that it says is compared with the one the Thread had: by
-//! the id, and by what the card of the agent says of that id (`vendors::power::mode_row`), never by the name, which the agent may change, and never by a guess. A value that is wider, or
-//! that is not known to be as narrow (an id that no row names, or none said at all), holds what would be sent: the messages stay where they are and are shown waiting, with a line that
-//! says what changed, until the person presses Send now on one or picks an access. A narrower value holds nothing and is said. An agent whose card has no row for its modes is not
+//! the id, and by what the card of the agent says of that id (`vendors::power::mode_row`), never by the name, which the agent may change, and never by a guess. What an agent says of its options
+//! before it has answered the request for its session is said of a session that is not up (Devin does, for the session it loads and for one it begins): it is no word of what the Thread has, and
+//! is not kept as that (`Guard::begun`). A value that is wider, or that is not known to be as narrow (an id that no row names, or none said at all), holds what would be sent: the messages stay
+//! where they are and are shown waiting, with a line that says what changed, until the person presses Send now on one or picks an access. A narrower value holds nothing and is said. An agent whose card has no row for its modes is not
 //! touched: nothing is known of it here, and nothing is held for it.
 
 use super::*;
@@ -70,6 +71,9 @@ pub(super) struct Guard {
     pub(super) held: Option<Held>,
     /// What was last written, and where, so that it is written once.
     written: Option<(PathBuf, Scope)>,
+    /// The answer to the request that makes the session was taken (`scope_begin`) and no other session has been asked for since (`scope_asked`). What an agent says of its options before that answer is
+    /// said of a session that is not up: Devin tells its options, and the mode it is in, before it answers the request that begins a session or goes back to one (`before_answer`).
+    begun: bool,
 }
 
 /// The words of a value that the person reads: its name, and its id where the agent gave none.
@@ -138,6 +142,7 @@ impl Engine {
     /// A session is about to say its settings, for a Thread that has had one: what the Thread had is what is judged against. `carrying` is for the agent that is begun again or woken, which has it
     /// in memory; a Thread that is opened again from its list has it on disk, where the session that is asked for was kept. A Thread that has none of either is a new one, and takes what it is given.
     pub(super) fn scope_begin(&mut self, carrying: bool) {
+        self.scope.begun = true;
         self.scope.restoring = None;
         self.scope.ready = false;
         self.scope.fresh = false;
@@ -152,6 +157,18 @@ impl Engine {
         } else {
             None
         };
+    }
+
+    /// A session is asked for: the agent is started, begun again, woken, or asked for another session. What it says of its options until it answers is not what the Thread has: it was taken for that
+    /// and written as the access of the session, over what the Thread had, and the answer was then judged against itself, so that a wider access than the Thread had held nothing.
+    pub(super) fn scope_asked(&mut self) {
+        self.scope.begun = false;
+    }
+
+    /// Whether the session that was asked for has not answered yet (`scope_begin` is the answer). A Thread that is at rest or at work holds a session that answered, whatever was asked since and not
+    /// answered (a session that could not be opened leaves the Thread as it was).
+    fn before_answer(&self) -> bool {
+        !self.scope.begun && matches!(self.phase, Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) | Phase::Login)
     }
 
     /// Whether the settings that are about to be learned are those that a session made again says (`scope_begin` asked): once, for the answer to the request that makes the session.
@@ -181,7 +198,7 @@ impl Engine {
     /// The settings were told. Where nobody compares, the value that the agent says is what the Thread has. Where a session was made again, it is judged now, if it is time. True where that
     /// is settled, or a hold is let go of: what waited for it may go.
     pub(super) fn scope_look(&mut self, out: &mut Vec<Out>) -> bool {
-        if !self.scope_tracked() || self.access_change_waits() {
+        if !self.scope_tracked() || self.before_answer() || self.access_change_waits() {
             return false;
         }
         let now = self.access_now();

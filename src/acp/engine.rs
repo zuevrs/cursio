@@ -1343,6 +1343,10 @@ pub struct Engine {
     work: room::Work,
     /// The name of the account that the agent is being begun again on, from the asking until the session is up and the Thread says it once.
     switching: Option<String>,
+    /// What the chips of the Thread showed when its agent was let go of and is brought back, or is begun again on another account, with what was chosen on them since: the choices that are asked
+    /// of the new session once it has answered (`woke`, `session_ready`). The chips cannot be read then, for the new session says its options as it likes, and some agents say them before
+    /// they answer the request for it (`asleep.rs`).
+    carried: Option<Vec<(String, String)>>,
     /// A side (`Options::side`) is waiting for the agent to take its read-only setting: nothing that is said is sent before it has (see `hold_for_side`).
     side_wait: bool,
     /// Whether omp's bridge said, when it opened the session, that omp has not listed its models yet, until the update that brings the list (see
@@ -1591,6 +1595,7 @@ impl Engine {
             held: None,
             work: room::Work::default(),
             switching: None,
+            carried: None,
             side_wait: false,
             models_pending: false,
             model_wait: None,
@@ -1796,6 +1801,10 @@ impl Engine {
         // the characters that it drops is said once more (`still_starting`).
         if matches!(phase, Phase::Init(_)) {
             self.still_starting_said = false;
+        }
+        // Until the agent has answered the request for its session, what it says of its options is of a session that is not up (`scope.rs`).
+        if matches!(phase, Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) | Phase::Login) {
+            self.scope_asked();
         }
         // The wait for a compaction is of a Thread at rest: a turn, a restart or a sleep that begins ends it (one that is said inside the turn
         // is said after the turn began, and the turn's end leaves it alone).

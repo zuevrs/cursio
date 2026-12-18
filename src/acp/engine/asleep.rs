@@ -84,6 +84,8 @@ impl Engine {
             return;
         };
         self.waking = true;
+        // What the chips show now is what the Thread had: the session that comes says its own, and may say it before it answers (`carry_chips`).
+        self.carry_chips();
         // What was asked of the session that is left is not answered by the one that comes: nothing of it is taken back later.
         self.changes.clear();
         self.drop_waiting();
@@ -108,7 +110,7 @@ impl Engine {
     /// the agent again where the agent says something else, for a session that loads comes up as the agent keeps it, and a Thread that
     /// wakes is to be what it was. The window is told that the Thread is ready, and the message that waited begins its turn.
     pub(super) fn woke(&mut self, result: Value, out: &mut Vec<Out>) {
-        let wanted: Vec<(String, String)> = self.settings.iter().map(|setting| (setting.id.clone(), setting.current.clone())).collect();
+        let wanted = self.carried_chips();
         // What the Thread may do is what it had before the session says its own; it is judged when what it was is asked again (`scope.rs`).
         self.scope_begin(true);
         self.waking = false;
@@ -136,6 +138,32 @@ impl Engine {
     /// that was on its way, its end) is nothing of the Thread.
     pub(super) fn deaf(&self, ev: &Ev) -> bool {
         self.phase == Phase::Asleep && matches!(ev, Ev::Agent(_) | Ev::Noise(_) | Ev::Log(_) | Ev::Gone(_))
+    }
+
+    /// What the chips show now, kept for the session that is asked for (a wake, `wake`; another account, `account.rs`): the new session says its own options, and where it says them before it answers
+    /// the request for the session (Devin does, for the session that it loads and for one that it begins) the chips already show what the agent says when the answer comes, and what the Thread
+    /// had is nowhere to be read. Kept once: a start that is asked for again (a session that another program holds) keeps what the first kept.
+    pub(super) fn carry_chips(&mut self) {
+        if self.carried.is_none() {
+            self.carried = Some(self.settings.iter().map(|setting| (setting.id.clone(), setting.current.clone())).collect());
+        }
+    }
+
+    /// A choice that is made while the session is asked for: the chip shows it at once (`change`), and it is asked of the agent when the session is up, as what the Thread had.
+    pub(super) fn carry_choice(&mut self, id: &str, value: &str) {
+        let Some(carried) = self.carried.as_mut() else {
+            return;
+        };
+        match carried.iter_mut().find(|(own, _)| own == id) {
+            Some(held) => held.1 = value.to_string(),
+            None => carried.push((id.to_string(), value.to_string())),
+        }
+    }
+
+    /// What the Thread had, to be asked of the session that is up: what was kept for it, or, where nothing was, what the chips show.
+    pub(super) fn carried_chips(&mut self) -> Vec<(String, String)> {
+        let kept = self.carried.take();
+        kept.unwrap_or_else(|| self.settings.iter().map(|setting| (setting.id.clone(), setting.current.clone())).collect())
     }
 
     /// Whether an update of the session that is being loaded for a wake, or for a return to a session of which the window holds every row (`rows_held`), is dropped: all of what it tells

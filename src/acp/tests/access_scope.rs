@@ -3,7 +3,7 @@
 //! never by the name. What the Thread had is compared with what the new session comes up with: a wider access, or one that is not known to be as narrow, holds what waits (the messages that waited, what is
 //! typed meanwhile, the reports of helpers) until the person presses Send now on a message or picks an access, and the Thread says so. The agents here are stand-ins that say what Codex's adapter said (the
 //! recording `real_asks/codex-2.13.0-guardian.json` for the presets, and the permission profiles of adapter 2.16.1 as its source words them: a mode of its own for each, `permission-profile:<name>`) and what
-//! Claude Code's says. No agent runs, and nothing is kept outside the folders that each test makes.
+//! Claude Code's says; the last section has one that says its options before it answers the request for its session, as Devin does. No agent runs, and nothing is kept outside the folders that each test makes.
 
 use super::asleep::{claude, comes_back};
 use super::dialect_helpers::{ends_turn, say, setting, thread_of, values};
@@ -726,4 +726,224 @@ fn a_session_of_another_account_that_refuses_the_access_the_thread_had_holds_wha
     talk.says(chat::Input::Set { id: "mode".into(), value: "agent".into() });
     let prompt = talk.sent.iter().rev().find(|sent| sent["method"] == "session/prompt").expect("the turn that waited began");
     assert_eq!(prompt["params"]["sessionId"], "s2", "{prompt}");
+}
+
+// ---- an agent that says its options before it answers the request for its session
+
+/// The modes of Devin as its recordings list them (`captures/devin-2026-12-11-history-reopen.jsonl`): the id and the name of each.
+const DEVIN_MODES: [(&str, &str); 5] = [("accept-edits", "Code"), ("smart", "Smart"), ("ask", "Ask"), ("plan", "Plan"), ("bypass", "Bypass Permissions")];
+
+/// The option `mode` of Devin with `current` on, as it says it.
+fn devin_mode(current: &str) -> Value {
+    let rows: Vec<Value> = DEVIN_MODES.iter().map(|(value, name)| json!({"value": value, "name": name})).collect();
+    json!({"id": "mode", "name": "Session Mode", "category": "mode", "type": "select", "currentValue": current, "options": rows})
+}
+
+/// What Devin answers to the request that begins the session `session` or goes back to it, in the mode `current`: its options, and the older list of its modes beside them.
+fn devin_said(session: &str, current: &str) -> Value {
+    let modes: Vec<Value> = DEVIN_MODES.iter().map(|(id, name)| json!({"id": id, "name": name})).collect();
+    json!({"sessionId": session, "modes": {"currentModeId": current, "availableModes": modes}, "configOptions": [devin_mode(current)]})
+}
+
+/// What Devin says before it answers that request: its options, and the mode it is in, as an update of the session (the recordings have both ahead of the answer to `session/load`). They are said of a
+/// session that is not up yet, and a Thread whose agent was let go of, begun again for another account or opened again has them in hand before the agent says what it holds.
+fn devin_early(talk: &mut Talk, session: &str, current: &str) {
+    in_session(talk, session, json!({"sessionUpdate": "config_option_update", "configOptions": [devin_mode(current)]}));
+    in_session(talk, session, json!({"sessionUpdate": "current_mode_update", "currentModeId": current}));
+}
+
+fn devin_in(folder: &Path) -> Options {
+    Options { cwd: folder.to_path_buf(), ..thread_of(VendorId::Devin) }
+}
+
+/// The Thread of Devin `options` that came up in `access` as the session `session`, and is closed with `behind` waiting after its turn, the folder `state` keeping what a Thread keeps for a session.
+fn devin_closed(state: &Scratch, options: Options, session: &str, access: &str, behind: &[&str]) {
+    let mut talk = Talk::new(options);
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    up_with(&mut talk, comes_back());
+    devin_early(&mut talk, session, access);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": devin_said(session, access)}));
+    if !behind.is_empty() {
+        say(&mut talk, "the turn");
+        for words in behind {
+            say(&mut talk, words);
+        }
+    }
+}
+
+/// The Thread of Devin `options` that goes back to the session `session`, in the folder `state`: the agent says its options in the mode `early` before it answers, and answers in that mode.
+fn devin_reopened(state: &Scratch, options: Options, session: &str, early: &str) -> Talk {
+    let mut talk = Talk::new(Options { resume: Some(session.into()), ..options });
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    up_with(&mut talk, comes_back());
+    let load = talk.sent.iter().find(|line| line["method"] == "session/load").expect("the session is asked for").clone();
+    devin_early(&mut talk, session, early);
+    talk.hears(json!({"jsonrpc": "2.0", "id": load["id"], "result": devin_said(session, early)}));
+    talk
+}
+
+/// A Thread of Devin in the session `s1` that came up in `access` and has had one turn: it can be let go of, and it waits for the next.
+fn devin_waiting(access: &str) -> Talk {
+    let mut talk = Talk::new(thread_of(VendorId::Devin));
+    up_with(&mut talk, comes_back());
+    devin_early(&mut talk, "s1", access);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": devin_said("s1", access)}));
+    say(&mut talk, "hi");
+    ends_turn(&mut talk, "end_turn");
+    talk.heard();
+    talk
+}
+
+/// The agent that was begun again says who it is.
+fn greets(talk: &mut Talk) {
+    talk.hears(json!({"jsonrpc": "2.0", "id": last_id(talk), "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+        "agentCapabilities": comes_back(),
+        "authMethods": [],
+    }}));
+}
+
+/// The agent that was woken has greeted and is asked to load the session `s1`: it says its options in the mode `early` before it answers, and answers in that mode.
+fn devin_loads(talk: &mut Talk, early: &str) {
+    greets(talk);
+    let load = talk.sent.last().expect("something was asked").clone();
+    assert_eq!(load["method"], "session/load", "{load}");
+    devin_early(talk, "s1", early);
+    talk.hears(json!({"jsonrpc": "2.0", "id": load["id"], "result": devin_said("s1", early)}));
+}
+
+#[test]
+fn a_thread_opened_again_in_a_wider_access_is_held_though_its_agent_says_its_mode_before_it_answers() {
+    // What the agent says before the answer is of a session that is not up: it is no word of what the Thread had, and it does not take the place of the record of it.
+    let state = Scratch::new("access-early-reopen");
+    let folder = std::env::temp_dir();
+    devin_closed(&state, devin_in(&folder), "s1", "ask", &["then this"]);
+    let mut talk = devin_reopened(&state, devin_in(&folder), "s1", "accept-edits");
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1 && said[0].0.contains("Code") && said[0].0.contains("it had Ask"), "it holds, and says what the agent has and what the Thread had: {said:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, queued: true, .. } if text == "then this")), "what waited is shown waiting: {told:?}");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent on the person's behalf: {:?}", talk.sent_methods());
+    talk.says(chat::Input::SendNow { at: 0, text: "then this".into() });
+    assert_eq!(prompts_sent(&talk), ["then this"], "the message that the person pressed goes");
+}
+
+#[test]
+fn a_wake_asks_the_agent_again_for_the_access_the_thread_had_though_the_agent_says_its_mode_before_it_answers() {
+    let mut talk = devin_waiting("ask");
+    talk.says(chat::Input::Sleep);
+    assert_eq!(talk.sleeps, 1, "the agent is let go of");
+    say(&mut talk, "again");
+    assert_eq!(talk.wakes, ["s1"], "and begun again for the next message");
+    // It comes up in its own default, and says so before it answers.
+    devin_loads(&mut talk, "accept-edits");
+    let asked = mode_asked(&talk).expect("what the Thread had is asked of the agent again");
+    assert_eq!((asked["params"]["configId"].as_str(), asked["params"]["value"].as_str()), (Some("mode"), Some("ask")), "{asked}");
+    assert_eq!(prompts_sent(&talk), ["hi"], "the message that waited does not go in an access that the agent has not taken");
+    agent_takes(&mut talk, &asked, devin_said("s1", "ask"));
+    assert_eq!(prompts_sent(&talk), ["hi", "again"], "it goes when the agent has the access that the Thread had");
+    assert!(access_notes(&talk.heard()).is_empty(), "and nothing is said of an access that did not change");
+    assert_eq!(picked_now(&mut talk, "mode"), "ask");
+}
+
+#[test]
+fn an_access_picked_while_an_agent_that_says_its_mode_early_wakes_is_the_one_asked_of_it() {
+    let mut talk = devin_waiting("ask");
+    talk.says(chat::Input::Sleep);
+    say(&mut talk, "again");
+    assert_eq!(talk.wakes, ["s1"]);
+    // The person picks while the agent comes up: the chip shows it at once, and it is asked when the session is up.
+    talk.says(chat::Input::Set { id: "mode".into(), value: "plan".into() });
+    devin_loads(&mut talk, "accept-edits");
+    let asked = mode_asked(&talk).expect("what the person picked is asked of the agent");
+    assert_eq!(asked["params"]["value"], "plan", "{asked}");
+    assert_eq!(prompts_sent(&talk), ["hi"]);
+    agent_takes(&mut talk, &asked, devin_said("s1", "plan"));
+    assert_eq!(prompts_sent(&talk), ["hi", "again"]);
+    assert!(access_notes(&talk.heard()).is_empty(), "what the person picked is no change that the agent made");
+}
+
+#[test]
+fn a_wake_that_is_refused_once_and_asked_for_again_still_asks_for_the_access_the_thread_had() {
+    let mut talk = devin_waiting("ask");
+    talk.says(chat::Input::Sleep);
+    say(&mut talk, "again");
+    greets(&mut talk);
+    let first = talk.sent.last().expect("the session is asked for").clone();
+    assert_eq!(first["method"], "session/load", "{first}");
+    // The agent that the session was let go from still holds it: the first ask is refused, and it is asked again a moment later.
+    talk.hears(json!({"jsonrpc": "2.0", "id": first["id"], "error": {"code": -32600, "message": "the session is in use by another client"}}));
+    talk.later(HELD_RETRY_AFTER);
+    talk.ev(Ev::Tick);
+    let again = talk.sent.last().expect("asked again").clone();
+    assert_eq!((again["method"].as_str(), again["id"] != first["id"]), (Some("session/load"), true), "{again}");
+    devin_early(&mut talk, "s1", "accept-edits");
+    talk.hears(json!({"jsonrpc": "2.0", "id": again["id"], "result": devin_said("s1", "accept-edits")}));
+    let asked = mode_asked(&talk).expect("what the Thread had is asked of the agent that came up at the second ask");
+    assert_eq!(asked["params"]["value"], "ask", "{asked}");
+    assert_eq!(prompts_sent(&talk), ["hi"]);
+    agent_takes(&mut talk, &asked, devin_said("s1", "ask"));
+    assert_eq!(prompts_sent(&talk), ["hi", "again"]);
+}
+
+/// The agent that was begun again for another account answers `initialize`, then says its options before it answers the request for the session `session`, which comes up as `said`.
+fn comes_up_after(talk: &mut Talk, early: &Value, session: &str, mut said: Value) {
+    assert_eq!(talk.sent.last().unwrap()["method"], "initialize", "the new connection is greeted first");
+    talk.hears(json!({"jsonrpc": "2.0", "id": last_id(talk), "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+        "agentCapabilities": {},
+        "authMethods": [],
+    }}));
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
+    in_session(talk, session, json!({"sessionUpdate": "config_option_update", "configOptions": early["configOptions"]}));
+    said["sessionId"] = json!(session);
+    talk.hears(json!({"jsonrpc": "2.0", "id": last_id(talk), "result": said}));
+}
+
+#[test]
+fn a_session_begun_again_for_another_account_is_asked_for_what_the_thread_had_though_its_agent_says_its_options_before_it_answers() {
+    let profiles = Profiles::new("access-account-early", Product::Claude);
+    let offers = ["default", "acceptEdits", "bypassPermissions"];
+    let mut talk = Talk::new(claude());
+    talk.engine.watch_account(profiles.base.clone(), Product::Claude, Some(profiles.dir("alpha")));
+    talk.up_saying(claude_said("default", &offers));
+    talk.heard();
+    profiles.switch_to("work");
+    say(&mut talk, "and then this");
+    assert_eq!(talk.restarts, 1, "the agent is begun again for the account that is in use");
+    talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
+    // The agent of the other account comes up in its own mode, and says so before it answers.
+    let own = claude_said("acceptEdits", &offers);
+    comes_up_after(&mut talk, &own, "s2", own.clone());
+    let asked = mode_asked(&talk).expect("what the Thread had is asked of the session of the other account");
+    assert_eq!(asked["params"]["value"], "default", "{asked}");
+    assert!(prompts_sent(&talk).is_empty(), "the turn that waited for the account does not begin before the agent has the access: {:?}", talk.sent_methods());
+    agent_takes(&mut talk, &asked, claude_said("default", &offers));
+    let prompt = talk.sent.iter().rev().find(|sent| sent["method"] == "session/prompt").expect("the turn that waited began");
+    assert_eq!((prompt["params"]["sessionId"].as_str(), prompt["params"]["prompt"][0]["text"].as_str()), (Some("s2"), Some("and then this")), "{prompt}");
+    assert!(access_notes(&talk.heard()).is_empty(), "nothing is said of an access that did not change");
+}
+
+#[test]
+fn a_thread_and_the_helper_that_it_started_are_each_held_to_what_they_had_and_a_thread_that_never_had_one_is_held_to_nothing() {
+    // The Manager and its helper are two sessions of one agent in one folder, each with its own record; a Thread that was never left in the folder has none.
+    let state = Scratch::new("access-manager-helper");
+    let folder = std::env::temp_dir();
+    devin_closed(&state, devin_in(&folder), "s1", "ask", &[]);
+    devin_closed(&state, devin_in(&folder), "s2", "bypass", &[]);
+    // The agent opens each of them in its own default.
+    let mut manager = devin_reopened(&state, devin_in(&folder), "s1", "accept-edits");
+    let mut helper = devin_reopened(&state, devin_in(&folder), "s2", "accept-edits");
+    let mut pristine = devin_reopened(&state, devin_in(&folder), "s3", "accept-edits");
+    let (of_manager, of_helper, of_pristine) = (access_notes(&manager.heard()), access_notes(&helper.heard()), access_notes(&pristine.heard()));
+    assert!(of_manager.len() == 1 && of_manager[0].1, "the Manager had less than it is given, and holds what waits: {of_manager:?}");
+    assert!(of_helper.len() == 1 && !of_helper[0].1, "the helper had more than it is given, and is only told so: {of_helper:?}");
+    assert!(of_pristine.is_empty(), "a Thread that was never left in the folder has nothing to be held to: {of_pristine:?}");
+    for (name, talk, goes) in [("manager", &mut manager, false), ("helper", &mut helper, true), ("pristine", &mut pristine, true)] {
+        say(talk, "go");
+        assert_eq!(prompts_sent(talk).len(), usize::from(goes), "{name}: {:?}", talk.sent_methods());
+    }
 }
