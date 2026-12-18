@@ -86,6 +86,7 @@ impl Engine {
         self.waking = true;
         // What was asked of the session that is left is not answered by the one that comes: nothing of it is taken back later.
         self.changes.clear();
+        self.drop_waiting();
         self.replaying = false;
         self.replayed = 0;
         self.first_printed.clear();
@@ -125,7 +126,7 @@ impl Engine {
         self.enter(Phase::Idle);
         self.instructions_begin();
         for (id, value) in wanted {
-            self.change(&id, &value, out);
+            self.change_again(&id, &value, out);
         }
         self.scope_end(out);
         self.next(out);

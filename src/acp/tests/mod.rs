@@ -72,6 +72,8 @@ mod steer_after_stop;
 mod perf_thread;
 mod model_start;
 mod profile_start;
+// A level of effort that only the model being changed to offers is asked after that model's answer, at the start and on a wake.
+mod effort_after_model;
 mod loaded_history;
 mod swap_session;
 mod omp_switch;

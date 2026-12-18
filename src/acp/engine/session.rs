@@ -301,6 +301,7 @@ impl Engine {
         self.session = None;
         // What was asked of the session that is left is not answered by the one that comes: nothing of it is taken back later.
         self.changes.clear();
+        self.drop_waiting();
         self.last_usage = None;
         self.replaying = false;
         self.replayed = 0;
@@ -1116,7 +1117,7 @@ impl Engine {
         }
         // A profile's effort and mode (`cursio acp --effort E --mode D`), after the model and before anything is said.
         let (effort, mode) = super::options::take_parsed_choices();
-        if !self.apply_initial_choice(effort, "effort", false, |setting| setting.category == "thought_level" || setting.id == "thought_level", out)
+        if !self.apply_initial_choice(effort, "effort", false, model_wait::is_effort, out)
             || !self.apply_initial_choice(mode, "mode", true, |setting| setting.id == "mode" || setting.category == "mode", out)
         {
             return;
@@ -1159,19 +1160,13 @@ impl Engine {
             self.window(out, chat::Event::Note { text: words, bad: false });
         }
         // An effort that the agent does not offer was left out and it began at its own level: one quiet line says so, here and not before the `Hello`, which takes back a quiet note.
-        if let Some(words) = self.effort_note.take() {
-            let shown = self.look.dim(&words);
-            self.note(out, &shown);
-            self.window(out, chat::Event::Note { text: words, bad: false });
-        }
+        self.tell_effort_note(out);
         // Where the agent was begun again on another account, the Thread says so here, above the turn that is the first of the new session.
         self.say_switched(out);
         // And what the chips showed is asked of it, where it offers that (an account that has not the model of the other keeps its own, with no note of a choice made now), as a Thread
         // that wakes is asked for what it was (`woke`); the turn that waited begins after that.
         for (id, value) in shown {
-            if self.settings.iter().any(|setting| setting.id == id && setting.choices.iter().any(|choice| choice.value == value)) {
-                self.change(&id, &value, out);
-            }
+            self.change_shown(&id, &value, out);
         }
         for words in std::mem::take(&mut self.skipped_mcp_notes) {
             let shown = self.look.dim(&words);
@@ -1702,9 +1697,15 @@ impl Engine {
             return true;
         };
         let requested = requested.as_str();
+        // An effort that only the model that is being changed to may offer waits for that model's answer (`model_wait.rs`): the list that is up is the one of the model the agent began in.
+        let may_wait = what == "effort" && self.model_answer_awaited();
         let Some(setting) = self.settings.iter().find(|setting| is_it(setting)) else {
             // The word for the setting is part of whole sentences, one for each, and never a noun put into one: a language that inflects it needs each whole.
             if what == "effort" {
+                if may_wait {
+                    self.defer_for_model(model_wait::Later::Effort(requested.to_string()));
+                    return true;
+                }
                 self.effort_note = Some(tr_f!("{who} offers no effort, so `{requested}` was not asked for", who = self.who, requested = requested));
                 return true;
             }
@@ -1727,6 +1728,10 @@ impl Engine {
                 true
             }
             None => {
+                if may_wait {
+                    self.defer_for_model(model_wait::Later::Effort(requested.to_string()));
+                    return true;
+                }
                 let offered: Vec<&str> = setting.choices.iter().map(|choice| choice.value.as_str()).collect();
                 if what == "effort" {
                     self.effort_note = Some(tr_f!(
@@ -2023,6 +2028,8 @@ impl Engine {
             && result.as_ref().is_ok_and(|answer| settings_of(answer.get("configOptions")).iter().any(|setting| setting.id == id && setting.current != value));
         let taken = result.is_ok() && !listed_other;
         self.changed_told(id, before, value, result, out);
+        // What waited for the answer to a change of the model is judged by the list that this answer, or its refusal, leaves (`model_wait.rs`).
+        self.after_model_answered(id, out);
         // An answer that lists no settings leaves them as they were, and what the agent holds is judged where this was the last change of the access that waited (`scope.rs`).
         self.scope_followed(out);
         if for_side {

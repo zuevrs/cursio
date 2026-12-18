@@ -16,6 +16,19 @@
 //! - when the list comes, the model is chosen out of it, or the Thread ends with the words that it always had, now with the whole list in them;
 //! - a list that does not come ends the wait by the engine's own clock (`LIST_WITHIN`, no sleep anywhere: `Talk::later` in a test), and the model is
 //!   judged by what there is, as it was before this file.
+//!
+//! The same hold serves a level of effort that the model that is being changed to may offer and the model that the agent is in now does not (Droid's own words for its model: `Changing
+//! this may also change the available Reasoning Effort options`). A start by a profile (`--model B --effort max`) asks for the model, and the list of efforts that the agent says is
+//! still the one of the model it began in until the model's answer brings the new `configOptions`: judged against that list, `max` was left out with `does not offer`, and the Thread began
+//! at the agent's own level. Now the effort waits for the answer (`defer_for_model`), is judged against the list that the answer brings, and is asked before the first turn
+//! (`next` waits while the hold stands, as it does for the list of omp). The rules, which `src/acp/tests/effort_after_model.rs` pins:
+//! - only what the list that is up does not hold waits: an effort that the agent offers now is asked at once, after the model and before the first turn, as it always was;
+//! - an answer that says no options (Gemini's `{}` for its model is one) tells nothing of the levels of the new model, so what waited is judged against the list there is, and the
+//!   Thread says only what it knows: the chip shows the model that was chosen, as it always did, and no level that nobody offered;
+//! - a refusal of the model, or no answer within `CHANGE_WITHIN`, is judged the same way, against the list of the model that the agent is still in, and the chip is back on it (`changed`);
+//! - the choices of a Thread that is woken (`change_again`) or begun again on another account (`change_shown`) wait in the same way: the model is asked first, and the level after the
+//!   answer, if the new list holds it;
+//! - a new session does not answer what was asked of the one that was left (`drop_waiting`), so nothing waits across it.
 
 use super::*;
 
@@ -24,11 +37,43 @@ use super::*;
 /// worse than the words that it ended with before.
 const LIST_WITHIN: Duration = Duration::from_secs(20);
 
-/// A model that was asked for and that the list does not hold yet.
+/// What a hold on the first turn waits for.
+enum Waits {
+    /// A model that was asked for and that the list does not hold yet.
+    List { requested: String },
+    /// Choices that the list that is up does not hold, asked while the change of the model waits for its answer.
+    Answer { later: Vec<Later> },
+}
+
+/// A choice that waits for the answer to the change of the model.
+pub(super) enum Later {
+    /// The effort that a profile asked for at the start (`--effort`): judged as at the start, with its one quiet line if it is not offered.
+    Effort(String),
+    /// A choice that a Thread had and asks again of the agent that came back: asked if the list that the answer brings holds it, and let go of if not.
+    Setting { id: String, value: String },
+}
+
+impl Later {
+    /// Whether this choice, asked later than `held`, is a word for the same setting: the later word is the one that stands.
+    fn replaces(&self, held: &Later) -> bool {
+        match (self, held) {
+            (Later::Effort(_), Later::Effort(_)) => true,
+            (Later::Setting { id, .. }, Later::Setting { id: held, .. }) => id == held,
+            _ => false,
+        }
+    }
+}
+
+/// What waits for a list or an answer before the first turn goes.
 pub(super) struct ModelWait {
-    requested: String,
-    /// The engine's time at which the list is not waited for any longer.
+    what: Waits,
+    /// The engine's time at which the list, or the answer, is not waited for any longer.
     until: Duration,
+}
+
+/// Whether a setting is the effort of a start by a profile: what `--effort` is asked for.
+pub(super) fn is_effort(setting: &chat::Setting) -> bool {
+    setting.category == "thought_level" || setting.id == "thought_level"
 }
 
 impl Engine {
@@ -49,7 +94,7 @@ impl Engine {
         if !self.models_pending {
             return false;
         }
-        self.model_wait = Some(ModelWait { requested: requested.to_string(), until: self.now + LIST_WITHIN });
+        self.model_wait = Some(ModelWait { what: Waits::List { requested: requested.to_string() }, until: self.now + LIST_WITHIN });
         true
     }
 
@@ -59,19 +104,130 @@ impl Engine {
         if self.models_pending {
             return;
         }
-        let Some(wait) = self.model_wait.take() else {
+        // What waits for the answer to a change is not a list that is on its way (`settle_after_model`).
+        let Some(ModelWait { what: Waits::List { requested }, .. }) = self.model_wait.take_if(|wait| matches!(wait.what, Waits::List { .. })) else {
             return;
         };
-        if self.choose_initial_model(&wait.requested, out) && self.phase == Phase::Idle {
+        if self.choose_initial_model(&requested, out) && self.phase == Phase::Idle {
             self.next(out);
         }
     }
 
-    /// The tick lets go of a model that has waited for the list past its time: the list is taken as the one that there is.
+    /// The tick lets go of a model that has waited for the list past its time: the list is taken as the one that there is. What waits for the answer to a change of the
+    /// model past its time (the change itself is taken back by the same tick, before this, which settles it: this is for a wait that nothing will end) is judged by what there is.
     pub(super) fn model_wait_tick(&mut self, out: &mut Vec<Out>) {
-        if self.model_wait.as_ref().is_some_and(|wait| self.now >= wait.until) {
+        let Some(listing) = self.model_wait.as_ref().filter(|wait| self.now >= wait.until).map(|wait| matches!(wait.what, Waits::List { .. })) else {
+            return;
+        };
+        if listing {
             self.models_pending = false;
             self.models_came(out);
+        } else {
+            self.settle_after_model(out);
+        }
+    }
+
+    /// Whether the answer to a change of the model is on its way: the model of the settings is asked for and the agent has not said yet. Nothing waits for it while a list of
+    /// models is waited for (omp's), which is the other hold.
+    pub(super) fn model_answer_awaited(&self) -> bool {
+        !matches!(self.model_wait, Some(ModelWait { what: Waits::List { .. }, .. })) && self.model_change_waits()
+    }
+
+    /// Whether a change of the model that the agent has not answered is waiting (a change that was taken back for want of an answer is not).
+    fn model_change_waits(&self) -> bool {
+        self.changes.values().any(|change| !change.taken_back && self.is_model_setting(&change.id))
+    }
+
+    /// Whether `id` is the id of the model among the settings that the agent lists.
+    fn is_model_setting(&self, id: &str) -> bool {
+        self.settings.iter().any(|setting| setting.id == id && (setting.id == "model" || setting.category == "model"))
+    }
+
+    /// A choice that the list that is up does not hold waits for the answer to the change of the model that was asked (`model_answer_awaited` says that one is on its way): the list
+    /// that the answer brings is the one it is judged against. The later word for the same setting is the one that stands.
+    pub(super) fn defer_for_model(&mut self, choice: Later) {
+        let until = self.now + CHANGE_WITHIN;
+        let wait = self.model_wait.get_or_insert(ModelWait { what: Waits::Answer { later: Vec::new() }, until });
+        if let Waits::Answer { later } = &mut wait.what {
+            later.retain(|held| !choice.replaces(held));
+            later.push(choice);
+        }
+    }
+
+    /// Whether the settings that the agent lists now hold `value` for `id`.
+    fn holds(&self, id: &str, value: &str) -> bool {
+        self.settings.iter().any(|setting| setting.id == id && setting.choices.iter().any(|choice| choice.value == value))
+    }
+
+    /// Whether a value for `id` that the list does not hold may be one of the model that is being changed to: `id` is not the model, and the answer to the change of the model is on its way.
+    fn waits_for_levels(&self, id: &str) -> bool {
+        !self.is_model_setting(id) && self.model_answer_awaited()
+    }
+
+    /// A choice that the Thread had, asked again of the agent that came back (a wake). What the list that is up holds is asked as any choice is. A value that it does not hold,
+    /// for a setting that is not the model, waits for the answer to the change of the model that was asked before it (the settings are asked in the order the agent lists them, and
+    /// the model is listed before its levels), and is asked then if the list that the answer brings holds it.
+    pub(super) fn change_again(&mut self, id: &str, value: &str, out: &mut Vec<Out>) {
+        if !self.holds(id, value) && self.waits_for_levels(id) {
+            self.defer_for_model(Later::Setting { id: id.to_string(), value: value.to_string() });
+            return;
+        }
+        self.change(id, value, out);
+    }
+
+    /// A choice that the chips of the session that was left showed, asked of the agent that was begun again on another account: as `change_again`, except that a value that nothing
+    /// offers is let go of with no word (an account that has not the model of the other keeps its own).
+    pub(super) fn change_shown(&mut self, id: &str, value: &str, out: &mut Vec<Out>) {
+        if self.holds(id, value) || self.waits_for_levels(id) {
+            self.change_again(id, value, out);
+        }
+    }
+
+    /// A change of `id` was answered, or refused, or taken back: where it is the model and no other change of the model waits, what waited for it is judged against the list that the
+    /// agent says now.
+    pub(super) fn after_model_answered(&mut self, id: &str, out: &mut Vec<Out>) {
+        if matches!(self.model_wait, Some(ModelWait { what: Waits::Answer { .. }, .. })) && self.is_model_setting(id) && !self.model_change_waits() {
+            self.settle_after_model(out);
+        }
+    }
+
+    /// What waited for the answer to the change of the model is judged against the list that the agent says now, and then asked or left out: the effort of a profile as at the
+    /// start (with its one quiet line, told here since the `Hello` has been), a choice of the Thread's by whether the list holds it. What waited for the first turn goes after that.
+    fn settle_after_model(&mut self, out: &mut Vec<Out>) {
+        let Some(ModelWait { what: Waits::Answer { later }, .. }) = self.model_wait.take_if(|wait| matches!(wait.what, Waits::Answer { .. })) else {
+            return;
+        };
+        for choice in later {
+            match choice {
+                Later::Effort(requested) => {
+                    self.apply_initial_choice(Some(requested), "effort", false, is_effort, out);
+                    self.tell_effort_note(out);
+                }
+                Later::Setting { id, value } => {
+                    if self.holds(&id, &value) {
+                        self.change(&id, &value, out);
+                    }
+                }
+            }
+        }
+        if self.model_wait.is_none() && self.phase == Phase::Idle {
+            self.next(out);
+        }
+    }
+
+    /// A session that is made again does not answer what was asked of the one that was left (`changes` is cleared): what waited for such an answer is let go of with it.
+    pub(super) fn drop_waiting(&mut self) {
+        if matches!(self.model_wait, Some(ModelWait { what: Waits::Answer { .. }, .. })) {
+            self.model_wait = None;
+        }
+    }
+
+    /// The line that says an effort was left out (`effort_note`), told as a quiet note.
+    pub(super) fn tell_effort_note(&mut self, out: &mut Vec<Out>) {
+        if let Some(words) = self.effort_note.take() {
+            let shown = self.look.dim(&words);
+            self.note(out, &shown);
+            self.window(out, chat::Event::Note { text: words, bad: false });
         }
     }
 }
