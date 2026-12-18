@@ -244,7 +244,11 @@ fn a_clean_file_of_a_pc_and_one_written_by_hand_are_listed_and_the_hand_written_
     press(cx, &room, "transfer-apply");
     let after = room.place.text().expect("the file");
     assert!(after.contains("density = \"comfortable\""), "{after}");
-    assert!(!after.contains("C:\\") && !after.contains("[computers") && !after.contains("System32"), "nothing that was in the way came across: {after}");
+    assert!(!after.contains("C:\\") && !after.contains("System32"), "nothing that was in the way came across: {after}");
+    // This computer has a computer of its own in its file (`[computers.laptop]`), so the words of the table are in the file after, and what is asked is that the file wrote none besides it and left it as
+    // it was: the table that the hand-written file has under that name (it says no user) did not replace it.
+    assert_eq!(after.matches("[computers").count(), mac.matches("[computers").count(), "no computer came across: {after}");
+    assert!(after.contains("[computers.laptop]\nhost = \"SENTINEL-host.example\"\nuser = \"SENTINEL-user\"\n"), "this computer's own computer is as it was: {after}");
     assert_eq!(after.matches("[[agents]]").count(), 1, "this computer's own agents are as they were: {after}");
 }
 

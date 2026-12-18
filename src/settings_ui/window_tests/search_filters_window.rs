@@ -91,13 +91,16 @@ fn the_filter_changed_lists_what_differs_from_the_defaults_and_a_press_goes_to_i
 
 #[gpui_kit::test]
 fn words_after_the_filter_narrow_its_list_and_a_list_with_nothing_in_it_says_so(cx: &mut TestAppContext) {
-    let (_guard, handle, view, _shell) = searching(cx, "show_status_bar = false\nkeep_awake = \"while_working\"\n", &[], "@changed status");
+    let (guard, handle, view, _shell) = searching(cx, "show_status_bar = false\nkeep_awake = \"while_working\"\n", &[], "@changed status");
     assert_eq!(titles(&lines(cx, &view, "@changed status")), ["Status bar"]);
     ask(cx, handle, &view, "@changed zzzz");
     assert!(lines(cx, &view, "@changed zzzz").is_empty());
     assert!(drawn(cx, handle).has("state-settings-search"), "a list that has nothing says so, as a search does");
 
-    // A file that has nothing different: the filter alone lists nothing, and says so.
+    // A file that has nothing different: the filter alone lists nothing, and says so. One window at a time: the first is taken away and its lock let go of before the second is opened
+    // (a binding that shadows the first guard keeps it, and the second window then waits for the lock that its own test holds).
+    cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
+    drop(guard);
     let (_guard, handle, view, _shell) = searching(cx, "show_tips = true\n", &[], "@changed");
     assert!(lines(cx, &view, "@changed").is_empty());
     assert!(drawn(cx, handle).has("state-settings-search"));
@@ -269,7 +272,11 @@ fn every_setting_that_may_be_listed_has_a_row_to_go_to_but_the_ones_that_no_row_
     // A row that hangs on another setting is not drawn while that stands the other way (`hung.rs`), and no layout of the tabs draws the rows of a strip and of the list together: so the two
     // windows that draw every row between them are asked, and a setting is lost only where neither has its row.
     let mut lost: Option<Vec<String>> = None;
-    for config in [hung::every_row_drawn(), hung::every_row_drawn_in_a_list()] {
+    for mut config in [hung::every_row_drawn(), hung::every_row_drawn_in_a_list()] {
+        // Two rows hang on what `hung.rs` does not list: the rows under the switch of the Quick Terminal stand while it is on, and `Only online` once the list of computers has one in it. A window that
+        // draws every row has both, so a setting is lost here only where the page has no row for it.
+        config.quick_terminal.enabled = true;
+        config.machines = vec![crate::config::MachineConfig { name: "studio".into(), host: "me@studio".into(), command: None, ssh_args: Vec::new(), watch: false }];
         let (_guard, _handle, view) = settings_window(cx, Page::General, &config);
         let places = cx.update(|cx| search_filters::Places::of(view.read(cx)));
         let mut here = Vec::new();

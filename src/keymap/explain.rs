@@ -102,7 +102,7 @@ pub enum Starts {
 /// What a press comes to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Said {
-    /// The chord as it arrived, written as the window writes keys.
+    /// The press as the person knows it, written as the window writes keys: the chord as it arrived, or, for a letter typed on a keyboard of another alphabet, that letter (`named`).
     pub received: String,
     /// The commands that have it, the one that runs first first.
     pub holders: Vec<Holder>,
@@ -134,7 +134,22 @@ pub fn said(press: &Keystroke, stack: &[KeyContext], keymap: &Keymap, keys: &Key
     let starts = starts_of(&chord, layout, armed, here);
     let goes_to = (holders.is_empty() && starts.is_none()).then_some(here);
     let cost = (!holders.is_empty() && here == Where::Terminal).then(|| edit::care(&Token::Chord(edit::same_key(&chord)))).flatten();
-    Said { received: chord.glyphs(), holders, starts, goes_to, cost }
+    Said { received: named(press, &chord).glyphs(), holders, starts, goes_to, cost }
+}
+
+/// The chord that names a press to the person. On a keyboard whose plain keys type another alphabet (Russian, Greek, Hebrew, Arabic) GPUI names the key of EVERY press by the Latin letter of its
+/// place, a bare one too (`layout.rs`: the key is read from the Command row), and the letter that was typed comes beside it as `key_char`. A press with no Control, Option or Command is that letter, so it
+/// is told by it: the Latin one is on no cap of that keyboard. The keymap is still asked with the key as it arrived; only the words change. Any other press is its own chord.
+fn named(press: &Keystroke, chord: &Chord) -> Chord {
+    let held = &press.modifiers;
+    if held.control || held.alt || held.platform || held.function || !chord.key.is_ascii() {
+        return chord.clone();
+    }
+    let mut typed = press.key_char.as_deref().unwrap_or_default().chars();
+    match (typed.next(), typed.next()) {
+        (Some(letter), None) if letter.is_alphabetic() && !letter.is_ascii() => Chord::new(chord.mods, &letter.to_lowercase().to_string()),
+        _ => chord.clone(),
+    }
 }
 
 /// The key that a command is written under when the press is not it but arrives for it: the key that stands for it on this keyboard (its twin).

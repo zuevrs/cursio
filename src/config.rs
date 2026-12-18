@@ -6910,6 +6910,7 @@ impl Config {
                 None => 0,
             };
             let mut projects = project::Projects::read(table.get("projects"), crate::procinfo::home().as_deref());
+            projects.in_file_order(text);
             projects.settle(&config);
             config.projects = projects;
             // `[[key_mode]]` is read as text too, a table at a time, and judged by the window (`keymap::modes`).
@@ -12429,6 +12430,8 @@ pub use editor_kinds::EditorKinds;
 mod project_tests;
 #[cfg(test)]
 mod project_clean_tests;
+#[cfg(test)]
+mod project_file_order_tests;
 #[cfg(all(test, windows))]
 mod project_case_tests;
 

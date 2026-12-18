@@ -125,14 +125,24 @@ fn the_key_of_k_under_command_on_a_russian_keyboard_is_the_press_of_a_latin_one_
     assert_eq!(cyrillic.holders, latin.holders, "{cyrillic:?}");
     assert_eq!(cyrillic.received, latin.received);
 
-    // Bare, the same key types a Cyrillic letter, which no command has: the program in the pane is given the letter that was typed.
-    let bare = keystroke_of(&russian, at, Mods::NONE);
-    assert!(!bare.key.is_ascii(), "the bare key is a Cyrillic letter: {}", bare.key);
+    // Bare, the same key types a Cyrillic letter, which no command has: the program in the pane is given the letter that was typed. MENDED to the new fact about the arrival (the model's `delivered`, GPUI's
+    // `parse_keystroke`): on such a layout the key of EVERY press, a bare one too, is read from the Command row, so it is the Latin letter of the place, and the letter that was typed comes beside it as
+    // `key_char`. The test had taken the typed letter for the key. What it asks is the same: the line names the letter that arrived, not a Latin one.
+    let letter = crate::keymap::layout_fixtures_tests::RUSSIAN[at].1[0];
+    let bare = Keystroke { key_char: Some(letter.to_string()), ..keystroke_of(&russian, at, Mods::NONE) };
+    assert!(bare.key.is_ascii() && !letter.is_ascii(), "the key of a bare press is Latin and the letter typed is Cyrillic: {bare:?}");
     let typed = said_in(cx, &bare, "Terminal", Where::Terminal, &none, Some(&russian));
     assert!(typed.holders.is_empty(), "{typed:?}");
     assert_eq!(typed.goes_to, Some(Where::Terminal));
-    assert_eq!(typed.received, bare.key.to_uppercase(), "the line names the letter that arrived, not a Latin one");
+    assert_eq!(typed.received, letter.to_uppercase(), "the line names the letter that arrived, not a Latin one");
     assert!(typed.words().contains(&typed.received));
+
+    // Shift is the press's own, and the letter is the capital that came with it; a chord of Command or Control is its key as before, whatever else the press carries.
+    let shifted = Keystroke { key_char: Some(crate::keymap::layout_fixtures_tests::RUSSIAN[at].1[1].to_string()), ..keystroke_of(&russian, at, Mods::NONE.with_shift(true)) };
+    let said = said_in(cx, &shifted, "Terminal", Where::Terminal, &none, Some(&russian));
+    assert_eq!(said.received, Chord::new(Mods::NONE.with_shift(true), letter).glyphs(), "{said:?}");
+    let command = Keystroke { key_char: Some(letter.to_string()), ..under_command.clone() };
+    assert_eq!(said_in(cx, &command, "Terminal", Where::Terminal, &none, Some(&russian)).received, latin.received, "a press with Command held is named by its key");
 }
 
 #[gpui_kit::test]

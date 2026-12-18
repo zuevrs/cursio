@@ -453,6 +453,19 @@ impl Projects {
         projects
     }
 
+    /// Puts the tables in the order the file wrote them. `read` walks the parsed table, which keeps its keys in the order of their names and not of the file; the lists that are said to be in the order
+    /// of the file (`project_tables`, `projects_given_words`) and the folder that two tables name as deeply as each other ("the first of the file's names", `entry_for`) go by the file's own order, which
+    /// only the text has. A table that the text cannot name stays after the others, as it was.
+    pub(super) fn in_file_order(&mut self, text: &str) {
+        if self.entries.len() < 2 {
+            return;
+        }
+        let Ok(document) = text.parse::<toml_edit::DocumentMut>() else { return };
+        let Some(written) = document.get("projects").and_then(toml_edit::Item::as_table_like) else { return };
+        let order: Vec<&str> = written.iter().map(|(key, _)| key).collect();
+        self.entries.sort_by_key(|entry| order.iter().position(|key| *key == entry.key).unwrap_or(usize::MAX));
+    }
+
     /// The lines that were found go to the log, once for each reading of the file.
     fn say(&self) {
         for line in &self.problems {

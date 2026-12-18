@@ -51,6 +51,8 @@ mod pick_table_tests;
 mod voice_terms;
 #[cfg(test)]
 mod voice_term_tests;
+#[cfg(test)]
+mod top_of_file_tests;
 
 /// What a key is set to.
 #[derive(Clone, Debug, PartialEq)]
@@ -184,7 +186,8 @@ pub enum Change {
     /// when it is the last.
     ResetForAgent { agent: &'static str, key: &'static str },
     /// Takes `key` out of `[table]` (the top of the file when the table is empty), with the comment that stands over it; a table that has
-    /// nothing left goes with it. A key that is not there is left as it is.
+    /// nothing left goes with it. A key that is not there is left as it is. What stands at the very top of the file before its first thing (a note, the comments of the template) is the
+    /// file's and not the comment of that thing, so it stays when that thing goes.
     Unset { table: &'static str, key: &'static str },
     /// Takes every key out of `[table]` except the ones whose name begins with one of `keep`, with the comment that stands over each; a table that
     /// has nothing left goes with it. The row `Restore all defaults` takes `[keys]` out this way and leaves the entries that type a key and the
@@ -2320,12 +2323,11 @@ fn names_in(doc: &mut DocumentMut, key: &str, name: &str) -> Result<Vec<String>,
 /// Takes `key` out of `[table]`, or of the top of the file when `table` is empty: what is not there is left alone, and a table that is
 /// left with nothing in it is taken out too, as if it had never been written.
 fn unset(doc: &mut DocumentMut, table: &str, key: &str) {
-    let root = doc.as_table_mut();
     if table.is_empty() {
-        root.remove(key);
+        take_out_of_top(doc, key);
         return;
     }
-    let emptied = match root.get_mut(table).and_then(Item::as_table_like_mut) {
+    let emptied = match doc.as_table_mut().get_mut(table).and_then(Item::as_table_like_mut) {
         Some(inner) => {
             inner.remove(key);
             inner.is_empty()
@@ -2333,7 +2335,61 @@ fn unset(doc: &mut DocumentMut, table: &str, key: &str) {
         None => false,
     };
     if emptied {
-        root.remove(table);
+        take_out_of_top(doc, table);
+    }
+}
+
+/// Takes the key or table `name` out of the top level of the file. What stands before the FIRST thing of a file (a note of the person's, the comments of the template) is the file's own and not that
+/// thing's, but toml_edit keeps it with the thing, so it went with it: the first setting that was reset took the whole template along. Where `name` is the first, those words are put before what comes next,
+/// or at the end of a file that has nothing left. What stands over any other thing goes with it, as before.
+fn take_out_of_top(doc: &mut DocumentMut, name: &str) {
+    let root = doc.as_table_mut();
+    let words = match root.iter().next() {
+        Some((first, _)) if first == name => words_before(root, name),
+        _ => None,
+    };
+    root.remove(name);
+    if let Some(words) = words {
+        put_before_first(doc, &words);
+    }
+}
+
+/// What stands before the key or table `name` of the top level, when it is words and not only blank lines.
+fn words_before(root: &Table, name: &str) -> Option<String> {
+    let decor = match root.get(name)? {
+        Item::Value(_) => root.key(name)?.leaf_decor(),
+        Item::Table(table) if !table.is_dotted() => table.decor(),
+        _ => return None,
+    };
+    decor.prefix().and_then(|prefix| prefix.as_str()).filter(|words| !words.trim().is_empty()).map(str::to_string)
+}
+
+/// Puts `words` before what is the first thing of the file now, or at the end of the file where nothing is left (or where the first thing has no place for them).
+fn put_before_first(doc: &mut DocumentMut, words: &str) {
+    let first = doc.as_table().iter().next().map(|(name, _)| name.to_string());
+    let root = doc.as_table_mut();
+    let before = |decor: &mut toml_edit::Decor| {
+        let had = decor.prefix().and_then(|prefix| prefix.as_str()).unwrap_or_default().to_string();
+        // The words end in a blank line already: the one that stood between the two things is not asked for twice.
+        let own = if words.ends_with("\n\n") { had.trim_start_matches('\n') } else { had.as_str() };
+        decor.set_prefix(format!("{words}{own}"));
+    };
+    let placed = match first {
+        Some(first) if matches!(root.get(&first), Some(Item::Value(_))) => root.key_mut(&first).map(|mut key| before(key.leaf_decor_mut())).is_some(),
+        Some(first) => match root.get_mut(&first) {
+            Some(Item::Table(table)) if !table.is_dotted() => {
+                before(table.decor_mut());
+                true
+            }
+            _ => false,
+        },
+        None => false,
+    };
+    if !placed {
+        let trailing = doc.trailing().as_str().unwrap_or_default();
+        // Where nothing else stands at the end, the words end the file with one line end and not with the blank line that stood between them and the thing that went.
+        let joined = if trailing.trim().is_empty() { format!("{}\n", words.trim_end()) } else { format!("{words}{trailing}") };
+        doc.set_trailing(joined);
     }
 }
 

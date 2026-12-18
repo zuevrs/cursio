@@ -181,7 +181,10 @@ fn the_wait_ends_by_itself_when_no_key_is_pressed(cx: &mut TestAppContext) {
 fn a_press_that_finds_the_keyboard_in_another_pane_ends_the_wait_and_goes_where_it_goes(cx: &mut TestAppContext) {
     let scene = scene(cx);
     ask(cx, &scene);
-    scene.ws.update(cx, |ws, _| ws.tabs[0].focused = 101);
+    // The keyboard goes to the other pane as a press on it takes it there: the pane is asked for and focused. The tab's note of which pane has it follows what holds the keyboard (`sync_focus`), so a
+    // note written to the tab alone is put back at the next frame and moves nothing.
+    cx.update_window(scene.handle, |_, window, cx| scene.ws.update(cx, |ws, cx| ws.focus_pane(101, window, cx))).expect("the window is open");
+    settle(cx, &scene);
     press(cx, &scene, "f9");
     assert!(!waiting(cx, &scene));
     assert_eq!(scene.reached.get(), 1, "the press was not taken: the wait was for the pane that had the keyboard");
@@ -190,6 +193,10 @@ fn a_press_that_finds_the_keyboard_in_another_pane_ends_the_wait_and_goes_where_
 #[gpui_kit::test]
 fn the_window_that_loses_the_keyboard_of_the_system_ends_the_wait(cx: &mut TestAppContext) {
     let scene = scene(cx);
+    // `InFront` is the system's word that the window has the keyboard (`notify::window_active`). The test platform keeps its own note of which window is in front, and it has none until a window is asked to be:
+    // a window that was never in front has nothing to lose, and the loss below would be no event at all.
+    cx.update_window(scene.handle, |_, window, _| window.activate_window()).expect("the window is open");
+    cx.run_until_parked();
     ask(cx, &scene);
     notify::pretend_active(Some(false));
     let mut away = gpui_kit::VisualTestContext::from_window(scene.handle, cx);
