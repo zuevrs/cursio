@@ -3,6 +3,7 @@
 use super::apply::{self, Fault};
 use super::fixtures_tests::{self as fixtures, Place, doc_of, doc_text};
 use super::preview::Preview;
+use super::target;
 use super::Platform;
 use crate::testkit::atomic_file::kit::{DISK_FULL, WRITE_CUT, WriteCut};
 use crate::keymap::chord::Chord;
@@ -327,9 +328,11 @@ fn a_file_that_is_gone_when_the_person_takes_it_back_is_left_alone() {
 fn what_is_kept_for_taking_it_back_cannot_make_a_write_to_a_key_that_the_list_does_not_carry() {
     let place = Place::new(Some(THEIRS));
     std::fs::create_dir_all(&place.data).unwrap();
-    // A record of a transfer that no Cursio made: it names an agent's command, a path and a key that a later Cursio may carry.
+    // A record of a transfer that no Cursio made: it names an agent's command, a path and a key that a later Cursio may carry. It names this file as the file it was kept for, since a record that names
+    // none is used by no file (`undo_target_tests`).
     let record = serde_json::json!({
         "version": 1,
+        "target": target::identity(&place.config),
         "items": [
             { "table": "", "key": "editor", "before": "inert", "after": "inert" },
             { "table": "agents", "key": "command", "before": "x", "after": "inert-agent" },
@@ -356,7 +359,8 @@ fn a_record_of_a_write_that_never_happened_changes_nothing_when_it_is_used() {
     let place = Place::new(Some(THEIRS));
     std::fs::create_dir_all(&place.data).unwrap();
     // The way back is kept before the file is replaced, so a power cut between the two leaves a record whose `after` is not in the file.
-    let record = serde_json::json!({ "version": 1, "items": [{ "table": "", "key": "theme", "before": "dark", "after": "nord" }] });
+    // (It names this file as the file it was kept for, as every record does now.)
+    let record = serde_json::json!({ "version": 1, "target": target::identity(&place.config), "items": [{ "table": "", "key": "theme", "before": "dark", "after": "nord" }] });
     std::fs::write(place.data.join("settings-transfer-undo.json"), record.to_string()).unwrap();
     let undone = apply::undo_in(&place.config, &place.data).expect("reads");
     assert_eq!((undone.restored, undone.kept), (0, 1));

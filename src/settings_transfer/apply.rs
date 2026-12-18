@@ -7,10 +7,14 @@
 //!
 //! The way back is one entry for each key that was written: what it was and what it was made. Taking it back puts a key as it was only while the key still says what the transfer wrote; a key
 //! that the person has changed since is theirs and is left, and so is every other line of the file.
+//!
+//! The way back is kept in the state folder, which every settings file shares, so it says which file it was kept for (`target`), and it is used only for that file: an undo that is asked of another
+//! one is refused (`Fault::OtherFile`) and leaves the way back where it is, for the file that it is for.
 
 use super::allow;
 use super::keys::SAFE_ACTIONS;
 use super::preview::{Preview, stamp};
+use super::target;
 use crate::config;
 use crate::config_edit::{self, Change, Setting};
 use crate::install;
@@ -29,6 +33,8 @@ pub enum Fault {
     Nothing,
     /// There is nothing to take back.
     NothingToUndo,
+    /// What was kept for taking the last transfer back is for another settings file, or does not say which one: nothing was changed, and it is left for the file it is for.
+    OtherFile,
     /// The words for a person.
     Words(String),
 }
@@ -39,6 +45,7 @@ impl Fault {
             Fault::Changed => tr!("Your settings changed while this was open, so nothing was written. Open the file again").to_string(),
             Fault::Nothing => tr!("Nothing is ticked that would change anything").to_string(),
             Fault::NothingToUndo => tr!("There is nothing to take back").to_string(),
+            Fault::OtherFile => tr!("What was kept for taking it back is for another settings file, or does not say which one, so nothing was changed").to_string(),
             Fault::Words(words) => words.clone(),
         }
     }
@@ -193,22 +200,31 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, preview: &Preview) -> Resul
     }
 }
 
-/// The way back of the apply that is being made.
+/// The way back of the apply that is being made. It names the place that the write reaches (`target`), which is what an undo holds the file it is asked of to; a file whose place cannot be told
+/// is not written, since what is written could not be taken back by it afterwards.
 fn keep_the_way_back(undo_dir: &Path, config_file: &Path, items: &[Item], after: &str) -> Result<(), String> {
+    let Some(place) = target::identity(config_file) else {
+        return Err(tr_f!("cannot keep how to take it back: {why}", why = tr!("it cannot be told which file the settings are in")));
+    };
     let list: Vec<serde_json::Value> = items
         .iter()
         .map(|item| serde_json::json!({ "table": item.table, "key": item.key, "before": item.before, "after": item.after }))
         .collect();
-    let record = serde_json::json!({ "version": 1, "config": config_file.to_string_lossy(), "after": crate::sha256::hex(after.as_bytes()), "items": list });
+    let record = serde_json::json!({ "version": 1, "config": config_file.to_string_lossy(), "target": place, "after": crate::sha256::hex(after.as_bytes()), "items": list });
     std::fs::create_dir_all(undo_dir).map_err(|error| crate::io_words::cannot("make", undo_dir.display(), &crate::atomic_file::folder_cause(undo_dir, error)))?;
     crate::atomic_file::write(&record_file(undo_dir), record.to_string().as_bytes(), crate::atomic_file::Mode::Usual)
         .map_err(|error| tr_f!("cannot keep how to take it back: {why}", why = crate::io_words::why(&error)))
 }
 
-/// What the record says to put back. An entry that names a key this Cursio does not carry is left out: a record is a file, and what is written from it is only ever what the list carries.
-fn read_the_way_back(undo_dir: &Path) -> Result<Vec<Item>, Fault> {
+/// What the record says to put back into `config_file`, which is what it was kept for and no other file: the state folder is one for every settings file, and what another file says of these keys is no
+/// reason to give it what this one was. It is asked before anything of the record is read, and it leaves the record alone: it is still the way back of the file it names. An entry that names a key this
+/// Cursio does not carry is left out: a record is a file, and what is written from it is only ever what the list carries.
+fn read_the_way_back(config_file: &Path, undo_dir: &Path) -> Result<Vec<Item>, Fault> {
     let text = std::fs::read_to_string(record_file(undo_dir)).map_err(|_| Fault::NothingToUndo)?;
     let record: serde_json::Value = serde_json::from_str(&text).map_err(|error| Fault::Words(tr_f!("what was kept for taking it back cannot be read ({place})", place = crate::io_words::json_place(&error))))?;
+    if !target::belongs_to(&record, config_file) {
+        return Err(Fault::OtherFile);
+    }
     let entries = record.get("items").and_then(serde_json::Value::as_array).ok_or(Fault::NothingToUndo)?;
     let mut items = Vec::new();
     for entry in entries {
@@ -222,7 +238,7 @@ fn read_the_way_back(undo_dir: &Path) -> Result<Vec<Item>, Fault> {
 
 /// Puts back every key that the last apply wrote and that still says what it wrote. A key that was changed since, and everything else in the file, stays.
 pub fn undo_in(config_file: &Path, undo_dir: &Path) -> Result<Undone, Fault> {
-    let items = read_the_way_back(undo_dir)?;
+    let items = read_the_way_back(config_file, undo_dir)?;
     let (mut restored, mut kept) = (0, 0);
     let result = install::rewrite_keeping_first(config_file, |before| {
         let Some(text) = before else {

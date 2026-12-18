@@ -13,13 +13,15 @@
 //!
 //! The parts: `allow` (the lists of what may travel, and the values each takes), `keys` (the commands that may travel and a key said so that it means the same on both computers), `file`
 //! (the file: made from a person's settings, and read strictly), `preview` (what would change on this computer, row by row, with what is unsupported or in the way), `apply`
-//! (the ticked rows, checked again under the lock, written in one piece, and undone without touching what was changed after).
+//! (the ticked rows, checked again under the lock, written in one piece, and undone without touching what was changed after), `target` (which settings file a way back was kept for, so that it is
+//! used by that file and by no other).
 
 pub mod allow;
 pub mod apply;
 pub mod file;
 pub mod keys;
 pub mod preview;
+pub mod target;
 
 #[cfg(test)]
 mod allow_tests;
@@ -33,6 +35,10 @@ pub(crate) mod fixtures_tests;
 mod keys_tests;
 #[cfg(test)]
 mod preview_tests;
+#[cfg(test)]
+mod target_tests;
+#[cfg(test)]
+mod undo_target_tests;
 
 /// The kinds of computer a settings file is written on or read on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
