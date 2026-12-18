@@ -17,6 +17,7 @@ fn rank(kind: Over) -> usize {
         Over::Lost => 8,
         Over::Notice => 9,
         Over::Ahead => 10,
+        Over::Later => 11,
     }
 }
 

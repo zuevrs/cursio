@@ -798,6 +798,8 @@ impl Workspace {
             cx.notify();
         }
         self.look_at_limits(window, cx);
+        // The messages that wait for a moment that the person chose are looked at, each by its Thread (`send_later.rs`).
+        self.look_at_later(crate::limits::now(), cx);
         // A finish that nobody looked at for a day counts as seen, and a pane the person has had in front for a second is looked at: the window may be quiet for longer than that
         // (`needs_order`).
         if self.let_go_of_old_finishes(cx) | self.settle_seen(window) {

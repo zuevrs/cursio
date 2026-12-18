@@ -228,6 +228,7 @@ impl Workspace {
                         && !this.setting_asks_answered(what, text, window, cx)
                         && !this.terminal_look_answered(what, text, window, cx)
                         && !this.project_rename_answered(what, state, text, window, cx)
+                        && !this.later_answered(what, state, text, window, cx)
                         && !this.computer_asks_answered(what, state, cx)
                     {
                         this.answered(what, state.clone(), text.clone(), window, cx);

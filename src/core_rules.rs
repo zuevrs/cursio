@@ -53,7 +53,7 @@ const CORE: &[&str] = &[
     "firstrun", "flavour", "fold", "font_cells", "font_face", "fuzzy", "git_pace", "gitops", "graphemes", "handoff",
     "helper_worktree", "hint", "history", "hooks", "host", "hotkey", "i18n", "import", "install", "io_words",
     "issue_ref", "json_fold", "kept_pictures", "known_bad_file", "layout", "library", "library_cmd", "library_import",
-    "library_mcp", "library_skills", "limits", "lineage", "loadmeter", "log_tidy", "lone_halves", "luau_host", "machine_order",
+    "later_kept", "library_mcp", "library_skills", "limits", "lineage", "loadmeter", "log_tidy", "lone_halves", "luau_host", "machine_order",
     "manager", "manager_notes", "marks", "mcp", "mcp_http", "mcp_setup", "memory", "menu", "models_probe",
     "motion_flags", "moved_homes", "notify_verb", "omp_config", "open_door", "os_conpty", "os_console", "os_exec", "os_fonts", "os_fs",
     "os_paths", "os_process", "os_pty", "os_query", "os_shell", "os_socket", "os_time", "os_token", "os_words", "osc", "outside",
@@ -64,7 +64,7 @@ const CORE: &[&str] = &[
     // `schedule_check` runs the free check of an Automation (a program, read by what it printed) and `schedule_make` reads `cursio automation add|edit|remove` and writes the config: the scheduler, the session
     // server and the command line ask for them, and neither draws or reads a window.
     "schedule_agent_word", "schedule_check", "schedule_cmd", "schedule_make", "schedule_words", "scheduler",
-    "screen", "scrollback_kept", "scrollsave", "send_policy", "sends_kept", "server",
+    "screen", "scrollback_kept", "scrollsave", "send_later", "send_policy", "sends_kept", "server",
     "server_cmd", "session_index", "sessions", "setting_cli", "sha256", "shellint", "sign_in_refused", "small_jobs", "snapshot",
     "ssh_agent", "ssh_ask", "start_folder", "start_log", "start_prompt", "stdio", "stop_watch", "stuck_disk", "suggest",
     "switch_timeline", "tab_names", "task_find", "term_images", "text_find", "thread_scratch", "thread_states", "thread_titles",

@@ -137,6 +137,8 @@ mod library_cmd;
 mod library_import;
 mod library_mcp;
 mod library_skills;
+// The file of the message that waits for a moment the person chose (`later_kept.rs`).
+mod later_kept;
 mod limits;
 pub mod manager;
 mod manager_notes;
@@ -213,6 +215,8 @@ mod scheduler;
 mod screen;
 mod scrollback_kept;
 mod scrollsave;
+// The rules of one message that waits for a moment the person chose (`send_later.rs`).
+mod send_later;
 mod send_policy;
 mod sends_kept;
 mod server;

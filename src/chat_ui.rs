@@ -405,6 +405,8 @@ mod session_actions;
 // The way back to a message that the line lost after the field had let go of it: the Up arrow in an empty field (`send_recovery`).
 mod send_recovery;
 mod unsent;
+// A message set to go to this Thread at a moment the person chose: its book, its file, the moment's look and the cards over the field (`send_later.rs`, `later_kept.rs`).
+mod later_send;
 // The name of a model in a row of its list, cut to the row's width at a whole cluster of letters (`fix204` t6, b920).
 mod model_name;
 // How narrow the Thread's pane is, said once (`class`): the parts of the Thread that change for a narrow pane ask it (`build158_thread_narrow_rules`).
@@ -1604,6 +1606,8 @@ pub enum ChatEvent {
     /// A press on the card of work that the assistant of this Thread would hand to another agent (`delegate.rs`): the window says yes, no or again to exactly what was shown, and nothing is
     /// started by any other way.
     Delegate(DelegateAct),
+    /// `Send later…` on the menu of the Send button was chosen (`later_send.rs`): the window asks for the moment in the palette's one line and hands the answer back (`ChatView::later_choose`). Nothing is sent.
+    SendLater,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1983,6 +1987,8 @@ pub struct ChatView {
     draft_keys: Vec<String>,
     /// What the pane's book of sent messages keeps in its file, and what was looked at of it (`unsent.rs`).
     unsent: unsent::Unsent,
+    /// The one message of this Thread that waits for a moment the person chose, and what was looked at of its file (`later_send.rs`).
+    at_time: later_send::Kept,
     draft_edited: bool,
     /// Waiting brief prelude to prepend once to the next user message sent after an arrow revert (`ChatEvent::RestartFrom { say: None }`).
     restart_prelude: Option<String>,
@@ -2842,6 +2848,7 @@ impl ChatView {
             draft_task: None,
             draft_keys: Vec::new(),
             unsent: unsent::Unsent::default(),
+            at_time: later_send::Kept::default(),
             draft_edited: false,
             restart_prelude: None,
             restarting: false,

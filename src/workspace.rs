@@ -752,6 +752,10 @@ mod project_history_window_tests;
 mod project_rename;
 #[cfg(all(test, feature = "offscreen"))]
 mod project_rename_window_tests;
+// `Send later…` on the Send button of a Thread: the question for the moment, and the look at what waits once a tick.
+mod send_later;
+#[cfg(all(test, feature = "offscreen"))]
+mod send_later_window_tests;
 // The settings key pressed again closes the settings (`build96`, t7).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_toggle_tests;

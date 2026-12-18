@@ -10994,6 +10994,43 @@ The agent is not running.	Агент не запущен.
 The budget of the Task stops what is said.	Бюджет задачи не даёт ничего отправить.
 Put in field	Вернуть в поле
 More after this one: {n}	Ещё после этого: {n}
+
+# A message set to go to a Thread at a moment the person chose (src/chat_ui/later_send.rs, src/workspace/send_later.rs)
+Send later…	Отправить позже…
+Message for later was held	Отложенное сообщение задержано
+Message for later may have been sent	Отложенное сообщение, возможно, уже отправлено
+This Thread has a message for later already: edit or cancel it first.	В этом Треде уже есть отложенное сообщение: сначала измените или отмените его.
+A message for later goes to a Thread that has begun: send its first message now.	Отложенное сообщение уходит в уже начатый Тред: сначала отправьте его первое сообщение.
+Write the message first, then choose when it goes.	Сначала напишите сообщение, потом выберите, когда его отправить.
+A command is run now. Only a message can be set for later.	Команда выполняется сразу. Отложить можно только сообщение.
+Finish changing the message first.	Сначала закончите правку сообщения.
+It was being sent at that moment.	В этот момент оно уже отправлялось.
+weekly	неделя
+monthly	месяц
+Its moment came while this window was not looking: the computer slept or the window was closed.	Его время наступило, пока окно не следило за ним: компьютер спал или окно было закрыто.
+This Thread runs on another computer now.	Этот Тред теперь работает на другом компьютере.
+This Thread works in another folder now.	Этот Тред теперь работает в другой папке.
+This Thread has another agent now.	У этого Треда теперь другой агент.
+This Thread is signed in to another account now.	Этот Тред теперь работает с другим аккаунтом.
+This Thread has begun again, with a new session.	Этот Тред начат заново, с новой сессией.
+The model is not the one it was written for.	Модель не та, для которой оно написано.
+What the agent may do without asking has changed.	Изменилось то, что агент может делать без вопросов.
+The plan is full until {when}.	Лимит тарифа исчерпан до {when}.
+The plan is full.	Лимит тарифа исчерпан.
+The limit now resets at {when}, not when this was set.	Лимит теперь сбросится {when}, а не тогда, когда сообщение было отложено.
+The agent does not say when its limit resets any more.	Агент больше не сообщает, когда сбросится лимит.
+The agent is waiting for an answer.	Агент ждёт ответа.
+The window closed while it was being sent. Sending it again could do the work twice.	Окно закрылось, пока сообщение отправлялось. Повторная отправка может выполнить работу дважды.
+That is not a time I can read	Не удалось разобрать время
+That moment has passed or is too close	Этот момент уже прошёл или слишком близок
+That is more than two weeks ahead	Это больше чем через две недели
+The agent has not said when its limit resets	Агент не сообщал, когда сбросится лимит
+Time in {zone}: 18:40, tomorrow 09:00, 2026-12-18 09:00 or in 2h	Время ({zone}): 18:40, завтра 09:00, 2026-12-18 09:00 или через 2ч
+reset: the {window} limit resets {when}	сброс лимита ({window}): {when}
+Set for the reset of the {window} limit	Отложено до сброса лимита ({window})
+Sends {when}	Отправится {when}
+That time comes twice that night: the first is taken.	В ту ночь это время наступает дважды: берётся первое.
+That time is not on the clock that night: it goes as the clock jumps over it.	В ту ночь этого времени нет на часах: сообщение уйдёт, когда часы его перескочат.
 # src/settings_ui/speech_rows.rs (the voice that reads a reply, on the Dictation page)
 Reply voice	Голос ответов
 A chosen voice reads its own language, the Mac the rest	Выбранный голос читает свой язык, остальное читает Mac

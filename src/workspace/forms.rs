@@ -335,6 +335,8 @@ impl Workspace {
                 // `Resume at 18:40` on the limit line, and `Cancel` on the line that waits: the Thread goes on by itself at its reset, or does not (`limit_go_on/hand.rs`).
                 ChatEvent::ResumeAtReset { thread, row, resets_at } => this.resume_at_reset(id, thread, *row, *resets_at, cx),
                 ChatEvent::CancelResume { thread } => this.cancel_resume(thread, cx),
+                // `Send later…` on the Send button: the palette asks for the moment, in one line (`send_later.rs`).
+                ChatEvent::SendLater => this.ask_later(id, window, cx),
                 // The right button on the Thread where no row, card or field took it: the short menu that a Terminal's screen has, with the Thread's lines (Paste, the pane's group, Close).
                 ChatEvent::PaneMenu(at) => this.open_pane_menu(id, *at, window, cx),
                 // A row of the microphone's menu: the window of the computer asks for a spoken conversation with this Thread's agent, which the shell holds (`voice_call.rs`).

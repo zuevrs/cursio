@@ -944,8 +944,8 @@ impl ChatView {
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
                 };
                 let sent = named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), move || id.to_string());
-                // The microphone that stands in Send's place has the menu of its right button as the bare one has (`mic_with_menu`).
-                if mic_here { self.mic_with_menu(sent, theme, cx) } else { sent.into_any_element() }
+                // The microphone that stands in Send's place has the menu of its right button as the bare one has (`mic_with_menu`); the arrow has the one line that sets the words for later (`send_with_menu`).
+                if mic_here { self.mic_with_menu(sent, theme, cx) } else { self.send_with_menu(sent, cx) }
             }
         };
         let spell_layer = self.spell_layer(usable, window, cx);
@@ -1406,6 +1406,7 @@ impl ChatView {
                 over_order::Over::Lost => self.lost_strip(taken, cx),
                 over_order::Over::Notice => self.notice_strip(taken, cx),
                 over_order::Over::Ahead => self.limit_ahead_strip(taken, cx),
+                over_order::Over::Later => self.later_strip(taken, cx),
             };
             if let Some(strip) = held.take(strip) {
                 stands = Some((kind, clear(strip)));
@@ -1420,6 +1421,8 @@ impl ChatView {
         let changing = self.edit_banner(asking.is_some(), cx).map(clear);
         // The question that a reply handed over by a card of the rail asks while the field has words of its own (`card_reply.rs`): what the person may do with it, over the field.
         let handing = self.card_reply_strip(asking.is_some(), cx).map(clear);
+        // The line that says when a message that was set for a later moment goes (`later_send.rs`): what the person started and keeps, with `Cancel` and `Edit`.
+        let later = self.later_waiting_strip(asking.is_some(), cx).map(clear);
         // The listening strip while dictation is on (`dictation_bar.rs`): the chart of the microphone, the words so far and the buttons that end the talk, over the card.
         // The words of a talk that could not go where it began stand in its place when the talk is over (`dictation_kept.rs`).
         // A correction that the person made by hand to words that were dictated, offered, takes the place when nothing else of the dictation stands (`dictation_terms.rs`).
@@ -1431,7 +1434,7 @@ impl ChatView {
         // What stands over the field takes its room from the list over it and none from the field. Where the field stands in the middle of the pane (an empty Thread) there is no list over it
         // that could give the room, and a card in the flow would move the field by half its height: the cards hang over the field's top edge instead, out of the flow, so that the field
         // stays where it is whether a card stands or not.
-        let over_the_field: Vec<AnyElement> = asking.map(clear).into_iter().chain(stands).chain(cache).chain(changing).chain(handing).chain(calling).chain(hearing).collect();
+        let over_the_field: Vec<AnyElement> = asking.map(clear).into_iter().chain(stands).chain(cache).chain(changing).chain(handing).chain(later).chain(calling).chain(hearing).collect();
         let (in_flow, hung) = if middle { (Vec::new(), over_the_field) } else { (over_the_field, Vec::new()) };
         let hung = (!hung.is_empty()).then(|| div().absolute().left(px(0.0)).w_full().bottom(relative(1.0)).flex().flex_col().children(hung).into_any_element());
         let composer = in_column(

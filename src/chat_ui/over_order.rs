@@ -33,13 +33,15 @@ pub(super) enum Over {
     Range,
     /// Work that the assistant of the Thread would hand to another agent, and the yes that may become a rule (`delegate.rs`): nothing is started before the person presses.
     Delegate,
+    /// A message that was set for a later moment and is held for the person (`later_send.rs`): it was not said, and the person says what becomes of it.
+    Later,
 }
 
 impl Over {
     /// All of them, in the order in which they may stand: what stops the person from going on first (a switch that waits, a budget that holds every send), then the person's own message that
     /// may not have arrived (a press of `Continue` would go on from a turn that the agent never began), then what offers a way on (to go on after a restart, to compact), then what gives back or
     /// tells (a lost answer, the branch, the plan's limit).
-    pub(super) const ORDER: [Over; 11] = [Over::Leaving, Over::Preview, Over::Range, Over::Delegate, Over::Budget, Over::Unsent, Over::Continuing, Over::Compact, Over::Lost, Over::Notice, Over::Ahead];
+    pub(super) const ORDER: [Over; 12] = [Over::Leaving, Over::Preview, Over::Range, Over::Delegate, Over::Budget, Over::Unsent, Over::Continuing, Over::Compact, Over::Lost, Over::Notice, Over::Ahead, Over::Later];
 }
 
 /// Whether the place over the field is taken, while the kinds are asked one after another in the order.

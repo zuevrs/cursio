@@ -237,6 +237,7 @@ mod history_window;
 mod send_top;
 mod send_recovery;
 mod unsent;
+mod later_send;
 mod session_agents;
 mod prompt_cache;
 mod prompt_card;

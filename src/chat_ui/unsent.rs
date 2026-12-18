@@ -72,14 +72,14 @@ pub(super) struct Unsent {
 }
 
 /// What the file of a message says about a file that went with it, from the disk as it is now: its size and its time, or none where it is not there.
-fn file_now(path: &str) -> Option<(u64, u64)> {
+pub(super) fn file_now(path: &str) -> Option<(u64, u64)> {
     let meta = std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file)?;
     let modified = meta.modified().ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |since| since.as_secs());
     Some((meta.len(), modified))
 }
 
 /// What a file is, to tell it from another file at the same path later.
-fn file_mark(path: &str) -> KeptFile {
+pub(super) fn file_mark(path: &str) -> KeptFile {
     let (size, modified) = file_now(path).unwrap_or((0, 0));
     KeptFile { path: path.to_string(), size, modified }
 }
@@ -97,7 +97,7 @@ fn file_name(path: &str) -> &str {
 }
 
 /// The first line of the words, cut at `PREVIEW` letters (a cut shows).
-fn preview(words: &str) -> String {
+pub(super) fn preview(words: &str) -> String {
     let line = words.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
     let head = crate::graphemes::head(line, PREVIEW);
     if head.len() < line.len() { format!("{head}\u{2026}") } else { head.to_string() }
@@ -288,7 +288,7 @@ impl ChatView {
     }
 
     /// What the Thread says now of whether it can be spoken to.
-    fn send_facts_of(&self, cx: &App) -> Facts {
+    pub(super) fn send_facts_of(&self, cx: &App) -> Facts {
         let log = self.terminal.read(cx).chat();
         Facts {
             up: log.is_some_and(|log| log.ready && !log.over),
@@ -352,12 +352,21 @@ impl ChatView {
         if send_policy::may_put_back(&sent.trace.who, &now).is_err() {
             return;
         }
-        let (text, chips, selected) = {
+        self.terminal.update(cx, |terminal, _| terminal.sends_mut().take_by_id(id));
+        self.put_words_in_field(&sent.words, &sent.chips, &sent.files, window, cx);
+        self.sends_save_now(cx);
+    }
+
+    /// Words, their chips and the paths of their files are put at the END of the field, after what is written there (a blank line between): the caret, the selection and the files of the draft stay as
+    /// they were, and the files are attached again as a person attaches them (what is gone is told in the words that attaching a file that is gone has). Nothing is sent. A message that was
+    /// let go of comes back this way (`Put in field`, and `Edit` of a message that waits for a later moment).
+    pub(super) fn put_words_in_field(&mut self, words: &str, chips: &[SavedChip], files: &[String], window: &mut Window, cx: &mut Context<Self>) {
+        let (text, field_chips, selected) = {
             let field = self.composer.read(cx);
             (field.value().to_string(), prompt_chips::kept(field.tokens(), 0), field.selected_range())
         };
         let free = text.trim().is_empty();
-        let (text, chips) = if free { (sent.words.clone(), sent.chips.clone()) } else { put_after(&text, &chips, &sent.words, &sent.chips) };
+        let (text, chips) = if free { (words.to_string(), chips.to_vec()) } else { put_after(&text, &field_chips, words, chips) };
         self.composer.update(cx, |input, cx| {
             input.set_value(prompt_chips::restored(&text, &chips), window, cx);
             if free {
@@ -373,13 +382,11 @@ impl ChatView {
         self.empty = text.trim().is_empty();
         self.offering = None;
         self.draft_edited = true;
-        let paths: Vec<PathBuf> = sent.files.iter().filter(|path| !self.files.iter().any(|file| &file.path == *path)).map(PathBuf::from).collect();
+        let paths: Vec<PathBuf> = files.iter().filter(|path| !self.files.iter().any(|file| &file.path == *path)).map(PathBuf::from).collect();
         if !paths.is_empty() {
             self.attach(&paths, cx);
         }
-        self.terminal.update(cx, |terminal, _| terminal.sends_mut().take_by_id(id));
         self.draft_save_now(cx);
-        self.sends_save_now(cx);
         self.focus.focus(window, cx);
         cx.notify();
     }
