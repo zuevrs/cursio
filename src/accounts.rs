@@ -1502,6 +1502,8 @@ pub fn rotate_on_limit_with_error_in(
     // failure it is, and not as "no other profile", so that nobody is told (the note of a rate limit, the handoff of the turn) of a switch
     // that never was, nor that there was nothing to switch to.
     write_store(base, &store, true).map_err(|error| crate::io_words::why(&error))?;
+    // The account in use may be another now, as after every other write of the store (`put_store`): the limits are read again at once, and what the account that was left told is let go of.
+    limits::accounts_moved();
 
     let Some(next) = next_name else { return Ok(None) };
     Ok(Some(build_profile_info(base, &store, product, &next, now)))

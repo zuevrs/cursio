@@ -1164,6 +1164,14 @@ pub fn poll() -> Option<Shown> {
 pub fn accounts_moved() {
     #[cfg(not(test))]
     nudge(&FEED);
+    #[cfg(test)]
+    MOVED.with(|moved| moved.set(moved.get() + 1));
+}
+
+/// How many times the test's own thread told the feed that the accounts moved: a test cannot see the shared feed be nudged, so it counts the telling (`moved_tests`).
+#[cfg(test)]
+thread_local! {
+    pub(crate) static MOVED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// Makes the next look at `feed` read at once.
@@ -2656,3 +2664,7 @@ mod ask_login_tests;
 /// What is shown stays as it was told where a question fails, and a window is over at the second of its reset and not before.
 #[cfg(test)]
 mod steady_tests;
+
+/// Whatever moves the account in use tells the feed, an order that moves none leaves the login, and after a rotation at a limit the feed shows nothing of the account that was left.
+#[cfg(test)]
+mod moved_tests;
