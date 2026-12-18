@@ -5,7 +5,7 @@
 
 use super::past_rows_tests::{column, rows};
 use super::session_agent::ANSWER;
-use super::session_archive_tests::{described, key, line_of, mark_of, panel, past as archive_past, point_at, settle, ROOT};
+use super::session_archive_tests::{described, key, line_of, mark_of, panel, past as archive_past, point_at, read_again, settle, ROOT};
 use super::session_marks::Edit;
 use super::*;
 use crate::acp::Kept;
@@ -495,20 +495,204 @@ fn archiving_opening_deleting_or_unsnoozing_ends_a_snooze_a_pin_is_left_alone_an
     says(cx, handle, &view, 0, AgentState::Working, AgentState::Waiting);
     assert_eq!(snooze::load(&snooze::path()), before, "an agent that asks, in a session that sleeps in no list, changes nothing");
 
-    // Deleting it by its agent ends it. A snoozed row is found by the funnel's line, and its menu has the line that deletes.
+    // Deleting it by its agent ends it. A snoozed row is found by the funnel's line, and its menu has the line that deletes. The row that was pinned in the first step is awake, and a pin stays
+    // under every line of the funnel (b3723, `arrange_with_sleep`): it heads the list and the snoozed ones follow it, the newest first, so the row to delete is found by its words and not by its
+    // place. (This pin said that the snoozed row comes first, which holds only while nothing is pinned, and it asked the pinned row to be deleted.)
     put_to_sleep(cx, handle, &view, &list[3], None);
     click(cx, handle, "session", "sessions-filter");
     click(cx, handle, "sessions-state-", "sessions-state-snoozed");
     cx.executor().run_until_parked();
-    assert_eq!(listed(cx, &view)[0], "Session nap-f 3", "the snoozed ones are listed, the newest first");
+    let shown = listed(cx, &view);
+    assert_eq!(shown, ["Session nap-f 0", "Session nap-f 3", "Session nap-f 4"], "the pinned row stays, and the snoozed ones follow it, the newest first");
     ANSWER.with(|slot| *slot.borrow_mut() = Some(Kept::Done));
-    menu_of(cx, handle, 0);
+    menu_of(cx, handle, shown.iter().position(|title| title == "Session nap-f 3").expect("the row that sleeps is listed"));
     click(cx, handle, "session-menu-", "session-menu-delete");
     cx.executor().run_until_parked();
     click(cx, handle, "session-delete-", "session-delete-yes");
     cx.executor().run_until_parked();
     ANSWER.with(|slot| *slot.borrow_mut() = None);
     assert_eq!(stand(&list[3]), Stand::Awake, "the agent has deleted it: nothing is left to come back");
+    assert!(asleep(&list[4]), "the other session that sleeps still does");
+    assert!(mark_of(cx, &view, &list[0]).is_some_and(|mark| mark.pinned), "and the pinned row that was awake is as it was");
+}
+
+/// The window as it is at its first look when it has just opened: no list read yet, the marks and the snoozes not read, and no timer set, over the file of the snoozes as the window before it left it.
+/// The card reads the marks before it asks for the sessions (`card_follow`, `earlier_follow`), so this is the first read that such a window makes.
+fn opens_afresh(cx: &mut TestAppContext, view: &Entity<Workspace>) {
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            *ws.files.card.sessions_cache.borrow_mut() = None;
+            ws.files.card.snoozes = snooze::Snoozes::default();
+            ws.files.card.snooze_wake = None;
+            ws.files.card.marks_at = None;
+            ws.card_read_marks(cx);
+        })
+    });
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_snooze_that_came_due_while_no_window_ran_is_marked_back_at_its_time_and_told_by_name_once_by_the_next_window(cx: &mut TestAppContext) {
+    let _noon = at_noon();
+    let list: Vec<sessions::Past> = (0..3).map(|n| past(&format!("nap-k-{n}"), &format!("Session nap-k {n}"), 30 + 30 * n)).collect();
+    let (_guard, handle, view) = column(cx, false, list.clone());
+    let _fresh = Fresh::file();
+    look(cx, &view);
+    settle(cx, handle);
+    // A window before this one made the snooze for an hour and was quit. The file keeps it, and the hours go by with no window to see them.
+    let (item, _) = row(cx, &view, &list[1]);
+    let (now, due) = (snooze::now_ms(), snooze::now_ms() + HOUR);
+    let made = snooze::edit(&snooze::path(), |all| all.snooze(&Whose { computer: None, account: None, project: &item.cwd, session: &item.key }, Some(due), now));
+    assert!(made.saved.is_ok(), "the file of the window before is written");
+    crate::widgets::advance_clock(Duration::from_secs(2 * 3600));
+    let told = told_from_now_on(cx, &view);
+
+    opens_afresh(cx, &view);
+    settle(cx, handle);
+    look(cx, &view);
+    assert_eq!(back_lines(&told), ["Back from snooze: Session nap-k 1"], "it came back while no window ran: the window that has its list says so, by name");
+    assert!(matches!(stand(&list[1]), Stand::Woke(woke) if woke.at == due && woke.why == Why::Time), "marked back at its time, and not at the look: {:?}", stand(&list[1]));
+    look(cx, &view);
+    look(cx, &view);
+    assert_eq!(back_lines(&told).len(), 1, "once, however often it is looked at");
+    assert_eq!(rows(cx, handle).len(), 3, "the row is among the rows of the list");
+    assert!(!timer_is_set(cx, &view), "none sleeps, so none is waited for");
+}
+
+#[gpui_kit::test]
+fn a_pinned_session_that_sleeps_stays_out_of_the_list_when_the_window_opens_again_and_is_first_when_it_is_back(cx: &mut TestAppContext) {
+    let _noon = at_noon();
+    let list: Vec<sessions::Past> = (0..4).map(|n| past(&format!("nap-l-{n}"), &format!("Session nap-l {n}"), 30 + 30 * n)).collect();
+    let (_guard, handle, view) = panel(cx, 244.0, list.clone());
+    let _fresh = Fresh::file();
+    look(cx, &view);
+    settle(cx, handle);
+    cx.update(|cx| view.update(cx, |ws, cx| ws.mark_session(&key(&list[2]), Edit::Pin(true), cx)));
+    assert_eq!(listed(cx, &view)[0], "Session nap-l 2", "pinned, so first");
+    put_to_sleep(cx, handle, &view, &list[2], Some(snooze::now_ms() + HOUR));
+    assert_eq!(listed(cx, &view), ["Session nap-l 0", "Session nap-l 1", "Session nap-l 3"], "a pin does not keep a row in a list that it is put away from");
+
+    // The window is quit and opens again: what it has is what the files say.
+    let told = told_from_now_on(cx, &view);
+    opens_afresh(cx, &view);
+    settle(cx, handle);
+    look(cx, &view);
+    assert_eq!(listed(cx, &view), ["Session nap-l 0", "Session nap-l 1", "Session nap-l 3"], "it still sleeps, pinned as it is");
+    assert!(timer_is_set(cx, &view), "and the window waits for its time again");
+    assert!(back_lines(&told).is_empty(), "nothing is back yet: {:?}", back_lines(&told));
+    pass(cx, 61);
+    assert_eq!(listed(cx, &view)[0], "Session nap-l 2", "at its time it is back, and first: its pin was kept");
+    assert_eq!(back_lines(&told), ["Back from snooze: Session nap-l 2"]);
+    assert!(mark_of(cx, &view, &list[2]).is_some_and(|mark| mark.pinned && !mark.hidden), "the pin is as it was");
+}
+
+#[gpui_kit::test]
+fn archiving_a_pinned_session_that_sleeps_ends_the_snooze_and_keeps_the_pin_through_a_new_window_and_unarchiving(cx: &mut TestAppContext) {
+    let _noon = at_noon();
+    let list: Vec<sessions::Past> = (0..3).map(|n| past(&format!("nap-m-{n}"), &format!("Session nap-m {n}"), 30 + 30 * n)).collect();
+    let (_guard, handle, view) = panel(cx, 244.0, list.clone());
+    let _fresh = Fresh::file();
+    look(cx, &view);
+    settle(cx, handle);
+    cx.update(|cx| view.update(cx, |ws, cx| ws.mark_session(&key(&list[1]), Edit::Pin(true), cx)));
+    put_to_sleep(cx, handle, &view, &list[1], None);
+    assert!(asleep(&list[1]), "pinned, and asleep");
+    let (item, _) = row(cx, &view, &list[1]);
+    cx.update(|cx| view.update(cx, |ws, cx| ws.toggle_session_archive(&item, cx)));
+    assert_eq!(stand(&list[1]), Stand::Awake, "archived: it no longer sleeps");
+    assert!(mark_of(cx, &view, &list[1]).is_some_and(|mark| mark.pinned && mark.hidden), "it is in the fold, and still pinned");
+    assert_eq!(listed(cx, &view), ["Session nap-m 0", "Session nap-m 2"], "so it is out of the list");
+
+    // A window that opens next finds the same: the fold, the pin, and nothing that waits.
+    opens_afresh(cx, &view);
+    settle(cx, handle);
+    look(cx, &view);
+    assert_eq!(listed(cx, &view), ["Session nap-m 0", "Session nap-m 2"]);
+    assert!(mark_of(cx, &view, &list[1]).is_some_and(|mark| mark.pinned && mark.hidden));
+    assert!(!timer_is_set(cx, &view), "no snooze is kept, so none is waited for");
+
+    let (item, _) = row(cx, &view, &list[1]);
+    cx.update(|cx| view.update(cx, |ws, cx| ws.toggle_session_archive(&item, cx)));
+    assert_eq!(listed(cx, &view), ["Session nap-m 1", "Session nap-m 0", "Session nap-m 2"], "taken out of the fold it is pinned, so first, and it does not sleep");
+    assert_eq!(stand(&list[1]), Stand::Awake);
+}
+
+#[gpui_kit::test]
+fn a_look_and_the_timer_that_both_find_a_snooze_due_say_it_once_and_what_another_window_woke_is_not_marked_twice(cx: &mut TestAppContext) {
+    let _noon = at_noon();
+    let list: Vec<sessions::Past> = (0..3).map(|n| past(&format!("nap-n-{n}"), &format!("Session nap-n {n}"), 30 + 30 * n)).collect();
+    let (_guard, handle, view) = column(cx, false, list.clone());
+    let _fresh = Fresh::file();
+    look(cx, &view);
+    settle(cx, handle);
+    let told = told_from_now_on(cx, &view);
+    let (first, second) = (snooze::now_ms() + 150_000, snooze::now_ms() + 4 * HOUR);
+    put_to_sleep(cx, handle, &view, &list[0], Some(first));
+    put_to_sleep(cx, handle, &view, &list[1], Some(second));
+    pass(cx, 1);
+    assert!(back_lines(&told).is_empty() && asleep(&list[0]), "a minute and a half before its time nothing is back");
+
+    // The moment comes and a look arrives before the wait of the timer is over: the look brings it back, and the timer that was set goes with it.
+    crate::widgets::advance_clock(Duration::from_secs(91));
+    look(cx, &view);
+    assert_eq!(back_lines(&told), ["Back from snooze: Session nap-n 0"]);
+    cx.executor().advance_clock(Duration::from_secs(90));
+    cx.run_until_parked();
+    assert_eq!(back_lines(&told).len(), 1, "the timer that was set finds nothing left to say");
+    assert!(timer_is_set(cx, &view), "the other one is still waited for");
+
+    // Another window brings the other back at its time and writes it; this window's timer goes off after it and only follows the file.
+    crate::widgets::advance_clock(Duration::from_secs(5 * 3600));
+    let woken = snooze::edit(&snooze::path(), |all| all.wake_due(snooze::now_ms()));
+    assert_eq!(woken.out.as_ref().map(Vec::len), Some(1), "the other window woke it");
+    let stamped = stand(&list[1]);
+    cx.executor().advance_clock(Duration::from_secs(61));
+    cx.run_until_parked();
+    assert_eq!(stand(&list[1]), stamped, "the mark that was made first is the one that stays");
+    assert!(matches!(stamped, Stand::Woke(woke) if woke.at == second && woke.why == Why::Time), "{stamped:?}");
+    assert_eq!(rows(cx, handle).len(), 3, "and the row is in the list");
+    assert!(!timer_is_set(cx, &view), "none sleeps any more");
+}
+
+#[gpui_kit::test]
+fn a_return_that_this_windows_list_does_not_have_is_left_for_the_window_that_lists_it_and_said_by_name_there(cx: &mut TestAppContext) {
+    let _noon = at_noon();
+    let list: Vec<sessions::Past> = (0..2).map(|n| past(&format!("nap-o-{n}"), &format!("Session nap-o {n}"), 30 + 30 * n)).collect();
+    let elsewhere = past("nap-o-9", "Session of another folder", 400);
+    let (_guard, handle, view) = column(cx, false, list.clone());
+    let _fresh = Fresh::file();
+    look(cx, &view);
+    settle(cx, handle);
+    // Two snoozes for an hour were made by a window that is gone: one of a session that this window's list has, one of a session that only another folder's list has.
+    let (now, due) = (snooze::now_ms(), snooze::now_ms() + HOUR);
+    for session in [&list[0], &elsewhere] {
+        let made = snooze::edit(&snooze::path(), |all| all.snooze(&Whose { computer: None, account: None, project: &session.cwd, session: &key(session) }, Some(due), now));
+        assert!(made.saved.is_ok(), "the file of the window before is written");
+    }
+    crate::widgets::advance_clock(Duration::from_secs(2 * 3600));
+    let told = told_from_now_on(cx, &view);
+
+    opens_afresh(cx, &view);
+    settle(cx, handle);
+    look(cx, &view);
+    assert_eq!(back_lines(&told), ["Back from snooze: Session nap-o 0"], "the window says what it can name, and nothing about the one that it cannot");
+    assert!(matches!(stand(&elsewhere), Stand::Woke(_)), "the other row is back by the clock all the same");
+    assert!(snooze::load(&snooze::path()).has_due(snooze::now_ms()), "but nobody has marked it: this window could not name it");
+    let written = std::fs::read(snooze::path()).expect("the file is there");
+    look(cx, &view);
+    look(cx, &view);
+    assert_eq!(std::fs::read(snooze::path()).expect("the file is there"), written, "a look that has nothing it can mark writes nothing");
+    assert_eq!(back_lines(&told).len(), 1);
+
+    // The list that has it is read: that window marks it, with the time that it was due, and says it by name, once.
+    read_again(cx, &view, vec![list[0].clone(), list[1].clone(), elsewhere.clone()]);
+    settle(cx, handle);
+    look(cx, &view);
+    assert_eq!(back_lines(&told), ["Back from snooze: Session nap-o 0", "Back from snooze: Session of another folder"]);
+    assert!(matches!(stand(&elsewhere), Stand::Woke(woke) if woke.at == due && woke.why == Why::Time), "{:?}", stand(&elsewhere));
+    assert!(!snooze::load(&snooze::path()).has_due(snooze::now_ms()), "now every return is marked");
+    look(cx, &view);
+    assert_eq!(back_lines(&told).len(), 2, "once");
 }
 
 #[gpui_kit::test]

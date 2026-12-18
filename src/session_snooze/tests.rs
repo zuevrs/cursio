@@ -103,6 +103,36 @@ fn a_row_comes_back_once_and_the_second_look_finds_nothing_to_do() {
 }
 
 #[test]
+fn a_return_that_nobody_can_name_is_left_for_a_look_that_can_and_the_row_is_back_all_the_same() {
+    let mut snoozes = Snoozes::default();
+    let (listed, elsewhere) = (here("/work/api", "claude:s1"), here("/work/other", "claude:s2"));
+    snoozes.snooze(&listed, Some(T0 + HOUR), T0).unwrap();
+    snoozes.snooze(&elsewhere, Some(T0 + HOUR), T0).unwrap();
+    let late = T0 + 2 * HOUR;
+    let knows = |session: &str| session == "claude:s1";
+    assert!(snoozes.has_due_named(late, knows));
+    assert!(!snoozes.has_due_named(late, |_| false), "nothing is due for a look that can name nothing");
+    // A look that can name no session marks nothing: the mark is made once, and a mark that nobody could say is made for good.
+    assert!(snoozes.wake_due_named(late, |_| false).is_empty());
+    assert!(snoozes.has_due(late), "so both are still to be marked");
+    // One that names a session marks that one, once, and leaves the other as it was.
+    let woken = snoozes.wake_due_named(late, knows);
+    assert_eq!(woken.len(), 1);
+    assert_eq!(woken[0].session(), "claude:s1");
+    assert!(snoozes.wake_due_named(late + MINUTE, knows).is_empty(), "once");
+    assert!(snoozes.has_due(late + MINUTE), "the other is still not marked");
+    assert!(!snoozes.has_due_named(late + MINUTE, knows), "and the look that named the first has nothing left to do");
+    for session in [&listed, &elsewhere] {
+        assert_eq!(snoozes.stand(session, late + MINUTE), Stand::Woke(Woke { at: T0 + HOUR, why: Why::Time }), "both rows are back by the clock");
+    }
+    // The look that lists the other one marks it, with the time that it was due.
+    let woken = snoozes.wake_due_named(late + 5 * MINUTE, |session| session == "claude:s2");
+    assert_eq!(woken.len(), 1);
+    assert_eq!(woken[0].woke, Woke { at: T0 + HOUR, why: Why::Time });
+    assert!(!snoozes.has_due(late + 5 * MINUTE));
+}
+
+#[test]
 fn a_computer_that_slept_through_the_time_and_a_window_that_was_closed_over_it_show_the_row_on_the_first_look() {
     let mut snoozes = Snoozes::default();
     let session = here("/work/api", "codex:s9");

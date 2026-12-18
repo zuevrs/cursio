@@ -200,8 +200,13 @@ pub struct Woken {
 impl Woken {
     /// The session of it, as the marks keep it.
     pub fn session(&self) -> &str {
-        self.stored.splitn(4, '\u{1f}').nth(3).unwrap_or_default()
+        session_of(&self.stored)
     }
+}
+
+/// The session in what a snooze is kept under: the last of its four parts.
+fn session_of(stored: &str) -> &str {
+    stored.splitn(4, '\u{1f}').nth(3).unwrap_or_default()
 }
 
 /// One press of Snooze, kept with the line that follows it so that the Undo of that line takes back that press and nothing else (`Snoozes::undo`): whose it was (the Computer, the account, the
@@ -291,7 +296,12 @@ impl Snoozes {
 
     /// Whether some snooze has come to its time (or its clock was set back) and is not marked yet: the look that the timer takes first, so that a minute in which nothing came due writes nothing.
     pub fn has_due(&self, now: i64) -> bool {
-        self.snoozes.values().any(|entry| entry.woke.is_none() && matches!(entry.stand(now), Stand::Woke(_)))
+        self.has_due_named(now, |_| true)
+    }
+
+    /// `has_due` for the snoozes whose session `named` tells: what a window asks, so that a minute in which nothing that it can say came due writes nothing.
+    pub fn has_due_named(&self, now: i64, named: impl Fn(&str) -> bool) -> bool {
+        self.snoozes.iter().any(|(stored, entry)| entry.woke.is_none() && matches!(entry.stand(now), Stand::Woke(_)) && named(session_of(stored)))
     }
 
     /// When the next snooze that is asleep ends, if any does (a snooze with no time ends at its latest, a year on).
@@ -302,9 +312,16 @@ impl Snoozes {
     /// Marks every snooze that has come to its time as woke, once, and says which. A mark that is there already is left as it is, so the second look
     /// finds nothing: a row comes back one time.
     pub fn wake_due(&mut self, now: i64) -> Vec<Woken> {
+        self.wake_due_named(now, |_| true)
+    }
+
+    /// `wake_due` for the snoozes whose session `named` tells. A snooze that came to its time and that nobody can name is left as it is, not marked, for a window that can: the mark is made once
+    /// and is the file's, so a window that could not say which session came back (it has just opened and has read no list, or its list is another folder's) would end the one line that says it.
+    /// The row is back all the same (`stand` goes by the clock), and it is marked and said by the first window that lists it.
+    pub fn wake_due_named(&mut self, now: i64, named: impl Fn(&str) -> bool) -> Vec<Woken> {
         let mut woken = Vec::new();
         for (stored, entry) in &mut self.snoozes {
-            if entry.woke.is_some() {
+            if entry.woke.is_some() || !named(session_of(stored)) {
                 continue;
             }
             if let Stand::Woke(woke) = entry.stand(now) {

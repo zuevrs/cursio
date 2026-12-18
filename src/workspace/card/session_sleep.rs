@@ -263,15 +263,20 @@ impl Workspace {
 
     // ---- the time ------------------------------------------------------------------------------------------------------
 
-    /// The one look at the snoozes that the clock has brought to their time: each is marked as back, once, on what the file says now, and the line that says which came back is said once.
-    /// The timer calls it at the moment, every read of the marks calls it too (a window that was closed over the moment, or a Mac that slept through it, finds it there), and it asks
-    /// the agent of nothing.
+    /// The one look at the snoozes that the clock has brought to their time: each that this window's list has is marked as back, once, on what the file says now, and the line that says which
+    /// came back is said once. The timer calls it at the moment, every read of the marks calls it too (a window that was closed over the moment, or a Mac that slept through it, finds it
+    /// there), and it asks the agent of nothing.
     pub(in crate::workspace) fn wake_snoozes(&mut self, cx: &mut Context<Self>) {
         self.files.card.snooze_wake = None;
         let now = snooze::now_ms();
         if self.files.card.snoozes.has_due(now) {
-            let woken = self.change_snoozes(cx, |all| all.wake_due(now)).unwrap_or_default();
-            self.say_snoozes_back(&woken, cx);
+            // Only what this window's list has is marked back, and said: the mark is made once for every window, so a window that cannot name the session (it opened a moment ago and has read no
+            // list, or it lists another folder) would use up the one line that tells it. What it leaves is marked and said by the first window that lists it; the row is back by the clock meanwhile.
+            let listed = self.listed_session_keys();
+            if self.files.card.snoozes.has_due_named(now, |session| listed.contains(session)) {
+                let woken = self.change_snoozes(cx, |all| all.wake_due_named(now, |session| listed.contains(session))).unwrap_or_default();
+                self.say_snoozes_back(&woken, cx);
+            }
         }
         self.arm_snooze_timer(cx);
     }
@@ -296,8 +301,8 @@ impl Workspace {
         card.snooze_wake = Some(Wake { due, set: now, _task: task });
     }
 
-    /// What the window says when snoozes came back at their time: the session where one did, how many where more; a session that no row of the list is of any more (its agent deleted it) is no
-    /// news and is left out.
+    /// What the window says when snoozes came back at their time: the session where one did, how many where more. What the list does not have is not woken here (`wake_snoozes`), so every one
+    /// that is said has its name.
     fn say_snoozes_back(&mut self, woken: &[Woken], cx: &mut Context<Self>) {
         let titles: Vec<String> = woken.iter().filter_map(|woken| self.known_session_title(woken.session())).collect();
         let said = match titles.as_slice() {
@@ -306,6 +311,12 @@ impl Workspace {
             many => tr_n!(many.len(), "{n} snoozed Thread is back", "{n} snoozed Threads are back"),
         };
         cx.emit(WorkspaceEvent::Tell(said));
+    }
+
+    /// The sessions that the list has read, by the key that the marks keep them under: what a window can name. None while the list has not been read.
+    fn listed_session_keys(&self) -> std::collections::HashSet<String> {
+        let cache = self.files.card.sessions_cache.borrow();
+        cache.as_ref().map(|cache| cache.items.iter().map(|item| item.key.clone()).collect()).unwrap_or_default()
     }
 
     /// What a session that the list has read is called, when it is in it.
