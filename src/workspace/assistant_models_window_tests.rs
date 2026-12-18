@@ -1,0 +1,174 @@
+//! The two model lines of the assistant sheet (`More options`) in a real window of GPUI's test platform: each opens a list of what the window knows of the models of its own part's agent (the one it
+//! talks with, and the one that does its work), starts nothing to know more, and writes what is picked, the agent's own choice, or an id that was typed; a model that is saved and that no list has
+//! is neither dropped nor rewritten by a change that did not touch it. No agent is started (`NoProgramsOnPath`), and the lists are what a Thread of an agent would have told (`small_jobs::seen`).
+
+use super::assistants_tests::{changed, counts, found_agents, project_folder, scene, with};
+use super::popover_kit::{arrived, click, drawn};
+use super::profile_tab::NoProgramsOnPath;
+use super::*;
+use crate::assistants::record::{Draft, Seat};
+use crate::projects::Recents;
+use crate::testkit::assistants::of_project;
+use gpui_kit::{AnyWindowHandle, Keystroke, TestAppContext};
+
+// A number that no other test gives a pane.
+const BASE: PaneId = 9803;
+
+fn listing(models: &[(&str, &str)]) -> Vec<(String, String)> {
+    models.iter().map(|(value, name)| (value.to_string(), name.to_string())).collect()
+}
+
+fn seat_with(agent: &str, model: &str) -> Seat {
+    Seat { agent: agent.to_string(), model: Some(model.to_string()) }
+}
+
+fn press_key(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &'static str) {
+    handle.update(cx, |_, window, cx| window.dispatch_keystroke(Keystroke::parse(key).expect("a key"), cx)).expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// Words typed where the keyboard is in the sheet (what the `type` step of a script does).
+fn type_in_sheet(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, text: &str) {
+    let text = text.to_string();
+    let heard = with(cx, handle, ws, |ws, window, cx| ws.assistant_sheet_type(&text, window, cx));
+    assert!(heard, "the keyboard is in a field of the sheet");
+    cx.run_until_parked();
+}
+
+/// What the sheet holds for the two models: `(talks, works)`.
+fn held(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<(String, String)> {
+    ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().map(|sheet| (sheet.fields.model.clone(), sheet.fields.works_model.clone())))
+}
+
+/// The rows that a list drew, by the part of their names after the line's: `own`, `row-N`, `typed` (the card is `list`).
+fn rows_of(cx: &mut TestAppContext, handle: AnyWindowHandle, line: &str) -> Vec<String> {
+    let prefix = format!("{line}-");
+    drawn(cx, handle, &prefix).into_iter().filter_map(|name| name.strip_prefix(&prefix).map(str::to_string)).filter(|name| name != "list").collect()
+}
+
+#[gpui_kit::test]
+fn each_model_line_lists_what_its_own_agent_told_and_starts_nothing(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, _store) = scene(cx, "models-lists", &[(BASE, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    crate::small_jobs::seen("claude", listing(&[("opus", "Opus 4.5"), ("sonnet", "Sonnet 4.5")]));
+    crate::small_jobs::seen("codex", listing(&[("gpt-5", "GPT-5")]));
+    found_agents(cx, &ws, &["claude", "codex"]);
+    let root = project_folder("models-lists");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.projects.recents = Recents::new(std::slice::from_ref(&root))));
+    let before = counts(cx, &ws);
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(None, window, cx));
+    arrived(cx, handle, "assistant-sheet");
+    with(cx, handle, &ws, |ws, _, _| {
+        let sheet = ws.assistants.sheet.as_mut().expect("the sheet is open");
+        sheet.fields.agent = "claude".to_string();
+        sheet.fields.works_agent = "codex".to_string();
+    });
+    click(cx, handle, "assistant-sheet", "assistant-sheet-more");
+
+    // What it talks with: the models that Claude listed, and the agent's own choice before them. The list of the other line is not there.
+    click(cx, handle, "assistant-sheet", "assistant-sheet-model");
+    assert_eq!(rows_of(cx, handle, "assistant-sheet-model"), ["own", "row-1", "row-2"], "the agent's own choice and the two models of Claude");
+    assert!(drawn(cx, handle, "assistant-sheet-works-model-").is_empty(), "and only that list is open");
+
+    // Esc puts the list away and no more: the sheet is still there.
+    press_key(cx, handle, "escape");
+    assert!(drawn(cx, handle, "assistant-sheet-model-").is_empty(), "the list is gone");
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.is_some()), "and the sheet is not");
+
+    // What does its work: the models that Codex listed, and none of Claude's.
+    click(cx, handle, "assistant-sheet", "assistant-sheet-works-model");
+    assert_eq!(rows_of(cx, handle, "assistant-sheet-works-model"), ["own", "row-1"], "the agent's own choice and the one model of Codex");
+    assert_eq!(held(cx, &ws), Some((String::new(), String::new())), "nothing is written by looking");
+
+    // An agent that no Thread ever listed has no list: only its own choice, and no program is started to fill it.
+    press_key(cx, handle, "escape");
+    crate::testkit::small_jobs::forget("codex");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-works-model");
+    assert_eq!(rows_of(cx, handle, "assistant-sheet-works-model"), ["own"], "an agent with no list offers its own choice and an id to be typed");
+    assert!(!crate::testkit::models_probe::reading("claude") && !crate::testkit::models_probe::reading("codex"), "no agent was asked for a list");
+    assert_eq!(counts(cx, &ws), before, "and no Thread, tab or pane was made for one");
+}
+
+#[gpui_kit::test]
+fn a_model_is_picked_with_the_keys_or_typed_and_the_choice_of_the_agent_is_a_pick(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, _store) = scene(cx, "models-picks", &[(BASE, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    crate::small_jobs::seen("claude", listing(&[("opus", "Opus 4.5"), ("sonnet", "Sonnet 4.5"), ("haiku", "Haiku 4.5")]));
+    found_agents(cx, &ws, &["claude"]);
+    let root = project_folder("models-picks");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.projects.recents = Recents::new(std::slice::from_ref(&root))));
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(None, window, cx));
+    arrived(cx, handle, "assistant-sheet");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-more");
+
+    // The arrows and Return: the list opens on the agent's own choice, which is lit, and two presses of the down arrow come to the second model.
+    click(cx, handle, "assistant-sheet", "assistant-sheet-model");
+    press_key(cx, handle, "down");
+    press_key(cx, handle, "down");
+    press_key(cx, handle, "enter");
+    assert_eq!(held(cx, &ws), Some(("sonnet".to_string(), String::new())), "Return took the row that the arrows were on");
+    assert!(drawn(cx, handle, "assistant-sheet-model-").is_empty(), "and the list went away");
+
+    // A word narrows the list and Return takes the first row that is left.
+    click(cx, handle, "assistant-sheet", "assistant-sheet-model");
+    type_in_sheet(cx, handle, &ws, "haik");
+    assert_eq!(rows_of(cx, handle, "assistant-sheet-model"), ["row-0", "typed"], "the word finds the model, and offers itself as an id");
+    press_key(cx, handle, "enter");
+    assert_eq!(held(cx, &ws), Some(("haiku".to_string(), String::new())));
+
+    // An id that no list has: typed, offered as the id to use, and taken as it was written.
+    click(cx, handle, "assistant-sheet", "assistant-sheet-works-model");
+    type_in_sheet(cx, handle, &ws, "my-gateway/x-1");
+    assert_eq!(rows_of(cx, handle, "assistant-sheet-works-model"), ["typed"], "nothing is found, and the id is offered");
+    press_key(cx, handle, "enter");
+    assert_eq!(held(cx, &ws), Some(("haiku".to_string(), "my-gateway/x-1".to_string())), "both are as they were picked and typed");
+
+    // The agent's own choice is a pick: it writes no model, and the other line is as it was.
+    click(cx, handle, "assistant-sheet", "assistant-sheet-model");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-model-own");
+    assert_eq!(held(cx, &ws), Some((String::new(), "my-gateway/x-1".to_string())), "the agent's own choice is no model at all");
+
+    // A list that is opened and put away with Esc writes nothing.
+    click(cx, handle, "assistant-sheet", "assistant-sheet-works-model");
+    press_key(cx, handle, "escape");
+    assert_eq!(held(cx, &ws), Some((String::new(), "my-gateway/x-1".to_string())), "a list that is put away with Esc changes nothing");
+}
+
+#[gpui_kit::test]
+fn a_saved_model_that_no_list_has_stays_as_it_was_written_until_the_person_picks_another(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "models-kept", &[(BASE, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    crate::small_jobs::seen("claude", listing(&[("opus", "Opus 4.5"), ("sonnet", "Sonnet 4.5")]));
+    found_agents(cx, &ws, &["claude"]);
+    let root = project_folder("models-kept");
+    let draft = Draft { talks: seat_with("claude", "retired-model"), works: Some(seat_with("claude", "my-gateway/x-1")), ..of_project("Kit", &root.to_string_lossy()) };
+    let id = store.create(draft).expect("made");
+    changed(cx, &ws);
+
+    // A change that touches neither model leaves both as they were written, though no list has them.
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(id.clone()), window, cx));
+    arrived(cx, handle, "assistant-sheet");
+    assert_eq!(held(cx, &ws), Some(("retired-model".to_string(), "my-gateway/x-1".to_string())), "the sheet holds what was saved");
+    with(cx, handle, &ws, |ws, window, cx| ws.save_assistant_sheet(window, cx));
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.is_none()), "the change is saved");
+    let kept = store.read();
+    let one = kept.get(&id).expect("kept");
+    assert_eq!(one.talks, seat_with("claude", "retired-model"), "the model it talks with is as it was written");
+    assert_eq!(one.works, Some(seat_with("claude", "my-gateway/x-1")), "and so is the model that does its work");
+
+    // The saved model is in the list, lit and said not to be in the list, among the models that are; a pick of another replaces it, and only it.
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(id.clone()), window, cx));
+    arrived(cx, handle, "assistant-sheet");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-model");
+    assert_eq!(rows_of(cx, handle, "assistant-sheet-model"), ["own", "row-1", "row-2", "row-3"], "its own choice, the saved model that no list has, and the two that Claude listed");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-model-row-3");
+    assert_eq!(held(cx, &ws), Some(("sonnet".to_string(), "my-gateway/x-1".to_string())), "the pick replaced the model it talks with, and the other one is as it was");
+    with(cx, handle, &ws, |ws, window, cx| ws.save_assistant_sheet(window, cx));
+    let kept = store.read();
+    let one = kept.get(&id).expect("kept");
+    assert_eq!(one.talks, seat_with("claude", "sonnet"));
+    assert_eq!(one.works, Some(seat_with("claude", "my-gateway/x-1")), "the model that was not touched is still the one that was written");
+}

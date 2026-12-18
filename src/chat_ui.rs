@@ -130,7 +130,7 @@ pub(crate) mod model_marks;
 // The first menu's row of tabs, one for each agent that is ready, and the plan of what the lit tab lists (`design50b_model_menu_agent_tabs`).
 pub(crate) mod agent_tabs;
 mod model_menu;
-mod model_search;
+pub(crate) mod model_search;
 mod model_stars;
 // The models that the person left out of an agent's list of models (`[model_hidden]`).
 mod model_hidden;

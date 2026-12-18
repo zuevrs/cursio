@@ -1589,6 +1589,7 @@ mod list_limits_window_tests;
 mod standing_strip;
 // The assistants a person keeps (`crate::assistants`): what the window holds of them, the lines under the tabs, and what a press on one does; the sheet that makes or changes one; the strip that lists them.
 mod assistant_allow;
+mod assistant_models;
 mod assistant_sheet;
 mod assistant_strip;
 mod assistants;
@@ -1600,6 +1601,8 @@ mod assistants_tests;
 mod assistants_like_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod assistant_allow_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod assistant_models_window_tests;
 // The work that an assistant hands to another agent: the preview a person says yes to, the Thread it is begun in and the result that comes back (`delegate.rs`).
 mod delegate;
 // What an assistant keeps in mind and what it did in the background, on a card.

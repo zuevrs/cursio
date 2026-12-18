@@ -11613,6 +11613,7 @@ The same agent	Тот же агент
 Model it talks with	Модель, с которой он говорит
 Agent that does its work	Агент, который выполняет его работу
 Model that does its work	Модель, которая выполняет его работу
+Not in its list	Нет в его списке
 New assistant	Новый ассистент
 Role (optional)	Роль (необязательно)
 Opens its Thread with {agent}	Открывает его Тред с {agent}

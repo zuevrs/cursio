@@ -1,6 +1,9 @@
-//! The sheet that makes an assistant or changes one: a name, what it is for, the agent it talks with and the Project it works in, one line each, and under `Details` whose it is, the model and the
-//! agent that does its work where that is another one. It comes down over the window as the other sheets do (`key_run.rs`), with the keyboard in the name; Return saves, Esc leaves (a list that is
-//! open first), Tab goes from one part to the next, the arrows choose among the agents and the Projects and Space ticks a Project of one that is changed.
+//! The sheet that makes an assistant or changes one: a name, what it is for, the agent it talks with and the Project it works in, one line each, and under `Details` whose it is, the model it talks with
+//! and the agent and the model that do its work where that is another one. It comes down over the window as the other sheets do (`key_run.rs`), with the keyboard in the name; Return saves, Esc leaves (a
+//! list that is open first), Tab goes from one part to the next, the arrows choose among the agents and the Projects and Space ticks a Project of one that is changed.
+//!
+//! THE MODELS are chosen from what the window knows of the models of the agent of that part (`assistant_models`), each part by its own agent: a line like the one of the agent, whose list has the Thread's
+//! search at its head. Nothing is started to fill a list. The agent's own choice stands first, a model that was saved and is in no list stays, lit, and an id that is typed is taken as it is typed.
 //!
 //! WHAT IT SAYS BEFORE IT SAVES is the standing of the agent that was chosen where it is not simply ready (signed out, not installed, not here, with the one thing to do about it), and, for one
 //! that is changed, what the change does to the conversations it already has (`assistants::sheet::consequences`). It says one thing about what is wrong at a time, and never `Ready` for an agent
@@ -10,6 +13,7 @@
 //!
 //! The sheet reads the disk once, when it is opened. What the draw asks at each frame is what the window already holds.
 
+use super::assistant_models as models;
 use super::assistants::{next_words, why_words};
 use super::*;
 use crate::assistants::agent::{self, Facts, Next, Part, Standing};
@@ -20,6 +24,7 @@ use crate::assistants::record::Seat;
 use crate::assistants::sheet::{self as logic, Consequence, Fields, Form as Which, Missing, Reach};
 use crate::assistants::snapshot::Snapshot;
 use crate::catalogue::{self, State as AgentStanding};
+use crate::chat_ui::model_search;
 use crate::controls::{self, FieldState};
 use crate::design::{self, Surface as _, Tone, card as anatomy};
 use crate::field::{Field, FieldEvent};
@@ -38,6 +43,9 @@ const INSET: f32 = 12.0;
 /// How many Projects the list shows before it scrolls.
 const FOLDER_ROWS: f32 = 5.0;
 
+/// How many rows the list of models shows before it scrolls: more than the Projects, for a list of models is searched and walked, and its rows are all one line.
+const MODEL_ROWS: f32 = 7.0;
+
 /// How tall the line of a choice is, and how tall one that names a Project with its place under the name.
 const PICK: f32 = controls::CONTROL;
 const PICK_TALL: f32 = 44.0;
@@ -49,11 +57,11 @@ const PICK_WORD: f32 = 56.0;
 pub(super) enum Typed {
     Name,
     Role,
-    Model,
-    WorksModel,
+    /// The words that narrow the list of models that is open.
+    Search,
 }
 
-/// Where the keys are in the sheet: the first four have a field, which has the keyboard; at the others the arrows choose.
+/// Where the keys are in the sheet: the name and the role have a field, which has the keyboard, and so has the head of a list of models while one is open; at the others the arrows choose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stop {
     Name,
@@ -106,8 +114,14 @@ pub(super) struct Sheet {
     base: Rc<Snapshot>,
     pub(super) name: Entity<Field>,
     role: Entity<Field>,
-    model: Entity<Field>,
-    works_model: Entity<Field>,
+    /// The field at the head of the list of models, whichever of the two is open: only one is, so one field serves both.
+    search: Entity<Field>,
+    /// What narrows the list of models that is open: the text of `search`, kept here so that a change is told from the field being made empty again.
+    query: String,
+    /// The row of the list of models that the keys are on.
+    pick: usize,
+    /// How the list of models is scrolled, so that the row that the keys are on is in sight.
+    scroll: ScrollHandle,
     /// What the last press of Save was refused for, in words; empty until then and gone with the next thing that is typed or chosen.
     pub(super) fault: Option<String>,
     /// The part that is refused, for the field to say it.
@@ -116,7 +130,7 @@ pub(super) struct Sheet {
     focus: FocusHandle,
     stop: Stop,
     more: bool,
-    /// The list under `Agent` or under `Project` that is open, where one is: a press on the line opens it and a pick, Return or Esc puts it away.
+    /// The list under `Agent`, `Project` or one of the models that is open, where one is: a press on the line opens it and a pick, Return or Esc puts it away.
     open: Option<Stop>,
     /// The Project that the arrows are on.
     at: usize,
@@ -149,14 +163,38 @@ impl Sheet {
         match stop {
             Stop::Name => Some(&self.name),
             Stop::Role => Some(&self.role),
-            Stop::Model => Some(&self.model),
-            Stop::WorksModel => Some(&self.works_model),
+            // The keyboard is in the head of the list while it is open, and on the line when it is not.
+            Stop::Model | Stop::WorksModel if self.open == Some(stop) => Some(&self.search),
             _ => None,
         }
     }
 
     fn in_a_field(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        [&self.name, &self.role, &self.model, &self.works_model].iter().any(|field| field.read(cx).focus.is_focused(window))
+        [&self.name, &self.role, &self.search].iter().any(|field| field.read(cx).focus.is_focused(window))
+    }
+
+    /// The agent whose models the line `stop` lists, and the model that is set there: the one it talks with for the first line, and for the second the one that does its work, or the one it talks with
+    /// where no other does.
+    fn model_part(&self, stop: Stop) -> Option<(&str, &str)> {
+        match stop {
+            Stop::Model => Some((self.fields.agent.as_str(), self.fields.model.as_str())),
+            Stop::WorksModel => {
+                let agent = if self.fields.works_agent.is_empty() { self.fields.agent.as_str() } else { self.fields.works_agent.as_str() };
+                Some((agent, self.fields.works_model.as_str()))
+            }
+            _ => None,
+        }
+    }
+
+    /// Sets the model of the line `stop`: what is picked is what is written, and a refusal that was said is no longer true of it.
+    fn set_model(&mut self, stop: Stop, value: &str) {
+        match stop {
+            Stop::Model => self.fields.model = value.to_string(),
+            Stop::WorksModel => self.fields.works_model = value.to_string(),
+            _ => return,
+        }
+        self.fault = None;
+        self.refused = None;
     }
 
     /// Chooses the agent that it talks with.
@@ -405,10 +443,10 @@ impl Workspace {
         };
         let name = make(tr!("Name"), &fields.name, window, cx);
         let role = make(tr!("Role (optional)"), &fields.role, window, cx);
-        let model = make(tr!("The agent's own choice"), &fields.model, window, cx);
-        let works_model = make(tr!("The agent's own choice"), &fields.works_model, window, cx);
+        // The head of the list of models: it is made with the sheet and shown only while a list is open.
+        let search = cx.new(|cx| Field::new(tr!("Search models"), theme, 12.5, window, cx));
         let mut typing = Vec::new();
-        for (which, field) in [(Typed::Name, &name), (Typed::Role, &role), (Typed::Model, &model), (Typed::WorksModel, &works_model)] {
+        for (which, field) in [(Typed::Name, &name), (Typed::Role, &role), (Typed::Search, &search)] {
             typing.push(cx.subscribe(field, move |this, field, _: &FieldEvent, cx| {
                 let text = field.read(cx).text().to_string();
                 this.assistant_sheet_typed(which, text, cx);
@@ -438,8 +476,10 @@ impl Workspace {
             base,
             name,
             role,
-            model,
-            works_model,
+            search,
+            query: String::new(),
+            pick: 0,
+            scroll: ScrollHandle::new(),
             fault: None,
             refused: None,
             focus,
@@ -462,8 +502,16 @@ impl Workspace {
         match which {
             Typed::Name => sheet.fields.name = text,
             Typed::Role => sheet.fields.role = text,
-            Typed::Model => sheet.fields.model = text,
-            Typed::WorksModel => sheet.fields.works_model = text,
+            // Words that narrow a list are no change of what the assistant is: a refusal that was said stays, and the keys begin again at the first row that is left.
+            Typed::Search => {
+                if sheet.query != text {
+                    sheet.query = text;
+                    sheet.pick = 0;
+                    sheet.scroll.scroll_to_item(0);
+                }
+                cx.notify();
+                return;
+            }
         }
         sheet.fault = None;
         sheet.refused = None;
@@ -566,6 +614,13 @@ impl Workspace {
 
     /// The keys of the sheet. A key that a field edits with is the field's; what is left to the sheet is Esc, Return, Tab, and the arrows and Space where no field has the keyboard.
     fn assistant_sheet_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A list of models that is open takes the arrows and Return wherever the keyboard is in the sheet: the words go to the field at its head, and Return takes the row that the arrows are on.
+        let open_models = self.assistants.sheet.as_ref().and_then(|sheet| sheet.open).filter(|open| matches!(open, Stop::Model | Stop::WorksModel));
+        if let Some(stop) = open_models.filter(|_| matches!(event.keystroke.key.as_str(), "up" | "down" | "enter")) {
+            cx.stop_propagation();
+            self.assistant_models_key(stop, event.keystroke.key.as_str(), window, cx);
+            return;
+        }
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
         let key = event.keystroke.key.as_str();
         let typing = sheet.in_a_field(window, cx);
@@ -574,7 +629,8 @@ impl Workspace {
             "escape" => {
                 cx.stop_propagation();
                 if sheet.open.take().is_some() {
-                    cx.notify();
+                    // The keyboard comes back to the line from the head of a list of models, which goes with the list: left there it would be in a field that is no longer drawn.
+                    self.assistant_sheet_go(stop, window, cx);
                 } else {
                     self.leave_assistant_sheet(window, cx);
                 }
@@ -605,6 +661,11 @@ impl Workspace {
                     Stop::Agent => sheet.step_agent(forward),
                     Stop::Reach if key != "space" => sheet.set_reach(if forward { Reach::Project } else { Reach::Personal }),
                     Stop::WorksAgent if key != "space" => sheet.step_works(forward),
+                    // The line of a model opens its list: a list of models is too long for the arrows to step through it as they step through the agents.
+                    Stop::Model | Stop::WorksModel if matches!(key, "space" | "up" | "down") => {
+                        self.assistant_sheet_open_list(stop, window, cx);
+                        return;
+                    }
                     // Where the Project is ONE choice the arrows choose it, as they choose the agent; where the Projects are ticks the arrows walk and Space ticks.
                     Stop::Projects if sheet.one_project() => match key {
                         "space" => sheet.flip_list(Stop::Projects),
@@ -791,8 +852,20 @@ impl Workspace {
 
     /// The card of a list that is open: over everything, as wide as the line it hangs from.
     fn assistant_pick_card(&self, name: &'static str, width: f32, rows: Vec<gpui_kit::AnyElement>) -> gpui_kit::AnyElement {
+        self.assistant_pick_card_of(name, width, None, None, FOLDER_ROWS, rows)
+    }
+
+    /// The same with a head over the rows that stays where it is while they scroll, a scroll that the keys can move (`scroll`), and as many rows in sight as `shown` says.
+    fn assistant_pick_card_of(&self, name: &'static str, width: f32, head: Option<gpui_kit::AnyElement>, scroll: Option<&ScrollHandle>, shown: f32, rows: Vec<gpui_kit::AnyElement>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let list = div().id(SharedString::from(format!("{name}-rows"))).flex().flex_col().max_h(px(controls::ROW * FOLDER_ROWS)).overflow_y_scroll().children(rows);
+        let list = div()
+            .id(SharedString::from(format!("{name}-rows")))
+            .flex()
+            .flex_col()
+            .max_h(px(controls::ROW * shown))
+            .overflow_y_scroll()
+            .when_some(scroll, |list, scroll| list.track_scroll(scroll))
+            .children(rows);
         let card = widgets::card_of(theme, design::POP)
             .w(px(width))
             .p(px(design::HALF))
@@ -800,9 +873,69 @@ impl Workspace {
             .flex_col()
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .children(head)
             .child(list);
         let card = controls::mount(probe::named(card, move || name.to_string()), name);
         gpui_kit::deferred(gpui_kit::anchored().child(card).snap_to_window_with_margin(px(design::SM))).with_priority(crate::layers::Layer::PopupOver.level()).into_any_element()
+    }
+
+    /// The line of a model: the model that is chosen, or the agent's own choice, and under it the list where that is open. `id` is the name of the line to a script; the rows of the list are named
+    /// from it (`NAME-own`, `NAME-row-N`, `NAME-typed`).
+    fn assistant_model_line(&self, stop: Stop, id: &'static str, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let Some(sheet) = self.assistants.sheet.as_ref() else { return div().into_any_element() };
+        let (key, set) = sheet.model_part(stop).unwrap_or_default();
+        let (title, ink) = if set.trim().is_empty() {
+            (tr!("The agent's own choice").to_string(), theme.text_faint)
+        } else {
+            // What the agent called it where a list says it, else the id as it was written.
+            let name = (!key.is_empty()).then(|| crate::small_jobs::listed(key)).and_then(|listed| listed.into_iter().find(|(value, _)| value == set)).map(|(_, name)| name).filter(|name| !name.trim().is_empty());
+            (name.unwrap_or_else(|| set.to_string()), theme.text)
+        };
+        let list = (sheet.open == Some(stop)).then(|| self.assistant_model_card(stop, id, width, cx));
+        self.assistant_pick(stop, id, None, SharedString::from(title), None, ink, list, cx)
+    }
+
+    /// The list under a model line: the field of the search at its head and the rows under it, as the Thread's menu of models has them (`model_search`), with the quiet lines last.
+    fn assistant_model_card(&self, stop: Stop, id: &'static str, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (Some(offer), Some(sheet)) = (self.assistant_model_offer(stop), self.assistants.sheet.as_ref()) else { return div().into_any_element() };
+        let name: &'static str = if stop == Stop::Model { "assistant-sheet-model-list" } else { "assistant-sheet-works-model-list" };
+        let mut rows: Vec<gpui_kit::AnyElement> = Vec::with_capacity(offer.rows.len() + offer.notes.len() + 2);
+        let at = sheet.pick.min(offer.rows.len().saturating_sub(1));
+        for (place, row) in offer.rows.iter().enumerate() {
+            if let Some(heading) = &row.heading {
+                rows.push(div().w_full().h(px(controls::ROW)).px(px(design::SM)).flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(heading.clone())).into_any_element());
+            }
+            let (row_id, title, word) = match &row.entry {
+                models::Entry::Own => (format!("{id}-own"), tr!("The agent's own choice").to_string(), None),
+                models::Entry::Listed { title, .. } => (format!("{id}-row-{place}"), title.clone(), None),
+                models::Entry::Kept { value } => (format!("{id}-row-{place}"), value.clone(), Some(tr!("Not in its list"))),
+                models::Entry::Typed { value } => (format!("{id}-typed"), tr_f!("Use “{text}”", text = value), None),
+            };
+            let value = row.entry.value().to_string();
+            rows.push(self.assistant_pick_row(
+                row_id,
+                None,
+                SharedString::from(title),
+                None,
+                word,
+                row.lit,
+                place == at,
+                move |this, window, cx| this.assistant_sheet_pick_model(stop, &value, window, cx),
+                cx,
+            ));
+        }
+        for note in &offer.notes {
+            rows.push(div().w_full().px(px(design::SM)).py(px(design::XS)).text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(note.clone())).into_any_element());
+        }
+        let head = div()
+            .flex()
+            .flex_col()
+            .child(model_search::field_row(&theme, &sheet.search, cx))
+            .child(div().w_full().h(px(1.0)).mb(px(design::XS)).bg(design::line(&theme, Tone::Floating)))
+            .into_any_element();
+        self.assistant_pick_card_of(name, width, Some(head), Some(&sheet.scroll), MODEL_ROWS, rows)
     }
 
     /// The sheet, or nothing while none is open.
@@ -826,6 +959,8 @@ impl Workspace {
         };
         // The room that a list has under its line: the card, less its own room and the words before the line.
         let line_width = (wide - 2.0 * anatomy::SHEET_PAD - PICK_WORD - design::SM).max(120.0);
+        // A model line has no word before it, so its list is as wide as the card's own room.
+        let model_width = (wide - 2.0 * anatomy::SHEET_PAD).max(120.0);
         let editing = matches!(sheet.form, Which::Edit { .. });
         let mine = |stop: Stop| sheet.stop == stop;
         let label = |text: &'static str, stop: Stop| anatomy::label(&theme, text).text_color(if mine(stop) { theme.text_dim } else { theme.text_faint });
@@ -996,7 +1131,7 @@ impl Workspace {
         )
         .into_any_element();
         let advanced: Vec<gpui_kit::AnyElement> = if sheet.more {
-            let model = self.assistant_well(Stop::Model, &sheet.model, "assistant-sheet-model", window, cx);
+            let model = self.assistant_model_line(Stop::Model, "assistant-sheet-model", model_width, cx);
             let works: Vec<gpui_kit::AnyElement> = std::iter::once(Offered { key: String::new(), name: tr!("The same agent").to_string(), word: None })
                 .chain(sheet.agents.iter().cloned())
                 .map(|offered| {
@@ -1012,7 +1147,7 @@ impl Workspace {
                     probe::named(chip, move || id).into_any_element()
                 })
                 .collect();
-            let works_model = self.assistant_well(Stop::WorksModel, &sheet.works_model, "assistant-sheet-works-model", window, cx);
+            let works_model = self.assistant_model_line(Stop::WorksModel, "assistant-sheet-works-model", model_width, cx);
             let mut parts = Vec::new();
             if !editing {
                 parts.push(reach_section);
@@ -1121,10 +1256,69 @@ impl Workspace {
         )
     }
 
-    /// A press on the line of a choice opens the list under it, or puts it away.
+    /// A press on the line of a choice opens the list under it, or puts it away. A list of models opens with nothing typed, on the row that is lit, and the keyboard in the field at its head.
     fn assistant_sheet_open_list(&mut self, stop: Stop, window: &mut Window, cx: &mut Context<Self>) {
+        let opening = self.assistants.sheet.as_ref().is_some_and(|sheet| sheet.open != Some(stop));
         if let Some(sheet) = self.assistants.sheet.as_mut() {
             sheet.flip_list(stop);
+        }
+        if opening && matches!(stop, Stop::Model | Stop::WorksModel) {
+            if let Some(sheet) = self.assistants.sheet.as_mut() {
+                // Said before the field is made empty, so that its change is no change of the words: the keys stay where they are put below.
+                sheet.query.clear();
+                let search = sheet.search.clone();
+                search.update(cx, |field, cx| field.clear(window, cx));
+            }
+            let at = self.assistant_model_offer(stop).and_then(|offer| offer.lit_at().map(|at| (at, offer.child_of(at)))).unwrap_or((0, 0));
+            if let Some(sheet) = self.assistants.sheet.as_mut() {
+                sheet.pick = at.0;
+                sheet.scroll.scroll_to_item(at.1);
+            }
+        }
+        self.assistant_sheet_go(stop, window, cx);
+    }
+
+    /// What the list under the model line `stop` offers now: what the window knows of the models of that part's agent (nothing is started to know more), narrowed by what is typed.
+    fn assistant_model_offer(&self, stop: Stop) -> Option<models::Offer> {
+        let sheet = self.assistants.sheet.as_ref()?;
+        let (key, set) = sheet.model_part(stop)?;
+        let name = sheet.agents.iter().find(|offered| offered.key == key).map_or_else(|| agent_name(key), |offered| offered.name.clone());
+        let listed = if key.is_empty() { Vec::new() } else { crate::small_jobs::listed(key) };
+        let ago = if key.is_empty() { None } else { crate::small_jobs::kept_ago(key, std::time::SystemTime::now()) };
+        let query = if sheet.open == Some(stop) { sheet.query.as_str() } else { "" };
+        Some(models::offer(&models::Source { name: &name, listed: &listed, ago }, set, query))
+    }
+
+    /// The keys of an open list of models: the arrows move along its rows and Return takes the row they are on, or puts the list away where it has none.
+    fn assistant_models_key(&mut self, stop: Stop, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(offer) = self.assistant_model_offer(stop) else { return };
+        let Some(sheet) = self.assistants.sheet.as_mut() else { return };
+        let last = offer.rows.len().saturating_sub(1);
+        let at = sheet.pick.min(last);
+        match key {
+            "down" | "up" => {
+                sheet.pick = if key == "down" { (at + 1).min(last) } else { at.saturating_sub(1) };
+                sheet.scroll.scroll_to_item(offer.child_of(sheet.pick));
+                cx.notify();
+            }
+            _ => match offer.rows.get(at) {
+                Some(row) => {
+                    let value = row.entry.value().to_string();
+                    self.assistant_sheet_pick_model(stop, &value, window, cx);
+                }
+                None => {
+                    sheet.open = None;
+                    cx.notify();
+                }
+            },
+        }
+    }
+
+    /// A model was picked for the line `stop`: it is what is written, the list goes away and the keys stay on the line.
+    fn assistant_sheet_pick_model(&mut self, stop: Stop, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.assistants.sheet.as_mut() {
+            sheet.set_model(stop, value);
+            sheet.open = None;
         }
         self.assistant_sheet_go(stop, window, cx);
     }

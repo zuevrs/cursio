@@ -20,12 +20,12 @@ use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 /// How high the row of the field is: a row of the card that holds it, as high as a row of its list is without the room between rows.
-pub(super) const FIELD: f32 = 28.0;
+pub(crate) const FIELD: f32 = 28.0;
 
 /// The field of a list of models, said once for the list that opens in the menu's own frame and for the one under the row of tabs: a ROW of the card with the magnifier before the words and
 /// a hairline under it, not a hole in it. A well of the darkest tone in a card that is the lightest of the window was the one black place of every floating card (the palette's field has
 /// no well either); Cursor's header of a menu is a row of the menu, `menuHeaderRow` of 30 with no fill (`components.tsv:399-400`, `m2492 menu-input-header.tsx`).
-pub(super) fn field_row(theme: &Theme, field: &Entity<Field>, cx: &App) -> Div {
+pub(crate) fn field_row(theme: &Theme, field: &Entity<Field>, cx: &App) -> Div {
     div()
         .w_full()
         .h(px(FIELD))
@@ -56,7 +56,7 @@ const FIRST_SCREEN: usize = 6;
 
 /// One line of a list of the menu of the model, in the order it is drawn.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Line<'a> {
+pub(crate) enum Line<'a> {
     /// The name of a group of models, before the first of its rows.
     Group(&'a str),
     Model(&'a chat_options::ModelRow),
@@ -179,10 +179,15 @@ pub(super) fn matches(row: &chat_options::ModelRow, words: &[String]) -> bool {
 /// that a list that scrolls scrolls models and nothing else: Fast mode is a button of the fixed row under the list (`model_menu::foot_row`), the same
 /// with a query typed and with none. A list that is narrowed has the rows that match and nothing else. A part that the agent has nothing for is not there.
 pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> Vec<Line<'a>> {
+    plan_rows(&control.rows, query)
+}
+
+/// `plan` for rows that are no control's: the list of models that stands where there is no Thread to ask (the sheet of an assistant, which lists what the window knows of an agent).
+pub(crate) fn plan_rows<'a>(rows: &'a [chat_options::ModelRow], query: &str) -> Vec<Line<'a>> {
     let words = words_of(query);
-    let mut out = Vec::with_capacity(control.rows.len() + 4);
+    let mut out = Vec::with_capacity(rows.len() + 4);
     let mut under = "";
-    for row in control.rows.iter().filter(|row| matches(row, &words)) {
+    for row in rows.iter().filter(|row| matches(row, &words)) {
         if row.group != under && !row.group.is_empty() {
             out.push(Line::Group(&row.group));
         }
@@ -199,12 +204,12 @@ pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> 
 /// lists, behind OpenCode or pi) made the frame that draws the open list 36 ms where five rows take 6, and a key typed into its field 50 ms where five take 15 (b4282): the rows past these are not
 /// drawn, so that the frame stays under the 16.7 ms of a display's refresh with room to spare, the list says how many it left out, and a word typed into its field finds them. A list that has no
 /// more than this is drawn whole, as it always was.
-pub(super) const MOST_DRAWN: usize = 80;
+pub(crate) const MOST_DRAWN: usize = 80;
 
 /// `lines` with no more than `MOST_DRAWN` models, and how many were left out: the first of them in the order they are drawn, and wherever they stand the rows that `keep` says must stay (the
 /// model in use, the starred ones, the row that is lit by its value: a person who looks for them must find them, and a light on a row that the cut left out would be a light on nothing).
 /// A label of a group goes with the first of its rows that stays, and is not told for a group that has none.
-pub(super) fn capped<'a>(lines: Vec<Line<'a>>, keep: &dyn Fn(&chat_options::ModelRow) -> bool) -> (Vec<Line<'a>>, usize) {
+pub(crate) fn capped<'a>(lines: Vec<Line<'a>>, keep: &dyn Fn(&chat_options::ModelRow) -> bool) -> (Vec<Line<'a>>, usize) {
     if lines.iter().filter(|line| matches!(line, Line::Model(_))).count() <= MOST_DRAWN {
         return (lines, 0);
     }
@@ -226,7 +231,7 @@ pub(super) fn capped<'a>(lines: Vec<Line<'a>>, keep: &dyn Fn(&chat_options::Mode
 }
 
 /// What the last line of a list says where `capped` left `left` models out.
-pub(super) fn more_words(left: usize) -> String {
+pub(crate) fn more_words(left: usize) -> String {
     tr_n!(left, "{n} more model; type to narrow the list", "{n} more models; type to narrow the list", n = crate::diff::thousands(left))
 }
 
