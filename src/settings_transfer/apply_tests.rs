@@ -4,6 +4,7 @@ use super::apply::{self, Fault};
 use super::fixtures_tests::{self as fixtures, Place, doc_of, doc_text};
 use super::preview::Preview;
 use super::Platform;
+use crate::testkit::atomic_file::kit::{DISK_FULL, WRITE_CUT, WriteCut};
 use crate::keymap::chord::Chord;
 use crate::testkit::pc_keys::as_a_pc;
 use toml::Value;
@@ -58,6 +59,16 @@ fn tick_all(preview: &mut Preview) {
             preview.toggle(at);
         }
     }
+}
+
+/// The next write on this thread lets `skip` writes go through, and is then cut: the new file keeps `kept` bytes and the disk says that it is full.
+fn cut_after(skip: usize, kept: u64) {
+    WRITE_CUT.with(|slot| slot.set(Some(WriteCut { skip, kept, code: DISK_FULL })));
+}
+
+/// Whether a write met the cut (and took it): a cut that no write reached shows nothing, and is taken off so that it is not met by whatever comes next.
+fn was_met() -> bool {
+    WRITE_CUT.with(std::cell::Cell::take).is_none()
 }
 
 #[test]
@@ -194,6 +205,55 @@ fn a_write_that_the_disk_refuses_leaves_the_file_whole_and_no_way_back_behind() 
     assert!(matches!(result, Err(Fault::Words(_))), "{result:?}");
     assert_eq!(place.text().as_deref(), Some(THEIRS), "the file is whole, as it was");
     assert!(!apply::has_undo(&place.data), "a transfer that was not made cannot be taken back");
+}
+
+/// The test above makes the disk refuse with a folder whose permissions forbid a new file, which only a Unix has. A disk that fills up needs no folder, so here the cut is made by the writer's own seam and is
+/// the same on every system: it falls on the way back (the first write of an apply), on the new file (the second) and on the copy of the file as it was (the third).
+#[test]
+fn a_disk_that_fills_during_the_write_leaves_the_file_whole_and_no_way_back_behind() {
+    let place = Place::new(Some(THEIRS));
+    let preview = preview_of(INCOMING, "mac", &place);
+    for (skip, cut) in [(0, "the way back"), (1, "the new file"), (2, "the copy of the file as it was")] {
+        for kept in [0, 9] {
+            cut_after(skip, kept);
+            let result = apply::apply_in(&place.config, &place.data, &preview);
+            assert!(was_met(), "{cut}, kept {kept}: the write was not cut, so this shows nothing: {result:?}");
+            let Err(Fault::Words(said)) = result else { panic!("{cut}, kept {kept}: a write that the disk cuts is told in words: {result:?}") };
+            assert!(said.contains("the disk is full"), "{cut}, kept {kept}: {said}");
+            assert_eq!(place.text().as_deref(), Some(THEIRS), "{cut}, kept {kept}: the file is whole, as it was");
+            assert!(!apply::has_undo(&place.data), "{cut}, kept {kept}: a transfer that was not made cannot be taken back");
+            // What the transfer owns is named here; a piece of the write that was cut is the writer's, and a program that holds it may leave it under another name.
+            assert!(!crate::install::backup_path(&place.config).exists(), "{cut}, kept {kept}: no copy is left of a change that was not made");
+        }
+    }
+    // There is room again: the same transfer is made whole.
+    apply::apply_in(&place.config, &place.data, &preview).expect("applies");
+    assert_eq!(at(&place.text().unwrap(), "", "theme"), Some(Value::String("nord".into())));
+    assert!(apply::has_undo(&place.data));
+}
+
+/// The same disk, when it is the undo that is written: what the transfer wrote stands, and the way back is still there for another try.
+#[test]
+fn a_disk_that_fills_during_the_undo_leaves_the_file_as_the_transfer_made_it_and_the_way_back_for_another_try() {
+    let place = Place::new(Some(THEIRS));
+    let preview = preview_of(INCOMING, "mac", &place);
+    apply::apply_in(&place.config, &place.data, &preview).expect("applies");
+    let standing = place.text().unwrap();
+    for kept in [0, 9] {
+        cut_after(0, kept);
+        let result = apply::undo_in(&place.config, &place.data);
+        assert!(was_met(), "kept {kept}: the write was not cut, so this shows nothing: {result:?}");
+        let Err(Fault::Words(said)) = result else { panic!("kept {kept}: a write that the disk cuts is told in words: {result:?}") };
+        assert!(said.contains("the disk is full"), "kept {kept}: {said}");
+        assert_eq!(place.text().as_deref(), Some(standing.as_str()), "kept {kept}: the file stands as the transfer made it");
+        assert!(apply::has_undo(&place.data), "kept {kept}: the way back is still there");
+    }
+    // There is room again: it is taken back whole, and once.
+    let undone = apply::undo_in(&place.config, &place.data).expect("takes back");
+    assert_eq!(undone.kept, 0);
+    let (now, was): (toml::Table, toml::Table) = (toml::from_str(&place.text().unwrap()).unwrap(), toml::from_str(THEIRS).unwrap());
+    assert_eq!(now, was, "every key is as it was");
+    assert!(!apply::has_undo(&place.data), "a way back is used once");
 }
 
 #[test]
