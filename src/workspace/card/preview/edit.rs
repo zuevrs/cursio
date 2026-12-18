@@ -155,6 +155,23 @@ impl Card {
             self.drafts.keep(preview.path.clone(), edit);
         }
     }
+
+    /// The files whose text was changed and is not saved, as this window holds them: the file that is open first, then the ones that were put away. A text that is what the file held is no
+    /// loss, and neither is one that only waits for a choice with nothing of the person's in it.
+    pub(in crate::workspace) fn unsaved_paths(&self) -> Vec<PathBuf> {
+        let open = self.preview.as_ref().filter(|preview| preview.edit.as_ref().is_some_and(|edit| edit.dirty)).map(|preview| preview.path.clone());
+        let put_away = self.drafts.0.iter().filter(|(_, edit)| edit.dirty).map(|(path, _)| path.clone());
+        open.into_iter().chain(put_away).collect()
+    }
+
+    /// The texts that were changed and not saved are let go, because the person said so (`Workspace::ask_before_dropping_texts`): the file that is open is read as before, and the ones
+    /// that were put away are forgotten.
+    pub(in crate::workspace) fn give_up_texts(&mut self) {
+        if let Some(preview) = self.preview.as_mut().filter(|preview| preview.edit.as_ref().is_some_and(|edit| edit.dirty)) {
+            preview.edit = None;
+        }
+        self.drafts.0.retain(|(_, edit)| !edit.dirty);
+    }
 }
 
 impl Preview {
@@ -426,6 +443,9 @@ impl Workspace {
         if !in_front && !edit.worth_keeping() {
             self.files.card.drafts.take(path);
         }
+        // A way out of the window that asked about this text (`edit_leave.rs`) is answered by a save, whatever it said: the line does not say `discard` over a text that is written, and over one
+        // that was refused the next press asks anew, so that a press which comes after the refusal cannot let the text go unseen.
+        self.texts_question_over(cx);
         if refresh {
             // What the lines show is what was written.
             self.preview_follow(true, cx);
@@ -732,5 +752,17 @@ impl Workspace {
         let Some(field) = field.filter(|field| field.focus_handle(cx).is_focused(window)) else { return false };
         field.update(cx, |field, cx| field.replace(text, window, cx));
         true
+    }
+}
+
+/// What the shell's tests need of a window to hold text that was changed and not saved (`shell/unsaved_text_quit_tests.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+impl Workspace {
+    /// A text of the file at `path` that was changed and not saved, put away as a window that was closed over it would hold it. Nothing is read: the file is not what the test is about.
+    pub(crate) fn unsaved_text_for_test(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).submit_on_enter(false));
+        let typing = cx.subscribe_in(&field, window, |this, field, event: &InputEvent, _, cx| this.edit_heard(field, event, cx));
+        let edit = Edit { field, base: None, stage: Stage::Editing, dirty: true, said: None, sure: None, window: window.window_handle(), epoch: 0, _typing: typing, work: None };
+        self.files.card.drafts.keep(path.to_path_buf(), edit);
     }
 }

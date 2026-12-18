@@ -241,6 +241,9 @@ mod no_server_close_tests;
 // Review comments that no prompt has taken are asked about before the window or the app ends.
 #[cfg(all(test, feature = "offscreen"))]
 mod review_quit_tests;
+// Text that was changed in a file and not saved is asked about before the window or the app ends.
+#[cfg(all(test, feature = "offscreen"))]
+mod unsaved_text_quit_tests;
 // A Quit pressed in a window that has none of its own (the settings, an agent taken out, the Quick Terminal's panel) is the first window's Quit, with its questions.
 mod quit_elsewhere;
 pub(crate) use quit_elsewhere::route_quit;
@@ -2542,17 +2545,38 @@ impl Shell {
         waits
     }
 
+    /// The end of the app, or the close of the window, lets go of text that was changed in a file (`Edit here`) and not saved: the window holds it and nothing else does. A way out that would
+    /// drop it asks first (`Workspace::ask_before_dropping_texts`): the first press brings the file with the text into sight, where its Save is, and says how many files go, and the end waits;
+    /// the same press again, after the time to read it, goes on. It asks in a run that is scripted too: a script that closes a window over text that it changed and did not save has not saved it
+    /// either. The count is of this window's files and of the windows that hold an agent taken out of it. True when it asked and the end waits.
+    fn texts_wait(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let local = self.local();
+        let waiting = local.read(cx).unsaved_texts_everywhere(cx);
+        if waiting == 0 {
+            return false;
+        }
+        let front = self.workspace().unwrap_or_else(|| local.clone());
+        // The text is the first window's: it is brought into sight where the person is looking at that window, and not where another computer's is in front.
+        let show = (front == local).then_some(window);
+        let goes = front.update(cx, |workspace, cx| workspace.ask_before_dropping_texts(waiting, show, cx));
+        // The question was put in the window in front, which is another computer's when a person is looking at one: the texts are the first window's, and go with the yes.
+        if goes && front != local {
+            local.update(cx, |workspace, cx| workspace.texts_given_up(cx));
+        }
+        !goes
+    }
+
     fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.quit_asks(cx) {
+        if self.quit_asks(window, cx) {
             return;
         }
         self.quit_now(window, cx);
     }
 
-    /// What Quit asks before it ends anything: the review comments that no prompt has taken, the panes that no server holds, the program of the Quick Terminal's shell. Each is a line in the window in
-    /// front. True when one was put and the end waits for the same press again.
-    fn quit_asks(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.comments_wait(cx) {
+    /// What Quit asks before it ends anything: the text that was changed and not saved, the review comments that no prompt has taken, the panes that no server holds, the program of the Quick
+    /// Terminal's shell. Each is a line in the window in front. True when one was put and the end waits for the same press again.
+    fn quit_asks(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.texts_wait(window, cx) || self.comments_wait(cx) {
             return true;
         }
         // Where no server kept the panes they end with the app, and Quit is `Quit and End All Panes` for them: it asks as that command does, in ONE question that names the panel's program too.
@@ -2580,7 +2604,7 @@ impl Shell {
     /// first where the end would stop something (`asks_before_ending`), and a yes that a person has just said to a question of its own is the answer (`EndAsked::Answered`), so one yes ends the panes
     /// and the window asks nothing more.
     fn quit_and_end(&mut self, asked: EndAsked, window: &mut Window, cx: &mut Context<Self>) {
-        if (asked.asks() && self.comments_wait(cx)) || self.asks_before_ending(asked, cx) {
+        if (asked.asks() && (self.texts_wait(window, cx) || self.comments_wait(cx))) || self.asks_before_ending(asked, cx) {
             return;
         }
         self.note_window(window, cx);
@@ -2642,8 +2666,9 @@ impl Shell {
     pub fn closing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // Where no server holds the panes of this window they end with it, and a person who closes it is asked as `Quit and End All Panes` asks: the first press says what ends and the window
         // stays, the same press again closes it. A window that is always at hand is only hidden, and nothing ends.
-        // Review comments that no prompt has taken go with a window that does not stay at hand: that is asked first, in the same way.
-        if !self.resident && self.comments_wait(cx) {
+        // Review comments that no prompt has taken go with a window that does not stay at hand: that is asked first, in the same way. So does text that was changed in a file and not saved,
+        // which is asked before them.
+        if !self.resident && (self.texts_wait(window, cx) || self.comments_wait(cx)) {
             return false;
         }
         if !self.resident && self.ends_the_panes(cx) && self.asks_before_ending(EndAsked::ByCommand, cx) {

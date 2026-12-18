@@ -1018,6 +1018,11 @@ impl AgentWindow {
     /// Whether the window may go now. The review comments of this window that no prompt has taken are held by it alone and go with it, so a way out that would drop them asks first
     /// (`Workspace::ask_before_dropping_comments`): the first press says how many go and the window stays, the same press again, after the time to read it, goes on.
     pub(in crate::workspace) fn may_go(&mut self, cx: &mut Context<Self>) -> bool {
+        // Text that was changed in a file of this window and not saved goes with it as well, and is asked about first, in the same way (`Workspace::ask_before_dropping_texts`).
+        let texts = self.workspace.read(cx).unsaved_texts();
+        if texts > 0 && !self.workspace.update(cx, |workspace, cx| workspace.ask_before_dropping_texts(texts, None, cx)) {
+            return false;
+        }
         let waiting = self.workspace.read(cx).comments_waiting();
         waiting == 0 || self.workspace.update(cx, |workspace, cx| workspace.ask_before_dropping_comments(waiting, cx))
     }

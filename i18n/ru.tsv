@@ -12076,6 +12076,7 @@ Carry {n} change	Перенести {n} правку	Перенести {n} пр
 Edit here	Править здесь
 # src/workspace/card/preview.rs
 Unsaved changes in {name} are kept. Choose Edit here to go on.	Несохранённые изменения в {name} сохранены. Чтобы продолжить, выберите «Править здесь».
+Discard the unsaved changes in {n} file? Save it first, or do it again to confirm	Отбросить несохранённые изменения в {n} файле? Сначала сохраните его или повторите, чтобы подтвердить	Отбросить несохранённые изменения в {n} файлах? Сначала сохраните их или повторите, чтобы подтвердить	Отбросить несохранённые изменения в {n} файлах? Сначала сохраните их или повторите, чтобы подтвердить
 # src/workspace/card/changes_filter.rs
 Only files	Только файлы
 Changed in this Thread	Изменено в этом Треде

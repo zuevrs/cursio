@@ -52,10 +52,14 @@ mod find;
 mod moved;
 mod crumbs;
 mod edit;
+mod edit_leave;
 mod edit_view;
 pub(super) use edit::Drafts;
 #[cfg(all(test, feature = "offscreen"))]
 mod edit_tests;
+// The ways out of a window over text that was changed and not saved: they ask, show the file, and let the text go only on the second press.
+#[cfg(all(test, feature = "offscreen"))]
+mod edit_leave_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod moved_tests;
 #[cfg(test)]

@@ -492,8 +492,9 @@ impl Workspace {
             Leave::Go => {
                 // The comments are kept by this window alone, and the quit that comes of this restart is told nothing (`update_is_leaving`), so the press that begins it is where they are asked about. The yes
                 // to a program stands while they are, so that the card does not put its own question a second time.
-                let waiting = self.comments_waiting();
-                if waiting == 0 || self.ask_before_dropping_comments(waiting, cx) {
+                // Text that was changed in a file and not saved is kept by this window alone too, and goes with the quit: it is asked about before the comments.
+                let (texts, waiting) = (self.unsaved_texts(), self.comments_waiting());
+                if (texts == 0 || self.ask_before_dropping_texts(texts, None, cx)) && (waiting == 0 || self.ask_before_dropping_comments(waiting, cx)) {
                     return true;
                 }
                 if let Some(inside) = self.update.inside.as_mut() {

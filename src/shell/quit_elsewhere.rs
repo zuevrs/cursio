@@ -49,7 +49,7 @@ impl Shell {
     /// Whether a question was put and the end waits. Where one is, the window comes forward with the keyboard in it, so that the line is read where it stands and the same press again, after the
     /// time to read it, answers it; where none is, the window is not brought forward for an end that asks nothing.
     pub(super) fn asks_for_a_quit_from_elsewhere(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let asks = self.quit_asks(cx);
+        let asks = self.quit_asks(window, cx);
         if asks {
             self.show(window, cx);
         }
