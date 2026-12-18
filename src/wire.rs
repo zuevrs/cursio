@@ -2311,7 +2311,7 @@ mod tests {
         let back: Spawn = serde_json::from_value(serde_json::to_value(&spawn).unwrap()).unwrap();
         assert_eq!(back, spawn);
         assert_eq!(back.program_to_run().map(<[String]>::len), Some(4));
-        // A program that is not a path from the root, and an empty list, are not run: the login shell starts.
+        // A program that is not a path from the root, and an empty list, are no program to run as they are: what the pane is then is for `server_pane_program` to say.
         for words in [vec![], vec!["fish".to_string()], vec![String::new()], vec!["./fish".to_string()], vec!["~/fish".to_string()]] {
             spawn.program = Some(words.clone());
             assert_eq!(spawn.program_to_run(), None, "{words:?}");

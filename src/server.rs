@@ -7160,22 +7160,23 @@ fn spawn_the_shell(cwd: Option<&std::path::Path>, size: Size, extra: &[(&str, St
     if let Some(shell) = TEST_SHELL.with(|shell| shell.borrow().clone()) {
         return pty::spawn_shell(&shell, cwd, size, extra, spec.history_at_once, &crate::shellint::Plan::default());
     }
-    // A program in place of the login shell (`terminal_command`). One that cannot start (it went away since the window looked) is no dead pane: the
-    // login shell starts, as it does for a pane that was asked for no program.
-    if let Some(words) = spec.program_to_run() {
-        // A tab that was opened in a distribution of WSL says its marks as the login shell of a WSL pane does; any other program is started as it was said.
-        let started = match crate::os_shell::wsl::marked(words, spec.shell_integration) {
-            Some(marked) => {
-                let more: Vec<(&str, String)> = extra.iter().cloned().chain(marked.env.iter().map(|(name, value)| (name.as_str(), value.clone()))).collect();
-                pty::spawn_program(&marked.words, cwd, size, &more)
+    // A program in place of the login shell (`terminal_command`) is that program, or a pane that did not start where `pane_program::STRICT` is on (Windows); a pane that was asked for none is the login shell. Where it is off, a program
+    // that cannot start (it went away since the window looked) gives the pane the login shell, as it always did.
+    pane_program::start(
+        spec,
+        pane_program::STRICT,
+        |words| {
+            // A tab that was opened in a distribution of WSL says its marks as the login shell of a WSL pane does; any other program is started as it was said.
+            match crate::os_shell::wsl::marked(words, spec.shell_integration) {
+                Some(marked) => {
+                    let more: Vec<(&str, String)> = extra.iter().cloned().chain(marked.env.iter().map(|(name, value)| (name.as_str(), value.clone()))).collect();
+                    pty::spawn_program(&marked.words, cwd, size, &more)
+                }
+                None => pty::spawn_program(words, cwd, size, extra),
             }
-            None => pty::spawn_program(words, cwd, size, extra),
-        };
-        if let Ok(spawned) = started {
-            return Ok(spawned);
-        }
-    }
-    pty::spawn(cwd, size, extra, spec.history_at_once, spec.shell_integration)
+        },
+        || pty::spawn(cwd, size, extra, spec.history_at_once, spec.shell_integration),
+    )
 }
 
 /// The descriptor of the terminal of a pane, which `procinfo` reads the foreground of. A pane on Windows has none (a console is no file): `procinfo`
@@ -8261,6 +8262,14 @@ mod refusal_words_tests;
 #[cfg(test)]
 #[path = "server_start_folder_tests.rs"]
 mod start_folder_tests;
+
+/// What a pane is that was asked for a program in place of the login shell, and what it is when the program cannot start: a pane that did not start, on Windows, and not the login shell under the program's name.
+#[path = "server_pane_program.rs"]
+mod pane_program;
+
+#[cfg(test)]
+#[path = "server_pane_program_tests.rs"]
+mod pane_program_tests;
 
 /// The order of what a hook says (b458): a report is applied before `tell` returns, so an agent that waits for each of its hooks has no two in
 /// flight and a Stop is never undone by a tool report that comes after it.
