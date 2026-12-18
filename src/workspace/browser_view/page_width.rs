@@ -90,6 +90,8 @@ impl Workspace {
             if !self.native_set_width(chosen) {
                 return;
             }
+            // The width is the tab's look, which the layout keeps with its address (`browser_pages_saved`).
+            self.touch(cx);
         } else {
             self.browser.width = chosen;
         }

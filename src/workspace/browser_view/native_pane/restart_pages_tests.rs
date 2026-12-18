@@ -90,7 +90,7 @@ fn a_page_that_did_not_load_comes_back_as_that_page_and_not_as_nothing(cx: &mut 
 
 #[gpui_kit::test]
 fn addresses_that_are_no_pages_of_the_web_are_not_opened(cx: &mut TestAppContext) {
-    let odd = BrowserPages { urls: vec!["file:///etc/hosts".to_string(), "https://ok.example/".to_string(), "javascript:alert(1)".to_string()], front: 2 };
+    let odd = BrowserPages { urls: vec!["file:///etc/hosts".to_string(), "https://ok.example/".to_string(), "javascript:alert(1)".to_string()], front: 2, ..Default::default() };
     let (_guard, _handle, ws, _) = with_pages_restored(cx, &odd);
     let (urls, front) = urls_of(cx, &ws);
     assert_eq!((urls, front), (vec!["https://ok.example/".to_string()], 0), "only the page of the web is opened, and it is in front");

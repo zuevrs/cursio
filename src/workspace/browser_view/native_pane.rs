@@ -103,6 +103,9 @@ mod tab_switch_tests;
 mod tab_bar_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod sleep_cycles_tests;
+// The zoom and the width of each tab come back with its page when the web view was let go of or the window starts again.
+#[cfg(all(test, feature = "offscreen"))]
+mod sleep_looks_tests;
 // A page of a chosen width stands narrower in its card, and what a click, a pick or a zoom does there.
 #[cfg(all(test, feature = "offscreen"))]
 mod width_tests;
@@ -1311,6 +1314,8 @@ impl Workspace {
         let zoom = if by == 0 { opening } else { model::step_zoom(tab.page.zoom, by) };
         tab.page.zoom = zoom;
         native.host.zoom(current, zoom);
+        // The zoom is the tab's look, which the layout keeps with its address (`browser_pages_saved`).
+        self.touch(cx);
         self.browser_say(model::zoom_words(zoom), Notice::Info, cx);
     }
 

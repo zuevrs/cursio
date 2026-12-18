@@ -27,6 +27,18 @@ fn pages_are_written_as_their_addresses_and_the_place_of_the_one_in_front_and_re
 }
 
 #[test]
+fn the_look_of_each_page_is_written_inside_the_key_and_read_back_and_a_page_with_none_adds_nothing() {
+    let looks = vec![PageLook { zoom: Some(125), width: Some(390) }, PageLook::default()];
+    let state = State { browser_pages: BrowserPages::kept_with(vec!["https://a.example/".to_string(), "https://b.example/".to_string()], looks, 1), ..State::default() };
+    let text = serde_json::to_string(&state).unwrap();
+    assert!(text.contains(r#""browser_pages":{"urls":["https://a.example/","https://b.example/"],"front":1,"looks":[{"zoom":125,"width":390},{}]}"#), "{text}");
+    assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+    // A layout written before the looks has the same key without them, and its pages are plain pages.
+    let older: State = serde_json::from_str(&text.replace(r#","looks":[{"zoom":125,"width":390},{}]"#, "")).unwrap();
+    assert_eq!(older.browser_pages, pages(&["https://a.example/", "https://b.example/"], 1));
+}
+
+#[test]
 fn a_key_of_another_shape_costs_that_key_and_nothing_else() {
     for key in [r#""soon""#, "7", "[1,2]", "null", r#"{"urls":"https://a.example/"}"#, r#"{"front":1}"#, r#"{"urls":[]}"#, r#"{"urls":[3,null]}"#] {
         let layout = format!(r#"{{"server_id":7,"active":0,"tabs":[],"browser_pages":{key}}}"#);

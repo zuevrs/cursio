@@ -135,7 +135,7 @@ fn a_web_view_out_of_view_is_let_go_of_at_once_where_no_wait_is_asked_and_its_pa
     assert!(!held(cx, &ws), "the web view is gone");
     assert_eq!(
         asleep(cx, &ws),
-        Some(SleepingPages { urls: vec![FIRST.to_string(), SECOND.to_string(), THIRD.to_string()], front: 1 }),
+        Some(SleepingPages { urls: vec![FIRST.to_string(), SECOND.to_string(), THIRD.to_string()], front: 1, ..Default::default() }),
         "the pages are kept as addresses, in the order of the tabs, and the place of the one that was in front"
     );
     assert!(!sleeps(cx, &ws, Duration::ZERO, now), "there is no web view to let go of the second time");
@@ -197,7 +197,7 @@ fn a_browser_that_held_only_blank_tabs_comes_back_with_one_blank_tab(cx: &mut Te
     cx.update(|cx| ws.update(cx, |ws, cx| ws.native_page_said(1, model::Change::Url(String::new()), cx)));
     browser_in_front(cx, &ws, false);
     assert!(sleeps(cx, &ws, Duration::ZERO, Instant::now()), "the web view goes all the same");
-    assert_eq!(asleep(cx, &ws), Some(SleepingPages { urls: Vec::new(), front: 0 }), "a blank tab has no page to open again, but the web view was let go of");
+    assert_eq!(asleep(cx, &ws), Some(SleepingPages::default()), "a blank tab has no page to open again, but the web view was let go of");
 
     browser_in_front(cx, &ws, true);
     let told = Rc::new(Told::default());
@@ -255,7 +255,7 @@ fn an_address_typed_while_the_web_view_is_let_go_of_takes_the_place_of_the_page_
     assert!(!held(cx, &ws), "the web view is made by the frame that draws the Browser, and not by an address");
     assert_eq!(
         asleep(cx, &ws),
-        Some(SleepingPages { urls: vec![FIRST.to_string(), OPENED.to_string(), THIRD.to_string()], front: 1 }),
+        Some(SleepingPages { urls: vec![FIRST.to_string(), OPENED.to_string(), THIRD.to_string()], front: 1, ..Default::default() }),
         "the address took the place of the page that was in front"
     );
 
@@ -282,7 +282,7 @@ fn a_link_opened_while_the_web_view_is_let_go_of_is_a_page_after_the_others_and_
     assert!(!held(cx, &ws), "the web view is made by the frame that draws the Browser, and not by an address");
     assert_eq!(
         asleep(cx, &ws),
-        Some(SleepingPages { urls: vec![FIRST.to_string(), SECOND.to_string(), THIRD.to_string(), OPENED.to_string()], front: 3 }),
+        Some(SleepingPages { urls: vec![FIRST.to_string(), SECOND.to_string(), THIRD.to_string(), OPENED.to_string()], front: 3, ..Default::default() }),
         "the link is a page of its own, and the one in front is kept"
     );
 
@@ -304,7 +304,7 @@ fn a_link_to_a_page_that_was_open_when_the_web_view_was_let_go_of_brings_that_pa
     handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.browser_navigate_url(THIRD.to_string(), By::Link, window, cx))).expect("the window is open");
     assert_eq!(
         asleep(cx, &ws),
-        Some(SleepingPages { urls: vec![FIRST.to_string(), SECOND.to_string(), THIRD.to_string()], front: 2 }),
+        Some(SleepingPages { urls: vec![FIRST.to_string(), SECOND.to_string(), THIRD.to_string()], front: 2, ..Default::default() }),
         "no page is added: the one that shows the address is the one in front"
     );
 }
@@ -325,7 +325,7 @@ fn the_first_address_of_a_window_that_never_drew_the_browser_is_the_first_page_o
         })
         .expect("the window is open");
     assert!(cx.update(|cx| ws.read(cx).browser.pending.is_none()), "nothing was kept for the browser of the pictures to open: it was, and the pane stood on a blank page");
-    assert_eq!(asleep(cx, &ws), Some(SleepingPages { urls: vec![OPENED.to_string()], front: 0 }), "the address waits for the web view as the one page of it");
+    assert_eq!(asleep(cx, &ws), Some(SleepingPages { urls: vec![OPENED.to_string()], front: 0, ..Default::default() }), "the address waits for the web view as the one page of it");
 
     let told = Rc::new(Told::default());
     made_again(cx, handle, &ws, &told);

@@ -10369,6 +10369,9 @@ mod layout_writer;
 // The person's pages that the Browser had open, which a restart opens again (`State::browser_pages`).
 mod browser_pages;
 pub use browser_pages::BrowserPages;
+// How each page was looked at is read by the window's Browser, which a headless build has not.
+#[allow(unused_imports)]
+pub use browser_pages::PageLook;
 #[cfg(test)]
 mod layout_writer_tests;
 
@@ -11568,7 +11571,7 @@ mod tests {
             list_sections: vec!["Review".into(), "Later".into()],
             computers_folded: vec!["devbox".into(), "studio".into()],
             browsers: vec![2],
-            browser_pages: Some(BrowserPages { urls: vec!["https://example.com/".into(), "http://127.0.0.1:8939/".into()], front: 1 }),
+            browser_pages: Some(BrowserPages { urls: vec!["https://example.com/".into(), "http://127.0.0.1:8939/".into()], front: 1, ..Default::default() }),
             unstarted: vec![5, 6],
             key_runs_allowed: vec!["~/bin/thing".into()],
             trusted_link_schemes: vec!["vscode".into(), "slack".into()],

@@ -8,7 +8,7 @@
 //! how far back its history went, a sound that was playing) goes with the view; the person's logins live in a store of their own and stay.
 
 use super::*;
-use crate::config::BrowserPages;
+use crate::config::{BrowserPages, PageLook};
 use crate::workspace::memory_notice::SleepingPages;
 
 /// One line for the window's log, for whoever reads it to see what the window did about the system's word; the person is shown none of it.
@@ -47,12 +47,15 @@ impl Workspace {
         true
     }
 
-    /// The pages that the web view holds, as they would be opened again: the addresses of the tabs that have a page of the web, in the order of the tabs, and the place among them of the tab
-    /// in front (the last of them where the tab in front has none). No addresses where no tab has a page: a blank tab opens as a blank tab, which a new web view makes by itself, but that the
-    /// web view was let go of is kept all the same (`native_asleep_takes`). None where there is no web view.
+    /// The pages that the web view holds, as they would be opened again: the addresses of the tabs that have a page of the web, in the order of the tabs, the place among them of the tab
+    /// in front (the last of them where the tab in front has none), and how each tab was looked at, its zoom and its width, which are the tab's own and are not in the address. No addresses
+    /// where no tab has a page: a blank tab opens as a blank tab, which a new web view makes by itself, but that the web view was let go of is kept all the same (`native_asleep_takes`).
+    /// None where there is no web view.
     fn native_pages_to_keep(&self) -> Option<SleepingPages> {
         let native = self.browser.native.as_ref()?;
+        let opening = model::opening_zoom(self.config.browser_zoom);
         let mut urls = Vec::new();
+        let mut looks = Vec::new();
         let mut front = None;
         for tab in &native.tabs {
             if !model::allowed_page(&tab.page.url) {
@@ -62,9 +65,14 @@ impl Workspace {
                 front = Some(urls.len());
             }
             urls.push(tab.page.url.clone());
+            // A zoom that is the one pages open at is no look of this page: it follows the file if the person changes it, as a page that was never zoomed does.
+            looks.push(PageLook { zoom: ((tab.page.zoom - opening).abs() > 0.001).then(|| model::percent(tab.page.zoom)), width: tab.width.css() });
         }
         let front = front.unwrap_or(urls.len().saturating_sub(1));
-        Some(SleepingPages { front, urls })
+        if looks.iter().all(PageLook::is_plain) {
+            looks.clear();
+        }
+        Some(SleepingPages { front, urls, looks })
     }
 
     /// The pages that the Browser holds open, for the layout (`State::browser_pages`), so that a restart opens them again: the addresses of the tabs that have a page of the web, in their order,
@@ -75,7 +83,7 @@ impl Workspace {
             return None;
         }
         let held = self.native_pages_to_keep().filter(|held| !held.urls.is_empty()).or_else(|| self.giving.pages_asleep.clone())?;
-        BrowserPages::kept(held.urls, held.front)
+        BrowserPages::kept_with(held.urls, held.looks, held.front)
     }
 
     /// The pages that a layout kept are the Browser's again: they wait where the pages of a web view that was let go of wait, and the frame that makes the web view opens them (`native_wake_pages`),
@@ -87,6 +95,7 @@ impl Workspace {
             return;
         }
         let mut urls = Vec::new();
+        let mut looks = Vec::new();
         let mut front = None;
         for (place, url) in saved.urls.iter().enumerate() {
             if !model::allowed_page(url) {
@@ -96,12 +105,17 @@ impl Workspace {
                 front = Some(urls.len());
             }
             urls.push(url.clone());
+            // A page that is left out takes its look with it: the look of the page after it is its own.
+            looks.push(saved.looks.get(place).copied().unwrap_or_default());
         }
         if urls.is_empty() {
             return;
         }
         let front = front.unwrap_or(urls.len() - 1);
-        self.giving.pages_asleep = Some(SleepingPages { urls, front });
+        if looks.iter().all(PageLook::is_plain) {
+            looks.clear();
+        }
+        self.giving.pages_asleep = Some(SleepingPages { urls, front, looks });
     }
 
     /// An address is to be opened in the person's pages while the web view is let go of (a link of a Thread, a port, a menu: `browser_navigate_url` asks this before it looks at whether there are
@@ -115,40 +129,46 @@ impl Workspace {
         if self.browser.native.is_some() || self.browser.native_failed || !wanted {
             return false;
         }
-        let asleep = self.giving.pages_asleep.get_or_insert_with(|| SleepingPages { front: 0, urls: Vec::new() });
+        let asleep = self.giving.pages_asleep.get_or_insert_with(SleepingPages::default);
         if by == By::Link {
             match asleep.urls.iter().position(|kept| same_address(kept, url)) {
                 Some(at) => asleep.front = at,
                 None => {
-                    asleep.urls.push(url.to_string());
+                    asleep.push(url.to_string());
                     asleep.front = asleep.urls.len() - 1;
                 }
             }
             return true;
         }
+        // A typed address takes the place of the page in front and the tab keeps its look, as the tab of a web view does (`native_navigate`).
         let front = asleep.front;
         if front < asleep.urls.len() {
             asleep.urls[front] = url.to_string();
         } else {
-            asleep.urls.push(url.to_string());
+            asleep.push(url.to_string());
             asleep.front = asleep.urls.len() - 1;
         }
         true
     }
 
     /// A web view that was made after one was let go of for want of memory (`native_begin` calls it, with the blank tab that a new view starts with): the pages that the old one held are
-    /// opened, in the order they had, the one that was in front is selected, and the blank tab goes, as the person's tabs are not to have one that they never opened.
+    /// opened, in the order they had, each with the zoom and the width that its tab had (a look is the tab's own: another tab does not take it), the one that was in front is selected, and the
+    /// blank tab goes, as the person's tabs are not to have one that they never opened.
     pub(in crate::workspace) fn native_wake_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(SleepingPages { urls, front }) = self.giving.pages_asleep.take() else { return };
+        let Some(SleepingPages { urls, front, looks }) = self.giving.pages_asleep.take() else { return };
         let Some(blank) = self.browser.native.as_ref().and_then(|native| native.tabs.first().map(|tab| tab.id)) else { return };
         let mut opened = Vec::new();
-        for url in urls {
+        for (place, url) in urls.into_iter().enumerate() {
             let held = self.browser.native.as_ref().map_or(0, |native| native.tabs.len());
             self.native_open_tab(Some(url), window, cx);
             let Some(native) = self.browser.native.as_ref() else { return };
             // A page that the host would not open is not a tab (`native_open_tab` says so to the person).
             if native.tabs.len() > held {
-                opened.push(native.current);
+                let id = native.current;
+                opened.push(id);
+                if let Some(look) = looks.get(place).copied() {
+                    self.native_give_look(id, look);
+                }
             }
         }
         if opened.is_empty() {
@@ -159,5 +179,22 @@ impl Workspace {
         }
         self.native_close_tab(blank, window, cx);
         log(&format!("browser: the pages that were let go of for want of memory are opened again, {} of them", opened.len()));
+    }
+
+    /// The tab `id` that was made again takes the look its page had (`SleepingPages::looks`): the zoom is told to the web view as a step of it is, and the width is the tab's own, as when
+    /// it was chosen. A page that had none of either keeps what a new page has.
+    fn native_give_look(&mut self, id: TabId, look: PageLook) {
+        let Some(native) = self.browser.native.as_mut() else { return };
+        let Some(tab) = native.tabs.iter_mut().find(|tab| tab.id == id) else { return };
+        if let Some(percent) = look.zoom {
+            let zoom = model::opening_zoom(percent);
+            if (zoom - tab.page.zoom).abs() > 0.001 {
+                tab.page.zoom = zoom;
+                native.host.zoom(id, zoom);
+            }
+        }
+        if let Some(css) = look.width {
+            tab.width = crate::browser::native::width::PageWidth::chosen(css);
+        }
     }
 }

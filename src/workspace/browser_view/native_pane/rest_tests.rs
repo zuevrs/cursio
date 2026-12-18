@@ -39,7 +39,7 @@ fn a_browser_out_of_sight_for_ten_minutes_lets_its_web_view_go_and_the_next_draw
     assert!(!held(cx, &ws), "the web view is gone, and the programs that the system started for it with it");
     assert_eq!(
         asleep(cx, &ws),
-        Some(SleepingPages { urls: vec![FIRST.to_string(), SECOND.to_string(), THIRD.to_string()], front: 1 }),
+        Some(SleepingPages { urls: vec![FIRST.to_string(), SECOND.to_string(), THIRD.to_string()], front: 1, ..Default::default() }),
         "the pages are kept as addresses, in the order of the tabs, and the place of the one that was in front"
     );
     assert!(layered(cx, &ws), "the window is still laid out for the pages");

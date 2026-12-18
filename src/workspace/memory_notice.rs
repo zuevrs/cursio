@@ -15,12 +15,24 @@
 use super::*;
 use crate::memory::{self, GiveBackSoon, pressure::Pressure};
 
-/// The pages that the system's web view held when it was let go of for want of memory: the addresses of the tabs that had a page, in the order of the tabs, and the place among them of the
-/// one that was in front. The Browser opens them again where it next makes its web view (`native_wake_pages`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The pages that the system's web view held when it was let go of for want of memory: the addresses of the tabs that had a page, in the order of the tabs, the place among them of the
+/// one that was in front, and how each tab was looked at (its zoom and its width). The Browser opens them again where it next makes its web view (`native_wake_pages`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in crate::workspace) struct SleepingPages {
     pub(in crate::workspace) urls: Vec<String>,
     pub(in crate::workspace) front: usize,
+    /// The look of each page, one for each address and in the same order; none at all where no tab was zoomed or narrowed.
+    pub(in crate::workspace) looks: Vec<crate::config::PageLook>,
+}
+
+impl SleepingPages {
+    /// A page at `url` after the others, with the look that a new page has.
+    pub(in crate::workspace) fn push(&mut self, url: String) {
+        self.urls.push(url);
+        if !self.looks.is_empty() {
+            self.looks.push(crate::config::PageLook::default());
+        }
+    }
 }
 
 /// What the window keeps for giving memory back.

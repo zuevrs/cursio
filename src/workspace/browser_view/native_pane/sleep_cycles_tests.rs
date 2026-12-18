@@ -63,7 +63,7 @@ fn a_web_view_let_go_of_and_made_again_over_and_over_leaves_one_host_and_a_view_
     for round in 1..=6 {
         browser_in_front(cx, &ws, false);
         assert!(short_of_memory(cx, &ws), "round {round}: the web view of a Browser that nobody sees is let go of");
-        assert_eq!(asleep(cx, &ws), Some(SleepingPages { urls: pages(), front: 1 }), "round {round}: the pages are kept as addresses, with the place of the one in front");
+        assert_eq!(asleep(cx, &ws), Some(SleepingPages { urls: pages(), front: 1, ..Default::default() }), "round {round}: the pages are kept as addresses, with the place of the one in front");
         assert_eq!(at(cx, &ws).0, SECOND, "round {round}: the Browser keeps the address of its page while the pages are away");
         frames(cx, handle);
         assert!(host.ended(), "round {round}: nothing of the window holds the host that was let go of");
