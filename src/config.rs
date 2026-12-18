@@ -9157,8 +9157,8 @@ pub fn viewed_weight(folder: &str, path: &str) -> usize {
     WRITTEN_ROUND + written(folder) + written(path)
 }
 
-/// Where the window was, in points on the screen: counted from the corner of the desktop on Windows, and from the corner of the screen that the window is on on a Mac, as each
-/// system counts the place of a window that it is asked to open at.
+/// Where the window was, in points on the screen: counted from the corner of the desktop on Windows (less what a task bar at the top or at the left takes of the display, `placement_screens`), and from the corner of the screen
+/// that the window is on on a Mac, as each system counts the place of a window that it is asked to open at.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub struct WindowState {
     pub x: f32,
@@ -9174,6 +9174,15 @@ pub struct WindowState {
 
 /// A screen: where it starts and how big it is.
 pub type Screen = (f32, f32, f32, f32);
+
+/// The screens that `WindowState::placed` is given for the displays there are, from the whole of each display and what is left of it for windows (what the menu bar, the Dock or the task bar leaves), both in
+/// points. A Mac counts the place of a window against what is left, so that is its screen. A Windows window is kept and opened by its placement, which the system counts from the corner of what is left and not
+/// from the corner of the desktop: a task bar at the top or at the left moves what is left down or to the right, and the zero of every place with it, so a window that sits against the top left of what is left is
+/// at the corner of its display in the place that is kept. The screen there starts where its display does and is as wide and as high as what is left. A task bar at the foot or at the right moves nothing, and
+/// the two are then the same.
+pub fn placement_screens(displays: &[(Screen, Screen)], windows: bool) -> Vec<Screen> {
+    displays.iter().map(|&(whole, work)| if windows { (whole.0, whole.1, work.2, work.3) } else { work }).collect()
+}
 
 impl WindowState {
     /// The window as it comes back, against the work area of each screen there is now (what the menu bar, the Dock or the task bar leaves) and the index of

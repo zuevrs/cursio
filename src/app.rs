@@ -621,7 +621,8 @@ fn saved_place(state: &State, persistent: bool, cx: &gpui_kit::App) -> Option<Sa
 /// `window` put on the screens that there are now, against the work area of each one (what the menu bar, the Dock or the task bar leave), with the main one named: whole on the screen
 /// it was on, whole in the middle of the main one when that screen is gone (`WindowState::placed`). The screen it is put on is given back, because the system is told it with the place:
 /// a Mac counts a place from the corner of the screen it is to open on and opens it on the main screen where none is said, and Windows checks a place against the main screen alone
-/// unless it is told which one the place is on. The Settings window is put by this as well, so that it comes back to the screen it was left on.
+/// unless it is told which one the place is on. The Settings window is put by this as well, so that it comes back to the screen it was left on. A Windows place is kept and given back in the system's own
+/// count, from the corner of the work area of the display, so the screens are counted so too: with a task bar at the top or at the left the window comes back to the very place it was kept at.
 pub(crate) fn place_on_screens(window: config::WindowState, least: (f32, f32), cx: &gpui_kit::App) -> Option<(Bounds<gpui_kit::Pixels>, Option<gpui_kit::DisplayId>)> {
     // A screen that is asleep is missing from the list of the active ones; the main one is still there to be asked.
     let mut displays = cx.displays();
@@ -632,13 +633,10 @@ pub(crate) fn place_on_screens(window: config::WindowState, least: (f32, f32), c
         .primary_display()
         .and_then(|main| displays.iter().position(|display| display.id() == main.id()))
         .unwrap_or(0);
-    let screens: Vec<config::Screen> = displays
-        .iter()
-        .map(|display| {
-            let area = display.visible_bounds();
-            (f32::from(area.origin.x), f32::from(area.origin.y), f32::from(area.size.width), f32::from(area.size.height))
-        })
-        .collect();
+    let screen_of = |area: Bounds<gpui_kit::Pixels>| (f32::from(area.origin.x), f32::from(area.origin.y), f32::from(area.size.width), f32::from(area.size.height));
+    let areas: Vec<(config::Screen, config::Screen)> = displays.iter().map(|display| (screen_of(display.bounds()), screen_of(display.visible_bounds()))).collect();
+    // The place of a Windows window is counted from the corner of the work area, not of the desktop (`config::placement_screens`).
+    let screens = config::placement_screens(&areas, cfg!(windows));
     let (placed, on) = window.placed(&screens, main, least)?;
     Some((Bounds::new(point(px(placed.x), px(placed.y)), size(px(placed.width), px(placed.height))), displays.get(on).map(|display| display.id())))
 }

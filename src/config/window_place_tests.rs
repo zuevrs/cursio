@@ -1,7 +1,8 @@
 //! Where a window that was saved comes back (`WindowState::placed`): on its own screen when that screen is still there, whole inside the part
 //! of it that the menu bar, the Dock or the task bar leaves; on the main screen, whole and in the middle, when its screen was unplugged; cut to the screen when it was bigger than
 //! the screen; and a window that was maximized stays maximized, with the place it returns to when it is made normal kept as it was. The file says
-//! `maximized` only when it is true, so what a Mac writes is what it wrote before and a file from before reads as a window that is not maximized. The screens of a Mac are the last
+//! `maximized` only when it is true, so what a Mac writes is what it wrote before and a file from before reads as a window that is not maximized. The screens of Windows come before the last tests: the system
+//! counts the place of a window from the corner of the work area of its display (`placement_screens`), so a task bar at the top or at the left moves the zero of every place. The screens of a Mac are the last
 //! of the tests: each is counted from its own corner, so they lie over each other.
 
 use super::*;
@@ -298,6 +299,87 @@ fn a_window_that_is_restored_again_and_again_stays_where_the_second_restart_put_
             }
         }
     }
+}
+
+// Screens as Windows says them. The place that the system keeps of a window is counted from the corner of the work area of its display and not from the corner of the desktop, so with the task bar at the top or at
+// the left every place is that much nearer the corner than the pixels are: `placement_screens` gives the screens in that count, and a window comes back to the very place it was kept at.
+/// A display of 1920 by 1080 points with the task bar along each edge in turn: the edge, the display as a whole and what the task bar leaves of it, all in the points of the desktop.
+const WITH_TASK_BAR: [(&str, Screen, Screen); 4] = [
+    ("foot", (0.0, 0.0, 1920.0, 1080.0), (0.0, 0.0, 1920.0, 1040.0)),
+    ("top", (0.0, 0.0, 1920.0, 1080.0), (0.0, 40.0, 1920.0, 1040.0)),
+    ("left", (0.0, 0.0, 1920.0, 1080.0), (48.0, 0.0, 1872.0, 1080.0)),
+    ("right", (0.0, 0.0, 1920.0, 1080.0), (0.0, 0.0, 1872.0, 1080.0)),
+];
+
+/// Where the system puts a window that is opened at the place `back` of a display, on the desktop: the place is counted from the corner of what the task bar leaves of the display, which is `work` against the display `whole`.
+fn on_the_desktop(back: WindowState, whole: Screen, work: Screen) -> WindowState {
+    WindowState { x: back.x + (work.0 - whole.0), y: back.y + (work.1 - whole.1), ..back }
+}
+
+#[test]
+fn the_screens_of_windows_start_where_the_display_does_and_those_of_a_mac_are_what_is_left_of_it() {
+    for (edge, whole, work) in WITH_TASK_BAR {
+        assert_eq!(placement_screens(&[(whole, work)], true), [(whole.0, whole.1, work.2, work.3)], "{edge}: from the corner of the display, as big as what is left");
+        assert_eq!(placement_screens(&[(whole, work)], false), [work], "{edge}: a Mac counts against what is left");
+    }
+    // A monitor at the left of the main one and higher than it, with the task bar along its top: its corner is negative both ways, and its screen is as high as what is left.
+    let at_the_left = ((-2560.0, -400.0, 2560.0, 1400.0), (-2560.0, -360.0, 2560.0, 1360.0));
+    let main = (WITH_TASK_BAR[1].1, WITH_TASK_BAR[1].2);
+    assert_eq!(placement_screens(&[main, at_the_left], true), [(0.0, 0.0, 1920.0, 1040.0), (-2560.0, -400.0, 2560.0, 1360.0)]);
+    assert_eq!(placement_screens(&[main, at_the_left], false), [main.1, at_the_left.1]);
+    assert!(placement_screens(&[], true).is_empty());
+}
+
+#[test]
+fn a_window_that_was_whole_in_what_the_task_bar_leaves_comes_back_to_the_very_place_it_was_kept_at() {
+    let (width, height) = (900.0, 600.0);
+    for (edge, whole, work) in WITH_TASK_BAR {
+        let screens = placement_screens(&[(whole, work)], true);
+        let (_, _, wide, high) = screens[0];
+        // Against each corner of what is left, and in the middle of it: the places that the system keeps for these are counted from the corner of the display.
+        for (x, y) in [(0.0, 0.0), (wide - width, 0.0), (0.0, high - height), (wide - width, high - height), (300.0, 200.0)] {
+            let kept = at(x, y, width, height);
+            assert_eq!(kept.placed(&screens, 0, SMALLEST), Some((kept, 0)), "{edge}: kept at {x}, {y}");
+            assert_whole(on_the_desktop(kept, whole, work), work);
+        }
+    }
+}
+
+#[test]
+fn a_window_that_is_too_big_or_hangs_out_or_has_no_screen_left_comes_back_whole_in_what_the_task_bar_leaves() {
+    for (edge, whole, work) in WITH_TASK_BAR {
+        let screens = placement_screens(&[(whole, work)], true);
+        for kept in [
+            // Bigger than the display.
+            at(0.0, 0.0, 5000.0, 3000.0),
+            // Out at the right and at the foot, and out at the left and at the top.
+            at(1500.0, 800.0, 1200.0, 900.0),
+            at(-300.0, -200.0, 1200.0, 900.0),
+            // Where a monitor that was unplugged had been.
+            at(-2600.0, 100.0, 1200.0, 800.0),
+        ] {
+            let (back, on) = kept.placed(&screens, 0, SMALLEST).expect("a place, since a screen is there");
+            assert_eq!(on, 0, "{edge}: {kept:?}");
+            assert_whole(back, screens[0]);
+            assert_whole(on_the_desktop(back, whole, work), work);
+        }
+    }
+}
+
+#[test]
+fn a_window_kept_on_a_monitor_at_the_left_that_is_unplugged_comes_back_whole_on_the_main_display_with_its_task_bar_at_the_top() {
+    let main = (WITH_TASK_BAR[1].1, WITH_TASK_BAR[1].2);
+    let at_the_left = ((-2560.0, -400.0, 2560.0, 1440.0), (-2560.0, -400.0, 2560.0, 1440.0));
+    let kept = at(-2400.0, -300.0, 1200.0, 800.0);
+    // With both there it comes back to the one at the left.
+    let both = placement_screens(&[main, at_the_left], true);
+    assert_eq!(kept.placed(&both, 0, SMALLEST), Some((kept, 1)));
+    // With that one gone it is whole in the middle of what is left of the main display, and on the desktop under its task bar, not over it.
+    let alone = placement_screens(&[main], true);
+    let (back, on) = kept.placed(&alone, 0, SMALLEST).expect("a place, since a screen is there");
+    assert_eq!((rect(back), on), ((360.0, 120.0, 1200.0, 800.0), 0));
+    assert_eq!(rect(on_the_desktop(back, main.0, main.1)), (360.0, 160.0, 1200.0, 800.0));
+    assert_whole(on_the_desktop(back, main.0, main.1), main.1);
 }
 
 // Screens as a Mac says them. Each one is counted from its own corner, so they all start at the origin and lie over each other, and the work area of each leaves out its menu bar and its
