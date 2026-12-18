@@ -29,6 +29,9 @@ fn computer(name: &str) -> Arc<Far> {
 
 #[gpui_kit::test]
 fn the_search_of_the_text_opens_a_file_of_a_computer_at_its_line_and_a_path_of_a_pane_opens_nothing_there(cx: &mut TestAppContext) {
+    // The far end runs on a thread of its own and wakes the window's task from it, which the test platform's scheduler calls "not deterministic" unless it is told that a real thread is meant to be in
+    // this test.
+    cx.executor().allow_parking();
     let scratch = Scratch::new("found-line-computer");
     let root = scratch.create().to_path_buf();
     std::fs::create_dir_all(root.join("src")).unwrap();

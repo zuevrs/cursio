@@ -1,7 +1,7 @@
 //! The file that is open in the viewer is the file as it is now (`preview_follow`, `b225`), in a window of GPUI's test platform over a real folder: what
 //! an agent or an editor writes to it comes into view without opening it again, a file that is taken away says so in the words of a file that cannot be
 //! read, and the lines that were picked stay while the file still has them. A file that was not written to is not read again, and nothing is read for
-//! every frame.
+//! every frame. What is true of a picture that is open is in `picture_follow_tests`.
 
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -36,6 +36,13 @@ impl Drop for Folder {
 /// The file written, and dated `second` seconds into a day long ago, so that two writes in one test never have the one time.
 pub(super) fn write(path: &Path, text: &str, second: u64) {
     fs::write(path, text).unwrap();
+    let file = fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + second)).unwrap();
+}
+
+/// A picture that GPUI decodes, `width` by `height` pixels, written to `path` and dated as `write` dates a file.
+pub(super) fn write_picture(path: &Path, width: u32, height: u32, second: u64) {
+    image::RgbaImage::from_fn(width, height, |x, y| image::Rgba([(x * 40) as u8, (y * 40) as u8, 90, 255])).save_with_format(path, image::ImageFormat::Png).unwrap();
     let file = fs::File::options().write(true).open(path).unwrap();
     file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + second)).unwrap();
 }
@@ -197,15 +204,17 @@ fn the_lines_that_were_picked_stay_while_the_file_still_has_them(cx: &mut TestAp
     assert!(picked(cx).is_none(), "the file has no line 4 now, so there is nothing picked");
 }
 
+// Mended to the new fact: the file of this test is a picture that begins as one does, written twice. A text named `a.png` is the card of a file that is not a picture (`picture_card_tests`), and a
+// picture that is written to is asked what it is again (`picture_follow_tests`).
 #[gpui_kit::test]
 fn a_picture_is_left_as_it_is(cx: &mut TestAppContext) {
     let folder = Folder::new("picture");
     let path = folder.file("a.png");
-    write(&path, "not really a picture", 1);
+    write_picture(&path, 6, 4, 1);
     let opened = open(cx, &folder.0);
     show(cx, &opened, &path);
     assert_eq!(said(cx, &opened), "image");
-    write(&path, "not a picture at all, and longer than it was", 2);
+    write_picture(&path, 9, 5, 2);
     later(cx, 3);
     frames(cx, &opened);
     assert_eq!(said(cx, &opened), "image", "a picture is drawn from its file by the window, and is not read as text");

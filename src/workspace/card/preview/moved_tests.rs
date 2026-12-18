@@ -8,19 +8,19 @@ use gpui_kit::TestAppContext;
 use std::fs;
 
 /// What git says of the folder once `from` was moved to `to`: the old name is gone and the new one is new to it.
-fn git_says_moved(cx: &mut TestAppContext, opened: &Opened, from: &str, to: &str, mark: files::Mark) {
+pub(super) fn git_says_moved(cx: &mut TestAppContext, opened: &Opened, from: &str, to: &str, mark: files::Mark) {
     opened.2.update(cx, |ws, _| {
         ws.files.tree.as_mut().expect("the window has a tree").set_changes(vec![Change { path: from.to_string(), mark: files::Mark::Deleted, from: None }, Change { path: to.to_string(), mark, from: None }]);
     });
 }
 
 /// The window follows the folder it is in already, so that the first frame does not make a tree of its own for that folder in the place of the tree of the test, which is where what git says is put.
-fn keep_the_tree(cx: &mut TestAppContext, opened: &Opened) {
+pub(super) fn keep_the_tree(cx: &mut TestAppContext, opened: &Opened) {
     opened.2.update(cx, |ws, cx| ws.files.following = ws.current_directory(cx));
 }
 
 /// Where the viewer says the file is: its whole path and its path from the root of the project.
-fn at(cx: &mut TestAppContext, opened: &Opened) -> Option<(PathBuf, String)> {
+pub(super) fn at(cx: &mut TestAppContext, opened: &Opened) -> Option<(PathBuf, String)> {
     opened.2.read_with(cx, |ws, _| ws.files.card.preview.as_ref().map(|preview| (preview.path.clone(), preview.rel.clone())))
 }
 

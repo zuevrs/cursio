@@ -73,6 +73,8 @@ mod strip_beside_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod follow_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod picture_follow_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod table_tests;
 #[cfg(all(test, feature = "offscreen", target_os = "macos"))]
 mod pages_tests;
@@ -234,6 +236,17 @@ enum Looks {
     NotPicture,
 }
 
+impl Looks {
+    /// What the viewer shows of a file that the disk says is this.
+    fn shown(self) -> Shown {
+        match self {
+            Looks::Drawn => Shown::Image,
+            Looks::Card => Shown::Binary,
+            Looks::NotPicture => Shown::NotPicture,
+        }
+    }
+}
+
 /// How many bytes a picture has, for the line under it, and what it is (`Looks`): a file named as a picture that is a pipe, is far too big or begins with what no picture does is a card, and is not handed to
 /// the loader of pictures, which reads a file whole and makes an empty box of what it cannot decode. Asked of the disk on a thread of its own and waited for a moment (`stuck_disk`) because a click asks it: a
 /// picture that cannot be read, or that is in a folder that does not answer, has no size to say and is drawn as it was. `ask` is the question, given so that a test can hold it.
@@ -256,11 +269,61 @@ fn picture_on_disk(path: &Path) -> (u64, Looks) {
     (meta.len(), looks)
 }
 
+/// `picture_facts_by` over the disk, and the stamp that the file had just before the disk was asked: what `preview_follow` compares to tell that the picture was written to since it was drawn (there is no read of
+/// it here to take a stamp from). The stamp is taken first, so that a write in between is seen by the next look and not lost. It is none for a file that is not there and for a disk that did not answer in time.
+fn picture_facts_stamped(path: &Path) -> ((u64, Looks), Option<Stamp>) {
+    let told = Arc::new(std::sync::Mutex::new(None));
+    let facts = picture_facts_by(path, {
+        let told = told.clone();
+        move |asked| {
+            if let Ok(mut told) = told.lock() {
+                *told = stamp_of(asked);
+            }
+            picture_on_disk(asked)
+        }
+    });
+    let stamp = told.lock().ok().and_then(|told| *told);
+    (facts, stamp)
+}
+
+/// What the viewer shows of a picture's file as the disk has it now, for `preview_follow` (out of the way of the window): what the file is (`picture_on_disk`), or the words of a file that cannot be read where
+/// it is not there, as the look at a text says them. `stamp` is what `stamp_of` said of it just before.
+fn picture_read(path: &Path, stamp: Option<Stamp>) -> Result<(u64, Shown), String> {
+    if stamp.is_none()
+        && let Err(error) = std::fs::metadata(path)
+    {
+        return Err(tr_f!("It cannot be read: {why}.", why = crate::io_words::why(&error)));
+    }
+    let (size, looks) = picture_on_disk(path);
+    Ok((size, looks.shown()))
+}
+
+/// What each picture that the viewer drew was when it was last looked at, the oldest first, for as long as the window runs: a picture that was written to while another file was open is drawn from what it is
+/// then when it is opened again, and not from what the cache holds, which keeps a picture by the name of its file and does not look at the file again (`picture_cache::forget`).
+#[derive(Default)]
+pub(super) struct Seen(Vec<(PathBuf, Option<Stamp>)>);
+
+/// How many pictures keep what they were when they were last looked at.
+const MOST_SEEN: usize = 32;
+
+impl Seen {
+    /// Notes what the picture at `path` is now, and says whether it is not what it was when it was last noted. A picture that was not noted before is not said to have changed: nothing tells what the
+    /// cache holds of it.
+    fn note(&mut self, path: &Path, now: Option<Stamp>) -> bool {
+        let before = self.0.iter().position(|(kept, _)| kept == path).map(|at| self.0.remove(at).1);
+        self.0.push((path.to_path_buf(), now));
+        if self.0.len() > MOST_SEEN {
+            self.0.remove(0);
+        }
+        before.is_some_and(|before| before != now)
+    }
+}
+
 /// What the viewer keeps to tell that the file has been written to since it was read (`preview_follow`).
 struct Follow {
     /// The file's path from the root of the project, as it was read.
     rel: String,
-    /// Its stamp from just before it was read: none when it was not there.
+    /// Its stamp from just before it was read (or, for a picture, just before the disk was asked what it is): none when it was not there.
     stamp: Option<Stamp>,
     /// The stamp it had when it was last there, kept while it is gone: a file that was only moved keeps its size and the time it was written, which is how it is told from the others (`moved`).
     lost: Option<Stamp>,
@@ -270,11 +333,19 @@ struct Follow {
     looking: Option<Task<()>>,
     /// The folder was heard to change while that look was going on: it is looked at once more when it is over.
     stale: bool,
+    /// The file is a picture that the window draws from its file: a look at it asks the disk what it is now (`picture_read`), and a picture that was written to is let go of by the cache
+    /// (`picture_cache::forget`) so that the next frame draws it as it is. There is no text of it to read again.
+    picture: bool,
 }
 
 impl Follow {
     fn new(rel: String) -> Follow {
-        Follow { rel, stamp: None, lost: None, looked: crate::widgets::now(), looking: None, stale: false }
+        Follow { rel, stamp: None, lost: None, looked: crate::widgets::now(), looking: None, stale: false, picture: false }
+    }
+
+    /// For a picture, whose `stamp` is the one that the disk had when it was asked what the picture is (`picture_facts_stamped`).
+    fn of_picture(rel: String, stamp: Option<Stamp>) -> Follow {
+        Follow { stamp, picture: true, ..Follow::new(rel) }
     }
 }
 
@@ -282,7 +353,7 @@ impl Follow {
 enum Looked {
     /// It is as it was read.
     Same,
-    /// It was written to or taken away: what is read of it now (`stamp` is none where it is gone).
+    /// It was written to or taken away: what is read of it now, or what the disk says a picture is now (`stamp` is none where it is gone).
     Changed { stamp: Option<Stamp>, read: Result<(u64, Shown), String>, note: Option<&'static str> },
     /// It is not where it was, and a file of the stamp it had is where git lists a new one: the file was moved there (`moved`), and this is what is read of it.
     Moved { path: PathBuf, rel: String, stamp: Option<Stamp>, read: Result<(u64, Shown), String>, note: Option<&'static str> },
@@ -328,8 +399,7 @@ pub(super) struct Preview {
     /// read in the panel at the right of it, and `Add to prompt` puts the words on its line. None when the pane
     /// that had the keys was no Thread.
     asker: Option<PaneId>,
-    /// What tells that the file was written to since it was read. None for a file of another computer and for a picture, which are not read
-    /// again here.
+    /// What tells that the file was written to since it was read. None for a file of another computer, which is not read again here.
     follow: Option<Follow>,
     /// The file is shown as it was at a revision of the project and not as it is in the folder (`at_revision.rs`): read only, never read again.
     at: Option<At>,
@@ -658,19 +728,17 @@ impl Workspace {
         }
         let (path, remote) = (path.to_path_buf(), self.far.is_some());
         let picture = !remote && is_image(&path);
-        let follow = (!remote && !picture).then(|| Follow::new(rel.clone()));
-        let (shown, size, reading) = if picture {
+        let (shown, size, reading, follow) = if picture {
             // What is no plain file, or is too big for a picture, is a card that says so: the loader of pictures would read it to its end. What begins with no picture's bytes is a card too: it
             // would make an empty box of it.
-            let (size, looks) = picture_facts_by(&path, picture_on_disk);
-            let shown = match looks {
-                Looks::Drawn => Shown::Image,
-                Looks::Card => Shown::Binary,
-                Looks::NotPicture => Shown::NotPicture,
-            };
-            (shown, size, None)
+            let ((size, looks), stamp) = picture_facts_stamped(&path);
+            // A picture that was written to since the viewer last drew it is drawn from what it is now, and not from what the cache holds of it.
+            if self.files.card.seen.note(&path, stamp) {
+                crate::picture_cache::forget(cx, &path);
+            }
+            (looks.shown(), size, None, Some(Follow::of_picture(rel.clone(), stamp)))
         } else {
-            (Shown::Reading, 0, Some(self.preview_read(&root, &rel, &path, Form::Natural, cx)))
+            (Shown::Reading, 0, Some(self.preview_read(&root, &rel, &path, Form::Natural, cx)), (!remote).then(|| Follow::new(rel.clone())))
         };
         let out = reading.as_ref().map(|_| Out { watch: crate::controls::SlowWatch::begin(cx), form: Form::Natural });
         // The Thread that had the keys when the file was asked for is the one that `Add to prompt` writes to, wherever the file is read (in the panel).
@@ -719,8 +787,9 @@ impl Workspace {
     /// to stays, and so do the lines that were picked while the file still has them, and a table stays a table while the text of a file that may be
     /// a table stays its text. The disk is asked about it (one look, out of the way of the window) at most once in `PREVIEW_EVERY` and the file is
     /// read only when it has changed, so nothing is read for every frame; `forced` is for when the folder was heard to change (`card_catch_up`),
-    /// which does not wait for the time. A file of another computer, a picture and a plugin's document are not looked at again here; the find of a text that
-    /// is read again looks in it again (`put_read`).
+    /// which does not wait for the time. A file of another computer and a plugin's document are not looked at again here; the find of a text that
+    /// is read again looks in it again (`put_read`). A picture is looked at the same way, but what the disk is asked is what the file is (`picture_read`) and what the cache holds of it is let go of, so
+    /// that the window draws what the file is now; the size under the picture is the file's, and a picture that is taken away says so as a text does.
     ///
     /// A file that is not where it was is looked for where git lists a new file or a new folder (`moved`): one of the size and the time it was written that the file had is where it
     /// went, and the viewer follows it there, as the head of a tab follows a file that is renamed. It is looked for at each look while the file is gone, since git may say so a moment
@@ -751,7 +820,7 @@ impl Workspace {
             return;
         }
         follow.looked = now;
-        let (rel, had, lost, kept) = (follow.rel.clone(), follow.stamp, follow.lost, path.clone());
+        let (rel, had, lost, kept, picture) = (follow.rel.clone(), follow.stamp, follow.lost, path.clone(), follow.picture);
         let task = cx.spawn(async move |this, cx| {
             let looked = cx
                 .background_executor()
@@ -764,14 +833,19 @@ impl Workspace {
                         && let Ok(under) = found.strip_prefix(&root)
                     {
                         let moved_rel = under.to_string_lossy().into_owned();
-                        let (read, note) = read_as(None, &root, moved_rel.clone(), &found, form);
-                        let stamp = stamp_of(&found);
+                        let (stamp, read, note) = if picture {
+                            let stamp = stamp_of(&found);
+                            (stamp, picture_read(&found, stamp), None)
+                        } else {
+                            let (read, note) = read_as(None, &root, moved_rel.clone(), &found, form);
+                            (stamp_of(&found), read, note)
+                        };
                         return Looked::Moved { path: found, rel: moved_rel, stamp, read, note };
                     }
                     if stamp == had {
                         return Looked::Same;
                     }
-                    let (read, note) = read_as(None, &root, rel, &path, form);
+                    let (read, note) = if picture { (picture_read(&path, stamp), None) } else { read_as(None, &root, rel, &path, form) };
                     Looked::Changed { stamp, read, note }
                 })
                 .await;
@@ -824,6 +898,13 @@ impl Workspace {
                         }
                     }
                     put_read(preview, read, note, cx);
+                    // A picture is drawn by the window from its file, which the cache keeps by the name of the file and does not look at again: what it holds of the file as it was is let go
+                    // of, and the next frame draws it as it is now.
+                    if picture {
+                        crate::picture_cache::forget(cx, &kept);
+                        crate::picture_cache::forget(cx, &preview.path);
+                        this.files.card.seen.note(&preview.path, stamp);
+                    }
                     cx.notify();
                 }
                 if moved_now {

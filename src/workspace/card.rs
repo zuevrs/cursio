@@ -249,6 +249,8 @@ pub(super) struct Card {
     preview: Option<preview::Preview>,
     /// The texts that were changed and not saved in files that were put away: they come back with the file (`preview::edit`).
     drafts: preview::Drafts,
+    /// What the pictures that the viewer drew were when they were last looked at: one that was written to since is drawn from what it is now when it is opened again (`preview::Seen`).
+    seen: preview::Seen,
     /// What was written about the lines of the changes of a project, to go to the agent in one message.
     pub(super) review: Option<Review>,
     /// What the files of that review and of the commit box hold, so that a crash does not end the words (`typed_keep.rs`).
