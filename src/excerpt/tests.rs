@@ -149,3 +149,30 @@ fn the_record_of_a_file_is_read_once_and_a_file_with_none_has_none() {
     std::fs::write(&file, "\n").unwrap();
     assert_eq!(words_of_file(words), None, "a file with no words in it holds none");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_record_is_written_only_in_a_folder_that_is_the_persons_alone() {
+    use std::os::unix::fs::{symlink, PermissionsExt as _};
+    let dir = crate::testkit::scratch::fresh("excerpt-folder");
+    let file = dir.join("excerpt-0000ffff-0123456789ab.txt");
+    let kept = record(9, Some(run(5, "make", 1, 2)));
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    // A folder that is not there is made for the person alone, and the record in it is too.
+    let own = dir.join("own");
+    keep_record_in(&own, &file, &kept).unwrap();
+    assert_eq!(mode(&own), 0o700);
+    assert_eq!(mode(&record_path_in(&own, &file)), 0o600);
+    // One that the others can enter was made by someone else or by a program that did not mind: nothing is written in it.
+    let open = dir.join("open");
+    std::fs::create_dir(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(keep_record_in(&open, &file, &kept).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(!record_path_in(&open, &file).exists(), "no record went into a folder that others can read");
+    // A link is not the person's folder, whatever it leads to.
+    let link = dir.join("link");
+    symlink(&own, &link).unwrap();
+    let other = dir.join("excerpt-0000fffe-0123456789ab.txt");
+    assert!(keep_record_in(&link, &other, &kept).is_err());
+    assert_eq!(std::fs::read_dir(&own).unwrap().count(), 1, "the folder that the link leads to got no second record");
+}

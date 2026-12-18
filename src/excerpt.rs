@@ -273,13 +273,25 @@ pub fn records_dir() -> PathBuf {
 
 /// Where the record of the file at `path` is kept: in `records_dir`, by the name of the file.
 pub fn record_path(path: &Path) -> PathBuf {
-    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
-    records_dir().join(format!("{stem}.json"))
+    record_path_in(&records_dir(), path)
 }
 
-/// The record is kept apart from the file, whole or not at all (`atomic_file`), and private to the person as the file is.
+/// `record_path` in the folder `dir`.
+fn record_path_in(dir: &Path, path: &Path) -> PathBuf {
+    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+    dir.join(format!("{stem}.json"))
+}
+
+/// The record is kept apart from the file, whole or not at all (`atomic_file`), and private to the person as the file is. Its folder is made for the person alone and is refused where it is
+/// not (`atomic_file::private_folder`), for a `TMPDIR` may say `/tmp`, which is anyone's: a folder that another account made there first, or a link that it left, is no place to write in.
 pub fn keep_record(path: &Path, record: &Record) -> std::io::Result<()> {
-    crate::atomic_file::write_quick(&record_path(path), record.to_json().as_bytes(), crate::atomic_file::PRIVATE)?;
+    keep_record_in(&records_dir(), path, record)
+}
+
+/// `keep_record` in the folder `dir`.
+fn keep_record_in(dir: &Path, path: &Path, record: &Record) -> std::io::Result<()> {
+    crate::atomic_file::private_folder(dir)?;
+    crate::atomic_file::write_quick(&record_path_in(dir, path), record.to_json().as_bytes(), crate::atomic_file::PRIVATE)?;
     forget(path.to_str().unwrap_or_default());
     Ok(())
 }
