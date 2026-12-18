@@ -320,7 +320,7 @@ impl Attended {
         held.frames.forget();
         let mut evidence = Map::new();
         evidence.insert("recipe".into(), held.journal.recipe());
-        reply::answer(true, "the recipe is made and nothing is run: take a new lease, preview the window of the new build, and act step by step", evidence)
+        reply::answer(true, "the recipe is made and nothing is run: it goes with this share, so keep it; when the person shares the window of the new build, preview it and act step by step", evidence)
     }
 }
 

@@ -3,8 +3,9 @@
 //! Each act that the person approved and the window carried out is kept as a step that says WHAT it was done to (the role and the name of the element, and which of
 //! the elements that are alike it was) and what was done. A step never says where an element is and never holds the id of one: an id holds for the frame that gave it, and
 //! a place breaks with the next build. An element that has no name cannot be found again by what it is, so it is left out and counted. The recipe is only made: it
-//! does nothing to a window. Running it is the agent's, step by step, in the window of the new build, after it was given a lease of its own and has looked at the
-//! tree (a frame of the old build is refused as `stale`), and each act in it is asked of the person again.
+//! does nothing to a window. Running it is the agent's, step by step, in the window of the new build, after the person has shared that window and said yes to work it
+//! (nothing that was lent for the old build carries over) and the agent has looked at its tree (a frame of the old build is refused); a step that cannot be taken back
+//! is asked of the person each time, as it was. A recipe lives as long as the share it was made in: the agent asks for it before the window is given back.
 
 use super::request::{Action, Kind, MOST_VALUE};
 use super::scoped::Node;
@@ -80,9 +81,9 @@ impl Journal {
             "unnamed": self.unnamed,
             "let_go": self.let_go,
             "needs": [
-                "a lease and a window of the new build, given by Cursio",
-                "a preview of that window first, for a frame of the old build is refused",
-                "the person's approval of each act, as before",
+                "the person's yes to look at the window of the new build, and a new yes to work it: nothing lent for the old build carries over",
+                "a preview of that window first: a frame of the old build is refused",
+                "the person's approval of each step that cannot be taken back, as before",
             ],
         })
     }
