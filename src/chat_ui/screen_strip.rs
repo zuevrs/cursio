@@ -69,6 +69,16 @@ pub(super) fn with_height(frame: &Frame, height: f64) -> Frame {
     Frame { x: frame.x, y: frame.y + frame.h - height, w: frame.w, h: height }
 }
 
+/// The frame lifted by as much as it is below the bottom of the free part of the display that holds its bar, and not moved otherwise (`frees` are the free parts of the displays in the system's
+/// coordinates, the main one's first; the first holds it where none does): a strip that the person put low and that a question then opens downwards would have its answers below the screen,
+/// where nothing can press them.
+pub(super) fn in_sight(frame: &Frame, frees: &[Frame]) -> Frame {
+    let (x, y) = (frame.x + frame.w / 2.0, frame.y + frame.h - BAR_HEIGHT / 2.0);
+    let held = |free: &&Frame| x >= free.x && x < free.x + free.w && y >= free.y && y < free.y + free.h;
+    let Some(free) = frees.iter().find(held).or(frees.first()) else { return *frame };
+    Frame { y: frame.y.max(free.y), ..*frame }
+}
+
 fn strip_height(asking: bool) -> f64 {
     BAR_HEIGHT + if asking { ASK_HEIGHT } else { 0.0 }
 }
@@ -406,14 +416,15 @@ fn close(opened: Opened, cx: &mut App) {
     });
 }
 
-/// The strip is as high as what it says needs, its top edge where the person has it.
+/// The strip is as high as what it says needs, its top edge where the person has it, unless that would put its answers below the screen: then it is lifted by what is missing (`in_sight`).
 fn fit_strip(opened: &Opened, asking: bool, cx: &mut App) {
     let height = strip_height(asking);
     let _ = opened.handle.update(cx, |_, window, _| {
         let Some(native) = Native::of(window) else { return };
         let Some(now) = native.frame() else { return };
         if (now.h - height).abs() > 0.5 {
-            native.show(&Look { frame: with_height(&now, height), shapes: Vec::new(), parts: None });
+            let frees: Vec<Frame> = crate::quick_terminal::displays(crate::flavour::scripted()).iter().map(|display| display.free).collect();
+            native.show(&Look { frame: in_sight(&with_height(&now, height), &frees), shapes: Vec::new(), parts: None });
         }
     });
 }

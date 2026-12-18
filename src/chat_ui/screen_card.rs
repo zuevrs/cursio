@@ -79,8 +79,8 @@ impl ChatView {
         let card = match shown {
             Shown::Preview(preview) => {
                 let agent = preview.recipient.agent.clone();
-                let cancel = Way::new("chat-screen-cancel", tr!("Cancel"), cx.listener(|this, _: &ClickEvent, _, cx| this.press_share(share::Intent::Cancel, cx)));
-                let go = Way::new("chat-screen-go", tr!("Start showing"), cx.listener(|this, _: &ClickEvent, _, cx| this.press_share(share::Intent::Share, cx))).main();
+                let cancel = Way::new("chat-screen-cancel", tr!("Cancel"), cx.listener(|this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Cancel, window, cx)));
+                let go = Way::new("chat-screen-go", tr!("Start showing"), cx.listener(|this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Share, window, cx))).main();
                 let said = preview.notes.iter().map(|note| note_words(*note, &agent)).collect::<Vec<_>>().join(" ");
                 let warning = warns(&preview);
                 let sign = if warning { Sign::Warn } else { Sign::Info };
@@ -93,7 +93,7 @@ impl ChatView {
                 card
             }
             Shown::Starting(preview) => {
-                let cancel = Way::new("chat-screen-cancel", tr!("Cancel"), cx.listener(|this, _: &ClickEvent, _, cx| this.press_share(share::Intent::Stop, cx)));
+                let cancel = Way::new("chat-screen-cancel", tr!("Cancel"), cx.listener(|this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Stop, window, cx)));
                 let title = tr_f!("Starting to show {what} to {agent}", what = scope_words(&preview.scope), agent = preview.recipient.agent);
                 FootCard::new(theme, "chat-screen-card", Sign::Working, title).ways([cancel])
             }
@@ -101,15 +101,15 @@ impl ChatView {
                 let said = screen_ask::question(&ask, &agent);
                 let id = ask.id;
                 let (no, yes) = if said.by_hand { (tr!("Skip"), tr!("Done")) } else { (tr!("Don't allow"), tr!("Allow")) };
-                let refuse = Way::new("chat-screen-refuse", no, cx.listener(move |this, _: &ClickEvent, _, cx| this.press_share(share::Intent::Refuse(id), cx)));
-                let allow = Way::new("chat-screen-allow", yes, cx.listener(move |this, _: &ClickEvent, _, cx| this.press_share(share::Intent::Allow(id), cx)));
+                let refuse = Way::new("chat-screen-refuse", no, cx.listener(move |this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Refuse(id), window, cx)));
+                let allow = Way::new("chat-screen-allow", yes, cx.listener(move |this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Allow(id), window, cx)));
                 let allow = if said.warns { allow.danger() } else { allow.main() };
                 let sign = if said.warns { Sign::Warn } else if said.by_hand { Sign::Edit } else { Sign::Info };
                 FootCard::new(theme, "chat-screen-card", sign, said.title).said(said.says).said_warns(said.warns).ways([refuse, allow])
             }
             Shown::Over(ended) => {
                 let (title, says) = screen_ask::over(&ended);
-                let dismiss = Way::new("chat-screen-dismiss", tr!("Dismiss"), cx.listener(|this, _: &ClickEvent, _, cx| this.dismiss_share(cx))).main();
+                let dismiss = Way::new("chat-screen-dismiss", tr!("Dismiss"), cx.listener(|this, _: &ClickEvent, window, cx| this.dismiss_share(window, cx))).main();
                 let warning = screen_ask::over_warns(&ended.why);
                 let sign = if warning { Sign::Warn } else { Sign::Info };
                 FootCard::new(theme, "chat-screen-card", sign, title).said(says).said_warns(warning).ways([dismiss])

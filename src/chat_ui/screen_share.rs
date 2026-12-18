@@ -122,7 +122,7 @@ impl ChatView {
                 .stop("chat-screen")
                 .tooltip(move |window, cx| widgets::tip_of(words.clone(), None, theme)(window, cx))
                 .bg(theme.pill_hover)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.press_share(intent, cx)));
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.press_share(intent, window, cx)));
             named(lit, name).into_any_element()
         } else {
             let none = gpui_kit::transparent_black();
@@ -135,14 +135,15 @@ impl ChatView {
     }
 
     /// A press of the person on this Thread's controls of the share (`press`), and the screen follows how this Thread looks from now on.
-    pub(super) fn press_share(&mut self, intent: share::Intent, cx: &mut Context<Self>) {
+    pub(super) fn press_share(&mut self, intent: share::Intent, window: &mut Window, cx: &mut Context<Self>) {
         super::screen_strip::follow(self.theme, cx);
         press(intent, cx);
+        self.share_keyboard_back(window, cx);
         cx.notify();
     }
 
     /// The person has read how a share ended: the card goes, and the button is free again.
-    pub(super) fn dismiss_share(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn dismiss_share(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let owner = self.share_owner(cx);
         share::with(|ui| {
             if ui.is_of(&owner) {
@@ -150,7 +151,16 @@ impl ChatView {
             }
         });
         changed(cx);
+        self.share_keyboard_back(window, cx);
         cx.notify();
+    }
+
+    /// A control of the share that had the keyboard (the lit button, a way of its cards) goes with the press that was made on it: the keyboard goes back to the field it came from, and not to nowhere,
+    /// where every key after it would find no window to go to (the same as for the Stop of a program in the tray). A press of the pointer does not move the keyboard, so it has nothing to give back.
+    fn share_keyboard_back(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::controls::stop_here(window).is_some_and(|here| here.starts_with("chat-screen")) {
+            window.focus(&self.focus, cx);
+        }
     }
 
     /// Words that were said or typed wait for the person (`share::Needs::of` the answer of the screen control to them): what they wait for is asked on the screen, by hand. Where this Thread shows no

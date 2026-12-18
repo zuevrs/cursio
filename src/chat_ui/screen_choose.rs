@@ -141,8 +141,8 @@ pub(super) fn listed(view: WeakEntity<ChatView>, agent: String, theme: Theme, st
             let view = view.clone();
             let shown = SharedString::from(words);
             let item = crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(shown.clone()), || "chat-more-screen".to_string()))
-                .on_click(move |_, _, cx| {
-                    view.update(cx, |this, cx| this.press_share(intent, cx)).ok();
+                .on_click(move |_, window, cx| {
+                    view.update(cx, |this, cx| this.press_share(intent, window, cx)).ok();
                 });
             menu.item(item)
         }

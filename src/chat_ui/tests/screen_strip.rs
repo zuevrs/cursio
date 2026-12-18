@@ -1,7 +1,7 @@
 //! What the screen holds for a share that goes on (`screen_strip.rs`): when there is a strip and when it grows, which display the marks go over and where a thing is on it, where the
 //! strip is first put and how it grows, and what its head says. Pure: no window, and no number of a look is pinned, only what has to hold whatever the sizes are.
 
-use crate::chat_ui::screen_strip::{display_of, first_frame, head_words, local, plan, with_height};
+use crate::chat_ui::screen_strip::{display_of, first_frame, head_words, in_sight, local, plan, with_height};
 use crate::screen::attended_ui as share;
 use crate::summon::Frame;
 
@@ -90,6 +90,27 @@ fn a_strip_that_grows_keeps_its_top_edge_wherever_the_person_put_it() {
         assert_eq!((grown.x, grown.w, grown.h), (put.x, put.w, height));
         assert!((grown.y + grown.h - (put.y + put.h)).abs() < 1e-9, "the top edge is where it was at {height}: {grown:?}");
     }
+}
+
+#[test]
+fn a_strip_that_a_question_opens_downwards_is_lifted_until_it_is_inside_its_display_and_is_otherwise_left_where_it_is() {
+    let main = Frame { x: 0.0, y: 40.0, w: 1440.0, h: 836.0 };
+    let second = Frame { x: 1440.0, y: 100.0, w: 1920.0, h: 1000.0 };
+    let frees = [main, second];
+    let inside = |frame: &Frame, free: &Frame| frame.x >= free.x && frame.x + frame.w <= free.x + free.w && frame.y >= free.y && frame.y + frame.h <= free.y + free.h;
+    // Put low on either display, the question grows it below the bottom: it is brought back by what was missing, and not moved any other way.
+    for (free, put) in [(main, Frame { x: 321.0, y: 50.0, w: 440.0, h: 44.0 }), (second, Frame { x: 1800.0, y: 110.0, w: 440.0, h: 44.0 })] {
+        let grown = with_height(&put, 200.0);
+        assert!(grown.y < free.y, "the question grows it below the display: {grown:?}");
+        let seen = in_sight(&grown, &frees);
+        assert!(inside(&seen, &free), "inside its own display: {seen:?}");
+        assert_eq!((seen.x, seen.w, seen.h), (grown.x, grown.w, grown.h), "only lifted: {seen:?}");
+        assert!((seen.y - free.y).abs() < 1e-9, "by as much as was missing: {seen:?}");
+    }
+    let high = Frame { x: 321.0, y: 700.0, w: 440.0, h: 44.0 };
+    assert_eq!(in_sight(&with_height(&high, 200.0), &frees), with_height(&high, 200.0), "a strip that stands high keeps its place at any height");
+    let low = with_height(&Frame { x: 321.0, y: 50.0, w: 440.0, h: 44.0 }, 200.0);
+    assert_eq!(in_sight(&low, &[]), low, "where no display is known there is nothing to keep it in");
 }
 
 #[test]
