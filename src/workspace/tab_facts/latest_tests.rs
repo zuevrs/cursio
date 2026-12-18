@@ -31,6 +31,16 @@ fn a_pane_that_said_nothing_leaves_the_say_to_the_others_and_none_says_none() {
     assert!(latest_of(Vec::new()).is_none());
 }
 
+#[test]
+fn the_pane_that_said_the_latest_words_is_found_by_the_rule_that_finds_the_words() {
+    // The card of a stack puts the words under the name of this pane: it is the one whose words `latest_of` gives, and of two said together the first.
+    let lasts = [(1, said("pi", Some(100))), (2, said("dsh", Some(160))), (3, said("omp", Some(160)))];
+    assert_eq!(latest_with_pane(lasts.clone()).map(|(pane, last)| (pane, last.who)), Some((2, "dsh".to_string())));
+    assert_eq!(latest_with_pane([(4, said("pi", None)), (5, said("dsh", None))]).map(|(pane, _)| pane), Some(4));
+    assert!(latest_with_pane(Vec::new()).is_none());
+    assert_eq!(latest_with_pane(lasts.clone()).map(|(_, last)| last), latest_of(lasts.map(|(_, last)| last)));
+}
+
 fn said_facts(text: &str, who: &str) -> Facts {
     Facts { last: Some(Last { text: text.to_string(), who: who.to_string(), at: Some(900) }), ..Facts::default() }
 }

@@ -60,6 +60,8 @@ fn drawn(cx: &mut TestAppContext, appearance: Appearance, tab: usize, programs: 
         entries: Vec::new(),
         head_mark: None,
         head_status: None,
+        author: None,
+        details: false,
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);

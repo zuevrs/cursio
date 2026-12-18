@@ -77,6 +77,8 @@ fn drawn_card_with(
         entries: Vec::new(),
         head_mark,
         head_status,
+        author: None,
+        details: false,
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);

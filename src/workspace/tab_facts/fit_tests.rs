@@ -69,6 +69,9 @@ fn the_facts_under_a_name_are_fitted_to_their_box_the_path_gives_way_and_the_mod
         entries,
         head_mark: None,
         head_status: None,
+        author: None,
+        // These tests are about the details of a stack (the place beside the name, what a shell holds, the facts under the list), which a press shows: the card is drawn as that press leaves it.
+        details: true,
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);

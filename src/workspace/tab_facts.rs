@@ -520,6 +520,17 @@ impl Workspace {
         self.tab_facts_of(ix, None, cx)
     }
 
+    /// The pane of the tab at `ix` that said the tab's latest words (`tab_facts_of`'s `last`), and those words: the card of a stack puts them under the name of whoever said them. With the window hiding
+    /// what is private they are as the list's preview has them, with every address masked (`preview_of`), since a card is as much on a screen share as a row is.
+    fn latest_reply_of(&self, ix: usize) -> Option<(PaneId, String)> {
+        let tab = self.tabs.get(ix)?;
+        let mut ids = vec![tab.focused];
+        ids.extend(self.float.panes(tab).into_iter().filter(|id| *id != tab.focused));
+        let (pane, last) = latest_with_pane(ids.into_iter().filter_map(|id| self.facts.last_of(id).map(|last| (id, last))))?;
+        let text = if self.config.hide_private { crate::privacy::hide_emails(&last.text).into_owned() } else { last.text };
+        Some((pane, text))
+    }
+
     /// The same for the card of one pane of the tab (`only`): what that pane says of itself and nothing of its neighbours.
     fn tab_facts_of(&self, ix: usize, only: Option<PaneId>, cx: &gpui_kit::App) -> Facts {
         let Some(tab) = self.tabs.get(ix) else {
@@ -587,6 +598,11 @@ impl Workspace {
 /// the window began) are older than any with one, and of two said at the same time (or both with no time) the first keeps the say, so that without news the pane in front speaks for the tab as it did.
 fn latest_of(lasts: impl IntoIterator<Item = Last>) -> Option<Last> {
     lasts.into_iter().reduce(|kept, last| if last.at > kept.at { last } else { kept })
+}
+
+/// `latest_of` with the pane that said each: the pane that said the tab's last words, by the very rule that picks the words.
+fn latest_with_pane(lasts: impl IntoIterator<Item = (PaneId, Last)>) -> Option<(PaneId, Last)> {
+    lasts.into_iter().reduce(|kept, said| if said.1.at > kept.1.at { said } else { kept })
 }
 
 /// The facts as the preview line of a row, or of a line under it, reads them at `now` (A1572): what `Facts::fresh` leaves of them, and while the window hides what is private (`hide_private`) the last
@@ -733,6 +749,12 @@ struct FactsCard {
     head_mark: Option<Mark>,
     /// How the agent that speaks for the tab stands, as the dot before the line of how it stands says it (`mark::Status::colour`): none for a tab that stands at nothing.
     head_status: Option<mark::Status>,
+    /// The member of a stack that said the tab's latest words, and those words: they stand under its name in its own row, where the card said them in a `Last` row under the list. None where no
+    /// member said anything, and where the words are a note about a helper (those are told as the helper's, in the row that says whose they are).
+    author: Option<(PaneId, String)>,
+    /// The details of a stack are shown: where each pane works and what it runs on beside its name, what it holds in memory, and the facts under the list (the branch, the changes, the ports, the
+    /// pull request). A card of panes says who is in the stack, how each stands and what was said last, and keeps the rest behind a press, as the rail's card keeps it behind More.
+    details: bool,
 }
 
 /// A row of the card's list of programs, and whether a press on it goes to its pane: any pane that a tab holds is a door, the pane in another tab (the
@@ -758,6 +780,10 @@ struct PaneEntry {
 
 /// How many rows of what runs the card lists before it counts the rest.
 const PROCS_SHOWN: usize = 4;
+/// How many panes the card of a stack lists before it counts the rest: a stack is listed whole as far as a card can stand, where the list of programs stops at eight.
+const MEMBERS_SHOWN: usize = 12;
+/// How many lines the latest words of a stack take under the name of whoever said them.
+const REPLY_LINES: usize = 2;
 /// How large the mark of a row of the list of programs is (the row is `anatomy::ROW` high at the least, and taller with a sentence).
 const PROGRAM_MARK: f32 = agent_row::MARK;
 /// What the words of a row have in the card: its width less the card's padding, the mark and the gaps round the words (`agent_row::lines`
@@ -809,6 +835,11 @@ fn guide_pieces(guide: Option<Guide>, rooted: bool, theme: Theme) -> Vec<gpui_ki
 thread_local! {
     /// The line under the name of each row as the frames since the last clear fitted it (tests only): what a window test measures against the box that drew it.
     static FITTED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The row of a member in the card of a stack at rest: who it is and how it stands (its mark, its name, its word), and nothing of where it works or what it runs on, which are the details.
+fn plain_row(row: &facts::ProgramRow<Mark>, status: Option<mark::Status>) -> agent_row::Row {
+    agent_row::Row { folder: None, branch: None, how: None, beside: false, ..agent_row::Row::of_program(row, status) }
 }
 
 /// The row of an agent's panel for a program of this card, with the facts under its name fitted to the room that line has (`fit::fit`): never cut in the middle of a fact (his A949e), the
@@ -893,13 +924,16 @@ impl Render for FactsCard {
         });
         // How the tab stands has the whole width under the name, in its tone; each other fact is a row of its own.
         let state = self.rows.first().filter(|row| row.is_state()).cloned();
-        let has_rows = self.rows.iter().any(|row| !row.is_state());
+        // A card of panes keeps the calm facts behind the press of its dots (`details`); what is loud, a check that fails, is said whatever is pressed.
+        let compact = !self.entries.is_empty() && !self.details;
+        let is_shown = |row: &facts::Row| !row.is_state() && (!compact || matches!(row.tone, facts::Tone::Failing | facts::Tone::Waiting));
+        let has_rows = self.rows.iter().any(is_shown);
         // A card of panes has a row for each pane, and a row says the pane's name, its folder and how it stands: the head would say all of it again (his A1013d, «текст портянками»).
         // It stays for what the rows cannot say, a question to answer or a failure, and for a tab that has no rows (one pane), where it is the one place that says how the tab stands.
         // The helpers of a Manager hang from the head, which is where the Manager is said once: a card with helpers has it, loud or not.
         let hangs = self.programs.first().is_some_and(|listed| listed.row.kid) || self.entries.first().is_some_and(|entry| entry.row.kid);
         let head_drawn = self.entries.is_empty() || hangs || state.as_ref().is_some_and(|row| row.tone != facts::Tone::Calm);
-        let rows = self.rows.iter().filter(|row| !row.is_state()).cloned().enumerate().map(|(at, row)| {
+        let rows = self.rows.iter().filter(|row| is_shown(row)).cloned().enumerate().map(|(at, row)| {
             let tone = tone_ink(row.tone, theme.text, &theme);
             let says_itself = row.says_itself();
             // `Last`, and whose words they are and when they were said, on the label's line (the words may be cut to two lines, and the line of their author is never cut).
@@ -1032,36 +1066,46 @@ impl Render for FactsCard {
         // pane (its mark with no card behind it), the name and the folder dim under it (and between them what its agent said last, when it has said something), and
         // at the right how the pane stands in the colour its dot has, or else what it holds in memory, never both. A press on a row brings its pane in front and the card goes, as a press on a row of the list of programs does.
         let pane_list = (!self.entries.is_empty()).then(|| {
-            let shown = self.entries.len().min(facts::PROGRAMS_SHOWN);
+            let shown = self.entries.len().min(MEMBERS_SHOWN);
             let kids: Vec<bool> = self.entries.iter().take(shown).map(|entry| entry.row.kid).collect();
             let rooted = kids.first().copied().unwrap_or(false);
             let rows = self.entries.iter().take(shown).enumerate().map(|(at, entry)| {
                 let (row, pane) = (&entry.row, entry.row.pane);
                 let (_, face) = row.mark.clone();
                 let workspace = self.workspace.clone();
-                // What it holds in memory stands at the right of a row that has no word, never beside one.
-                let memory = entry.memory.clone().filter(|_| row.word.is_none()).map(|memory| {
+                // What it holds in memory stands at the right of a row that has no word, never beside one, and it is one of the details.
+                let held = entry.memory.clone().filter(|_| row.word.is_none() && self.details);
+                let memory = held.clone().map(|memory| {
                     probe::named(
                         div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(memory)),
                         move || format!("tab-card-row-memory-{tab}-{at}"),
                     )
                     .into_any_element()
                 });
-                // The same row as the list of programs has (`agent_row`), with Rex's plain glyph of the pane for its mark.
+                // The same row as the list of programs has (`agent_row`), with Rex's plain glyph of the pane for its mark: who it is and how it stands, and under its name the latest words of the
+                // stack when it said them, whatever state it stands in. Where it works and what it runs on are the details.
+                let mut said = if self.details { fitted_row(row, entry.status, held.as_deref(), window) } else { plain_row(row, entry.status) };
+                if let Some((_, reply)) = self.author.as_ref().filter(|(author, _)| *author == pane) {
+                    said.says = Some(reply.clone());
+                    said.says_lines = REPLY_LINES;
+                }
                 let line = agent_row::draw(
-                    &fitted_row(row, entry.status, entry.memory.as_deref().filter(|_| row.word.is_none()), window),
+                    &said,
                     ROOM,
                     theme,
                     agent_row::Parts {
-                        mark: div()
-                            .w(px(PROGRAM_MARK))
-                            .h(px(PROGRAM_MARK))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(widgets::plain_face(face, PANE_GLYPH, theme.text))
-                            .into_any_element(),
+                        mark: probe::named(
+                            div()
+                                .w(px(PROGRAM_MARK))
+                                .h(px(PROGRAM_MARK))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(widgets::plain_face(face, PANE_GLYPH, theme.text)),
+                            move || format!("tab-card-row-mark-{tab}-{at}"),
+                        )
+                        .into_any_element(),
                         tail: memory,
                         actions: Vec::new(),
                         names: agent_row::Names {
@@ -1098,6 +1142,21 @@ impl Render for FactsCard {
                     .child(SharedString::from(tr_f!("+ {more} more", more = more)))
             });
             probe::named(div().flex().flex_col().gap(px(anatomy::ROW_GAP)), move || format!("tab-card-rows-{tab}")).children(rows).children(more)
+        });
+        // The press that shows the details of a stack stands at the foot of its list, the dots that the rail's card has for its own (More), and only where there is something behind it: nothing is made up.
+        // The facts open under the dots, so that the dots stay where they were pressed and a second press is at the same place.
+        let has_details = !self.entries.is_empty()
+            && (self.entries.iter().any(|entry| entry.row.folder.is_some() || entry.row.how.is_some() || entry.memory.is_some())
+                || self.rows.iter().any(|row| !row.is_state() && !matches!(row.tone, facts::Tone::Failing | facts::Tone::Waiting)));
+        let dots = has_details.then(|| {
+            let button = controls::icon_button(("tab-card-more", tab), crate::assets::MORE, theme).tip(tr!("More"), None).selected(self.details).on_click(cx.listener(
+                |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.details = !this.details;
+                    cx.notify();
+                },
+            ));
+            div().flex().justify_end().child(probe::named(button, move || format!("tab-card-more-{tab}")))
         });
         // The picture has no caption over it: what the tab says of itself is in the rows below, once.
         // It is a thumbnail, a Tile: the panes in it take the corner of a card at the top of the picture, so the frame round it has that corner too.
@@ -1161,11 +1220,16 @@ impl Render for FactsCard {
                 .max_w(px(WIDTH))
                 .p(px(anatomy::PAD))
                 .gap(px(anatomy::GAP))
+                // A press on the card is the card's: where it is held over a pane (a strip's card is), the press that a control of it does not take, the dots among them, must not
+                // reach the pane beneath and bring it in front. What a row or a button does with its own press comes first, as it is above this.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .children(thumb)
                 .children(head_drawn.then_some(head))
                 .children(programs)
                 .children(procs)
                 .children(pane_list)
+                .children(dots)
                 .children(facts)
                 .children(buttons),
             move || format!("tab-card-{tab}"),
@@ -1447,6 +1511,8 @@ impl Workspace {
             .unwrap_or_default();
         let (theme, local) = (self.theme, self.machine.is_none());
         let label = SharedString::from(label);
+        // The member that said the tab's latest words, which its row says under its name (A stack's card only: the card of one pane has no list).
+        let latest = if only.is_none() { self.latest_reply_of(ix) } else { None };
         Some(move |_: &mut Window, cx: &mut gpui_kit::App| {
             let mut found = found.clone();
             let state = workspace.read_with(&*cx, |this, cx| this.card_state_of(id, only, cx)).ok().flatten();
@@ -1472,7 +1538,19 @@ impl Workspace {
             // What the agent said last has a row of its own, and the line a tab gives when its agent is done is those same words:
             // the card says them once.
             let hint = hint_of(hint.clone(), &found).map(SharedString::from);
-            let rows = if entries.is_empty() { tab_card_rows(&found, &programs, unix_now()) } else { pane_card_rows(&found, &entries, unix_now()) };
+            // Whose words they are is a row of the list, when that row is drawn and the words are not a note about a helper (`Last` says those, with the helper's name); then no `Last` row says them again.
+            let family: Vec<&str> = entries.iter().filter(|entry| entry.row.kid).map(|entry| entry.row.name.as_str()).collect();
+            let author = latest
+                .clone()
+                .filter(|(_, text)| facts::helper_note(text, &family).is_none())
+                .filter(|(pane, _)| entries.iter().take(MEMBERS_SHOWN).any(|entry| entry.row.pane == *pane));
+            let rows = if entries.is_empty() {
+                tab_card_rows(&found, &programs, unix_now())
+            } else if author.is_some() {
+                pane_card_rows(&Facts { last: None, ..found.clone() }, &entries, unix_now())
+            } else {
+                pane_card_rows(&found, &entries, unix_now())
+            };
             let (label, panes) = (label.clone(), panes.clone());
             // A card with no picture has nothing that moves: it is made again only when the window asks.
             let picture = widgets::moves() && any_picture(&panes, &*cx);
@@ -1488,7 +1566,7 @@ impl Workspace {
                         }
                     })
                 });
-                FactsCard { label, hint, rows, panes, local, tab: ix, theme, workspace, asks, gone: false, _tick: tick, programs, more, procs, answer, entries, head_mark, head_status }
+                FactsCard { label, hint, rows, panes, local, tab: ix, theme, workspace, asks, gone: false, _tick: tick, programs, more, procs, answer, entries, head_mark, head_status, author, details: false }
             })
             .into()
         })
@@ -1685,3 +1763,7 @@ mod pass_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/large_tests.rs"]
 mod large_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_facts/stack_card_tests.rs"]
+mod stack_card_tests;

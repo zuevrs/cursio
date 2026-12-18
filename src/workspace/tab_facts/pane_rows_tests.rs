@@ -65,6 +65,9 @@ fn drawn_rows(cx: &mut TestAppContext, appearance: Appearance, tab: usize, entri
         entries,
         head_mark: None,
         head_status: None,
+        author: None,
+        // These tests are about the details of a stack (the place beside the name, what a shell holds, the facts under the list), which a press shows: the card is drawn as that press leaves it.
+        details: true,
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -200,11 +203,12 @@ fn a_row_has_its_state_word_at_the_right_never_cut_and_a_row_with_no_state_has_i
 }
 
 #[gpui_kit::test]
-fn the_rows_are_cut_to_eight_and_the_others_are_counted(cx: &mut TestAppContext) {
-    let entries: Vec<PaneEntry> = (0..11).map(|at| entry(at + 1, &format!("pane {at}"), "~/alpha", None, None)).collect();
+fn the_rows_are_cut_to_twelve_and_the_others_are_counted(cx: &mut TestAppContext) {
+    // Mended to the new fact: a stack is listed whole as far as a card can stand, twelve panes (it was eight, the cut of the list of programs).
+    let entries: Vec<PaneEntry> = (0..15).map(|at| entry(at + 1, &format!("pane {at}"), "~/alpha", None, None)).collect();
     let _guard = drawn_rows(cx, Appearance::Dark, 2, entries);
-    assert!(crate::probe::drawn_of("tab-card-row-2-7").is_some(), "{}", crate::probe::all());
-    assert!(crate::probe::drawn_of("tab-card-row-2-8").is_none(), "no ninth row: the rest is counted in one line");
+    assert!(crate::probe::drawn_of("tab-card-row-2-11").is_some(), "{}", crate::probe::all());
+    assert!(crate::probe::drawn_of("tab-card-row-2-12").is_none(), "no thirteenth row: the rest is counted in one line");
 }
 
 #[gpui_kit::test]

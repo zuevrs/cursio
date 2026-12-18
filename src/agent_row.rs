@@ -83,11 +83,28 @@ pub struct Row {
     /// line and a second line is only for what its agent says while it works (his A1013d). The panel that asks for it fits the place to what the line has left after the name
     /// (`NAME_SIZE`, `BESIDE_GAP`); a row that does not ask has it under the name, as it had.
     pub beside: bool,
+    /// How many lines what it says may take before it is cut: one, as every panel has it, and more for the words that are the point of a row (a stack's card puts the latest reply of the
+    /// stack under the name of whoever said it).
+    pub says_lines: usize,
 }
 
 impl Default for Row {
     fn default() -> Row {
-        Row { name: String::new(), word: None, held: None, says: None, folder: None, branch: None, how: None, tone: Tone::Calm, status: None, kid: false, dot: false, beside: false }
+        Row {
+            name: String::new(),
+            word: None,
+            held: None,
+            says: None,
+            folder: None,
+            branch: None,
+            how: None,
+            tone: Tone::Calm,
+            status: None,
+            kid: false,
+            dot: false,
+            beside: false,
+            says_lines: 1,
+        }
     }
 }
 
@@ -123,6 +140,7 @@ impl Row {
             kid: row.kid,
             dot: false,
             beside: true,
+            says_lines: 1,
         }
     }
 }
@@ -269,7 +287,10 @@ pub fn draw(row: &Row, room: f32, theme: Theme, parts: Parts) -> Div {
     let loud = matches!(row.tone, Tone::Failing | Tone::Waiting);
     let ink = word_ink(row, &theme);
     let says = said.says.map(|says| {
-        named(div().truncate().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_dim).child(SharedString::from(says)), names.says)
+        let words = div().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_dim).child(SharedString::from(says));
+        // One line is cut at its end by its box; the words that are the point of a row may take more, and the last of them is cut.
+        let words = if row.says_lines > 1 { words.line_clamp(row.says_lines).text_ellipsis() } else { words.truncate() };
+        named(words, names.says)
     });
     let place = said.place.map(|place| {
         named(div().truncate().text_size(px(PLACE_SIZE)).line_height(px(13.0)).text_color(theme.text_faint).child(SharedString::from(place)), names.place)
