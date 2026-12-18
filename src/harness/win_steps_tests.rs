@@ -16,10 +16,11 @@ const HELD: &str = "a scripted run only sets the flag, as on a Mac: an adapter i
 const FLAG: &str = "a scripted run only sets the flag, as on a Mac, and the drop-down window and the Spaces that it is for are a Mac's: nothing on Windows moves";
 const GPU_CARD: &str = "the step runs, but the GPU card reads a Mac's own registry and says on Windows that this system does not tell which programs use the GPU, whatever the step gives";
 const QUICK_TERMINAL: &str = "the quick terminal is a panel of a Mac's alone so far: no panel, key or row of the settings of it exists on Windows, so there is none to drive or to draw";
+const SCREEN_SHARE: &str = "not run on a Windows PC yet: the screen share is a Mac's alone so far (no station is started on Windows), and its strip and marks are panels that only a Mac prepares";
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 147] = [
+const STEPS: [(&str, &str); 152] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -157,6 +158,12 @@ const STEPS: [(&str, &str); 147] = [
     // it is made of arms that a Windows build has, and has not been run on a PC yet.
     ("settingstyping", WORKS),
     ("sever", WORKS),
+    // Mended to the new fact: the table is 152 rows, not 147, with the five steps of the screen share (`share_stand_in.rs`); none of them has been run on a PC.
+    ("share", SCREEN_SHARE),
+    ("shareevent", SCREEN_SHARE),
+    ("sharelog", SCREEN_SHARE),
+    ("sharepanel", SCREEN_SHARE),
+    ("sharepress", SCREEN_SHARE),
     // Mended to the new fact: the table is 139 rows, not 138, with `shortcutchange`, which gives the data folder of an offscreen run a record of an older version so that the line about changed keys asks; the
     // record is a file of Cursio's own and nothing of the system takes part, and the step has not been run on a PC yet.
     ("shortcutchange", WORKS),
