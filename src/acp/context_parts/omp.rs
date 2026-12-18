@@ -1,8 +1,11 @@
 //! The answer of omp to `/context`, read into a snapshot.
 //!
 //! omp answers `/context` with a report of lines: `Context window: 200000 tokens (23% used)`, and under it a line for each category that has tokens (`System prompt`, `System tools`, `System context`,
-//! `Instruction files`, `Skills`, `Messages`), then the reserve it keeps for its own compaction (`Auto-compact buf`) and what is free (`Free`), each as the label padded to sixteen places, a bar of
-//! glyphs and `N tokens` (the two spaces that indent a line are not asked for: a line is read for what it says). The counts are omp's own estimates. The report in a session whose breakdown cannot be made is a shorter text (`Context usage is unavailable`), which is not read.
+//! `Instruction files`, `Skills`, `Messages`), then the reserve it keeps for its own compaction (`Auto-compact buf`) and what is free (`Free`), each as the label padded to sixteen places, a bar,
+//! the share of the window that the line is (`6%`) and `N tokens` (the two spaces that indent a line are not asked for: a line is read for what it says). The bar is drawn in brackets of glyphs
+//! with its share after it (`[██░░░░] 6%`: `renderAsciiBar` of omp's `format.ts`, read at 745aa29ba5, 2026-12-17), so the words between the label and the count are a bar and a share and nothing
+//! else; a line with no brackets or no share is read as well. Where omp colours its bars the escapes of the terminal are no words of the report, and are taken out before a line is read. The counts
+//! are omp's own estimates. The report in a session whose breakdown cannot be made is a shorter text (`Context usage is unavailable`), which is not read.
 //!
 //! Only that form is read: the header must say a window and a share, and a line must be one of the eight labels followed by a bar and a count. The lines have to come near the window the header says (what
 //! is used, the reserve and the free room make it) and near the share it says: a report that does not is another text and is no snapshot, and the Thread says the totals only. A report that is near and
@@ -35,15 +38,27 @@ fn header(line: &str) -> Option<(u64, u64)> {
     Some((window, share.trim().parse::<u64>().ok().filter(|share| *share <= 1_000)?))
 }
 
-/// A line of the report: its label and its count, where the line is `label`, a bar of glyphs and `N tokens`, and no other.
+/// What stands between the label of a line and its count: a bar of glyphs and brackets, and the share of the window that omp says after it (`[██░░░░] 6%`), once. A line that has letters or any other
+/// number there is words and no report. A line with no bar at all is no fault: it is the count that says what the line is.
+fn is_bar(between: &str) -> bool {
+    let mut share = false;
+    between.split_whitespace().all(|word| {
+        let is_share = word.strip_suffix('%').is_some_and(|digits| !digits.is_empty() && digits.len() <= 4 && digits.bytes().all(|byte| byte.is_ascii_digit()));
+        if is_share {
+            return !std::mem::replace(&mut share, true);
+        }
+        !word.chars().any(char::is_alphanumeric)
+    })
+}
+
+/// A line of the report: its label and its count, where the line is `label`, a bar with its share, and `N tokens`, and no other.
 fn line_of(line: &str) -> Option<(&'static str, u64)> {
     let rest = line.trim_start();
     let label = LABELS.iter().find(|label| rest.strip_prefix(**label).is_some_and(|after| after.starts_with(' ')))?;
     let after = &rest[label.len()..];
     let head = after.strip_suffix(" tokens")?;
     let (bar, count) = head.rsplit_once(' ')?;
-    // A bar is glyphs and spaces: a line that has letters or digits there is words and no report.
-    if bar.chars().any(char::is_alphanumeric) || !count.chars().all(|ch| ch.is_ascii_digit()) {
+    if !is_bar(bar) || !count.chars().all(|ch| ch.is_ascii_digit()) {
         return None;
     }
     Some((label, amount_of(count)?))
@@ -51,7 +66,9 @@ fn line_of(line: &str) -> Option<(&'static str, u64)> {
 
 /// The snapshot that the report of omp makes, or none where the text is not that report or does not add up. The Thread, the agent, the model and the moment are the caller's to put in.
 pub(crate) fn read(report: &str) -> Option<Snapshot> {
-    let mut lines = report.lines().filter(|line| !line.trim().is_empty());
+    // The colours that some versions of omp give the bars are escapes of a terminal and no words of the report.
+    let plain = crate::escapes::without_escapes(report);
+    let mut lines = plain.lines().filter(|line| !line.trim().is_empty());
     let (window, share) = header(lines.next()?)?;
     let (mut categories, mut free, mut buffer) = (Vec::new(), None, None);
     let mut seen: Vec<&str> = Vec::new();

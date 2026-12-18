@@ -130,7 +130,10 @@ pub(crate) fn read(text: &str) -> Option<Reading> {
         return None;
     }
     // The categories are parts of the total, so they cannot be far over it; and what the total, the reserve and the free room make has to come near the window, as in the report of `/context`.
-    if wire.used.is_some_and(|used| sum > used + used / 20 + 16) {
+    // omp counts its messages as what is left of the total after its other categories, and never as less than nothing (`getContextBreakdown` of its `session-stats.ts`): where the total is the
+    // provider's count of the last prompt and omp estimates the rest as more than that, the messages are none and the other categories add up to a little over the total. That is no other text, so the
+    // measure is the one that the report of `/context` has for its share, five hundredths of the window: past it the counts are not one reading, and under it they are kept and the shape says they disagree.
+    if wire.used.is_some_and(|used| sum > used.saturating_add(wire.window / 20)) {
         return None;
     }
     let made = wire.used.map_or(sum, |used| used.max(sum)) + wire.buffer.unwrap_or(0) + wire.free.unwrap_or(0);

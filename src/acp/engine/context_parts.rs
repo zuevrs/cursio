@@ -1,8 +1,9 @@
 //! What the context is made of, as the answer to `/context` says it, or the status line of an extension of omp's says it, told to the Thread as a snapshot (`chat::parts`).
 //!
 //! The answer is of a command that a person gave: typed, or pressed in the tray of the ring. Nothing is asked here. Claude Code's comes as the agent's message of the turn that began with the
-//! command, omp's as the finished call that its bridge tells for the command's reply; each is read where it is the form that is read (`acp::context_parts`), and the Thread is told the snapshot for
-//! the session, the agent and the model it was said for. The words stay in the Thread as they were: this only reads them.
+//! command; omp's as the finished call that its bridge tells for the command's reply, and, where a Thread runs omp's own ACP in place of its RPC mode (the fallback of `cli::omp_falls_back`), as
+//! the agent's message too, for that is how omp's ACP says a command's output (`#emitCommandOutput` of its `acp-agent.ts`). Each is read where it is the form that is read
+//! (`acp::context_parts`), and the Thread is told the snapshot for the session, the agent and the model it was said for. The words stay in the Thread as they were: this only reads them.
 
 use super::*;
 use crate::acp::context_parts::{claude, omp, omp_status};
@@ -31,6 +32,8 @@ impl Engine {
         };
         let snapshot = match (vendor, text(update, "sessionUpdate")) {
             (VendorId::Claude, Some("agent_message_chunk")) => update.get("content").and_then(|content| text(content, "text")).and_then(claude::read),
+            // omp's own ACP: the whole report is one message of the agent. Its RPC mode has no such message for a command, and a Thread that runs it reads the call below.
+            (VendorId::Omp, Some("agent_message_chunk")) if !self.opts.omp_rpc => update.get("content").and_then(|content| text(content, "text")).and_then(omp::read),
             (VendorId::Omp, Some("tool_call" | "tool_call_update")) if text(update, "kind") == Some(crate::activity::SLASH) && text(update, "status") == Some("completed") => {
                 reply_of(update).as_deref().and_then(omp::read)
             }

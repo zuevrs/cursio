@@ -48,3 +48,5 @@ pub(super) fn amount_of(words: &str) -> Option<u64> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod supplied_tests;

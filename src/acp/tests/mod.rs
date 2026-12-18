@@ -1362,6 +1362,8 @@ mod title_of_a_command;
 // The usage ring of a Claude Code Thread says the window that Claude Code said in its answer to `/context`, for the model that answered.
 mod claude_context_window;
 mod context_parts_told;
+// Which words are read as the parts of the context, by the agent and the road they come on, and what the totals that follow do to them.
+mod context_parts_transport;
 // A loop that Claude Code's `/loop` makes is told in a line when it is made and one when it is ended, which say that it goes with the session.
 mod claude_loop_note;
 // The answer of Claude Code's `/list-agents` has the folders of the person's other sessions left out of the rows, and nothing else changed.
