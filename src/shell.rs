@@ -80,6 +80,8 @@ mod waiting_nothing_tests;
 mod secure_input_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod banner_buttons_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod banner_windows_tests;
 // The picture on a banner, from the shell's side: whose tile the next banner of a pane wears (b3508).
 #[cfg(all(test, feature = "offscreen"))]
 mod banner_picture_tests;
@@ -1460,15 +1462,17 @@ impl Shell {
                 if asked_in_a_pane {
                     self.notifier.bounce_if_needed(note.kind);
                 } else {
+                    let note = self.told_apart(note, cx);
                     self.dress_banner(&note.machine, note.pane, cx);
-                    self.notifier.deliver(note.clone(), cx);
+                    self.notifier.deliver(note, cx);
                 }
                 self.flash_if_asked(window);
             }
             // The ends of a Manager's helpers that came together: one banner in the Manager's name, told again as it grows (`Notifier::group`).
             WorkspaceEvent::NotifyHelpers { note, helpers } => {
+                let note = self.told_apart(note, cx);
                 self.dress_banner(&note.machine, note.pane, cx);
-                self.notifier.group(note.clone(), helpers, cx);
+                self.notifier.group(note, helpers, cx);
             }
             // A pane was closed: the banners on show for it are taken back, so that a press on one never comes to nothing.
             WorkspaceEvent::PaneClosed { machine, pane } => {
@@ -1518,8 +1522,9 @@ impl Shell {
             WorkspaceEvent::BoardAnswer { pane, option, label } => self.answer_from_board(source, *pane, *option, label, window, cx),
             WorkspaceEvent::LimitReset { note, thread, all } => {
                 self.notifier.set_buttons(self.config.notifications.banner_buttons);
+                let note = self.told_apart(note, cx);
                 self.dress_banner(&note.machine, note.pane, cx);
-                self.notifier.limit_reset(note.clone(), thread, *all, cx);
+                self.notifier.limit_reset(note, thread, *all, cx);
             }
             // The palette's `Change keybinding...`: the Keyboard page, with the command's row waiting for the keys.
             WorkspaceEvent::ChangeKeybinding(id) => self.show_in_settings(window, cx, |settings, window, cx| settings.show_key_recording(id, window, cx)),
@@ -4655,13 +4660,17 @@ impl Shell {
             Slot::Ready { workspace, .. } => {
                 let workspace = workspace.clone();
                 self.select(ix, window, cx);
-                // An agent that was taken out into a window of its own is brought forward in that window (`reveal`). On Windows the first window is not brought forward after it: the call
-                // that follows would put it in front of the window that was asked for, and would bring a window that went to the tray back for a pane that is not in it.
-                let out = cfg!(windows) && workspace.read(cx).is_out_in_a_window(pane, cx);
+                // An agent that was taken out into a window of its own is brought forward in that window (`reveal`), and so is the one that holds the Thread or the project that the banner kept,
+                // wherever the pane it names is. The first window is not brought forward after it: the call that follows would put it in front of the window that was asked for, and where
+                // it went to the tray it would bring it back for a pane that is not in it.
+                let out = workspace.read(cx).banner_arrives_in_a_window(pane, anchor, cx);
                 // A pane that was closed since the press was made is said so, where the press would come to a window that shows nothing of it (`pane_gone.rs`).
                 workspace.update(cx, |workspace, cx| workspace.reveal_banner(pane, anchor, window, cx));
                 if !out {
                     self.show(window, cx);
+                } else if cfg!(target_os = "macos") && !self.scripted {
+                    // The window of the agent says nothing of the app, which a Mac brings up with it as `show` does.
+                    cx.activate(true);
                 }
             }
             // Still being reached, or not reached: it is the one in front, and the pane is shown once it is connected.

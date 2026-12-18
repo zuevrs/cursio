@@ -764,18 +764,37 @@ impl Workspace {
     }
 
     /// Takes the agent in pane `id` out into a window of its own, for the tests of the shell, and says the window that holds it.
-    #[cfg(all(test, feature = "offscreen", windows))]
+    #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn take_out_for_test(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyWindowHandle> {
         self.move_pane_to_window(id, window, cx);
         self.moved.iter().find(|seat| seat.pane == id).map(|seat| seat.window)
     }
 
-    /// Brings the window that holds the pane `id` to the front, and says whether there is one.
+    /// Brings the window that holds the pane `id` to the front, with the pane's tab in front of the others of that window (a window that was given more tabs after the agent went out
+    /// has the agent's behind another), and says whether there is one.
     pub(in crate::workspace) fn raise_agent_window(&self, id: PaneId, cx: &mut Context<Self>) -> bool {
-        let Some(seat) = self.seat_holding(id, cx) else {
+        self.raise_agent_window_saying(id, None, cx)
+    }
+
+    /// `raise_agent_window`, and the window says `words` in that tab once it is in front. The window is asked after this update, not in it: the two windows are never both in an update of
+    /// one of them (`reveal_at_home` asks the other way round the same), and the tab is brought in front before the words are said, so they stand in the tab that was asked for.
+    pub(in crate::workspace) fn raise_agent_window_saying(&self, id: PaneId, words: Option<String>, cx: &mut Context<Self>) -> bool {
+        let Some((window, there)) = self.seat_holding(id, cx).map(|seat| (seat.window, seat.workspace.clone())) else {
             return false;
         };
-        let _ = seat.window.update(cx, |_, window, _| window.activate_window());
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                let _ = there.update(cx, |there, cx| {
+                    if there.pane_can_be_shown(id) {
+                        there.reveal(id, window, cx);
+                    }
+                    if let Some(words) = words {
+                        there.say_plain_here(words, cx);
+                    }
+                });
+                window.activate_window();
+            });
+        });
         true
     }
 

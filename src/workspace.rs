@@ -534,6 +534,8 @@ mod notify_actions_window_tests;
 mod banner_address;
 #[cfg(all(test, feature = "offscreen"))]
 mod banner_address_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod banner_windows_tests;
 pub(crate) mod limit_resume;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_resume_window_tests;

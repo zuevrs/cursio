@@ -19,14 +19,25 @@ impl Workspace {
         tab.and_then(|ix| self.tab_root_at(ix)).or_else(|| self.panes.get(&id)?.project.as_ref().map(|found| found.root.clone()))
     }
 
-    /// What tells the project at `root` from another project of this window that is called alike (`projects::tell_apart`): the folder above it. None when its
-    /// name is its own.
-    fn apart_from_twins(&self, root: &Path) -> Option<String> {
-        let mut roots = vec![root.to_path_buf()];
+    /// The folders of the projects that the tabs of this window are grouped under, each once, in the order of the tabs.
+    fn tab_roots(&self) -> Vec<PathBuf> {
+        let mut roots: Vec<PathBuf> = Vec::new();
         for ix in 0..self.tabs.len() {
-            if let Some(other) = self.tab_root_at(ix)
-                && !roots.contains(&other)
+            if let Some(root) = self.tab_root_at(ix)
+                && !roots.contains(&root)
             {
+                roots.push(root);
+            }
+        }
+        roots
+    }
+
+    /// What tells the project at `root` from another project that is called alike (`projects::tell_apart`): the folder above it. The others are the projects of this
+    /// window's tabs and `others`, the projects of the windows that go with this one (`banner_holder`). None when its name is its own.
+    fn apart_from_twins(&self, root: &Path, others: &[PathBuf]) -> Option<String> {
+        let mut roots = vec![root.to_path_buf()];
+        for other in self.tab_roots().into_iter().chain(others.iter().cloned()) {
+            if !roots.contains(&other) {
                 roots.push(other);
             }
         }
@@ -38,6 +49,11 @@ impl Workspace {
     /// The first line of a banner about the pane: its project and its tab, in the words the window's own title uses, with the computer between them for a
     /// pane that is on another one, and the folder above the project where another project of this window is called as it is (`address::lead`).
     pub(crate) fn banner_lead(&self, id: PaneId, cx: &gpui_kit::App) -> String {
+        self.banner_lead_among(id, &[], cx)
+    }
+
+    /// `banner_lead` where the projects of the windows that go with this one (`others`) count as twins too: the first line of a banner is the same wherever the Thread is shown.
+    fn banner_lead_among(&self, id: PaneId, others: &[PathBuf], cx: &gpui_kit::App) -> String {
         let tab_ix = self.tab_ix_of(id);
         let root = self.banner_project(id, tab_ix);
         // A pane in a tab is called as its tab is, in the window's own words; one that no tab holds, as it is told of elsewhere.
@@ -50,7 +66,7 @@ impl Workspace {
             Some(root) => Some(self.config.project_label(root)),
             None => self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).folder()),
         };
-        let apart = root.as_deref().and_then(|root| self.apart_from_twins(root));
+        let apart = root.as_deref().and_then(|root| self.apart_from_twins(root, others));
         let place = address::place_of(self.machine.as_deref(), apart.as_deref());
         address::lead(Lead { project: project.as_deref(), place: place.as_deref(), tab: Some(&tab) })
     }
@@ -76,16 +92,50 @@ impl Workspace {
         (project.is_some() || thread.is_some()).then_some(Anchor { project, thread })
     }
 
-    /// What a banner about the pane begins with and keeps, for a caller outside the window (the queue of asks): its first line and what it held. None where this window
-    /// does not hold the pane.
-    pub(crate) fn banner_place(&self, id: PaneId, cx: &gpui_kit::App) -> Option<(String, Option<Anchor>)> {
-        self.panes.contains_key(&id).then(|| (self.banner_lead(id, cx), self.banner_anchor(id, cx)))
+    /// What a banner about the pane begins with and keeps, for a caller outside the window (the queue of asks): its first line, told apart from twins among the tabs of this window
+    /// and the projects `others` of the windows that go with it, and what it held. None where this window does not hold the pane.
+    pub(crate) fn banner_place(&self, id: PaneId, others: &[PathBuf], cx: &gpui_kit::App) -> Option<(String, Option<Anchor>)> {
+        self.panes.contains_key(&id).then(|| (self.banner_lead_among(id, others, cx), self.banner_anchor(id, cx)))
+    }
+
+    /// The window that holds the pane `id`, this one or the window of an agent that was taken out of it (`windows`, which `agent_window_workspaces` gave), with the folders of the projects
+    /// that the tabs of the other windows hold, once each: what a project of the pane's window is told apart from where another is called as it is. None where no window holds the pane.
+    fn banner_holder<'a>(&'a self, id: PaneId, windows: &'a [Entity<Workspace>], cx: &'a gpui_kit::App) -> Option<(&'a Workspace, Vec<PathBuf>)> {
+        let holder = if self.panes.contains_key(&id) { self } else { windows.iter().map(|window| window.read(cx)).find(|window| window.panes.contains_key(&id))? };
+        let mut others: Vec<PathBuf> = Vec::new();
+        for workspace in std::iter::once(self).chain(windows.iter().map(|window| window.read(cx))) {
+            if std::ptr::eq(workspace, holder) {
+                continue;
+            }
+            for root in workspace.tab_roots() {
+                if !others.contains(&root) {
+                    others.push(root);
+                }
+            }
+        }
+        Some((holder, others))
     }
 
     /// `banner_place` for a pane that this window holds or that one of the windows of its agents does: an agent that works in a window of its own begins its ask as one in a tab
-    /// does, with the project and the tab that its window says. Only a caller outside every window asks this (the queue of asks), which is no part of an update of any of them.
+    /// does, with the project and the tab that its window says, and with the folder above its project where a project of another of these windows is called as it is. Only a caller
+    /// outside every window asks this (the queue of asks), which is no part of an update of any of them.
     pub(crate) fn banner_place_anywhere(&self, id: PaneId, cx: &gpui_kit::App) -> Option<(String, Option<Anchor>)> {
-        self.banner_place(id, cx).or_else(|| self.agent_window_workspaces().iter().find_map(|window| window.read(cx).banner_place(id, cx)))
+        let windows = self.agent_window_workspaces();
+        let (holder, others) = self.banner_holder(id, &windows, cx)?;
+        holder.banner_place(id, &others, cx)
+    }
+
+    /// The first line of a banner about the pane `id`, which this window or a window of one of its agents holds, made again so that a project that is called alike in another of these
+    /// windows is told apart from this one: `told` is the line that the pane's window gave the banner when it knew its own tabs only. None where `told` is not that line any more, and
+    /// where there is nothing more to tell. Only a caller outside every window asks this (the shell, once the news of a window is its own to hear).
+    pub(crate) fn told_apart_anywhere(&self, id: PaneId, told: &str, cx: &gpui_kit::App) -> Option<String> {
+        let windows = self.agent_window_workspaces();
+        let (holder, others) = self.banner_holder(id, &windows, cx)?;
+        if others.is_empty() || holder.banner_lead(id, cx) != told {
+            return None;
+        }
+        let among = holder.banner_lead_among(id, &others, cx);
+        (among != told).then_some(among)
     }
 
     /// What the window holds of each of its panes, and what the windows of its agents hold of theirs (a Thread that was taken out into a window of its own is still the Thread of the
@@ -109,21 +159,52 @@ impl Workspace {
         seats
     }
 
-    /// `reveal_or_say` for a press on a banner that was told for the pane `told` and kept what it was about: the pane that holds that Thread comes in front wherever
-    /// it is now; failing that the project's own tab does, with the quiet line that the tab was closed; and where nothing of it is left only the line is said. A banner
-    /// that kept nothing goes to the pane it names, as it always did, and so does a pane that is in a window of its own. Whether a pane was brought in front.
-    pub(crate) fn reveal_banner(&mut self, told: PaneId, anchor: Option<&Anchor>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// Where a press on a banner that was told for the pane `told` comes to: a banner that kept nothing goes to the pane it names, as it always did, and so does a pane that is in a
+    /// window of its own; any other finds what it kept among the panes of this window and of the windows of its agents (`address::arrive`).
+    fn banner_arrival(&self, told: PaneId, anchor: Option<&Anchor>, cx: &gpui_kit::App) -> Arrival {
         if anchor.is_none() || self.is_out_in_a_window(told, cx) {
-            return self.reveal_or_say(told, window, cx);
+            return Arrival::Pane(told);
         }
-        match address::arrive(told, anchor, &self.banner_seats(cx)) {
+        address::arrive(told, anchor, &self.banner_seats(cx))
+    }
+
+    /// The pane in front of the first tab of this window that is grouped under the project at `root`.
+    fn front_of_project(&self, root: &Path) -> Option<PaneId> {
+        (0..self.tabs.len()).find(|ix| self.tab_root_at(*ix).as_deref() == Some(root)).map(|ix| self.tabs[ix].focused)
+    }
+
+    /// The pane in front of the tab, in a window of an agent that was taken out of this one, that is grouped under the project at `root`.
+    fn project_front_in_agent_windows(&self, root: &Path, cx: &gpui_kit::App) -> Option<PaneId> {
+        self.agent_window_workspaces().into_iter().find_map(|window| window.read(cx).front_of_project(root))
+    }
+
+    /// Whether a press on a banner that was told for the pane `told` comes to a window of an agent that was taken out of this one, and not to this window: `reveal_banner` brings that
+    /// window to the front, so what asked is not to bring this one forward over it (`Shell::reveal_pane_as`).
+    pub(crate) fn banner_arrives_in_a_window(&self, told: PaneId, anchor: Option<&Anchor>, cx: &gpui_kit::App) -> bool {
+        match self.banner_arrival(told, anchor, cx) {
+            Arrival::Pane(id) => self.is_out_in_a_window(id, cx),
+            Arrival::Project(root) => self.front_of_project(&root).is_none() && self.project_front_in_agent_windows(&root, cx).is_some(),
+            Arrival::Gone => false,
+        }
+    }
+
+    /// `reveal_or_say` for a press on a banner that was told for the pane `told` and kept what it was about: the pane that holds that Thread comes in front wherever
+    /// it is now; failing that the project's own tab does (in this window, or in the window of an agent that was taken out of it), with the quiet line that the tab was closed in the window
+    /// that came forward; and where nothing of it is left only the line is said. A banner that kept nothing goes to the pane it names, as it always did, and so does a pane that is in a
+    /// window of its own. Whether a pane was brought in front.
+    pub(crate) fn reveal_banner(&mut self, told: PaneId, anchor: Option<&Anchor>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match self.banner_arrival(told, anchor, cx) {
             Arrival::Pane(id) => self.reveal_or_say(id, window, cx),
             Arrival::Project(root) => {
-                let front = (0..self.tabs.len()).find(|ix| self.tab_root_at(*ix).as_deref() == Some(root.as_path())).map(|ix| self.tabs[ix].focused);
-                if let Some(pane) = front {
+                let closed = tr!(crate::update_check::follow::CLOSED).to_string();
+                if let Some(pane) = self.front_of_project(&root) {
                     self.reveal(pane, window, cx);
+                    self.say_plain_here(closed, cx);
+                } else if let Some(pane) = self.project_front_in_agent_windows(&root, cx) {
+                    self.raise_agent_window_saying(pane, Some(closed), cx);
+                } else {
+                    self.say_plain_here(closed, cx);
                 }
-                self.say_plain_here(tr!(crate::update_check::follow::CLOSED).to_string(), cx);
                 false
             }
             Arrival::Gone => {

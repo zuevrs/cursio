@@ -219,6 +219,17 @@ impl Shell {
         (note, Some(line))
     }
 
+    /// The note as it is told to the system: its first line says the folder above the project where a project of the windows that go with the pane's own (the first window and the windows
+    /// of its agents are one list of Threads to the person) is called as it is, as it does among the tabs of one window (`Workspace::told_apart_anywhere`). A note that is not about a
+    /// pane of a window, or that begins with other words, is told as it was made.
+    pub(super) fn told_apart(&self, note: &notify::Note, cx: &App) -> notify::Note {
+        let title = self.workspace_of(&note.machine).and_then(|workspace| workspace.read(cx).told_apart_anywhere(note.pane, &note.title, cx));
+        match title {
+            Some(title) => notify::Note { title, ..note.clone() },
+            None => note.clone(),
+        }
+    }
+
     /// Says to the notifier whose picture the banner that follows wears (`notify::picture`, b3508): the tile that the rail gives the pane the banner is about, where that pane is a program's with a logo and its computer is open. For any
     /// other pane (a shell, a page, one that is gone) it says that there is none, so that a look said for another banner is never worn by this one.
     pub(super) fn dress_banner(&mut self, machine: &Option<String>, pane: u32, cx: &App) {

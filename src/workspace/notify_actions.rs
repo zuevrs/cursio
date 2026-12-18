@@ -203,6 +203,18 @@ impl Workspace {
         });
     }
 
+    /// Keeps the tab of pane `id` with the project at `root`, where the window groups it whatever the folder of its program says: two Threads that are called alike.
+    pub(crate) fn keep_with_for_test(&mut self, id: PaneId, root: &str) {
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.root.leaves().contains(&id)) {
+            tab.kept_with = Some(PathBuf::from(root));
+        }
+    }
+
+    /// A finish in pane `id`, told as the window tells one that nobody watches (`attend`): the banner, when the window is away.
+    pub(crate) fn finished_for_test(&mut self, id: PaneId, window: &Window, cx: &mut Context<Self>) {
+        self.attend(id, notify::Kind::Finished, None, Some("Finished after 4 min".to_string()), window, cx);
+    }
+
     /// The pane that has the keyboard in the tab in front.
     pub(crate) fn front_pane_for_test(&self) -> Option<PaneId> {
         self.tabs.get(self.active).map(|tab| tab.focused)

@@ -317,11 +317,11 @@ fn the_ask_of_an_agent_in_a_window_of_its_own_begins_where_that_window_says_it_i
     let (_guard, handle, first) = three_tabs(cx);
     let in_a_tab = cx.update(|cx| first.read(cx).banner_place_anywhere(2, cx)).expect("the window holds the pane");
     assert!(move_it(cx, handle, &first, 2), "the agent is out");
-    cx.update(|cx| assert!(first.read(cx).banner_place(2, cx).is_none(), "the window it came from does not hold it any more"));
+    cx.update(|cx| assert!(first.read(cx).banner_place(2, &[], cx).is_none(), "the window it came from does not hold it any more"));
     let (_, there) = seat_of(cx, &first, 2);
     let place = cx.update(|cx| first.read(cx).banner_place_anywhere(2, cx)).expect("the window of the agent says where it is");
     assert!(!place.0.trim().is_empty(), "it begins with a first line of its own");
-    assert_eq!(cx.update(|cx| there.read(cx).banner_place(2, cx)), Some(place.clone()), "which is its own window's");
+    assert_eq!(cx.update(|cx| there.read(cx).banner_place(2, &[], cx)), Some(place.clone()), "which is its own window's");
     let thread = |place: &(String, Option<Anchor>)| place.1.as_ref().and_then(|anchor| anchor.thread.clone());
     assert_eq!(thread(&place), Some("session-two".to_string()), "and it keeps the Thread that the agent holds");
     assert_eq!(thread(&place), thread(&in_a_tab), "the same one that it held as a tab");
