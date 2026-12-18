@@ -35,11 +35,41 @@ pub struct Row {
     pub why: Option<String>,
 }
 
+/// How closely the timer looks for what a Manager is told of its workers on other Computers (`relay`), when no row waits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Watching {
+    /// Nothing is followed and nothing is to be told: the timer only reads the file.
+    #[default]
+    Off,
+    /// Workers are followed that are over: the Manager may give one more work, and its next end is told. They are looked at now and then.
+    Idle,
+    /// A worker is at work (it may stop to ask something), or a notice is not handed over yet: as close as a row that waits.
+    Active,
+}
+
+/// How closely the workers of `items` that are followed are to be looked at.
+pub fn watching(items: &[Assignment]) -> Watching {
+    let mut watching = Watching::Off;
+    for item in items {
+        let to_tell = item.relay.as_ref().is_some_and(|relay| relay.notice.is_some());
+        if to_tell || (item.followed().is_some() && matches!(item.state, State::Started { .. })) {
+            return Watching::Active;
+        }
+        if item.followed().is_some() {
+            watching = Watching::Idle;
+        }
+    }
+    watching
+}
+
 /// What a look at the ledger's file found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Looked {
     /// The rows now, or none where the file is the one that was read the last time.
     pub rows: Option<Vec<Row>>,
+    /// How closely the timer is to go on looking when no row waits, for the workers on other Computers that are followed (`relay`). None where the file is the one that was read the last time,
+    /// like the rows.
+    pub watching: Option<Watching>,
     /// What the file was when it was read, to hand in at the next look.
     pub seen: Option<Mark>,
 }
@@ -84,14 +114,14 @@ fn mark_of(store: &Store) -> Option<Mark> {
 pub fn look(store: &Store, last: Option<Mark>) -> Looked {
     let seen = mark_of(store);
     if seen.is_some() && seen == last {
-        return Looked { rows: None, seen };
+        return Looked { rows: None, watching: None, seen };
     }
     match (seen, store.read()) {
-        (Some(_), Ok(ledger)) => Looked { rows: Some(rows_of(&ledger.items)), seen },
+        (Some(_), Ok(ledger)) => Looked { rows: Some(rows_of(&ledger.items)), watching: Some(watching(&ledger.items)), seen },
         // The file is gone (or never was): nothing is waiting.
-        (None, _) => Looked { rows: Some(Vec::new()), seen },
+        (None, _) => Looked { rows: Some(Vec::new()), watching: Some(Watching::Off), seen },
         // A file that cannot be read now (a newer Cursio's, or one being written): the last rows stand and the next look tries again.
-        (Some(_), Err(_)) => Looked { rows: None, seen: None },
+        (Some(_), Err(_)) => Looked { rows: None, watching: None, seen: None },
     }
 }
 

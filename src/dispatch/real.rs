@@ -4,8 +4,8 @@
 //! Nothing here asks an agent anything: whether a program is installed is a look at the path, the account is a name in Cursio's own store, and a model that cannot be listed that way is
 //! not listed (`AgentFacts::models` stays none, and a start that names a model is held back from every other Computer, as `judge` says).
 
-use super::drive::{Ask, Computers, Sent};
-use super::facts::{AgentFacts, Facts, Folder, Need, Project, Seen, Standing};
+use super::drive::{Ask, Computers, Sent, Told};
+use super::facts::{AgentFacts, Doing, Facts, Folder, Need, Project, Seen, Standing, Worker};
 use super::judge::Allowance;
 use super::ledger::{Order, Sending, Store};
 use crate::config::Config;
@@ -115,6 +115,8 @@ pub fn fit_here(folders: &[String], agent: &str) -> Facts {
         agent: (!agent.is_empty()).then(|| agent_facts_in(agent, first_there.as_deref(), &installed_here)),
         folders,
         panes: None,
+        server: None,
+        workers: None,
     }
 }
 
@@ -145,14 +147,51 @@ pub fn standing_among(panes: &[PaneInfo], asked: &[u32]) -> Vec<(u32, Standing)>
         .collect()
 }
 
+/// What a pane said, in one line: the first with something in it, with the secrets taken out, and cut at a whole character.
+fn one_line(said: &str) -> String {
+    let redacted = crate::report::redact(said.trim());
+    let line = redacted.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    crate::graphemes::head(line, 200).to_string()
+}
+
+/// Whether a line may be typed into the pane `manager` of this Computer for the Manager that handed work out: the pane is there, and is an agent's (a Thread, a pane marked as a Manager, or one whose
+/// program has said how it stands). What is typed into a shell runs there, so a pane that is none of these is never told. The answer is the end of the telling (`Told::Gone`).
+pub fn may_be_told(panes: &[PaneInfo], manager: u32) -> Result<(), Told> {
+    match panes.iter().find(|pane| pane.id == manager) {
+        None => Err(Told::Gone("the Manager's pane is gone".to_string())),
+        Some(pane) if !(pane.thread || pane.manager || pane.status.is_some()) => Err(Told::Gone("the Manager's pane is no agent's, and what is typed into a shell runs".to_string())),
+        Some(_) => Ok(()),
+    }
+}
+
+/// How the panes in `asked` are among `panes`, for what a Manager is told of a worker there (`relay`): a pane that is not there is gone, and so is no entry.
+pub fn workers_among(panes: &[PaneInfo], asked: &[u32]) -> Vec<Worker> {
+    asked
+        .iter()
+        .filter_map(|number| {
+            let info = panes.iter().find(|info| info.id == *number)?;
+            let status = info.status.as_ref();
+            let doing = status.map(|status| match status.state {
+                AgentState::Working => Doing::Working,
+                AgentState::Waiting => Doing::Asking,
+                AgentState::Done => Doing::Finished,
+                AgentState::Error => Doing::Failed,
+            });
+            let said = status.and_then(|status| status.message.as_deref()).map(one_line).filter(|said| !said.is_empty());
+            Some(Worker { pane: *number, pid: info.pid, doing, serial: status.map_or(0, |status| status.serial), said, ended: info.exited })
+        })
+        .collect()
+}
+
 /// The panes of this Computer's session server, or none where it cannot be asked.
 fn panes_here() -> Option<Vec<PaneInfo>> {
     let mut line = crate::control::connect_to(None, false).ok()?;
     crate::control::panes_of(&mut line).ok()
 }
 
-/// The words that a start is made with: `cursio agent start` as the Manager asked for it, with the key that the assignment has and the Computer and the folder it was given. A notice
-/// of the end of the work is a Manager's own and goes only to a start on this Computer (another Computer's panes have no Manager to wake).
+/// The words that a start is made with: `cursio agent start` as the Manager asked for it, with the key that the assignment has and the Computer and the folder it was given. The notice of the end of
+/// the work (`--notify`) goes only to a start on this Computer: another Computer's server has no pane of the Manager's to wake, and is given none. What such a worker asks and how it ends come back
+/// to the Manager by the Computer that handed the work out looking at the worker's pane over the link that placed it (`relay`), which gives that Computer no right and no way back.
 pub fn start_args(sending: &Sending) -> Vec<String> {
     let order = &sending.order;
     let mut args: Vec<String> = ["agent", "start", "--json", "--idem"].iter().map(|word| word.to_string()).collect();
@@ -305,6 +344,11 @@ pub trait Link: Send + Sync {
     fn ask(&self, computer: &str, question: crate::far::Question) -> Result<crate::far::Told, String>;
     /// The panes of the session server of `computer`; none where it cannot be asked.
     fn panes(&self, computer: &str) -> Option<Vec<PaneInfo>>;
+    /// The panes of the session server of `computer` and the run of that server that listed them (`Welcome::server_id`), from one connection; none where it cannot be asked. A link that cannot say the
+    /// run says none for it, and a worker is not followed over it (`relay`).
+    fn sight(&self, computer: &str) -> Option<(Option<u64>, Vec<PaneInfo>)> {
+        self.panes(computer).map(|panes| (None, panes))
+    }
 }
 
 /// The Computers of `[[machine]]`, reached the way every command of Cursio reaches them.
@@ -323,6 +367,15 @@ impl Link for Ssh {
         let config = Config::load().0;
         let machine = config.machine(computer)?;
         crate::control::connect_to(Some(machine), false).and_then(|mut line| crate::control::panes_of(&mut line)).ok()
+    }
+
+    fn sight(&self, computer: &str) -> Option<(Option<u64>, Vec<PaneInfo>)> {
+        let config = Config::load().0;
+        let machine = config.machine(computer)?;
+        let mut line = crate::control::connect_to(Some(machine), false).ok()?;
+        let panes = crate::control::panes_of(&mut line).ok()?;
+        // A server that did not say its run says 0: it is not confirmed.
+        Some((Some(line.server_id()).filter(|run| *run != 0), panes))
     }
 }
 
@@ -357,7 +410,15 @@ impl World {
             return Facts::down(told.error.map_or_else(|| "it did not say".to_string(), |why| format!("it does not know this question yet ({why}): it needs a newer Cursio")), 0);
         };
         if !ask.panes.is_empty() {
-            facts.panes = self.link.panes(name).map(|panes| standing_among(&panes, ask.panes));
+            match self.link.sight(name) {
+                Some((run, panes)) => {
+                    facts.panes = Some(standing_among(&panes, ask.panes));
+                    // What is told of a worker is told over a link that said which run of the session server answered, and over no other.
+                    facts.server = run;
+                    facts.workers = run.map(|_| workers_among(&panes, ask.panes));
+                }
+                None => facts.panes = None,
+            }
         }
         facts
     }
@@ -413,6 +474,24 @@ impl Computers for World {
             command.env("CURSIO_PANE", sending.manager.to_string());
         }
         sent_from(run_child(command, SEND_WITHIN))
+    }
+
+    fn tell(&self, manager: u32, text: &str) -> Told {
+        let mut line = match crate::control::connect_to(None, false) {
+            Ok(line) => line,
+            Err(why) => return Told::Refused(why),
+        };
+        let panes = match crate::control::panes_of(&mut line) {
+            Ok(panes) => panes,
+            Err(why) => return Told::Refused(why),
+        };
+        if let Err(not) = may_be_told(&panes, manager) {
+            return not;
+        }
+        match crate::control::tell_manager(&mut line, manager, text) {
+            Ok(()) => Told::Delivered,
+            Err(why) => Told::Refused(why),
+        }
     }
 }
 

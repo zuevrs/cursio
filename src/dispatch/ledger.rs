@@ -15,6 +15,7 @@
 use super::drive::Sent;
 use super::facts::{Facts, Need, Standing};
 use super::judge::{Allowance, Target, Verdict, Why, judge};
+use super::relay::Relay;
 use super::{ACK_WAIT, KEPT, LEASE, OVER_KEPT, WAIT_MOST};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -139,6 +140,9 @@ pub struct Assignment {
     pub reasons: Vec<(Option<String>, Why)>,
     /// When it was last looked at for a place.
     pub looked: u64,
+    /// What is followed of a worker that began on another Computer, and what its Manager has been told of it (`relay`); none for any other work, and for what an older ledger holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<Relay>,
 }
 
 /// What a step of the ledger could not do.
@@ -315,6 +319,7 @@ impl Ledger {
             state: State::Waiting,
             reasons: Vec::new(),
             looked: 0,
+            relay: None,
         });
         Ok((id, true))
     }
@@ -432,6 +437,10 @@ impl Ledger {
             Sent::Lost(why) => State::Unknown { computer, why, at: now },
         };
         item.updated = now;
+        // A worker that began on another Computer is followed, so that what it asks and how it ends come back to its Manager.
+        if matches!(item.state, State::Started { computer: Some(_), .. }) {
+            item.relay = super::relay::begin(item.manager, item.order.notify.as_deref(), now);
+        }
     }
 
     /// Holds for the person every start that was written down as sent more than `ACK_WAIT` ago and has no answer written: the program that made it ended before it heard, and the Computer may

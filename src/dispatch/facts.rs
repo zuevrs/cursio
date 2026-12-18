@@ -26,6 +26,13 @@ pub struct Facts {
     pub agent: Option<AgentFacts>,
     /// How the panes that Cursio started there stand, as `(pane, how)`; none when it did not say. A pane that is not in the list is gone.
     pub panes: Option<Vec<(u32, Standing)>>,
+    /// The run of the session server that listed the panes (`Welcome::server_id`): a pane number means one pane only within one run of its server. None where it did not say, and so where the link is
+    /// not confirmed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<u64>,
+    /// The panes that it was asked about, as they stand, for what a Manager is told of its workers there (`relay`); none when it did not say how its panes stand. A pane that is not in the list is gone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workers: Option<Vec<Worker>>,
 }
 
 impl Facts {
@@ -95,6 +102,36 @@ pub enum Standing {
     AtWork,
     /// It is still open and its agent is done or has failed: it takes none.
     Over,
+}
+
+/// What an agent in a pane says it is doing, as far as its Manager is told of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Doing {
+    /// At work: nothing is wanted of anyone.
+    Working,
+    /// Stopped for an answer or for a permission.
+    Asking,
+    /// Has done what it was asked, and is ready for the next thing.
+    Finished,
+    /// Stopped because something went wrong.
+    Failed,
+}
+
+/// One pane that Cursio started on a Computer, as that Computer's session server lists it: what a Manager that follows its worker there is told from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Worker {
+    pub pane: u32,
+    /// The process of the pane's program. Another pane that comes to have this number after the server was started again has another process.
+    pub pid: u32,
+    /// What its agent says it is doing; none while it has said nothing.
+    pub doing: Option<Doing>,
+    /// How many times the agent told its server how it stands (`PaneStatus::serial`): a second end is news too.
+    pub serial: u64,
+    /// What it asks, or what it did, in one line with secrets taken out.
+    pub said: Option<String>,
+    /// The code its program ended with; none while it runs.
+    pub ended: Option<i32>,
 }
 
 /// What the new work asks of a Computer.

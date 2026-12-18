@@ -1,10 +1,10 @@
 //! Computers that fail the way real ones do, one at a time: down, full, at another commit, without the agent, refusing a start, or making a start and losing the answer.
 
-use crate::dispatch::drive::{Ask, Computers, Sent};
-use crate::dispatch::facts::{AgentFacts, Facts, Folder, Need, Project, Seen, Standing};
+use crate::dispatch::drive::{Ask, Computers, Sent, Told};
+use crate::dispatch::facts::{AgentFacts, Doing, Facts, Folder, Need, Project, Seen, Standing, Worker};
 use crate::dispatch::judge::Allowance;
 use crate::dispatch::ledger::{Order, Request, Sending, Store};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -31,6 +31,11 @@ pub struct Host {
     pub folders: Vec<Folder>,
     pub agent: Option<AgentFacts>,
     pub panes: Option<Vec<(u32, Standing)>>,
+    /// The run of its session server, and whether its link says so (a link that does not is not confirmed, and a worker is not followed over it).
+    pub server: u64,
+    pub confirmed: bool,
+    /// The panes that it lists for what a Manager is told of a worker there.
+    pub workers: Vec<Worker>,
     pub start: Start,
     /// The keys it remembers, and the pane each began.
     pub keys: BTreeMap<String, u32>,
@@ -59,6 +64,9 @@ impl Host {
             folders: vec![Folder { path: FOLDER.to_string(), seen: Seen::Repo { first: FIRST.to_string(), head: HEAD.to_string(), dirty: false } }],
             agent: Some(AgentFacts { found: true, account: None, spent: false, models: Some(vec!["fast".to_string(), "deep".to_string()]) }),
             panes: Some(Vec::new()),
+            server: 100,
+            confirmed: true,
+            workers: Vec::new(),
             start: Start::Works,
             keys: BTreeMap::new(),
             began: Vec::new(),
@@ -76,6 +84,37 @@ impl Host {
             panes.push((pane, how));
         }
     }
+
+    /// The agent in the pane `pane` says it is `doing`, with `said`, as an agent does to its server: the count of what it said goes up, and its place stands as it does (an end frees it).
+    pub fn worker_says(&mut self, pane: u32, doing: Doing, said: Option<&str>) {
+        let worker = self.workers.iter_mut().find(|worker| worker.pane == pane).expect("a pane that was begun");
+        worker.doing = Some(doing);
+        worker.serial += 1;
+        worker.said = said.map(str::to_string);
+        let standing = if matches!(doing, Doing::Finished | Doing::Failed) { Standing::Over } else { Standing::AtWork };
+        self.pane_is(pane, Some(standing));
+    }
+
+    /// The program in the pane `pane` ends with `code`: the pane stays listed, and its place is free.
+    pub fn worker_ends(&mut self, pane: u32, code: i32) {
+        self.workers.iter_mut().find(|worker| worker.pane == pane).expect("a pane that was begun").ended = Some(code);
+        self.pane_is(pane, Some(Standing::Over));
+    }
+
+    /// The pane `pane` is closed.
+    pub fn worker_goes(&mut self, pane: u32) {
+        self.workers.retain(|worker| worker.pane != pane);
+        self.pane_is(pane, None);
+    }
+
+    /// Its session server is started again: another run, with no pane in it and no key remembered, and the numbers of its panes begin again.
+    pub fn restart_server(&mut self) {
+        self.server += 1;
+        self.workers.clear();
+        self.keys.clear();
+        self.panes = Some(Vec::new());
+        self.next = 10;
+    }
 }
 
 /// The simulated world: Computers by name (`None` is this one), what the person allowed, and the clock.
@@ -86,6 +125,12 @@ pub struct Sim {
     pub elsewhere: Mutex<u32>,
     /// The Managers whose panes were closed: the Computer says they are not there.
     pub closed: Mutex<Vec<u32>>,
+    /// What the hand-overs to a Manager come to, in the order they are asked for; once it is empty, they are taken, unless `refuses` says why they are not.
+    pub tells: Mutex<VecDeque<Told>>,
+    /// A Manager's pane that takes nothing: the reason it gives.
+    pub refuses: Mutex<Option<String>>,
+    /// Every hand-over that was asked for: the Manager's pane, the line and what it came to.
+    pub handed: Mutex<Vec<(u32, String, Told)>>,
     pub now: Arc<AtomicU64>,
 }
 
@@ -94,7 +139,27 @@ impl Sim {
     pub fn new() -> Sim {
         let mut hosts = BTreeMap::new();
         hosts.insert(None, Host::healthy());
-        Sim { hosts: Mutex::new(hosts), allowed: Mutex::new(Vec::new()), cap: Mutex::new(6), elsewhere: Mutex::new(0), closed: Mutex::new(Vec::new()), now: Arc::new(AtomicU64::new(1_000)) }
+        Sim {
+            hosts: Mutex::new(hosts),
+            allowed: Mutex::new(Vec::new()),
+            cap: Mutex::new(6),
+            elsewhere: Mutex::new(0),
+            closed: Mutex::new(Vec::new()),
+            tells: Mutex::new(VecDeque::new()),
+            refuses: Mutex::new(None),
+            handed: Mutex::new(Vec::new()),
+            now: Arc::new(AtomicU64::new(1_000)),
+        }
+    }
+
+    /// The lines that Managers were handed and took, in order: the Manager's pane and the line.
+    pub fn told(&self) -> Vec<(u32, String)> {
+        self.handed.lock().unwrap().iter().filter(|(_, _, came)| *came == Told::Delivered).map(|(manager, text, _)| (*manager, text.clone())).collect()
+    }
+
+    /// How many hand-overs were asked for, taken or not.
+    pub fn handed_over(&self) -> usize {
+        self.handed.lock().unwrap().len()
     }
 
     /// Adds a Computer, healthy, and allows `workers` new workers on it.
@@ -172,8 +237,17 @@ impl Computers for Sim {
         }
         if !ask.panes.is_empty() {
             facts.panes = host.panes.clone();
+            facts.server = host.confirmed.then_some(host.server);
+            facts.workers = host.confirmed.then(|| host.workers.iter().filter(|worker| ask.panes.contains(&worker.pane)).cloned().collect());
         }
         facts
+    }
+
+    fn tell(&self, manager: u32, text: &str) -> Told {
+        let refused = self.refuses.lock().unwrap().clone().map(Told::Refused);
+        let came = self.tells.lock().unwrap().pop_front().or(refused).unwrap_or(Told::Delivered);
+        self.handed.lock().unwrap().push((manager, text.to_string(), came.clone()));
+        came
     }
 
     fn send(&self, sending: &Sending) -> Sent {
@@ -202,6 +276,8 @@ fn begin(host: &mut Host, sending: &Sending) -> u32 {
     host.keys.insert(sending.id.clone(), pane);
     host.began.push((sending.id.clone(), pane, sending.order.words.join(" "), sending.folder.clone()));
     host.pane_is(pane, Some(Standing::AtWork));
+    // Its program has the process of its own: another run of the server gives another one to the same number.
+    host.workers.push(Worker { pane, pid: (host.server as u32) * 1_000 + pane, doing: Some(Doing::Working), serial: 1, said: None, ended: None });
     pane
 }
 

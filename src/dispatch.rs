@@ -13,6 +13,8 @@
 //! - `drive`: the steps of a placement (look, reserve, look again, send, write down the answer), over what a Computer can do (`Computers`).
 //! - `real`: the world as it is (the settings file, this Computer's disk and server, another Computer's far end) and the start as a command of Cursio's own.
 //! - `words`: the reasons as a person or an agent reads them.
+//! - `relay`: what a Manager is told of a worker that began on another Computer (what it asks, how it ends): the Computer that handed the work out looks at the worker's pane over the link that
+//!   placed it, and only over a link that says which run of the far session server answered, so that the Manager need not look for the pane and never starts the work again.
 //! - `shown`: the few rows that a window's roster shows of the assignments that are not panes yet, and the beat of the timer that keeps them (`workspace::dispatch_rows`).
 //!
 //! The older work stays where it is: a start that was sent is never moved to another Computer, a Thread that is working is never touched, and a start whose answer was lost is held for the
@@ -24,6 +26,7 @@ pub mod facts;
 pub mod judge;
 pub mod ledger;
 pub mod real;
+pub mod relay;
 pub mod shown;
 pub mod words;
 

@@ -3,6 +3,7 @@
 
 use super::ledger::{Assignment, Fault, State};
 use super::judge::Why;
+use super::relay::{Kind, Notice};
 
 /// What a Computer is called in a sentence: its name, or `this computer`.
 pub fn computer(name: Option<&str>) -> String {
@@ -159,14 +160,48 @@ pub fn report(item: &Assignment, json: bool) -> Result<String, String> {
     })
 }
 
-/// What a start on another computer says besides the pane: its number is that computer's, not a pane of this one.
+/// What a start on another computer says besides the pane: its number is that computer's, not a pane of this one. A worker that is followed (`relay`) comes back by itself, and one that is not is
+/// looked for with `ps`.
 pub fn elsewhere_note(item: &Assignment) -> Option<String> {
     match &item.state {
         State::Started { computer: Some(name), pane, .. } => {
             let name = crate::graphemes::head(name, 40);
-            Some(format!("pane {pane} is on {name}: pane {pane} of this computer is another pane; use --machine {name} with it (cursio ps --machine {name})"))
+            let mut note = format!("pane {pane} is on {name}: pane {pane} of this computer is another pane; use --machine {name} with it");
+            if item.followed().is_some() {
+                note.push_str(". What it asks and how it ends come back to you here as a line that begins [cursio] while a window of this computer is open: no need to look with ps, and do not start it again");
+            } else {
+                note.push_str(&format!(" (cursio ps --machine {name})"));
+            }
+            Some(note)
         }
         _ => None,
+    }
+}
+
+/// The line that is typed to a Manager when its worker on another computer asks, ends or can no longer be followed (`relay`). It begins `[cursio]`, as the server's own reports of a helper do, and
+/// names the computer, because the pane's number is that computer's and not a pane of this one. It is one line, and it holds only what the worker said about itself, in one line with the secrets
+/// taken out: the commands that it names are the ones the Manager has, with `--machine`, and give it no right that it did not have.
+pub fn notice(item: &Assignment, notice: &Notice) -> String {
+    let called = item.order.name.as_deref().or_else(|| item.order.words.first().map(String::as_str)).unwrap_or("worker");
+    let called = crate::graphemes::head(called, 40);
+    let (name, pane) = match &item.state {
+        State::Started { computer: Some(name), pane, .. } | State::Over { computer: Some(name), pane, .. } => (crate::graphemes::head(name, 40).to_string(), *pane),
+        _ => ("its computer".to_string(), 0),
+    };
+    let said = |lead: &str| notice.said.as_deref().map(|said| format!("{lead} {said}")).unwrap_or_default();
+    let who = format!("[cursio] Worker {called} on {name} (pane {pane} there, which is not a pane of this computer)");
+    let prompt = format!("cursio agent prompt --machine {name} {pane} \"...\"");
+    match notice.kind {
+        Kind::Asks => format!("{who} is waiting for an answer{}. Answer a question with `{prompt}`; what it asks to be allowed is the user's to allow.", said(":")),
+        Kind::Finished => format!("{who} finished{}. Its next work goes to it with `{prompt}`.", said(":")),
+        Kind::Failed => format!("{who} failed{}. `cursio read --machine {name} {pane}` shows its screen.", said(":")),
+        Kind::Gone => format!("{who} is gone{}.", said(":")),
+        Kind::Moved => format!(
+            "{who} cannot be followed any more: the session server there was started again, or another program runs in that pane now, so nothing more is told of it. `cursio ps --machine {name}` lists what is there."
+        ),
+        Kind::Unconfirmed => format!(
+            "{who} was not looked at soon enough after it began to be sure that pane {pane} is still the worker, so nothing is told of it. `cursio ps --machine {name}` lists what is there."
+        ),
     }
 }
 

@@ -2310,6 +2310,24 @@ pub fn say(line: &mut Line, pane: u32, text: &str, enter: bool) -> Result<(), St
     say_with(line, pane, text, enter, mine(), false, false)
 }
 
+/// Types `text` and Return into the pane `pane` of the server that `line` is a conversation with, as an AGENT's words, for the part of Cursio that tells a Manager what its worker on another computer
+/// asks or did (`dispatch::relay`). It is from no pane that exists (`UNNAMED_AGENT`), so the server takes it for an agent's and never for the person's own (a person may allow what a helper asks, where an agent
+/// may not), and it waits for the pane to be idle (`when_idle`) instead of typing over a turn that goes on. A pane that waits for its person, or has no room for one more waiting line, refuses it, and the
+/// caller tries again later. Nothing is forced.
+pub fn tell_manager(line: &mut Line, pane: u32, text: &str) -> Result<(), String> {
+    expect_ok(
+        line.call(&Request::Say {
+            pane,
+            text: text.to_string(),
+            enter: true,
+            from: Some(UNNAMED_AGENT),
+            when_idle: true,
+            force: false,
+        })
+        .map_err(io)?,
+    )
+}
+
 fn say_with(
     line: &mut Line,
     pane: u32,

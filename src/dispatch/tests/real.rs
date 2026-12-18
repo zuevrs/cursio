@@ -2,14 +2,14 @@
 //! called, and another Computer that answers (or does not) through a link that a test holds. Nothing here runs an agent, reads an account or reaches a Computer.
 
 use super::super::drive::{Ask, Computers, Sent};
-use super::super::facts::{AgentFacts, Facts, Seen, Standing};
+use super::super::facts::{AgentFacts, Doing, Facts, Seen, Standing, Worker};
 use super::super::ledger::{Order, Sending, Store};
 use super::super::real::{self, Link, Ran, World};
 use super::super::ACK_WAIT;
 use crate::config::Config;
 use crate::far::{Question, Told};
 use crate::testkit::small::{git_ok, status};
-use crate::wire::{AgentState, PaneInfo};
+use crate::wire::{AgentState, PaneInfo, PaneStatus};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -388,9 +388,79 @@ fn the_fit_question_and_its_answer_cross_the_wire_and_an_older_answer_has_no_fit
         folders: vec![super::super::facts::Folder { path: "/work/app".to_string(), seen: Seen::Repo { first: "a".to_string(), head: "b".to_string(), dirty: false } }],
         agent: Some(AgentFacts { found: true, account: Some("work".to_string()), spent: false, models: None }),
         panes: None,
+        server: None,
+        workers: None,
     };
     let told = Told { id: 3, fit: Some(facts), ..Told::default() };
     assert_eq!(serde_json::from_str::<Told>(&serde_json::to_string(&told).unwrap()).unwrap(), told);
     let older: Told = serde_json::from_str("{\"id\":3,\"error\":\"unknown op\"}").unwrap();
     assert!(older.fit.is_none());
+}
+
+/// A link that lists its panes with the run of the session server that listed them, or without a run.
+struct Sighted {
+    run: Option<u64>,
+    panes: Vec<PaneInfo>,
+}
+
+impl Link for Sighted {
+    fn ask(&self, _: &str, _: Question) -> Result<Told, String> {
+        said(Facts::default())
+    }
+
+    fn panes(&self, _: &str) -> Option<Vec<PaneInfo>> {
+        Some(self.panes.clone())
+    }
+
+    fn sight(&self, _: &str) -> Option<(Option<u64>, Vec<PaneInfo>)> {
+        Some((self.run, self.panes.clone()))
+    }
+}
+
+fn saying(state: AgentState, message: Option<&str>) -> PaneInfo {
+    PaneInfo { status: Some(PaneStatus { message: message.map(str::to_string), serial: 3, ..status(state) }), pid: 4321, ..crate::wire::pane_info_for_test(7) }
+}
+
+#[test]
+fn what_a_worker_says_is_listed_only_over_a_link_that_says_which_run_of_the_server_answered() {
+    let world = |run| World::with(PathBuf::from("/nonexistent/cursio"), Store::at(crate::testkit::scratch::fresh("dispatch-sight").join("assignments.json")), Box::new(Sighted { run, panes: vec![saying(AgentState::Waiting, Some("Which branch?"))] }));
+    let asked = Ask { folders: &[], agent: "", panes: &[7, 8] };
+    let sure = world(Some(41)).look(Some("devbox"), &asked);
+    assert_eq!(sure.server, Some(41));
+    assert_eq!(sure.workers, Some(vec![Worker { pane: 7, pid: 4321, doing: Some(Doing::Asking), serial: 3, said: Some("Which branch?".to_string()), ended: None }]), "pane 8 is gone and is in no list");
+    assert_eq!(sure.panes, Some(vec![(7, Standing::AtWork)]));
+    let unsure = world(None).look(Some("devbox"), &asked);
+    assert_eq!((unsure.server, unsure.workers), (None, None), "a link that does not say its run is not confirmed, and nothing is followed over it");
+    assert_eq!(unsure.panes, Some(vec![(7, Standing::AtWork)]), "it still says how the places stand");
+}
+
+#[test]
+fn a_workers_words_are_one_line_with_the_secrets_taken_out_and_its_state_is_the_one_it_said() {
+    let among = |info: PaneInfo| real::workers_among(&[info], &[7]).remove(0);
+    assert_eq!(among(saying(AgentState::Working, None)).doing, Some(Doing::Working));
+    assert_eq!(among(saying(AgentState::Waiting, None)).doing, Some(Doing::Asking));
+    assert_eq!(among(saying(AgentState::Done, None)).doing, Some(Doing::Finished));
+    assert_eq!(among(saying(AgentState::Error, None)).doing, Some(Doing::Failed));
+    assert_eq!(among(saying(AgentState::Waiting, Some("\n  Which branch?  \nA second line that a Manager does not need."))).said.as_deref(), Some("Which branch?"));
+    let secret = among(saying(AgentState::Waiting, Some("May I use Bearer sk-secret0123456789abcdefghijklmnop for it?")));
+    assert!(secret.said.as_deref().is_some_and(|said| !said.contains("sk-secret")), "{secret:?}");
+    let long = among(saying(AgentState::Waiting, Some(&"\u{e9}".repeat(500))));
+    assert!(long.said.as_deref().is_some_and(|said| said.chars().count() <= 200), "cut at a whole character: {long:?}");
+    let silent = PaneInfo { status: None, ..crate::wire::pane_info_for_test(7) };
+    assert_eq!(among(silent).doing, None, "a pane whose program said nothing is not taken for anything");
+    let ended = PaneInfo { exited: Some(3), ..crate::wire::pane_info_for_test(7) };
+    assert_eq!(among(ended).ended, Some(3));
+    assert!(real::workers_among(&[], &[7]).is_empty(), "a pane that is not listed is gone");
+}
+
+#[test]
+fn a_line_for_a_manager_is_typed_only_into_a_pane_of_an_agent_and_never_into_a_shell() {
+    use super::super::drive::Told as Handed;
+    let bare = crate::wire::pane_info_for_test(7);
+    assert!(matches!(real::may_be_told(&[], 7), Err(Handed::Gone(_))), "a pane that is closed is nobody to tell");
+    assert!(matches!(real::may_be_told(std::slice::from_ref(&bare), 7), Err(Handed::Gone(why)) if why.contains("shell")), "what is typed into a shell runs there");
+    assert!(real::may_be_told(&[PaneInfo { thread: true, ..bare.clone() }], 7).is_ok(), "a Thread");
+    assert!(real::may_be_told(&[PaneInfo { manager: true, ..bare.clone() }], 7).is_ok(), "a pane marked as a Manager");
+    assert!(real::may_be_told(&[PaneInfo { status: Some(status(AgentState::Working)), ..bare.clone() }], 7).is_ok(), "a program that has said how it stands");
+    assert!(matches!(real::may_be_told(&[PaneInfo { thread: true, ..bare }], 8), Err(Handed::Gone(_))), "another number is another pane");
 }

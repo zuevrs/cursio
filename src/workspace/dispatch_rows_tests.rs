@@ -6,6 +6,7 @@
 use super::dispatch_rows::LOOK_EVERY;
 use super::*;
 use crate::dispatch::drive::request;
+use crate::dispatch::facts::Doing;
 use crate::dispatch::judge::Why;
 use crate::dispatch::ledger::{Assignment, Ledger, Request, State as Assigned, Store};
 use crate::testkit::dispatch_sim::{Sim, ask, need, order};
@@ -75,6 +76,7 @@ fn assignment(id: &str, manager: u32, state: Assigned) -> Assignment {
         state,
         reasons: vec![(Some("devbox".to_string()), Why::HostFull { working: 1, limit: 1 })],
         looked: 1,
+        relay: None,
     }
 }
 
@@ -194,4 +196,77 @@ fn a_computer_that_was_freed_takes_the_work_that_waited_for_it_once_and_the_row_
     }
     assert_eq!(sim.of(Some("devbox"), |host| host.sent.len()), 1);
     assert_eq!(sim.began(), 1);
+}
+
+/// This Computer full and devbox with room: the Manager in pane 4 handed a worker out and it began there, so no row waits and the worker is followed. Its pane there, and the simulated Computers.
+fn followed_worker(cx: &mut TestAppContext, name: &str) -> (crate::probe::WindowGuard, Entity<Workspace>, Store, Arc<Sim>, u32) {
+    let sim = Sim::new();
+    sim.add("devbox", 1);
+    sim.with(None, |host| {
+        host.working = Some(1);
+        host.limit = Some(1);
+    });
+    let sim = Arc::new(sim);
+    let (guard, workspace, store) = manager_window(cx, name, &sim);
+    let placed = request(&store, sim.as_ref(), Request { manager: MANAGER, ..ask("scout") }).unwrap().0;
+    let Assigned::Started { pane, .. } = placed.state.clone() else { panic!("{placed:?}") };
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.start_dispatch_watch(cx)));
+    (guard, workspace, store, sim, pane)
+}
+
+#[gpui_kit::test]
+fn a_worker_on_another_computer_is_followed_while_the_window_is_open_and_its_question_reaches_its_manager_once(cx: &mut TestAppContext) {
+    let (_guard, _workspace, _store, sim, pane) = followed_worker(cx, "followed");
+    // Nothing waits, and the worker is at work: the timer goes through the ledger all the same, and the Manager is told nothing.
+    for _ in 0..2 {
+        sim.tick(120);
+        wait_for(cx, 6);
+    }
+    assert!(sim.of(Some("devbox"), |host| host.looked) > 0, "its Computer was looked at");
+    assert!(sim.told().is_empty(), "{:?}", sim.told());
+    // The agent there stops to ask something: its Manager is told, in its own pane, once.
+    sim.with(Some("devbox"), |host| host.worker_says(pane, Doing::Asking, Some("Which branch?")));
+    for _ in 0..2 {
+        sim.tick(120);
+        wait_for(cx, 6);
+    }
+    let told = sim.told();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].0, MANAGER);
+    assert!(told[0].1.contains("Which branch?"), "{}", told[0].1);
+    for _ in 0..3 {
+        sim.tick(600);
+        wait_for(cx, 6);
+    }
+    assert_eq!(sim.told().len(), 1, "what it still asks is not told again");
+    assert_eq!(sim.began(), 1, "and nothing is started again");
+}
+
+#[gpui_kit::test]
+fn a_worker_that_is_over_is_looked_at_less_often_than_one_at_work(cx: &mut TestAppContext) {
+    let (_guard, _workspace, _store, sim, pane) = followed_worker(cx, "paces");
+    // The beats on which devbox was looked at, one by one.
+    let looks_in = |cx: &mut TestAppContext, beats: u32| -> Vec<u32> {
+        let mut at = Vec::new();
+        let mut seen = sim.of(Some("devbox"), |host| host.looked);
+        for beat in 0..beats {
+            wait_for(cx, 1);
+            let now = sim.of(Some("devbox"), |host| host.looked);
+            if now != seen {
+                at.push(beat);
+                seen = now;
+            }
+        }
+        at
+    };
+    let at = looks_in(cx, 40);
+    assert!(at.len() >= 3, "a worker at work is looked at again and again: {at:?}");
+    assert!(at.windows(2).all(|pair| pair[1] - pair[0] <= 6), "about every quarter of a minute: {at:?}");
+    // It ends, and is told once: from then on it is looked at now and then.
+    sim.with(Some("devbox"), |host| host.worker_says(pane, Doing::Finished, Some("Done.")));
+    looks_in(cx, 30);
+    assert_eq!(sim.told().len(), 1, "{:?}", sim.told());
+    let at = looks_in(cx, 80);
+    assert!(at.len() >= 2, "it is still looked at, for what it does next: {at:?}");
+    assert!(at.windows(2).all(|pair| pair[1] - pair[0] >= 20), "but not every quarter of a minute: {at:?}");
 }

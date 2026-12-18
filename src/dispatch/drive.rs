@@ -22,6 +22,17 @@ pub enum Sent {
     Lost(String),
 }
 
+/// What came of handing a Manager a notice about its worker on another Computer (`relay`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Told {
+    /// The Manager's pane took it: it is typed, or held by its server until the pane is idle.
+    Delivered,
+    /// It was not taken now (the pane waits for its user, its inbox is full, the server did not answer): it may be handed over again.
+    Refused(String),
+    /// There is nobody to tell: the Manager's pane is gone, or is no agent's (what is typed into a shell runs).
+    Gone(String),
+}
+
 /// What a Computer is asked about.
 pub struct Ask<'a> {
     /// The project folders to look at (empty: none).
@@ -48,6 +59,11 @@ pub trait Computers: Sync {
     fn look(&self, computer: Option<&str>, ask: &Ask<'_>) -> Facts;
     /// Makes the start on the Computer, with `sending.id` as its key. It is called once for an assignment: what it does not answer is never asked for again.
     fn send(&self, sending: &Sending) -> Sent;
+    /// Hands the Manager in pane `manager` of this Computer the line `text`, as an agent's words and never as the user's. It is the only way anything of a worker on another Computer reaches its
+    /// Manager, and it is made again where it was not taken (`relay`).
+    fn tell(&self, _manager: u32, _text: &str) -> Told {
+        Told::Refused("this world tells no Manager".to_string())
+    }
 }
 
 /// How an assignment stands after a step.
@@ -177,6 +193,7 @@ pub fn tick(store: &Store, world: &dyn Computers) -> Result<Vec<Placed>, Fault> 
     })?;
     let_go_of_closed(store, world)?;
     reap(store, world)?;
+    deliver(store, world)?;
     let ledger = store.read()?;
     let now = store.now();
     let mut seen = Seen::default();
@@ -195,9 +212,10 @@ pub fn tick(store: &Store, world: &dyn Computers) -> Result<Vec<Placed>, Fault> 
 }
 
 /// Lets go of the work that waits for a Manager that was closed: closing a Manager ends the workers that it started, and work that is not started yet is one of them. A start that was sent or
-/// that began is left as it is, and so is work that no Manager asked for (a person's own command).
+/// that began is left as it is, and so is work that no Manager asked for (a person's own command); only what was to be told to that Manager of a worker on another Computer is let go of, for nobody is
+/// left to tell.
 pub fn let_go_of_closed(store: &Store, world: &dyn Computers) -> Result<(), Fault> {
-    let managers: BTreeSet<u32> = store.read()?.waiting().iter().map(|item| item.manager).filter(|manager| *manager != 0).collect();
+    let managers: BTreeSet<u32> = store.read()?.items.iter().filter(|item| item.state == State::Waiting || item.relaying()).map(|item| item.manager).filter(|manager| *manager != 0).collect();
     if managers.is_empty() {
         return Ok(());
     }
@@ -207,11 +225,13 @@ pub fn let_go_of_closed(store: &Store, world: &dyn Computers) -> Result<(), Faul
     }
     store.change(|ledger, now| {
         ledger.let_go_of_closed(&closed, now);
+        ledger.relay_close(&closed);
         Ok(())
     })
 }
 
-/// Frees the places of workers that their Computer says are over or gone.
+/// Looks at the panes of the workers that are at work or followed, once for each Computer, and with what each says: tells what a Manager is to be told of a worker on another Computer (`relay`)
+/// and frees the places of workers that their Computer says are over or gone.
 fn reap(store: &Store, world: &dyn Computers) -> Result<(), Fault> {
     let ledger = store.read()?;
     let mut panes: BTreeMap<Option<String>, Vec<u32>> = BTreeMap::new();
@@ -220,12 +240,43 @@ fn reap(store: &Store, world: &dyn Computers) -> Result<(), Fault> {
             panes.entry(computer.clone()).or_default().push(*pane);
         }
     }
+    // A worker that is over may be asked of again, by its Manager: it is followed as long as its pane is.
+    for (computer, pane) in ledger.followed() {
+        panes.entry(Some(computer)).or_default().push(pane);
+    }
+    for asked in panes.values_mut() {
+        asked.sort_unstable();
+        asked.dedup();
+    }
     let computers: BTreeSet<Option<String>> = panes.keys().cloned().collect();
     for computer in computers {
         let asked = panes.get(&computer).map(Vec::as_slice).unwrap_or_default();
         let facts = world.look(computer.as_deref(), &Ask { folders: &[], agent: "", panes: asked }).said_at(store.now());
         store.change(|ledger, now| {
+            // What is to be told is decided before the places are freed: the same look says both.
+            if let Some(name) = computer.as_deref() {
+                ledger.relay_decide(name, asked, &facts, now);
+            }
             ledger.reap(computer.as_deref(), asked, &facts, now);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// Hands each notice that is due to the pane of the Manager it is for, and writes down what came of it. The notice is claimed in the ledger first, so that of two programs that go through the same
+/// ledger one hands it over; a Manager whose pane was closed is not told, and its notices are let go of.
+fn deliver(store: &Store, world: &dyn Computers) -> Result<(), Fault> {
+    let claims = store.change(|ledger, now| Ok(ledger.relay_take(now)))?;
+    if claims.is_empty() {
+        return Ok(());
+    }
+    let managers: BTreeSet<u32> = claims.iter().map(|claim| claim.manager).collect();
+    let closed = world.closed(&managers.into_iter().collect::<Vec<u32>>());
+    for claim in claims {
+        let told = if closed.contains(&claim.manager) { Told::Gone("the Manager that asked for it was closed".to_string()) } else { world.tell(claim.manager, &claim.text) };
+        store.change(|ledger, now| {
+            ledger.relay_told(&claim, &told, now);
             Ok(())
         })?;
     }

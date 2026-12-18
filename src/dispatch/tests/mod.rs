@@ -7,6 +7,7 @@ mod freed;
 mod hosts;
 mod judging;
 mod real;
+mod relay;
 mod reserving;
 mod restart;
 mod saying;

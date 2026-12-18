@@ -6,6 +6,9 @@
 //! being made, the same timer goes through what waits, once every quarter of a minute (`dispatch::drive::tick`), so that a Computer that was freed takes the work that waited for it without a
 //! command being run; the go is a start of Cursio's own that takes the same ledger turn a command line takes, and it is never made twice for one assignment.
 //!
+//! The same timer is what brings what a worker on another Computer asks, and how it ends, back to the Manager that handed it out (`dispatch::relay`): where such a worker is followed it goes through
+//! the ledger though no row waits, closely while the worker is at work and now and then once it is over. A window that is closed does not.
+//!
 //! A window of another Computer has no ledger of this one to look at, and a Manager of this window is the only kind that asks (`CURSIO_PANE` names its pane). `Stop` on a row takes a start back
 //! where it still waits and lets go of one that is held for the person; it never touches a start that was sent.
 
@@ -20,6 +23,8 @@ use crate::family;
 /// so that a window whose time is held still (a scripted run, a test that moves the clock by hand) goes at the pace of its own timer.
 pub(super) const LOOK_EVERY: Duration = Duration::from_secs(3);
 const GO_EVERY: u32 = 5;
+/// How many beats between two goes when no row waits and what is followed is over: a minute. A worker that is over is looked at for what it does next, once its Manager gives it more work.
+const IDLE_GO_EVERY: u32 = 20;
 
 /// What the window keeps of it: the timer, the look and the go that are out now (one of each at a time), and what the last look found.
 #[derive(Default)]
@@ -32,6 +37,8 @@ pub(super) struct State {
     mark: Option<shown::Mark>,
     /// How many beats ago the starts that wait were last gone through; none if they never were, so that the first go is at the first beat that finds something waiting.
     since_go: Option<u32>,
+    /// How closely the workers on other Computers that are followed are to be looked at, as the last look at the file found it.
+    watching: shown::Watching,
     /// The ledger and the Computers that a test gives in place of this Computer's own; none in a window of a person.
     pub(super) store: Option<Store>,
     pub(super) world: Option<Arc<dyn Computers + std::marker::Send>>,
@@ -94,12 +101,18 @@ impl Workspace {
         }));
     }
 
-    /// One beat of the timer: a look at the file, and, when something waits and the last go is a quarter of a minute old, a go through what waits.
+    /// One beat of the timer: a look at the file, and, when something waits (or a worker on another Computer is followed) and the last go is old enough, a go through the ledger: a quarter of a
+    /// minute for what waits and what is at work, a minute for what is over.
     fn dispatch_beat(&mut self, cx: &mut Context<Self>) {
         self.dispatch_look(cx);
         let beats = self.dispatch.since_go.map(|beats| beats.saturating_add(1));
         self.dispatch.since_go = beats;
-        if self.dispatch.go.is_some() || !shown::busy(&self.dispatch.rows) || beats.is_some_and(|beats| beats < GO_EVERY) {
+        let every = match (shown::busy(&self.dispatch.rows), self.dispatch.watching) {
+            (true, _) | (false, shown::Watching::Active) => GO_EVERY,
+            (false, shown::Watching::Idle) => IDLE_GO_EVERY,
+            (false, shown::Watching::Off) => return,
+        };
+        if self.dispatch.go.is_some() || beats.is_some_and(|beats| beats < every) {
             return;
         }
         self.dispatch.since_go = Some(0);
@@ -150,6 +163,9 @@ impl Workspace {
     /// What a look found: the rows are kept, and the roster is drawn again where they changed.
     fn dispatch_seen(&mut self, looked: shown::Looked, cx: &mut Context<Self>) {
         self.dispatch.mark = looked.seen;
+        if let Some(watching) = looked.watching {
+            self.dispatch.watching = watching;
+        }
         if let Some(rows) = looked.rows
             && rows != self.dispatch.rows
         {
