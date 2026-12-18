@@ -226,13 +226,13 @@ fn lines_in_the_history_are_found_and_lines_that_the_history_let_go_of_are_gone(
 }
 
 #[test]
-fn a_cleared_screen_is_gone_and_the_lines_that_took_its_place_are_not_taken_for_it() {
+fn a_screen_that_was_erased_with_its_history_is_gone_and_the_lines_that_took_its_place_are_not_taken_for_it() {
     let mut shell = Shell::new(40, 24, 100);
     let started = shell.run("seq 1 5", &["1", "2", "3", "4", "5"], 0);
     let (first, _) = shell.output(started);
     shell.select((Line(first.0 + 1), 0), (Line(first.0 + 1), 0));
     let capture = shell.capture().expect("a quote");
-    // `clear` as a shell does it: the screen, then the history.
+    // A clear that erases the history as well, as the `clear` of a Linux terminal does it: the screen goes up into the history, and then the history is erased with it.
     shell.feed("\x1b[H\x1b[2J\x1b[3J");
     assert_eq!(shell.standing(&capture), Standing::Gone);
     // The same command, on the same rows, with the same words: another run, and the quote is not shown there. A shell draws its prompt again after a clear.
@@ -241,6 +241,50 @@ fn a_cleared_screen_is_gone_and_the_lines_that_took_its_place_are_not_taken_for_
     assert_ne!(again, started);
     assert_eq!(shell.output(again).0, first, "the new run stands where the old one stood");
     assert_eq!(shell.standing(&capture), Standing::Gone);
+}
+
+#[test]
+fn a_cleared_screen_keeps_its_lines_in_the_history_and_the_quote_is_found_there_and_not_where_the_same_words_are_written_again() {
+    let mut shell = Shell::new(40, 24, 100);
+    let started = shell.run("seq 1 5", &["1", "2", "3", "4", "5"], 0);
+    let (first, _) = shell.output(started);
+    shell.select((Line(first.0 + 1), 0), (Line(first.0 + 1), 0));
+    let capture = shell.capture().expect("a quote");
+    assert_eq!(capture.text, "2");
+    // The `clear` of a Mac, and Ctrl-L of a shell: the history is cleared first (it holds nothing yet), and then the screen, whose lines go up into the history and stay there.
+    shell.feed("\x1b[3J\x1b[H\x1b[2J");
+    let Standing::Here { top, bottom } = shell.standing(&capture) else { panic!("the lines are above the screen: {:?}", shell.standing(&capture)) };
+    assert!(top < 0 && top == bottom, "the line went up into the history: {top}");
+    let rows = shell.term.bounds_to_string(Point::new(Line(top), Column(0)), Point::new(Line(bottom), shell.term.last_column()));
+    assert_eq!(rows.trim_end(), "2", "the rows that are shown are the quoted line and no other");
+    // The same command is run again and prints the same lines where the old ones stood on the screen: another run, and the quote still points at the old rows and not at those.
+    shell.prompted = false;
+    let again = shell.run("seq 1 5", &["1", "2", "3", "4", "5"], 0);
+    assert_ne!(again, started);
+    assert_eq!(shell.output(again).0, first, "the new run stands where the old one stood on the screen");
+    assert_eq!(shell.standing(&capture), Standing::Here { top, bottom });
+    // Select the line of the new run that says the same, as a person who looks at the wrong lines does: it is another quote of another run, and the old one is as it was.
+    shell.select((Line(first.0 + 1), 0), (Line(first.0 + 1), 0));
+    let new_run = shell.capture().expect("a quote");
+    assert_eq!(new_run.text, "2");
+    assert_ne!(new_run.stem(), capture.stem(), "the same words of another run are another chip");
+    assert_eq!(shell.standing(&capture), Standing::Here { top, bottom });
+}
+
+#[test]
+fn lines_that_a_terminal_out_of_sight_let_go_of_are_not_in_its_rows_and_it_knows_that_they_may_come_back() {
+    let mut shell = Shell::new(40, 10, 2_000);
+    let started = shell.run("seq 1 4", &["1", "2", "3", "4"], 0);
+    let (first, _) = shell.output(started);
+    shell.select((Line(first.0 + 2), 0), (Line(first.0 + 2), 0));
+    let capture = shell.capture().expect("a quote");
+    let many: Vec<String> = (1..=1_000).map(|n| n.to_string()).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    shell.run("seq 1 1000", &many, 0);
+    assert!(matches!(shell.standing(&capture), Standing::Here { .. }), "the history holds it while it is whole");
+    crate::terminal::lighten_term(&mut shell.term);
+    assert_eq!(shell.standing(&capture), Standing::Gone, "the rows alone say that the run is not there");
+    assert!(crate::terminal::history_was_cut(shell.term.history_size()), "and the history is as long as what is kept, so it may have been cut: `Terminal::excerpt_standing` says so");
 }
 
 #[test]

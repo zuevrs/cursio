@@ -112,11 +112,16 @@ impl Terminal {
         capture_in(&term, &blocks, self.pane_id(), project, now_ms())
     }
 
-    /// Whether the lines that `record` says the words `text` were taken from are in this pane now (see `standing_in`).
+    /// Whether the lines that `record` says the words `text` were taken from are in this pane now (see `standing_in`). A pane that let go of most of its history while it was out of sight
+    /// (`lighten`) and holds as many lines as it keeps then cannot say that lines are gone, only that they are not among those it holds: the server has the rest, and the pane asks for it when it
+    /// is shown again (`restore`).
     pub fn excerpt_standing(&self, record: &Record, text: &str) -> Standing {
         let term = self.term.lock();
         let blocks = self.blocks(&term);
-        standing_in(&term, &blocks, record, text)
+        match standing_in(&term, &blocks, record, text) {
+            Standing::Gone | Standing::Changed if self.light && history_was_cut(term.history_size()) => Standing::Light,
+            standing => standing,
+        }
     }
 
     /// Shows the lines from `top` to `bottom` of the command that began at `started`: the command is unfolded where it was folded, the rows are selected as a triple click would select them, and
@@ -138,3 +143,6 @@ impl Terminal {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod light_tests;

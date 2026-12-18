@@ -173,6 +173,24 @@ impl Scene {
     fn go_to_the_thread(&self, cx: &mut TestAppContext) {
         cx.update_window(self.handle, |_, window, cx| self.workspace.update(cx, |ws, cx| ws.reveal(self.thread, window, cx))).unwrap();
     }
+
+    /// The shell keeps `scrollback` rows of history, as the pane of a person does (the stand-ins keep a hundred, and a pane is let go of only where it keeps more than a few hundred), and has its
+    /// two runs again: the pane is another one with the same number, before anything is quoted.
+    fn keep_history(&mut self, scrollback: usize, cx: &mut TestAppContext) {
+        let shell = self.shell;
+        cx.update(|cx| {
+            self.workspace.update(cx, |ws, cx| {
+                let info = PaneInfo { scrollback, ..super::door_tests::pane_info(shell) };
+                let (session, palette) = (ws.session.clone(), ws.theme.term);
+                let terminal = cx.new(|cx| Terminal::attach(&session, &info, palette, cx));
+                ws.session.unregister(shell);
+                ws.panes.get_mut(&shell).expect("the pane").terminal = terminal;
+            })
+        });
+        self.marks = Shell::new();
+        let terminal = self.terminal(shell, cx);
+        self.marks.two_runs(&terminal, cx);
+    }
 }
 
 #[gpui_kit::test]
@@ -242,13 +260,13 @@ fn a_press_on_the_chip_shows_the_lines_where_the_same_command_still_has_them_and
 }
 
 #[gpui_kit::test]
-fn a_press_does_not_go_where_the_screen_was_cleared_or_the_same_command_was_run_again(cx: &mut TestAppContext) {
+fn a_press_does_not_go_where_the_screen_was_erased_with_its_history_or_the_same_command_was_run_again(cx: &mut TestAppContext) {
     let mut scene = stage(cx, 130);
     scene.select_line(SEQ, 1, 1, cx);
     assert!(scene.quote(scene.shell, cx));
     let chip = scene.chips(cx).remove(0);
     let terminal = scene.terminal(scene.shell, cx);
-    // `clear`, and then the same command again, which prints the same lines where they were.
+    // A clear that erases the history as well (the screen goes up into the history, and then the history goes), and then the same command again, which prints the same lines where they were.
     scene.marks.say(&terminal, None, "\x1b[H\x1b[2J\x1b[3J", cx);
     scene.marks.say(&terminal, None, &format!("{PROMPT}seq 1 3\r\n"), cx);
     scene.marks.say(&terminal, Some(SEQ + 5_000), "\x1b]133;C\x071\r\n2\r\n3\r\n", cx);
@@ -261,6 +279,65 @@ fn a_press_does_not_go_where_the_screen_was_cleared_or_the_same_command_was_run_
     assert_eq!(scene.words_selected_in_the_shell(cx), None, "nothing in the Terminal was selected for it");
     // The words are the quote's whatever the Terminal does.
     assert_eq!(std::fs::read_to_string(&chip).unwrap(), "2\n");
+    assert_eq!(scene.chips(cx), [chip]);
+}
+
+#[gpui_kit::test]
+fn a_press_after_a_clear_that_keeps_the_history_goes_to_the_old_lines_and_no_others_and_the_chip_keeps_its_words(cx: &mut TestAppContext) {
+    let mut scene = stage(cx, 180);
+    scene.select_line(SEQ, 1, 1, cx);
+    assert!(scene.quote(scene.shell, cx));
+    let chip = scene.chips(cx).remove(0);
+    let terminal = scene.terminal(scene.shell, cx);
+    // The `clear` of a Mac: the history first, then the screen, whose lines go up into the history and stay there. The same command is run again and prints the same lines at the top of the screen.
+    scene.marks.say(&terminal, None, "\x1b[3J\x1b[H\x1b[2J", cx);
+    scene.marks.say(&terminal, None, &format!("{PROMPT}seq 1 3\r\n"), cx);
+    scene.marks.say(&terminal, Some(SEQ + 5_000), "\x1b]133;C\x071\r\n2\r\n3\r\n", cx);
+    scene.marks.say(&terminal, Some(SEQ + 5_050), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
+    // The person has the line of the new run that says the same selected: it is not what the chip stands for.
+    scene.select_line(SEQ + 5_000, 1, 1, cx);
+    scene.go_to_the_thread(cx);
+    scene.press(&chip, cx);
+    assert_eq!(scene.focused(cx), scene.shell, "the lines are in the history of the Terminal, and it is brought in front");
+    assert_eq!(scene.words_selected_in_the_shell(cx).map(|words| words.trim_end().to_string()).as_deref(), Some("2"));
+    let (start, end) = cx.update(|cx| {
+        let terminal = terminal.read(cx);
+        let term = terminal.term.lock();
+        let range = term.selection.as_ref().and_then(|selection| selection.to_range(&term)).expect("lines are selected");
+        (range.start.line.0, range.end.line.0)
+    });
+    assert!(start < 0 && start == end, "what is selected is the old line, in the history ({start}), and not the line of the new run on the screen");
+    assert!(!excerpt::is_lost(&chip));
+    // The words of the chip are what they were, in the file and in the field, and Back is the Thread with the chip in it.
+    assert_eq!(std::fs::read_to_string(&chip).unwrap(), "2\n");
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.nav_go(false, window, cx))).unwrap();
+    assert_eq!(scene.focused(cx), scene.thread);
+    assert_eq!(scene.chips(cx), [chip]);
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_chip_of_a_terminal_that_let_go_of_its_older_lines_says_so_and_not_that_the_lines_are_gone(cx: &mut TestAppContext) {
+    let mut scene = stage(cx, 190);
+    scene.keep_history(1_400, cx);
+    scene.select_line(SEQ, 1, 1, cx);
+    assert!(scene.quote(scene.shell, cx));
+    let chip = scene.chips(cx).remove(0);
+    let terminal = scene.terminal(scene.shell, cx);
+    // A long build goes by, and the tab of the Terminal waits behind the Thread's: the Terminal lets go of all but its newest lines, which the server keeps for it.
+    let filler: String = (1..=1_000).map(|n| format!("line {n}\r\n")).collect();
+    scene.marks.say(&terminal, None, "make\r\n", cx);
+    scene.marks.say(&terminal, Some(SEQ + 1_000), &format!("\x1b]133;C\x07{filler}"), cx);
+    scene.marks.say(&terminal, Some(SEQ + 2_000), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
+    assert!(cx.update(|cx| terminal.update(cx, |terminal, _| terminal.lighten())), "the Terminal lets go of its older lines");
+    // A change of focus gives the history back to the panes of the tab in front, and here the shell stands beside the Thread: the keyboard is left where it is until the chip is pressed.
+    let focused = scene.focused(cx);
+    scene.press(&chip, cx);
+    assert_eq!(scene.focused(cx), focused, "nothing is brought in front: the lines are not there to show");
+    assert!(!excerpt::is_lost(&chip), "and the chip does not say that they are gone: the Terminal has them back when it is shown");
+    let said = scene.note(scene.thread, cx).expect("the Thread says why");
+    assert!(said.contains("older lines") && !said.contains("no longer"), "{said}");
+    assert_eq!(scene.words_selected_in_the_shell(cx), None, "nothing in the Terminal was selected for it");
+    assert_eq!(std::fs::read_to_string(&chip).unwrap(), "2\n", "the words are the quote's whatever the Terminal does");
     assert_eq!(scene.chips(cx), [chip]);
 }
 

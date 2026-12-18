@@ -93,16 +93,21 @@ pub enum Refusal {
 /// Whether the lines that were quoted are where the record says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standing {
-    /// The same run is in the pane and its lines say what the quote says: the first and the last row of them, as the grid numbers its rows.
+    /// The same run is in the pane and its lines say what the quote says: the first and the last row of them, as the grid numbers its rows. A screen that was cleared keeps its lines in the
+    /// history (the `clear` of a Mac, Ctrl-L), so they are found above the screen, where they went, and never among the lines that were written in their place.
     Here { top: i32, bottom: i32 },
-    /// The run is in the pane and the lines at that place say something else now (a program drew over them, the screen was cleared and written again).
+    /// The run is in the pane and the lines at that place say something else now (a program drew over them).
     Changed,
-    /// The run is not in the pane any more: its history was cut, the screen was cleared, the pane is closed, or the number that the pane had is another pane's now.
+    /// The run is not in the pane any more: its history was cut or erased (a `clear` that erases the history, as the one of a Linux terminal and `Terminal::clear_scrollback` do), the pane is
+    /// closed, or the number that the pane had is another pane's now.
     Gone,
     /// The pane shows a full-screen program, which has no history to show the run in; it comes back when the program ends.
     Hidden,
     /// The quote was not taken from one marked run, so it has no place to go back to.
     Unmarked,
+    /// The pane keeps only the newest of its lines because it was out of sight for a while (`Terminal::lighten`), and the run is not among them: it may be among the lines that were let go of,
+    /// which the server keeps and gives back when the pane is shown again. It is not told to be gone, and the chip is not marked as if it were.
+    Light,
 }
 
 impl Capture {
