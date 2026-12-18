@@ -17,7 +17,7 @@ pub const OUTLINE: &str = "\
 pub fn the_mac(asked: Arc<Mutex<Vec<Value>>>) -> impl Fn(&Value) -> Value + Send + Sync + 'static {
     move |request: &Value| {
         asked.locked().push(request.clone());
-        let element = |number: u64, role: &str, label: &str| json!({ "ref": number, "role": role, "label": label, "enabled": true, "can_press": true, "at": [1, 2, 3, 4] });
+        let element = |number: u64, role: &str, label: &str| json!({ "ref": number, "role": role, "label": label, "enabled": true, "can_press": true, "secure": false, "at": [1, 2, 3, 4] });
         match request["op"].as_str() {
             Some("preview") => json!({
                 "ok": true, "reason": "", "tree": OUTLINE,

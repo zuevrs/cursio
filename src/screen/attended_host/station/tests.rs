@@ -1,0 +1,255 @@
+//! The station over stand-ins for the platform and the agent: nothing is open until the person's Go, the Go opens for the one Thread that is in front, and the end of the lease closes it.
+
+use super::*;
+use crate::screen::attended::rig::ALONE;
+use crate::screen::attended::stand_in::{Machine, Port};
+use crate::screen::attended::{self, uninstall};
+use crate::screen::attended_host::tests::{THREAD, initialize, said};
+use serde_json::json;
+use std::sync::MutexGuard;
+
+const OTHER: &str = "thread-2";
+
+/// A strip of the test's own.
+struct Own(Mutex<ui::Ui>);
+
+impl Face for Own {
+    fn with(&self, change: &mut dyn FnMut(&mut ui::Ui)) {
+        change(&mut self.0.locked());
+    }
+}
+
+type Queue = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
+
+struct Scene {
+    station: Arc<Station>,
+    strip: Arc<Own>,
+    machine: Arc<Machine>,
+    port: Arc<Port>,
+    queue: Queue,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Drop for Scene {
+    fn drop(&mut self) {
+        uninstall();
+    }
+}
+
+fn scene() -> Scene {
+    let alone = ALONE.locked();
+    uninstall();
+    let (machine, port) = (Arc::new(Machine::new()), Arc::new(Port::new()));
+    let strip = Arc::new(Own(Mutex::new(ui::Ui::new())));
+    let queue: Queue = Arc::new(Mutex::new(Vec::new()));
+    let run: Runner = {
+        let queue = queue.clone();
+        Arc::new(move |job| queue.locked().push(job))
+    };
+    let station = Station::new(machine.clone(), port.clone(), strip.clone(), run);
+    Scene { station, strip, machine, port, queue, _alone: alone }
+}
+
+fn window() -> ui::Scope {
+    ui::Scope::Window { id: 7, app: "Notes".to_string(), title: "Notes".to_string() }
+}
+
+impl Scene {
+    /// The jobs that the station gave to the platform's side, run in the order they were given until none is left.
+    fn settle(&self) {
+        loop {
+            let jobs: Vec<_> = std::mem::take(&mut *self.queue.locked());
+            if jobs.is_empty() {
+                return;
+            }
+            for job in jobs {
+                job();
+            }
+        }
+    }
+
+    /// The window says the Thread has an agent and a person.
+    fn thread(&self, thread: &str) {
+        self.station.thread_began(thread, ThreadFacts { agent: "claude".to_string(), initialize: initialize(), a_person_is_at_it: true });
+    }
+
+    /// The person chooses a window in the Thread's strip and presses Share.
+    fn go(&self, thread: &str) {
+        let request = {
+            let mut strip = self.strip.0.locked();
+            let recipient = ui::Recipient { agent: "Claude".to_string(), computer: None };
+            strip.choose(thread, recipient, window(), ui::Asked::Person).expect("a window may be chosen");
+            strip.intend(ui::Intent::Share).expect("the share asks")
+        };
+        self.station.request(request);
+        self.settle();
+    }
+
+    fn press(&self, intent: ui::Intent) {
+        let request = self.strip.0.locked().intend(intent).expect("the press asks");
+        self.station.request(request);
+        self.settle();
+    }
+
+    fn step(&self) -> ui::Step {
+        self.strip.0.locked().step().clone()
+    }
+
+    fn is_open(&self) -> bool {
+        attended::live().is_some()
+    }
+
+    fn asked_of_the_platform(&self) -> usize {
+        self.machine.said().len() + self.port.said().len()
+    }
+}
+
+#[test]
+fn nothing_is_open_until_the_person_presses_go_and_a_thread_that_is_known_is_not_a_yes() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.station.select(Some(THREAD));
+    scene.settle();
+    assert!(!scene.is_open() && !scene.station.is_open());
+    assert_eq!(scene.asked_of_the_platform(), 0, "no agent was bound and no window was touched");
+}
+
+#[test]
+fn a_go_opens_for_the_one_thread_in_front_and_the_end_of_the_lease_closes_it_again() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.thread(OTHER);
+    scene.station.select(Some(THREAD));
+    scene.go(THREAD);
+
+    assert!(scene.is_open(), "{:?}", scene.step());
+    assert!(matches!(scene.step(), ui::Step::Live(_)), "{:?}", scene.step());
+    let bound: Vec<String> = scene.port.said().into_iter().filter(|line| line.starts_with("bind ")).collect();
+    assert_eq!(bound, vec![format!("bind {THREAD} claude person")], "only the Thread that was asked is bound");
+    assert!(scene.machine.said().iter().any(|line| line.starts_with(&format!("arm {THREAD} "))), "{:?}", scene.machine.said());
+
+    scene.press(ui::Intent::Stop);
+    assert!(!scene.is_open() && !scene.station.is_open(), "the lease is over and so is the assembly");
+    assert!(scene.port.said().contains(&format!("unbind {THREAD}")), "{:?}", scene.port.said());
+    assert!(scene.machine.said().contains(&"disarm".to_string()), "{:?}", scene.machine.said());
+}
+
+#[test]
+fn a_yes_is_not_kept_the_next_share_opens_a_new_assembly_and_a_press_with_nothing_open_is_nothing() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.station.select(Some(THREAD));
+    scene.go(THREAD);
+    scene.press(ui::Intent::Stop);
+    assert!(!scene.is_open());
+
+    // The right to work is asked of a share that is open: with none, it is not a yes to anything.
+    scene.station.request(ui::Request::Work { scope: window() });
+    scene.settle();
+    assert!(!scene.is_open());
+
+    scene.go(THREAD);
+    assert!(scene.is_open());
+    let opened = scene.port.said().iter().filter(|line| line.as_str() == "connect").count();
+    assert_eq!(opened, 2, "each Go opened its own: {:?}", scene.port.said());
+}
+
+#[test]
+fn a_go_for_a_thread_that_is_not_the_one_in_front_or_has_no_agent_here_is_refused_and_opens_nothing() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.thread(OTHER);
+    scene.station.select(Some(THREAD));
+    scene.go(OTHER);
+    assert!(!scene.is_open());
+    assert!(matches!(scene.step(), ui::Step::Ended(_)), "the strip is told it did not begin: {:?}", scene.step());
+    assert_eq!(scene.asked_of_the_platform(), 0);
+    drop(scene);
+
+    let scene = self::scene();
+    scene.station.select(Some(THREAD));
+    scene.go(THREAD);
+    assert!(!scene.is_open(), "a Thread that the window did not say has an agent is not lent a window");
+    assert!(matches!(scene.step(), ui::Step::Ended(_)), "{:?}", scene.step());
+    assert_eq!(scene.asked_of_the_platform(), 0);
+}
+
+#[test]
+fn an_agent_that_cannot_be_bound_is_refused_and_nothing_is_left_open() {
+    let scene = scene();
+    *scene.port.binds.locked() = Err("that agent is not offered the tool".to_string());
+    scene.thread(THREAD);
+    scene.station.select(Some(THREAD));
+    scene.go(THREAD);
+    assert!(!scene.is_open() && !scene.station.is_open());
+    assert!(matches!(scene.step(), ui::Step::Ended(ref ended) if matches!(ended.why, ui::EndWhy::Refused(_))), "{:?}", scene.step());
+    assert!(scene.machine.said().iter().all(|line| !line.starts_with("arm ")), "no window was armed");
+}
+
+#[test]
+fn a_stop_that_comes_before_the_go_is_carried_out_takes_it_back() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.station.select(Some(THREAD));
+    let request = {
+        let mut strip = scene.strip.0.locked();
+        strip.choose(THREAD, ui::Recipient { agent: "Claude".to_string(), computer: None }, window(), ui::Asked::Person).expect("chosen");
+        strip.intend(ui::Intent::Share).expect("asks")
+    };
+    scene.station.request(request);
+    // The person stops it before the platform's side has begun.
+    let stop = scene.strip.0.locked().intend(ui::Intent::Stop).expect("a stop asks");
+    scene.station.request(stop);
+    scene.settle();
+    assert!(!scene.is_open(), "what the person took back was not opened");
+}
+
+#[test]
+fn closing_the_thread_ends_the_task_and_going_to_another_thread_holds_it_still() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.thread(OTHER);
+    scene.station.select(Some(THREAD));
+    scene.go(THREAD);
+    assert!(scene.is_open());
+
+    scene.station.select(Some(OTHER));
+    scene.settle();
+    let live = attended::live().expect("still open");
+    let facts = live.controller().lease_facts(THREAD).expect("the lease is held");
+    assert!(facts.paused, "the person went to another Thread: the lease waits for them");
+
+    scene.station.thread_ended(THREAD);
+    scene.settle();
+    assert!(!scene.is_open() && !scene.station.is_open());
+}
+
+#[test]
+fn the_agent_works_the_window_through_the_guard_once_the_person_says_yes_to_work_and_not_when_another_thread_is_in_front() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.station.select(Some(THREAD));
+    scene.go(THREAD);
+    scene.station.request(ui::Request::Work { scope: window() });
+    scene.settle();
+    let live = attended::live().expect("open");
+
+    let (looked, was_error) = said(&live.call(THREAD, &json!({ "op": "preview" })));
+    assert!(!was_error, "{looked}");
+    let frame = looked["tree"]["frame"].clone();
+    let save = looked["tree"]["root"]["children"].as_array().and_then(|nodes| nodes.iter().find(|node| node["name"] == "Save")).expect("Save").clone();
+    let press = json!({ "op": "act", "frame": frame, "selector": { "id": save["id"] }, "action": { "kind": "press" } });
+    let (pressed, was_error) = said(&live.call(THREAD, &press));
+    assert!(!was_error, "the guard allowed a plain press for the Thread in front: {pressed}");
+    assert!(scene.machine.asked.locked().iter().any(|request| request["op"] == "act"));
+
+    // The guard's own word: a Thread that is not the one in front is not worked for, even under a lease that is not held still.
+    let acts_before = scene.machine.asked.locked().iter().filter(|request| request["op"] == "act").count();
+    scene.station.seen.locked().selected = Some(OTHER.to_string());
+    let (looked, _) = said(&live.call(THREAD, &json!({ "op": "preview" })));
+    let frame = looked["tree"]["frame"].clone();
+    let (refused, was_error) = said(&live.call(THREAD, &json!({ "op": "act", "frame": frame, "selector": { "id": save["id"] }, "action": { "kind": "press" } })));
+    assert!(was_error, "{refused}");
+    let acts_after = scene.machine.asked.locked().iter().filter(|request| request["op"] == "act").count();
+    assert_eq!(acts_before, acts_after, "nothing reached the window");
+}

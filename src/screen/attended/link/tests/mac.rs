@@ -253,3 +253,22 @@ fn a_reply_that_is_not_a_reply_is_a_failure() {
         assert_eq!((reply["ok"].clone(), code(&reply)), (json!(false), "failed"), "{said}: {reply}");
     }
 }
+
+#[test]
+fn the_mac_says_whether_an_element_is_a_secret_and_what_it_does_not_say_is_read_as_one() {
+    let pressed = |secure: Option<bool>| {
+        let mut element = json!({ "ref": 5, "role": "AXTextField", "label": "Name", "enabled": true, "can_press": true });
+        if let Some(secure) = secure {
+            element["secure"] = json!(secure);
+        }
+        let reply = json!({ "ok": true, "reason": "", "evidence": { "state": "running", "acted": { "action": "press", "replay": false, "element": element } } });
+        let (mac, _) = mac_that_says(reply);
+        mac.handle(&call(act(json!({ "ref": "5" }), json!({ "kind": "click" })), &host(Caller::Agent, true)))
+    };
+    assert_eq!(pressed(Some(false))["evidence"]["target"]["secure"], json!(false));
+    assert_eq!(pressed(Some(true))["evidence"]["target"]["secure"], json!(true));
+
+    let unsaid = pressed(None);
+    assert!(unsaid["evidence"]["target"].get("secure").is_none(), "{unsaid}");
+    assert!(crate::screen::attended::Target::of(&unsaid["evidence"]["target"]).secure, "an element that the Mac did not tell is one that is not worked");
+}

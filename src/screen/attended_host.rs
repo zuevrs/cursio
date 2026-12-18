@@ -2,8 +2,8 @@
 //! here); and the Thread's own strip (`bridge`), the screen button and the card that the person sees and presses. Each is put behind the small trait that `attended::Live` or the strip is
 //! driven through, so that the core knows no more of any of them than that and a test stands in for each without a window or an agent.
 //!
-//! Nothing here opens anything: `attended::Live::open` does, once the person's switch is read and a policy that was checked is at hand, and until a host calls it no controller stands
-//! in the process and no Thread is offered the tool.
+//! Nothing here opens anything but the `station`, and it only on the person's Go for one Thread (`attended::Live::open` is called with a policy that was checked, the consent of that one
+//! press and nothing that is kept): until then no controller stands in the process and no Thread is offered the tool.
 
 use super::attended::{AgentPort, Door};
 use super::attended_agent::{self, Attended, Origin, mcp};
@@ -13,7 +13,9 @@ use std::sync::Arc;
 pub mod bridge;
 #[cfg(target_os = "macos")]
 mod mac;
+pub mod policy;
 pub mod risk;
+pub mod station;
 #[cfg(target_os = "macos")]
 pub use mac::MacPlatform;
 

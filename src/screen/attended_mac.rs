@@ -1396,6 +1396,8 @@ fn element_evidence(entry: &TreeRef, node: &AxNode, window: &Window) -> Value {
         "label": entry.label,
         "enabled": node.enabled,
         "can_press": node.can_press,
+        // Whether the element is a field that holds a secret, read from the system's own role and subrole of it: what the host's policy relies on.
+        "secure": node.is_secure(),
         "at": place,
     })
 }
@@ -2677,6 +2679,20 @@ mod tests {
             assert_eq!(code(&rig.ask(request)), "context_mismatch", "a request that leaves out the {key} is refused");
         }
         assert!(rig.fixture.pressed.is_empty());
+    }
+
+    #[test]
+    fn an_element_says_whether_it_is_a_secret_field_and_never_what_the_field_holds() {
+        let mut rig = Rig::armed(true);
+        let looked_at = |rig: &mut Rig, role: &str, label: &str| {
+            let request = rig.request("preview", json!({ "selector": { "role": role, "label": label } }));
+            rig.ask(request)
+        };
+        let save = looked_at(&mut rig, "AXButton", "Save");
+        assert_eq!(save["evidence"]["element"]["secure"], json!(false), "{save}");
+        let passphrase = looked_at(&mut rig, "AXSecureTextField", "Passphrase");
+        assert_eq!(passphrase["evidence"]["element"]["secure"], json!(true), "{passphrase}");
+        assert!(!passphrase.to_string().contains("fixture-secret-value"), "{passphrase}");
     }
 
     #[test]

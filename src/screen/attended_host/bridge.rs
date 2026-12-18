@@ -211,12 +211,14 @@ pub struct Bridge {
     asks: Mutex<Asks>,
     /// Counts the person's stops: a yes that began before the latest one is taken back as soon as it has been made.
     stops: AtomicU64,
+    /// What is done once a share is over, however it ended or did not begin: its owner closes what it opened for it.
+    over: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl Bridge {
     /// The bridge over an open assembly, listening to its controller. It joins nothing to the app's strip until `plug` does.
     pub fn new(live: Arc<Live>, face: Arc<dyn Face>, run: Runner) -> Arc<Bridge> {
-        let bridge = Arc::new_cyclic(|me| Bridge { me: me.clone(), live, face, run, asks: Mutex::new(Asks::default()), stops: AtomicU64::new(0) });
+        let bridge = Arc::new_cyclic(|me| Bridge { me: me.clone(), live, face, run, asks: Mutex::new(Asks::default()), stops: AtomicU64::new(0), over: Mutex::new(None) });
         let weak = Arc::downgrade(&bridge);
         bridge.live.controller().subscribe(move |event| {
             if let Some(bridge) = weak.upgrade() {
@@ -238,8 +240,28 @@ impl Bridge {
     }
 
     fn heard(&self, event: &attended::Event) {
-        let mut asks = self.asks.locked();
-        self.face.with(&mut |strip| tell(strip, &mut asks, event));
+        {
+            let mut asks = self.asks.locked();
+            self.face.with(&mut |strip| tell(strip, &mut asks, event));
+        }
+        // An end by `Replaced` is the share going on under a new yes; every other end is the end of what the person said yes to.
+        if let attended::Event::Ended { why, .. } = event
+            && end_of(*why).is_some()
+        {
+            self.is_over();
+        }
+    }
+
+    /// Tells whoever opened the assembly for this share that it is over. It is told off the thread that noticed: that thread may be inside the controller.
+    pub fn on_over(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self.over.locked() = Some(Arc::new(hook));
+    }
+
+    fn is_over(&self) {
+        let hook = self.over.locked().clone();
+        if let Some(hook) = hook {
+            self.job(move |_| hook());
+        }
     }
 
     /// Runs `work` where the platform may be waited for.
@@ -276,7 +298,10 @@ impl Bridge {
                     bridge.live.take_back();
                 }
             }
-            Err(refusal) => bridge.ended(&owner, ui::EndWhy::Refused(refusal.reason)),
+            Err(refusal) => {
+                bridge.ended(&owner, ui::EndWhy::Refused(refusal.reason));
+                bridge.is_over();
+            }
         });
     }
 

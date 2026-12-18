@@ -1,0 +1,255 @@
+//! What opens window control, and when it closes again: the person's Go, pressed on the strip of the Thread they have in front of them after they chose a window and saw who receives
+//! it, and nothing else.
+//!
+//! Nothing is open by default: no controller stands in the process, no agent is bound to the tool and no Thread is offered it. The Go opens the assembly for that one Thread (the person's
+//! consent is made here from that press and from nowhere else), and the assembly closes when the lease of that Thread is over, however it ends: stopped, run out, the Thread closed, the window
+//! gone, Escape twice, a Thread that is not the one in front. The next one needs another Go. No setting, no key and no file keeps a yes, and a start of the app begins closed.
+//!
+//! The Thread that asks is verified against what the window says it has open: a Go for a Thread that is not the selected one, or that has no agent running here, is refused and nothing is opened.
+//! What the window tells the station (`thread_began`, `thread_ended`, `select`) only says what is open and in front; it lends nothing.
+
+use super::bridge::{Bridge, Face, Runner};
+use super::policy::{GuardPolicy, Sight};
+use crate::screen::attended::{AgentPort, Consent, Live, Platform, Standing};
+use crate::screen::attended_ui as ui;
+use crate::screen::attended_ui::Controller as _;
+use crate::unpoisoned::Locked as _;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+
+/// What the window knows of a Thread that the host cannot: the agent that runs in it (the key of its card), what that agent said when it began, and whether a person is at it.
+#[derive(Clone, Debug)]
+pub struct ThreadFacts {
+    pub agent: String,
+    pub initialize: Value,
+    pub a_person_is_at_it: bool,
+}
+
+#[derive(Default)]
+struct Seen {
+    threads: HashMap<String, ThreadFacts>,
+    selected: Option<String>,
+}
+
+/// The one task that is open: the assembly that the Go made, the strip's bridge to it and the Thread it is for.
+struct Task {
+    serial: u64,
+    thread: String,
+    live: Arc<Live>,
+    bridge: Arc<Bridge>,
+}
+
+pub struct Station {
+    me: Weak<Station>,
+    platform: Arc<dyn Platform>,
+    agent: Arc<dyn AgentPort>,
+    face: Arc<dyn Face>,
+    run: Runner,
+    seen: Mutex<Seen>,
+    task: Mutex<Option<Task>>,
+    serials: AtomicU64,
+    /// Counts the person's stops: a Go that was pressed before the latest stop is not carried out, for the person has taken it back.
+    stops: AtomicU64,
+}
+
+/// What the policy asks of the screen: the Thread that is open in front of the person, and whether the window of the lease is in front too.
+struct Looking {
+    station: Weak<Station>,
+    platform: Arc<dyn Platform>,
+}
+
+impl Sight for Looking {
+    fn selected(&self) -> Option<String> {
+        self.station.upgrade()?.seen.locked().selected.clone()
+    }
+
+    fn foreground(&self) -> bool {
+        self.platform.standing() == Standing::Running
+    }
+}
+
+impl Station {
+    /// A station over a platform's adapter and an agent's. It opens nothing, and the strip is not joined to it until `plug` does.
+    pub fn new(platform: Arc<dyn Platform>, agent: Arc<dyn AgentPort>, face: Arc<dyn Face>, run: Runner) -> Arc<Station> {
+        Arc::new_cyclic(|me| Station {
+            me: me.clone(),
+            platform,
+            agent,
+            face,
+            run,
+            seen: Mutex::new(Seen::default()),
+            task: Mutex::new(None),
+            serials: AtomicU64::new(0),
+            stops: AtomicU64::new(0),
+        })
+    }
+
+    /// The strip of the app is joined to it: the screen button is offered, and what the person presses reaches the station.
+    pub fn plug(self: &Arc<Self>) {
+        ui::connect(self.clone());
+    }
+
+    /// Whether a task is open.
+    pub fn is_open(&self) -> bool {
+        self.task.locked().is_some()
+    }
+
+    // ---- what the window says ----------------------------------------------------------------------------------------------
+
+    /// A Thread has an agent running and a person at it, or none.
+    pub fn thread_began(&self, thread: &str, facts: ThreadFacts) {
+        self.seen.locked().threads.insert(thread.to_string(), facts);
+    }
+
+    /// A Thread is closed, or its agent was switched: what was lent to it ends, and nothing is lent to it again until its next Go.
+    pub fn thread_ended(&self, thread: &str) {
+        {
+            let mut seen = self.seen.locked();
+            seen.threads.remove(thread);
+            if seen.selected.as_deref() == Some(thread) {
+                seen.selected = None;
+            }
+        }
+        if self.task.locked().as_ref().is_some_and(|task| task.thread == thread) {
+            self.finish_later(None);
+        }
+    }
+
+    /// The Thread the person has open in front of them, or none. A lease of another Thread is held still: it goes on only when the person says so.
+    pub fn select(&self, thread: Option<&str>) {
+        self.seen.locked().selected = thread.map(str::to_string);
+        let away = self.task.locked().as_ref().filter(|task| thread != Some(task.thread.as_str())).map(|task| (task.live.clone(), task.thread.clone()));
+        if let Some((live, thread)) = away {
+            (self.run)(Box::new(move || live.hold(&thread)));
+        }
+    }
+
+    // ---- opening and closing ------------------------------------------------------------------------------------------------
+
+    /// The person's Go for `owner`: verified against what the window says, then the assembly is opened for that Thread alone and the request goes on to it.
+    fn begin(&self, owner: &str, request: ui::Request, pressed_at: u64) {
+        if self.stops.load(Ordering::SeqCst) != pressed_at {
+            return;
+        }
+        let (selected, facts) = {
+            let seen = self.seen.locked();
+            (seen.selected.clone(), seen.threads.get(owner).cloned())
+        };
+        if selected.as_deref() != Some(owner) {
+            return self.refused(owner, "that Thread is not the one open in front of you: press Share in it");
+        }
+        let Some(facts) = facts else { return self.refused(owner, "that Thread has no agent running here") };
+        let mut task = self.task.locked();
+        // One task at a time: what the last Go made is over when the next one is pressed.
+        if let Some(old) = task.take() {
+            old.live.close();
+        }
+        match self.open_for(owner, &facts) {
+            Ok(opened) => {
+                let bridge = opened.bridge.clone();
+                *task = Some(opened);
+                drop(task);
+                bridge.request(request);
+            }
+            Err(why) => {
+                drop(task);
+                self.refused(owner, &why);
+            }
+        }
+    }
+
+    fn open_for(&self, owner: &str, facts: &ThreadFacts) -> Result<Task, String> {
+        let policy = GuardPolicy::new(Arc::new(Looking { station: self.me.clone(), platform: self.platform.clone() }));
+        let live = Live::open(Consent::when(true), Some(policy.clone()), self.platform.clone(), self.agent.clone()).map_err(|refusal| refusal.reason)?;
+        policy.attach(live.controller());
+        if let Err(refusal) = live.thread_began(owner, &facts.agent, &facts.initialize, facts.a_person_is_at_it) {
+            live.close();
+            return Err(refusal.reason);
+        }
+        let serial = self.serials.fetch_add(1, Ordering::SeqCst) + 1;
+        let bridge = Bridge::new(live.clone(), self.face.clone(), self.run.clone());
+        let station = self.me.clone();
+        bridge.on_over(move || {
+            if let Some(station) = station.upgrade() {
+                station.finish(Some(serial));
+            }
+        });
+        Ok(Task { serial, thread: owner.to_string(), live, bridge })
+    }
+
+    /// Closes what is open: the lease is taken back, the Thread is let go, the doors are shut and nothing is left behind. Only the task `only` names, if one is named: an end that was
+    /// noticed late is not the end of the task that came after it.
+    fn finish(&self, only: Option<u64>) {
+        let task = {
+            let mut held = self.task.locked();
+            if held.as_ref().is_some_and(|task| only.is_none_or(|serial| task.serial == serial)) { held.take() } else { None }
+        };
+        if let Some(task) = task {
+            task.live.close();
+        }
+    }
+
+    fn finish_later(&self, only: Option<u64>) {
+        let Some(station) = self.me.upgrade() else { return };
+        (self.run)(Box::new(move || station.finish(only)));
+    }
+
+    /// The strip is told that the share did not begin, in words.
+    fn refused(&self, owner: &str, why: &str) {
+        self.face.with(&mut |strip| {
+            if strip.is_of(owner) {
+                strip.apply(ui::Event::Ended(ui::EndWhy::Refused(why.to_string())));
+            }
+        });
+    }
+}
+
+impl ui::Controller for Station {
+    fn request(&self, request: ui::Request) {
+        if let ui::Request::Grant { owner, .. } = &request {
+            let (owner, Some(station)) = (owner.clone(), self.me.upgrade()) else { return };
+            let pressed_at = self.stops.load(Ordering::SeqCst);
+            (self.run)(Box::new(move || station.begin(&owner, request, pressed_at)));
+            return;
+        }
+        if matches!(request, ui::Request::Stop(_)) {
+            self.stops.fetch_add(1, Ordering::SeqCst);
+        }
+        // Everything else is about a share that is open. What is pressed when none is open is not a yes to anything.
+        let bridge = self.task.locked().as_ref().map(|task| task.bridge.clone());
+        match (bridge, &request) {
+            (Some(bridge), _) => bridge.request(request),
+            (None, ui::Request::Listen(_)) => self.face.with(&mut |strip| strip.apply(ui::Event::Listening(false))),
+            (None, _) => {}
+        }
+    }
+
+    // No display is offered: a whole screen is not lent by window control.
+    fn displays(&self) -> Vec<ui::Scope> {
+        Vec::new()
+    }
+}
+
+/// The station of the app, once the window has made it.
+static APP: OnceLock<Arc<Station>> = OnceLock::new();
+
+/// The app's station: none before the window made it, and none on a computer that has no adapter for its windows.
+pub fn the_app() -> Option<Arc<Station>> {
+    APP.get().cloned()
+}
+
+/// Makes the app's station on a computer that has an adapter for its windows, and joins the strip to it. It opens nothing: the strip offers the button, and the Go is what opens.
+#[cfg(target_os = "macos")]
+pub fn start() -> Arc<Station> {
+    APP.get_or_init(|| {
+        let station = Station::new(Arc::new(super::MacPlatform), Arc::new(super::AgentAdapter::of_the_program()), Arc::new(super::bridge::Desktop), super::bridge::threads());
+        station.plug();
+        station
+    })
+    .clone()
+}
+
+#[cfg(test)]
+mod tests;

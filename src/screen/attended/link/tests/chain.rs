@@ -100,9 +100,11 @@ fn an_action_the_mac_has_no_word_for_never_reaches_it() {
     let seen = chain.ask("preview", json!({}));
     let focus = chain.ask("act", json!({ "frame": seen["tree"]["frame"], "selector": { "id": "2" }, "action": { "kind": "focus" } }));
     assert_eq!((focus["ok"].clone(), focus["evidence"]["code"].clone()), (json!(false), json!("failed")), "{focus}");
-    // The Mac does not say that a field is safe to type in, so the controller leaves typing to the person before it gets to the Mac at all.
+    // The Mac now says whether an element is a secret, and says this one is not: typing is not left to the person,
+    // and it is the Mac's own word for typing that is missing. What the Mac does not say is read as a secret
+    // (`the_mac_says_whether_an_element_is_a_secret_and_what_it_does_not_say_is_read_as_one`).
     let typed = chain.ask("act", json!({ "frame": seen["tree"]["frame"], "selector": { "id": "3" }, "action": { "kind": "set_value", "value": "Bob" } }));
-    assert_eq!((typed["ok"].clone(), typed["evidence"]["code"].clone()), (json!(false), json!("protected")), "{typed}");
+    assert_eq!((typed["ok"].clone(), typed["evidence"]["code"].clone()), (json!(false), json!("failed")), "{typed}");
     assert!(chain.asked.locked().iter().all(|request| request["op"] != "act"), "the Mac was asked to act: {:?}", chain.ops());
 }
 

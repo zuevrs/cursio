@@ -201,6 +201,10 @@ fn target_of(element: &Map<String, Value>) -> Value {
     if let Some(enabled) = element.get("enabled").and_then(Value::as_bool) {
         out.insert("enabled".to_string(), json!(enabled));
     }
+    // Only what the Mac says is said: an element whose kind the Mac did not tell is not told to be an ordinary one, and the controller reads it as a secret.
+    if let Some(secure) = element.get("secure").and_then(Value::as_bool) {
+        out.insert("secure".to_string(), json!(secure));
+    }
     Value::Object(out)
 }
 
