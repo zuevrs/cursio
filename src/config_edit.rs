@@ -1849,8 +1849,14 @@ fn set_for_project(doc: &mut DocumentMut, folder: &str, table: &str, key: &str, 
 }
 
 /// Takes `key` out of `[projects."folder"]` (or of its sub-table `table`), and the tables that it leaves empty. What is not there is already
-/// the general one: nothing to do.
+/// the general one: nothing to do. The table of a project is the first thing of a file that was only comments before a project said anything (the template is), and the words at the top of the file stay
+/// when it goes.
 fn reset_for_project(doc: &mut DocumentMut, folder: &str, table: &str, key: &str) -> Result<(), String> {
+    keeping_the_words_at_the_top(doc, |doc| take_out_of_project(doc, folder, table, key))
+}
+
+/// What `reset_for_project` takes out, and not the care for the words at the top of the file.
+fn take_out_of_project(doc: &mut DocumentMut, folder: &str, table: &str, key: &str) -> Result<(), String> {
     let root = doc.as_table_mut();
     let Some(projects) = root.get_mut("projects") else {
         return Ok(());
@@ -1924,8 +1930,14 @@ fn open_in_change(name: &str, thread: bool) -> Option<Change> {
     })
 }
 
-/// Takes `key` out of `[agent_start.AGENT]`, and the tables that it leaves empty. What is not there is already as the agent chooses it: nothing to do.
+/// Takes `key` out of `[agent_start.AGENT]`, and the tables that it leaves empty. What is not there is already as the agent chooses it: nothing to do. The words at the top of the file stay when the table of
+/// the agent is the first thing of it (`reset_for_project`).
 fn reset_for_agent(doc: &mut DocumentMut, agent: &str, key: &str) -> Result<(), String> {
+    keeping_the_words_at_the_top(doc, |doc| take_out_of_agent(doc, agent, key))
+}
+
+/// What `reset_for_agent` takes out, and not the care for the words at the top of the file.
+fn take_out_of_agent(doc: &mut DocumentMut, agent: &str, key: &str) -> Result<(), String> {
     let root = doc.as_table_mut();
     let Some(all) = root.get_mut("agent_start") else {
         return Ok(());
@@ -2327,16 +2339,19 @@ fn unset(doc: &mut DocumentMut, table: &str, key: &str) {
         take_out_of_top(doc, key);
         return;
     }
-    let emptied = match doc.as_table_mut().get_mut(table).and_then(Item::as_table_like_mut) {
-        Some(inner) => {
-            inner.remove(key);
-            inner.is_empty()
+    // `key` may be the table that is the first thing of the file (`[projects."f"]` in `projects`, which has no header of its own): it is taken out before `table` is, and what stands over it is the file's.
+    keeping_the_words_at_the_top(doc, |doc| {
+        let emptied = match doc.as_table_mut().get_mut(table).and_then(Item::as_table_like_mut) {
+            Some(inner) => {
+                inner.remove(key);
+                inner.is_empty()
+            }
+            None => false,
+        };
+        if emptied {
+            take_out_of_top(doc, table);
         }
-        None => false,
-    };
-    if emptied {
-        take_out_of_top(doc, table);
-    }
+    });
 }
 
 /// Takes the key or table `name` out of the top level of the file. What stands before the FIRST thing of a file (a note of the person's, the comments of the template) is the file's own and not that
@@ -2358,10 +2373,38 @@ fn take_out_of_top(doc: &mut DocumentMut, name: &str) {
 fn words_before(root: &Table, name: &str) -> Option<String> {
     let decor = match root.get(name)? {
         Item::Value(_) => root.key(name)?.leaf_decor(),
-        Item::Table(table) if !table.is_dotted() => table.decor(),
+        Item::Table(table) if !table.is_dotted() => header_decor(table)?,
         _ => return None,
     };
     decor.prefix().and_then(|prefix| prefix.as_str()).filter(|words| !words.trim().is_empty()).map(str::to_string)
+}
+
+/// Whether `table` is written with a header of its own. `[projects."f"]` makes `projects` a table that has none (it is implicit, and what stands over the file's first table stands over the first table in it that
+/// has a header) until a key is put in it.
+fn has_header(table: &Table) -> bool {
+    !table.is_implicit() || table.iter().any(|(_, item)| item.is_value() || matches!(item, Item::Table(inner) if inner.is_dotted()))
+}
+
+/// The decor that is written over `table`: its own, or where it has no header, that of the first table in it that has one.
+fn header_decor(table: &Table) -> Option<&toml_edit::Decor> {
+    if has_header(table) {
+        return Some(table.decor());
+    }
+    table.iter().find_map(|(_, item)| match item {
+        Item::Table(inner) if !inner.is_dotted() => header_decor(inner),
+        _ => None,
+    })
+}
+
+/// `header_decor`, to be set.
+fn header_decor_mut(table: &mut Table) -> Option<&mut toml_edit::Decor> {
+    if has_header(table) {
+        return Some(table.decor_mut());
+    }
+    table.iter_mut().find_map(|(_, item)| match item {
+        Item::Table(inner) if !inner.is_dotted() => header_decor_mut(inner),
+        _ => None,
+    })
 }
 
 /// Puts `words` before what is the first thing of the file now, or at the end of the file where nothing is left (or where the first thing has no place for them).
@@ -2377,10 +2420,7 @@ fn put_before_first(doc: &mut DocumentMut, words: &str) {
     let placed = match first {
         Some(first) if matches!(root.get(&first), Some(Item::Value(_))) => root.key_mut(&first).map(|mut key| before(key.leaf_decor_mut())).is_some(),
         Some(first) => match root.get_mut(&first) {
-            Some(Item::Table(table)) if !table.is_dotted() => {
-                before(table.decor_mut());
-                true
-            }
+            Some(Item::Table(table)) if !table.is_dotted() => header_decor_mut(table).map(before).is_some(),
             _ => false,
         },
         None => false,
@@ -2391,6 +2431,29 @@ fn put_before_first(doc: &mut DocumentMut, words: &str) {
         let joined = if trailing.trim().is_empty() { format!("{}\n", words.trim_end()) } else { format!("{words}{trailing}") };
         doc.set_trailing(joined);
     }
+}
+
+/// Takes what `words_before` finds out of where it stands, and gives it.
+fn take_words_before(root: &mut Table, name: &str) -> Option<String> {
+    let words = words_before(root, name)?;
+    if matches!(root.get(name), Some(Item::Value(_))) {
+        root.key_mut(name)?.leaf_decor_mut().set_prefix("");
+    } else if let Some(Item::Table(table)) = root.get_mut(name) {
+        header_decor_mut(table)?.set_prefix("");
+    }
+    Some(words)
+}
+
+/// Makes `change`, which may take the first thing of the file out, and keeps what stands at the very top of the file where it is: those words are the file's and not that thing's (`take_out_of_top`), and
+/// they are put before what is first afterwards, or where the file ends if nothing is left. What stands over a table that is not the first goes with it, as before.
+fn keeping_the_words_at_the_top<T>(doc: &mut DocumentMut, change: impl FnOnce(&mut DocumentMut) -> T) -> T {
+    let first = doc.as_table().iter().next().map(|(name, _)| name.to_string());
+    let words = first.and_then(|name| take_words_before(doc.as_table_mut(), &name));
+    let done = change(doc);
+    if let Some(words) = words {
+        put_before_first(doc, &words);
+    }
+    done
 }
 
 /// Takes a word out of the list under `key`. A list with none left is taken
