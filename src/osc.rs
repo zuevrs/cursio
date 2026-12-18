@@ -489,8 +489,16 @@ impl Taps {
     /// The bytes that begin what the reads so far left unfinished, from the `ESC` of a sequence or a string that has not ended (and the `ESC` that a read ended in, which the guard holds back) or
     /// from the first byte of a letter that has some of its bytes to come; none where they ended whole. A window that is shown the pane is sent them right after the picture of it, so that the
     /// reads that come after the picture end what the terminal was in the middle of (`pane_tail`).
+    ///
+    /// Where a read cut the painting that a console of Windows makes of its screen and `os_pty::advance` holds it (`repainting`), what the terminal has not had is all of that, from the `ESC` of its
+    /// `ESC [ H` on with the rows that are whole in it, and not only the sequence that it ends in: a window that was sent the picture and the end of the painting would draw the rows after the cut
+    /// where its cursor is. The first part of a letter that the read ended in comes after the held bytes, and a sequence that is open is inside them, so they and that letter are all of it.
     pub fn pending(&self) -> Vec<u8> {
-        let mut bytes = self.tail.pending();
+        let mut bytes = if self.repainting.is_empty() {
+            self.tail.pending()
+        } else {
+            [self.repainting.as_slice(), &self.letter.held[..self.letter.len]].concat()
+        };
         bytes.extend_from_slice(self.guard.held());
         bytes
     }

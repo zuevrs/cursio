@@ -281,6 +281,9 @@ mod osc_letters_tests;
 // What a window is sent after the picture of a pane, held to the terminal itself in streams of every kind of sequence cut at every byte (`pane_tail`).
 #[cfg(test)]
 mod pane_tail_tests;
+// The same for a read that cut the painting that a console of Windows makes of its screen after a resize, which `os_pty::advance` keeps for the next read.
+#[cfg(test)]
+mod pane_tail_painting_tests;
 // Streams made up like the ones a pane on Windows is given, in every cut of their reads: the whole state of the pane, not its text alone.
 #[cfg(test)]
 mod term_stream_replay_tests;
