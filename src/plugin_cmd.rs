@@ -310,6 +310,27 @@ fn stdin_is_interactive() -> bool {
             && std::env::var_os("CURSIO_PANE").is_none())
 }
 
+/// What `cursio plugin enable` says, just before it asks for the id, that turning the plugin on lets run: Luau code in the window, a program on this machine for any plugin that names one (a package of scenes
+/// and a program too is that program), and for a plugin that is data only nothing, since the window draws its scenes itself. The warning that code carries is said of code alone.
+fn enable_warning(manifest: &crate::plugin_proto::PluginManifest, id: &str) -> String {
+    if manifest.is_luau() {
+        format!("Enabling {id} runs its Luau code inside the Cursio window whenever Cursio is open, and starts no program. Turn on only plugins you wrote or trust.")
+    } else if manifest.is_data_only() {
+        format!("Enabling {id} lets the window draw its scenes. It is data only: it has no code and starts no program.")
+    } else {
+        format!("Enabling {id} runs its code on THIS MACHINE with your user account's access whenever Cursio is open. Turn on only plugins you wrote or trust.")
+    }
+}
+
+/// Whether `enable` builds the plugin after it has written the approval itself (no session server was there to turn it on): only a plugin that names a program that is not there yet, and has a `build` line or a
+/// `Cargo.toml` to make it from. Luau code and a plugin that is data only have no program to build, whatever else lies in their folder: what `enable_warning` tells of them is that no program of theirs is started.
+fn builds_at_turn_on(manifest: &crate::plugin_proto::PluginManifest, dir: &std::path::Path) -> bool {
+    !manifest.is_luau()
+        && !manifest.is_data_only()
+        && plugin_host::resolve_run_argv(manifest, dir).is_err()
+        && (manifest.build.is_some() || dir.join("Cargo.toml").is_file())
+}
+
 /// The facts that `cursio plugin enable` prints before it asks for the id (L5 of fix103): what runs, where it lives, how turning it on builds
 /// it and where it came from, and what it is given. A line is there only where its data is: a plugin with no build has no `Build:` line, and
 /// one that was never installed from a source (an agent wrote it, or a person did) has no `From:` line.
@@ -457,13 +478,7 @@ fn enable(rest: &[String]) -> Result<i32, String> {
         println!("{line}");
     }
     println!();
-    if manifest.is_luau() {
-        println!("Enabling {id} runs its Luau code inside the Cursio window whenever Cursio is open, and starts no program. Turn on only plugins you wrote or trust.");
-    } else {
-        println!(
-            "Enabling {id} runs its code on THIS MACHINE with your user account's access whenever Cursio is open. Turn on only plugins you wrote or trust."
-        );
-    }
+    println!("{}", enable_warning(manifest, id));
     print!("Type `{id}` to enable: ");
     let _ = std::io::stdout().flush();
 
@@ -513,10 +528,7 @@ fn enable(rest: &[String]) -> Result<i32, String> {
                 }
                 return Err(why);
             }
-            if !manifest.is_luau()
-                && plugin_host::resolve_run_argv(manifest, &dir).is_err()
-                && (manifest.build.is_some() || dir.join("Cargo.toml").is_file())
-            {
+            if builds_at_turn_on(manifest, &dir) {
                 let _ = crate::plugin_build::build_plugin_dir(
                     id,
                     &dir,
@@ -1653,6 +1665,11 @@ mod table_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_luau_tests.rs"]
 mod plugin_cmd_luau_tests;
+
+// What `enable` says and builds by what a plugin holds that runs: scenes alone, Luau code, a program, and a package of scenes with code too.
+#[cfg(test)]
+#[path = "plugin_cmd_kinds_tests.rs"]
+mod plugin_cmd_kinds_tests;
 
 // What `check` reads from the command line and the code it ends with (b2709).
 #[cfg(test)]

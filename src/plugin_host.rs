@@ -1998,6 +1998,7 @@ impl PluginSlot {
                     board_sections: board_sections::offered(m),
                     message_actions: m.message_actions.clone(),
                     draft_transforms: m.draft_transforms.clone(),
+                    data_only: m.is_data_only(),
                 }
             }
             Err(reason) => PluginSummary {
@@ -2039,6 +2040,8 @@ impl PluginSlot {
                 board_sections: Vec::new(),
                 message_actions: Vec::new(),
                 draft_transforms: Vec::new(),
+                // A manifest that cannot be read says nothing of what it holds, so it is not called data only.
+                data_only: false,
             },
         }
     }
@@ -5410,6 +5413,9 @@ mod places_tests;
 // The permission that the places ask, and the table that holds them (b2702).
 #[cfg(test)]
 mod places_guard_tests;
+// What the turn-on says of a plugin by what it holds that runs: scenes alone, Luau code, a program, and a package of scenes with code too.
+#[cfg(test)]
+mod kinds_tests;
 // The registrations of the list at the side and of the sections of the Board: the tables, the words kept, the functions, what a person's file chooses.
 #[cfg(test)]
 mod registration_tests;

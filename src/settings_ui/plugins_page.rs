@@ -174,7 +174,7 @@ pub(super) fn declared_lines(theme: Theme, plugin: &PluginSummary, ids: [String;
     }
     if crate::plugin_host::needs::declares_places(&plugin.capabilities) {
         // The one word that Cursio keeps (b2702): the places it may fill, said from the table that the host checks, and in quieter words that this one is enforced.
-        let places = crate::plugin_host::places::words_of_places().into_iter().map(|what| tr!(what)).collect::<Vec<_>>().join(", ");
+        let places = plugins_review::Holds::of(plugin).places().into_iter().map(|what| tr!(what)).collect::<Vec<_>>().join(", ");
         // The words of four places are wider than the card: a text that is a flex item measures its whole length as its least width, so without `min_w_0` it runs past the card's edge and the last places are cut off.
         lines.push(
             named(
@@ -499,7 +499,7 @@ impl SettingsView {
                 out.push_str(&format!("  plugin {} declares: {} ({})\n", plugin.id, unkept.join(", "), crate::plugin_host::needs::NOT_ENFORCED));
             }
             if crate::plugin_host::needs::declares_places(&plugin.capabilities) {
-                out.push_str(&format!("  plugin {} places: {} ({})\n", plugin.id, crate::plugin_host::places::words_of_places().join(", "), crate::plugin_host::needs::ENFORCED));
+                out.push_str(&format!("  plugin {} places: {} ({})\n", plugin.id, plugins_review::Holds::of(plugin).places().join(", "), crate::plugin_host::needs::ENFORCED));
             }
             if crate::plugin_host::needs::declares_files(&plugin.capabilities) {
                 out.push_str(&format!("  plugin {} files: {} ({})\n", plugin.id, crate::plugin_host::needs::files_words(), crate::plugin_host::needs::ENFORCED));
@@ -530,9 +530,9 @@ impl SettingsView {
             out.push_str(&format!("  plugins asking: turn on {asking}\n"));
             // The two dim lines of the card, where the plugin has the data for them (`plugin_confirmation`).
             if let Some(plugin) = self.plugins.list.iter().find(|plugin| &plugin.id == asking) {
-                // Where the code of the plugin runs, as a word that a script reads and not the card's sentence: Luau code runs in the window (b2707), and a program's card says what it always did.
-                if plugin.kind == crate::plugin_proto::PluginKind::Luau {
-                    out.push_str("  plugins asking runs: window\n");
+                // Where the code of the plugin runs, as a word that a script reads and not the card's sentence: Luau code runs in the window (b2707), scenes have no code to run, and a program's card says what it always did.
+                if let Some(runs) = plugins_review::Holds::of(plugin).runs() {
+                    out.push_str(&format!("  plugins asking runs: {runs}\n"));
                 }
                 if let Some(words) = &plugin.build_words {
                     out.push_str(&format!("  plugins asking build: {words}\n"));
@@ -556,7 +556,7 @@ impl SettingsView {
                     out.push_str(&format!("  plugins asking access: {line} ({aside})\n"));
                 }
                 if crate::plugin_host::needs::declares_places(&plugin.capabilities) {
-                    out.push_str(&format!("  plugins asking places: {} ({})\n", crate::plugin_host::places::words_of_places().join(", "), crate::plugin_host::needs::ENFORCED));
+                    out.push_str(&format!("  plugins asking places: {} ({})\n", plugins_review::Holds::of(plugin).places().join(", "), crate::plugin_host::needs::ENFORCED));
                 }
                 if crate::plugin_host::needs::declares_files(&plugin.capabilities) {
                     out.push_str(&format!("  plugins asking files: {} ({})\n", crate::plugin_host::needs::files_words(), crate::plugin_host::needs::ENFORCED));
@@ -706,13 +706,11 @@ impl SettingsView {
             || "plugin-confirm".to_string(),
         );
         let changed = matches!(plugin.status, PluginStatus::NeedsApproval);
-        let luau = plugin.kind == crate::plugin_proto::PluginKind::Luau;
+        // What it holds that runs: the card says which of the three it is, and only code gets the warning that code carries (`plugins_review::Holds`).
+        let holds = plugins_review::Holds::of(plugin);
         let origin = plugins_review::Origin::of(plugin);
         self.ask_card(tr_f!("Turn on \u{201c}{name}\u{201d}?", name = name))
-            .when(changed, |card| {
-                let words = if luau { tr!("Its manifest or its code changed since you turned it on.") } else { tr!("Its manifest or its program changed since you turned it on.") };
-                card.child(div().text_size(px(12.5)).text_color(theme.warn).child(words))
-            })
+            .when(changed, |card| card.child(div().text_size(px(12.5)).text_color(theme.warn).child(holds.changed())))
             // What it does, in its own words: the row that was pressed says where it came from and what it uses, and this says what for.
             .when(!plugin.description.trim().is_empty(), |card| {
                 card.child(named(
@@ -720,7 +718,7 @@ impl SettingsView {
                     || "plugin-confirm-about".to_string(),
                 ))
             })
-            .when(!luau, |card| {
+            .when(holds == plugins_review::Holds::Program, |card| {
                 card.child(named(
                     div()
                         .text_size(px(12.5))
@@ -733,8 +731,17 @@ impl SettingsView {
                     || "plugin-confirm-runs".to_string(),
                 ))
             })
+            // Scenes with no code are only data that the window reads: the card says that nothing of the plugin runs, and not that code does.
+            .when(holds == plugins_review::Holds::Nothing, |card| {
+                card.child(named(
+                    div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text).child(SharedString::from(tr!(
+                        "This plugin is data only: scenes that the window draws itself. It has no code and starts no program."
+                    ))),
+                    || "plugin-confirm-data".to_string(),
+                ))
+            })
             // Luau code has no program: it runs inside the window itself, and the card says that instead of where a program runs (b2707).
-            .when(luau, |card| {
+            .when(holds == plugins_review::Holds::Luau, |card| {
                 card.child(named(
                     div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text).child(SharedString::from(tr!(
                         "This plugin is Luau code. It runs inside the Cursio window, with no program of its own, whenever Cursio is open. Turn on only plugins that you wrote or that you trust."

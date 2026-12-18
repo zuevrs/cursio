@@ -744,6 +744,8 @@ mod rex_shape_choices_rows;
 mod app_icon_row;
 // The card that asks to turn on a plugin of kind `luau` says it runs in the window and has no sentence about a program (b2707).
 mod plugin_luau_card;
+// The same card for a plugin that is data only (scenes and no code): no warning of code, the places that its manifest fills, the two buttons kept; and the card of code keeps its own.
+mod plugin_data_card;
 // The lines `In the + menu` and `Place in the + menu` of the frame of an agent: what the file says of the menu, and the list that a press of each picks.
 mod agent_menu;
 // The line `Thinking summaries` of the frame `Cursio in Claude Code`: off until the file says on, a press picks the other end, and no other agent has it.

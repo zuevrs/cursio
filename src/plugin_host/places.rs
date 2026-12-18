@@ -385,7 +385,13 @@ pub fn check_call(manifest: Option<&PluginManifest>, place: &str) -> Result<(), 
     }
 }
 
-/// What the Turn on card and `cursio plugin enable` say of a plugin that declares the word: the places it may then fill, in the order of the table.
-pub fn words_of_places() -> Vec<&'static str> {
-    TABLE.iter().filter(|place| place.permission == PERMISSION).map(|place| place.what).collect()
+/// What the Turn on card and `cursio plugin enable` say of a plugin that declares the word: the places it may then fill, in the order of the table. A plugin that is `data_only` has no program and no
+/// Luau code to call `ui.place.set`, so the only places it fills are the ones that its manifest fills and the window reads itself (`Fill::Manifest`), and the places that only code could fill are not
+/// said of it. Any plugin that has code, a package of scenes and code too included, is told every place.
+pub fn words_of_places(data_only: bool) -> Vec<&'static str> {
+    TABLE
+        .iter()
+        .filter(|place| place.permission == PERMISSION && (!data_only || matches!(place.fill, Fill::Manifest(_))))
+        .map(|place| place.what)
+        .collect()
 }

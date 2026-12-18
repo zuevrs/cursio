@@ -95,9 +95,10 @@ pub fn declares_line(manifest: &PluginManifest) -> Option<String> {
 }
 
 /// The line of the turn-on that says which places of the window a plugin may fill, or none when it did not declare `places`: `Places: the ground behind an empty Thread, a chip by
-/// the title of each pane's head`. The places are the rows of the table that the host checks (`places::TABLE`), so a place that is added is said here with no line of its own.
+/// the title of each pane's head`. The places are the rows of the table that the host checks (`places::TABLE`), so a place that is added is said here with no line of its own. A plugin that is data only
+/// (`PluginManifest::is_data_only`) is told only the places that its manifest fills, as it has no code to fill the others with.
 pub fn places_line(manifest: &PluginManifest) -> Option<String> {
-    declares_places(&declared(manifest)).then(|| format!("Places: {}", places::words_of_places().join(", ")))
+    declares_places(&declared(manifest)).then(|| format!("Places: {}", places::words_of_places(manifest.is_data_only()).join(", ")))
 }
 
 /// Whether the words that a plugin declares have the one that lets it draw the messages of a Thread (`messages::PERMISSION`).

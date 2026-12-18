@@ -2053,6 +2053,11 @@ pub struct PluginSummary {
     /// The rewrites of the draft that the plugin offers by name (`[[draft_transforms]]` of its manifest). Empty for a plugin that has none, and for a server that does not say.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub draft_transforms: Vec<PluginDraftTransformSpec>,
+    /// The plugin is data only (`PluginManifest::is_data_only`): no program to run and no Luau code, so what it gives the window is scenes that the window reads itself and nothing of it runs. The card
+    /// that turns it on says that, and not that its code runs. A package that has scenes and code too is not this one. False for a plugin that is code, and for a server that does not say, so a plugin
+    /// that an older server lists keeps the warning that code gets.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub data_only: bool,
 }
 
 /// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.

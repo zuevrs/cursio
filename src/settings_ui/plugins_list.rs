@@ -241,13 +241,8 @@ impl SettingsView {
             detail = detail.child(div().text_color(theme.danger).child(SharedString::from(line)));
         }
         if matches!(plugin.status, PluginStatus::NeedsApproval) {
-            // Luau code is not built, so what changed is its code and there is no build to blame.
-            let words = if plugin.kind == crate::plugin_proto::PluginKind::Luau {
-                tr!("Its manifest or its code changed since you turned it on. Turn it on again to approve the change.")
-            } else {
-                tr!("Its manifest or its program changed since you turned it on (a new build changes the program). Turn it on again to approve the change.")
-            };
-            detail = detail.child(div().text_color(theme.warn).child(words));
+            // What changed is what a turn-on pins: a program and its manifest (a new build changes the program), code and its manifest, or for scenes the manifest alone.
+            detail = detail.child(div().text_color(theme.warn).child(plugins_review::Holds::of(plugin).changed_in_a_row()));
         }
         if let Some(words) = plugin.cannot_turn_on.as_deref() {
             detail = detail.child(named(div().text_color(theme.warn).child(SharedString::from(words.to_string())), {

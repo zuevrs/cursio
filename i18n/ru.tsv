@@ -1402,6 +1402,9 @@ Sure? It leaves the list	Точно? Он уйдёт из списка
 Its manifest or its code changed since you turned it on.	Его манифест или код изменились с тех пор, как вы его включили.
 This plugin is Luau code. It runs inside the Cursio window, with no program of its own, whenever Cursio is open. Turn on only plugins that you wrote or that you trust.	Этот плагин написан на Luau. Он работает внутри окна Cursio, без собственной программы, пока Cursio открыт. Включайте только те плагины, которые написали вы или которым доверяете.
 Its manifest or its code changed since you turned it on. Turn it on again to approve the change.	Его манифест или код изменились с тех пор, как вы его включили. Включите его снова, чтобы одобрить изменение.
+Its manifest changed since you turned it on.	Его манифест изменился с тех пор, как вы его включили.
+This plugin is data only: scenes that the window draws itself. It has no code and starts no program.	Этот плагин содержит только данные: сцены, которые окно рисует само. У него нет кода, и он не запускает программ.
+Its manifest changed since you turned it on. Turn it on again to approve the change.	Его манифест изменился с тех пор, как вы его включили. Включите его снова, чтобы одобрить изменение.
 On this computer; a message past it waits in its Queue until a Thread stops	На этом компьютере; сообщение сверх лимита ждёт в своей очереди, пока какой-нибудь Тред не остановится
 Close finished workers	Закрывать завершившихся воркеров
 A finished worker's tab stays until you close it	Вкладка завершившегося воркера остаётся, пока вы её не закроете

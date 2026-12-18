@@ -3248,6 +3248,8 @@ mod tests {
             included: true,
             sidebar_lists: vec![crate::plugin_host::sidebar_list::Spec { id: "mine".into(), title: "Mine".into(), description: "A list".into(), api: 1 }],
             board_sections: vec![crate::plugin_host::board_sections::Spec { id: "waiting".into(), title: "Waiting".into(), description: String::new(), api: 1 }],
+            // Not the default, so that the round trip shows that the word travels.
+            data_only: true,
         };
         let replies = [
             Reply::Plugins {
