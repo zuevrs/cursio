@@ -17,6 +17,11 @@ use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+mod pause_tests;
+mod seams;
+
+use seams::Seams;
+
 const THREAD: &str = "thread-1";
 
 fn policy() -> Arc<dyn Policy> {
@@ -32,12 +37,14 @@ struct World {
     halts: &'static Halts,
     crossed: Mutex<Vec<(Value, Value)>>,
     lie: Mutex<Option<Lie>>,
+    /// The instants before and after each request of the adapter's, where a test lands a hand (`seams`).
+    seams: Arc<Seams>,
 }
 
 impl World {
     fn new() -> World {
         let halts: &'static Halts = Box::leak(Box::new(Halts::new()));
-        World { adapter: Mutex::new(Adapter::new(Fake::new(), halts)), halts, crossed: Mutex::new(Vec::new()), lie: Mutex::new(None) }
+        World { adapter: Mutex::new(Adapter::new(Fake::new(), halts)), halts, crossed: Mutex::new(Vec::new()), lie: Mutex::new(None), seams: Arc::new(Seams::default()) }
     }
 
     fn fake<R>(&self, change: impl FnOnce(&mut Fake) -> R) -> R {
@@ -70,6 +77,8 @@ impl World {
 
 impl Gate for Arc<World> {
     fn call(&self, request: &Value) -> Value {
+        let op = request["op"].as_str().unwrap_or("?").to_string();
+        self.seams.pass(&format!("gate:{op}:before"), None);
         if wire::revoking(request).is_some() {
             self.halts.ask();
         }
@@ -79,6 +88,7 @@ impl Gate for Arc<World> {
             None => reply,
         };
         self.crossed.locked().push((request.clone(), reply.clone()));
+        self.seams.pass(&format!("gate:{op}:after"), Some(is_ok(&reply)));
         reply
     }
 
@@ -95,12 +105,17 @@ impl Gate for Arc<World> {
 struct Wire {
     door: Arc<Door<Arc<World>>>,
     asked: Mutex<Vec<Value>>,
+    seams: Arc<Seams>,
 }
 
 impl Platform for Wire {
     fn call(&self, request: &Value) -> Value {
+        let op = request["op"].as_str().unwrap_or("?").to_string();
+        self.seams.pass(&format!("relay:{op}:before"), None);
         self.asked.locked().push(request.clone());
-        self.door.call(request)
+        let reply = self.door.call(request);
+        self.seams.pass(&format!("relay:{op}:after"), Some(is_ok(&reply)));
+        reply
     }
 
     fn pick(&self, window: u32) -> Result<Picked, String> {
@@ -108,7 +123,10 @@ impl Platform for Wire {
     }
 
     fn arm(&self, thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Result<(), String> {
-        self.door.arm(thread, lease, picked, acts, seconds)
+        self.seams.pass("relay:arm:before", None);
+        let armed = self.door.arm(thread, lease, picked, acts, seconds);
+        self.seams.pass("relay:arm:after", Some(armed.is_ok()));
+        armed
     }
 
     fn disarm(&self) {
@@ -120,7 +138,9 @@ impl Platform for Wire {
     }
 
     fn allow_resume(&self) {
+        self.seams.pass("relay:allow_resume:before", None);
         self.door.allow_resume();
+        self.seams.pass("relay:allow_resume:after", None);
     }
 
     fn standing(&self) -> Standing {
@@ -134,6 +154,7 @@ struct Session {
     door: Arc<Door<Arc<World>>>,
     wire: Arc<Wire>,
     world: Arc<World>,
+    seams: Arc<Seams>,
     _alone: MutexGuard<'static, ()>,
 }
 
@@ -144,14 +165,20 @@ impl Drop for Session {
 }
 
 fn opened(world: World) -> Session {
+    opened_with(world, policy())
+}
+
+/// The same, with the policy that the host asks before it lets anything through.
+fn opened_with(world: World, asks: Arc<dyn Policy>) -> Session {
     let alone = ALONE.locked();
     uninstall();
+    let seams = world.seams.clone();
     let (world, port) = (Arc::new(world), Arc::new(Port::new()));
     let door = Arc::new(Door::new(world.clone()));
-    let wire = Arc::new(Wire { door: door.clone(), asked: Mutex::new(Vec::new()) });
-    let live = Live::open(Consent::when(true), Some(policy()), wire.clone(), port).expect("it opens");
+    let wire = Arc::new(Wire { door: door.clone(), asked: Mutex::new(Vec::new()), seams: seams.clone() });
+    let live = Live::open(Consent::when(true), Some(asks), wire.clone(), port).expect("it opens");
     live.thread_began(THREAD, "claude-code", &json!({}), true).expect("the Thread is bound");
-    Session { live, door, wire, world, _alone: alone }
+    Session { live, door, wire, world, seams, _alone: alone }
 }
 
 /// The fixture window, lent for a minute with the person's yes.

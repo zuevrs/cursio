@@ -11,6 +11,8 @@
 //!   looking cannot act, whatever the adapter would do; nothing is served before `arm`, and nothing after `disarm`, `revoke` or a stop.
 //! - The generation. The host names a lease's generation once, when the window is picked, and a reply that names another one ends its lease. The adapter counts a new one at each
 //!   resume. The door keeps the host's word and the adapter's beside each other, and moves the adapter's only after a resume that the person allowed (`allow_resume`, once).
+//! - The holds. A go on is for the holds that were asked for before it: a pause that comes after it takes it back, and one that comes while the lease is handed back holds it again.
+//!   A lease is made after the window is picked, and what the person did in between is the lease's: a stop that came ends it before it is armed, and a pause that came holds it from the start.
 //! - The tree that it told last. The controller finds an element by a look that carries a selector and the frame, before it points or acts; the door answers that look from the tree
 //!   it told, so that no second read is made between the look and the act and the frame that the host holds is the adapter's own.
 //! - Where the lease stands, for the host's `poll`: what the adapter said of its own lease in a refusal (held because the window left the front, ended because the program was
@@ -114,9 +116,13 @@ struct Seen {
 struct Inner {
     /// Counts the leases that were armed and let go of, so that what was started for one that was let go of changes nothing.
     epoch: u64,
+    /// Counts the holds that were asked for, so that a go on that is being handed back, or a lease that is being made, knows whether the work was held while it was under way.
+    holds: u64,
+    /// The epoch and the holds as they stood when the window was picked: the lease that `arm` makes next is for what the person had said and done till then, and for nothing after.
+    picked: Option<(u64, u64)>,
     armed: Option<Armed>,
     seen: Option<Seen>,
-    /// The person said go on, and no resume has used it.
+    /// The person said go on, and no resume has used it. A hold that comes after takes it back: it was for what was held before.
     allowed: bool,
     standing: Standing,
 }
@@ -129,7 +135,7 @@ pub(super) struct Door<G: Gate> {
 
 impl<G: Gate> Door<G> {
     pub(super) fn new(gate: G) -> Self {
-        Door { gate, inner: Mutex::new(Inner { epoch: 0, armed: None, seen: None, allowed: false, standing: Standing::Idle }) }
+        Door { gate, inner: Mutex::new(Inner { epoch: 0, holds: 0, picked: None, armed: None, seen: None, allowed: false, standing: Standing::Idle }) }
     }
 
     /// A request is for what the person lent, now: the door is armed, the lease is not ended or (but for a resume) held, the time is not over, and the thread, the lease, the
@@ -359,10 +365,12 @@ impl<G: Gate> Door<G> {
         json!({ "ok": true, "reason": "pressed", "evidence": evidence })
     }
 
-    /// A pause is not refused and does not ask who asks: whatever is armed is held, and whatever the adapter shows is dropped.
+    /// A pause is not refused and does not ask who asks: whatever is armed is held, and whatever the adapter shows is dropped. A go on that was said before it is not for what is held now.
     fn hold(&self) -> Value {
         let armed = {
             let mut inner = self.inner.locked();
+            inner.holds += 1;
+            inner.allowed = false;
             inner.seen = None;
             if inner.armed.is_some() && !matches!(inner.standing, Standing::Revoked | Standing::Paused(_)) {
                 inner.standing = Standing::Paused(PausedBy::Asked);
@@ -391,9 +399,14 @@ impl<G: Gate> Door<G> {
             Ok(armed) => armed,
             Err(refusal) => return refusal,
         };
-        if !std::mem::take(&mut self.inner.locked().allowed) {
+        // The person's go on is used here, once, and is for the holds that were asked for before it.
+        let held_at = {
+            let mut inner = self.inner.locked();
+            std::mem::take(&mut inner.allowed).then_some(inner.holds)
+        };
+        let Some(held_at) = held_at else {
             return no("paused", "only the person hands a held lease back, and they have not said so");
-        }
+        };
         let reply = self.gate.call(&Self::request(&armed, "resume", json!({})));
         if !is_ok(&reply) {
             return self.refused(&armed, &reply);
@@ -401,15 +414,24 @@ impl<G: Gate> Door<G> {
         let Some(next) = reply.get("evidence").and_then(|evidence| evidence.get("generation")).and_then(Value::as_str) else {
             return no("failed", "the adapter handed the lease back without a generation");
         };
-        {
+        let held_again = {
             let mut inner = self.inner.locked();
             if inner.epoch == armed.epoch {
                 if let Some(held) = inner.armed.as_mut() {
                     held.inside = next.to_string();
                 }
-                inner.standing = Standing::Running;
                 inner.seen = None;
+                let again = inner.holds != held_at;
+                inner.standing = if again { Standing::Paused(PausedBy::Asked) } else { Standing::Running };
+                again
+            } else {
+                false
             }
+        };
+        if held_again {
+            // The work was held again while it was being handed back: what the adapter took back is held again, as it is here, and the person's go on is for the next hold.
+            self.gate.call(&halt("pause", Some(&armed)));
+            return no("paused", "the work was held again while it was being handed back");
         }
         json!({ "ok": true, "reason": "went on", "evidence": { "state": "running", "window": armed.window, "generation": armed.generation } })
     }
@@ -439,6 +461,10 @@ impl<G: Gate> Platform for Door<G> {
 
     fn pick(&self, window: u32) -> Result<Picked, String> {
         let named = self.gate.name(window).ok_or_else(|| "that is not a window that a program of this user has open".to_string())?;
+        {
+            let mut inner = self.inner.locked();
+            inner.picked = Some((inner.epoch, inner.holds));
+        }
         Ok(Picked { window: named.token, generation: FIRST_GENERATION.to_string(), app: named.app, title: named.title })
     }
 
@@ -446,6 +472,15 @@ impl<G: Gate> Platform for Door<G> {
         if thread.is_empty() || lease.is_empty() || seconds == 0 {
             return Err("a lease is for a thread, and for some time".to_string());
         }
+        // What the person did since the window was picked is for the lease that is being made: a stop that came is its end, and a hold that came holds it from the start.
+        let since = {
+            let mut inner = self.inner.locked();
+            let since = inner.picked.take().unwrap_or((inner.epoch, inner.holds));
+            if inner.epoch != since.0 {
+                return Err("the person took the lease back while it was being made".to_string());
+            }
+            since
+        };
         // One lease at a time: what was armed before is let go of.
         let before = self.inner.locked().armed.clone();
         if let Some(before) = before {
@@ -472,23 +507,31 @@ impl<G: Gate> Platform for Door<G> {
             return stopped("the adapter's lease is not for the window that was picked, or not of the generation that was named");
         }
         let until = self.gate.now().saturating_add(seconds.saturating_mul(1000));
-        {
+        let armed = Armed {
+            epoch,
+            thread: thread.to_string(),
+            lease: lease.to_string(),
+            window: picked.window.clone(),
+            generation: picked.generation.clone(),
+            inside: picked.generation.clone(),
+            acts,
+            until,
+        };
+        let held = {
             let mut inner = self.inner.locked();
             if inner.epoch != epoch {
                 drop(inner);
                 return stopped("the person took the lease back while it was being made");
             }
-            inner.armed = Some(Armed {
-                epoch,
-                thread: thread.to_string(),
-                lease: lease.to_string(),
-                window: picked.window.clone(),
-                generation: picked.generation.clone(),
-                inside: picked.generation.clone(),
-                acts,
-                until,
-            });
-            inner.standing = Standing::Running;
+            inner.armed = Some(armed.clone());
+            // A hold that came since the window was picked holds the lease from the start: nothing is looked at or done until the person goes on.
+            let held = inner.holds != since.1;
+            inner.standing = if held { Standing::Paused(PausedBy::Asked) } else { Standing::Running };
+            held
+        };
+        if held {
+            // The adapter's lease was made by the first look, and the pause that came before it, or while it was made, may not have found it.
+            self.gate.call(&halt("pause", Some(&armed)));
         }
         Ok(())
     }
