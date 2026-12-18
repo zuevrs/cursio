@@ -88,18 +88,53 @@ fn rig(tag: &str) -> Rig {
 impl Rig {
     /// A trigger of Mira that looks at the project every hour, made switched off.
     fn make(&self) -> TriggerId {
+        self.make_for("every 1h", Quota::default())
+    }
+
+    /// The same for what wakes it, and the limits it is made with.
+    fn make_for(&self, when: &str, quota: Quota) -> TriggerId {
         let ask = Make {
             assistant: self.mira.clone(),
             folder: self.root.clone(),
             name: "Watch the build".into(),
-            when: "every 1h".into(),
-            tz: Some("+03:00".into()),
+            when: when.into(),
+            // A time has a zone, and what happens to files has none.
+            tz: (!when.starts_with("on ")).then(|| "+03:00".to_string()),
             brief: "Look at what changed and say whether it needs a person.".into(),
             access: Access::Read,
             source: self.source.clone(),
-            quota: Quota::default(),
+            quota,
         };
         self.triggers.make(&self.stores.people, &self.stores.tasks, ask, NOW).expect("the trigger is made")
+    }
+
+    /// What a person does before a trigger is on: a try, the yes to its preview and the start that the yes allows, as the card gives them; then the press that turns it on. The yes is the one
+    /// that a rule can be made from.
+    fn turned_on(&self, id: &TriggerId) -> GrantId {
+        self.engine.act(id, Do::Try, NOW + 1).expect("the try is taken");
+        let task = self.task();
+        let grant = self.stores.grants.read().grants()[0].clone();
+        let config = crate::config::Config::default();
+        self.doors(|handoffs| {
+            handoffs.approve(&task.id, &grant.preview, &here(&config)).expect("the yes is taken");
+            handoffs.start(&task.id, &here(&config)).expect("the Thread is begun");
+        });
+        assert!(self.status(NOW + 2).tried, "a trial that began its Thread is a trial");
+        self.engine.act(id, Do::TurnOn, NOW + 3).expect("tried as it is, it is turned on");
+        grant.id
+    }
+
+    /// What is in hand about the agents, as the window last looked: nothing confirmed, as for the card.
+    fn wheres(&self) -> Wheres {
+        Wheres { of: HashMap::new(), rest: Look::default().get() }
+    }
+
+    /// The files of the project that a trigger over `src/**/*.rs` looks at.
+    fn source_file(&self, text: &str) -> PathBuf {
+        let file = self.root.join("src/parser.rs");
+        std::fs::create_dir_all(self.root.join("src")).expect("a folder");
+        std::fs::write(&file, text).expect("a file");
+        file
     }
 
     /// How the one trigger of Mira stands, as the card is shown it.
@@ -227,7 +262,7 @@ fn a_yes_that_begins_the_thread_is_the_trial_and_then_it_can_be_turned_on_paused
     rig.engine.act(&id, Do::Resume, NOW + 7).expect("a person puts it back");
     assert!(matches!(rig.status(NOW + 8).next, Next::At(_)));
 
-    // Days pass with the card looked at again and again: nothing wakes, because nothing here steps the clock of a trigger.
+    // Days pass with the card looked at again and again: nothing wakes, because the card only asks. A trigger wakes in a step of the clock (`Clock`), below.
     for day in 1..=3 {
         rig.status(NOW + day * 86_400);
         rig.engine.rows(&rig.mira);
@@ -292,4 +327,88 @@ fn a_press_on_a_trigger_that_is_gone_is_unknown() {
         assert_eq!(rig.engine.act(&id, what, NOW + 1), Err(WakeFault::Unknown(id.clone())), "{what:?}");
     }
     assert!(rig.engine.shown(&rig.mira, NOW + 2).is_empty());
+}
+
+#[test]
+fn the_clock_has_nothing_to_step_until_a_trigger_is_on_and_nothing_again_while_it_is_paused() {
+    let rig = rig("clock-owners");
+    let id = rig.make();
+    let clock = rig.engine.clock().expect("the window's own Wake has a clock");
+    assert!(clock.owners().is_empty(), "a trigger that was only made is off");
+    rig.turned_on(&id);
+    assert_eq!(clock.owners(), [rig.mira.clone()], "on: it is the assistant's to step");
+    rig.engine.act(&id, Do::Pause, NOW + 4).expect("a pause is taken");
+    assert!(clock.owners().is_empty(), "paused: there is nothing to step");
+    rig.engine.act(&id, Do::Resume, NOW + 5).expect("a person puts it back");
+    assert_eq!(clock.owners(), [rig.mira.clone()]);
+}
+
+#[test]
+fn files_that_changed_wake_a_trigger_once_and_files_that_stayed_as_they_were_wake_nothing() {
+    let rig = rig("clock-files");
+    let file = rig.source_file("fn parse() {}\n");
+    // The trial is still on its Thread, so the trigger is let have two runs at once.
+    let id = rig.make_for(r#"on file_changed "src/**/*.rs" debounce 1s"#, Quota { at_once: 2, ..Quota::default() });
+    rig.turned_on(&id);
+    let (clock, wheres) = (rig.engine.clock().expect("a clock"), rig.wheres());
+    let tasks = || rig.stores.tasks.read().all().len();
+
+    assert!(clock.step(NOW + 10, &wheres).is_empty(), "the first look takes the files as they are: nothing is news");
+    assert!(clock.step(NOW + 20, &wheres).is_empty(), "files that stayed as they were wake nothing");
+    assert_eq!(tasks(), 1, "no task but the trial");
+
+    std::fs::write(&file, "fn parse() { todo!() }\n").expect("the file changes");
+    assert!(clock.step(NOW + 30, &wheres).is_empty(), "a change is waited on until it has stayed as it is");
+    let woke = clock.step(NOW + 40, &wheres);
+    assert_eq!(woke.len(), 1, "then it wakes the trigger, once");
+    assert!(!woke[0].by_rule, "no rule of a person's gave a yes for it");
+    for at in [50, 60, 70] {
+        assert!(clock.step(NOW + at, &wheres).is_empty(), "the same change wakes nothing again (at {at})");
+    }
+    assert_eq!(tasks(), 2, "the trial and one task for the change");
+    let op = OperationId::try_from(woke[0].operation.clone()).expect("the id of a task");
+    let task = rig.stores.tasks.read().get(&op).cloned().expect("the task is kept");
+    assert_eq!(task.phase, Phase::Proposed, "it waits for a yes: nothing is begun by the clock");
+    assert!(matches!(&task.origin, Origin::Scheduled { automation, .. } if *automation == id.automation()), "it is a run of the trigger: {:?}", task.origin);
+    assert_eq!(rig.agents.begun().len(), 1, "no Thread but the trial's was begun");
+    assert!(rig.stores.grants.read().rules().is_empty(), "and no rule was made");
+    assert_eq!(rig.triggers.read().receipts().len(), 2, "the history is the trial and the wake");
+}
+
+#[test]
+fn a_time_that_comes_due_wakes_a_trigger_once_and_never_before_it() {
+    let rig = rig("clock-time");
+    let id = rig.make_for("every 1h", Quota { at_once: 2, minutes: 240, ..Quota::default() });
+    rig.turned_on(&id);
+    let (clock, wheres) = (rig.engine.clock().expect("a clock"), rig.wheres());
+
+    let mut woke: Vec<i64> = Vec::new();
+    for at in (10..=3700).step_by(10) {
+        woke.extend(clock.step(NOW + at, &wheres).iter().map(|_| at));
+    }
+    assert_eq!(woke.len(), 1, "the hour came once: {woke:?}");
+    assert!(woke[0] >= 3590, "and not before it came: it was woken {} seconds after it was turned on", woke[0]);
+    assert_eq!(rig.stores.tasks.read().all().len(), 2, "the trial and one task for the hour");
+    assert_eq!(rig.agents.begun().len(), 1, "nothing was begun by the clock");
+}
+
+#[test]
+fn a_run_that_a_rule_of_a_person_gave_its_yes_to_is_told_as_such_and_the_clock_begins_nothing() {
+    let rig = rig("clock-rule");
+    let file = rig.source_file("fn parse() {}\n");
+    let id = rig.make_for(r#"on file_changed "src/**/*.rs" debounce 1s"#, Quota { at_once: 2, ..Quota::default() });
+    let grant = rig.turned_on(&id);
+    // The person keeps the yes that they gave, apart from giving it: a rule for a few times.
+    rig.doors(|handoffs| handoffs.remember(&grant, Bounds { uses: 5, seconds: 7 * 24 * 60 * 60 })).expect("a rule is made");
+    let (clock, wheres) = (rig.engine.clock().expect("a clock"), rig.wheres());
+
+    clock.step(NOW + 10, &wheres);
+    std::fs::write(&file, "fn parse() { todo!() }\n").expect("the file changes");
+    assert!(clock.step(NOW + 20, &wheres).is_empty());
+    let woke = clock.step(NOW + 30, &wheres);
+    assert_eq!(woke.len(), 1, "one run for the change");
+    assert!(woke[0].by_rule, "the rule of the person's gave the yes, and the window is told so");
+    assert_eq!(rig.agents.begun().len(), 1, "but nothing was begun here: the window begins it, as it begins any request that nobody spoke");
+    let rules = rig.stores.grants.read().rules().to_vec();
+    assert_eq!((rules[0].uses, rules[0].used), (5, 1), "the rule was used once");
 }

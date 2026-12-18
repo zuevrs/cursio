@@ -1,24 +1,33 @@
-//! What an assistant's card of background work asks of the triggers and of the tasks (`assistant_notes_background.rs`), as the window answers it: the window's own `Wake`.
+//! What an assistant's card of background work asks of the triggers and of the tasks (`assistant_notes_background.rs`), as the window answers it: the window's own `Wake`, and the clock that steps the
+//! triggers that are on.
 //!
 //! WHAT IT READS is the file of the triggers and the file of the tasks, as they are now, and it asks the `Driver` of the triggers (`assistant_triggers::driver`) what the card shows and what a press
 //! comes to. A try or a check by hand is not begun here: it is OFFERED, as every handoff is, as the preview that a person says yes to on the card over the Thread that made the trigger
 //! (`delegate.rs`), with the yes, the no and the rule that card has. So a run that a person asked for waits for a person, and that card is the one place that says yes.
 //!
-//! WHAT IT NEVER DOES is begin a Thread, give a yes, make a rule, or wake anything by the clock. The `Driver` is never stepped here and no news is heard, so nothing wakes by itself: a trigger that is
-//! switched on is on, and waits for a scheduler that is not this window's. What is written is what the `Driver` writes of the triggers (the receipt of a run that was asked for, and how it stands once
-//! its task moved) and the offer that every handoff writes.
+//! THE CLOCK. While a trigger is on, the window steps the `Driver` every few seconds (`Workspace::keep_triggers_stepped`): a time that came due, or files that changed and stayed as they are for
+//! the time the trigger waits, wake it, once for each change, and files that did not change wake nothing. A step is made on a worker (a look at the files of a Project may take seconds) over the
+//! same doors as a try, so what wakes a trigger is offered as a try is, and the window is told which of the runs it wrote down. Nothing is stepped where no trigger is on.
+//!
+//! WHAT IT NEVER DOES is give a yes or make a rule, or begin a Thread but for a run that a rule of a person's own already said yes to (the rule is made apart, on the card of the agents, by a
+//! press): the window begins that one itself, as it does for an unspoken request (`delegate_propose`), and every other run waits for the press of its card. What is written is what the `Driver`
+//! writes of the triggers (the receipt of a wake, and how it stands once its task moved) and the offer that every handoff writes.
 
 use super::super::assistant_notes_background::{Do, Wake, Wakes};
 use super::*;
 use crate::assistant_memory::history::Row;
 use crate::assistant_tasks::record::Operation;
 use crate::assistant_triggers::door::{Barred, Door, Launched, Shot, TaskDoor, land};
-use crate::assistant_triggers::driver::{Driver, Meter, Woke};
+use crate::assistant_triggers::driver::{Driver, Meter, Remembered, Woke};
 use crate::assistant_triggers::limits::{Caps, Held};
 use crate::assistant_triggers::record::{Cause, Spent, Stand, Trigger, TriggerId};
 use crate::assistant_triggers::store::Triggers;
 use crate::assistant_triggers::watch::Disk;
 use crate::assistant_triggers::{Fault as WakeFault, history, one_line};
+use std::collections::HashMap;
+
+/// How often the triggers that are on are stepped, in seconds: well inside the gap that still counts as time that the computer was awake (`driver::STEP_GAP`), and no slower than the files are looked at.
+const STEP_EVERY: u64 = 10;
 
 /// What is in hand about the agent that does an assistant's work, as the window last looked: the Engine asks nothing of the computer, so the window says it (`Workspace::wake_look`) before it asks.
 #[derive(Default)]
@@ -31,6 +40,18 @@ impl Look {
     }
 }
 
+/// What is in hand about the agent of each assistant that has a trigger on, as the window last looked, and what stands for any other: nothing confirmed.
+pub(in crate::workspace) struct Wheres {
+    of: HashMap<AssistantId, Where>,
+    rest: Where,
+}
+
+impl Wheres {
+    fn here(&self, owner: &AssistantId) -> TaskHere<'_> {
+        self.of.get(owner).unwrap_or(&self.rest).here()
+    }
+}
+
 /// The window's own `Wake`: the files of the triggers and of the tasks, and the `Driver` over them.
 pub(in crate::workspace) struct Engine {
     stores: Stores,
@@ -38,6 +59,8 @@ pub(in crate::workspace) struct Engine {
     /// What the offers that are made here are marked with. Nothing is begun here, so it only stands in their records.
     run: String,
     look: Rc<Look>,
+    /// What the `Driver` of the clock remembers from one step to the next: a step takes it and puts it back.
+    kept: Arc<Mutex<Option<Remembered>>>,
 }
 
 impl Engine {
@@ -48,19 +71,64 @@ impl Engine {
 
     /// The same for the files that `stores` and `triggers` name: how a test says where they lie.
     pub(in crate::workspace) fn at(stores: Stores, triggers: Triggers, look: Rc<Look>) -> Engine {
-        Engine { stores, triggers, run: crate::assistant_tasks::id::run_token(), look }
+        Engine { stores, triggers, run: crate::assistant_tasks::id::run_token(), look, kept: Arc::default() }
     }
 
-    /// `then` with a `Driver` over the doors of this moment. It never is stepped: a trigger wakes only for a person's press.
+    /// `then` with a `Driver` over the doors of this moment. It is not stepped: what the card asks of it is a press's, and a trigger wakes by the clock only in a step of `Clock`.
     fn asking<T>(&self, then: impl FnOnce(&Driver<'_>) -> T) -> T {
-        let place = self.look.get();
-        let door = OfferDoor { stores: &self.stores, run: &self.run, here: place.here() };
+        let wheres = Wheres { of: HashMap::new(), rest: self.look.get() };
+        let door = OfferDoor { stores: &self.stores, run: &self.run, wheres: &wheres, fresh: Mutex::new(Vec::new()) };
         let driver = Driver::new(&self.triggers, &self.stores.tasks, &door, &Disk, &Unreported, Caps::default());
         then(&driver)
     }
 }
 
+/// What steps the triggers that are on, off the window's thread: the files and the memory of a `Driver` between two steps. It holds nothing of the window, so a worker can have it.
+pub(in crate::workspace) struct Clock {
+    stores: Stores,
+    triggers: Triggers,
+    run: String,
+    kept: Arc<Mutex<Option<Remembered>>>,
+}
+
+/// A run that a step wrote down as waiting for a yes, as the window is told of it.
+pub(in crate::workspace) struct Fresh {
+    /// The task of the run.
+    operation: String,
+    /// Whether a rule that a person made gave the yes already: the window begins that run itself, and any other waits for the press of its card.
+    by_rule: bool,
+}
+
+impl Clock {
+    /// The assistants that have a trigger that is on. None, and there is nothing to step.
+    pub(in crate::workspace) fn owners(&self) -> Vec<AssistantId> {
+        let book = self.triggers.read();
+        let mut owners: Vec<AssistantId> = Vec::new();
+        for one in book.all().iter().filter(|one| one.is_enabled()) {
+            if !owners.contains(&one.assistant) {
+                owners.push(one.assistant.clone());
+            }
+        }
+        owners
+    }
+
+    /// One step at `now`: what came due, and the files that changed, are offered as a try is, and the runs that were written down for it are told.
+    pub(in crate::workspace) fn step(&self, now: i64, wheres: &Wheres) -> Vec<Fresh> {
+        let door = OfferDoor { stores: &self.stores, run: &self.run, wheres, fresh: Mutex::new(Vec::new()) };
+        let past = lock(&self.kept).take().unwrap_or_default();
+        let driver = Driver::new(&self.triggers, &self.stores.tasks, &door, &Disk, &Unreported, Caps::default()).remembering(past);
+        driver.step(now);
+        *lock(&self.kept) = Some(driver.into_remembered());
+        let fresh = std::mem::take(&mut *lock(&door.fresh));
+        fresh
+    }
+}
+
 impl Wake for Engine {
+    fn clock(&self) -> Option<Clock> {
+        Some(Clock { stores: self.stores.clone(), triggers: self.triggers.clone(), run: self.run.clone(), kept: self.kept.clone() })
+    }
+
     fn shown(&self, who: &AssistantId, now: i64) -> Vec<Wakes> {
         self.asking(|driver| {
             // What became of the runs that were asked for is read from their tasks first, so that a yes that was said on the card, or a Thread that ended, is what the list says.
@@ -90,6 +158,68 @@ impl Workspace {
     /// What is in hand about the agent that does the work of `owner` is told to the `Wake` of the card, as the window knows it now: the card asks nothing of the computer by itself.
     pub(in crate::workspace) fn wake_look(&self, owner: &AssistantId) {
         *self.assistants.notes.look.0.borrow_mut() = Some(self.delegate_where(owner));
+    }
+
+    /// Steps the triggers that are on every `STEP_EVERY` seconds for as long as one is on, once: where the clock runs already, or no trigger is on, nothing is begun. It is asked for when a window is
+    /// made and when a press turns a trigger on or puts it back, so a window with no trigger on has no timer.
+    pub(in crate::workspace) fn keep_triggers_stepped(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let notes = &mut self.assistants.notes;
+        if notes.stepping || notes.wake.clock().is_none_or(|clock| clock.owners().is_empty()) {
+            return;
+        }
+        notes.stepping = true;
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(STEP_EVERY)).await;
+                let more = this.update_in(cx, |this, window, cx| {
+                    let more = this.step_triggers(window, cx);
+                    this.assistants.notes.stepping = more;
+                    more
+                });
+                if !more.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// One step of the clock, if a trigger is on: what is due is looked at on a worker, and what came of it is told here (`triggers_stepped`). Says whether a trigger is on, so whether another step is wanted.
+    /// A step does not begin while the one before is on its worker.
+    pub(in crate::workspace) fn step_triggers(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(clock) = self.assistants.notes.wake.clock() else { return false };
+        let owners = clock.owners();
+        if owners.is_empty() {
+            return false;
+        }
+        if self.assistants.notes.in_step {
+            return true;
+        }
+        self.assistants.notes.in_step = true;
+        let wheres = Wheres { of: owners.iter().map(|owner| (owner.clone(), self.delegate_where(owner))).collect(), rest: Look::default().get() };
+        let now = self.notes_now();
+        let work = cx.background_executor().spawn(async move { clock.step(now, &wheres) });
+        cx.spawn_in(window, async move |this, cx| {
+            let fresh = work.await;
+            this.update_in(cx, |this, window, cx| this.triggers_stepped(fresh, window, cx)).ok();
+        })
+        .detach();
+        true
+    }
+
+    /// A step is over. The runs that it wrote down are on the card of the Thread that made the trigger at once (and in the list of the card of background work, where that is open), and a run that a
+    /// rule of a person's own gave its yes to is begun, once, as any request that nobody spoke is. Every other run waits for the press of its card.
+    fn triggers_stepped(&mut self, fresh: Vec<Fresh>, window: &mut Window, cx: &mut Context<Self>) {
+        self.assistants.notes.in_step = false;
+        if fresh.is_empty() {
+            return;
+        }
+        self.delegate.forget();
+        self.notes_reload();
+        for run in fresh.iter().filter(|run| run.by_rule) {
+            self.delegate_begin(&run.operation, window, cx);
+        }
+        cx.notify();
     }
 
     /// What a trigger of the assistant called `who` is made of: who she is, a Project of hers, the Thread of hers that is open and tied to her, and the files that it is made over. Nothing in the product
@@ -159,13 +289,15 @@ impl Meter for Unreported {
 struct OfferDoor<'a> {
     stores: &'a Stores,
     run: &'a str,
-    here: TaskHere<'a>,
+    wheres: &'a Wheres,
+    /// The runs that were written down through it, as a step tells them to the window.
+    fresh: Mutex<Vec<Fresh>>,
 }
 
 impl Door for OfferDoor<'_> {
     fn stand(&self, trigger: &Trigger) -> Result<Stand, Barred> {
         let dispatcher = Dispatcher::new(&self.stores.tasks, &self.stores.people, &Idle, &Idle, self.run);
-        TaskDoor { dispatcher: &dispatcher, here: self.here }.stand(trigger)
+        TaskDoor { dispatcher: &dispatcher, here: self.wheres.here(&trigger.assistant) }.stand(trigger)
     }
 
     fn launch(&self, trigger: &Trigger, shot: &Shot<'_>) -> Launched {
@@ -185,9 +317,14 @@ impl Door for OfferDoor<'_> {
             access: trigger.access,
             content,
         };
-        match with_handoffs(self.stores, self.run, &Idle, |handoffs| handoffs.offer(&ask, &self.here)) {
-            // Where a rule of the person's covers it the yes is given already, and it still begins only on the press of the card.
-            Ok(offer) => Launched::Waiting { task: offer.operation, why: one_line(&Refused::NotYet.to_string()) },
+        match with_handoffs(self.stores, self.run, &Idle, |handoffs| handoffs.offer(&ask, &self.wheres.here(&trigger.assistant))) {
+            // Where a rule of the person's covers it the yes is given already, and what begins it is said to the window, not done here.
+            Ok(offer) => {
+                if offer.fresh {
+                    lock(&self.fresh).push(Fresh { operation: offer.operation.to_string(), by_rule: offer.by_rule.is_some() });
+                }
+                Launched::Waiting { task: offer.operation, why: one_line(&Refused::NotYet.to_string()) }
+            }
             Err(refused) => refusal(refused),
         }
     }

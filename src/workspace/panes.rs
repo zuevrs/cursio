@@ -41,6 +41,7 @@ impl Workspace {
         let mut workspace = Self::build(scheme, config, session, &state, persist, machine, machines, window, cx);
         if workspace.machine.is_none() && !over_ssh {
             workspace.keep_decisions_for_hand_offs();
+            workspace.keep_triggers_stepped(window, cx);
         }
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);

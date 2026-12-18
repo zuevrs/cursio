@@ -6,7 +6,7 @@
 use super::book::Book;
 use super::claim::{Advance, Want};
 use super::door::TaskDoor;
-use super::driver::{Driver, Meter, Woke};
+use super::driver::{Driver, Meter, Remembered, Woke};
 use super::file::{Doc, Found, Loaded};
 use super::limits::{Active, Caps};
 use super::make::{Draft, Make};
@@ -373,6 +373,16 @@ impl Rig {
         let door = TaskDoor { dispatcher: &dispatcher, here };
         let driver = Driver::new(&self.world.triggers, &self.world.tasks, &door, &self.sight, &self.costs, Caps::default());
         then(&Process { driver, dispatcher: &dispatcher, here })
+    }
+
+    /// One run of the program that is handed what an earlier one remembered (`Remembered::default()` where none did), and hands on what it remembers: a program that makes a driver for each step.
+    pub fn run_remembering<T>(&self, past: Remembered, then: impl FnOnce(&Driver<'_>) -> T) -> (T, Remembered) {
+        let dispatcher = Dispatcher::new(&self.world.tasks, &self.world.people, &self.agents, &self.agents, "run-test").granting(&self.grants).metered(&self.budget);
+        let here = Here { facts: self.world.facts(), account: &self.account, config: &self.config };
+        let door = TaskDoor { dispatcher: &dispatcher, here };
+        let driver = Driver::new(&self.world.triggers, &self.world.tasks, &door, &self.sight, &self.costs, Caps::default()).remembering(past);
+        let out = then(&driver);
+        (out, driver.into_remembered())
     }
 
     /// A trigger of the assistant, in the project, made switched off, that only looks.

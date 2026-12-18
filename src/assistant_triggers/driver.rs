@@ -113,6 +113,11 @@ impl Memory {
     }
 }
 
+/// What a driver keeps in memory between its steps (the looks that were made, the changes that are waited on, the moment of the last step), to be handed to the driver that makes the next step: a
+/// caller that cannot hold one driver for good (it makes one on a thread of its own for each step) would otherwise wait for a quiet file for ever and read every file at every step.
+#[derive(Default)]
+pub struct Remembered(Memory);
+
 /// Whether two spellings of a project's folder are the same place.
 fn same_folder(one: &str, other: &str) -> bool {
     one == other
@@ -155,6 +160,16 @@ impl<'a> Driver<'a> {
 
     fn lock(&self) -> MutexGuard<'_, Memory> {
         self.memory.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// This driver, with what an earlier one over the same files remembered.
+    pub fn remembering(self, past: Remembered) -> Driver<'a> {
+        Driver { memory: Mutex::new(past.0), ..self }
+    }
+
+    /// What this driver remembers, to be handed to the next one.
+    pub fn into_remembered(self) -> Remembered {
+        Remembered(self.memory.into_inner().unwrap_or_else(PoisonError::into_inner))
     }
 
     /// Writes a change to the file; a fault of the file is told in `out` once, and the caller goes on without the change.

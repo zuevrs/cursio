@@ -1,7 +1,7 @@
 //! Files as the event. What a look finds is compared on this computer before anything else happens, so a model is asked for a change that is real, inside the project, and has settled, and never for
 //! the same files again. The disk is a stand-in that says what the files are; the real disk is looked at in `watch_tests`.
 
-use super::driver::Woke;
+use super::driver::{Remembered, Woke};
 use super::fixtures::{How, Rig, T0};
 use super::limits::Held;
 use super::record::{Cause, Pause, Skip, Stage, State, TriggerId};
@@ -145,6 +145,25 @@ fn a_restart_while_a_change_is_resting_starts_the_rest_over_and_still_makes_one_
         process.driver.step(T0 + 40).woke
     });
     assert_eq!(woke, vec![(id.clone(), Woke::Started { n: 2 })]);
+    assert_eq!(rig.book().receipts_of(&id).filter(|line| line.cause == Cause::Files).count(), 1);
+}
+
+#[test]
+fn a_driver_that_is_handed_what_the_one_before_remembered_goes_on_with_the_rest_that_had_begun() {
+    let rig = Rig::new("files-remembered");
+    let id = armed(&rig, FILES);
+    let (_, past) = rig.run_remembering(Remembered::default(), |driver| {
+        driver.step(T0 + 10);
+        rig.sight.files("files-1");
+        assert!(driver.step(T0 + 20).woke.is_empty(), "seen for the first time: the rest begins");
+    });
+
+    // The next step is made by another driver, as a window makes one on a worker for each step: it knows the rest that had begun, and the change is one run now. A driver that was not handed what
+    // the first remembered waits a step more (`a_restart_while_a_change_is_resting_starts_the_rest_over_and_still_makes_one_run`).
+    let (woke, past) = rig.run_remembering(past, |driver| driver.step(T0 + 30).woke);
+    assert_eq!(woke, vec![(id.clone(), Woke::Started { n: 2 })]);
+    let (again, _) = rig.run_remembering(past, |driver| driver.step(T0 + 40).woke);
+    assert!(again.is_empty(), "the same change is not a second run: {again:?}");
     assert_eq!(rig.book().receipts_of(&id).filter(|line| line.cause == Cause::Files).count(), 1);
 }
 

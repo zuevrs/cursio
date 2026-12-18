@@ -4,12 +4,14 @@
 //!
 //! WHAT IT TOUCHES is nothing of its own. The card asks `Wake` for what to show and for the four things above; the window's own `Wake` reads the files of the triggers and the tasks and asks the `Driver`
 //! (`assistant_triggers::driver`) and writes nothing else. Showing a trigger starts no agent and asks no model, and a trigger that was only made starts nothing until a person has tried it as it is
-//! and said yes to turning it on, in two presses, here or anywhere.
+//! and said yes to turning it on, in two presses, here or anywhere. A trigger that is on wakes only in a step of the window's clock (`Wake::clock`, stepped while one is on), and a run that wakes is
+//! offered as a try is: it waits for a yes.
 //!
 //! WHAT IT KEEPS APART is what is easily taken for one: a run that was LEFT (nothing changed, a limit was used, the Computer was asleep) is no failure and is never told as one; a LIMIT counts runs
 //! and is never money; and spend that nobody reported is NOT NONE.
 
-use super::assistant_notes::{Card, dollars, now, outcome_words, sentence};
+use super::assistant_notes::{Card, dollars, outcome_words, sentence};
+use super::delegate::wake::Clock;
 use super::*;
 use crate::assistant_memory::history::Row;
 use crate::assistant_tasks::record::Access;
@@ -49,6 +51,10 @@ pub(super) trait Wake {
     fn rows(&self, who: &AssistantId) -> Vec<Row>;
     /// A person's press. What is refused comes back as it was said.
     fn act(&self, id: &TriggerId, what: Do, now: i64) -> Result<(), WakeFault>;
+    /// What steps the triggers that are on while the window is open, where there is one: the card itself only asks, and a trigger that is on wakes only in a step of this.
+    fn clock(&self) -> Option<Clock> {
+        None
+    }
 }
 
 /// How a line of the card is inked: the card turns it into a colour of the theme.
@@ -349,17 +355,21 @@ impl Do {
 
 impl Workspace {
     /// A press on one of the four: it is asked of `Wake`, and everything is read again after it, whatever came of it. What was refused is in the card, in words.
-    pub(super) fn notes_wake_do(&mut self, id: TriggerId, what: Do, cx: &mut Context<Self>) {
+    pub(super) fn notes_wake_do(&mut self, id: TriggerId, what: Do, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(owner) = self.assistants.notes.card.as_ref().map(|card| card.id.clone()) {
             self.wake_look(&owner);
         }
         let wake = self.assistants.notes.wake.clone();
-        let made = wake.act(&id, what, now());
+        let made = wake.act(&id, what, self.notes_now());
         // A try is offered as a task that waits for a yes: the Thread that made the trigger is to show it at once, not at the next second.
         self.delegate.forget();
         self.notes_reload();
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.fault = made.as_ref().err().map(wake_fault_words);
+        }
+        // A trigger that is on wakes only while the window steps it (`delegate/wake.rs`): turning it on, or putting it back, starts that where it is not running.
+        if made.is_ok() && matches!(what, Do::TurnOn | Do::Resume) {
+            self.keep_triggers_stepped(window, cx);
         }
         cx.notify();
     }
@@ -387,7 +397,7 @@ impl Workspace {
             .map(|what| {
                 let id = wake.status.id.clone();
                 let kind = if what == Do::Try || what == Do::TurnOn { widgets::Kind::Primary } else { widgets::Kind::Secondary };
-                self.notes_button(format!("assistant-notes-wake-{at}-{}", what.key()), what.words(), kind, cx, move |this, _, cx| this.notes_wake_do(id.clone(), what, cx))
+                self.notes_button(format!("assistant-notes-wake-{at}-{}", what.key()), what.words(), kind, cx, move |this, window, cx| this.notes_wake_do(id.clone(), what, window, cx))
             })
             .collect();
         // The buttons stand under the name, before what is written: a trigger says a dozen lines, and what a person came for is not to be found at the end of them.
@@ -411,7 +421,7 @@ impl Workspace {
     /// The list of what wakes the assistant.
     pub(super) fn notes_background_view(&self, card: &Card, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
-        let moment = now();
+        let moment = self.notes_now();
         let mut out = vec![Self::notes_line(tr!("Limits count runs and never money. What a run cost is only what the agent reported, and not reported is not none").to_string(), theme.text_dim)];
         if card.wakes.is_empty() {
             out.push(Self::notes_line(tr!("Nothing wakes this assistant in the background yet").to_string(), theme.text_dim));

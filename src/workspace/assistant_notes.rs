@@ -140,12 +140,18 @@ pub(super) struct Notes {
     pub(super) card: Option<Card>,
     /// What was typed for a new decision when the card was left to go to the Thread that a decision came from: it is there again when the card is opened for the same assistant.
     kept: Option<(AssistantId, String)>,
+    /// Whether this window steps the triggers that are on (`delegate/wake.rs`): the timer is made once, and ends when no trigger is on.
+    pub(super) stepping: bool,
+    /// Whether a step is on its worker now: the next does not begin before it is over.
+    pub(super) in_step: bool,
+    /// The moment now, as the card and the steps are told it: a test says another.
+    pub(super) at: Rc<dyn Fn() -> i64>,
 }
 
 impl Notes {
     pub(super) fn new() -> Notes {
         let look = Rc::new(Look::default());
-        Notes { memory: Memory::here(), wake: Rc::new(Engine::here(look.clone())), look, card: None, kept: None }
+        Notes { memory: Memory::here(), wake: Rc::new(Engine::here(look.clone())), look, card: None, kept: None, stepping: false, in_step: false, at: Rc::new(now) }
     }
 }
 
@@ -244,6 +250,11 @@ pub(super) fn spend_words(spend: Spend) -> String {
 }
 
 impl Workspace {
+    /// The moment now, as the card and the steps of the triggers are told it.
+    pub(super) fn notes_now(&self) -> i64 {
+        (self.assistants.notes.at)()
+    }
+
     /// What a hand-off tells the next agent is read from the decisions that this card keeps and from the assistants that this window knows, and from no second place (`assistant_memory::keeper`):
     /// the same two files, read again at every look at a hand-off and at every go.
     pub(super) fn keep_decisions_for_hand_offs(&mut self) {
@@ -281,7 +292,7 @@ impl Workspace {
         let typing = vec![cx.subscribe(&draft, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx))];
         self.wake_look(&id);
         let wake = self.assistants.notes.wake.clone();
-        let (wakes, history) = (wake.shown(&id, now()), wake.rows(&id));
+        let (wakes, history) = (wake.shown(&id, self.notes_now()), wake.rows(&id));
         let book = self.assistants.notes.memory.read();
         let focus = cx.focus_handle();
         // The keyboard goes where the list has a place for it: the line of a new decision, and else the card itself, so that Escape still leaves from a list that has no line.
@@ -333,8 +344,9 @@ impl Workspace {
         let base = Rc::new(self.assistants.store.read());
         let book = self.assistants.notes.memory.read();
         let wake = self.assistants.notes.wake.clone();
+        let moment = self.notes_now();
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
-        card.wakes = wake.shown(&card.id, now());
+        card.wakes = wake.shown(&card.id, moment);
         card.history = wake.rows(&card.id);
         card.base = base;
         card.book = book;
