@@ -162,9 +162,9 @@ pub(super) struct Nav {
     /// The pane that the chip of a quote was pressed in and the pane that it took the keyboard to (`open_quote_source`): a tab holds both, and a step from one pane to another is no place
     /// of the history, so Back goes to the first by this while the keyboard is still in the second (`quote_way_back`).
     pub(super) quote_return: Option<(PaneId, PaneId)>,
-    /// The search that a message was picked in (the page, whole, with its words, its filters, its row and how far it was scrolled), and the pane that the Thread of that message came to: Back brings the
-    /// search in front again, once, while the keyboard is still in that pane (`search_way_back`).
-    pub(super) search_return: Option<(Entity<Palette>, PaneId)>,
+    /// The search that a message was picked in (the page, whole, with its words, its filters, its row and how far it was scrolled), the pane that the Thread of that message came to, and the message: Back brings
+    /// the search in front again, once, while the keyboard is still in that pane (`search_way_back`) and the Thread of the message is not another account's than the one in use now (`nav_go`).
+    pub(super) search_return: Option<(Entity<Palette>, PaneId, Box<crate::session_index::Hit>)>,
 }
 
 impl Workspace {
@@ -193,7 +193,7 @@ impl Workspace {
 
     /// The search that Back brings in front: the one that a message was picked in, while the keyboard is still in the pane that the message's Thread came to and nothing else is in front.
     fn search_way_back(&self) -> Option<Entity<Palette>> {
-        let (page, pane) = self.nav.search_return.as_ref()?;
+        let (page, pane, _) = self.nav.search_return.as_ref()?;
         let focused = self.tabs.get(self.active)?.focused;
         (focused == *pane && self.palette.is_none() && self.panes.contains_key(pane)).then(|| page.clone())
     }
@@ -240,11 +240,14 @@ impl Workspace {
 
     /// Back to the place before this one, or Forward to the place after (`⌥⌘[`, `⌥⌘]`). With nowhere to go the window says so.
     pub(super) fn nav_go(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // A message that the search found took the person to its Thread: Back is the search as it was left, once.
+        // A message that the search found took the person to its Thread: Back is the search as it was left, once. Unless the account moved since: the search holds what the other account said, it is not brought
+        // back, and Back is the place before.
         if !forward && let Some(page) = self.search_way_back() {
-            self.nav.search_return = None;
-            self.reopen_search(page, window, cx);
-            return;
+            let picked = self.nav.search_return.take().map(|(_, _, hit)| hit);
+            if !picked.is_some_and(|hit| self.is_of_another_account(&hit)) {
+                self.reopen_search(page, window, cx);
+                return;
+            }
         }
         // A quote that was pressed took the person to the Thread it came from: Back is the pane it was pressed in, once.
         if !forward && let Some(from) = self.quote_way_back() {

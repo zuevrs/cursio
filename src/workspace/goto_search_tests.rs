@@ -281,3 +281,245 @@ fn the_search_that_is_kept_for_back_is_let_go_of_by_a_new_search_and_by_forgetti
     run(cx, handle, &workspace, |ws, _, _| ws.forget_thread_words());
     assert!(cx.update(|cx| workspace.read(cx).nav.search_return.is_none()), "nothing of what was said in a Thread stays in the window's memory");
 }
+
+const ACCOUNTS_AT: i64 = 1_790_000_000;
+
+/// Claude with the accounts `first` (in use) and `second` in a store of the test's own, a Thread kept in the folder of the first, and one that lies with no account: the login's own. The store is the one that a thread
+/// asks while the guard of `accounts_dir_for_test` is held, and the folders go with the stand. No agent is started and no account is signed in.
+struct TwoAccounts {
+    top: PathBuf,
+    store: PathBuf,
+    first: PathBuf,
+    own: PathBuf,
+}
+
+impl TwoAccounts {
+    fn new(tag: &str) -> TwoAccounts {
+        let top = std::env::temp_dir().join(format!("cursio-search-account-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let store = top.join("accounts");
+        std::fs::create_dir_all(&store).unwrap();
+        for name in ["first", "second"] {
+            crate::accounts::add_in_a_click(&store, Product::Claude, name, ACCOUNTS_AT).unwrap();
+        }
+        crate::accounts::use_profile_in(&store, Product::Claude, "first", ACCOUNTS_AT).unwrap();
+        let kept_in = |home: PathBuf| {
+            std::fs::create_dir_all(&home).unwrap();
+            let file = home.join("thread.jsonl");
+            std::fs::write(&file, "x").unwrap();
+            file
+        };
+        let first = kept_in(crate::accounts::profile_dir_in(&store, Product::Claude, "first"));
+        let own = kept_in(top.join("own").join(".claude"));
+        TwoAccounts { top, store, first, own }
+    }
+
+    fn turn_to(&self, account: &str) {
+        crate::accounts::use_profile_in(&self.store, Product::Claude, account, ACCOUNTS_AT).unwrap();
+    }
+
+    /// `Remove` of the account in use on the Agents page, the one way that Claude is on its own login again (the folder of the account goes with it).
+    fn back_to_the_login(&self, account: &str) {
+        crate::accounts::remove_in_a_click(&self.store, Product::Claude, account).unwrap();
+    }
+
+    /// A folder for the work of the Threads, and its name as a record has it.
+    fn work(&self) -> (PathBuf, String) {
+        let work = self.top.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let name = work.to_string_lossy().into_owned();
+        (work, name)
+    }
+}
+
+impl Drop for TwoAccounts {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.top);
+    }
+}
+
+/// The Thread kept in `file`, begun in `cwd`, as the index of the words has it, and its message that says `cache`.
+fn thread_at(file: &Path, id: &str, cwd: &str) -> (Arc<Index>, Hit) {
+    let thread = Record { file: file.to_path_buf(), ..record(id, cwd, vec![spoken(Who::You, "please clear the cache"), spoken(Who::Agent, "the cache is cleared")]) };
+    let index = Arc::new(Index::build(vec![Arc::new(thread)]));
+    let hit = hit_for(&index, "cache");
+    (index, hit)
+}
+
+/// Goes to the message of `hit` as a pick of the search does (`open_found_words`): the pane that it came to, and none where nothing was opened.
+fn goes_to(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, hit: &Hit) -> Option<PaneId> {
+    let hit = hit.clone();
+    run(cx, handle, workspace, move |ws, window, cx| {
+        ws.open_found_words(&hit, true, false, window, cx);
+        ws.goto.found_in
+    })
+}
+
+/// The window is told that the Threads were read a moment ago in the folders of `files`, for the work in `work`: the scope that it goes by, whichever account is in use when a message is gone to.
+fn reads_the_threads_in(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, files: &[PathBuf], work: &Path) {
+    let homes: Vec<(Product, PathBuf)> = files.iter().map(|file| (Product::Claude, file.parent().unwrap().to_path_buf())).collect();
+    let place = work.to_path_buf();
+    run(cx, handle, workspace, move |ws, _, _| {
+        ws.goto.set_here(here_of(homes, vec![(place.clone(), vec![place])]));
+        ws.goto.words_at = Some(std::time::Instant::now());
+    });
+}
+
+/// Whether the next search reads the Threads again at once: what a message that was turned away for its account says of the scope that it was turned away by.
+fn is_read_again(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
+    cx.update(|cx| workspace.read(cx).goto.words_at.is_none())
+}
+
+/// The search of the words opened over `index`, and its one message picked with Option and Return: the Thread is gone to in a tab of its own, and the search is kept for Back.
+fn picks_the_message_of(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, index: Arc<Index>) {
+    run(cx, handle, workspace, move |ws, _, _| ws.goto.set_test_words(index));
+    run(cx, handle, workspace, |ws, window, cx| ws.open_one("\"cache", window, cx));
+    drawn(cx, handle, "palette-");
+    press(cx, handle, "alt-enter");
+    assert_eq!(tabs_of(cx, workspace), 2, "the Thread was gone to in a tab of its own");
+    assert!(cx.update(|cx| workspace.read(cx).nav.search_return.is_some()), "a message was gone to: the search is kept for Back");
+}
+
+fn goes_back(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    run(cx, handle, workspace, |ws, window, cx| ws.nav_go(false, window, cx));
+}
+
+/// The folder of an account: a message of the account that was in use when the Threads were read is turned away once another account is in use, and gone to again when the first is.
+#[gpui_kit::test]
+fn a_message_of_the_account_that_was_in_use_when_the_threads_were_read_opens_nothing_once_the_person_turned_to_another(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("pick");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, cwd) = stand.work();
+    let (_, hit) = thread_at(&stand.first, "a1", &cwd);
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        ws
+    });
+    let (heard, _listening) = tell_lines(cx, &workspace);
+    // What the window read of the Threads while the first account was in use: its folder and the place of the work. A switch of account is not told to the window, so its scope goes on saying this.
+    reads_the_threads_in(cx, handle, &workspace, &[stand.first.clone()], &work);
+    // The first account is in use, as the scope says: the message is gone to, and nothing is put off.
+    assert!(goes_to(cx, handle, &workspace, &hit).is_some());
+    assert_eq!((tabs_of(cx, &workspace), heard.borrow().len(), is_read_again(cx, &workspace)), (2, 0, false));
+    // The person turns to the second account. The scope still lists the first account's Thread, and the store says it is another's: nothing opens, a line says so, and the next search reads the Threads again.
+    stand.turn_to("second");
+    assert_eq!(goes_to(cx, handle, &workspace, &hit), None);
+    assert_eq!((tabs_of(cx, &workspace), heard.borrow().len(), is_read_again(cx, &workspace)), (2, 1, true));
+    // And back to the first account: the same message is its own again, and is gone to.
+    stand.turn_to("first");
+    assert!(goes_to(cx, handle, &workspace, &hit).is_some());
+    assert_eq!(heard.borrow().len(), 1, "no other line was said");
+}
+
+/// The login of the agent after an account was in use: the account is removed, so that no account is in use, and what lies in the folder of an account is no more the login's than another account's is.
+#[gpui_kit::test]
+fn a_message_of_an_account_opens_nothing_once_the_agent_is_back_on_its_own_login(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("pick-login");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, cwd) = stand.work();
+    let (_, hit) = thread_at(&stand.first, "l1", &cwd);
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        ws
+    });
+    let (heard, _listening) = tell_lines(cx, &workspace);
+    reads_the_threads_in(cx, handle, &workspace, &[stand.first.clone()], &work);
+    assert!(goes_to(cx, handle, &workspace, &hit).is_some(), "the first account is in use, and the message is its own");
+    // The account in use is removed: Claude is on its own login, which is no folder of an account. The scope still lists the Thread of the account that was left.
+    stand.back_to_the_login("first");
+    assert_eq!(goes_to(cx, handle, &workspace, &hit), None);
+    assert_eq!(
+        (tabs_of(cx, &workspace), heard.borrow().len(), is_read_again(cx, &workspace)),
+        (2, 1, true),
+        "no Thread was opened, a line said so, and it was the account that turned the message away and not the file that is gone"
+    );
+}
+
+/// The login's own Thread lies with no account: a message of it is gone to whichever account is in use, and with none.
+#[gpui_kit::test]
+fn a_message_that_lies_with_no_account_is_gone_to_whichever_account_is_in_use_or_none(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("pick-own");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, cwd) = stand.work();
+    let (_, hit) = thread_at(&stand.own, "o1", &cwd);
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        ws
+    });
+    let (heard, _listening) = tell_lines(cx, &workspace);
+    // The Threads were read while an account that had none of its own yet was in use: the login's own were looked through with it (`sessions::Homes::here_for`).
+    reads_the_threads_in(cx, handle, &workspace, &[stand.first.clone(), stand.own.clone()], &work);
+    assert!(goes_to(cx, handle, &workspace, &hit).is_some(), "the first account is in use");
+    stand.turn_to("second");
+    assert!(goes_to(cx, handle, &workspace, &hit).is_some(), "the second account is in use");
+    stand.back_to_the_login("second");
+    assert!(goes_to(cx, handle, &workspace, &hit).is_some(), "no account is in use");
+    assert_eq!((heard.borrow().len(), is_read_again(cx, &workspace)), (0, false), "nothing was turned away, and nothing was put off");
+}
+
+/// The folder of an account: the search that a message of the first account was picked in is not brought back once the second account is in use.
+#[gpui_kit::test]
+fn back_does_not_bring_a_search_in_front_when_the_message_that_was_picked_in_it_is_of_another_account_than_the_one_in_use_now(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("back");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (_, cwd) = stand.work();
+    let (index, _) = thread_at(&stand.first, "b1", &cwd);
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        ws
+    });
+    // The first account is in use, and the message is its own: Option and Return opens the Thread, and the search is kept for Back.
+    picks_the_message_of(cx, handle, &workspace, index);
+    // The person turns to the second account: the search holds what the first said, so Back does not bring it in front, and it is let go of.
+    stand.turn_to("second");
+    goes_back(cx, handle, &workspace);
+    assert!(said_by_the_search(cx, &workspace).is_none(), "the search of the other account is not brought back");
+    assert!(cx.update(|cx| workspace.read(cx).nav.search_return.is_none()), "and what was kept for Back is let go of");
+    assert!(is_read_again(cx, &workspace), "the next search reads the Threads again");
+}
+
+/// The login of the agent after an account was in use: the search that a message of that account was picked in is not brought back once the agent is on its own login.
+#[gpui_kit::test]
+fn back_does_not_bring_a_search_in_front_when_the_agent_is_back_on_its_own_login_and_the_message_was_an_account_s(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("back-login");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (_, cwd) = stand.work();
+    let (index, _) = thread_at(&stand.first, "l2", &cwd);
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        ws
+    });
+    picks_the_message_of(cx, handle, &workspace, index);
+    stand.back_to_the_login("first");
+    goes_back(cx, handle, &workspace);
+    assert!(said_by_the_search(cx, &workspace).is_none(), "the search of the account that was left is not brought back");
+    assert!(cx.update(|cx| workspace.read(cx).nav.search_return.is_none()), "and what was kept for Back is let go of");
+    assert!(is_read_again(cx, &workspace), "the next search reads the Threads again");
+}
+
+/// The login's own Thread lies with no account: the search that a message of it was picked in is brought back whatever the accounts did since, and once.
+#[gpui_kit::test]
+fn back_brings_the_search_in_front_when_the_message_that_was_picked_in_it_lies_with_no_account(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("back-own");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (_, cwd) = stand.work();
+    let (index, _) = thread_at(&stand.own, "o2", &cwd);
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        ws
+    });
+    picks_the_message_of(cx, handle, &workspace, index);
+    // Another account is turned to, and then the agent is on its own login: the Thread lies with none of them, so it is as much the login's own as it was.
+    stand.turn_to("second");
+    stand.back_to_the_login("second");
+    goes_back(cx, handle, &workspace);
+    assert!(said_by_the_search(cx, &workspace).is_some(), "Back brought the search in front");
+    assert!(cx.update(|cx| workspace.read(cx).nav.search_return.is_none()), "once");
+    assert!(!is_read_again(cx, &workspace), "and nothing was put off");
+}

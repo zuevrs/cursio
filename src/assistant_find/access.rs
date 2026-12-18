@@ -15,6 +15,9 @@
 //!
 //! Where the answer cannot be had (an account that cannot be read), the task is left out. Nothing is said of what was left out, or how many: a person who may not look at a task is not told it is there.
 //! What is let through is `Gated`, one read of both files with the verdict of each task in it, and is no leave to keep: the next look reads and asks again (`library`).
+//!
+//! The account of 4 and 5 is asked once more for a message of the one search of the words (`is_of_another_account`), when the window is asked to go to it: the window's own reading of where the Threads are
+//! is as old as the last read of them, and a switch of account is not told to it.
 
 use crate::assistant_tasks::book::Book;
 use crate::assistant_tasks::id::OperationId;
@@ -68,6 +71,13 @@ impl Kept {
             None => !crate::os_fs::is_within(file, &self.among),
         }
     }
+
+    /// Whether the Thread whose file is `file` lies with an account of the agent that is not this one: in the folder of an account among the accounts, and not in this account's own. A smaller question than the
+    /// no of `holds`: a file that lies with no account is the login's own, which the agent keeps anywhere, and a list that was read while a profile that had no Threads of its own yet was in use looks through
+    /// those as well (`sessions::Homes::here_for`), so a file like that is never taken for another account's here.
+    pub fn lies_with_another(&self, file: &Path) -> bool {
+        crate::os_fs::is_within(file, &self.among) && !self.account.as_deref().is_some_and(|account| crate::os_fs::is_within(file, account))
+    }
 }
 
 /// The ground that Cursio stands on: the disk of this Computer and the accounts that its agents are signed in with.
@@ -101,6 +111,57 @@ impl Ground for Disk {
         // The folder of an account is `profile_dir_in` of its name: the folders of all the accounts of the agent are the ones that hold it.
         Some(Kept::of(crate::accounts::accounts_dir().join(crate::accounts::product_slug(product)), account))
     }
+}
+
+/// Whether the Thread in `file` of `product`, begun in `folder` (empty where the record has none), lies positively with another account than the one that the agent works on in that folder now. The one search
+/// of the words asks it of a message that it listed before that message is gone to, since what the window holds of where the Threads are (`session_index::Scope::accounts`) is as it was when they were
+/// last read, and a switch of account is not told to the window. It is the question that `Disk::account` and `Disk::kept` answer for a task (the account of the folder by the name of its folder, and where that
+/// account keeps its Threads), asked as the thread that draws the window may ask it: of the store and of what the window last heard of the projects (`accounts::active_env_kept`), which waits for no disk.
+/// Where a project's disk has not answered yet the account in use is the answer, as it is for the plan of a Thread. A person who set the folder of the agent himself is on that one whatever the store says, an
+/// agent that has no accounts is on none, and a Thread that lies with no account (`Kept::lies_with_another`) is not another's: for each of them nothing is turned away. A test that has not named a store
+/// (`accounts::accounts_dir_for_test`) has none to ask.
+pub fn is_of_another_account(product: Product, folder: &str, file: &Path) -> bool {
+    store_of_the_window().is_some_and(|base| is_of_another_account_in(&base, product, folder, file, folder_is_set))
+}
+
+/// `is_of_another_account` by the store in `base`; `own` says whether the person set a variable that moves the folder of the agent themselves.
+pub(super) fn is_of_another_account_in(base: &Path, product: Product, folder: &str, file: &Path, own: impl Fn(&str) -> bool) -> bool {
+    if crate::accounts::env_var(product).is_none() || !product.keeps_files() {
+        return false;
+    }
+    // What the person set is the folder of the agent whatever the store says: any variable that the card reads for it, as the lists of Threads do (`sessions::Homes::here_for`).
+    if product.spec().config_env_vars.iter().any(|var| own(var)) {
+        return false;
+    }
+    let folder = (!folder.is_empty()).then(|| Path::new(folder));
+    // The name of the account is the name of its folder, empty where the agent is on its own login, as `Disk::account` says it.
+    let account = crate::accounts::active_env_kept(base, product, folder)
+        .and_then(|(_, dir)| dir.file_name().map(|name| name.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    Kept::of(base.join(crate::accounts::product_slug(product)), &account).lies_with_another(file)
+}
+
+/// The store of accounts that the window asks: the person's own. A test that has not named one has none, so the tests of the window never read the store of whoever runs them.
+#[cfg(not(test))]
+fn store_of_the_window() -> Option<PathBuf> {
+    Some(crate::accounts::accounts_dir())
+}
+
+#[cfg(test)]
+fn store_of_the_window() -> Option<PathBuf> {
+    crate::accounts::store_is_named_in_test().then(crate::accounts::accounts_dir)
+}
+
+/// Whether the person set the variable `var`, which moves the folder of an agent, in the environment that Cursio runs in or that their login shell exports (`moved_homes::var_os`, which never waits): what they
+/// set is theirs, and no account replaces it, as for the agent of a Thread (`acp::cli`). A build for a test reads none, for the computer that runs it may have set any.
+#[cfg(not(test))]
+fn folder_is_set(var: &str) -> bool {
+    crate::moved_homes::var_os(var).is_some_and(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+fn folder_is_set(_: &str) -> bool {
+    false
 }
 
 /// How far a look could judge a task.

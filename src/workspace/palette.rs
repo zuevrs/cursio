@@ -203,6 +203,11 @@ impl Workspace {
                     // The page goes while the pages behind it stay; a pick that opens another page puts this one behind it, and any other pick ends the search (`stack_page`).
                     let page = palette.clone();
                     let message = page.read(cx).is_one() && matches!(choice, Choice::Words(_));
+                    // The message that is picked is kept with the search, so that Back can ask again whose Thread it is (`nav_go`).
+                    let picked = match &choice {
+                        Choice::Words(hit) if message => Some(hit.clone()),
+                        _ => None,
+                    };
                     // The card of the Board that the search was opened over goes with the pick, for the rows that press its buttons (`Goto::board`), and with no other.
                     let board = this.goto.board.take();
                     this.leave_palette(window, cx);
@@ -213,7 +218,7 @@ impl Workspace {
                     this.stack_page(&page, cx);
                     // A message that was gone to leaves the search whole behind it: Back brings it in front again as it was left (`reopen_search`).
                     let found_in = this.goto.found_in.take();
-                    this.nav.search_return = found_in.filter(|_| message).map(|pane| (page.clone(), pane));
+                    this.nav.search_return = found_in.zip(picked).map(|(pane, hit)| (page.clone(), pane, hit));
                 }
                 PaletteEvent::Preview(id) => this.preview_scheme(id, window, cx),
                 PaletteEvent::Answer { what, state, text } => {

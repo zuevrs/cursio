@@ -436,15 +436,25 @@ impl Workspace {
 
     /// Why a message that was found cannot be gone to, when it cannot: the file of its Thread is not there any more, or the Thread is not in a place that this window looks through now (the project was
     /// taken out of the lists, or the account that is in use changed, since the search listed it). `account_judged`: the account was judged just now, by the door that gave the hit back (`task_opened`),
-    /// so only the projects are asked of the scope, which has the accounts as they were when the Threads were last read.
+    /// so only the projects are asked of the scope, which has the accounts as they were when the Threads were last read. Where it was not, the account is asked of the store now as well
+    /// (`is_of_another_account`), for the scope is as old as that read and a switch of account is not told to the window.
     fn found_is_gone(&mut self, hit: &session_index::Hit, account_judged: bool) -> Option<String> {
-        if let Some(scope) = self.words_scope()
-            && !(if account_judged { scope.lets_apart_from_the_account(hit) } else { scope.lets(hit) })
-        {
+        let out_of_the_scope = self.words_scope().is_some_and(|scope| !(if account_judged { scope.lets_apart_from_the_account(hit) } else { scope.lets(hit) }));
+        if out_of_the_scope || (!account_judged && self.is_of_another_account(hit)) {
             return Some(tr!("That Thread is not in a place that this window looks through any more.").to_string());
         }
         let there = crate::stuck_disk::exists_in("found", &hit.file).unwrap_or(true);
         (!there).then(|| tr!("That Thread is not there any more.").to_string())
+    }
+
+    /// Whether the Thread of `hit` lies positively with another account than the one that its agent works on now (`assistant_find::access::is_of_another_account`: the store as the window may read it, no
+    /// disk waited for). When it does, what the window read of the Threads is older than the account in use, and the next search reads them again at once and not when the read has aged out (`WORDS_FRESH`).
+    pub(super) fn is_of_another_account(&mut self, hit: &session_index::Hit) -> bool {
+        let another = crate::assistant_find::access::is_of_another_account(hit.product, &hit.cwd, &hit.file);
+        if another {
+            self.goto.words_stale();
+        }
+        another
     }
 
     /// The files of the project of the pane in front, how far their reading has come, and what to say of that in place of a list. Those the Files card read are used when they are of that project,
