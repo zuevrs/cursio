@@ -144,7 +144,7 @@ impl FactsState {
     /// What the agent in a pane said last, as the card has it: the first sentence (cut once, by `last_text`), who said it, and when this
     /// window saw it change. The `Last` row of a tab and the sentence on each row of its programs both read it here, so which words they
     /// are is decided in one place. A pane that has said nothing has none.
-    fn last_of(&self, id: PaneId) -> Option<Last> {
+    pub(super) fn last_of(&self, id: PaneId) -> Option<Last> {
         let said = self.said.get(&id)?;
         let (text, who) = said.text.as_ref()?;
         Some(Last { text: text.clone(), who: who.clone(), at: said.at })
@@ -532,6 +532,7 @@ impl Workspace {
         }
         let mut found = Facts::default();
         let mut ports = Vec::new();
+        let mut lasts = Vec::new();
         for id in ids {
             let Some(pane) = self.panes.get(&id) else {
                 continue;
@@ -542,11 +543,12 @@ impl Workspace {
             if found.pr.is_none() {
                 found.pr = self.pane_pr(pane);
             }
-            if found.last.is_none() {
-                found.last = self.facts.last_of(id);
-            }
+            // The last words of the tab are the latest of any of its panes, with the name of the one that said them (A1572): the pane in front used to have the say, so a stack whose other
+            // agent answered last showed the older words of the one in front, as if they were its answer.
+            lasts.extend(self.facts.last_of(id));
             ports.extend(pane.terminal.read(cx).ports.iter().copied());
         }
+        found.last = latest_of(lasts);
         found.ports = facts::tidy_ports(ports);
         found
     }
@@ -579,6 +581,27 @@ impl Workspace {
             _ => None,
         }
     }
+}
+
+/// The last words of a tab among those of its panes, which come in the order that the pane in front leads: the latest by the time this window saw them change. Words of no known time (there when
+/// the window began) are older than any with one, and of two said at the same time (or both with no time) the first keeps the say, so that without news the pane in front speaks for the tab as it did.
+fn latest_of(lasts: impl IntoIterator<Item = Last>) -> Option<Last> {
+    lasts.into_iter().reduce(|kept, last| if last.at > kept.at { last } else { kept })
+}
+
+/// The facts as the preview line of a row, or of a line under it, reads them at `now` (A1572): what `Facts::fresh` leaves of them, and while the window hides what is private (`hide_private`) the last
+/// words with every address in them a mask, since a row is what a screen share shows of the list. What has nothing to change is the same facts, borrowed, so that a row that has nothing to mask costs no copy.
+pub(super) fn preview_of(facts: &Facts, now: u64, hide_private: bool) -> std::borrow::Cow<'_, Facts> {
+    let fresh = facts.fresh(now);
+    let has_address = hide_private && fresh.last.as_ref().is_some_and(|last| matches!(crate::privacy::hide_emails(&last.text), std::borrow::Cow::Owned(_)));
+    if !has_address {
+        return fresh;
+    }
+    let mut own = fresh.into_owned();
+    if let Some(last) = own.last.as_mut() {
+        last.text = crate::privacy::hide_emails(&last.text).into_owned();
+    }
+    std::borrow::Cow::Owned(own)
 }
 
 /// What a row of the list says of a pull request: its number, whether it is a draft, merged or closed, and what its checks come to. The checks of a
@@ -1295,11 +1318,11 @@ impl Workspace {
         // A password is given in the pane, to the program that reads it, and never to a button of a card: no Answer for it.
         let asks = look == rail::Look::Waiting && reason != Some(crate::reason::Reason::Password);
         let entries = if only.is_some() { Vec::new() } else { self.pane_entries(ix, &lines, &badges, cx) };
-        // The row of a pane that sleeps says so in place of its `Done`, with no colour of a state.
+        // The row of a pane that sleeps says so in place of its `Done`, with no colour of a state, unless what it finished is still unseen: that is the news, and the row keeps its dot.
         let entries = entries
             .into_iter()
             .map(|mut entry| {
-                if let Some(sleep) = agent_of(entry.row.pane).and_then(rail::Agent::sleeping) {
+                if let Some(sleep) = mark::Sleep::unless_unseen(agent_of(entry.row.pane).and_then(rail::Agent::rests), entry.status) {
                     entry.row.word = Some(sleep.word().to_string());
                     entry.status = None;
                 }
@@ -1308,8 +1331,12 @@ impl Workspace {
             .collect::<Vec<_>>();
         // The head wears the mark of the agent that speaks for the tab (the tab's own pane, not the helper that asks), where there is one.
         let mark = agent_of(lead.pane).and_then(|_| lines.iter().find(|line| line.pane == lead.pane)).map(|line| line.mark.clone());
-        // A pane that sleeps does not say `Done`, which is what an agent that is up and finished says (`Agent::sleeping`): the line says `Asleep`, in the quiet tone, and the dot of the line is none.
-        let sleeps = |pane: PaneId| agent_of(pane).and_then(rail::Agent::sleeping);
+        // A pane that sleeps does not say `Done`, which is what an agent that is up and finished says (`Agent::rests`): the line says `Asleep`, in the quiet tone, and the dot of the line is none. A result
+        // that is still unseen is said instead (`Sleep::unless_unseen`), as the row of the tab says it.
+        let sleeps = |pane: PaneId| {
+            let unseen = badges.iter().find(|badge| badge.pane == pane).and_then(Badge::status);
+            mark::Sleep::unless_unseen(agent_of(pane).and_then(rail::Agent::rests), unseen)
+        };
         let sleeping = sleeps(speaker).filter(|_| asking.is_none());
         let line = match sleeping {
             Some(sleep) => Some((sleep.word().to_string(), facts::Tone::Calm)),
@@ -1586,7 +1613,8 @@ mod tests {
         };
         let rows = crate::testkit::facts::card(&found, 160);
         assert_eq!(rows.iter().map(|row| row.label).collect::<Vec<_>>(), ["Last", "Branch", "Ports"]);
-        assert_eq!(rows[0].plain(), "\"Нормально — жду задачу.\" (claude, 1m ago)");
+        // MENDED to the new fact: the card says the words as they were said, with no quotes of ours round them (the list at the side does the same).
+        assert_eq!(rows[0].plain(), "Нормально — жду задачу. (claude, 1m ago)");
         // Without a message there is no such row, and so the line under the name is the only place for what the tab says.
         let quiet = Facts { last: None, ..found };
         assert!(crate::testkit::facts::card(&quiet, 160).iter().all(|row| row.label != "Last"));
@@ -1637,6 +1665,10 @@ mod fit_unit_tests;
 #[cfg(test)]
 #[path = "tab_facts/guide_tests.rs"]
 mod guide_tests;
+
+#[cfg(test)]
+#[path = "tab_facts/latest_tests.rs"]
+mod latest_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/fit_tests.rs"]

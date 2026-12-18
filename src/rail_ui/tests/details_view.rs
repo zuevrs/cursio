@@ -1,6 +1,7 @@
-//! The details of the card, drawn (`rail::details`, `rail_ui::details`): ONE row that is shut until the person opens it, by a press on it or by the key `d`, and under it, once it is open, a line
-//! for what the agent did, what it runs on and what it cost. A short answer is the card: what the agent did stands behind the row, and not between the question and the answer. These tests
-//! decide what is on the card and when, and read no size, no place and no colour.
+//! The details of the card, drawn (`rail::details`, `rail_ui::details`): the button at the end of the head is shut until the person opens it, by a press on it or by the key `d`, and under the
+//! head, once it is open, there is a line for what the agent did, what it runs on and what it cost, after the rows of what can be done. A short answer is the card: what the agent did stands
+//! behind the button, and not between the question and the answer. These tests decide what is on the card and when, and read no size, no place and no colour.
+//! MENDED to the new fact (the one-line head): it was a row of its own under the body, which is gone with the foot.
 
 use super::card_words::drawn_card;
 use super::scene::{scene, show};
@@ -52,14 +53,14 @@ fn drawn_names(seen: &Seen) -> Vec<&String> {
 }
 
 #[gpui_kit::test]
-fn a_short_greeting_is_what_the_card_says_and_what_the_agent_did_waits_behind_the_row_of_the_details(cx: &mut TestAppContext) {
+fn a_short_greeting_is_what_the_card_says_and_what_the_agent_did_waits_behind_the_button_of_the_details(cx: &mut TestAppContext) {
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let card = plain_card(greeted());
     let seen = drawn_card(cx, &card, &["rail-card", "rail-card-said", "rail-card-details"]);
     assert!(seen.has("rail-card-said"), "what it said is on the card: {:?}", drawn_names(&seen));
     assert!(!seen.has("rail-card-activity"), "what it did is not a line between what it was asked and what it said: {:?}", drawn_names(&seen));
-    assert!(seen.has("rail-card-details"), "the row that opens it is: {:?}", drawn_names(&seen));
+    assert!(seen.has("rail-card-details"), "the button that opens it is: {:?}", drawn_names(&seen));
     assert!(!seen.has("rail-card-detail-doing") && !seen.has("rail-card-detail-model") && !seen.has("rail-card-detail-cost"), "and the details are shut: {:?}", drawn_names(&seen));
     // What was counted is what was drawn: a short answer does not leave room in the card that nothing fills.
     let blocks = rail::blocks_of(&card, rail::limits_told(&card.agent));
@@ -68,7 +69,7 @@ fn a_short_greeting_is_what_the_card_says_and_what_the_agent_did_waits_behind_th
 }
 
 #[gpui_kit::test]
-fn the_details_open_by_a_press_on_their_row_and_by_the_key_d_and_shut_by_either(cx: &mut TestAppContext) {
+fn the_details_open_by_a_press_on_their_button_and_by_the_key_d_and_shut_by_either(cx: &mut TestAppContext) {
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let told = greeted();
@@ -79,7 +80,7 @@ fn the_details_open_by_a_press_on_their_row_and_by_the_key_d_and_shut_by_either(
     let shut = drawn_again(cx, scene.handle, &card, &["rail-card-details"]);
     assert!(shut.has("rail-card-details") && !shut.has("rail-card-detail-model"), "shut: {:?}", drawn_names(&shut));
 
-    // The key that the row's tip says opens them.
+    // The key that the button's tip says opens them.
     press(cx, scene.handle, "d");
     assert!(rail::details_open(&key), "the key opened them");
     let open = drawn_again(cx, scene.handle, &card, &["rail-card-detail-model"]);
@@ -87,9 +88,9 @@ fn the_details_open_by_a_press_on_their_row_and_by_the_key_d_and_shut_by_either(
         assert!(open.has(line), "{line} is a line of the open details: {:?}", drawn_names(&open));
     }
 
-    // A press on the row shuts them, and the key opens them again: one switch, however it is thrown.
+    // A press on the button shuts them, and the key opens them again: one switch, however it is thrown.
     cx.update_window(scene.handle, |_, window, cx| click(window, cx, "rail-card-details")).unwrap();
-    assert!(!rail::details_open(&key), "a press on the row shut them");
+    assert!(!rail::details_open(&key), "a press on the button shut them");
     let again = drawn_again(cx, scene.handle, &card, &["rail-card-details"]);
     assert!(!again.has("rail-card-detail-model"), "{:?}", drawn_names(&again));
     cx.update_window(scene.handle, |_, window, cx| click(window, cx, "rail-card-details")).unwrap();
@@ -100,16 +101,19 @@ fn the_details_open_by_a_press_on_their_row_and_by_the_key_d_and_shut_by_either(
 }
 
 #[gpui_kit::test]
-fn the_key_d_is_the_cards_only_where_there_is_a_row_to_open(cx: &mut TestAppContext) {
+fn the_key_d_opens_the_overflow_of_a_card_that_tells_nothing_too_for_it_lists_what_can_be_done(cx: &mut TestAppContext) {
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
-    // An agent that tells no model, no cost and no work has no row, and a `d` on its card is a letter that is no key of the card.
+    // MENDED to the new fact (the one-line head): an agent that tells no model, no cost and no work had no row, and a `d` on its card was a letter that is no key of the card. The overflow
+    // lists what can be done with a card as well as the details, and every card has that, so the key is the card's everywhere and the button is on every head.
     let bare = Agent { message: Some("Done.".into()), ..agent(2, Look::Done) };
     let key = bare.key.clone();
     let scene = scene(cx, &bare, vec![bare.clone()]);
     show(cx, &scene, Some(plain_card(bare)));
     press(cx, scene.handle, "d");
-    assert!(!rail::details_open(&key), "there was nothing to open");
+    assert!(rail::details_open(&key), "the overflow opened");
+    press(cx, scene.handle, "d");
+    assert!(!rail::details_open(&key), "and shut");
     rail::clear_slot_controls();
 }
 
@@ -124,7 +128,7 @@ fn a_long_answer_is_cut_to_the_lines_the_card_gives_it_and_the_rest_is_for_the_t
     assert_eq!(rail::lines_of(&said, rail::SAID_LINES), rail::SAID_LINES, "the answer is longer than the box it has");
     let seen = drawn_card(cx, &card, &["rail-card", "rail-card-said", "rail-open"]);
     assert!(f64::from(seen.of("rail-card-said")[3]) <= rail::LINE * rail::SAID_LINES as f64 + 1.5, "{:?}", seen.of("rail-card-said"));
-    // The card is no taller for it than the lines it gives to an answer, and the way to the rest is in the foot, in words.
+    // The card is no taller for it than the lines it gives to an answer, and the way to the rest is the head's press.
     assert!(seen.has("rail-open") && seen.has("rail-open-thread"), "{:?}", drawn_names(&seen));
     let blocks = rail::blocks_of(&card, rail::limits_told(&card.agent));
     assert!(is(seen.of("rail-card-body")[3], rail::body_height(&blocks, &card)), "{:?}", seen.of("rail-card-body"));

@@ -137,7 +137,8 @@ fn a_helper_has_no_branch_sign_before_its_name_and_its_mark_says_who_began_it(cx
     places.sort_unstable();
     assert_eq!(places, [2, 3, 4, 5, 6, 7, 8, 9], "the helpers say who began them, and the Manager and the Terminal do not");
     for (name, at) in &marks {
-        assert!((at[2] - crate::tabs::DISC).abs() < 0.5, "{name} is the mark of the row (20 points), not the 12 of a branch sign: {at:?}");
+        // MENDED to the new fact: the mark of a row is the fan of its cards (`sidebar::fan`), in a column as wide as the widest of the list, and no longer the 20 points of a disc.
+        assert!(at[2] >= crate::sidebar::fan::MARK - 0.5, "{name} is the mark of the row (a card at the least), not the 12 of a branch sign: {at:?}");
     }
 }
 

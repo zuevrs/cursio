@@ -338,6 +338,12 @@ pub fn is_pile(panes: usize) -> bool {
     panes >= 2
 }
 
+/// The quiet number that a stack's row says after its title (`pi \u{b7} 2`, A1572): how many panes the tab holds, whatever number of cards its pile draws (`fan::cards`). A tab of one pane
+/// is no stack and says nothing. It is the one rule for the rows of this computer and of another one.
+pub fn count_words(panes: usize) -> Option<String> {
+    is_pile(panes).then(|| panes.to_string())
+}
+
 /// How the pane that speaks for a row stands, as the one mark of its tile: what `mark::Status::of` says, with a limit told from a failure.
 pub fn status_of(row: &Row) -> Option<crate::mark::Status> {
     crate::mark::Status::of_stop(row.look, row.unread, row.limit)
@@ -1228,7 +1234,7 @@ mod tests {
             // `build130_tab_list_one_list`: the row in front is the one flat `SELECTED_STEP` of the ground (no gradient, no shadow), the row pointed at the
             // `HOVER_STEP`, and a row is lit by nothing else.
             let ground = fill(&theme, Tone::Ground);
-            let lit = crate::theme::over(design::selected_row(&theme, Tone::Ground), ground);
+            let lit = crate::theme::over(design::picked_tab(&theme), ground);
             assert!(contrast(theme.text, lit) >= 4.5, "{id}: the title on the row in front is {}", contrast(theme.text, lit));
             assert!(contrast(theme.text_dim, lit) >= 3.0, "{id}: the second line is {}", contrast(theme.text_dim, lit));
             // It stands off the list by its tone alone, and further than the row that is only pointed at.

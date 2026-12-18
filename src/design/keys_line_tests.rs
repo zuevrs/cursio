@@ -1,9 +1,9 @@
-//! The line of keys: its words, its numbers, and the four places that say it.
+//! The line of keys: its words, its numbers, and the three places that say it.
 
 use super::*;
 
 /// Every act of the table, to read it as a whole.
-const ACTS: [Key; 7] = [CHOOSE, TAKE, CLOSE, BACK, ADD_TO_PROMPT, TAKE_BACK, DISMISS];
+const ACTS: [Key; 5] = [CHOOSE, TAKE, CLOSE, BACK, ADD_TO_PROMPT];
 
 #[test]
 fn one_act_has_one_word_and_it_is_not_one_of_the_old_ones() {
@@ -49,19 +49,19 @@ fn a_sign_that_the_words_family_lacks_is_looked_for_in_the_family_a_machine_name
 }
 
 /// The places that say keys at the foot of a list, and the name of the table that each takes its words from. (The list over a Thread's field said them too until it became Cursor's
-/// small popover, which has no line of keys: its keys do what they did and are told by nothing.)
-const PLACES: [(&str, &str); 4] = [
+/// small popover, which has no line of keys: its keys do what they did and are told by nothing. The rail's card said them too until its foot of buttons went: Esc is a cap beside the button it
+/// presses now (`rail_ui/keycaps.rs`), and the pin of its line is deleted with the line.)
+const PLACES: [(&str, &str); 3] = [
     ("src/view.rs", "keys_line::COMPLETIONS"),
     ("src/workspace/files_view.rs", "keys_line::FILES"),
     ("src/palette.rs", "keys_line::CHOOSE"),
-    ("src/rail_ui.rs", "keys_line::TAKE_BACK"),
 ];
 
 /// What those places said by hand before: a place that has one of these again has a line of its own.
 const HAND_WRITTEN: [&str; 6] = ["Enter or Tab to take it", "Esc to leave it", "take   esc close", "pick \\u{b7}", "what: \"select\"", "\"r reply\""];
 
 #[test]
-fn the_four_strings_come_from_the_one_table() {
+fn the_three_strings_come_from_the_one_table() {
     let root = crate::testkit::tree::root();
     for (file, name) in PLACES {
         let source = std::fs::read_to_string(root.join(file)).unwrap_or_else(|why| panic!("{file}: {why}"));

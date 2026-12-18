@@ -73,7 +73,7 @@ pub(super) fn open(cx: &mut TestAppContext, overview: bool) -> Opened {
 }
 
 #[gpui_kit::test]
-fn the_list_says_how_many_agents_more_than_three_a_tab_holds_at_the_end_of_its_title_line_and_says_nothing_for_three_or_fewer(cx: &mut TestAppContext) {
+fn the_list_says_how_many_panes_a_stack_holds_at_the_end_of_its_title_line_and_says_nothing_for_a_tab_of_one(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, false);
     let rows = cx.update(|cx| workspace.read(cx).sidebar_rows(cx));
     for _ in 0..2 {
@@ -84,16 +84,18 @@ fn the_list_says_how_many_agents_more_than_three_a_tab_holds_at_the_end_of_its_t
         // The row counts the panes of its tab as the strip does (a tab of one pane counts one: it is no pile, `is_pile`; mended in `build201_tabs_calm` t1 from the programs
         // among the panes to the panes), and the words are the ones for that many (`+1` for four, `+2` for five): the label is drawn from them.
         assert_eq!(rows[n].panes, *panes, "the row of tab {n} counts its {panes} panes");
-        // MENDED to the new fact (b3483): the words are asked of the place that says them, here the list at the side.
-        assert_eq!(mark::stack::more_words(mark::stack::LIST, rows[n].panes), (*panes > 3).then(|| format!("+{}", panes - 3)), "the words of {panes} agents");
+        // MENDED to the new fact (A1572): the list says the number of the panes a stack holds (`sidebar::count_words`), whatever the cards of its pile are, where it said `+N` for the panes
+        // that the pile had no card for and nothing for three or fewer. The `+N` of the strip and of the Board stays (`mark::stack::more_words`, asked of the place that says it, b3483).
+        assert_eq!(crate::sidebar::count_words(rows[n].panes), (*panes >= 2).then(|| panes.to_string()), "the words of {panes} agents");
+        assert_eq!(mark::stack::more_words(mark::stack::LIST, rows[n].panes), (*panes > 3).then(|| format!("+{}", panes - 3)), "the words of the strip for {panes} agents");
         let said = all.get(&format!("side-more-{n}")).copied();
-        if *panes <= 3 {
-            assert_eq!(said, None, "a tab of {panes} agents says no `+N`: its stack has a card for each");
+        if *panes <= 1 {
+            assert_eq!(said, None, "a tab of {panes} agent is no stack and says no number");
             continue;
         }
-        let more = said.unwrap_or_else(|| panic!("a tab of {panes} agents says `+{}`: {:?}", panes - 3, all.keys().collect::<Vec<_>>()));
+        let more = said.unwrap_or_else(|| panic!("a tab of {panes} agents says its number: {:?}", all.keys().collect::<Vec<_>>()));
         let (row, title) = (all[&format!("side-tab-{n}")], all[&format!("side-title-name-{n}")]);
-        assert!(more[0] >= title[0] + title[2] - 0.5, "the `+N` of the tab of {panes} agents is after its title: {more:?}, title {title:?}");
+        assert!(more[0] >= title[0] + title[2] - 0.5, "the number of the tab of {panes} agents is after its title: {more:?}, title {title:?}");
         assert!(more[0] + more[2] <= row[0] + row[2] + 0.5, "and inside its row: {more:?}, row {row:?}");
         assert!((more[1] + more[3] / 2.0 - (title[1] + title[3] / 2.0)).abs() <= 2.0, "and on the line of the title: {more:?}, title {title:?}");
     }

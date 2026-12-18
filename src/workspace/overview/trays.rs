@@ -620,9 +620,9 @@ impl Workspace {
         with_family.then(|| match self.card_remark(ix, stand, agents) {
             Some(remark) => remark.words(),
             None if self.card_limit(ix, stand, agents).is_some() => tr!("Limit").to_string(),
-            // A card whose agent sleeps does not say `Done`, which is what an agent that is up and finished says (`Agent::sleeping`).
-            None if stand.look.is_none() && self.card_agent(self.card_pane(ix, stand), agents).is_some_and(|agent| agent.sleeping().is_some()) => {
-                self.card_agent(self.card_pane(ix, stand), agents).and_then(rail::Agent::sleeping).map(|sleep| sleep.word().to_string()).unwrap_or_default()
+            // A card whose agent sleeps does not say `Done`, which is what an agent that is up and finished says (`Agent::rests`).
+            None if stand.look.is_none() && self.card_agent(self.card_pane(ix, stand), agents).is_some_and(|agent| agent.rests().is_some()) => {
+                self.card_agent(self.card_pane(ix, stand), agents).and_then(rail::Agent::rests).map(|sleep| sleep.word().to_string()).unwrap_or_default()
             }
             None => steps::state_word(stand.look, self.card_rest(ix, stand, agents)).to_string(),
         })

@@ -7890,8 +7890,6 @@ starts	запускает
 take	принять
 back	назад
 add to prompt	добавить в промпт
-take it back	забрать обратно
-dismiss	скрыть
 # src/chat_ui/stops.rs
 Copy diagram as image	Копировать диаграмму как изображение
 Copy as Markdown	Копировать как Markdown
@@ -10940,7 +10938,6 @@ Add after what is written	Добавить после написанного
 The reply is still in the card	Ответ остался в карточке
 Doing	Делает
 Cost	Стоимость
-The model, what it cost, what the turn did	Модель, цена и что сделал агент
 It asks you to choose: pick one of its answers, or open its Thread	Агент просит выбрать: выберите один из его ответов или откройте Тред
 Choose an answer above	Выберите ответ выше
 # src/call_panel.rs, src/shell/call.rs, src/chat_ui/voice_call.rs (the spoken conversation with an agent)

@@ -297,10 +297,21 @@ impl Agent {
         self.gone.is_some()
     }
 
+    /// How it stands, as the one mark of its tile. What finished or failed stays on the rail until it is seen, so it is news; an agent that is muted does not pull the rail open, and carries none.
+    pub fn mark(&self) -> Option<crate::mark::Status> {
+        if self.is_muted() { None } else { crate::notify::marks::status_of(self.look, true) }
+    }
+
     /// Whether the agent's pane sleeps or is being brought back (`tab_rest.rs`), where how it stands says nothing that asks for the person: an agent that finished and was let go of stands at `Done` or
-    /// `Idle`, and that is not what it is now.
-    pub fn sleeping(&self) -> Option<crate::mark::Sleep> {
+    /// `Idle`, and that is not what it is now. A list of tabs asks this and decides for itself whether a result of the pane is still unseen (`mark::Sleep::unless_unseen`); the rail asks `sleeping`.
+    pub fn rests(&self) -> Option<crate::mark::Sleep> {
         sleep_of(&self.key).filter(|_| self.gone.is_none() && matches!(self.look, Look::Done | Look::Idle))
+    }
+
+    /// `rests`, as the rail says it. A result that nobody has seen is news and is said instead of the sleep (`mark::Sleep::unless_unseen`), on the tile, in the head of the card and in the rows under it
+    /// alike: the crescent comes back when the person has seen it, or when the result is one that does not pull the rail open (muted). What finished stays on the rail until it is seen, so every `Done` here is unseen.
+    pub fn sleeping(&self) -> Option<crate::mark::Sleep> {
+        crate::mark::Sleep::unless_unseen(self.rests(), self.mark())
     }
 
     /// What the tile's state says in words: an entry for a computer that is away is not "Idle", and an agent that sleeps is not "Done".
@@ -1975,7 +1986,7 @@ pub const CARD_WIDTH: f64 = 368.0;
 /// how tall it is, so the content is counted.
 ///
 /// THE RHYTHM (`build_rail_card_inside_one_look`, his A992a): between the blocks of an agent's card ONE gap, `BLOCK`; inside a block one inner gap of the ladder (`HEAD_GAP`,
-/// `FOOT_GAP`, `LABEL_GAP`, `OPTION_GAP`: `design::XS` or `SM`), and a row of a list is `KID_ROW` high. Every number says what it is made of.
+/// `LABEL_GAP`, `OPTION_GAP`: `design::XS` or `SM`), and a row of a list is `KID_ROW` high. Every number says what it is made of.
 pub const INSET: f64 = 12.0;
 /// Between the header, the body and the list that the Schedules card is: the one gap between blocks, `BLOCK`.
 pub const SECTION: f64 = BLOCK;
@@ -1994,11 +2005,6 @@ pub const REPLY: f64 = 36.0;
 /// The row of buttons of a card that has no pane to answer in (an agent outside Cursio, a computer that cannot be
 /// reached), and the one under the list of the Schedules card.
 pub const FOOTER: f64 = 28.0;
-/// The gap between the field and the foot under it (the ladder's 8, `design::SM`, `anatomy::GAP`). The foot is a row of `FOOTER`: at its right the card's buttons, each a
-/// picture of `agent_row::BUTTON` (Open, Stop, Seen; the cap of Seen's key stands beside it), at its left what Escape does. It stands where the line of keys stood.
-pub const FOOT_GAP: f64 = 8.0;
-/// The whole of the composer: the field, and the foot under it.
-pub const COMPOSER: f64 = REPLY + FOOT_GAP + FOOTER;
 /// A few points over what the body counts: the layout rounds, and what is cut off at the bottom of the body would show.
 pub const BODY_SLACK: f64 = 2.0;
 /// The least and the most a card is tall.
@@ -2032,7 +2038,7 @@ pub const TAIL_LINE: f64 = 14.0;
 pub const TAIL_PAD: f64 = 16.0;
 /// How many lines the card gives to what the agent said, to what it was asked, and to its question.
 pub const SAID_LINES: usize = 3;
-pub const TASK_LINES: usize = 2;
+pub const TASK_LINES: usize = 1;
 pub const QUESTION_LINES: usize = 2;
 /// What one line of the card holds, about, in letters: the number that `lines_of` counts the lines of a text by.
 const LETTERS_A_LINE: usize = 46;
@@ -2192,9 +2198,9 @@ pub fn place_line(agent: &Agent) -> Option<FactsLine> {
     (!parts.is_empty()).then_some(FactsLine { parts, facts, cost: None })
 }
 
-/// How tall the head of an agent's card is: its line, the line of the place under it when it has one, and the rule that closes it.
-pub fn head_height(agent: &Agent) -> f64 {
-    HEAD_ROW + place_line(agent).map_or(0.0, |_| HEAD_GAP + FACTS) + RULE_GAP + RULE
+/// How tall the head of an agent's card is: its ONE line (the mark, the name, where it is and for how long, how it stands, the overflow and the way out) and the rule that closes it.
+pub fn head_height() -> f64 {
+    HEAD_ROW + RULE_GAP + RULE
 }
 
 /// One thing the body of a card says. The card is drawn from these and is as tall as they add up to, so that what is
@@ -2225,9 +2231,9 @@ pub enum Block {
     /// The command an agent asks leave to run, in the lines of a box of its own under the words that lead to it (`command_of`). Last in the
     /// list: it is drawn after the lead (`blocks_of` puts it there), not at the end of the body.
     Command(Vec<String>),
-    /// The row that opens what stands behind the card: the model, what the session cost and what the turn did (`details`), and whether it is open. Last in the body, as what the
-    /// card has to say comes first.
-    Details(Vec<(details::Detail, String)>, bool),
+    /// What the overflow of the head holds while it is open: what can be done with the card and, under it, the model, what the session cost and what the turn did (`details`). Last in the body,
+    /// as what the card has to say comes first. A shut overflow is no block: the card has no row for it.
+    Details(Vec<(details::Detail, String)>),
 }
 
 impl Block {
@@ -2245,7 +2251,7 @@ impl Block {
             Block::Stack => "stack",
             Block::Kids => "kids",
             Block::Command(_) => "command",
-            Block::Details(..) => "details",
+            Block::Details(_) => "details",
         }
     }
 
@@ -2264,7 +2270,7 @@ impl Block {
             Block::Kids => kids_height(&card.agent),
             // The box of the screen's lines, which is the one that draws it too (`screen_view`): one count for both.
             Block::Command(lines) => TAIL_PAD + TAIL_LINE * lines.len() as f64,
-            Block::Details(rows, open) => details::height(rows.len(), *open),
+            Block::Details(rows) => details::height(details::acts_of(&card.agent).len(), rows.len()),
         }
     }
 }
@@ -2429,8 +2435,9 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     if agent.silence.is_some() {
         blocks.push(Block::Silence);
     }
-    if let Some(task) = agent.task.as_deref().map(str::trim).filter(|task| !task.is_empty()) {
-        blocks.push(Block::Task(task.to_string()));
+    // What it was asked is ONE line of the card: the person's words with their line breaks run together, cut at its end by the line itself.
+    if let Some(task) = agent.task.as_deref().map(|task| task.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|task| !task.is_empty()) {
+        blocks.push(Block::Task(task));
     }
     let said = said_of(card);
     if let Some(said) = said.clone() {
@@ -2453,7 +2460,7 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
         !menu.options.is_empty() || menu.question.as_deref().map(str::trim).is_some_and(|question| !question.is_empty())
     });
     // It is the card's own line while the agent works (it has no answer yet, and this is what it is at) and where it is all the card has to say. Beside an answer or a question it is
-    // a detail of them, and stands behind the row that opens the details (`Block::Details`).
+    // a detail of them, and stands in the overflow of the head (`Block::Details`).
     let mut doing = None;
     if let Some(activity) = activity {
         if agent.look == Look::Working || (said.is_none() && menu.is_none()) {
@@ -2482,9 +2489,8 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     if kin > 0 {
         blocks.push(Block::Kids);
     }
-    let rows = details::rows_of(agent, doing);
-    if !rows.is_empty() {
-        blocks.push(Block::Details(rows, details_open(&agent.key)));
+    if details_open(&agent.key) {
+        blocks.push(Block::Details(details::rows_of(agent, doing)));
     }
     blocks
 }
@@ -2568,10 +2574,10 @@ pub fn open_words(agent: &Agent) -> &'static str {
     if agent.how.is_some() { tr!("Open in Thread") } else { tr!("Open in Cursio") }
 }
 
-/// How tall the part under the body is: the capsule the reply is written in, with the keys under it. An agent outside
+/// How tall the part under the body is: the capsule the reply is written in, and nothing under it. An agent outside
 /// Cursio has no pane to answer in, and nor has the entry of a computer that cannot be reached: a row of buttons instead.
 pub fn composer_height(agent: &Agent) -> f64 {
-    if agent.outside.is_some() || agent.gone.is_some() { FOOTER } else { COMPOSER }
+    if agent.outside.is_some() || agent.gone.is_some() { FOOTER } else { REPLY }
 }
 
 /// How tall the card is, from what it has to say.
@@ -2589,7 +2595,7 @@ pub fn card_height_with(card: &Card, limits: bool) -> f64 {
         return crate::runs_inbox::card_height(&card.runs);
     }
     let blocks = blocks_of(card, limits);
-    let mut sections = vec![head_height(agent)];
+    let mut sections = vec![head_height()];
     if !blocks.is_empty() {
         sections.push(body_height(&blocks, card));
     }
@@ -3115,13 +3121,20 @@ mod tests {
         // An agent in a terminal says no model: its screen says what it says, and nothing is made up.
         let without = chat.clone();
         assert_eq!(names(&blocks_of(&card(&without), false)), ["task"]);
-        // A Thread that knows what it runs on says it in the details of the card, the row that opens them last in the body; the line under the head is where the agent is and for how long.
-        // MENDED to the new fact (design21_rail_card_calm, then the card that is about the answer): the model was the last part of the ONE quiet line under the head and no block of
-        // the body; it is a line of the details now, and the body counts the row that opens them (`facts_line` still has the whole line, for the places that want it).
+        // A Thread that knows what it runs on says it in the details of the card, which stand in the overflow of the head and are no block of the body while it is shut; the head's line is where the
+        // agent is and for how long.
+        // MENDED to the new fact (the one-line head): the details were a row that opens them, last in the body, and counted `ACTIVITY` whether they were open or not; the overflow is
+        // the head's, so a shut one is nothing in the body and an open one is the acts and the lines (`details::height`).
         chat.how = Some("Sonnet 5.5 \u{b7} high".to_string());
         let (with, bare) = (card(&chat), card(&without));
+        assert_eq!(names(&blocks_of(&with, false)), ["task"], "a shut overflow is no block");
+        let shut = body_height(&blocks_of(&bare, false), &bare);
+        assert_eq!(body_height(&blocks_of(&with, false), &with), shut);
+        // The overflow is the agent's (its key), so it is open for both cards of it: what was read before is what the open one is measured against.
+        toggle_details(&chat.key);
         assert_eq!(names(&blocks_of(&with, false)), ["task", "details"]);
-        assert_eq!(body_height(&blocks_of(&with, false), &with), body_height(&blocks_of(&bare, false), &bare) + BLOCK + ACTIVITY);
+        assert_eq!(body_height(&blocks_of(&with, false), &with), shut + BLOCK + details::height(details::acts_of(&chat).len(), 1));
+        toggle_details(&chat.key);
         assert_eq!(facts_line(&chat).unwrap().parts.last().map(String::as_str), Some("Sonnet 5.5 \u{b7} high"));
         assert!(!place_line(&chat).is_some_and(|line| line.text().contains("Sonnet")), "the head's line says no model");
         assert_eq!(details::rows_of(&chat, None), [(details::Detail::Model, "Sonnet 5.5 \u{b7} high".to_string())]);
@@ -3158,15 +3171,13 @@ mod tests {
         assert_eq!(facts_line(&nobody), None);
         // It is no limit: an agent with only a cost has no strip of limits.
         assert!(!limits_told(&terminal));
-        // MENDED to the new fact (build_rail_card_inside_one_look, his A992a, then the card that is about the answer): the facts are ONE line of `FACTS` (16, the second line of a card)
-        // and the head counts it with its gap, and ends in a rule, `RULE_GAP` (the one gap of the card) under the last of its rows. The line under the head is `place_line`: where the
-        // agent is and for how long. The model and the cost stand in the details of the card, so an agent that has only a cost has no line under its head.
+        // MENDED to the new fact (the one-line head): the facts were ONE line of `FACTS` under the head's line, counted with its gap; they are the head's own line after the name now, so the head
+        // is its line and the rule under it, whatever the agent has to say of where it is. `place_line` is still where the agent is and for how long, and the model and the cost stand in
+        // the details of the card.
         assert_eq!(place_line(&done).unwrap().text(), "Home \u{b7} 39s");
         assert_eq!(place_line(&priced), None);
         assert_eq!(place_line(&terminal), None);
-        assert_eq!(head_height(&done), HEAD_ROW + HEAD_GAP + FACTS + RULE_GAP + RULE);
-        assert_eq!(head_height(&terminal), HEAD_ROW + RULE_GAP + RULE, "the cost is a detail, and has no line under the head");
-        assert_eq!(head_height(&nobody), HEAD_ROW + RULE_GAP + RULE, "no line of facts, no room for one, and the rule under the line");
+        assert_eq!(head_height(), HEAD_ROW + RULE_GAP + RULE, "the line and the rule under it, with or without facts after the name");
         assert_eq!(details::rows_of(&terminal, None), [(details::Detail::Cost, "$0.04".to_string())]);
         assert_eq!(FACTS, crate::design::card::SUB_LINE as f64, "the line of facts is the second line of a card");
     }
@@ -4083,9 +4094,9 @@ The folder is /tmp \u{b7} not a banner
         let mut many = asking.clone();
         many.menu.as_mut().unwrap().options = vec!["x".to_string(); 40];
         assert_eq!(card_height(&many), 640.0);
-        // An agent with nothing to say is only its head and its composer. MENDED to the new fact (build_rail_card_inside_one_look): the head is its line and the line of
-        // facts (`head_height`), and the two sections are `BLOCK` apart, the one gap between blocks (it was `PART`), with no hairline between them.
-        assert_eq!(card_height(&plain), PAD * 2.0 + INSET * 2.0 + head_height(&plain.agent) + COMPOSER + BLOCK);
+        // An agent with nothing to say is only its head and its composer. MENDED to the new fact (the one-line head): the head is its line and the rule (`head_height`), the composer is
+        // the capsule and nothing under it, and the two sections are `BLOCK` apart, the one gap between blocks, with no hairline between them.
+        assert_eq!(card_height(&plain), PAD * 2.0 + INSET * 2.0 + head_height() + REPLY + BLOCK);
         assert!(card_height(&plain) >= CARD_MIN);
     }
 
@@ -4115,17 +4126,17 @@ The folder is /tmp \u{b7} not a banner
     #[test]
     fn the_card_is_as_tall_as_its_sections_and_the_gaps_between_them() {
         let frame = PAD * 2.0 + INSET * 2.0;
-        // Nothing to say: the head and the composer, with a gap of `BLOCK` between them. MENDED to the new fact (build_rail_card_inside_one_look): the sections stand `BLOCK`
-        // (8) apart, the one gap between blocks (it was `PART`, 12), with no hairline, and the head is its line and the line of facts (`head_height`).
+        // Nothing to say: the head and the composer, with a gap of `BLOCK` between them. MENDED to the new fact (the one-line head): the sections stand `BLOCK` apart, the one gap
+        // between blocks, with no hairline, the head is its one line and the rule that closes it (the place and the time are in the line), and the composer is the capsule alone.
         let mut said = screen_card(agent(1, Look::Done), &[]);
-        let head = head_height(&said.agent);
-        assert_eq!(head, HEAD_ROW + HEAD_GAP + FACTS + RULE_GAP + RULE, "the place and the time are facts, so there is a line of them, and the rule closes the head");
-        assert_eq!(card_height_with(&said, false), frame + head + COMPOSER + BLOCK);
+        let head = head_height();
+        assert_eq!(head, HEAD_ROW + RULE_GAP + RULE, "the place and the time stand in the head's line, and the rule closes the head");
+        assert_eq!(card_height_with(&said, false), frame + head + REPLY + BLOCK);
         // Something to say: the body, and a gap more.
         said.agent.message = Some("All green.".into());
         let body = LINE + BODY_SLACK;
         assert_eq!(body_height(&blocks_of(&said, false), &said), body);
-        assert_eq!(card_height_with(&said, false), frame + head + body + COMPOSER + BLOCK * 2.0);
+        assert_eq!(card_height_with(&said, false), frame + head + body + REPLY + BLOCK * 2.0);
         // Two blocks have the gap of the body between them.
         said.agent.task = Some("fix the build".into());
         let two = LINE + BLOCK + LINE + BODY_SLACK;
@@ -4133,11 +4144,11 @@ The folder is /tmp \u{b7} not a banner
         // No pane to answer in: a row of buttons takes the place of the composer, and is shorter.
         let mut outside = screen_card(agent(2, Look::Idle), &[]);
         outside.agent.outside = Some(Outside { host: "iTerm".into(), cwd: None, resume: None, quiet_secs: None });
-        assert_eq!(card_height_with(&outside, false), frame + head_height(&outside.agent) + FOOTER + BLOCK);
-        assert!(composer_height(&outside.agent) < composer_height(&said.agent));
-        // The composer is the capsule, a gap and the foot under it (the buttons that are words, and what Escape does). MENDED to the new fact (design58_rail_modern_look):
-        // the foot is a row of buttons, `FOOTER` high, where a line of keys 14 high stood.
-        assert_eq!(COMPOSER, REPLY + FOOT_GAP + FOOTER);
+        assert_eq!(card_height_with(&outside, false), (frame + head_height() + FOOTER + BLOCK).max(CARD_MIN), "and never less than the least a card is tall");
+        // The composer is the capsule and nothing under it: what the foot held (to open, to stop, to mark as seen) is the head's press and the overflow. MENDED to the new fact (the
+        // one-line head): the capsule, a gap and a foot of `FOOTER` made `COMPOSER`.
+        assert_eq!(composer_height(&said.agent), REPLY);
+        assert_eq!(composer_height(&outside.agent), FOOTER);
     }
 
     #[test]
@@ -5397,11 +5408,14 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!(done.say(|view| view.sentence()), format!("Done \u{b7} {words}"));
         assert_eq!(done.say(|view| view.card().text()), format!("Done \u{b7} {words}\nFixed."));
         let card = Card { agent: done.clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
-        // MENDED to the new fact (the card that is about the answer): beside the answer that it said (`Fixed.`) what the turn did is a detail of it, a line of the row that opens the
-        // details of the card, in the same words; as the card's own line it stays for an agent that works or has said nothing (below, and `helpers_row_tests`).
+        // MENDED to the new fact (the one-line head): beside the answer that it said (`Fixed.`) what the turn did is a detail of it, a line of the overflow of the head once it is open, in the same
+        // words; as the card's own line it stays for an agent that works or has said nothing (below, and `helpers_row_tests`). A shut overflow has no block to find it in.
         let blocks = blocks_of(&card, false);
-        assert!(!blocks.iter().any(|block| matches!(block, Block::Activity(_))), "{:?}", names(&blocks));
-        let behind = blocks.into_iter().find_map(|block| if let Block::Details(rows, _) = block { Some(rows) } else { None });
+        assert!(!blocks.iter().any(|block| matches!(block, Block::Activity(_) | Block::Details(_))), "{:?}", names(&blocks));
+        toggle_details(&done.key);
+        let blocks = blocks_of(&card, false);
+        let behind = blocks.into_iter().find_map(|block| if let Block::Details(rows) = block { Some(rows) } else { None });
+        toggle_details(&done.key);
         assert_eq!(
             behind,
             Some(vec![(details::Detail::Doing, "Edited 2 files, explored 2 files, 1 search, ran 1 command +18 -3".to_string())])
@@ -5522,3 +5536,6 @@ mod vendor_heads_tests;
 // What the details of a card hold, and where what the agent did stands beside what it said.
 #[cfg(test)]
 mod details_tests;
+// A result nobody has seen is said instead of the sleep.
+#[cfg(test)]
+mod sleep_news_tests;

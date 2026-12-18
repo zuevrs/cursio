@@ -595,30 +595,30 @@ fn the_number_keys_next_tab_and_the_arrow_keys_go_down_the_rows_of_every_compute
     assert_eq!(picked(cx), (None, None), "and the pick is let go");
 }
 
-/// b1004: a row of another computer draws the pile of its tab (`side_mark`) and now says the quiet `+N` for the agents that the pile has no card for, after its title, as the rows of this
-/// computer do (`stack_count_tests`, b992): a tab of four says `+1` (the words are `mark::stack::more_words`, pinned there) and a tab of three or fewer says nothing, in every look (m2 of A681).
+/// b1004, MENDED to the new fact (A1572): a row of another computer draws the pile of its tab (`side_mark`) and says the quiet number of the panes that the stack holds after its title, as the rows
+/// of this computer do (`stack_count_tests`): a tab of two panes or more says it, however many cards the pile has, and a tab of one pane or none says nothing, in every look. It said `+N` for the
+/// agents that the pile had no card for, and nothing for three or fewer.
 #[gpui_kit::test]
-fn a_row_of_another_computer_says_how_many_agents_more_than_three_its_tab_holds_after_its_title_and_says_nothing_for_three_or_fewer(cx: &mut TestAppContext) {
+fn a_row_of_another_computer_says_how_many_panes_its_stack_holds_after_its_title_and_says_nothing_for_a_tab_of_one(cx: &mut TestAppContext) {
     crate::widgets::set_agent_icons(crate::config::AgentIcons::Plain);
     let (_guard, handle, view, _clock) = open(cx, &[(FRONT, "mine")], false);
     let held = |tab: u64, panes: usize| Row { panes, ..told("studio", tab, &format!("tab {tab}"), Look::Working, None) };
-    add(cx, &view, "studio", Status::Ready, vec![held(0, 0), held(1, 3), held(2, 4), held(3, 7)]);
+    add(cx, &view, "studio", Status::Ready, vec![held(0, 0), held(1, 1), held(2, 3), held(3, 4), held(4, 7)]);
     for _ in 0..2 {
         spots(cx, handle, "side-far-");
     }
     let all = spots(cx, handle, "side-far-");
     for tab in [0, 1] {
-        assert!(!all.contains_key(&format!("side-far-more-1-{tab}")), "a tab of {} agents says no `+N`: its pile has a card for each: {:?}", [0, 3][tab as usize], all.keys().collect::<Vec<_>>());
+        assert!(!all.contains_key(&format!("side-far-more-1-{tab}")), "a tab of {} panes is no stack and says no number: {:?}", [0, 1][tab as usize], all.keys().collect::<Vec<_>>());
     }
-    for tab in [2, 3] {
-        let more = *all.get(&format!("side-far-more-1-{tab}")).unwrap_or_else(|| panic!("the row of tab {tab} says its `+N`: {:?}", all.keys().collect::<Vec<_>>()));
+    for tab in [2, 3, 4] {
+        let more = *all.get(&format!("side-far-more-1-{tab}")).unwrap_or_else(|| panic!("the row of tab {tab} says its number: {:?}", all.keys().collect::<Vec<_>>()));
         let row = all[&format!("side-far-tab-1-{tab}")];
-        assert!(more[0] + more[2] <= row[0] + row[2] + 0.5, "the `+N` of tab {tab} is inside its row: {more:?}, row {row:?}");
+        assert!(more[0] + more[2] <= row[0] + row[2] + 0.5, "the number of tab {tab} is inside its row: {more:?}, row {row:?}");
         assert!(more[0] > row[0] + row[2] / 3.0, "and at the end of the title's line, not before it: {more:?}, row {row:?}");
         assert!((more[1] + more[3] / 2.0 - (row[1] + row[3] / 2.0)).abs() <= 2.0, "and on the line of the title, in the middle of a row of one line: {more:?}, row {row:?}");
         assert_eq!(row[3], row_height(false, false), "the row keeps its pitch: {row:?}");
     }
-    // MENDED to the new fact (b3483): the words are asked of the place that says them, here the list at the side.
-    assert_eq!(mark::stack::more_words(mark::stack::LIST, 4).as_deref(), Some("+1"));
-    assert_eq!(mark::stack::more_words(mark::stack::LIST, 7).as_deref(), Some("+4"));
+    // The words are the rule's (`model::count_words`), the same for every list.
+    assert_eq!((model::count_words(1), model::count_words(2).as_deref(), model::count_words(7).as_deref()), (None, Some("2"), Some("7")));
 }

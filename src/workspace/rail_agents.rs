@@ -442,8 +442,8 @@ impl Workspace {
                             said: {
                                 // What it asks, or what failed, is what the tab has to say; an ask that only the queue knows is said in its own words.
                                 let told = if queued == rail::Look::Waiting && agent.look != rail::Look::Waiting { asked } else { agent.message.as_deref() };
-                                // A pane that sleeps says so, and not what an agent that is up and finished says (`Agent::sleeping`).
-                                let sentence = match agent.sleeping() {
+                                // A pane that sleeps says so, and not what an agent that is up and finished says (`Agent::rests`), unless what it finished is still unseen: that is said instead.
+                                let sentence = match mark::Sleep::unless_unseen(agent.rests(), mark::Status::of(look, pane.attention)) {
                                     Some(sleep) => sleep.word().to_string(),
                                     None => agent.say_with(queued, told, |view| view.sentence()),
                                 };

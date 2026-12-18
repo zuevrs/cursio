@@ -1,5 +1,5 @@
-//! The marks of a tab in the list at the side, with no window in it: one card for each pane, standing in a line and overlapping at rest, spread apart while the pointer or the
-//! keyboard is on them, so that any pane can be picked at once. The window draws them (`workspace/tab_fan.rs`); this is where
+//! The marks of a tab in the list at the side, with no window in it: one card for each pane, standing in a line and overlapping, spread apart only while files are carried over them (nothing moves
+//! under the pointer or the keys), so that any pane can be picked at once. The window draws them (`workspace/tab_fan.rs`); this is where
 //! they stand and which panes they stand for.
 
 use super::PaneMark;
@@ -11,11 +11,8 @@ pub const MARK: f32 = 22.0;
 /// How far each card stands from the one before it at rest: 15 points, so that 7 of its 22 lie under the card before it and every card shows more than a third of itself.
 pub const REST_STEP: f32 = 15.0;
 
-/// And while the fan is open: 25 points, three of air between two cards, so that the pointer can be put on any one of them.
+/// And while the fan is open, for files that are carried over the row: 25 points, three of air between two cards, so that a file can be put on any one of them.
 pub const OPEN_STEP: f32 = 25.0;
-
-/// How far the card under the pointer rises above the others while the fan is open.
-pub const LIFT: f32 = 2.0;
 
 /// The room between the cards and the title: the cards are a column of their own and the title begins after them, so it goes over by what the fan opens by (the column is as wide as
 /// the cards lie, `width`) and never has a card over a letter of it.
@@ -39,6 +36,12 @@ pub fn left(slot: usize, open: f32) -> f32 {
 /// How wide the cards of `count` marks are all together when the fan is `open` of the way. No card has no width.
 pub fn width(count: usize, open: f32) -> f32 {
     if count == 0 { 0.0 } else { MARK + step(open) * (count - 1) as f32 }
+}
+
+/// How wide the column of the marks is for a whole list, whose rows hold `panes` panes each: the widest pile that any row draws at rest, and never narrower than one card. The titles of
+/// all the rows begin after it, so a tab of one pane and a stack have their titles and the lines under them in one column.
+pub fn common_width(panes: impl IntoIterator<Item = usize>) -> f32 {
+    panes.into_iter().map(|panes| width(cards(panes.max(1)), 0.0)).fold(MARK, f32::max)
 }
 
 /// How many cards a tab of `panes` panes is told by: one for each pane, up to what `tab_icon_count` says and what the list has room for (`stack::shown`); the panes that have no card are

@@ -1,4 +1,4 @@
-//! The place under the head as ONE quiet line (`build_rail_card_inside_one_look`, his A992a): where the agent is and for how long, in the quiet ink with a middle dot between the
+//! The place in the head's own line, after the name (it was a line of its own under the head, `build_rail_card_inside_one_look`, his A992a): where the agent is and for how long, in the quiet ink with a middle dot between the
 //! facts, the way `agent_row` says the same facts under the name of an agent in every other panel. They were four chips of one weight (`design58_rail_modern_look`, way A): a chip
 //! is a box, a box is the look of something to press, and none of them is pressed in the card, so a person could not tell what SAYS from what DOES. What is pressed stays a button
 //! (the foot, the arrows of the rows); what only says is words. What the Thread runs on and what the session cost are not in this line (they stand in the details of the card,
@@ -66,20 +66,21 @@ fn dot(theme: &Theme) -> gpui_kit::Div {
     div().flex_none().px(px(GAP)).text_color(theme.text_faint).child("\u{b7}")
 }
 
-/// The line of facts, as `plan` says them: one line of `rail::FACTS` in the second size of the cards' second line (`agent_row::PLACE_SIZE`), `text_dim`, a dot between the facts, the
-/// folder the one fact that gives way (it takes what is left and ends in an ellipsis). Each fact is named for its place in the line (`rail-card-fact-0` ...), so that a window test
-/// reads their order.
+/// The facts of the head, as `plan` says them, in the head's own line after the name: a middle dot that parts them from the name, then the facts in the second size of the cards' second line
+/// (`agent_row::PLACE_SIZE`), `text_dim`, a dot between each two, the folder the one fact that gives way (it takes what is left and ends in an ellipsis). The run takes the room it needs and
+/// gives way to the name and to what stands at the end of the line, so the line is never taller or wider than it was. Each fact is named for its place in the run (`rail-card-fact-0` ...), so
+/// that a window test reads their order.
 pub(super) fn line(parts: &[Part], theme: Theme) -> gpui_kit::Div {
     let row = div()
-        .w_full()
-        .h(px(rail::FACTS as f32))
-        .flex_none()
+        .flex_shrink_1()
+        .min_w_0()
         .overflow_hidden()
         .flex()
         .items_center()
         .text_size(px(agent_row::PLACE_SIZE))
         .line_height(px(rail::FACTS as f32))
-        .text_color(theme.text_dim);
+        .text_color(theme.text_dim)
+        .child(dot(&theme));
     let row = parts.iter().enumerate().fold(row, |row, (ix, part)| {
         let row = if ix > 0 { row.child(dot(&theme)) } else { row };
         let words = || div().child(SharedString::from(part.text.clone()));

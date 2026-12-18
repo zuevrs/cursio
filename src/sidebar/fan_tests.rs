@@ -96,3 +96,13 @@ fn how_many_cards_a_tab_has_follows_tab_icon_count_up_to_what_the_list_holds() {
     assert_eq!(cards(5), 2, "fewer where the file says fewer");
     crate::mark::stack::set_count(3);
 }
+
+#[test]
+fn the_marks_of_a_list_keep_one_column_that_holds_the_widest_pile_and_is_never_narrower_than_a_card() {
+    assert_eq!(common_width([1, 1, 1]), MARK, "tabs of one pane need only a card's room");
+    assert_eq!(common_width(Vec::<usize>::new()), MARK, "an empty list keeps the room of one card");
+    assert_eq!(common_width([0, 1]), MARK, "a tab that says no pane is a card too");
+    assert_eq!(common_width([1, 2, 1]), width(cards(2), 0.0), "a stack widens the column to its pile at rest");
+    assert_eq!(common_width([2, 7, 3]), width(cards(7), 0.0), "and the widest of them sets it");
+    assert!(common_width([1, 3]) > MARK, "a pile of cards is wider than one card");
+}

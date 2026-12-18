@@ -40,6 +40,34 @@ const LONG_NAME: usize = 14;
 pub(super) const SIDE: f32 = model::INSET;
 /// How many real points the plate under the row in front is put past the sum of the rows above it (see `side_plate`): far less than a device pixel at any screen.
 const PLATE_TIE: f32 = 0.001;
+
+/// How wide the box of the close is at the end of a row's title line: the 32 points that its slot has always been.
+const END_CLOSE: f32 = 32.0;
+
+/// What stands at the end of a row's title line comes by a fade where it stands (A1572): its place is kept from the first frame of the row, so nothing moves, and where motion is not wanted
+/// (`widgets::moves`) it is there at once.
+pub(super) fn fading_in(child: impl IntoElement, key: (&'static str, u64)) -> gpui_kit::AnyElement {
+    let holder = div().flex_none().child(child);
+    if widgets::moves() {
+        holder.with_animation(key, Animation::new(widgets::FADE), |holder, done| holder.opacity(widgets::settle(done))).into_any_element()
+    } else {
+        holder.into_any_element()
+    }
+}
+
+/// The end of the title's line of a row that is no Manager's (A1572): a box as wide as what can stand there, the chevron of a stack and the close, and with no height of its own, so that the second
+/// line under it keeps its right edge. It is drawn from the row's first frame and for as long as the row is drawn, empty at rest: the name has the same room, and nothing of the row is cut,
+/// moved or wrapped when the pointer comes or goes. What stands in it is at its right edge, each where it will stand when both are there.
+fn end_slot(panes: usize, chevron: Option<gpui_kit::AnyElement>, close: Option<gpui_kit::AnyElement>) -> gpui_kit::AnyElement {
+    let room = END_CLOSE + if panes >= model::EACH_LEAST { controls::ICON + controls::XS } else { 0.0 };
+    div()
+        .relative()
+        .flex_none()
+        .w(px(room))
+        .h(px(0.0))
+        .child(div().absolute().inset_0().flex().items_center().justify_end().gap(px(controls::XS)).children(chevron).children(close))
+        .into_any_element()
+}
 /// How wide the edge is that is taken to make the column wider or narrower.
 const EDGE: f32 = 6.0;
 /// How tall the foot of the column is (the filter's funnel and the way to a new tab), and how much room the list of the tabs keeps under its last row.
@@ -344,6 +372,9 @@ pub(super) struct SidebarState {
     pub(super) foot_pill: foot_filter::Pill,
     /// How wide the open field of the foot would be, written when the foot is drawn, and whether the word `Filter` is in it (`foot_filter::field_room`): in memory, never saved.
     pub(super) foot_room: std::cell::Cell<f32>,
+    /// How wide the column of the marks is for every row of the list in this frame (`tab_fan::common_column`): the widest pile that any row draws, which the titles of all of them stand after. Written when
+    /// the list is drawn, read by each row. In memory, never saved.
+    pub(super) column: std::cell::Cell<f32>,
     pub(super) foot_word: bool,
     /// The glances that a key asks for: when each ends, and the timer that draws the window again then (`glance.rs`). In memory, never saved.
     pub(super) glances: super::glance::Glances,
@@ -510,6 +541,7 @@ impl SidebarState {
             foot: None,
             foot_pill: Default::default(),
             foot_room: std::cell::Cell::new(0.0),
+            column: std::cell::Cell::new(0.0),
             foot_word: false,
             glances: Default::default(),
             list_gap: std::cell::RefCell::new(None),
@@ -1089,7 +1121,7 @@ impl Workspace {
                 .right(px(SIDE))
                 .h(px(spot.height))
                 .rounded_by(design::row_corner(spot.height))
-                .bg(design::selected_row(&theme, Tone::Ground))
+                .bg(design::picked_tab(&theme))
                 // The tab in front is a plate with a line round it and a little shade under it, as the column that was chosen has it.
                 .shadow(plate_edge(&theme))
                 .when(clear < 1.0, |plate| plate.opacity(clear)),
@@ -1653,8 +1685,10 @@ impl Workspace {
                     None => second,
                 };
                 // A tab that sleeps says so where it said how its agent stood when it was let go of: a Thread that finished and then slept read `Done`, so that twenty tabs with five asleep read as twenty
-                // that are done. What asks for the person or failed keeps its words.
-                let sleep = self.tab_sleep(tab, cx);
+                // that are done. What asks for the person or failed keeps its words, and so does a result that is still unseen: the green dot of the row and the crescent said two things of one tab, and the
+                // dot is the one the person has to act on (`Sleep::unless_unseen`).
+                let unread = leaves.iter().any(wants);
+                let sleep = mark::Sleep::unless_unseen(self.tab_sleep(tab, cx), crate::notify::marks::keep_on_tab(mark::Status::of_stop(look, unread, limit)));
                 let second = match sleep {
                     Some(sleep) if matches!(look, rail::Look::Done | rail::Look::Idle) => sleep.word().to_string(),
                     _ => second,
@@ -1694,7 +1728,7 @@ impl Workspace {
                     limit,
                     agents: agent_count,
                     held,
-                    unread: leaves.iter().any(wants),
+                    unread,
                     machine: self.machine.clone(),
                     project: self.tab_group(tab).map(Path::to_path_buf),
                     front: ix == self.active,
@@ -1824,7 +1858,10 @@ impl Workspace {
             Vec::new()
         } else {
             let room = super::tab_facts::room_for(self.list_chosen().map_or(model::WIDTH, model::clamp_width));
-            crate::facts::line(&row.facts, self.config.list_facts(), room)
+            // The words of the preview are the latest of the tab's panes (`tab_facts_of`), told by the pane that said them where the tab is a stack (`dsh · Done`), and what was said more
+            // than a day ago is no preview, nor what a screen share must not show (`tab_facts::preview_of`).
+            let preview = super::tab_facts::preview_of(&row.facts, crate::asked::unix_now(), self.config.hide_private);
+            crate::facts::line_by(&preview, self.config.list_facts(), room, model::is_pile(row.panes))
                 .into_iter()
                 .map(|piece| match piece.tone {
                     crate::facts::Tone::Dirty => crate::facts::Piece { tone: crate::facts::Tone::Calm, ..piece },
@@ -1841,9 +1878,9 @@ impl Workspace {
         // A program that ended unseen has the quiet dot of what finished while nobody looked, where the agent has none to give.
         let status = model::status_of(row).or_else(|| row.idle.status());
         let tone = row_line_ink(row, status, theme);
-        // While the pointer is on the cards of the row the name has what the open fan, the chevron and the close leave it: what is said quietly after the name waits until the fan is shut,
-        // so that the name is not cut to a letter. A fan that the keys opened has neither the chevron nor the close, and keeps it.
-        let crowded = fan.is_fan() && fan.open > 0.5 && *fan.hot.read(cx);
+        // While files are carried over the cards of the row the fan is open and the name has what it leaves: what is said quietly after the name waits until the fan is shut, so that the name is not cut to a
+        // letter. The pointer and the keys do not open the fan (A1572), so nothing of a row gives way for them.
+        let crowded = fan.is_fan() && fan.open > 0.5;
         let title = match field {
             Some(field) => div()
                 .flex_1()
@@ -1912,16 +1949,16 @@ impl Workspace {
         // The age is the end of the eye's second line, always: how long the agent has been as it is (`model::age`). It is not drawn at the end of a row
         // that a carried tab would go under, where the crown is.
         let age = row.held.filter(|_| state_line && look.crown == tab_hook::Crown::None).map(model::age);
-        // The chevron before the close, for a tab of several panes: it unfurls them under the row (`each_rows.rs`).
+        // The chevron before the close, for a tab of several panes: it unfurls them under the row (`each_rows.rs`). One that is closed comes by a fade, in the place that is kept for it (`end_slot`).
         let unfurl = if renaming { None } else { self.side_unfurl(row, under_pointer, cx) };
-        // The close, built only under the pointer (and never while the name is being typed): the one thing at the right of a row, and its box is the
-        // 32 points that the old slot was, so the name gives way by that much while the pointer is on the row.
-        // It stands at the end of the title's line, in a box with no height of its own (the button is centred on the line and never makes it taller), so the second line under it keeps
-        // its right edge, where the time of every row ends, while the pointer is on the row.
+        let unfurl = unfurl.map(|chevron| if self.sidebar.unfurled.contains(&id) { chevron } else { fading_in(chevron, ("side-unfurl-in", id)) });
+        // The close, built only under the pointer (and never while the name is being typed): the one thing at the right of a row. Its place is kept at the end of the title's line for as long as the
+        // row is drawn (`end_slot`), so that the name has the same room whether the pointer is on the row or not, and the close comes by a fade where it stands.
+        // It stands in a box with no height of its own (the button is centred on the line and never makes it taller), so the second line under it keeps its right edge, where the time of every row ends.
         // A row of one line has the close as high as the row; one with a second line has it on the first, and a box as tall as that row would stand over the row above.
         let one_line = !state_line && !(with_facts && parts.detail == Detail::Facts) && model_line.is_none() && !parts.moving;
         let close = (under_pointer && !renaming).then(|| {
-            div().relative().flex_none().w(px(32.0)).h(px(0.0)).child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
+            let button = probe::named(
                 controls::tab_close(("side-close", id), theme, if one_line { parts.row } else { 0.0 }).tip_said(tr!(crate::row_verbs::CLOSE_TAB), self.cross_tip(&self.agents(cx), ix, row.agents, cx)).on(surface).lifted().on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
@@ -1929,12 +1966,13 @@ impl Workspace {
                     },
                 )),
                 move || format!("side-close-{ix}"),
-            )))
+            );
+            fading_in(button, ("side-close-in", id))
         });
-        // The `+N` for the agents that the pile has no card for (a tab of more than the list holds: three at the most, fewer where `tab_icon_count` says so), quiet at the end of the title's line as the
-        // strip says it after its stack (`tab_stack::more_label`, b992); a tab that has a card for each agent says nothing here.
-        let more = mark::stack::more_words(mark::stack::LIST, row.panes)
-            .map(|words| probe::named(super::tab_stack::more_label(words, theme), move || format!("side-more-{ix}")));
+        // How many panes a stack holds, as a quiet number at the end of the title's line (`pi · 2`, A1572): the cards of the pile show up to three and `tab_icon_count` may show fewer, so the number
+        // is what says how many there are, and the `+N` for the rest (the strip's `mark::stack::more_words`) is no longer said here. It keeps its name for the scripts that read it.
+        // A tab of one pane is no stack and says nothing.
+        let more = model::count_words(row.panes).map(|words| probe::named(super::tab_stack::more_label(words, theme), move || format!("side-more-{ix}")));
         // The pull request of the branch the tab's Thread works on, as its number and what its checks come to (`#42 ✓`), quiet at the end of the title's line:
         // it is how a row says that the work has gone to review, and whether it is green, without the card being opened (`tab_facts::pane_pr`).
         let pr = row.facts.pr.as_ref().filter(|_| !renaming).map(|pr| {
@@ -1944,9 +1982,13 @@ impl Workspace {
             )
         });
         // A Manager's row ends with how many helpers it has and how many of them ask, and under the pointer the chevron that folds them with the close in the same place (`family_end`).
-        let (family, close) = match nest {
-            crate::sidebar_nest::Nest::Head(family) if !renaming => (Some(self.family_end(row, family, under_pointer, close, cx)), None),
-            _ => (None, close),
+        // A row that is no Manager's keeps the place of the chevron and the close from its first frame (`end_slot`).
+        let (family, end, unfurl) = match nest {
+            crate::sidebar_nest::Nest::Head(family) if !renaming => {
+                let close = close.map(|button| div().relative().flex_none().w(px(END_CLOSE)).h(px(0.0)).child(div().absolute().inset_0().flex().items_center().justify_end().child(button)));
+                (Some(self.family_end(row, family, under_pointer, close, cx)), None, unfurl)
+            }
+            _ => (None, (!renaming).then(|| end_slot(row.panes, unfurl, close)), None),
         };
         // What stands at the end of the title's line (the panes' chevron, the helpers, the close) stands in the line, so the second line under it is as wide as the row is and its
         // time ends where the time of every row ends, with the pointer on the row or not.
@@ -1970,7 +2012,7 @@ impl Workspace {
                     .children(pr)
                     .children(unfurl)
                     .children(family)
-                    .children(close),
+                    .children(end),
             )
             .when(state_line, |this| {
                 // The words give way to the next ones by a slide and a fade (`tab_title::exchanging`), and end with `+2` for the other panes of the tab that are going on (`model::others_words`),
@@ -2080,7 +2122,7 @@ impl Workspace {
             .cursor_pointer()
             // The rows chosen with the one in front: one flat step of the ground. The row in front has none of its own: its fill is the plate under the rows
             // (`side_plate`), which glides to it when another tab has come to the front.
-            .when(selected && !picked, |this| this.bg(design::selected_row(&theme, surface)))
+            .when(selected && !picked, |this| this.bg(design::picked_tab(&theme)))
             // The colour the person gave the tab lies over the whole row, under what is in it (`tab_wash`): the first child.
             .when_some(row.wash, |this, rgb| this.child(super::tab_wash::wash(rgb, design::row_corner(height))))
             // A row whose agent has just come to ask, or to be done, is lit once and lets the light go (`tab_flash.rs`): only a row of the list itself, and only while it is drawn.
@@ -2093,7 +2135,7 @@ impl Workspace {
             // The tab that the question of a close is about stands back while the card is up (`close_ask`, b3322).
             .when(self.close_ask_dims() == Some(id), |this| this.opacity(super::close_ask::DIM))
             // The row that a drop would add the tab under is lit, with its crown full.
-            .when(look.lit, |this| this.bg(design::selected_row(&theme, surface)))
+            .when(look.lit, |this| this.bg(design::picked_tab(&theme)))
             .when_some(look.line, |this, after| this.child(Self::hook_line(ix, after, theme)))
             .when(look.crown != tab_hook::Crown::None, |this| this.child(Self::hook_crown(ix, look.crown, theme)))
             .when(!renaming, |this| {
@@ -2177,6 +2219,7 @@ impl Workspace {
             .when_some(self.project_edge(&self.tabs[ix], format!("side-colour-{ix}")), |this, edge| this.child(edge))
             .when_some(card, |this, card| this.hoverable_tooltip(card))
             .children(guide)
+            .children(self.stack_guide(row, surface, theme))
             .child(mark)
             .child(words);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
@@ -2789,6 +2832,7 @@ impl Workspace {
 
         let list = if draw_rows {
             let rows = self.sidebar_rows(cx);
+            self.sidebar.column.set(super::tab_fan::common_column(&rows));
             // With the pointer on the list the order it had when the pointer came is kept, and it is let go in the first frame after the pointer left (`hold_still`, b2855): the rows of
             // the computer in front and of every other one under its heading, each by its computer's place and its tab.
             self.sidebar.hold.follow(|| {

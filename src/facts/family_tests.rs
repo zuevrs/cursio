@@ -94,7 +94,7 @@ fn a_last_row_that_the_head_says_already_is_left_out_and_one_about_a_helper_says
     let done = Last { text: "builder is done: \u{201c}Wrote the schema\u{201d}".into(), who: String::new(), at: Some(now - 120) };
     let rows = card_with(&facts_with(done, Some(("Working", Tone::Calm))), now, &FAMILY);
     let last = rows.iter().find(|row| row.label == "Last").expect("what a helper said is news of the Manager");
-    assert_eq!(last.value, "\"Wrote the schema\"");
+    assert_eq!(last.value, "Wrote the schema", "the words as they were said: no quotes of ours go round them");
     assert_eq!(last.by, [String::from("builder"), crate::elapsed::ago(120)]);
     assert_eq!(last.label_line(), format!("Last \u{b7} builder \u{b7} {}", crate::elapsed::ago(120)));
     // What a note says with no words of its own (a helper that only stopped) is its row's word and not a Last row.
@@ -103,7 +103,7 @@ fn a_last_row_that_the_head_says_already_is_left_out_and_one_about_a_helper_says
     // The same sentence in a tab that has no helper of that name is the tab's own words.
     let own = Last { text: "reviewer needs you: x".into(), who: "claude".into(), at: None };
     let rows = card_with(&facts_with(own, None), now, &[]);
-    assert_eq!(rows.iter().find(|row| row.label == "Last").map(Row::plain).as_deref(), Some("\"reviewer needs you: x\" (claude)"));
+    assert_eq!(rows.iter().find(|row| row.label == "Last").map(Row::plain).as_deref(), Some("reviewer needs you: x (claude)"));
 }
 
 #[test]
@@ -112,11 +112,11 @@ fn the_old_line_of_a_script_is_the_same_facts_in_the_one_string_it_had() {
     let said = Last { text: "Updated the docs".into(), who: "claude".into(), at: Some(now - 60) };
     let rows = card(&Facts { last: Some(said), ..Facts::default() }, now);
     let last = rows.iter().find(|row| row.label == "Last").expect("a last row");
-    assert_eq!(last.plain(), format!("\"Updated the docs\" (claude, {})", crate::elapsed::ago(60)));
+    assert_eq!(last.plain(), format!("Updated the docs (claude, {})", crate::elapsed::ago(60)));
     assert_eq!(last.label_line(), format!("Last \u{b7} claude \u{b7} {}", crate::elapsed::ago(60)));
     let nobody = Last { text: "Updated the docs".into(), who: String::new(), at: None };
     let rows = card(&Facts { last: Some(nobody), ..Facts::default() }, now);
-    assert_eq!(rows.iter().find(|row| row.label == "Last").map(Row::plain).as_deref(), Some("\"Updated the docs\""));
+    assert_eq!(rows.iter().find(|row| row.label == "Last").map(Row::plain).as_deref(), Some("Updated the docs"));
     assert_eq!(rows.iter().find(|row| row.label == "Last").map(Row::label_line).as_deref(), Some("Last"));
 }
 
@@ -153,7 +153,7 @@ fn a_last_word_of_a_manager_that_names_a_helper_says_so_after_who_said_it() {
     let last = rows.iter().find(|row| row.label == "Last").expect("a last row");
     assert_eq!(last.by, [String::from("omp"), String::from("about Antigravity"), crate::elapsed::ago(240)]);
     assert_eq!(last.label_line(), format!("Last \u{b7} omp \u{b7} about Antigravity \u{b7} {}", crate::elapsed::ago(240)));
-    assert_eq!(last.plain(), format!("\"Antigravity (agy, pane 1048577) waits for input.\" (omp, about Antigravity, {})", crate::elapsed::ago(240)));
+    assert_eq!(last.plain(), format!("Antigravity (agy, pane 1048577) waits for input. (omp, about Antigravity, {})", crate::elapsed::ago(240)));
     // A tab that has no helper of that name has only its own words, and a helper that says it of itself says nothing about another.
     let rows = card_with(&facts_with(said, Some(("Done", Tone::Calm))), now, &["Claude-Code"]);
     assert_eq!(rows.iter().find(|row| row.label == "Last").map(|row| row.by.len()), Some(2));

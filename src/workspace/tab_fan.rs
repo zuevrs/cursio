@@ -1,7 +1,8 @@
-//! The marks of a tab in the list at the side as a fan: one card for each pane, standing in a line and lying over one another at rest,
-//! spread apart while the pointer is on them or the keyboard has the row, so that any pane can be picked at once. The column of the cards is as wide as they lie, so the title that stands
-//! after it moves over by what the fan opens by, as the column of the marks does in the picture the fan was chosen from, and no letter of it is ever under a card. Which panes have a card and
-//! where each stands is `sidebar::fan`; this draws the cards and says what a press on one does.
+//! The marks of a tab in the list at the side as a fan: one card for each pane, standing in a line and lying over one another, 7 points of each under the one before it, so that every card
+//! shows more than a third of itself and any pane can be picked at once. They stand as they do at rest while the pointer is on them and while the keys have the row (A1572: nothing of a
+//! row moves under the pointer or the keys), and spread apart only for files that are carried over the row, where each card is a place to drop them. The column of the cards is as wide as they lie
+//! and never narrower than the widest fan of the list (`common_column`), so that the titles of the rows begin at one place whatever their marks are, and no letter of one is ever under a
+//! card. Which panes have a card and where each stands is `sidebar::fan`; this draws the cards and says what a press on one does.
 
 use super::*;
 use crate::design::{self, Shaped};
@@ -55,20 +56,17 @@ impl Fanning {
     }
 }
 
-/// What a row's fan is doing in the frame that is being drawn: how open it is, whether the pointer is on its cards, which pane the keyboard has among them, and which of the
-/// row's marks have a card.
+/// What a row's fan is doing in the frame that is being drawn: how open it is, which pane the keyboard has among its cards, and which of the row's marks have a card.
 pub(super) struct FanState {
     /// How far open, from 0 to 1.
     pub(super) open: f32,
-    /// The pointer is on the cards (set by their box, kept for the frames after).
-    pub(super) hot: Entity<bool>,
-    /// Files carried from a file manager are over the row (set by the row, `sidebar.rs`): the fan opens for them as it does for the pointer, so that any card can be picked.
+    /// Files carried from a file manager are over the row (set by the row, `sidebar.rs`): the fan opens for them, so that any card can be picked as the place to drop them.
     pub(super) files: Entity<bool>,
-    /// The pane that the keyboard stands on while the row has the keyboard: the cards are open and this one has the ring.
+    /// The pane that the keyboard stands on while the row has the keyboard: this one has the ring, and the cards stay where they are.
     pub(super) keys: Option<u32>,
     /// The marks of the row that have a card, as places in its `marks`, in the order of the tab.
     pub(super) cards: Vec<usize>,
-    /// Whether the fan is wanted open this frame: the pointer or the keys are on it.
+    /// Whether the fan is wanted open this frame: files are carried over it.
     pub(super) wanted: bool,
 }
 
@@ -89,7 +87,8 @@ fn marks_of(row: &Row) -> Vec<PaneMark> {
 
 /// The marks of a tab of another computer: the cards of its panes as they lie at rest in a row of this computer's list, with no fan to open. The row is one press that opens the tab there, so
 /// no card has a press of its own and no tip, and the pane that has the keyboard there is not told from the others (the row does not know which of its cards the other window's keys stand on).
-pub(super) fn resting_marks(row: &Row, status: Option<Status>, number: Option<gpui_kit::AnyElement>, theme: Theme) -> gpui_kit::AnyElement {
+/// `common` is the width of the column of marks that every row of the list keeps (`common_column`).
+pub(super) fn resting_marks(row: &Row, status: Option<Status>, number: Option<gpui_kit::AnyElement>, common: f32, theme: Theme) -> gpui_kit::AnyElement {
     let marks = marks_of(row);
     let cards = fan::shown(&marks, fan::cards(marks.len()));
     let is_fan = cards.len() >= 2;
@@ -103,11 +102,15 @@ pub(super) fn resting_marks(row: &Row, status: Option<Status>, number: Option<gp
         div().absolute().left(px(fan::left(slot, 0.0))).top(px(0.0)).w(px(fan::MARK)).h(px(fan::MARK)).child(card)
     });
     let place_ix = row.place;
-    probe::named(
-        div().relative().flex_none().w(px(fan::width(cards.len(), 0.0))).h(px(fan::MARK)).children(drawn.collect::<Vec<_>>()),
-        move || format!("side-pile-{place_ix}"),
-    )
-    .into_any_element()
+    let width = fan::width(cards.len(), 0.0);
+    let pile = probe::named(div().relative().flex_none().w(px(width)).h(px(fan::MARK)).children(drawn.collect::<Vec<_>>()), move || format!("side-pile-{place_ix}"));
+    div().flex_none().w(px(common.max(width))).h(px(fan::MARK)).child(pile).into_any_element()
+}
+
+/// How wide the column of the marks is for every row of a list: as wide as the widest pile that any of them draws at rest (`fan::common_width`), so that the titles of a tab of one pane and of a
+/// stack, and the lines under them, begin at one place (A1572). Rows with no panes to tell of draw one card, as `marks_of` says.
+pub(super) fn common_column<'a>(rows: impl IntoIterator<Item = &'a Row>) -> f32 {
+    fan::common_width(rows.into_iter().map(|row| marks_of(row).len()))
 }
 
 impl Workspace {
@@ -134,13 +137,12 @@ impl Workspace {
     pub(super) fn fan_state(&self, row: &Row, menu_open: bool, window: &mut Window, cx: &mut Context<Self>) -> FanState {
         let marks = marks_of(row);
         let cards = fan::shown(&marks, fan::cards(marks.len()));
-        let hot = window.use_keyed_state(("side-fan-hot", row.tab), cx, |_, _| false);
         let files = window.use_keyed_state(("side-fan-files", row.tab), cx, |_, _| false);
         // Files that were carried over the cards are not once the drag is over.
         if !cx.has_active_drag() && *files.read(cx) {
             files.update(cx, |files, _| *files = false);
         }
-        // The keys have the row while its ring is on (`rail_ring_on`): the cards are open and the pane the keys stand on has the ring.
+        // The keys have the row while its ring is on (`rail_ring_on`): the pane the keys stand on has the ring, and the cards stay where they are.
         let keys = self.rail_ring_on(row.tab, window, cx).then(|| {
             let panes: Vec<u32> = cards.iter().map(|at| marks[*at].pane).collect();
             self.areas.pick_pane().filter(|pane| panes.contains(pane)).or_else(|| cards.iter().map(|at| &marks[*at]).find(|mark| mark.focused).map(|mark| mark.pane))
@@ -148,7 +150,8 @@ impl Workspace {
         let keys = keys.flatten();
         let is_fan = cards.len() >= 2;
         let carrying = cx.has_active_drag() && *files.read(cx);
-        let wanted = is_fan && !menu_open && ((!cx.has_active_drag() && (*hot.read(cx) || keys.is_some())) || carrying);
+        // Open for files that are carried over the row and for nothing else (A1572): the pointer and the keys never move a mark, a title or a hit target of a row.
+        let wanted = is_fan && !menu_open && carrying;
         let (now, moving) = (widgets::now(), widgets::moves());
         let fanning = window.use_keyed_state(("side-fanning", row.tab), cx, move |_, _| Fanning::rest(now));
         fanning.update(cx, |fanning, _| fanning.aim(wanted, now, moving));
@@ -156,11 +159,11 @@ impl Workspace {
         if moving && !state.settled(now) && !widgets::step_mode() {
             window.request_animation_frame();
         }
-        FanState { open: state.at(now, moving), hot, files, keys, cards, wanted }
+        FanState { open: state.at(now, moving), files, keys, cards, wanted }
     }
 
     /// The mark of a row: the cards of its panes in one line. A tab of one pane is one card and nothing else of this; from two panes the cards lie over one another, 7 points of each
-    /// under the one before it, and spread apart (3 points between two) while the pointer is on them or the keys have the row. Every card is the pane's own: its picture, its dot, and a press
+    /// under the one before it, and spread apart (3 points between two) only while files are carried over the row. Every card is the pane's own: its picture, its dot, and a press
     /// that brings that pane to the keyboard. The card of the pane that has the keyboard in the tab in front (`picked`) is the one that is told from the others, in the colour of the
     /// text; the pane that speaks for the tab has the dot that the row says. While the icon hops (`tab_bounce`) the whole mark is up by `lift` points.
     #[allow(clippy::too_many_arguments)]
@@ -181,11 +184,11 @@ impl Workspace {
         let marks = marks_of(row);
         let (ix, id, count) = (row.place, row.tab, state.cards.len());
         let is_fan = state.is_fan();
-        // The column of the cards is as wide as they lie this frame, which is what the title stands after.
+        // The column of the cards is as wide as they lie this frame, and never narrower than the widest of the list, which is what the title stands after.
         let column = fan::width(count, state.open);
-        // The box the pointer is held in is as wide as the fan is going to be, so that a card that moves out from under the pointer does not close the fan it was opened by.
+        let common = self.sidebar.column.get().max(column);
+        // The box that holds the cards is as wide as the fan is going to be, so that a card that moves out from under a carried file does not close the fan it was opened by.
         let reach = fan::width(count, if state.wanted { 1.0 } else { 0.0 });
-        let hot = state.hot.clone();
         let mut number = number;
         // The back card is drawn first, so that every card lies over the one after it.
         let cards = state.cards.iter().enumerate().rev().map(|(slot, at)| {
@@ -218,8 +221,8 @@ impl Workspace {
                 .when(ring, |door| door.shadow(design::focus_ring(&theme)))
                 .when(is_fan, |door| {
                     door.cursor_pointer()
-                        .when(!menu_open && state.open > 0.5, |door| door.tooltip(widgets::tip_of(said, None, theme)))
-                        .when(state.open > 0.5, |door| door.hover(|style| style.top(px(-fan::LIFT))))
+                        // What the pane is and how it is, for as long as the pointer rests on its card: a tip lies over the list and moves nothing.
+                        .when(!menu_open, |door| door.tooltip(widgets::tip_of(said, None, theme)))
                         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                             // A press with Shift or Cmd chooses tabs, which is the row's (`click_tab`): only a plain press brings a pane.
                             let keys = event.modifiers();
@@ -249,27 +252,13 @@ impl Workspace {
             .left_0()
             .w(px(reach))
             .h(px(fan::MARK))
-            .when(is_fan, |cluster| {
-                cluster.on_hover(cx.listener(move |this, now: &bool, _, cx| {
-                    // The paint after a drag of files told the pointer to be where it was last known, which is no pointer that arrived (`Tray::drag_ends`).
-                    if *now && this.stack_tray.borrow().is_quiet() {
-                        return;
-                    }
-                    hot.update(cx, |hot, cx| {
-                        if *hot != *now {
-                            *hot = *now;
-                            cx.notify();
-                        }
-                    });
-                }))
-            })
             .children(cards.collect::<Vec<_>>())
             .children(zones.collect::<Vec<_>>());
-        // The column of the cards is what the title stands after, so the title goes over as the fan opens; it has a name of its own, which a script reads where it ends.
-        probe::named(
+        // The pile has a name of its own, which a script reads where it ends; the box round it is the column that every title of the list stands after.
+        let pile = probe::named(
             div().relative().flex_none().w(px(column)).h(px(fan::MARK)).when(lift > 0.0, |mark| mark.top(px(-lift))).child(probe::named(cluster, move || format!("side-fan-{ix}"))),
             move || format!("side-pile-{ix}"),
-        )
-        .into_any_element()
+        );
+        div().flex_none().w(px(common)).h(px(fan::MARK)).child(pile).into_any_element()
     }
 }

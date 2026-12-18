@@ -13,16 +13,17 @@
 //! for as long as the well is open) that unfurls a line for every pane of it, a pane at rest too, in the order of the layout. A press on a line
 //! picks the pane, the x that a line has under the pointer closes that pane (as the key does), and resting on a line opens the card of the tab's panes.
 
-use super::sidebar::{SIDE, card_may_show, row_height, second_line_ink};
+use super::sidebar::{SIDE, card_may_show, fading_in, row_height, second_line_ink};
 use super::*;
 use crate::design::{Lit, Surface, Tone};
 use crate::sidebar::morph::Parts;
 use crate::sidebar::{self as model, Each, Row};
 
-/// Where the lines start, from the left edge of the row: under the title, after the room that the mark of the row has.
-const INDENT: f32 = super::card::calm::ROW_INSET + tabs::DISC + super::card::calm::ROW_GAP;
-/// The dot's own room, in which the ring that turns and the quiet dot both stand, so that the titles line up.
-const MARK_BOX: f32 = 12.0;
+/// How large the mark of a pane's line is: its own face, as the cards of the fan have it, one size under them (`fan::MARK` is 22), so that a line reads as a child of the row above it (A1572). It is
+/// the room in which the ring that turns, the quiet dot of a pane with no face, and the face with how the pane stands at its corner all stand, so that the titles line up.
+const CHILD_MARK: f32 = 16.0;
+/// The least room between the stem of the tree and the mark of a line, for the elbow that joins them.
+const CHILD_APART: f32 = 8.0;
 /// The room of the x at the end of a line under the pointer, as the room of the x of a row is.
 const LINE_CLOSE: f32 = 32.0;
 
@@ -105,6 +106,35 @@ impl Workspace {
         None
     }
 
+    /// Where the titles of the lines of a group start, from the left edge of the row: under the title of the row, after the column of the marks that every row of the list keeps
+    /// (`tab_fan::common_column`), so that a line, a tab of one pane and a stack have their words in one column.
+    fn indent(&self) -> f32 {
+        super::card::calm::ROW_INSET + self.sidebar.column.get().max(model::fan::MARK) + model::fan::GAP
+    }
+
+    /// Where the mark of a line begins, from the left edge of the row: so that the title of the line begins at `indent`, and never so near the stem of the tree that the stem runs over the mark
+    /// (a list whose stacks are told by one card each has a column that is only a card wide).
+    fn child_at(&self) -> f32 {
+        let stem = super::card::calm::ROW_INSET + model::fan::MARK / 2.0;
+        (self.indent() - controls::SM - CHILD_MARK).max(stem + CHILD_APART)
+    }
+
+    /// The stem of the tree that a group hangs from, and where each line's elbow ends: the middle of the first card of the row's pile, from the left edge of the row, and the left edge of a line's mark.
+    fn lane(&self) -> super::nest_rows::Lane {
+        let inset = super::card::calm::ROW_INSET;
+        super::nest_rows::Lane { stem: inset + model::fan::MARK / 2.0, mark: model::fan::MARK, reach: self.child_at(), gap: 0.0, top: None }
+    }
+
+    /// The hairline that a row with a group under it hangs the group from, under the middle of its first card (`nest_rows::Part::Under`): drawn whether the row is lit or not, since a stem that
+    /// is left out under the pointer would be a mark that goes when the pointer comes (A1572). Nothing for a row whose group is shut.
+    pub(super) fn stack_guide(&self, row: &Row, surface: Tone, theme: Theme) -> Vec<gpui_kit::AnyElement> {
+        let lines = !model::each_of(row).is_empty() || !self.sidebar.morph.lines_of(row.tab).is_empty();
+        if !lines {
+            return Vec::new();
+        }
+        super::nest_rows::connector(Some(super::nest_rows::Part::Under), self.lane(), surface, false, theme)
+    }
+
     /// The chevron at the end of the row of a tab of several panes that unfurls them: drawn under the pointer, and for as long as the well is open (so that a person
     /// sees that the lines under the row are the tab's own and puts them away). None for any other tab.
     pub(super) fn side_unfurl(&self, row: &Row, pointed: bool, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
@@ -159,7 +189,8 @@ impl Workspace {
         } else {
             model::each_of(row)
         };
-        let lines: Vec<gpui_kit::AnyElement> = shown.iter().enumerate().map(|(n, each)| self.side_each_line(row, n, each, beside, window, cx)).collect();
+        let count = shown.len();
+        let lines: Vec<gpui_kit::AnyElement> = shown.iter().enumerate().map(|(n, each)| self.side_each_line(row, n, each, n + 1 == count, beside, window, cx)).collect();
         let group = div().w_full().flex_none().flex().flex_col().children(lines);
         let group = if parts.moving { group.h(px(parts.each_height)).overflow_hidden().opacity(parts.each_clear) } else { group };
         probe::named(group, move || format!("side-each-{ix}")).into_any_element()
@@ -168,14 +199,17 @@ impl Workspace {
     /// One line of the group: the dot, what the pane is, how it stands. A press picks the tab and gives the pane the keyboard; a tab carried over
     /// the line is told to the list as it is over the row of its tab (below its middle, so that a drop is after the tab). `beside` is what `side_row` says of it: the card of a line of the list
     /// stands beside the list.
-    fn side_each_line(&self, row: &Row, n: usize, each: &Each, beside: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    #[allow(clippy::too_many_arguments)]
+    fn side_each_line(&self, row: &Row, n: usize, each: &Each, last: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (ix, id, pane) = (row.place, row.tab, each.pane);
         // Whether the pointer is on the line: the x of a line is built for as long as it is, and not before, as the x of a row is.
         let pointed = window.use_keyed_state(("side-each-pointed", u64::from(pane)), cx, |_, _| false);
         let under_pointer = *pointed.read(cx);
-        let close = under_pointer.then(|| {
-            div().relative().flex_none().w(px(LINE_CLOSE)).h_full().child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
+        // The place of the x is kept at the end of the line for as long as the line is drawn, and the x comes by a fade where it stands (A1572): the words of the line have the same room whether
+        // the pointer is on it or not, and nothing of the line is cut or moved when the pointer comes.
+        let close = div().relative().flex_none().w(px(LINE_CLOSE)).h_full().children(under_pointer.then(|| {
+            let button = probe::named(
                 controls::small_button(("side-well-close", u64::from(pane)), assets::CLOSE, theme).on(Tone::Ground).lifted().tip(tr!("Close pane"), None).on_click(
                     cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
@@ -183,23 +217,46 @@ impl Workspace {
                     }),
                 ),
                 move || format!("side-well-close-{ix}-{n}"),
-            )))
-        });
+            );
+            div().absolute().inset_0().flex().items_center().justify_end().child(fading_in(button, ("side-well-close-in", u64::from(pane))))
+        }));
         // What the tab knows of its panes is the card that opens when a line is rested on, as it is for the row (never while a menu of the tabs is open, nor while a tab is carried).
         let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
         let card = card_may_show(false, menu_open, cx.has_active_drag()).then(|| self.facts_card(ix, each.title.clone(), Some(each.words.clone()), cx)).flatten().map(|build| self.counted_card(build));
         let (card, listed) = if beside { (None, card.map(|build| Rc::new(build) as beside_card::Build)) } else { (card, None) };
         // The line of a pane that stands in the tab in front, whose Thread has its live line up, is told by that line: its loader stands still (A829).
-        let mark = match each.status {
-            Some(status) => mark::alone_in(status, row.front && self.pane_line_up(pane, cx), theme, ("side-each-mark", u64::from(pane) as usize)),
-            None => widgets::dot(theme.text_faint, 5.0).into_any_element(),
+        // The mark of a line is its pane's own face, the one that its card in the fan has, with how it stands at its corner (A1572): a plain dot said nothing of which pane it was. A pane that the row
+        // has no mark for keeps what it had, the sign of how it stands or the quiet dot.
+        let in_front = row.front && self.pane_line_up(pane, cx);
+        let mark = match row.marks.iter().find(|mark| mark.pane == pane) {
+            Some(face) => super::tab_pulse::tile_at(
+                widgets::Place::square(CHILD_MARK),
+                face.tint,
+                face.face.clone(),
+                each.status,
+                theme,
+                ("side-each-mark", u64::from(pane)),
+                face.colour,
+                in_front,
+                None,
+            )
+            .into_any_element(),
+            None => match each.status {
+                Some(status) => mark::alone_in(status, in_front, theme, ("side-each-mark", u64::from(pane) as usize)),
+                None => widgets::dot(theme.text_faint, 5.0).into_any_element(),
+            },
         };
+        let words = self.line_words(each);
+        // The tree that the group hangs in: a stem down from the row above and an elbow into each line (`nest_rows`), in the ink of the surface the list stands on. Nothing of it goes when the line
+        // is lit, so that the guide is the same whether the pointer is on the line or not.
+        let guide = super::nest_rows::connector(Some(if last { super::nest_rows::Part::Last } else { super::nest_rows::Part::Through }), self.lane(), if beside { Tone::Ground } else { Tone::Floating }, false, theme);
         let ink = if each.focused && row.front { theme.text } else { theme.text_dim };
         let weight = if each.focused && row.front { crate::theme::medium() } else { gpui_kit::FontWeight::NORMAL };
         let line = div()
             .id(("side-each", u64::from(pane)))
+            .relative()
             .mx(px(SIDE))
-            .pl(px(INDENT - MARK_BOX - controls::SM))
+            .pl(px(self.child_at()))
             .pr(px(controls::SM))
             .h(px(Self::each_line_height()))
             .flex_none()
@@ -208,7 +265,8 @@ impl Workspace {
             .gap(px(controls::SM))
             .cursor_pointer()
             .lit(&theme, Lit::Row)
-            .child(div().flex_none().size(px(MARK_BOX)).flex().items_center().justify_center().child(mark))
+            .children(guide)
+            .child(div().flex_none().size(px(CHILD_MARK)).flex().items_center().justify_center().child(mark))
             .child(
                 div()
                     .min_w_0()
@@ -220,7 +278,7 @@ impl Workspace {
                     .text_color(ink)
                     .child(SharedString::from(each.title.clone())),
             )
-            .child(
+            .child(probe::named(
                 div()
                     .flex_1()
                     .min_w_0()
@@ -228,8 +286,9 @@ impl Workspace {
                     .text_size(px(11.5))
                     .line_height(px(15.0))
                     .text_color(second_line_ink(each.status, theme))
-                    .child(SharedString::from(each.words.clone())),
-            )
+                    .child(SharedString::from(words)),
+                move || format!("side-each-words-{ix}-{n}"),
+            ))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.click_each(ix, pane, event.modifiers(), window, cx);
             }))
@@ -242,7 +301,7 @@ impl Workspace {
                 cx.stop_propagation();
                 this.hook_drop(carried, ix, cx);
             }))
-            .children(close)
+            .child(close)
             .when_some(card, |this, card| this.hoverable_tooltip(card));
         // The pointer is told by the box that holds the line, which is the line's own: the line itself keeps the tone that it takes when it is pointed at. The same box tells the window
         // where the pointer rests, for the card that stands beside the list (`beside_card.rs`).
@@ -255,6 +314,21 @@ impl Workspace {
         )
         .child(probe::named(line, move || format!("side-each-{ix}-{n}")))
         .into_any_element()
+    }
+
+    /// What a line says after its pane's name (A1572): a short preview of what the pane said last, when it has said something within the day and nothing asks of the person and nothing goes on in it
+    /// right now; else how the pane stands, in the words of the list, which is also what a question, a failure or the work in hand says. A preview is masked while the window hides what is private.
+    fn line_words(&self, each: &Each) -> String {
+        let busy = matches!(each.status, Some(mark::Status::Needs | mark::Status::Failed | mark::Status::Limit | mark::Status::Working));
+        if busy {
+            return each.words.clone();
+        }
+        let said = crate::facts::Facts { last: self.facts.last_of(each.pane), ..Default::default() };
+        let said = super::tab_facts::preview_of(&said, crate::asked::unix_now(), self.config.hide_private);
+        match said.last.as_ref().map(|last| last.text.trim()).filter(|text| !text.is_empty()) {
+            Some(text) => text.to_string(),
+            None => each.words.clone(),
+        }
     }
 
     /// The palette command: the other of the two, saved like the switch of Settings, Appearance.

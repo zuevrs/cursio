@@ -1,6 +1,6 @@
 //! What a tab says of sleep from what its panes say (`Sleep::of_panes`): the rule is logic, so a table holds it; how the mark looks is not pinned.
 
-use super::{Rest, Sleep};
+use super::{Rest, Sleep, Status};
 
 fn tab(panes: &[Rest]) -> Option<Sleep> {
     Sleep::of_panes(panes.iter().copied())
@@ -72,4 +72,17 @@ fn what_the_engine_tells_of_a_thread_reaches_the_mark_through_the_log_and_the_fo
     assert_eq!(rest(vec![Event::NextRun { on: true }, Event::Asleep { on: true }]), Rest::Asleep, "a Thread that was let go of sleeps, whatever it waited for");
     assert_eq!(rest(vec![Event::NextRun { on: true }, Event::Over]), Rest::Plain, "a program that ended says nothing");
     assert_eq!(tab(&[rest(vec![Event::NextRun { on: true }])]), Some(Sleep::NextRun));
+}
+
+#[test]
+fn a_result_nobody_has_seen_is_said_instead_of_the_sleep_and_nothing_else_is_hidden() {
+    for sleep in [Sleep::Asleep, Sleep::Waking, Sleep::NextRun] {
+        assert_eq!(Sleep::unless_unseen(Some(sleep), Some(Status::Unseen)), None, "a green dot and a crescent are not said of one target: {sleep:?}");
+        assert_eq!(Sleep::unless_unseen(Some(sleep), None), Some(sleep), "the crescent comes back when nothing is left to read: {sleep:?}");
+        // The marks of what asks or fails never meet a sleep (a pane that is up keeps its tab awake), and if one did the rule would not be the one to hide either of them.
+        for kept in [Status::Needs, Status::Failed, Status::Limit, Status::Working] {
+            assert_eq!(Sleep::unless_unseen(Some(sleep), Some(kept)), Some(sleep), "only an unseen result gives way: {kept:?}");
+        }
+    }
+    assert_eq!(Sleep::unless_unseen(None, Some(Status::Unseen)), None, "a target that does not sleep has nothing to give up");
 }

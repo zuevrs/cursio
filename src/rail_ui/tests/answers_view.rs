@@ -236,16 +236,18 @@ fn open_terminal_offers_nothing_and_keeps_what_was_written_in_the_card(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn a_card_that_failed_offers_its_thread_in_the_text_ink_and_no_retry_or_stop_of_its_own(cx: &mut TestAppContext) {
+fn a_card_that_failed_offers_its_thread_and_the_mark_that_it_was_seen_and_no_retry_or_stop_of_its_own(cx: &mut TestAppContext) {
     let _turn = one_at_a_time();
     fresh();
-    let theme = Theme::new(crate::theme::Appearance::Dark);
     let failed = Agent { message: Some("the model is overloaded (try later)".into()), how: Some("omp".into()), ..agent(1, Look::Error) };
     // What a failed card has is the way to its Thread, the mark that it was seen, and the field; the work is not begun again from here.
     assert_eq!(rail::tools_of(&failed), [rail::Tool::Open, rail::Tool::Seen, rail::Tool::Send]);
+    assert!(!rail::details::acts_of(&failed).contains(&rail::details::Act::Stop), "nothing on a failed card stops the work");
+    // MENDED to the new fact (the one-line head): the way to its Thread is the head's press and the mark that it was seen is a row of the overflow, which is open here; the ink of the
+    // way on (the text's, not the accent's) was the look of a button of the foot and is not pinned any more.
+    rail::toggle_details(&failed.key);
     let seen = drawn_card(cx, &plain_card(failed), &["rail-card", "rail-open", "rail-seen"]);
     assert!(seen.has("rail-open") && seen.has("rail-seen"), "{:?}", seen.0.keys().collect::<Vec<_>>());
     assert!(!seen.has("rail-retry") && !seen.has("rail-stop"), "nothing on a failed card runs the work again: {:?}", seen.0.keys().collect::<Vec<_>>());
-    assert_eq!(crate::agent_row::inks_drawn().get("rail-open").copied(), Some((theme.text, None)), "the one way on is in the ink of the text");
     rail::clear_slot_controls();
 }

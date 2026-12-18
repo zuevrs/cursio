@@ -201,11 +201,6 @@ impl Tray {
         self.put_away()
     }
 
-    /// Whether the frame that is being built is the one after a drag of files ended: a word of the pointer's from the paint of it is no arrival.
-    pub(super) fn is_quiet(&self) -> bool {
-        self.quiet
-    }
-
     /// The tray is gone, whatever took it. A box that is not drawn tells nothing when the pointer leaves it, so what the pointer was last on there is forgotten with it.
     fn put_away(&mut self) -> bool {
         self.epoch += 1;

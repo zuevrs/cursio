@@ -1,11 +1,13 @@
-//! The details of a card: how the agent got where it stands, which is for the person who asks and not for the one who glances. A card is about the project and
-//! the agent's answer; the model and its effort, what the session cost, and what the turn did and thought (the reads, the edits, the thoughts) stand behind ONE
-//! row that opens, with a key of its own, and are never the first thing a card says. What the person must be told whatever they asked for (that the state is a
+//! The overflow of a card and the details in it: how the agent got where it stands, which is for the person who asks and not for the one who glances. A card is about the project and
+//! the agent's answer; the model and its effort, what the session cost, and what the turn did and thought (the reads, the edits, the thoughts) stand behind the ONE
+//! button at the end of the head that opens the overflow, with a key of its own, and are never the first thing a card says. What the person must be told whatever they asked for (that the state is a
 //! guess from the screen, why Cursio cannot see how the agent is, what the agent asks) is not in here: those stay on the card.
 //!
-//! This is the data of it, with no window: which lines the details have for an agent, and how tall the row is open and shut. `rail_ui::details` draws them.
+//! The overflow lists what can be done with the card (`Act`) and, under it, the details. It is nothing while it is shut: a card has no row, no foot and no button for any of it.
+//!
+//! This is the data of it, with no window: which acts and which lines the overflow has for an agent, and how tall it is open. `rail_ui::more` draws them.
 
-use super::Agent;
+use super::{Agent, Tool};
 
 /// How tall a line of the details is, in points: the second line of a card (`FACTS`), the quiet 11 points on a line of 16.
 pub const LINE: f64 = super::FACTS;
@@ -52,7 +54,47 @@ pub fn rows_of(agent: &Agent, doing: Option<String>) -> Vec<(Detail, String)> {
     rows
 }
 
-/// How tall the row of the details is: the row that opens, and under it a line for each when it is open.
-pub fn height(rows: usize, open: bool) -> f64 {
-    super::ACTIVITY + if open { LINE * rows as f64 } else { 0.0 }
+/// One thing the overflow of a card lists to do, in the order of its rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// Shows the pane of the agent in the window: what a press on the head does too, and `Enter` while nothing is written.
+    Open,
+    /// Takes what the agent did off the rail.
+    Seen,
+    /// Tells the agent to stop what it is doing.
+    Stop,
+    /// Keeps the agent's tile at the top of the rail.
+    Pin,
+    /// Keeps the agent from pulling the rail open.
+    Mute,
+    /// How the whole rail is ordered.
+    Order,
+    /// Puts the whole rail away until more agents need the person.
+    Away,
+}
+
+/// How tall a row of acts is, in points: a row of a list in the card (`KID_ROW`, the one anatomy of such a row).
+pub const ACT: f64 = super::KID_ROW;
+
+/// The room between the last act and the first line of the details under it.
+pub const GAP: f64 = 6.0;
+
+/// What the overflow of `agent`'s card lists to do: what the capsule used to hold (to open the pane, to mark what it did as seen, to stop it, in the order of `tools_of`), and what was done to the
+/// agent's place on the rail, which every card has (the pin, the mute, the order of the rail and putting the rail away). An agent outside Cursio and the entry of a computer that cannot be reached
+/// have no pane to open, to stop or to mark: they have the last four.
+pub fn acts_of(agent: &Agent) -> Vec<Act> {
+    let tools = super::tools_of(agent);
+    let mut acts = Vec::new();
+    for (tool, act) in [(Tool::Open, Act::Open), (Tool::Seen, Act::Seen), (Tool::Stop, Act::Stop)] {
+        if tools.contains(&tool) {
+            acts.push(act);
+        }
+    }
+    acts.extend([Act::Pin, Act::Mute, Act::Order, Act::Away]);
+    acts
+}
+
+/// How tall the open overflow is: a row for each act and, set a little apart under them, a line for each of the details.
+pub fn height(acts: usize, rows: usize) -> f64 {
+    ACT * acts as f64 + if rows > 0 { GAP + LINE * rows as f64 } else { 0.0 }
 }

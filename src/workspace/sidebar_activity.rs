@@ -311,6 +311,7 @@ impl Workspace {
 
         // The rows are the vertical list's in its eye's mode: what the agents do, by project, in the order that the list is put in.
         let rows = self.sidebar_rows(cx);
+        self.sidebar.column.set(super::tab_fan::common_column(&rows));
         let afters = self.sidebar_afters(&rows);
         let (sections, _) = self.sidebar_sections_with(true, &rows, false, cx);
         // The rows keep `ROW_GAP` between them as the rows of every card do, so that the band of the row in front and the band of the row under the pointer never touch.

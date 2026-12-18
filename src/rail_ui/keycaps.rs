@@ -1,5 +1,5 @@
-//! The keys of a card as caps on the things they press (`design58_rail_modern_look`, way A): `R` in the reply field, `E` beside the button that marks it seen, the
-//! number of each answer on its row and `Esc` at the foot once a key was pressed in the card. It was ONE line of words under the field (`r reply \u{b7} e
+//! The keys of a card as caps on the things they press (`design58_rail_modern_look`, way A): `R` in the reply field, `E` on the row of the overflow that marks it seen, the
+//! number of each answer on its row and `Esc` beside the button that takes back an answer that is held. It was ONE line of words under the field (`r reply \u{b7} e
 //! seen`); what each key does is now read where the thing is, and the line is gone. What a card answers to is the same as it was.
 
 use super::*;
@@ -33,16 +33,14 @@ pub(super) struct Caps {
     /// On the reply field: the key that puts the cursor in it. A card that asks for a choice has none (its answers are what the keys are for), unless the
     /// choice is a prompt for words.
     pub reply: Option<&'static str>,
-    /// Beside the button that marks what the agent did as seen: only a card that is done or has failed has one.
+    /// On the row of the overflow that marks what the agent did as seen: only a card that is done or has failed has one.
     pub seen: Option<&'static str>,
     /// On the rows of the answers.
     pub answers: Answers,
-    /// `Esc` at the foot: only once a key was pressed in the card, a card that a pointer opened has no keys yet.
-    pub esc: bool,
 }
 
-/// The caps of `card`, `keyed` being whether a key was pressed in it.
-pub(super) fn caps_of(card: &Card, keyed: bool) -> Caps {
+/// The caps of `card`.
+pub(super) fn caps_of(card: &Card) -> Caps {
     let (reply, answers) = match &card.menu {
         Some(menu) => match (menu.kind, menu.options.len()) {
             (MenuKind::Text | MenuKind::OfferedOrWords, many) => (Some(REPLY), Answers::Numbers(many.min(DIGITS))),
@@ -52,7 +50,7 @@ pub(super) fn caps_of(card: &Card, keyed: bool) -> Caps {
         None => (Some(REPLY), Answers::None),
     };
     let seen = matches!(card.agent.look, Look::Done | Look::Error).then_some(SEEN);
-    Caps { reply, seen, answers, esc: keyed }
+    Caps { reply, seen, answers }
 }
 
 /// The cap of the answer in row `ix` of a menu keyed like `answers`, when that row has one.

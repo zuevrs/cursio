@@ -314,6 +314,13 @@ pub enum Sleep {
 pub const SLEEP_TILE: f32 = 0.5;
 
 impl Sleep {
+    /// The sleep that a surface says of a target whose mark is `status`. A result that nobody has seen (`Status::Unseen`) is the one thing the person still has to read, and a green dot beside a crescent
+    /// and the word `Asleep` said two things of one target, so the result is said and the sleep waits: it is told again as soon as nothing is left to read. What asks (`Needs`, `Failed`, `Limit`) and
+    /// what works never meet a sleep (a pane that is up keeps its tab awake), and this does not hide them either way: it only lets go of the sleep, never of a mark.
+    pub fn unless_unseen(sleep: Option<Sleep>, status: Option<Status>) -> Option<Sleep> {
+        sleep.filter(|_| status != Some(Status::Unseen))
+    }
+
     /// What a tab says, from what its panes say. A pane that is up keeps the tab awake (a tab with a Thread that sleeps and a Thread at work is a tab at work), a pane that is plain has no say
     /// (a shell beside a Thread that sleeps), and a tab with no pane that can sleep is awake: `None`.
     pub fn of_panes(panes: impl IntoIterator<Item = Rest>) -> Option<Sleep> {

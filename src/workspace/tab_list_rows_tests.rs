@@ -130,14 +130,15 @@ fn the_x_of_a_row_of_one_line_is_found_as_high_as_the_row_and_the_x_of_a_row_wit
     assert_eq!(boxes["side-close-0"][3], controls::ICON_BUTTON, "a row with a second line keeps the box that the x always had: {:?}", boxes["side-close-0"]);
 }
 
+// MENDED to the new fact (A1572): the place of the x is kept at rest, so the name has the same room under the pointer as without it (it gave way to the x's box when the pointer came).
 #[gpui_kit::test]
-fn the_x_under_the_pointer_closes_its_row_and_the_name_has_the_whole_width_at_rest(cx: &mut TestAppContext) {
+fn the_x_under_the_pointer_closes_its_row_and_the_name_keeps_its_room(cx: &mut TestAppContext) {
     let (_guard, handle, view, _clock) = open(cx, &[(AGENT_WITH_TITLE, "a long name that wants all the room the row has to give it"), (AGENT_BARE, "tab b")], false);
     let before = spots(cx, handle, "side-title-")["side-title-name-0"];
     let (x, y) = middle_of(cx, handle, "side-tab-0");
     point_at(cx, handle, x, y);
     let under = spots(cx, handle, "side-title-")["side-title-name-0"];
-    assert!(under[2] < before[2], "under the pointer the box of the x is laid out and the name gives way: {} against {} wide", under[2], before[2]);
+    assert!((under[2] - before[2]).abs() < 0.01 && (under[0] - before[0]).abs() < 0.01, "under the pointer the name keeps its place and its room: {before:?} at rest, {under:?} under it");
     let (cx_, cy) = middle_of(cx, handle, "side-close-0");
     click_at(cx, handle, cx_, cy);
     cx.update(|cx| assert_eq!(view.read(cx).tabs.len(), 1, "the x closed the row it is in"));
@@ -256,7 +257,7 @@ fn a_row_is_lit_by_one_flat_step_and_nothing_else_in_every_scheme() {
     for scheme in crate::theme::schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let ground = design::fill(&theme, Tone::Ground);
-        let (selected, pointed) = (crate::theme::over(design::selected_row(&theme, Tone::Ground), ground), design::hover(&theme, Tone::Ground));
+        let (selected, pointed) = (crate::theme::over(design::picked_tab(&theme), ground), design::hover(&theme, Tone::Ground));
         assert!(contrast(selected, ground) > contrast(pointed, ground), "{}: the tab in front is further from the list than a tab pointed at", scheme.name);
         assert!(contrast(pointed, ground) > 1.0, "{}: a tab pointed at is seen", scheme.name);
     }

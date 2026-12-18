@@ -63,7 +63,8 @@ fn the_list_draws_as_many_cards_as_the_count_says_up_to_three_which_is_all_a_row
             let cards = fan_cards_at_rest(all.get(&format!("side-pile-{n}")));
             let room = (count as usize).min(3);
             assert_eq!(cards, (*panes).min(room), "the pile of the list holds a card for each pane up to {room} (the count {count}, and no more than three in a row): the tab of {panes} panes");
-            assert_eq!(all.contains_key(&format!("side-more-{n}")), *panes > room, "and the row says `+N` for the rest only: the tab of {panes} panes at {count}");
+            // MENDED to the new fact (A1572): the row says the number of its panes whatever the count of cards is (it said `+N` for the panes with no card, and only for those).
+            assert_eq!(all.contains_key(&format!("side-more-{n}")), *panes >= 2, "and the row says how many panes the stack holds, with the cards as they are: the tab of {panes} panes at {count}");
         }
     }
 }

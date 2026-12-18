@@ -323,7 +323,7 @@ pub fn selected(theme: &Theme, tone: Tone) -> Hsla {
     lit(theme, tone, selected_step(theme.appearance))
 }
 
-/// What a row that is picked in a list is filled with, `on` being the tone the list stands on: the page that is open in the list of the Settings window, the tab in front in the list at the side.
+/// What a row that is picked in a list is filled with, `on` being the tone the list stands on: the page that is open in the list of the Settings window (the tab in front in the list at the side has `picked_tab`).
 /// A dark look lights it as everything that is picked is lit (`selected`). A light look lays the text's own ink over what the list stands on instead, as a wash at the same step (`wash_of`,
 /// `SELECTED_STEP_LIGHT`): the lit tone is solid (or, on a panel of the Glass, has the alpha of the Glass), so over a desktop that has the shade of that tone the plate and the card came to one grey
 /// (1.03 : 1 on Cursio Light in a picture of the window), and it is the neutral grey of the ground where the fill of the list is a little blue, so that a row pointed at (a wash) and the row that is
@@ -334,6 +334,21 @@ pub fn selected_row(theme: &Theme, on: Tone) -> Hsla {
         Appearance::Light => crate::theme::wash_of(theme.text, crate::theme::SELECTED_STEP_LIGHT),
         Appearance::Dark => selected(theme, on),
     }
+}
+
+/// What the tab in front of the list at the side is filled with, and the rows that were chosen with it (his A1572: a lighter active fill, in the Glass and in Classic): the text's ink laid over the
+/// list at the step halfway between what is pointed at (`HOVER_STEP`) and what is picked (`selected_step`), so that the one in front is still a step over a row under the pointer and no more
+/// than that. It is a wash in every look, which is what Cursor's own row is (`bg-active`, the text at 7.8 per cent of an alpha, `sidebarRowSelected` of its theme preview) and
+/// what Rex Beta's picked row reads as in a picture of it (a hair over 1 : 1): over the Glass the desktop shows through the plate, where `selected_row` of a dark look was a solid grey that
+/// stood out of the list as a block. Over a solid ground (Classic) a wash and a solid at one step are one colour, so only the step is lighter there. The page that is open in the Settings window
+/// keeps `selected_row`: that list is not the tabs'.
+pub fn picked_tab(theme: &Theme) -> Hsla {
+    wash_of(theme.text, picked_tab_step(theme.appearance))
+}
+
+/// The step of `picked_tab` on a look of this kind: halfway between the pointer's wash and a pick.
+pub fn picked_tab_step(appearance: Appearance) -> f32 {
+    (HOVER_STEP + selected_step(appearance)) / 2.0
 }
 
 /// How far the chosen choice of a DARK look is taken towards the text on the glass that macOS 26 tints itself (`Theme::glass` with `tint_counted`), where `PRESSED_STEP` no longer tells it from its

@@ -30,13 +30,13 @@ fn resting(theme: &Theme) -> Vec<(String, Hsla)> {
 }
 
 /// What a row stands on in its other states: the press over the sidebar and over the ground, and the flat step of the ground that the tab in front, a tab
-/// chosen with others and the row that a drop would go under are all lit with (`design::selected_row`: `build130_tab_list_one_list` took the strip's pill, a
+/// chosen with others and the row that a drop would go under are all lit with (`design::picked_tab`, a see-through wash lighter than a pick: `build130_tab_list_one_list` took the strip's pill, a
 /// gradient and a shadow, away from the rows of the list), where the second line stands.
 fn lit(theme: &Theme) -> Vec<(String, Hsla)> {
     vec![
         ("a row pressed on the sidebar".to_string(), design::pressed_over(theme, theme.sidebar)),
         ("a row pressed on the ground".to_string(), design::pressed_over(theme, Hsla { a: 1.0, ..design::fill(theme, Tone::Ground) })),
-        ("the tab in front, or a row that a drop would go under".to_string(), crate::theme::over(design::selected_row(theme, Tone::Ground), theme.sidebar)),
+        ("the tab in front, or a row that a drop would go under".to_string(), crate::theme::over(design::picked_tab(theme), theme.sidebar)),
     ]
 }
 

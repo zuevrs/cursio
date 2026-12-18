@@ -30,8 +30,8 @@ fn measured() -> Vec<Measured> {
         .map(|scheme| {
             let theme = Theme::from_scheme(scheme);
             let ground = fill(&theme, Tone::Ground);
-            // As the list paints the row in front: a light look lays ink over the list (`design::selected_row`), and what the words stand on is that over the ground.
-            let lit = crate::theme::over(design::selected_row(&theme, Tone::Ground), ground);
+            // As the list paints the row in front: a wash of the text's ink over the list (`design::picked_tab`, lighter than a pick since A1572), and what the words stand on is that over the ground.
+            let lit = crate::theme::over(design::picked_tab(&theme), ground);
             Measured {
                 id: scheme.id,
                 look: theme.appearance,
@@ -73,4 +73,19 @@ fn the_step_that_picks_lies_between_the_step_that_points_and_the_step_that_press
         assert!(HOVER_STEP < step && step < PRESSED_STEP, "{look:?}: a pick of {step} is not between {HOVER_STEP} and {PRESSED_STEP}");
     }
     assert!(selected_step(Appearance::Light) <= selected_step(Appearance::Dark), "a light look is never picked harder than a dark one");
+}
+
+#[test]
+fn the_tab_in_front_is_filled_lighter_than_a_pick_and_still_over_a_pointed_one_and_lets_the_glass_show_through() {
+    // The order of the three is the request (a lighter active fill), not a number: the pointer's wash, then the tab in front, then what a pick is everywhere else.
+    use crate::theme::{HOVER_STEP, selected_step};
+    for look in [Appearance::Light, Appearance::Dark] {
+        let step = design::picked_tab_step(look);
+        assert!(HOVER_STEP < step && step < selected_step(look), "{look:?}: a tab in front of {step} is not between {HOVER_STEP} and {}", selected_step(look));
+    }
+    // A wash in every scheme, the dark Glass ones included: a solid fill stood out of the list as a block there.
+    for scheme in crate::theme::schemes::all() {
+        let theme = Theme::from_scheme(scheme);
+        assert!(design::picked_tab(&theme).a < 1.0, "{}: the tab in front is a solid fill", scheme.id);
+    }
 }

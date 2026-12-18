@@ -46,9 +46,6 @@ pub const CLOSE: Key = Key { keys: ESC, word: tr_const!("close") };
 pub const BACK: Key = Key { keys: ESC, word: tr_const!("back") };
 /// What Enter does while files are picked for the next message: it is not `take`, it puts the file's name in the field.
 pub const ADD_TO_PROMPT: Key = Key { keys: ENTER, word: tr_const!("add to prompt") };
-/// What Escape does on the rail's card: it takes back an answer that is held, and dismisses a send that failed (the card's other keys are caps on the things they press, `rail_ui/keycaps.rs`).
-pub const TAKE_BACK: Key = Key { keys: ESC, word: tr_const!("take it back") };
-pub const DISMISS: Key = Key { keys: ESC, word: tr_const!("dismiss") };
 
 /// The keys of the completions under a terminal's cursor.
 pub const COMPLETIONS: &[Key] = &[CHOOSE, TAKE, CLOSE];

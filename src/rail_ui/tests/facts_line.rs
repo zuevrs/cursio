@@ -6,6 +6,7 @@
 //! MENDED to the new fact (design58_rail_modern_look, his A885): the line is a row of chips (`rail::CHIPS` high, `rail_ui::chips`), and the arrow is `Open`, a button with its word in the foot.
 //! MENDED to the new fact (build_rail_card_inside_one_look, his A992a): the facts are ONE quiet line of `rail::FACTS` (the second line of a card), not four chips, and `Open` is the
 //! quiet picture of `agent_row::action_button` in the foot (its word is its tip).
+//! MENDED to the new fact (the one-line head): the facts stand in the head's own line after the name, and `Open` is a press on that part of the head.
 
 use super::*;
 
@@ -23,15 +24,8 @@ fn thread() -> Agent {
     .with_last_reply(format!("{}\nand the second line of the answer", "Why did the build go to therapy? ".repeat(4)))
 }
 
-/// What the card draws, top to bottom: the named parts that stand one under another (the arrow and the send stand inside the reply field).
-fn y_order(seen: &Seen, names: &[&'static str]) -> Vec<&'static str> {
-    let mut named: Vec<(&'static str, f32)> = names.iter().map(|name| (*name, seen.of(name)[1])).collect();
-    named.sort_by(|one, other| one.1.total_cmp(&other.1));
-    named.into_iter().map(|(name, _)| name).collect()
-}
-
 #[gpui_kit::test]
-fn the_card_reads_head_then_one_line_of_facts_then_the_words_then_the_reply_and_has_no_cost_chip(cx: &mut gpui_kit::TestAppContext) {
+fn the_card_reads_the_head_with_its_facts_in_the_line_then_the_words_then_the_reply_and_has_no_cost_chip(cx: &mut gpui_kit::TestAppContext) {
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let card = plain_card(thread());
@@ -50,10 +44,10 @@ fn the_card_reads_head_then_one_line_of_facts_then_the_words_then_the_reply_and_
             .expect("a window");
         handle
     });
-    // What the body is made of: what it was asked and what it said, and the row of the details, which holds the model and the cost; no strip of limits, which is where the cost sat, and
-    // no facts, which the head has. MENDED to the new fact (the card that is about the answer): the body ended at what it said, and the model and the cost were in the head's line.
+    // What the body is made of: what it was asked and what it said, and nothing for the details, which hold the model and the cost and stand in the overflow of the head while it is open; no
+    // strip of limits, which is where the cost sat, and no facts, which the head has. MENDED to the new fact (the one-line head): the body ended in a row that opens the details.
     let blocks = rail::blocks_of(&card, rail::limits_told(&card.agent));
-    assert_eq!(blocks.iter().map(Block::name).collect::<Vec<_>>(), ["task", "said", "details"]);
+    assert_eq!(blocks.iter().map(Block::name).collect::<Vec<_>>(), ["task", "said"]);
     assert_eq!(rail::facts_line(&card.agent).unwrap().text(), "Home \u{b7} 2m \u{b7} deepseek-official \u{b7} high \u{b7} $0.20");
     assert_eq!(rail::place_line(&card.agent).unwrap().text(), "Home \u{b7} 2m");
     cx.update_window(handle, |_, window, cx| {
@@ -67,28 +61,21 @@ fn the_card_reads_head_then_one_line_of_facts_then_the_words_then_the_reply_and_
         );
         // The chip is gone, and so is the old line of the model that stood over what it was asked.
         assert!(!seen.has("rail-card-cost") && !seen.has("rail-card-how"), "drawn: {:?}", seen.0.keys().collect::<Vec<_>>());
-        // The cost is not in the line under the head: it is a line of the details, behind the row that opens them. MENDED to the new fact (the card that is about the answer): it was the
-        // fact that ended that line (before it, the last of four chips).
+        // The cost is not in the head's line: it is a line of the details, in the overflow that the head's button opens. MENDED to the new fact (the card that is about the answer): it was the
+        // fact that ended the line under the head (before it, the last of four chips).
         assert!(!seen.has("rail-card-facts-cost") && seen.has("rail-card-details"), "drawn: {:?}", seen.0.keys().collect::<Vec<_>>());
-        // The order from the top: the head, the facts, the words, the reply field.
-        assert_eq!(
-            y_order(&seen, &["rail-reply", "rail-card-facts", "rail-card-title", "rail-card-last-reply"]),
-            ["rail-card-title", "rail-card-facts", "rail-card-last-reply", "rail-reply"]
-        );
-        // The facts are ONE line (MENDED to the new fact, build_rail_card_inside_one_look: a line of `FACTS`, the second line of a card, where there was a row of chips), a gap under
-        // the head's line, as wide as the card's inside.
-        let (said, facts, reply, surface) = (seen.of("rail-card-last-reply"), seen.of("rail-card-facts"), seen.of("rail-reply"), seen.of("rail-card"));
-        assert!(is(facts[3], rail::FACTS), "{facts:?}");
-        assert!(is(facts[1] - surface[1], INSET + rail::HEAD_ROW + rail::HEAD_GAP), "{surface:?} then {facts:?}");
-        assert!(is(facts[2], f64::from(surface[2]) - INSET * 2.0), "{facts:?}");
-        assert!(bottom(facts) <= said[1] + 1.0 && bottom(said) <= reply[1] + 1.0, "{facts:?} over {said:?} over {reply:?}");
+        // The head's line has the name and then the facts after it, on the one line; under it the words, then the reply field.
+        // MENDED to the new fact (the one-line head): the facts were a line of their own under the name.
+        let (title, facts, said, reply) = (seen.of("rail-card-title"), seen.of("rail-card-facts"), seen.of("rail-card-last-reply"), seen.of("rail-reply"));
+        assert!(right(title) <= facts[0] + 1.0, "the facts follow the name: {title:?} then {facts:?}");
+        assert!(is(title[1] + title[3] / 2.0 - (facts[1] + facts[3] / 2.0), 0.0), "on the one line: {title:?} and {facts:?}");
+        assert!(bottom(title) <= said[1] + 1.0 && bottom(facts) <= said[1] + 1.0 && bottom(said) <= reply[1] + 1.0, "{title:?} over {said:?} over {reply:?}");
         // The answer takes the rows it was counted for and no more, though its text was cut once already.
         assert!(is(said[3], rail::LINE * rail::lines_of(&card.agent.last_reply_lines().join("\n"), rail::SAID_LINES) as f64), "{said:?}");
-        // The button is named for what it opens. MENDED to the new fact (design21_rail_card_calm, design58_rail_modern_look, then build_rail_card_inside_one_look): the field has ONE
-        // thing inside it, the send, and `Open` is the quiet picture of a row's button (`agent_row::BUTTON` across, its words are its tip) in the foot UNDER the field.
+        // The press on the head is named for what it opens, and the second name is the same box.
         let (open, named) = (seen.of("rail-open"), seen.of("rail-open-thread"));
-        assert_eq!(open, named, "the second name is the button's own box");
-        assert!(open[1] >= bottom(reply) + rail::FOOT_GAP as f32 - 1.0 && is(open[3], f64::from(crate::agent_row::BUTTON)), "{open:?} under {reply:?}");
+        assert_eq!(open, named, "the second name is the same box");
+        assert!(bottom(open) <= said[1] + 1.0, "it is the head's: {open:?} over {said:?}");
     })
     .unwrap();
     rail::clear_slot_controls();

@@ -67,6 +67,9 @@ pub struct Last {
     pub at: Option<u64>,
 }
 
+/// How long after they were said the last words of an agent are still the preview of its row: a day, in seconds.
+pub const PREVIEW_STALE: u64 = 24 * 60 * 60;
+
 /// Everything a tab says of itself. A fact that is not known is `None` or empty, and is not shown.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
@@ -85,6 +88,16 @@ pub struct Facts {
 impl Facts {
     pub fn is_empty(&self) -> bool {
         self.branch.is_none() && self.ports.is_empty() && self.pr.is_none() && self.last.is_none() && self.state.is_none()
+    }
+
+    /// The facts as a row's preview reads them at `now` (Unix seconds): the last words are left out once they were said more than a day ago (`PREVIEW_STALE`), because a row
+    /// says what its tab is at and a day-old answer says what it was. Words with no time (`Last::at` is none: they were there when the window began) are kept, since nothing
+    /// says they are old. The card keeps every answer, with how long ago it was said.
+    pub fn fresh(&self, now: u64) -> std::borrow::Cow<'_, Facts> {
+        match &self.last {
+            Some(last) if last.at.is_some_and(|at| now.saturating_sub(at) > PREVIEW_STALE) => std::borrow::Cow::Owned(Facts { last: None, ..self.clone() }),
+            _ => std::borrow::Cow::Borrowed(self),
+        }
     }
 
     /// What is left of it when only the facts in `shown` are wanted.
@@ -365,10 +378,17 @@ fn length(pieces: &[Piece]) -> usize {
 }
 
 /// The facts of a tab in one line that is at most `room` characters long, calm but for the dirty dot and a failing pull
-/// request: `fix-login ●3 ↑1 · :3000 · "Done: tests pass"`. What has to give does so in an order: the last message is
+/// request: `fix-login ●3 ↑1 · :3000 · Done: tests pass`. What has to give does so in an order: the last message is
 /// cut, and left out when what is left of it is not worth a line; then the ports, then the pull request; the name of
-/// the branch is cut in the middle last. Nothing known (or nothing wanted) is an empty line.
+/// the branch is cut in the middle last. Nothing known (or nothing wanted) is an empty line. The last message is said as it
+/// was said: no quotes of ours go round it, so that a quote in it is the speaker's and nothing else is.
 pub fn line(facts: &Facts, shown: Shown, room: usize) -> Vec<Piece> {
+    line_by(facts, shown, room, false)
+}
+
+/// `line` for the row of a stack of panes (`by`): the last message is told as the pane that said it said it (`dsh · Done: tests pass`), since a stack has more than one agent in it and the
+/// words under its name are the latest of any of them. A message that has no one to say it (`Last::who` is empty) stands alone, as it does for a tab of one pane (`by` false).
+pub fn line_by(facts: &Facts, shown: Shown, room: usize, by: bool) -> Vec<Piece> {
     let facts = facts.only(shown);
     let branch = |room: usize| -> Option<Vec<Piece>> {
         let branch = facts.branch.as_ref()?;
@@ -410,13 +430,15 @@ pub fn line(facts: &Facts, shown: Shown, room: usize) -> Vec<Piece> {
     for (keep_ports, keep_pr) in [(true, true), (false, true), (false, false)] {
         let mut parts = fixed(keep_ports, keep_pr);
         let spent = used(&parts);
-        if let Some(last) = &facts.last {
+        if let Some(last) = facts.last.as_ref().filter(|last| !last.text.trim().is_empty()) {
             let left = room.saturating_sub(spent + if parts.is_empty() { 0 } else { sep });
-            // Two quotes go round it. A few words are worth the line when all of them fit; a cut one needs room for a dozen
+            // The words go in as they were said, after the name of who said them for a stack. A few words are worth the line when all of them fit; a cut one needs room for a dozen
             // characters to say something.
-            let whole = last.text.chars().count() + 2 <= left;
-            if left >= LEAST_LAST + 2 || whole || (spent == 0 && left >= 3) {
-                parts.push(vec![Piece::calm(format!("\"{}\"", cut_chars(&last.text, left - 2)))]);
+            let lead = if by && !last.who.trim().is_empty() { format!("{}{SEP}", last.who.trim()) } else { String::new() };
+            let lead_len = lead.chars().count();
+            let whole = lead_len + last.text.chars().count() <= left;
+            if left >= lead_len + LEAST_LAST || whole || (spent == 0 && left > lead_len) {
+                parts.push(vec![Piece::calm(format!("{lead}{}", cut_chars(&last.text, left - lead_len)))]);
                 return say(parts);
             }
         }
@@ -564,7 +586,7 @@ pub fn card_with(facts: &Facts, now: u64, family: &[&str]) -> Vec<Row> {
             None => (last.text.as_str(), last.who.as_str()),
         };
         if !text.is_empty() && !said_above(text) {
-            let mut said = row("Last", format!("\"{text}\""), Tone::Calm);
+            let mut said = row("Last", text, Tone::Calm);
             // Words of the Manager that name one of its helpers are about that helper (`omp` said of `Antigravity` that it waits for input): the label's line says it, after who said it.
             let about = if note.is_none() { about_helper(text, who, family) } else { None };
             said.by = [
@@ -1672,6 +1694,8 @@ mod lead_in_tests;
 #[cfg(test)]
 mod changes_words_tests;
 #[cfg(test)]
+mod said_by_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1742,8 +1766,9 @@ mod tests {
     fn a_line_has_the_facts_that_are_wanted_in_the_order_they_matter() {
         let all = facts("fix-login", 3, &[3000], Some("Done: tests pass"));
         let wide = |shown| plain(&line(&all, shown, 80));
-        assert_eq!(wide(Shown::all()), "fix-login \u{25cf}3 \u{b7} :3000 \u{b7} \"Done: tests pass\"");
-        assert_eq!(wide(Shown::default()), "fix-login \u{25cf}3 \u{b7} \"Done: tests pass\"");
+        // The last message goes in as it was said: no quotes of ours round it (A1572).
+        assert_eq!(wide(Shown::all()), "fix-login \u{25cf}3 \u{b7} :3000 \u{b7} Done: tests pass");
+        assert_eq!(wide(Shown::default()), "fix-login \u{25cf}3 \u{b7} Done: tests pass");
         assert_eq!(wide(Shown::none().with(Fact::Ports, true)), ":3000");
         assert_eq!(wide(Shown::none()), "");
         assert_eq!(plain(&line(&Facts::default(), Shown::all(), 80)), "");
@@ -1756,20 +1781,20 @@ mod tests {
     fn what_does_not_fit_gives_way_the_last_message_first() {
         let all = facts("fix-login", 3, &[3000, 5173], Some("Done: all of the tests pass now"));
         let full = plain(&line(&all, Shown::all(), 100));
-        assert!(full.ends_with("\"Done: all of the tests pass now\""), "{full}");
-        // Cut, with its quotes kept.
+        assert!(full.ends_with(" Done: all of the tests pass now"), "{full}");
+        // Cut, and with no quotes of ours to keep the two characters they took are the words' own.
         let cut = plain(&line(&all, Shown::all(), 46));
-        assert_eq!(cut, "fix-login \u{25cf}3 \u{b7} :3000 :5173 \u{b7} \"Done: all of t\u{2026}\"");
+        assert_eq!(cut, "fix-login \u{25cf}3 \u{b7} :3000 :5173 \u{b7} Done: all of the\u{2026}");
         assert_eq!(cut.chars().count(), 46);
-        // Not worth a line (less than a dozen characters between its quotes): gone, and the rest stays.
+        // Not worth a line (less than a dozen characters of it): gone, and the rest stays.
         let none = plain(&line(&all, Shown::all(), 40));
         assert_eq!(none, "fix-login \u{25cf}3 \u{b7} :3000 :5173");
         let none = plain(&line(&all, Shown::all(), 30));
         assert_eq!(none, "fix-login \u{25cf}3 \u{b7} :3000 :5173");
         // A few words that fit whole are kept, though a dozen characters of room were not left.
         let short = facts("fix-login", 2, &[], Some("All set."));
-        assert_eq!(plain(&line(&short, Shown::default(), 25)), "fix-login \u{25cf}2 \u{b7} \"All set.\"");
-        assert_eq!(plain(&line(&short, Shown::default(), 24)), "fix-login \u{25cf}2", "one short of it: gone, not cut to a stub");
+        assert_eq!(plain(&line(&short, Shown::default(), 23)), "fix-login \u{25cf}2 \u{b7} All set.");
+        assert_eq!(plain(&line(&short, Shown::default(), 22)), "fix-login \u{25cf}2", "one short of it: gone, not cut to a stub");
         // Then the ports.
         assert_eq!(plain(&line(&all, Shown::all(), 22)), "fix-login \u{25cf}3");
         // Last, the name, cut in the middle.
@@ -1819,7 +1844,7 @@ mod tests {
         assert_eq!(
             said,
             vec![
-                ("Last", "\"Done: tests pass\" (claude, 3m ago)"),
+                ("Last", "Done: tests pass (claude, 3m ago)"),
                 ("Branch", "fix-login"),
                 ("Changes", "3 files changed"),
                 ("Remote", "2 ahead, 1 behind"),
@@ -1837,9 +1862,9 @@ mod tests {
         assert!(card(&Facts::default(), 0).is_empty());
         // Who said it, and when, only as far as it is known.
         let said = |who: &str, at| card(&Facts { last: Some(Last { text: "ok".into(), who: who.into(), at }), ..Facts::default() }, 7_300)[0].plain();
-        assert_eq!(said("", None), "\"ok\"");
-        assert_eq!(said("codex", None), "\"ok\" (codex)");
-        assert_eq!(said("", Some(100)), "\"ok\" (2h ago)");
+        assert_eq!(said("", None), "ok");
+        assert_eq!(said("codex", None), "ok (codex)");
+        assert_eq!(said("", Some(100)), "ok (2h ago)");
     }
 
     #[test]

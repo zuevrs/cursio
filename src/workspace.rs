@@ -1202,6 +1202,9 @@ mod list_front_mark_tests;
 // The quiet `+N` of a tab of more than three agents in the vertical list and the overview (b992).
 #[cfg(all(test, feature = "offscreen"))]
 mod stack_count_tests;
+// Nothing of the list at the side moves under the pointer, across its controls or when it leaves, and the titles of single and stacked tabs begin at one place (A1572).
+#[cfg(all(test, feature = "offscreen"))]
+mod sidebar_still_tests;
 // One rule for the colour of a tab and the first line of a row, whichever way the eye is (`build201_tabs_calm` t1, A666).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_one_rule_tests;
