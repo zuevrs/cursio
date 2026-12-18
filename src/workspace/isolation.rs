@@ -567,12 +567,15 @@ impl Workspace {
             self.notice_asking(tr_f!("The worktree {} is made, and {who} could not be started in it", plan.name, who = who), notice::Action::RemoveWorktree(made.path.clone()), window, cx);
             return;
         };
+        // What the person wrote in the field after the message was pressed (a making that was held leaves the field theirs) is no part of the message: it is asked here, while the pane is the one that
+        // has it, and stands in the field of the Thread that goes on (`first_message_goes_on`).
+        let kept = self.panes.get(&id).and_then(|pane| pane.chat.clone()).and_then(|chat| chat.read(cx).written_since_press(cx));
         // The pane that was left lets go of the draft it saved as it went (`replace_chat_in_pane`): the words of the first message went on with the Thread.
         let Some(new) = self.replace_chat_in_pane(id, &command, Some(made.path.clone()), who, &[], String::new(), None, None, window, cx) else { return };
         // The Thread is in the worktree now: its first message waits for the agent there, and the room is behind it (the choice of this pane is spent).
         self.isolation.panes.remove(&new);
         if let Some(chat) = self.panes.get(&new).and_then(|pane| pane.chat.clone()) {
-            chat.update(cx, |chat, cx| chat.first_message_goes_on(said, files, window, cx));
+            chat.update(cx, |chat, cx| chat.first_message_goes_on(said, files, kept, window, cx));
         }
         let found = self.find_project(&made.path, crate::procinfo::home().as_deref());
         if let Some(pane) = self.panes.get_mut(&new) {

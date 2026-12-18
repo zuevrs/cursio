@@ -2076,6 +2076,9 @@ pub struct ChatView {
     held: Vec<held::Held>,
     /// What was in the composer right before `revert_to_here` replaced it, so the new view's composer keeps `cmd-z` undo history.
     prior_draft: Option<String>,
+    /// The words in the field when the first message of this Thread was pressed with a Worktree to be made (`isolation_takes`). The field keeps them while the Worktree is made or held and is the
+    /// person's meanwhile: what it holds when the Thread goes on, if that is not these words, was written after the press (`written_since_press`).
+    first_pressed: Option<String>,
     pub(super) render_summary: RenderSummary,
     /// What the bar under the field left behind its overflow when it was last drawn (see `slots`): the menu of the overflow lists that.
     behind: slots::Behind,
@@ -2938,6 +2941,7 @@ impl ChatView {
             letters_by_hand: false,
             held: Vec::new(),
             prior_draft: None,
+            first_pressed: None,
             render_summary,
             behind: Default::default(),
             row: Default::default(),

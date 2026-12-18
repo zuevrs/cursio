@@ -1576,7 +1576,7 @@ impl ChatView {
         // What goes on, to the worktree's Thread or to the agent that is up, keeps the indent of its first line of words (`with_indent`); the gates above read the words alone.
         let typed = with_indent(&raw);
         let text = with_indent(&told.text);
-        if self.isolation_takes(&text, &told.files, cx) {
+        if self.isolation_takes(&text, &raw, &told.files, cx) {
             return;
         }
         // What waits for the agent to come up is in the strip and not in the conversation, as what waits for a turn is; but for the first message of

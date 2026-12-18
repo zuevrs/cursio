@@ -556,26 +556,48 @@ impl ChatView {
     /// without measuring them, and the program drops what is too long and tells nobody, so the person would be left with a worktree and no message. The words
     /// and the files stay in the field and the choice of the worktree stays, and the Thread says why with the line that every other door says
     /// (`NotSentTooLong`), as a quiet note: a red one ends the room and the chip with it, and the cut words would then go to the agent in the folder itself.
-    pub(super) fn isolation_takes(&mut self, text: &str, files: &[String], cx: &mut Context<Self>) -> bool {
+    /// `raw` is what the field held at the press, which is kept to tell later what was written in it after (`written_since_press`).
+    pub(super) fn isolation_takes(&mut self, text: &str, raw: &str, files: &[String], cx: &mut Context<Self>) -> bool {
         let Some(isolation) = self.isolation_now(cx).filter(|isolation| isolation.worktree) else { return false };
         if isolation.making.is_none() {
             if first_message_too_long(text, files) {
                 self.quiet_once(Reason::NotSentTooLong.at(Spot::Note), cx);
             } else {
+                self.first_pressed = Some(raw.to_string());
                 cx.emit(ChatEvent::Isolation(Choice::Make { words: text.to_string(), files: files.to_vec() }));
             }
         }
         true
     }
 
+    /// What the person wrote in the field after the first message was pressed with a worktree to be made. The words stay in the field while the worktree is made, and while a step that did not
+    /// end well holds the making (`halt`), and the field is the person's meanwhile: a change made there is no part of the message that waits to go on. None where nothing was changed, and where
+    /// the field was emptied.
+    pub(crate) fn written_since_press(&self, cx: &App) -> Option<String> {
+        let pressed = self.first_pressed.as_deref()?;
+        let now = self.composer.read(cx).value().to_string();
+        (now != pressed && !now.trim().is_empty()).then_some(now)
+    }
+
     /// The worktree is there and the Thread goes on in it, in this pane's place (`Workspace::replace_chat_in_pane`): the first message waits here as one that
     /// is held, which is carried with the rest of the view and told to the agent when it is up, and the field and what was attached to it are empty, so that
-    /// the new Thread is not given them twice.
-    pub(crate) fn first_message_goes_on(&mut self, words: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+    /// the new Thread is not given them twice. What the person wrote in the field after the press (`kept`, from `written_since_press` of the Thread that was left) was not part of the message:
+    /// it is theirs still, and the field of this Thread holds it.
+    pub(crate) fn first_message_goes_on(&mut self, words: String, files: Vec<String>, kept: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.recall.push(&words, &files);
         self.hold(words, files);
         self.files.clear();
         self.path_offers.clear();
         self.clear_field(window, cx);
+        if let Some(kept) = kept {
+            self.composer.update(cx, |input, cx| {
+                input.set_value(kept.clone(), window, cx);
+                input.set_cursor_position(end_of(&kept), window, cx);
+            });
+            self.empty = kept.trim().is_empty();
+            self.draft_edited = true;
+            self.draft_save_now(cx);
+            cx.notify();
+        }
     }
 }
