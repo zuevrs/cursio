@@ -522,7 +522,7 @@ fn only_the_words_of_a_decision_reach_a_request_and_nothing_that_came_with_them(
 }
 
 #[test]
-fn decisions_that_cannot_be_read_stop_a_hand_off_where_nothing_kept_does_not() {
+fn decisions_that_cannot_be_read_stop_the_hand_off_of_a_project_that_has_a_helper_and_of_no_other() {
     let h = helpers("unreadable");
     let ask = ask_for(&h.app, "work");
     assert_eq!(h.keeper.read(&ask), Ok(Vec::new()), "nothing was ever kept: nothing is told, and the hand-off is what it always was");
@@ -542,8 +542,13 @@ fn decisions_that_cannot_be_read_stop_a_hand_off_where_nothing_kept_does_not() {
     let picked = pick(h.keeper.read(&ask), &ask, &BTreeSet::new());
     assert_eq!((picked.section(), picked.unread().is_some()), (None, true));
     assert!(picked.key().starts_with("unread:"), "{}", picked.key());
-    assert!(h.keeper.read(&ask_for(&h.other_app, "work")).is_err(), "it is not known that another Project has none");
+    assert!(h.keeper.read(&ask_for(&h.other_app, "work")).is_err(), "it is not known that another Project's helper kept none");
     assert!(std::fs::read_to_string(&h.memory_file).unwrap().contains("99"), "and the file is left as it is");
+
+    // A Project that has no helper of its own has no words in it to lose, and what cannot be read there stops nothing.
+    assert_eq!(h.keeper.read(&ask_for(&project("/work/no-helper"), "work")), Ok(Vec::new()));
+    h.store.archive(&h.project_mira, h.revision_of(&h.project_mira)).unwrap();
+    assert_eq!(h.keeper.read(&ask), Ok(Vec::new()), "nor does it where the helper is put away: nothing of it is told while it is");
 }
 
 #[test]
