@@ -5,17 +5,22 @@
 //! one (`engine`), which is how a call to stop is made to hold (the engine's own does not stop it). No new crate is built for either: the app, the headless server and a baseline install carry no
 //! model and no engine code, and a build with no model on the disk asks nothing of the network.
 //!
-//! The program is staged for a kind of computer when `program` gives its row: the file's name, size and SHA-256. Nothing is staged yet. A row is made from the build that is shipped, by the person
+//! The program is staged for a kind of computer when `row` has its row: the file's name, size and SHA-256. Nothing is staged yet. A row is made from the build that is shipped, by the person
 //! who stages it:
 //! 1. build `transcribe-cli` at `RUNTIME.commit` by the recipe of that kind of computer in `tools/speech_compare/pins.json` (`engine.build`);
 //! 2. put the file in the folder `speech` beside the program of Cursio (`program_path`), with the licence texts of the engine, of ggml, of miniz and of Silero VAD in the resources (`NOTICES.md` names them);
 //!    for a Mac, `release/speech_package.sh` does this step for an app that a person builds for themselves (`CURSIO_SPEECH_PROGRAM`), and only for the program that `pins.json` approves;
-//! 3. write its size and SHA-256 in the row, and nothing else changes: the offer turns on for the languages of `catalogue::MEASURED` where the system has a gap.
+//! 3. write its size and SHA-256 in the row (`row`), and nothing else changes: the offer turns on for the languages of `catalogue::MEASURED` where the system has a gap.
+//!
+//! A row is never read by itself. `program` gives it for a system, and for no system that is older than the program was linked for or whose version is not known (`program_minimum_system`; `pins.json`
+//! says it as `engine.checked_on_macos.minimum_system`, and `release/speech_package.sh` holds it to the program itself). A system does not refuse a program for being too new for it, so this is the
+//! only thing that keeps the program of a Mac from being started on macOS 15, and a row that is written for a Mac is out of reach there with nothing else to remember.
 //!
 //! A test reads `tools/speech_compare/pins.json` and fails when the model or the commit here is not the one that the comparison tools measured.
 
 use super::catalogue::Platform;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// The model that is downloaded: one file, in GGUF, quantized to eight bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,11 +96,76 @@ pub struct Program {
     pub sha256: &'static str,
 }
 
-/// The program staged for `platform`: none where nobody has built it from `RUNTIME.commit` for that kind of computer and written down what came out. Nothing is staged yet; see the top of the file.
-pub const fn program(platform: Platform) -> Option<Program> {
+/// A version of the system, the first two numbers of `26.5.1`: what a program can be started on does not change with the patch number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SystemVersion {
+    pub major: u32,
+    pub minor: u32,
+}
+
+impl SystemVersion {
+    pub const fn new(major: u32, minor: u32) -> SystemVersion {
+        SystemVersion { major, minor }
+    }
+
+    /// The version that a system says of itself (`15.6`, `26.5.1`): two or three numbers with dots between them, and nothing else. A text that is anything but that (empty, `26`, `26.x`, one with a
+    /// space or a sign in it, four numbers) is not a version, and a system that says it is a system that is not known.
+    pub fn parse(text: &str) -> Option<SystemVersion> {
+        let mut parts = text.split('.');
+        let major = number(parts.next()?)?;
+        let minor = number(parts.next()?)?;
+        let patch_is_a_number = parts.next().is_none_or(|patch| number(patch).is_some());
+        (patch_is_a_number && parts.next().is_none()).then_some(SystemVersion::new(major, minor))
+    }
+}
+
+/// A number of a version: ascii digits only, so that no sign, space or digit of another script passes, and nine at most, so that none overflows.
+fn number(part: &str) -> Option<u32> {
+    if part.is_empty() || part.len() > 9 || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    part.parse().ok()
+}
+
+/// The oldest system that the program of `platform` may be started on: the one it was linked for (the `minos` of the program), which `pins.json` has as `engine.checked_on_macos.minimum_system` and the
+/// packaging script holds to the program itself. A Mac does not refuse a program whose `minos` is newer than itself (a stand-in that said `minos 99.0` ran on macOS 26), and the program of a Mac was
+/// tried on macOS 26.5.1 only, so this is what keeps it from being started on macOS 15. None where no limit is pinned: the program of a Windows PC is not asked for its system.
+pub const fn program_minimum_system(platform: Platform) -> Option<SystemVersion> {
+    match platform {
+        Platform::MacArm => Some(SystemVersion::new(26, 0)),
+        Platform::WindowsX64 | Platform::Other => None,
+    }
+}
+
+/// Whether the program of `platform` may be started on a system of this version, `None` where the system did not say. Where a limit is pinned, an older system and a system that is not known both say
+/// no; where none is, any system says yes.
+pub fn system_allows(platform: Platform, system: Option<SystemVersion>) -> bool {
+    program_minimum_system(platform).is_none_or(|minimum| system.is_some_and(|version| version >= minimum))
+}
+
+/// The version of the system that runs Cursio, asked of the kernel once: none where it cannot be read, and on a computer that is not a Mac.
+pub fn this_system() -> Option<SystemVersion> {
+    static HERE: OnceLock<Option<SystemVersion>> = OnceLock::new();
+    *HERE.get_or_init(|| crate::version_info::system_version().and_then(|text| SystemVersion::parse(&text)))
+}
+
+/// The rows: the program built for one kind of computer, as it stands once it is staged. None where nobody has built it from `RUNTIME.commit` for that kind of computer and written down what came out.
+/// Nothing is staged yet; see the top of the file. It is private so that no look at the program can leave the system out: `program` is what the rest of the app asks.
+const fn row(platform: Platform) -> Option<Program> {
     match platform {
         Platform::WindowsX64 | Platform::MacArm | Platform::Other => None,
     }
+}
+
+/// The program staged for `platform` that may be used on `system` (`None` where the version of the system could not be told): the row, unless the system is older than the program was linked for or is
+/// not known. The looks at the program (`ready::look_program`, `engine::Setup::staged`) ask it with the system that runs Cursio, `this_system`.
+pub fn program(platform: Platform, system: Option<SystemVersion>) -> Option<Program> {
+    gate(platform, system, row(platform))
+}
+
+/// A row, given to the system that asks: the row where `system_allows`, and nothing where it does not.
+fn gate(platform: Platform, system: Option<SystemVersion>, staged_row: Option<Program>) -> Option<Program> {
+    staged_row.filter(|_| system_allows(platform, system))
 }
 
 /// What the program is called on a kind of computer, staged or not: where it is looked for, and what the hand-over names.
@@ -122,9 +192,9 @@ pub fn is_digest(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Whether the program is staged for `platform`.
-pub fn staged(platform: Platform) -> bool {
-    program(platform).is_some()
+/// Whether the program is staged for `platform` and may be used on `system`.
+pub fn staged(platform: Platform, system: Option<SystemVersion>) -> bool {
+    program(platform, system).is_some()
 }
 
 /// The hosts that the model's address may lead to, exactly or by a subdomain: the repository's own host and the hosts that it hands its files to. An address on any other host is not followed, and
@@ -193,7 +263,7 @@ mod tests {
     #[test]
     fn a_staged_program_has_a_real_digest_and_a_name_that_its_kind_of_computer_runs() {
         for platform in [Platform::MacArm, Platform::WindowsX64, Platform::Other] {
-            match (program(platform), program_file(platform)) {
+            match (row(platform), program_file(platform)) {
                 (Some(staged), Some(file)) => {
                     assert!(is_digest(staged.sha256), "{platform:?}");
                     assert!(staged.bytes > 100_000, "{platform:?}: a program that small is not the engine");
@@ -209,8 +279,10 @@ mod tests {
 
     #[test]
     fn nothing_is_staged_for_a_kind_of_computer_that_nobody_built_for() {
-        assert!(!staged(Platform::Other));
-        assert_eq!(program(Platform::Other), None);
+        for system in [None, Some(SystemVersion::new(15, 6)), Some(SystemVersion::new(26, 5))] {
+            assert!(!staged(Platform::Other, system), "{system:?}");
+            assert_eq!(program(Platform::Other, system), None, "{system:?}");
+        }
     }
 
     #[test]
@@ -232,7 +304,7 @@ mod tests {
         assert!(script.contains("\"$app/Contents/MacOS/$folder_name\""), "the script does not put the folder beside the program of the app (the folder of `current_exe`)");
     }
 
-    /// The program that `release/speech_package.sh` approves for a Mac is written in `pins.json` with a real digest, and a row of `program` for the Mac, once someone writes one, is that very
+    /// The program that `release/speech_package.sh` approves for a Mac is written in `pins.json` with a real digest, and the row of the Mac, once someone writes one, is that very
     /// program: the offer would otherwise be turned on for a program that the package never carries.
     #[test]
     fn a_row_for_the_mac_is_the_program_that_the_package_script_approves() {
@@ -240,9 +312,81 @@ mod tests {
         let approved = &tools["engine"]["checked_on_macos"];
         assert!(is_digest(approved["binary_sha256"].as_str().expect("a digest")));
         assert!(approved["binary_bytes"].as_u64().expect("a size") > 100_000);
-        if let Some(row) = program(Platform::MacArm) {
-            assert_eq!(approved["binary_bytes"].as_u64(), Some(row.bytes));
-            assert_eq!(approved["binary_sha256"].as_str(), Some(row.sha256));
+        if let Some(staged_row) = row(Platform::MacArm) {
+            assert_eq!(approved["binary_bytes"].as_u64(), Some(staged_row.bytes));
+            assert_eq!(approved["binary_sha256"].as_str(), Some(staged_row.sha256));
+        }
+    }
+
+    #[test]
+    fn a_version_of_the_system_is_two_or_three_numbers_and_nothing_else() {
+        assert_eq!(SystemVersion::parse("26.5.1"), Some(SystemVersion::new(26, 5)));
+        assert_eq!(SystemVersion::parse("15.6"), Some(SystemVersion::new(15, 6)));
+        assert_eq!(SystemVersion::parse("26.0"), Some(SystemVersion::new(26, 0)));
+        assert_eq!(SystemVersion::parse("10.16"), Some(SystemVersion::new(10, 16)), "what a Mac says in its compatibility mode is a version, and an old one");
+        // "\u{662}\u{666}.\u{660}" is 26.0 in the digits of another script, which is no version either.
+        for text in ["", "26", "26.", ".0", "26.x", "v26.0", " 26.0", "26.0 ", "26.0\n", "26.0.1.2", "-26.0", "+26.0", "26..0", "26.0.", "26,0", "\u{662}\u{666}.\u{660}", "99999999999.0", "26.0.x"] {
+            assert_eq!(SystemVersion::parse(text), None, "{text:?}");
+        }
+    }
+
+    /// macOS 15, the minimum, and newer, by the version a system would say: the program of a Mac is for macOS 26.0 and newer, and an older system, or one that did not say, never gets it.
+    #[test]
+    fn the_program_of_a_mac_is_for_macos_26_and_newer_and_for_no_system_that_is_not_known() {
+        let may = |text: &str| system_allows(Platform::MacArm, SystemVersion::parse(text));
+        for older in ["15.0", "15.6", "15.6.1", "15.99", "14.7.2", "10.16", "25.9"] {
+            assert!(!may(older), "macOS {older} is older than the program was linked for");
+        }
+        for fine in ["26.0", "26.0.1", "26.5.1", "27.0", "40.1"] {
+            assert!(may(fine), "macOS {fine} is the minimum or newer");
+        }
+        for unknown in ["", "26", "26.x", "macOS 26.0", "26.0 beta"] {
+            assert!(!may(unknown), "{unknown:?} is no version, so the system is not known");
+        }
+        assert!(!system_allows(Platform::MacArm, None), "a system that did not say is not known");
+    }
+
+    #[test]
+    fn a_program_that_has_no_pinned_limit_is_not_asked_for_the_system() {
+        for platform in [Platform::WindowsX64, Platform::Other] {
+            assert_eq!(program_minimum_system(platform), None, "{platform:?}");
+            for system in [None, Some(SystemVersion::new(10, 0)), Some(SystemVersion::new(15, 6)), Some(SystemVersion::new(26, 5))] {
+                assert!(system_allows(platform, system), "{platform:?} {system:?}: a PC is decided on its own facts, not on the version of a Mac");
+            }
+        }
+    }
+
+    /// A row that is written for a Mac is given to a system that the program was made for and to no other, whatever the row says: the gate is the same for every row that will ever be written.
+    #[test]
+    fn a_row_is_given_to_a_system_that_the_program_was_made_for_and_to_no_other() {
+        const STAGED: Program = Program { file: "transcribe-cli", bytes: 1_000_000, sha256: "0000000000000000000000000000000000000000000000000000000000000000" };
+        let at = |major, minor| Some(SystemVersion::new(major, minor));
+        for (system, given) in [(at(15, 0), false), (at(15, 6), false), (at(25, 9), false), (at(26, 0), true), (at(26, 5), true), (at(27, 0), true), (None, false)] {
+            assert_eq!(gate(Platform::MacArm, system, Some(STAGED)), given.then_some(STAGED), "the row of a Mac on {system:?}");
+            assert_eq!(gate(Platform::WindowsX64, system, Some(STAGED)), Some(STAGED), "the row of a PC on {system:?}: it is not asked");
+            assert_eq!(gate(Platform::MacArm, system, None), None, "no row, no program, whatever the system is");
+        }
+    }
+
+    /// The minimum that the app holds the program to is the one that the comparison verified (the `minos` of the approved program), and the packaging script holds the program to the same number.
+    #[test]
+    fn the_minimum_system_that_is_asked_for_is_the_one_that_pins_json_verified() {
+        let tools = tools();
+        let macos = &tools["engine"]["checked_on_macos"];
+        let said = macos["minimum_system"].as_str().expect("pins.json says the minimum system of the program of a Mac");
+        assert_eq!(SystemVersion::parse(said), program_minimum_system(Platform::MacArm), "pins.json says {said}");
+        let linked_for = macos["linked_for"].as_str().expect("pins.json says what the program was linked for");
+        assert!(linked_for.contains(&format!("minos {said}")), "the number and the words say the same: {linked_for}");
+        let script = include_str!("../../../release/speech_package.sh");
+        assert!(script.contains("engine.checked_on_macos.minimum_system"), "the packaging script holds the program to the minimum that pins.json says");
+    }
+
+    #[test]
+    fn this_system_is_a_version_on_a_mac_and_none_elsewhere() {
+        if cfg!(target_os = "macos") {
+            assert!(this_system().is_some_and(|version| version.major >= 10), "{:?}", this_system());
+        } else {
+            assert_eq!(this_system(), None);
         }
     }
 

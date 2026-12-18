@@ -15,10 +15,16 @@
 # the program: codesign takes every file under Contents/MacOS for a program to sign, and an app that has a text there is not signed at all. They are sealed as resources, in the
 # folder of the same name. Each folder holds what was looked at and no other file, and a bundle that stops leaves neither of them behind.
 #
+# The system is held as well, because macOS does not hold it: a program that says `minos 26.0` starts on an older Mac all the same (a stand-in that said 99.0 ran on macOS 26). What pins.json says at
+# `engine.checked_on_macos.minimum_system` is the oldest macOS the program may be started on, and the number that src/speech/local/pins.rs holds the app to (`program_minimum_system`; a test of
+# that file says the two are one number). The program must not say a newer one, and this Mac must have that macOS or a newer one: a Mac that is older, or that does not say (`sw_vers` fails or does
+# not say a version), is refused, because nothing is put in an app that would not start it. That the program works on an older macOS is not known and is not asked: it was tried on macOS 26.5.1 only.
+#
 # It signs nothing, installs nothing and turns nothing on: where the app looks for the program is src/speech/local/pins.rs, and the offer that uses it stays off until a row of
 # `pins::program` says so. A release does not carry it (bundle.sh stops): its signature and its notarization are not made here.
 #
-# POSIX sh and the tools macOS has: plutil, lipo, otool, strings, shasum, stat, cp. `sh release/speech_package_test.sh` shows each case with stand-in programs.
+# POSIX sh and the tools macOS has: plutil, lipo, otool, strings, shasum, stat, sw_vers, cp. `sh release/speech_package_test.sh` shows each case with stand-in programs and stand-ins for
+# the tools that sign, strip and say the version of macOS.
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -54,7 +60,43 @@ digest_of() {
     shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1
 }
 
-# check_program FILE: stops with the first thing that is wrong with FILE as the approved program. Sets release, short, program_bytes and program_sha.
+# is_version TEXT: whether TEXT is a version of macOS: two or three numbers with dots between them (26.0, 15.6.1) and nothing else, none of them of more than nine digits. It is the text that
+# src/speech/local/pins.rs (`SystemVersion::parse`) takes for a version, so that a version is the same thing here and in the app.
+is_version() {
+    case "$1" in
+        '' | *[!0-9.]* | .* | *. | *..* | *[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*) return 1 ;;
+        *.*.*.*) return 1 ;;
+        *.*) return 0 ;;
+    esac
+    return 1
+}
+
+# version_at_least A B: whether the version A is the version B or a newer one, by the first two numbers of each: a patch number never decides. Both are versions (`is_version`).
+version_at_least() {
+    a_major=${1%%.*}
+    a_rest=${1#*.}
+    a_minor=${a_rest%%.*}
+    b_major=${2%%.*}
+    b_rest=${2#*.}
+    b_minor=${b_rest%%.*}
+    [ "$a_major" -gt "$b_major" ] || { [ "$a_major" -eq "$b_major" ] && [ "$a_minor" -ge "$b_minor" ]; }
+}
+
+# minos_of FILE: the oldest macOS that FILE says it was linked for (the `minos` of its build version), nothing where it says none. FILE is read and never run.
+minos_of() {
+    otool -l "$1" 2>/dev/null | awk '/LC_BUILD_VERSION/{f=1} f&&$1=="minos"{print $2; exit}'
+}
+
+# this_mac_version: the macOS of this Mac, from sw_vers, and a failure where it does not say or does not say a version. SYSTEM_VERSION_COMPAT=0, so that a shell that was started in the
+# compatibility mode (it says 10.16 for every macOS from 11 on) does not make macOS 26 an old one.
+this_mac_version() {
+    version=$(SYSTEM_VERSION_COMPAT=0 sw_vers -productVersion 2>/dev/null) || return 1
+    is_version "$version" || return 1
+    echo "$version"
+}
+
+# check_program FILE: stops with the first thing that is wrong with FILE as the approved program, or with this Mac as the place to put it in an app. Sets release, short, program_bytes,
+# program_sha, minimum (the oldest macOS that pins.json holds the program to), minos (what the program says) and this_mac.
 check_program() {
     file=$1
     [ -n "$file" ] || refuse "no program is named"
@@ -77,10 +119,17 @@ check_program() {
     for word in "$release" "$short"; do
         strings -a "$file" 2>/dev/null | grep -q -x -F -- "$word" || refuse "$file does not say release $release of commit $short: it is not the build that was approved"
     done
+    minimum=$(pin engine.checked_on_macos.minimum_system) || exit 1
+    is_version "$minimum" || refuse "tools/speech_compare/pins.json has no version at engine.checked_on_macos.minimum_system"
+    minos=$(minos_of "$file")
+    is_version "$minos" || refuse "$file does not say which macOS it was linked for, so the oldest system that it may be started on is not known"
+    version_at_least "$minimum" "$minos" || refuse "$file was linked for macOS $minos or newer, and tools/speech_compare/pins.json holds it to macOS $minimum: the app would start it on a system that it was not made for"
     got=$(size_of "$file")
     [ "$got" = "$program_bytes" ] || refuse "$file is $got bytes, and the program that was approved is $program_bytes"
     got=$(digest_of "$file")
     [ "$got" = "$program_sha" ] || refuse "$file is not the program that was approved: its SHA-256 is $got, not $program_sha"
+    this_mac=$(this_mac_version) || refuse "this Mac did not say which macOS it has (sw_vers), so it is not known that the program can be started here, and it is not put in an app"
+    version_at_least "$this_mac" "$minimum" || refuse "this Mac has macOS $this_mac, and the program that was approved is held to macOS $minimum or newer: Cursio does not start it on an older system, so it is not put in an app made here"
 }
 
 # check_notices DIR: stops unless DIR holds each licence text that pins.json names, of its size and its digest. Sets notice_count.
@@ -105,11 +154,10 @@ check_notices() {
     done
 }
 
-# the_facts FILE: what was looked at, and what the program says it was linked for.
+# the_facts FILE: what was looked at, what the program says it was linked for, and the system that it is held to and that this Mac has.
 the_facts() {
-    minos=$(otool -l "$1" 2>/dev/null | awk '/LC_BUILD_VERSION/{f=1} f&&$1=="minos"{print $2; exit}')
     echo "speech_package: $program_name is the program that was approved: arm64, release $release, commit $short, $program_bytes bytes; its $notice_count licence texts are the pinned ones"
-    echo "speech_package: note: it was linked for macOS ${minos:-?} or newer; this check did not run it"
+    echo "speech_package: note: it was linked for macOS $(minos_of "$1") or newer, and the app holds it to macOS $minimum or newer; this Mac has macOS $this_mac; this check did not run it"
 }
 
 case "${1:-}" in

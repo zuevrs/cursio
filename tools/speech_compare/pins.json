@@ -28,7 +28,8 @@
       "binary_sha256": "0c366f7b5d4eb33cfad402d2dbc2ad7fb2df6687c7577b106f0feac5ca9cd04a",
       "same_binary_from_two_builds": true,
       "links": "system frameworks only (Accelerate, Metal, MetalKit, Foundation, libc++)",
-      "linked_for": "macOS 26.0 or newer (minos 26.0, sdk 26.2): the recipe sets no deployment target, so the link takes the SDK's own"
+      "linked_for": "macOS 26.0 or newer (minos 26.0, sdk 26.2): the recipe sets no deployment target, so the link takes the SDK's own",
+      "minimum_system": "26.0"
     },
     "notices": {
       "about": "The licence texts that the engine's own binary package carries beside its program (license-files in bindings/python-native-cu12/pyproject.toml), byte for byte as this commit has them. release/speech_licences holds them, and release/speech_package.sh puts them in an app (Contents/Resources/speech) with the program (Contents/MacOS/speech) and stops when one is missing or is not these bytes.",

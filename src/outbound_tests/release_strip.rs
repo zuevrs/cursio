@@ -101,11 +101,12 @@ fn the_release_workflow_ends_the_run_when_a_built_program_names_the_builders_fol
     assert!(step.iter().position(|line| line.starts_with("codesign --verify")).is_some_and(|signed| signed < look - head), "the signature is verified, then the program is looked at: {step:?}");
     assert!(!step.iter().any(|line| line.contains("continue-on-error") || (line.contains("|| true") && line.contains("check_home"))), "a mention must fail the run: {step:?}");
 
-    // The script counts every mention in the program and in each program for Linux, and its last word is the verdict.
+    // The script counts every mention in the program, in the speech program of an app that a person builds for themselves and in each program for Linux, and its last word is the verdict.
     let script = read("release/check_home.sh");
     let body = code(&script);
     assert!(body.iter().any(|line| line.contains("grep -a -o -F -- \"$home\"")), "the look is a fixed string, in the bytes as they are: {body:?}");
     assert!(body.iter().any(|line| line.contains("Contents/MacOS/cursio")) && body.iter().any(|line| line.contains("Contents/Resources/remote")), "the program and the programs for Linux are both looked at");
+    assert!(body.iter().any(|line| line.contains("Contents/MacOS/speech")), "the speech program that CURSIO_SPEECH_PROGRAM puts in an app is looked at too: cargo does not build it, and the one that is approved names its builder's folder");
     assert_eq!(body.last(), Some(&"[ \"$bad\" = 0 ]"), "the script ends with the verdict, so that one mention fails the run");
     assert!(read("docs/RELEASE.md").contains("release/check_home.sh"), "the page that says how to look names the script that does it");
 }

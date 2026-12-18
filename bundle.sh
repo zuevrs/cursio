@@ -66,7 +66,8 @@ if [ "${CURSIO_NATIVE_BROWSER:-1}" != "0" ]; then
 fi
 # The program that recognizes speech on this computer, for an app that a person builds for themselves. CURSIO_SPEECH_PROGRAM names the `transcribe-cli` that
 # tools/speech_compare/pins.json approves, and release/speech_package.sh looks at it here, before the long build, and puts it in the app below, before the signature.
-# It refuses any other file and never runs one; without the variable (or with it empty) nothing is looked at, nothing is put in the app, and the app is made as it
+# It refuses any other file and never runs one, and it refuses a Mac whose macOS is older than the program was linked for or is not known (the app holds the program to
+# that system as well, src/speech/local/pins.rs); without the variable (or with it empty) nothing is looked at, nothing is put in the app, and the app is made as it
 # always was. A release does not carry it: the signature and the notarization of a program inside the app are not made (docs/RELEASE.md, "The speech program").
 speech_program="${CURSIO_SPEECH_PROGRAM:-}"
 if [ -n "$speech_program" ]; then
@@ -75,7 +76,7 @@ if [ -n "$speech_program" ]; then
         exit 1
     fi
     sh release/speech_package.sh check "$speech_program" || {
-        echo "bundle.sh: CURSIO_SPEECH_PROGRAM is not the speech program that was approved, so nothing was built" >&2
+        echo "bundle.sh: the speech program that CURSIO_SPEECH_PROGRAM names cannot go into an app made here, so nothing was built" >&2
         exit 1
     }
 fi

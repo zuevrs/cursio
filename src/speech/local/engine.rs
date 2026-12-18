@@ -16,7 +16,7 @@
 use super::audio::{wav, RATE};
 use super::cancel::Cancel;
 use super::catalogue::Platform;
-use super::pins::{self, Model, Program};
+use super::pins::{self, Model, Program, SystemVersion};
 use super::store::Store;
 use super::verify::{self, Wrong};
 use crate::{atomic_file, graphemes, io_words, os_exec};
@@ -88,7 +88,13 @@ impl Setup {
     /// The setup of the app: the program as it is staged beside Cursio for this kind of computer, held to its pin, and the pinned model. Nothing where no program is staged, which is how the
     /// recognizer stays out of a build that has none.
     pub fn staged(platform: Platform, exe_dir: &Path, store: Store, work: PathBuf) -> Option<Setup> {
-        let pin = pins::program(platform)?;
+        Setup::staged_on(platform, pins::this_system(), exe_dir, store, work)
+    }
+
+    /// `staged` for a system of the version `system`, `None` where it could not be told: nothing for a program that was linked for a newer system, and nothing where the system is not known
+    /// (`pins::program`), so that a program is never started on a system that it was not made for.
+    pub fn staged_on(platform: Platform, system: Option<SystemVersion>, exe_dir: &Path, store: Store, work: PathBuf) -> Option<Setup> {
+        let pin = pins::program(platform, system)?;
         let program = pins::program_path(exe_dir, platform)?;
         Some(Setup { program, leading: Vec::new(), pin: Some(pin), model: pins::MODEL, store, work, backend: Backend::Auto, threads: None, limits: Limits::default() })
     }
@@ -915,6 +921,15 @@ wav=$(head -n 1 "$list")
         let store = Store::new("/nonexistent/store");
         for platform in [Platform::WindowsX64, Platform::MacArm, Platform::Other] {
             assert!(Setup::staged(platform, Path::new("/app"), store.clone(), PathBuf::from("/work")).is_none(), "{platform:?}");
+        }
+    }
+
+    /// A program is not set up on a system that is older than it was linked for, or that did not say its version, whether or not a row is written for the kind of computer.
+    #[test]
+    fn the_app_has_no_setup_on_a_system_that_the_program_was_not_made_for() {
+        let store = Store::new("/nonexistent/store");
+        for system in [None, Some(SystemVersion::new(15, 6)), Some(SystemVersion::new(25, 9))] {
+            assert!(Setup::staged_on(Platform::MacArm, system, Path::new("/app"), store.clone(), PathBuf::from("/work")).is_none(), "{system:?}");
         }
     }
 }

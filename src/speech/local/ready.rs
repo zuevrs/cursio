@@ -8,7 +8,7 @@
 
 use super::catalogue::{self, Held, Platform, System};
 use super::fetch::MARGIN;
-use super::pins::{self, Model};
+use super::pins::{self, Model, SystemVersion};
 use super::store::Standing;
 use super::verify;
 use std::path::Path;
@@ -16,7 +16,7 @@ use std::path::Path;
 /// What is known of the program that runs the model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProgramLook {
-    /// No program is staged for this kind of computer: it is not in this build.
+    /// No program is staged for this kind of computer, or the system here is older than the program was linked for, or its version could not be told: it is not in this build for this computer.
     NotStaged,
     /// It is staged and the file is not there.
     Missing,
@@ -144,9 +144,15 @@ pub fn readiness(look: &Look) -> Readiness {
     }
 }
 
-/// What is known of the program at `path`, asked of the disk cheaply (its size, which a program that was swapped or cut short does not keep).
+/// What is known of the program at `path`, asked of the disk cheaply (its size, which a program that was swapped or cut short does not keep), for the system that runs Cursio now.
 pub fn look_program(platform: Platform, path: Option<&Path>) -> ProgramLook {
-    let Some(pin) = pins::program(platform) else { return ProgramLook::NotStaged };
+    look_program_on(platform, pins::this_system(), path)
+}
+
+/// `look_program` for a system of the version `system`, `None` where it could not be told. A program that was linked for a newer system is not staged on this one, and no program is where the system
+/// is not known (`pins::program`): nothing is offered with it, and nothing is run.
+pub fn look_program_on(platform: Platform, system: Option<SystemVersion>, path: Option<&Path>) -> ProgramLook {
+    let Some(pin) = pins::program(platform, system) else { return ProgramLook::NotStaged };
     let Some(path) = path else { return ProgramLook::Missing };
     match verify::size_of(path) {
         Ok(bytes) if bytes == pin.bytes => ProgramLook::Present,
@@ -276,6 +282,15 @@ mod tests {
         // No program is staged for any kind of computer yet, which is told as such whatever file there is.
         for platform in [Platform::WindowsX64, Platform::MacArm, Platform::Other] {
             assert_eq!(look_program(platform, Some(Path::new("/nonexistent/transcribe-cli"))), ProgramLook::NotStaged, "{platform:?}");
+        }
+    }
+
+    /// The system is part of the look: a program is not looked at on a system that is older than it was linked for, or that did not say its version, whatever file there is and whether or not
+    /// a row is written for the kind of computer.
+    #[test]
+    fn a_program_is_not_looked_at_on_a_system_that_it_was_not_made_for() {
+        for system in [None, Some(SystemVersion::new(15, 0)), Some(SystemVersion::new(15, 6)), Some(SystemVersion::new(25, 9))] {
+            assert_eq!(look_program_on(Platform::MacArm, system, Some(Path::new("/nonexistent/transcribe-cli"))), ProgramLook::NotStaged, "{system:?}");
         }
     }
 }

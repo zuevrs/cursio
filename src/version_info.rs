@@ -67,9 +67,10 @@ fn arch_of(arch: &'static str, mac: bool) -> &'static str {
     }
 }
 
-/// The system's product version (`15.6`, `15.6.1`) from the kernel, or `None` where it cannot be read or is not a version.
+/// The system's product version (`15.6`, `15.6.1`) from the kernel, or `None` where it cannot be read or is not a version. The program that recognizes speech on this computer asks it too
+/// (`speech::local::pins::this_system`), which is why it is not private.
 #[cfg(target_os = "macos")]
-fn system_version() -> Option<String> {
+pub(crate) fn system_version() -> Option<String> {
     let mut text = [0u8; 32];
     let mut size = text.len();
     // SAFETY: `kern.osproductversion` writes a NUL-terminated string of at most `size` bytes into `text`, and `size` is its length.
@@ -84,7 +85,7 @@ fn system_version() -> Option<String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn system_version() -> Option<String> {
+pub(crate) fn system_version() -> Option<String> {
     None
 }
 
