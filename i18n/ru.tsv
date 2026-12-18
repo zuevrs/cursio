@@ -1280,6 +1280,17 @@ Taking out…	Убираем…
 Take out	Убрать настройку
 Hooks and skill	Хуки и навык
 What Take out changes:	Что изменит «Убрать настройку»:
+Install extension	Установить расширение
+Out of date	Устарел
+Optional. A Thread then shows what omp’s context is made of, without being asked.	Необязательно. Тогда Тред сам показывает состав контекста omp, без запроса.
+Shows what it would change first; nothing is written until you press again	Сначала покажет, что изменится; ничего не записывается, пока вы не нажмёте ещё раз
+The extension could not be installed in omp	Не удалось установить расширение в omp
+The extension could not be taken out of omp	Не удалось убрать расширение из omp
+What this changes:	Что это изменит:
+cursio hooks omp --context prints the file, to put there yourself	cursio hooks omp --context выводит файл, чтобы вы положили его сами
+omp {version} gives an extension no breakdown: it needs {first} or newer	omp {version} не даёт расширению состав контекста: нужен {first} или новее
+omp’s profile {profile} is selected here, and it reads only its own folder of extensions: Cursio puts nothing in it	Здесь выбран профиль omp {profile}: он читает только свою папку расширений, поэтому Cursio ничего в неё не кладёт
+Works from the next Thread of omp. A Thread that runs keeps what it began with.	Заработает со следующего Треда omp. Работающий Тред сохраняет то, с чем начался.
 Its tools from Cursio	Его инструменты от Cursio
 A worker it starts may	Воркер, которого он запускает, может
 {what}, at most	{what} — не больше

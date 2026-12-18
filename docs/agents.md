@@ -98,7 +98,9 @@ The checks start no real agent and call no vendor: stand-ins that speak the prot
 
 ## TSP: omp
 
-omp needs nothing. It says how it is by itself, and `cursio hooks` has no settings of its to change. It is a Thread unless `own_screen_agents` has it.
+omp needs no hooks. It says how it is by itself, and `cursio hooks` has no settings of its to change. It is a Thread unless `own_screen_agents` has it.
+
+One optional extension is its own: it hands a Thread omp's count of what the context is made of (omp 19.4.9 or newer; an older omp gives an extension no breakdown). Nothing puts it in unless you ask: the line `Context breakdown` of omp's page in Settings, Agents shows what it would write, and a second press writes it; `cursio hooks install omp --context` does the same from a terminal (`--dry-run` says first what it would write, `status` says whether it is in, `uninstall` takes it out). It is one file in omp's folder, `extensions/cursio-context.ts`; a file that is somebody else's, or that was changed after Cursio put it there, is left as it is, and where the environment selects a named profile of omp nothing is put in. omp reads its extensions when a session starts, so a Thread that is already running does not have it.
 
 Besides that, when `TERM_PROGRAM` says `tern`, omp can describe its screen as a tree of nodes in the Tern Surface Protocol instead of printing it. A pane started for that (`tsp_agents`) has those messages cut out of the bytes before the emulator sees them, and what is not drawn natively is written as plain text, so that a pane is never blank. That is off by default. Its tests feed it the messages as omp's source describes them, and not from a run of omp.
 

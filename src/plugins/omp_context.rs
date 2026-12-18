@@ -2,8 +2,9 @@
 //! `acp::context_parts::omp_status` reads.
 //!
 //! It is none of `plugins::Which` (the extensions that tell a pane how an agent is, which `cursio hooks install` puts in for the agents that are named and the
-//! first run's Set up puts in with the hooks): this one is put in only by `cursio hooks install omp --context`, which says what it would write first (`--dry-run`), and
-//! only in the folder where omp on this computer reads its extensions (the account in use, `vendors::omp::omp_folder`). Nothing of omp's own is read or written but that
+//! first run's Set up puts in with the hooks): this one is put in only when a person asks for it, by `cursio hooks install omp --context`, which says what it would write
+//! first (`--dry-run`), or by the line `Context breakdown` of omp's page in Settings, which shows the same lines before its second press writes (`settings_ui::agents_page`
+//! calls `command_in`, so the two say and do one thing), and only in the folder where omp on this computer reads its extensions (the account in use, `vendors::omp::omp_folder`). Nothing of omp's own is read or written but that
 //! one file: no setting, no profile that is not the one in use, no extension that is switched off. Where the environment selects a named profile of omp the file is not
 //! put in at all, because a profile reads only its own folder and is the person's to change; the command prints the file for that case instead (`cursio hooks omp --context`).
 
@@ -20,9 +21,46 @@ const FILE: [&str; 2] = ["extensions", "cursio-context.ts"];
 /// The oldest omp that Cursio has seen give an extension the breakdown (`getContextBreakdown`, read in the `runtime-init.ts` of 19.4.9 and 19.7.1); 18.6.1 and 19.0.0 give none.
 pub const FIRST_WITH: &str = "19.4.9";
 
+/// The command that puts the extension in, as a person types it. It is said wherever the extension is not there and a person who has not seen the command may be looking for it
+/// (`status`, `install omp` and `hooks --help`), with `--dry-run` for what it would write first: the extension is optional, so no command brings it in by itself.
+pub const INSTALL_WITH: &str = "cursio hooks install omp --context";
+
 /// The file of the extension, in a folder of omp's.
 pub fn file_in(folder: &Path) -> PathBuf {
     FILE.iter().fold(folder.to_path_buf(), |path, part| path.join(part))
+}
+
+/// How the extension stands in a folder of omp's, for a page that chooses its words and its buttons by it: what `status` says in a sentence, as one value that nothing has to parse.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// There is no file at its place.
+    Absent,
+    /// Cursio's file, as this Cursio writes it.
+    Current,
+    /// Cursio's file of another Cursio, which `install` puts right.
+    Older,
+    /// A file that is not Cursio's to change, or one that could not be read: why, in the words that `status` gives.
+    Left(String),
+}
+
+/// How the extension stands in `folder`. Reads one small file and changes nothing.
+pub fn standing_in(folder: &Path) -> Standing {
+    let path = file_in(folder);
+    match read(&path) {
+        Err(problem) => Standing::Left(problem),
+        Ok(None) => Standing::Absent,
+        Ok(Some(text)) => match mine(&text, SOURCE) {
+            Mine::Current => Standing::Current,
+            Mine::Older => Standing::Older,
+            Mine::Edited => Standing::Left(edited_words(&path.display().to_string())),
+            Mine::Not => Standing::Left(somebody_elses(&path)),
+        },
+    }
+}
+
+/// What is said of a file at the place that is not Cursio's: it is left as it is, and the way out is to move it away.
+fn somebody_elses(path: &Path) -> String {
+    format!("{} is somebody else's file, not Cursio's; it is left as it is (move it away, and Cursio puts its own)", path.display())
 }
 
 /// What the environment says of omp, which no file of Cursio's tells and the extension depends on.
@@ -93,7 +131,7 @@ pub(crate) fn command_in(verb: &str, folder: &Path, dry: bool, around: &Around) 
     // Whose file it is, where it is not Cursio's to change: somebody else's, or Cursio's that a person has changed since.
     let left_alone = || match found {
         Some(Mine::Edited) => Some(edited_words(&path.display().to_string())),
-        Some(Mine::Not) => Some(format!("{} is somebody else's file, not Cursio's; it is left as it is (move it away, and Cursio puts its own)", path.display())),
+        Some(Mine::Not) => Some(somebody_elses(&path)),
         _ => None,
     };
     match verb {
@@ -101,10 +139,11 @@ pub(crate) fn command_in(verb: &str, folder: &Path, dry: bool, around: &Around) 
             if let Some(problem) = left_alone() {
                 return (Vec::new(), Some(problem));
             }
+            // The extension is optional and nothing brings it in by itself: where it is not there, the line says what does, and that `--dry-run` says first what that would write.
             let mut lines = vec![match found {
-                None => format!("no context extension in {place}"),
+                None => format!("no context extension in {place} (it is optional: `{INSTALL_WITH}` puts it there, and with --dry-run says first what it would write)"),
                 Some(Mine::Current) => format!("the context extension is in {place}"),
-                _ => format!("an older Cursio's context extension is in {place}; `cursio hooks install omp --context` brings it up to date"),
+                _ => format!("an older Cursio's context extension is in {place}; `{INSTALL_WITH}` brings it up to date"),
             }];
             if let Some(profile) = &around.profile {
                 lines.push(format!("omp's profile {profile} is selected here: it reads its own folder of extensions and not this one"));
@@ -156,6 +195,18 @@ pub(crate) fn command_in(verb: &str, folder: &Path, dry: bool, around: &Around) 
             }
         }
     }
+}
+
+/// The line that tells a person who asked about omp's hooks that omp has the one optional thing, and how to ask for it: said after the plain `install`, `uninstall`, `status` and `hooks omp`,
+/// which have no hooks to act on and used to say only that. `verb` is the one that was typed, none for `cursio hooks omp`, whose own word for the extension is `--context`.
+pub fn optional_words(verb: Option<&str>) -> String {
+    let how = match verb {
+        None => format!("`cursio hooks omp --context` prints it and `{INSTALL_WITH}` puts it in (with --dry-run it says first what it would write)"),
+        Some("uninstall") => "`cursio hooks uninstall omp --context` takes it out".to_string(),
+        Some("status") => format!("`cursio hooks status omp --context` says whether it is in, and `{INSTALL_WITH}` puts it in (with --dry-run it says first what it would write)"),
+        Some(_) => format!("`{INSTALL_WITH}` puts it in (with --dry-run it says first what it would write)"),
+    };
+    format!("omp: it has one optional extension, which lets a Thread show what omp's context is made of; {how}; Settings, Agents, omp has it without a terminal")
 }
 
 /// What `cursio hooks omp --context` prints: where omp reads extensions, and the extension, for a person who puts it there by hand (a named profile's folder, or any other place).

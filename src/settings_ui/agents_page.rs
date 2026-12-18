@@ -28,6 +28,9 @@ use std::time::{Duration, Instant};
 pub(in crate::settings_ui) mod bring_in;
 #[cfg(test)]
 mod bring_in_tests;
+pub(in crate::settings_ui) mod context;
+#[cfg(test)]
+mod context_tests;
 pub(in crate::settings_ui) mod press;
 pub(in crate::settings_ui) mod switch_on;
 #[cfg(test)]
@@ -338,6 +341,18 @@ impl Places {
     /// The folder of a card that has hooks and no place in `Folders` (Grok's, dsh's, Droid's, Devin's and Antigravity's, and a card that is added), in a throwaway home: where its hooks are put and read.
     fn kept_other(&self, agent: welcome::Agent) -> Option<&std::path::Path> {
         self.others.iter().find(|(id, _)| *id == agent.id()).map(|(_, folder)| folder.as_path())
+    }
+
+    /// The folder where omp reads its extensions from, which is where its optional context extension goes (`context`): omp's own on this person's computer, as `cursio hooks install omp --context`
+    /// takes it (`vendors::omp::omp_folder`: the account in use, and what the environment says), and the card's folder in a throwaway home.
+    fn omp_folder(&self) -> PathBuf {
+        if self.throwaway { self.folders.omp.clone() } else { crate::vendors::omp::omp_folder() }
+    }
+
+    /// The named profile of omp that the environment selects, on this person's computer: a profile reads its own folder of extensions, so Cursio puts nothing in the default one then. A throwaway home
+    /// has none, so that what a test or a picture shows never depends on the shell that it was started from.
+    fn omp_profile(&self) -> Option<String> {
+        if self.throwaway { None } else { crate::plugins::omp_context::Around::here(false).profile }
     }
 
     /// How an agent's hooks stand. This person's computer is read as the first run reads it.
@@ -863,6 +878,11 @@ pub(super) struct SetUp {
     looking: Option<(welcome::Agent, Vec<String>)>,
     /// The read of those files, away from the interface's thread.
     look_task: Option<Task<()>>,
+    /// What the button of the line `Context breakdown` of omp's card would do, where it was pressed once and the press after it has not come (`setup_context_look`): whether it takes the
+    /// extension out, and the lines that say what would change. Nothing is written by the first press.
+    context_looking: Option<(bool, Vec<String>)>,
+    /// The job that puts the extension in or takes it out.
+    context_task: Option<Task<()>>,
 }
 
 impl SettingsView {
@@ -1043,6 +1063,57 @@ impl SettingsView {
     /// What taking Cursio out of this agent would change, where its `Take out` was pressed and the press after it has not come.
     pub(super) fn setup_looking(&self, agent: welcome::Agent) -> Option<&[String]> {
         self.setup.looking.as_ref().filter(|(looked, _)| *looked == agent).map(|(_, lines)| lines.as_slice())
+    }
+
+    /// The button of the line `Context breakdown` of omp's card was pressed once: what it would change is read (nothing is written) and put under the line, and the press after it does it
+    /// (`setup_context_sure`). `Cancel` lets it go (`setup_context_let_go`). The words are what `cursio hooks install|uninstall omp --context --dry-run` says (`context::look`).
+    pub(super) fn setup_context_look(&mut self, remove: bool, around: crate::plugins::omp_context::Around, cx: &mut Context<Self>) {
+        let places = self.setup_places();
+        self.setup.context_looking = Some((remove, context::look(&places, &around, remove)));
+        cx.notify();
+    }
+
+    /// `Cancel` after that look: nothing was changed, and nothing is.
+    pub(super) fn setup_context_let_go(&mut self, cx: &mut Context<Self>) {
+        self.setup.context_looking = None;
+        cx.notify();
+    }
+
+    /// What the button of the line `Context breakdown` would change, where it was pressed and the press after it has not come: whether it takes the extension out, and the lines.
+    pub(super) fn setup_context_looking(&self) -> Option<(bool, &[String])> {
+        self.setup.context_looking.as_ref().map(|(remove, lines)| (*remove, lines.as_slice()))
+    }
+
+    /// What the last press of the line `Context breakdown` of this agent is doing or came to, while the page keeps it (ten minutes after it ended).
+    pub(super) fn setup_context_record(&self, agent: welcome::Agent) -> Option<&press::Record> {
+        self.setup.presses.context(agent, self.setup.presses.now())
+    }
+
+    /// The press after the look: the extension is put in omp's folder, or taken out (`remove`), away from the interface's thread, and the line says what it came to (`context::change`). It is the
+    /// same job as `cursio hooks install|uninstall omp --context` does, with the version of the omp that is here as the page knows it (`around`: nothing of omp is run for it). A second press while
+    /// the job goes on joins it and starts none.
+    pub(super) fn setup_context_sure(&mut self, agent: welcome::Agent, remove: bool, around: crate::plugins::omp_context::Around, cx: &mut Context<Self>) {
+        self.setup.context_looking = None;
+        let press = if remove { Press::ContextOut } else { Press::ContextIn };
+        let now = self.setup.presses.now();
+        if self.setup.presses.begin(agent, press, None, now) != Begin::Started {
+            return;
+        }
+        let places = self.setup_places();
+        self.setup.context_task = Some(cx.spawn(async move |this, cx| {
+            let done = cx.background_executor().spawn(async move { context::change(&places, &around, remove) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let now = this.setup.presses.now();
+                let course = match done {
+                    Ok(note) => Course::Done(note),
+                    Err(lines) => Course::Failed(lines),
+                };
+                this.setup.presses.end(agent, press, course, now);
+                this.setup.context_task = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     /// `Install hooks` or `Install extension` of the line under a row was pressed: the hooks of the agent, or its extension, are put in and nothing

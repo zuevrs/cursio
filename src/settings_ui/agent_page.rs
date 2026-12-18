@@ -199,6 +199,8 @@ struct Listed<'a> {
     entry: &'a Entry,
     state: State,
     line: Line,
+    /// How omp's optional context extension stands (`agents_page::context`): read for omp alone, where the rows are made, as the line's own facts are.
+    breakdown: Option<agents_page::context::Breakdown>,
 }
 
 impl SettingsView {
@@ -222,7 +224,8 @@ impl SettingsView {
                 }
                 let state = self.catalogue_state(&entry.id);
                 let line = self.line_for(entry, &state, self.catalogue_busy(&entry.id), &places);
-                Some(Listed { agent, entry, state, line })
+                let breakdown = (agent == welcome::Agent::Omp).then(|| agents_page::context::Breakdown::read(&places));
+                Some(Listed { agent, entry, state, line, breakdown })
             })
             .collect()
     }

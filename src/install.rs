@@ -824,7 +824,7 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
     }
     let (dry, trust) = (flag("--dry-run"), !flag("--no-trust"));
     let known = |arg: &str| arg == "--dry-run" || (arg == "--no-trust" && verb == "install");
-    // omp is not in the usage: it has nothing to be given, which is said if it is named.
+    // omp is not in the usage: it has no hooks to be given, which is said if it is named, with the one optional thing that it can be given (`--context`, above).
     let understood = which.is_none_or(|word| {
         crate::hooks::card_named(word).is_some_and(|spec| spec.hooks.is_some() || spec.first_screen.tells_by_itself)
     });
@@ -867,7 +867,11 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
     if let Some(word) = which
         && crate::hooks::card_named(word).is_some_and(|spec| spec.hooks.is_none() && spec.first_screen.tells_by_itself)
     {
-        println!("{word}: nothing to {verb}: {word} tells Cursio how it is by itself, in a pane of Cursio");
+        println!("{word}: `{verb}` has no hooks to work on: {word} tells Cursio how it is by itself, in a pane of Cursio");
+        // The one thing that omp can be given is its own and optional, and a plain `install` never puts it in: a person who has not seen the flag is told it here.
+        if word == "omp" {
+            println!("{}", crate::plugins::omp_context::optional_words(Some(verb)));
+        }
     }
     i32::from(failed)
 }

@@ -28,6 +28,10 @@ pub(in crate::settings_ui) enum Press {
     Hooks,
     /// The line's `Move now`: the agent's adapter goes to the version that Cursio pins.
     Move,
+    /// The line `Context breakdown` of omp's card: its optional extension is put in, or put right where an older Cursio's stands.
+    ContextIn,
+    /// The same line: the extension is taken out.
+    ContextOut,
 }
 
 /// The two places a press writes into, which do not hold each other up.
@@ -37,6 +41,8 @@ enum Lane {
     Files,
     /// The adapters' folder, one at a time for each agent.
     Adapters,
+    /// The one file of omp's optional extension, in omp's folder: its press neither waits for the files of the card nor holds them up, and what it came to is the line's own (`context`), never the card's.
+    Extension,
 }
 
 impl Press {
@@ -44,6 +50,7 @@ impl Press {
         match self {
             Press::Move => Lane::Adapters,
             Press::SetUp | Press::TakeOut | Press::Hooks => Lane::Files,
+            Press::ContextIn | Press::ContextOut => Lane::Extension,
         }
     }
 }
@@ -124,8 +131,11 @@ impl Presses {
         if lane == Lane::Files && self.files_going().is_some() {
             return Begin::Held;
         }
-        // A new try of the agent is a new answer: what the last one said went wrong is let go, whichever button it was.
-        self.records.retain(|(of, _), record| *of != agent || !matches!(record.course, Course::Failed(_)));
+        // A new try of the agent is a new answer: what the last one said went wrong is let go, whichever button it was. The line `Context breakdown` keeps its own answer: a press of the card's buttons does not
+        // let go of what the extension said went wrong, and a press of the extension's does not let go of the card's.
+        if lane != Lane::Extension {
+            self.records.retain(|(of, other), record| *of != agent || *other == Lane::Extension || !matches!(record.course, Course::Failed(_)));
+        }
         self.records.insert((agent, lane), Record { press, course: Course::Going(going), at: now, fresh: true });
         #[cfg(test)]
         {
@@ -190,6 +200,12 @@ impl Presses {
         self.of(agent, now)
             .filter(|record| matches!(record.press, Press::Hooks | Press::Move) && !matches!(record.course, Course::Failed(_)))
             .max_by_key(|record| (matches!(record.course, Course::Going(_)), record.at))
+    }
+
+    /// What the last press of the line `Context breakdown` of this agent is doing or came to, while it is kept: the one that goes on, else the one that ended last. It is not in `said` and `told`, which are
+    /// the card's and the line under the row's: the line says its own.
+    pub(in crate::settings_ui) fn context(&self, agent: Agent, now: Instant) -> Option<&Record> {
+        self.records.get(&(agent, Lane::Extension)).filter(|record| kept(record, now))
     }
 
     fn of(&self, agent: Agent, now: Instant) -> impl Iterator<Item = &Record> {

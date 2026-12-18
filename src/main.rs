@@ -842,7 +842,13 @@ usage: cursio                 open the window
                               --no-trust; with --machine, on another computer;
                               look says how each stands, a line each, and is what
                               the settings read over ssh).
-                              omp needs nothing: it says it itself
+                              omp needs no hooks: it says how it is by itself
+       cursio hooks [install|uninstall|status] omp --context [--dry-run]
+                              the one optional thing for omp: an extension that has a
+                              Thread show what omp's context is made of. No other
+                              command puts it in: install does, and --dry-run says
+                              first what it would write; with no verb it prints the
+                              file. Settings, Agents, omp has it too, with no terminal
        cursio hooks install|uninstall|status|look claude --usage [--dry-run]
                               show how much of Claude Code's 5-hour and weekly limits
                               is used, in the card and the rail: Claude Code tells it

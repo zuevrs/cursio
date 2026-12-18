@@ -1,5 +1,6 @@
 //! The parts of the page of one agent that are about how Cursio stands in it (`agent_page`). The frame `Cursio in <Agent>` that the page always shows holds how far Cursio is set up in the
-//! agent (its hooks and skill, with the one button that sets them up or takes them out), what is wrong with how it stands, and how it opens. The group `How Cursio uses it`, the first behind
+//! agent (its hooks and skill, with the one button that sets them up or takes them out), what is wrong with how it stands, and how it opens; for omp one line more, `Context breakdown`, the
+//! optional extension that has a Thread show what omp's context is made of, which only a press puts in and the first press only reads (`agents_page::context`). The group `How Cursio uses it`, the first behind
 //! the fold of the page, holds the rest, as rows of the kit (`more`): the status, the level of Cursio's tools that Threads of this agent are given, what a helper it starts may do, whether and
 //! where it stands in the `+` menu (one row: a switch and two arrows), the model for small jobs and how it comes back after a restart. Its accounts are a part of the card of their own (`accounts_part`);
 //! the menu of the account is in the head of the page.
@@ -13,6 +14,7 @@ use crate::agent_page::cursio as model;
 use crate::agent_page::hearing::Hearing;
 use crate::config::{ChatTools, StartWord};
 use crate::config_edit::Pick;
+use crate::settings_ui::agents_page::context;
 use crate::vendors::restart_words::Rule;
 
 /// The head of the frame: a row of the table with the hole `{name}`, kept in a constant so that its English can be filled in by hand (`diagnostics_page::kept_told`).
@@ -40,6 +42,7 @@ impl SettingsView {
         let heard = self.agent_heard(row.entry, self.row_stand(row.entry, &row.state, &row.line));
         let mut lines: Vec<AnyElement> = Vec::new();
         lines.extend(self.cursio_hooks_line(row, heard, cx));
+        lines.extend(self.cursio_context_line(row, cx));
         lines.extend(self.cursio_health_line(row, cx));
         lines.extend(self.cursio_thinking_line(row, cx));
         if lines.is_empty() {
@@ -220,6 +223,89 @@ impl SettingsView {
             .into_any_element();
         // words-allow: the owner's own label of the row in his design of the page (`Hooks and skill`): `hooks` is the name of the kind, as the agents' own documents say it
         Some(self.cursio_line("agent-page-hooks", tr!("Hooks and skill"), says, Some(control)))
+    }
+
+    /// What the line `Context breakdown` says and offers, for omp alone: the optional extension that has a Thread show what omp's context is made of (`agents_page::context`). None for every other
+    /// agent, and for omp where it is not on this computer: there is no folder of omp's to put a file in, and the head says that omp is not here.
+    fn cursio_context_facts(&self, row: &Listed<'_>) -> Option<context::Facts> {
+        let breakdown = row.breakdown.as_ref()?;
+        if self.row_stand(row.entry, &row.state, &row.line) == Stand::NotInstalled {
+            return None;
+        }
+        Some(context::facts(breakdown, self.cursio_context_version(row).as_deref(), self.setup_context_record(row.agent), self.setup_context_looking()))
+    }
+
+    /// The version of the omp that is here, as the page knows it from the look at the program that it makes when it opens: none until that is back, and then no word about the version is said.
+    fn cursio_context_version(&self, row: &Listed<'_>) -> Option<String> {
+        self.agent_page_data(row.agent).and_then(|data| data.program.as_ref()).and_then(|program| program.version.clone())
+    }
+
+    /// What the buttons of the line are called: the one that reads what a press would change, or, once that is read, the one that does it.
+    fn cursio_context_label(offer: context::Offer, confirming: bool) -> &'static str {
+        match (offer, confirming) {
+            (context::Offer::Install, false) => tr!("Install extension"),
+            (context::Offer::Install, true) => tr!("Install"),
+            (context::Offer::Update, _) => tr!("Update"),
+            (context::Offer::TakeOut, _) => tr!("Take out"),
+            (context::Offer::Nothing, _) => "",
+        }
+    }
+
+    /// Context breakdown: how omp's optional extension stands, in a word, with the buttons that put it in or take it out. It is put in only by a press, and the first press writes nothing: it reads what the
+    /// second would write and puts that under the line, with `Cancel` beside the button that does it (`setup_context_look`, `setup_context_sure`), as `Take out` of the line above does. Where
+    /// the environment selects a named profile of omp, or a file at its place is somebody else's, the line says why and has no button.
+    fn cursio_context_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let agent = row.agent;
+        let facts = self.cursio_context_facts(row)?;
+        let breakdown = row.breakdown.as_ref()?;
+        let around = crate::plugins::omp_context::Around { profile: breakdown.profile.clone(), version: self.cursio_context_version(row) };
+        let remove = facts.offer.removes();
+        let says: Vec<(String, Hsla)> = facts
+            .says
+            .iter()
+            .map(|(text, tone)| {
+                let ink = match tone {
+                    context::Tone::Quiet => theme.text_dim,
+                    context::Tone::Plain => theme.text,
+                    context::Tone::Warn => theme.warn,
+                    context::Tone::Danger => theme.danger,
+                };
+                (text.clone(), ink)
+            })
+            .collect();
+        let mut buttons: Vec<AnyElement> = Vec::new();
+        if facts.confirming {
+            // The lines are under the title: the press of this button does what they say, and the other one lets them go.
+            let cancel = widgets::button("agent-page-context-cancel", tr!("Cancel"), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.setup_context_let_go(cx)));
+            buttons.push(named(cancel, || "agent-page-context-cancel".to_string()).into_any_element());
+            let label = Self::cursio_context_label(facts.offer, true);
+            let act = {
+                let around = around.clone();
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_context_sure(agent, remove, around.clone(), cx))
+            };
+            let sure = if remove { controls::destructive_button("agent-page-context-sure", label, true, theme).on_click(act) } else { widgets::button("agent-page-context-sure", label, Kind::Secondary, theme).on_click(act) };
+            buttons.push(named(sure, || "agent-page-context-sure".to_string()).into_any_element());
+        } else if facts.offer != context::Offer::Nothing {
+            let (probe, kind) = match facts.offer {
+                context::Offer::Install => ("agent-page-context-install", Kind::Secondary),
+                context::Offer::Update => ("agent-page-context-update", Kind::Secondary),
+                _ => ("agent-page-context-take-out", Kind::Quiet),
+            };
+            let label = Self::cursio_context_label(facts.offer, false);
+            let mut button = widgets::button(probe, label, kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_context_look(remove, around.clone(), cx)));
+            // What a first press does is said where it is pressed: it writes nothing.
+            button.interactivity().tooltip(widgets::tip(label, Some(tr!("Shows what it would change first; nothing is written until you press again")), None, theme));
+            buttons.push(named(button, move || probe.to_string()).into_any_element());
+        }
+        let control = div()
+            .flex()
+            .items_center()
+            .gap(px(controls::SM))
+            .child(named(div().flex_none().text_size(px(13.0)).text_color(theme.text_dim).child(facts.word), || "agent-page-context-value".to_string()))
+            .children(buttons)
+            .into_any_element();
+        Some(self.cursio_line("agent-page-context", tr!("Context breakdown"), says, Some(control)))
     }
 
     /// What the page says of an agent whose own screen refused the account (`sign_in_refused`): what the agent said, as the agent's (in the warm ink, it is what stops the sign-in), and what is left to
@@ -484,6 +570,17 @@ impl SettingsView {
             }
             if let Some(words) = self.hears_through(row) {
                 out.push_str(&format!("    cursio hears: {words}\n"));
+            }
+        }
+        if let Some(facts) = self.cursio_context_facts(row) {
+            let buttons = match (facts.offer, facts.confirming) {
+                (context::Offer::Nothing, _) => "none".to_string(),
+                (offer, true) => format!("{}, {}", tr!("Cancel"), Self::cursio_context_label(offer, true)),
+                (offer, false) => Self::cursio_context_label(offer, false).to_string(),
+            };
+            out.push_str(&format!("    cursio context: {} | {buttons}\n", facts.word));
+            for (text, _) in &facts.says {
+                out.push_str(&format!("    cursio context says: {text}\n"));
             }
         }
         let tools = model::tools(VendorId::from(row.agent), &self.config, &self.cursio_view());

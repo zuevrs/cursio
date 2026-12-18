@@ -202,3 +202,38 @@ fn the_code_of_the_extension_runs_nothing_opens_nothing_and_touches_no_file() {
     assert_eq!(code.matches(".setStatus(").count(), 1, "the one call that says the line");
     assert_eq!(code.matches("ctx.ui.").count(), 2, "the ui of omp is asked for nothing but setStatus (to see that it is there, and to say the line)");
 }
+
+#[test]
+fn the_standing_of_the_file_is_one_value_that_a_page_can_choose_its_button_by() {
+    let folder = fresh("omp_context_standing");
+    assert_eq!(standing_in(&folder), Standing::Absent);
+    said("install", &folder, false, &here());
+    assert_eq!(standing_in(&folder), Standing::Current);
+    let path = file_in(&folder);
+    std::fs::write(&path, "// cursio-extension: omp-context 0\nexport default function () {}\n").unwrap();
+    assert_eq!(standing_in(&folder), Standing::Older);
+    // A file that is not Cursio's to change is left alone, and says which file it is.
+    for text in [format!("{SOURCE}// a line of my own\n"), "export default function () {}\n".to_string()] {
+        std::fs::write(&path, text).unwrap();
+        let Standing::Left(why) = standing_in(&folder) else { panic!("a file that is not Cursio's to change is left alone") };
+        assert!(why.contains(&path.display().to_string()), "it says which file: {why}");
+    }
+}
+
+#[test]
+fn where_the_extension_is_not_there_the_status_says_what_puts_it_there() {
+    let folder = fresh("omp_context_status_absent");
+    let (lines, problem) = said("status", &folder, false, &here());
+    assert_eq!(problem, None);
+    assert!(lines[0].contains(INSTALL_WITH) && lines[0].contains("--dry-run"), "the omission is answered with the command, and that it can be seen first: {lines:?}");
+}
+
+#[test]
+fn what_is_said_of_omps_hooks_names_the_flag_that_has_the_extension() {
+    for verb in [None, Some("install"), Some("uninstall"), Some("status")] {
+        let words = optional_words(verb);
+        assert!(words.contains("omp --context"), "{verb:?}: {words}");
+        assert!(words.contains("Settings"), "{verb:?}: a person with no terminal is told where else it is: {words}");
+    }
+    assert!(optional_words(Some("install")).contains("--dry-run"), "install says that what it would write can be seen first");
+}

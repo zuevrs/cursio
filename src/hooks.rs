@@ -1487,8 +1487,10 @@ pub fn hooks_command(args: &[String]) -> i32 {
             return 0;
         }
         println!(
-            "omp: nothing to put in. omp tells a terminal how it is by itself, when the terminal says\n\
-             that it hears (Cursio's panes do, by WARP_CLI_AGENT_PROTOCOL_VERSION in their environment)."
+            "omp: no hooks to put in. omp tells a terminal how it is by itself, when the terminal says\n\
+             that it hears (Cursio's panes do, by WARP_CLI_AGENT_PROTOCOL_VERSION in their environment).\n\
+             {}",
+            plugins::omp_context::optional_words(None)
         );
         return 0;
     }
