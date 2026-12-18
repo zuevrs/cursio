@@ -72,6 +72,11 @@ usage: cursio screen windows [--app NAME] [--all] [--json]
                               mouse and keyboard; --ask has it ask the user
        cursio screen log [-n LINES]
                               what was done with the mouse and keyboard
+       cursio screen attended
+                              one call of window control, from the pane of the Thread that was
+                              lent a window: the arguments of the tool as one JSON object on
+                              standard input, the answer as one line. It works only while the
+                              person has said Go in that Thread
        --only APP[,APP]       with any of them: only the windows of these apps, and
                               only while one of them is in front, or it is refused
        --hid                  post to the global HID stream (moves the mouse cursor)
@@ -861,6 +866,8 @@ fn dispatch(sys: &mut impl Desktop, verb: &str, rest: &[String]) -> Done {
         "key" | "keys" => key_command(sys, rest),
         "check" => check_command(sys, rest),
         "log" => log_command(sys, rest),
+        #[cfg(unix)]
+        "attended" => attended_command(rest),
         "--help" | "-h" | "help" => Ok((0, USAGE.to_string())),
         other => Err(format!("{other} is not a screen command (`cursio screen --help`)")),
     }
@@ -939,6 +946,29 @@ fn check_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
         out.push_str("`cursio screen check --ask` has macOS ask; the user says yes.\n");
     }
     Ok((if record && control { 0 } else { 1 }, out))
+}
+
+/// `cursio screen attended`: one call of window control, from the pane of the Thread that was lent a window. It speaks to the window's own process, which tells who is calling from the
+/// connection and not from anything said here. Exit 0 when the tool did what was asked, 1 when it answered that it did not.
+#[cfg(unix)]
+fn attended_command(rest: &[String]) -> Done {
+    use attended_host::relay_system;
+    use std::io::Read as _;
+    if !rest.is_empty() {
+        return Err("attended takes no words: the call is one JSON object on standard input (`cursio screen --help`)".to_string());
+    }
+    let mut call = String::new();
+    std::io::stdin()
+        .take(relay_system::MOST_CALL)
+        .read_to_string(&mut call)
+        .map_err(|error| format!("could not read the call: {}", crate::io_words::why(&error)))?;
+    let answer = relay_system::speak(&relay_system::socket_path(), &call)
+        .map_err(|error| format!("window control does not answer here: {}", crate::io_words::why(&error)))?;
+    let failed = match serde_json::from_str::<serde_json::Value>(&answer) {
+        Ok(told) => told.get("isError").and_then(serde_json::Value::as_bool).unwrap_or(false),
+        Err(_) => true,
+    };
+    Ok((i32::from(failed), format!("{answer}\n")))
 }
 
 fn log_command(sys: &impl Desktop, rest: &[String]) -> Done {

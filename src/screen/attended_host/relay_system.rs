@@ -4,12 +4,18 @@
 use super::relay::{Kin, Relay};
 use std::io::{self, BufRead as _, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 /// The most that a call may be, in bytes: the arguments of the tool are a few words and a selector.
-const MOST_CALL: u64 = 256 * 1024;
+pub const MOST_CALL: u64 = 256 * 1024;
+
+/// The most that an answer may be, in bytes: a tree of a window and a few words.
+const MOST_ANSWER: u64 = 8 * 1024 * 1024;
+
+/// How long a program waits for the answer: the window may ask the person, and the person takes the time that it takes.
+const WAIT_FOR_THE_ANSWER: Duration = Duration::from_secs(120);
 
 /// How long a program that connected has to say its call, and how long its answer may take to be taken.
 const SAY_WITHIN: Duration = Duration::from_secs(10);
@@ -32,7 +38,7 @@ pub fn socket_path() -> PathBuf {
 
 /// Listens at `path` for the programs of this user's and answers each call on a thread of its own. Nobody is let in that the system does not say is this user's, and a name that another
 /// program answers at is left to it.
-pub fn start(relay: Arc<Relay>, path: &std::path::Path) -> io::Result<()> {
+pub fn start(relay: Arc<Relay>, path: &Path) -> io::Result<()> {
     if let Some(problem) = crate::config::socket_path_problem(path) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
     }
@@ -46,6 +52,21 @@ pub fn start(relay: Arc<Relay>, path: &std::path::Path) -> io::Result<()> {
     let listener = crate::peer::bind_private(path)?;
     std::thread::Builder::new().name("window-control-relay".to_string()).spawn(move || serve(&relay, &listener))?;
     Ok(())
+}
+
+/// What a program in a pane says to window control: one call, and the one line that comes back. The door knows who is calling from the connection; nothing in the call says it.
+pub fn speak(path: &Path, call: &str) -> io::Result<String> {
+    let mut stream = UnixStream::connect(path)?;
+    stream.set_write_timeout(Some(SAY_WITHIN))?;
+    stream.set_read_timeout(Some(WAIT_FOR_THE_ANSWER))?;
+    stream.write_all(call.trim().as_bytes())?;
+    stream.write_all(b"\n")?;
+    let mut answer = String::new();
+    io::BufReader::new((&stream).take(MOST_ANSWER)).read_line(&mut answer)?;
+    if !answer.ends_with('\n') {
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the door hung up without an answer"));
+    }
+    Ok(answer.trim_end().to_string())
 }
 
 fn serve(relay: &Arc<Relay>, listener: &UnixListener) {

@@ -147,3 +147,20 @@ fn a_line_that_does_not_end_or_runs_too_long_is_no_call_and_gets_no_answer() {
     let (looked, was_error) = told(&ask(&path, b"{\"op\":\"preview\"}\n"));
     assert!(!was_error, "{looked}");
 }
+
+#[test]
+fn a_program_that_speaks_gets_one_line_back_and_a_door_that_is_not_there_is_an_error() {
+    let scene = opened();
+    let scratch = Scratch::new("attended-relay-speak");
+    let path = scratch.create().join("s.sock");
+    assert!(speak(&path, "{\"op\":\"preview\"}").is_err(), "nothing listens yet");
+    let Some(()) = listening(&scene, std::process::id(), &path) else { return };
+    let answer = speak(&path, "  {\"op\":\"preview\"}\n\n").expect("the door answers");
+    let (looked, was_error) = told(&answer);
+    assert!(!was_error && !answer.contains('\n'), "{answer}");
+    assert!(looked["tree"].is_object(), "{looked}");
+    // After the person's Stop the door still answers, and says that nothing is open.
+    scene.press(ui::Intent::Stop);
+    let (after, was_error) = told(&speak(&path, "{\"op\":\"preview\"}").expect("the door answers"));
+    assert!(was_error && after["evidence"]["code"] == "not_connected", "{after}");
+}
