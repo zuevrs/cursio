@@ -68,6 +68,10 @@ pub(crate) mod preview;
 /// The Automations that wait for an agent to fail (`on agent_failed`): a rescuer is started once for each failure of a seat, and never again for a seat that fails straight after it.
 mod rescue;
 
+/// Which server gave the pane of each seat that the host started: a seat is its pane on that server and on no other, and one that cannot be shown to be is not acted on.
+mod held;
+use held::Held;
+
 // ---- what a run starts ---------------------------------------------------------------------
 
 /// What one run starts: a pane named after the run (`nightly-7/run`).
@@ -1067,8 +1071,8 @@ pub struct Live {
     listed: HashMap<String, Vec<PaneInfo>>,
     /// The server that listed each Computer's panes (`Line::server_id`), as of the last `refresh`. A server that is started again is another one, and gives the numbers of its panes again.
     servers: HashMap<String, u64>,
-    /// The server that gave the pane of each seat that this host started, by Computer and number: a seat is the pane of that number on that server and on no other.
-    held: HashMap<(String, u32), u64>,
+    /// The server that gave the pane of each seat that this host started, by Computer, number and name: a seat is the pane of that number on that server and on no other.
+    held: Held,
     serials: HashMap<u32, u64>,
     turned: Vec<String>,
     /// The panes whose agent stopped because something went wrong since `failures` was last asked, the newest last (`rescue::MOST_TOLD` of them are kept: nobody may be waiting for them).
@@ -1272,7 +1276,7 @@ impl Live {
             lines: Lines::new(),
             listed: HashMap::new(),
             servers: HashMap::new(),
-            held: HashMap::new(),
+            held: Held::default(),
             serials: HashMap::new(),
             turned: Vec::new(),
             failed: Vec::new(),
@@ -1285,15 +1289,6 @@ impl Live {
 
     pub fn configure(&mut self, config: Config) {
         self.config = config;
-    }
-}
-
-/// Whether the pane of `seat` is still the one that the server `now` gave it. The number of a pane is its own only on the server that gave it: one that was started again hands the same numbers out again
-/// to other panes (a person's Terminal, another run's seat), and those are not this seat, to be read, written to or closed. A seat that this host did not start is known by its number, as it was.
-fn is_kept(held: &HashMap<(String, u32), u64>, machine: &str, seat: &Seat, now: Option<u64>) -> bool {
-    match (held.get(&(machine.to_string(), seat.pane)), now) {
-        (Some(began), Some(now)) => *began == now,
-        _ => true,
     }
 }
 
@@ -1315,8 +1310,8 @@ impl Host for Live {
         }
         // A pane that its own server no longer lists is over: its number is not given again by that server, so there is nothing left to tell about it.
         let (listed, servers) = (&self.listed, &self.servers);
-        self.held.retain(|(machine, pane), began| {
-            !(servers.get(machine) == Some(began) && listed.get(machine).is_some_and(|panes| panes.iter().all(|listed| listed.id != *pane)))
+        self.held.retain(|machine, pane, began| {
+            !(servers.get(machine) == Some(&began) && listed.get(machine).is_some_and(|panes| panes.iter().all(|listed| listed.id != pane)))
         });
         // The first time a pane is seen is what it already said: only what it says after is a turn that ended.
         if let Some(panes) = self.listed.get(&String::new()) {
@@ -1345,9 +1340,10 @@ impl Host for Live {
                 match self.listed.get(machine) {
                     // A computer that cannot be reached is not a seat that is done.
                     None => Look::Working,
-                    // The pane of that number on a server that was started again is another pane: the seat went with the server that held it, as a pane that the person closed does.
+                    // The pane of that number on a server that was started again is another pane: the seat went with the server that held it, as a pane that the person closed does. So is the pane of a
+                    // seat that this host has no note of: it is not read for what its number says.
                     Some(panes) => {
-                        let kept = is_kept(&self.held, machine, seat, self.servers.get(machine).copied());
+                        let kept = self.held.is_kept(machine, seat.pane, &seat.name, self.servers.get(machine).copied());
                         look_of(panes.iter().find(|pane| kept && pane.id == seat.pane), age)
                     }
                 }
@@ -1381,7 +1377,7 @@ impl Host for Live {
             || connect_line(socket, &config, job.machine.as_deref()),
             |line| control::launch(line, launch.clone()).map(|pane| (pane, line.server_id())),
         )?;
-        self.held.insert((job.machine.clone().unwrap_or_default(), pane), server);
+        self.held.bind(job.machine.as_deref().unwrap_or_default(), pane, &job.name, server);
         let seat = Seat {
             pane,
             name: job.name.clone(),
@@ -1418,12 +1414,15 @@ impl Host for Live {
             let request = Request::Close { pane: seat.pane };
             let held = &self.held;
             self.lines.call(machine.unwrap_or_default(), || connect_line(socket, config, machine), |line| {
-                // Asked on the line that is to say yes or no, so that the server that is there is the one that is asked: the number of a seat of a server that was started again is another pane's now.
-                if !is_kept(held, machine.unwrap_or_default(), seat, Some(line.server_id())) {
+                // Asked on the line that is to say yes or no, so that the server that is there is the one that is asked: the number of a seat of a server that was started again is another pane's now, and
+                // a seat that this host has no note of is not closed by its number.
+                if !held.is_kept(machine.unwrap_or_default(), seat.pane, &seat.name, Some(line.server_id())) {
                     return Ok(());
                 }
                 line.call(&request).map(|_| ())
             });
+            // A seat is closed once, at its time limit: nothing is asked of its pane after it, so what is known of it goes too.
+            self.held.release(machine.unwrap_or_default(), seat.pane, &seat.name);
         }
     }
 
