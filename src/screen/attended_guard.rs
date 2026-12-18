@@ -24,8 +24,9 @@
 //! way). A key of the keyboard is spelled `cmd-s`: the words that it is held with (`cmd`, `command`, `super`, `meta`,
 //! `shift`, `ctrl`, `control`, `alt`, `opt`, `option`), each followed by `-` or `+`, and its name, which is a letter, a
 //! digit, `f1` to `f20` or one of `KEY_NAMES`. Any other spelling is refused, because a word that is not known could be
-//! read by a host as the key that sends. Everything selected (`cmd-a`, `ctrl-a`) and then deleted or cut, by keys of the
-//! one action or by a request that follows under the same lease, asks the person as a delete does.
+//! read by a host as the key that sends. Everything selected (`cmd-a`, `ctrl-a`) and then deleted, cut or written over
+//! (a key that types, a paste, text typed), by keys of the one action or by a request that follows under the same lease,
+//! asks the person as a delete does.
 
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
@@ -514,7 +515,7 @@ impl Action {
     /// What the action is, by itself, that can not be taken back: a line that ends in a return is sent where a field
     /// sends on return, and a key that deletes with a modifier deletes what is selected, a file in a list of files. A
     /// key that is only a letter, a motion or a bare backspace is text being written, unless everything was selected
-    /// first: a select-all and then a key that deletes, in the one action, empties the field.
+    /// first: a select-all and then a key that deletes or that writes over it, in the one action, empties the field.
     fn risk(&self) -> Option<Risk> {
         match self {
             Action::Press | Action::Click | Action::Scroll { .. } => None,
@@ -527,11 +528,12 @@ impl Action {
     }
 
     /// Whether everything is still selected after the action, if it was or was not before it. A bare delete in a later
-    /// request is held against this, for it would empty what the first selected. Only keys that remove it end it. A
-    /// press, a click or text typed is aimed at the element that the request names, which is the agent's word and not
-    /// where the keys of the select-all went (they go to whatever has the keyboard), so what it did to one element is
-    /// not taken to have undone the selection of another. A key that only moves the cursor is not taken to end it, and
-    /// neither is a scroll: a question that was not needed costs a press, and one that was left out costs the text.
+    /// request is held against this, for it would empty what the first selected. Only keys that remove it end it, and
+    /// the keys that write over it do, for they go where the keys of the select-all went. A press, a click or text typed
+    /// is aimed at the element that the request names, which is the agent's word and not where the keys of the
+    /// select-all went (they go to whatever has the keyboard), so what it did to one element is not taken to have
+    /// undone the selection of another. A key that only moves the cursor is not taken to end it, and neither is a
+    /// scroll: a question that was not needed costs a press, and one that was left out costs the text.
     fn leaves_everything_selected(&self, selected: bool) -> bool {
         match self {
             Action::Press | Action::Click | Action::Type { .. } | Action::Scroll { .. } => selected,
@@ -540,7 +542,7 @@ impl Action {
                 for key in keys {
                     if selects_all(key) {
                         all = true;
-                    } else if removes_selection(key) {
+                    } else if removes_selection(key) || inserts_text(key) {
                         all = false;
                     }
                 }
@@ -549,19 +551,26 @@ impl Action {
         }
     }
 
-    /// `Delete` if the action is keys of which one deletes or cuts what is selected, and everything was selected before
-    /// it: by a select-all earlier in the same keys, or, when `selected` says so, by one in a request before.
+    /// `Delete` if the action takes away what is selected, and everything was selected before it: keys of which one
+    /// deletes, cuts or writes over it, after a select-all earlier in the same keys or, when `selected` says so, in a
+    /// request before; or text typed, when `selected` says so, for it goes where the keyboard is and takes the place of
+    /// what is selected there. The text of a typing is not looked at: whatever it says, it empties the field.
     fn deletes_what_is_selected(&self, selected: bool) -> Option<Risk> {
-        let Action::Key { keys } = self else { return None };
-        let mut all = selected;
-        for key in keys {
-            if selects_all(key) {
-                all = true;
-            } else if all && removes_selection(key) {
-                return Some(Risk::Delete);
+        match self {
+            Action::Type { .. } => selected.then_some(Risk::Delete),
+            Action::Key { keys } => {
+                let mut all = selected;
+                for key in keys {
+                    if selects_all(key) {
+                        all = true;
+                    } else if all && (removes_selection(key) || inserts_text(key)) {
+                        return Some(Risk::Delete);
+                    }
+                }
+                None
             }
+            Action::Press | Action::Click | Action::Scroll { .. } => None,
         }
-        None
     }
 }
 
@@ -624,6 +633,26 @@ fn removes_selection(key: &str) -> bool {
     chord_of(key).is_some_and(|chord| {
         matches!(chord.name.as_str(), "backspace" | "bs" | "delete" | "del" | "forwarddelete")
             || (chord.name == "x" && (chord.command || chord.ctrl))
+    })
+}
+
+/// Whether a key puts something where the cursor is, and so takes the place of what is selected: a letter, a digit, a
+/// space, a mark, a return or a tab, whatever else it is held with but the command key or control, and `v` held with
+/// either, which pastes. A key that only moves, or that is another command (`cmd-c`, `cmd-s`), puts nothing there. A
+/// tab that only moves on to the next field is read as writing: a question that was not needed costs a press, and one
+/// that was left out costs the text.
+fn inserts_text(key: &str) -> bool {
+    chord_of(key).is_some_and(|chord| {
+        if chord.command || chord.ctrl {
+            return chord.name == "v";
+        }
+        let letter_or_digit = chord.name.len() == 1 && chord.name.bytes().all(|b| b.is_ascii_alphanumeric());
+        letter_or_digit
+            || matches!(
+                chord.name.as_str(),
+                "space" | "enter" | "return" | "tab" | "equal" | "equals" | "plus" | "minus" | "dash" | "quote"
+                    | "semicolon" | "backslash" | "comma" | "slash" | "period" | "dot" | "grave" | "backtick"
+            )
     })
 }
 
@@ -1193,8 +1222,8 @@ pub(crate) struct Guard {
     /// The Threads and the runs of apps that something was done in, the oldest first.
     acted: VecDeque<(String, String)>,
     /// The window (and the run of its app) where everything was selected by keys and no key has removed it since: a
-    /// delete there, in a request of its own, empties what was selected, so it asks as a delete does. It outlives a
-    /// lease, for the selection is the window's and not the lease's.
+    /// delete there, or text written over it, in a request of its own, empties what was selected, so it asks as a delete
+    /// does. It outlives a lease, for the selection is the window's and not the lease's.
     selected_all: Option<(String, String)>,
     /// When Escape was last pressed, if the press can still be the first of two.
     last_escape: Option<Millis>,

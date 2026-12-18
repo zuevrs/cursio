@@ -128,7 +128,10 @@ fn only_a_live_question_of_the_thread_can_be_answered() {
     assert_eq!(rig.controller.approve(THREAD, "approval-99").expect_err("another question").code, Code::NotFound);
     rig.controller.approve(THREAD, &id).unwrap();
     assert_eq!(rig.controller.approve(THREAD, &id).expect_err("it is answered").code, Code::NotFound);
+    // Mended to a deliberate change: a no that comes after a yes that nothing has used yet takes that yes back, once, where it was refused as answered before.
+    rig.controller.decline(THREAD, &id).expect("the yes that nothing has used is taken back");
     assert_eq!(rig.controller.decline(THREAD, &id).expect_err("it is answered").code, Code::NotFound);
+    assert_eq!(rig.controller.approve(THREAD, &id).expect_err("it is answered").code, Code::NotFound);
 }
 
 #[test]

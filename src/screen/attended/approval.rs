@@ -1,8 +1,9 @@
 //! The person's separate yes for a risky action: asked on the screen, fresh, for exactly one thing, used once.
 //!
-//! The policy says which actions are risky (it answers `needs_approval`); the controller only keeps the person's answer. An approval is for one element, one action
-//! and one sight of the screen of one lease: another element, another text, another frame or another lease finds none. It is spent when the policy has taken
-//! it, runs out after a minute, and is gone when the lease is held back, ends, or is given to another Thread. A "no" stands for as long as the screen is as it was.
+//! The policy says which actions are risky (it answers `needs_approval`); the controller only keeps the person's answer. An approval is for one element in one place,
+//! one action, the thing that the policy said it does and one sight of the screen of one lease: another element, another place, another text, other words, another
+//! frame or another lease finds none. It is spent when the policy has taken it, runs out after a minute, and is gone when the lease is held back, ends, or is given
+//! to another Thread, or when the person says no to it before it is spent. A "no" stands for as long as the screen is as it was.
 //! Nothing here is written to disk, and no typed text is told to anybody.
 
 use super::route::{Event, Target};
@@ -60,18 +61,27 @@ pub(super) struct Slate {
     pub declined: Option<Declined>,
 }
 
-/// What a request would do, as one string: the element, the action and its text. Two requests that would do the same are equal; it is kept in memory for a minute at
-/// the most, and never told to anybody.
+/// What a request would do, as one string: the element, the action and its text, and the words in which the policy asked. Two requests that would do the same are
+/// equal; it is kept in memory for a minute at the most, and never told to anybody.
 ///
 /// The element is what the person was shown, so it is told by what it is and not only by how the agent pointed: a reference points at a place in a tree, and a tree
-/// that was laid out again points it at another element. The kind and the name of the element found now are part of the string, so that a yes to one thing is never
-/// spent on another that stands where it stood.
-pub(super) fn fingerprint(request: &Request, target: &Target) -> Fingerprint {
+/// that was laid out again points it at another element. The kind, the name and the place of the element found now are part of the string, so that a yes to one
+/// thing is never spent on another that stands where it stood, or on one of the same kind and name that stands where it was not. A place that the backend did not
+/// say is no place, and the same as another that it did not say: only what can be told to differ is told apart.
+///
+/// The words are what the person was told the thing does ("this sends something", "this deletes something"): a yes is for that, and when the policy asks for the
+/// same thing in other words, because it is a graver thing now, it is another question.
+pub(super) fn fingerprint(request: &Request, target: &Target, words: &str) -> Fingerprint {
     let selector = request.selector.as_ref().map(|selector| selector.to_value().to_string()).unwrap_or_default();
     let action = request.action.as_ref().map(Action::to_value).map(|action| action.to_string()).unwrap_or_default();
-    // A kind or a name can hold a line break, and so each is written with its length: two elements never come out as one string.
+    // A kind, a name or the words can hold a line break, and so each is written with its length: two elements never come out as one string.
     let (role, name) = (&target.role, &target.name);
-    Fingerprint(format!("{selector}\n{action}\n{}:{role}\n{}:{name}", role.len(), name.len()))
+    // To a whole point: a place that the backend gives a hair apart on two looks is the same place.
+    let place = target.rect.map_or_else(
+        || "-".to_string(),
+        |rect| format!("{}:{}:{}:{}", rect.x.round() as i64, rect.y.round() as i64, rect.w.round() as i64, rect.h.round() as i64),
+    );
+    Fingerprint(format!("{selector}\n{action}\n{}:{role}\n{}:{name}\n{place}\n{}:{words}", role.len(), name.len(), words.len()))
 }
 
 /// Whether the element can be told from another: a yes can only be given to what has a kind or a name. What was not told either way is not read as the one that was

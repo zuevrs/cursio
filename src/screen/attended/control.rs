@@ -494,7 +494,8 @@ impl Controller {
         answered
     }
 
-    /// The person's no to the question `approval`: it stands, and the agent that asks the same again is told so, until the screen is another one.
+    /// The person's no to the question `approval`: it stands, and the agent that asks the same again is told so, until the screen is another one. A no to a question that
+    /// was said yes to, and is not yet spent, takes that yes back.
     pub fn decline(&self, thread: &str, approval: &str) -> Result<(), Refusal> {
         let answered = self.answer(thread, approval, false);
         self.flush();
@@ -509,6 +510,12 @@ impl Controller {
         let Some(lease) = desk.lease.as_ref().filter(|lease| lease.thread == thread) else {
             return Err(Refusal::new(Code::NoLease, "nothing is lent to that Thread"));
         };
+        // The person's last word stands: a no to a question that they have said yes to, and that the agent has not yet asked again, takes the yes back.
+        if !yes && let Some(ticket) = desk.slate.ticket.take_if(|ticket| ticket.id == approval && ticket.lease == lease.id) {
+            desk.slate.declined = Some(Declined { lease: ticket.lease, frame: ticket.frame, fingerprint: ticket.fingerprint });
+            desk.outbox.push(Event::Declined { thread: thread.to_string(), id: ticket.id });
+            return Ok(());
+        }
         let Some(pending) = desk.slate.pending.take_if(|pending| pending.id == approval && pending.lease == lease.id) else {
             return Err(Refusal::new(Code::NotFound, "nobody is waiting for that answer"));
         };
@@ -552,7 +559,7 @@ impl Controller {
         why: &str,
         (now, epoch): (u64, u64),
     ) -> Response {
-        let (frame, fingerprint) = (lease.frame.clone().unwrap_or_default(), approval::fingerprint(request, &target));
+        let (frame, fingerprint) = (lease.frame.clone().unwrap_or_default(), approval::fingerprint(request, &target, why));
         let mut guard = self.desk.locked();
         let desk = &mut *guard;
         desk.expire(now);
@@ -744,7 +751,7 @@ impl Controller {
             if !approval::is_told_apart(&target) {
                 return Refusal::new(Code::Denied, "the backend did not say what the element is, so a yes cannot be for it: nothing was done").into();
             }
-            let fingerprint = approval::fingerprint(request, &target);
+            let fingerprint = approval::fingerprint(request, &target, &decided.reason);
             match self.take_ticket(&lease, &fingerprint, now) {
                 Some(ticket) => {
                     sent[HOST_KEY]["approval"] = json!(ticket);

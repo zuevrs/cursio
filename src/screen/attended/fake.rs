@@ -16,11 +16,19 @@ pub struct Element {
     pub secure: bool,
     /// The elements around it as `(role, name)`, outermost first.
     pub within: Vec<(String, String)>,
+    /// The corner of the rectangle that it is drawn in, if it was told where: the elements that were not stand in one place.
+    pub place: Option<(f64, f64)>,
 }
 
 impl Element {
     pub fn new(role: &str, name: &str) -> Element {
-        Element { role: role.to_string(), name: name.to_string(), secure: false, within: Vec::new() }
+        Element { role: role.to_string(), name: name.to_string(), secure: false, within: Vec::new(), place: None }
+    }
+
+    /// The element is drawn with its corner at `(x, y)`.
+    pub fn at(mut self, x: f64, y: f64) -> Element {
+        self.place = Some((x, y));
+        self
     }
 
     pub fn secure(mut self) -> Element {
@@ -304,9 +312,10 @@ impl Inner {
         if let Some(selector) = request.get("selector") {
             match self.find(selector) {
                 Ok(element) => {
+                    let (x, y) = element.place.unwrap_or((10.0, 20.0));
                     evidence["target"] = json!({
                         "role": element.role, "name": element.name, "secure": element.secure, "enabled": true,
-                        "rect": { "x": 10.0, "y": 20.0, "w": 80.0, "h": 24.0 },
+                        "rect": { "x": x, "y": y, "w": 80.0, "h": 24.0 },
                     });
                     if self.silent
                         && let Some(facts) = evidence["target"].as_object_mut()

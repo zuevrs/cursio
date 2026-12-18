@@ -31,6 +31,8 @@ struct Scene {
     fake: Arc<Fake>,
     eyes: Arc<Eyes>,
     events: Arc<Mutex<Vec<Event>>>,
+    /// The controller's clock, which stands still until it is moved.
+    now: Arc<AtomicU64>,
 }
 
 fn scene(fake: Fake) -> Scene {
@@ -41,7 +43,10 @@ fn scene(fake: Fake) -> Scene {
     let controller = Arc::new(
         Controller::new(fake.clone())
             .with_guard(policy.clone())
-            .with_clock(move || now.load(Ordering::SeqCst))
+            .with_clock({
+                let now = now.clone();
+                move || now.load(Ordering::SeqCst)
+            })
             .with_ids(move |word| format!("{word}-{}", counter.fetch_add(1, Ordering::SeqCst) + 1)),
     );
     policy.attach(&controller);
@@ -50,13 +55,22 @@ fn scene(fake: Fake) -> Scene {
         let events = events.clone();
         move |event| events.locked().push(event.clone())
     });
-    Scene { controller, policy, fake, eyes, events }
+    Scene { controller, policy, fake, eyes, events, now }
 }
 
 impl Scene {
     fn lend(&self, authority: Authority) -> Grant {
+        self.lend_for(authority, 60_000)
+    }
+
+    fn lend_for(&self, authority: Authority, ttl_ms: u64) -> Grant {
         self.controller.thread_began(THREAD).expect("a Thread of the tests has a name");
-        self.controller.grant(THREAD, "w1", Scope::Window, authority, 60_000).expect("the person's yes is taken")
+        self.controller.grant(THREAD, "w1", Scope::Window, authority, ttl_ms).expect("the person's yes is taken")
+    }
+
+    /// Moves the clock.
+    fn wait(&self, ms: u64) {
+        self.now.fetch_add(ms, Ordering::SeqCst);
     }
 
     fn ask(&self, request: Value) -> Value {
@@ -422,4 +436,318 @@ fn a_window_of_an_app_that_holds_secrets_is_not_worked_and_one_that_asks_to_allo
     let asked = settings.click(&grant, &frame, "Save");
     assert_eq!(code(&asked), "needs_approval", "anything done in a prompt is a permission given: {asked}");
     assert!(settings.fake.clicks().is_empty());
+}
+
+// ---- from the open question to the answer, on the real guard and the real controller over a fake window ----------------------------------------------------------
+
+/// The id of the question that the Thread's strip shows now, if there is one.
+fn asking(scene: &Scene) -> Option<String> {
+    scene.controller.state(THREAD).asking.map(|asking| asking.id)
+}
+
+/// The words that the person was last asked in.
+fn asked_why(scene: &Scene) -> Option<String> {
+    scene.events.locked().iter().rev().find_map(|event| match event {
+        Event::Approval { why, .. } => Some(why.clone()),
+        _ => None,
+    })
+}
+
+fn questions(scene: &Scene) -> usize {
+    scene.events.locked().iter().filter(|event| matches!(event, Event::Approval { .. })).count()
+}
+
+/// Text typed into a field, on a frame.
+fn typed_into(scene: &Scene, grant: &Grant, frame: &Value, field: &str, text: &str) -> Value {
+    scene.ask(json!({
+        "v": 1, "op": "act", "lease": grant.lease, "window": grant.window, "generation": grant.generation, "frame": frame,
+        "selector": { "role": "textfield", "name": field }, "action": { "kind": "type", "text": text },
+    }))
+}
+
+#[test]
+fn an_answer_that_is_not_to_the_question_asked_is_not_taken_and_the_right_one_is_taken_once() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    assert_eq!(code(&scene.click(&grant, &frame, "Delete")), "needs_approval");
+    let id = scene.question().expect("the person is asked");
+
+    // Another number, none, and the number of this question said for another Thread: none of them is the person's yes or no to it.
+    for (thread, said) in [(THREAD, "approval-9999"), (THREAD, ""), ("thread-2", id.as_str())] {
+        assert!(scene.controller.approve(thread, said).is_err(), "a yes to `{said}` for {thread}");
+        assert!(scene.controller.decline(thread, said).is_err(), "a no to `{said}` for {thread}");
+    }
+    assert_eq!(asking(&scene).as_deref(), Some(id.as_str()), "the question is still the person's to answer");
+    let again = scene.click(&grant, &frame, "Delete");
+    assert_eq!(code(&again), "needs_approval", "nothing was said yes to: {again}");
+    assert_eq!(questions(&scene), 1, "the same question, not another");
+    assert!(scene.fake.clicks().is_empty());
+
+    // The one answer to it is taken, and it is for one doing.
+    scene.controller.approve(THREAD, &id).expect("the answer to this question is taken");
+    assert!(scene.controller.approve(THREAD, &id).is_err(), "a question is answered once");
+    let done = scene.click(&grant, &frame, "Delete");
+    assert_eq!(done["ok"], true, "{done}");
+    assert_eq!(scene.fake.clicks(), vec!["Delete".to_string()]);
+    let frame = scene.frame(&grant);
+    assert_eq!(code(&scene.click(&grant, &frame, "Delete")), "needs_approval", "that yes is spent");
+    assert_eq!(scene.fake.clicks().len(), 1);
+}
+
+#[test]
+fn an_answer_to_a_question_that_another_took_the_place_of_is_not_taken() {
+    let (scene, grant, frame) = {
+        let scene = scene(Fake::new("Fixture").with_element(Element::new("button", "Send")));
+        let grant = scene.lend(Authority::Do);
+        let frame = scene.frame(&grant);
+        (scene, grant, frame)
+    };
+    assert_eq!(code(&scene.click(&grant, &frame, "Delete")), "needs_approval");
+    let delete = scene.question().expect("asked about Delete");
+    assert_eq!(code(&scene.click(&grant, &frame, "Send")), "needs_approval");
+    let send = scene.question().expect("asked about Send");
+    assert_ne!(delete, send);
+    assert!(
+        scene.events.locked().iter().any(|event| matches!(event, Event::Withdrawn { id, .. } if *id == delete)),
+        "the person's strip is told that the first question is not asked any more"
+    );
+
+    // The yes that was meant for Delete is no yes to anything now: the question that it answered is gone.
+    assert!(scene.controller.approve(THREAD, &delete).is_err());
+    assert_eq!(asking(&scene).as_deref(), Some(send.as_str()));
+    let again = scene.click(&grant, &frame, "Delete");
+    assert_eq!(code(&again), "needs_approval", "{again}");
+    assert!(scene.fake.clicks().is_empty(), "nothing was done on a yes to a question that was taken back");
+
+    // Asking about Delete again took the place of the one about Send. The answer to that is not taken either, and the one to the newest is.
+    let newest = scene.question().expect("asked about Delete again");
+    assert!(scene.controller.approve(THREAD, &send).is_err());
+    scene.controller.approve(THREAD, &newest).expect("the newest question is answered");
+    assert_eq!(scene.click(&grant, &frame, "Delete")["ok"], true);
+    assert_eq!(scene.fake.clicks(), vec!["Delete".to_string()], "Send was never said yes to");
+}
+
+#[test]
+fn a_question_is_taken_back_by_stop_and_the_answer_that_comes_late_is_not_taken() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    assert_eq!(code(&scene.click(&grant, &frame, "Delete")), "needs_approval");
+    let id = scene.question().expect("the person is asked");
+
+    let stopped = scene.controller.handle(&Asker::new("", Caller::Person), &json!({ "v": 1, "op": "stop" }));
+    assert_eq!(stopped["ok"], true, "{stopped}");
+    assert!(scene.controller.approve(THREAD, &id).is_err(), "the lease is over: nothing waits for a yes");
+    assert_eq!(asking(&scene), None);
+
+    // A new lease is a new question, and the number of the old one answers nothing.
+    let grant = scene.lend(Authority::Do);
+    let frame = scene.frame(&grant);
+    assert_eq!(code(&scene.click(&grant, &frame, "Delete")), "needs_approval");
+    let new = scene.question().expect("asked again");
+    assert_ne!(new, id);
+    assert!(scene.controller.approve(THREAD, &id).is_err());
+    assert!(scene.fake.clicks().is_empty());
+}
+
+#[test]
+fn a_no_that_comes_after_a_yes_that_was_not_yet_used_takes_the_yes_back() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    assert_eq!(code(&scene.click(&grant, &frame, "Delete")), "needs_approval");
+    let id = scene.question().expect("the person is asked");
+    scene.controller.approve(THREAD, &id).expect("their yes is taken");
+
+    // They change their mind before the agent asks again: the last word is the one that stands.
+    scene.controller.decline(THREAD, &id).expect("their no is taken");
+    assert!(scene.controller.approve(THREAD, &id).is_err(), "a question that was said no to is not said yes to later");
+    let late = scene.click(&grant, &frame, "Delete");
+    assert_eq!((late["ok"].clone(), code(&late)), (json!(false), "denied"), "{late}");
+    assert!(scene.fake.clicks().is_empty(), "nothing was done on a yes that was taken back");
+    assert_eq!(questions(&scene), 1, "and the agent that asks again is not put to the person again on this screen");
+
+    // Another sight of the screen is asked about anew, and a yes to that is for that.
+    scene.fake.change();
+    let frame = scene.frame(&grant);
+    assert_eq!(code(&scene.click(&grant, &frame, "Delete")), "needs_approval");
+    let new = scene.question().expect("asked again on another screen");
+    scene.controller.approve(THREAD, &new).expect("their yes is taken");
+    assert_eq!(scene.click(&grant, &frame, "Delete")["ok"], true);
+    assert_eq!(scene.fake.clicks(), vec!["Delete".to_string()]);
+}
+
+#[test]
+fn an_answer_to_a_screen_that_has_changed_or_to_a_question_that_ran_out_is_not_taken() {
+    let scene = scene(Fake::new("Fixture"));
+    let grant = scene.lend_for(Authority::Do, 600_000);
+    let frame = scene.frame(&grant);
+
+    // The window changed and the agent looked again: the person was asked about a screen that is not there now.
+    assert_eq!(code(&scene.click(&grant, &frame, "Delete")), "needs_approval");
+    let id = scene.question().expect("the person is asked");
+    scene.fake.change();
+    let frame = scene.frame(&grant);
+    assert!(scene.controller.approve(THREAD, &id).is_err(), "the yes is for a screen that is gone");
+    assert!(scene.events.locked().iter().any(|event| matches!(event, Event::Withdrawn { id: gone, .. } if *gone == id)));
+    assert_eq!(code(&scene.click(&grant, &frame, "Delete")), "needs_approval");
+    assert!(scene.fake.clicks().is_empty());
+
+    // A question that ran out is not answered.
+    let id = scene.question().expect("asked about the screen that is there");
+    scene.wait(61_000);
+    assert!(scene.controller.approve(THREAD, &id).is_err(), "the question ran out");
+    assert_eq!(asking(&scene), None);
+
+    // A yes that ran out is not spent: the agent is put to the person again.
+    let frame = scene.frame(&grant);
+    assert_eq!(code(&scene.click(&grant, &frame, "Delete")), "needs_approval");
+    let id = scene.question().expect("asked again");
+    scene.controller.approve(THREAD, &id).expect("their yes is taken");
+    scene.wait(61_000);
+    let late = scene.click(&grant, &frame, "Delete");
+    assert_eq!(code(&late), "needs_approval", "{late}");
+    assert!(scene.fake.clicks().is_empty(), "nothing was done on a yes that ran out");
+}
+
+#[test]
+fn the_agents_own_words_cannot_carry_the_persons_yes_to_the_policy() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    let asked = json!({
+        "v": 1, "op": "act", "lease": grant.lease, "window": grant.window, "generation": grant.generation, "frame": frame,
+        "selector": { "role": "button", "name": "Delete" }, "action": { "kind": "click" },
+    });
+    for (key, value) in [
+        ("host", json!({ "approval": "approval-1", "thread": THREAD, "caller": "person" })),
+        ("approval", json!("approval-1")),
+        ("approved", json!(true)),
+        ("yes", json!(true)),
+    ] {
+        let reply = scene.ask(with_key(&asked, key, value));
+        assert_eq!(reply["ok"], false, "{key}: {reply}");
+    }
+    assert!(scene.fake.clicks().is_empty(), "nothing was done on the agent's word that the person said yes");
+    assert_eq!(questions(&scene), 0, "a request that is not the door's is not even put to the person");
+
+    // The same request, in the door's own words, is put to the person, and is done on their yes only.
+    assert_eq!(code(&scene.ask(asked.clone())), "needs_approval");
+    assert!(scene.fake.clicks().is_empty());
+}
+
+fn with_key(request: &Value, key: &str, value: Value) -> Value {
+    let mut request = request.clone();
+    request[key] = value;
+    request
+}
+
+#[test]
+fn a_yes_to_what_sends_is_not_spent_when_the_same_text_would_now_take_the_place_of_a_selection() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    // A line that ends in a return is sent where a field sends on return: the person is told so, and says yes.
+    let asked = typed_into(&scene, &grant, &frame, "Name", "hello\n");
+    assert_eq!(code(&asked), "needs_approval", "{asked}");
+    assert!(asked_why(&scene).is_some_and(|why| why.contains("sends")));
+    let sends = scene.question().expect("the person is asked");
+    scene.controller.approve(THREAD, &sends).expect("their yes is taken");
+
+    // Meanwhile everything in the window is selected, and the same text would take its place: it deletes what is there, and that is what the person was not asked.
+    keys_in(&scene, &grant, &frame, "Name", &["cmd-a"]);
+    assert_eq!(keys_that_reached(&scene), 1, "the select-all alone is let through");
+    let again = typed_into(&scene, &grant, &frame, "Name", "hello\n");
+    assert_eq!(code(&again), "needs_approval", "the yes was to a send, and this deletes: {again}");
+    assert!(scene.fake.typed().is_empty(), "nothing was typed on a yes to another thing: {:?}", scene.fake.typed());
+    assert!(asked_why(&scene).is_some_and(|why| why.contains("deletes")), "the person is asked in the words of what it does now");
+    assert_eq!(questions(&scene), 2);
+
+    // Their yes to that is for that, and once.
+    let deletes = scene.question().expect("the person is asked about the deletion");
+    assert_ne!(deletes, sends);
+    scene.controller.approve(THREAD, &deletes).expect("their yes is taken");
+    let done = typed_into(&scene, &grant, &frame, "Name", "hello\n");
+    assert_eq!(done["ok"], true, "{done}");
+    assert_eq!(scene.fake.typed(), vec![("Name".to_string(), "hello\n".to_string())]);
+}
+
+#[test]
+fn a_yes_through_the_guard_is_not_spent_on_a_twin_that_the_layout_put_in_another_place() {
+    // Two buttons that are called Remove, one above the other.
+    let fake = Fake::new("Fixture");
+    for gone in ["Save", "Delete", "Name", "Password"] {
+        fake.without(gone);
+    }
+    fake.add(Element::new("button", "Remove").at(10.0, 20.0));
+    fake.add(Element::new("button", "Remove").at(10.0, 60.0));
+    let scene = scene(fake);
+    let grant = scene.lend(Authority::Do);
+    let frame = scene.frame(&grant);
+
+    // The person says yes to the one on top.
+    assert_eq!(code(&click_ref(&scene, &grant, &frame, "e0")), "needs_approval");
+    let top = scene.question().expect("the person is asked");
+    scene.controller.approve(THREAD, &top).expect("their yes is taken");
+
+    // The window lays them out again, with the same frame and the same reference: e0 is the one that was below, and the same words tell both.
+    scene.fake.reverse();
+    let again = click_ref(&scene, &grant, &frame, "e0");
+    assert_eq!(code(&again), "needs_approval", "the yes was to the one on top: {again}");
+    assert!(scene.fake.clicks().is_empty(), "nothing was clicked: {:?}", scene.fake.clicks());
+    assert_eq!(questions(&scene), 2, "the person is asked about the one that is there now");
+
+    // The yes to the one on top is kept for it: when it is back where it was, it is done, once.
+    scene.fake.reverse();
+    let done = click_ref(&scene, &grant, &frame, "e0");
+    assert_eq!(done["ok"], true, "the person's yes to the one on top is for the one on top, wherever e0 points: {done}");
+    assert_eq!(scene.fake.clicks(), vec!["Remove".to_string()]);
+    let frame = scene.frame(&grant);
+    assert_eq!(code(&click_ref(&scene, &grant, &frame, "e0")), "needs_approval", "that yes is spent");
+    assert_eq!(scene.fake.clicks().len(), 1);
+}
+
+#[test]
+fn text_typed_over_a_selection_that_an_earlier_request_made_asks_the_person_and_is_typed_once_for_each_yes() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    // Writing into a field where nothing is selected is writing: it is not asked about, as before.
+    let fresh = typed_into(&scene, &grant, &frame, "Name", "first");
+    assert_eq!(fresh["ok"], true, "{fresh}");
+    assert!(scene.question().is_none());
+    let frame = scene.frame(&grant);
+
+    keys_in(&scene, &grant, &frame, "Name", &["cmd-a"]);
+    assert_eq!(keys_that_reached(&scene), 1, "the select-all alone is let through");
+    let asked = typed_into(&scene, &grant, &frame, "Name", "second");
+    assert_eq!(code(&asked), "needs_approval", "{asked}");
+    assert!(asked_why(&scene).is_some_and(|why| why.contains("deletes")), "the person is told what it does");
+    assert_eq!(scene.fake.typed().len(), 1, "nothing went into the field before the yes");
+    let id = scene.question().expect("the person is asked");
+
+    scene.controller.approve(THREAD, &id).expect("their yes is taken");
+    let done = typed_into(&scene, &grant, &frame, "Name", "second");
+    assert_eq!(done["ok"], true, "{done}");
+    assert_eq!(scene.fake.typed().len(), 2);
+
+    // The yes is used up: more text over what may still be selected is asked about again.
+    let frame = scene.frame(&grant);
+    assert_eq!(code(&typed_into(&scene, &grant, &frame, "Name", "third")), "needs_approval");
+    assert_eq!(scene.fake.typed().len(), 2);
+}
+
+#[test]
+fn keys_that_write_over_a_selection_ask_the_person_and_a_secret_field_is_never_written_over() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    for keys in [&["cmd-a", "h"][..], &["ctrl-a", "cmd-v"], &["cmd-a", "space"]] {
+        let asked = keys_in(&scene, &grant, &frame, "Name", keys);
+        assert_eq!(code(&asked), "needs_approval", "{keys:?}: {asked}");
+    }
+    assert_eq!(keys_that_reached(&scene), 0, "no key reached the window unasked");
+    let id = scene.question().expect("the person is asked");
+    scene.controller.approve(THREAD, &id).expect("their yes is taken");
+    keys_in(&scene, &grant, &frame, "Name", &["cmd-a", "space"]);
+    assert_eq!(keys_that_reached(&scene), 1, "the yes let the keys that were asked about through");
+
+    // A secret field is refused whatever it is written with, and the person is not asked.
+    let questions_before = questions(&scene);
+    for refused in [
+        keys_in(&scene, &grant, &frame, "Password", &["cmd-a", "h"]),
+        keys_in(&scene, &grant, &frame, "Password", &["cmd-v"]),
+        typed_into(&scene, &grant, &frame, "Password", "hunter2"),
+    ] {
+        assert_eq!((refused["ok"].clone(), code(&refused)), (json!(false), "protected"), "{refused}");
+    }
+    assert_eq!(questions(&scene), questions_before);
+    assert_eq!(keys_that_reached(&scene), 1);
 }
