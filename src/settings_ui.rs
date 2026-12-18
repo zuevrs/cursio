@@ -243,7 +243,7 @@ mod permissions_page;
 mod pc_voice;
 // The sentence that the row `Update channel` says under its title for a channel, which the palette's page of the channels says under each of its rows too.
 pub(crate) use about_page::channel_detail as update_channel_sentence;
-// What a level of Cursio's tools lets an agent do, in the card's words, which the list of a Thread's Tools chip says too.
+// What a level of Cursio's tools lets an agent do, in the card's words, which the tools rows of a Thread's `+` list say too.
 pub(crate) use tools_page::what_a_level_gives;
 // The accounts of an agent, as the part of its card that says who it is signed in as: each in the order the rotation tries them, with a bar for each window it was told and `Sign in again` (b2756).
 mod accounts_page;

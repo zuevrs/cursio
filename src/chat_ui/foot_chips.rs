@@ -296,7 +296,28 @@ impl ChatView {
             run_waits: family.run_waits,
             offers,
             rules,
+            open: self.pills.foot.hold.is_open(Kind::Agents),
+            unreported: self.unreported_ends(&family.done, cx),
         }
+    }
+
+    /// How many of the panes in `done` have no row in this Thread that says how they ended (`Item::Report` with the state `Done`): a helper whose end is in the feed has said it there, with its result.
+    /// Looked for from the last row back, and not at all where no pane is over.
+    fn unreported_ends(&self, done: &[u32], cx: &App) -> usize {
+        if done.is_empty() {
+            return 0;
+        }
+        let Some(log) = self.terminal.read(cx).chat() else { return done.len() };
+        let mut left = done.to_vec();
+        for item in log.items.iter().rev() {
+            if let Item::Report { pane, state: crate::wire::AgentState::Done, .. } = item {
+                left.retain(|other| other != pane);
+                if left.is_empty() {
+                    break;
+                }
+            }
+        }
+        left.len()
     }
 
     /// The chip `Agents` as the row plans it now, its words and its dot: what a test reads of the pill that the tray is the open state of.

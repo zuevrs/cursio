@@ -120,3 +120,70 @@ fn a_name_is_cut_between_whole_clusters_whatever_it_is_made_of() {
         }
     });
 }
+
+#[test]
+fn a_model_listed_under_its_provider_with_a_spaced_slash_is_said_by_the_model_whole_and_first() {
+    // The way OpenCode words every model of its list: the provider, a spaced slash, the model. The chip said `OpenCode Go... Hy4 flash`, the name cut in its middle where the provider took the room.
+    let names = ["OpenCode Go / Hy4 flash", "OpenCode Go / GLM 5", "OpenCode / Big Pickle", "OpenCode / Hy4 flash Free"];
+    for (name, says) in names.iter().zip(["Hy4 flash", "GLM 5", "Big Pickle", "Hy4 flash Free"]) {
+        assert_eq!(chip_name(name, &names, CHIP_WORDS), says, "{name}");
+        assert_eq!(chip_name(name, &names, CHIP_ROOM), says, "{name}: the row with more room says no more of it");
+    }
+    assert!(names.iter().all(|name| !cut_in_middle(&chip_name(name, &names, CHIP_WORDS))), "no model of them is cut in its middle any more");
+    // A provider that is known is a provider whether or not the list says it again, and one that is not known only where the list has it before other models: alone it is a part of the name.
+    assert_eq!(chip_name("OpenCode Go / Hy4 flash", &[], CHIP_WORDS), "Hy4 flash");
+    let router = ["router / glm-5.3-flash", "router / glm-5.3"];
+    assert_eq!(chip_name(router[0], &router, CHIP_WORDS), "glm-5.3-flash");
+    assert_eq!(chip_name(router[0], &router[..1], CHIP_WORDS), "router / glm-5.3-flash");
+    // A name of a model with a variant after a spaced slash is no provider's, though the list repeats its start.
+    let variants = ["Opus 4.5 / 1M context", "Opus 4.5 / 200K context"];
+    assert_eq!(chip_name(variants[0], &variants, CHIP_ROOM), variants[0]);
+    // Nor is a slash with no space round it (an id has its own rule), nor a model that would be left with no name.
+    assert_eq!(chip_name("OpenCode/Go", &[], CHIP_WORDS), "OpenCode/Go");
+    assert_eq!(chip_name("OpenCode Go / M5", &[], CHIP_WORDS), "OpenCode Go / M5");
+}
+
+#[test]
+fn two_models_of_one_name_under_two_providers_say_the_model_and_then_the_provider_as_short_as_tells_them_apart() {
+    let names = ["OpenCode Go / Hy4 flash", "OpenCode / Hy4 flash", "OpenCode Go / GLM 5"];
+    assert_eq!(chip_name(names[0], &names, CHIP_WORDS), "Hy4 flash \u{b7} Go", "the words that both providers begin with are not said again");
+    assert_eq!(chip_name(names[1], &names, CHIP_WORDS), "Hy4 flash \u{b7} OpenCode", "a provider that would be left with nothing is said whole");
+    assert_eq!(chip_name(names[2], &names, CHIP_WORDS), "GLM 5", "the model that has no twin is the model alone");
+    let apart = ["OpenAI / GPT-5", "Azure / GPT-5"];
+    assert_eq!(chip_name(apart[0], &apart, CHIP_WORDS), "GPT-5 \u{b7} OpenAI");
+    assert_eq!(chip_name(apart[1], &apart, CHIP_WORDS), "GPT-5 \u{b7} Azure");
+    // The same name with the provider and with none: the provider is what says them apart.
+    let one = ["OpenCode Go / Hy4 flash", "Hy4 flash"];
+    assert_eq!(chip_name(one[0], &one, CHIP_ROOM), "Hy4 flash \u{b7} OpenCode Go");
+    assert_eq!(chip_name(one[0], &one, CHIP_WORDS), "Hy4 flash \u{b7} OpenCode\u{2026}", "where the room is short it is the provider that gives way, never the model");
+    assert_eq!(chip_name(one[1], &one, CHIP_WORDS), "Hy4 flash");
+    // A model that fills the room alone is cut in its middle, and the few letters of the provider that are left still tell the twins apart.
+    let long = ["OpenAI / DeepSeek V4.1 Flash 1M Context Preview", "Azure / DeepSeek V4.1 Flash 1M Context Preview"];
+    let says: Vec<String> = long.iter().map(|name| chip_name(name, &long, CHIP_WORDS)).collect();
+    assert!(says.iter().all(|words| words.chars().count() <= CHIP_WORDS), "the room is kept: {says:?}");
+    assert_ne!(says[0], says[1], "the chip tells the twins apart: {says:?}");
+    // No room for a provider: the model alone, cut as the room asks.
+    let tiny = chip_name(apart[0], &apart, 4);
+    assert!(!tiny.contains('\u{b7}') && tiny.chars().count() <= 4, "{tiny:?}");
+}
+
+#[test]
+fn the_chip_of_a_control_and_the_second_line_of_a_helper_say_the_model_and_the_ids_are_as_the_agent_said() {
+    let names = ["OpenCode Go / Hy4 flash", "OpenCode Go / GLM 5", "OpenCode / Big Pickle"];
+    let options: Vec<_> = names.iter().enumerate().map(|(at, name)| json!({"value": format!("opencode-go/m{at}"), "name": name})).collect();
+    let said = json!({
+        "sessionId": "claude-s4",
+        "configOptions": [
+            {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "opencode-go/m0", "options": options},
+        ]
+    });
+    let footer = footer("Claude", &fixtures::learned(&said));
+    let control = footer.model.as_ref().expect("a model chip");
+    assert_eq!(control.chip, "Hy4 flash");
+    // What the row says whole is still the agent's name, for the tip, and what is sent is still the agent's id: the chip is the only thing that says less.
+    assert_eq!(control.name_in_use(), "OpenCode Go / Hy4 flash");
+    assert_eq!(control.rows.iter().map(|row| (row.title.as_str(), row.value.as_str())).collect::<Vec<_>>(), [(names[0], "opencode-go/m0"), (names[1], "opencode-go/m1"), (names[2], "opencode-go/m2")]);
+    assert_eq!(control.chip_with_room(), None, "the row has nothing more to say of it");
+    // The second line of a helper's row is made of the same chip.
+    assert_eq!(crate::family::how_words(&footer).as_deref(), Some("Hy4 flash"));
+}

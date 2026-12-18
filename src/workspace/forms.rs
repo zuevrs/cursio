@@ -188,7 +188,7 @@ impl Workspace {
                     this.note_focus(id, cx);
                     cx.emit(WorkspaceEvent::AgentSettings(*vendor));
                 }
-                // `Change for new Threads` in the list of the Tools chip: Settings open on the page Tools over this Thread, where the level is set for the Threads that start next.
+                // `Change for new Threads` in the tools rows of the `+` list: Settings open on the page Tools over this Thread, where the level is set for the Threads that start next.
                 ChatEvent::ToolsSettings => {
                     this.note_focus(id, cx);
                     cx.emit(WorkspaceEvent::Tools);

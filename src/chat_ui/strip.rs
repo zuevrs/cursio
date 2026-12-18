@@ -5,9 +5,10 @@
 //! pane's veil and state chip (`pane_view.rs`), never a second time here. The branch is in the pane header already and never in the strip.
 //!
 //! `stands` is where an item is drawn (his A1109: what the Thread was given stood in a second row under the card, so the foot of a Thread was one line high and two once the agent was given
-//! its first tool; and since his A1395 the line under the card is gone). What the Thread was given (the Cursio tools, what was allowed for the session, the words of what it has off) is a chip of
-//! the card's bar, and a row of the overflow's list where the bar has no room for it. A computer whose link is up is named by the pane's head, so it has no chip of its own. The strip under the
-//! card is left for a computer whose link is not up, which the head cannot say, and for the line of the subscription (`limits_strip`).
+//! its first tool; and since his A1395 the line under the card is gone). What the Thread was given (what was allowed for the session, the words of what it has off) is a chip of the card's bar, and
+//! a row of the overflow's list where the bar has no room for it; the Cursio tools are rows of the list of the `+` (`tools_list::plus_rows`), for a chip of them made the card two rows high where its
+//! field had one line of words. A computer whose link is up is named by the pane's head, so it has no chip of its own. The strip under the card is left for a computer whose link is not up, which
+//! the head cannot say, and for the line of the subscription (`limits_strip`).
 //!
 //! The lines OVER the field (the plan that is pinned there while the agent is at it, the offer to commit what it changed) are decided here
 //! too, by `strip_wants`: each stands in for a card of the conversation, and is there only while that card cannot be seen.
@@ -127,16 +128,21 @@ fn norm_tools(tools: Option<&str>) -> Option<&str> {
     tools.map(str::trim).filter(|level| !level.is_empty() && !level.eq_ignore_ascii_case("none"))
 }
 
+/// Whether the tools of a Thread are worth saying: they are not the plain ones of the Tools page (tools are off while the default is on, or the other way round, or at a level other than the
+/// Tools page's), or the agent has called the tools of a server (`servers_called`).
+pub(super) fn tools_to_say(tools: Option<&str>, plain_tools: Option<&str>, servers_called: usize) -> bool {
+    norm_tools(tools) != norm_tools(plain_tools) || servers_called > 0
+}
+
 /// The pure rule for what the Thread has to say under the message field: nothing on this Mac when nothing optional is active.
-/// A `Tools` chip is shown only when the thread's tools are not the plain ones of the Tools page (for instance,
-/// tools are off while the default is on, or at a level other than the Tools page's, or the agent has called the tools of a server).
+/// A `Tools` item is there only when the thread's tools are worth saying (`tools_to_say`); it stands in the list of the `+`.
 pub(super) fn strip_items(facts: &StripFacts) -> Vec<StripItem> {
     let mut items = Vec::new();
     if !facts.local {
         let name = computer_item_words(facts.machine.as_deref(), facts.link);
         items.push(StripItem::Computer { name, link: facts.link });
     }
-    if norm_tools(facts.tools.as_deref()) != norm_tools(facts.plain_tools.as_deref()) || facts.servers_called > 0 {
+    if tools_to_say(facts.tools.as_deref(), facts.plain_tools.as_deref(), facts.servers_called) {
         items.push(StripItem::Tools);
     }
     if facts.allowed > 0 {
@@ -158,6 +164,8 @@ pub(super) enum Stands {
     Strip,
     /// Nowhere: the head says it already.
     Nowhere,
+    /// Rows of the list that the `+` opens (`tools_list::plus_rows`): a thing that a person looks for there, and that no chip of the card's bar says, for a chip of it made the card two rows high.
+    Plus,
 }
 
 /// Where `item` is drawn (his A1109: what the Thread was given stood in a second row under the card, and the Thread was one line higher under its field once the first of it came). What the
@@ -165,7 +173,7 @@ pub(super) enum Stands {
 /// is not up, which the head cannot say.
 pub(super) fn stands(item: &StripItem) -> Stands {
     match item {
-        StripItem::Tools => Stands::FootRow(0),
+        StripItem::Tools => Stands::Plus,
         StripItem::Allowing(_) => Stands::FootRow(1),
         StripItem::Quiet(QuietKey::Tools) => Stands::FootRow(2),
         StripItem::Quiet(QuietKey::ToolsHttp) => Stands::FootRow(3),
@@ -505,10 +513,11 @@ mod tests {
             ..local_facts()
         };
         let places: Vec<Stands> = strip_items(&facts).iter().map(stands).collect();
+        // Mended to the new fact: the Cursio tools are rows of the `+` list now, so the chips of the row begin at the second place; a chip of the tools made a card of one line of words two rows high.
         assert_eq!(
             places,
-            vec![Stands::Strip, Stands::FootRow(0), Stands::FootRow(1), Stands::FootRow(2), Stands::FootRow(3)],
-            "the computer whose link is gone has the strip, and what the Thread was given each a place of the row after the one before"
+            vec![Stands::Strip, Stands::Plus, Stands::FootRow(1), Stands::FootRow(2), Stands::FootRow(3)],
+            "the computer whose link is gone has the strip, the tools are in the `+` list, and what else the Thread was given each a place of the row after the one before"
         );
         for link in [LinkState::Reconnecting, LinkState::Lost] {
             assert_eq!(stands(&StripItem::Computer { name: "build-box".into(), link }), Stands::Strip, "{link:?}: the row has no word for a link that is down");

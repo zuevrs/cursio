@@ -1833,9 +1833,10 @@ impl ChatView {
         Some(items)
     }
 
-    /// The chips of what the Thread was given (`strip::stands`): the Cursio tools, what was allowed for the session and the words of what it has off. Each is a control of the card's row
+    /// The chips of what the Thread was given (`strip::stands`): what was allowed for the session and the words of what it has off. Each is a control of the card's row
     /// (`slots::Slot::Given`), in the order of `strip::strip_items`, and a row of the overflow's list where the row has no room for it, so nothing the Thread was given is left unsaid and no
-    /// strip hangs under the card for it. Empty where the Thread has nothing of the kind.
+    /// strip hangs under the card for it. The Cursio tools are no chip: a chip of them made a card of one line of words two rows high, so they are rows of the `+` list (`tools_in_plus`).
+    /// Empty where the Thread has nothing of the kind.
     pub(super) fn given_entries(&mut self, cx: &mut Context<Self>) -> Vec<slots::Entry> {
         let Some(items) = self.strip_now(cx) else {
             return Vec::new();
@@ -1846,11 +1847,10 @@ impl ChatView {
                 continue;
             };
             match item {
-                super::strip::StripItem::Tools => entries.push(self.tools_entry(place, cx)),
                 super::strip::StripItem::Allowing(_) => entries.extend(self.allow_entry(place, cx)),
                 super::strip::StripItem::Quiet(key) => entries.extend(self.quiet_entry(place, key, cx)),
-                // A computer is never a chip of the row: the head names it.
-                super::strip::StripItem::Computer { .. } | super::strip::StripItem::StartedBy(_) => {}
+                // The tools stand in the `+` list (`Stands::Plus`, never `FootRow`), and a computer is never a chip of the row: the head names it.
+                super::strip::StripItem::Tools | super::strip::StripItem::Computer { .. } | super::strip::StripItem::StartedBy(_) => {}
             }
         }
         entries
@@ -1873,24 +1873,24 @@ impl ChatView {
             .children(parts)
     }
 
-    /// The Tools chip as a control of the card's row: the wrench and its word in the quiet ink, with the tip and the list of servers that it has always had, and the same list as a row of the
-    /// overflow's list where the row has no room for it. It is a stop of the Tab key.
-    fn tools_entry(&self, place: usize, cx: &mut Context<Self>) -> slots::Entry {
-        let theme = self.theme;
-        let ink = dim(theme);
-        let words = self.tools.clone().unwrap_or_else(|| tr!("off for this Thread").to_string());
-        let parts = vec![glyph(assets::WRENCH, crate::controls::ICON_SMALL, ink).into_any_element(), chip_words(tr!("Tools")).text_color(ink).into_any_element()];
-        let button = self.given_button("chat-footer-tools-pill", "chat-footer-tools".to_string(), parts, cx);
+    /// What the `+` list says of the tools: the servers THIS Thread has and what a Thread started NOW would be given (`tools_list::plus_rows`), where the tools of this Thread are worth saying
+    /// (`strip::tools_to_say`: they are not the plain ones of the Tools page, or the agent has called a server's tools). None where they are not, and the list has no rows for them. What the next
+    /// Threads are given is read from the page of the tools as it is now, not as it was when this Thread began (`initial_chat_tools`).
+    pub(super) fn tools_in_plus(&self, cx: &App) -> Option<super::tools_list::PlusTools> {
+        let called = self.tool_calls.seen();
+        if !super::strip::tools_to_say(self.tools.as_deref(), self.plain_tools.as_deref(), called.len()) {
+            return None;
+        }
+        let term = self.terminal.read(cx);
         // What the engine said of Cursio's tools not reaching the agent, if it did (`chat::QuietKey::Tools`): the list says it on Cursio's row instead of the count of tools it would give.
-        let left_out = self.terminal.read(cx).chat().and_then(|log| log.quiet_of(chat::QuietKey::Tools)).map(|quiet| quiet.reason.clone());
-        let rows = super::tools_list::tool_rows(self.tools_level, self.tool_calls.seen(), left_out.as_deref());
-        let view = cx.entity().downgrade();
-        let menu = super::tools_list::tools_menu(rows.clone(), self.card_theme.clone(), view.clone());
-        let chip = named(
-            widgets::list_button("chat-footer-tools", button, Anchor::BottomLeft, menu, widgets::tip_with(tr!("Cursio tools").to_string(), words, theme)).gap(self.above_card_gap()),
-            || "chat-footer-tools".to_string(),
-        );
-        slots::Entry::new(slots::Slot::Given(place), chip.into_any_element()).listed(super::tools_list::tools_menu(rows, self.card_theme.clone(), view))
+        let left_out = term.chat().and_then(|log| log.quiet_of(chat::QuietKey::Tools)).map(|quiet| quiet.reason.clone());
+        let who = term.chat().map(|log| log.who.clone()).unwrap_or_default();
+        let folder = if self.local { term.cwd.clone() } else { None };
+        Some(super::tools_list::PlusTools {
+            rows: super::tools_list::tool_rows(self.tools_level, called, left_out.as_deref()),
+            next: super::initial_chat_tools(folder.as_deref(), &who).1,
+            live: self.card_theme.clone(),
+        })
     }
 
     /// The strip under the card, with no card and no rule, only while it has something to say. What the Thread was given is a chip of the card's row (`given_entries`), a computer whose link is up is

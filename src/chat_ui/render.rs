@@ -160,8 +160,8 @@ pub(super) fn plus_base(stop: &gpui_kit::FocusHandle) -> Button {
 /// How wide the list of the `+` is at the least: its rows are short, and a list that is no wider than they are looks cut.
 const PLUS_LIST_LEAST: f32 = 200.0;
 
-/// The rows of the list that the `+` opens (the owner's A959, P3: Cursor's `+` is a menu): to attach files, to comment on a part of an image (dim where the Thread cannot take a picture along), to mention a file and to see the commands. The last is a row of the
-/// words at their start only where the field has none (`/` is a command only as the first word, `chat_offer::word_at`), and is dimmed where it has some.
+/// The plus menu offers attachments, picture comments, file mentions and commands. Commands require an empty field.
+/// Tool access for this Thread and the defaults for new Threads appear separately, leaving the composer one line high.
 fn plus_list(view: WeakEntity<ChatView>, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, window, cx| {
         let nothing_written = view.read_with(cx, |this, cx| this.composer.read(cx).value().trim().is_empty()).unwrap_or(false);
@@ -185,12 +185,15 @@ fn plus_list(view: WeakEntity<ChatView>, theme: Theme) -> impl Fn(PopupMenu, &mu
             .item(row(tr!("Comment on an image\u{2026}"), "chat-attach-comment", (!can_comment).then(|| tr!("This Thread cannot take pictures")), ChatView::comment_on_an_image).disabled(!can_comment))
             .item(row(tr!("Mention a file"), "chat-attach-mention", None, ChatView::mention_a_file))
             .item(row(tr!("Commands"), "chat-attach-commands", (!nothing_written).then(|| tr!("Only in an empty field")), ChatView::show_commands).disabled(!nothing_written));
-        // Where the capture of a window is on, the window behind Cursio and the others are offered under them (b2604, d).
+        // Where the capture of a window is on, the window behind Cursio and the others are offered under them (b2604, d). A PC's build offers no other window to attach (the eyes of that
+        // capture are the Mac's), so those rows are not added there.
         #[cfg(not(all(windows, not(test))))]
         let menu = attach_window::rows(menu, &view, window, cx);
-        // A PC's build offers no other window to attach (the eyes of that capture are the Mac's), so the rows are not added and nothing here uses `window`.
-        #[cfg(all(windows, not(test)))]
-        let _ = window;
+        // The tools of this Thread and, apart, those that a new Thread would be given.
+        let menu = match view.read_with(cx, |this, cx| this.tools_in_plus(cx)).ok().flatten() {
+            Some(tools) => super::tools_list::plus_rows(menu, window, &tools, view.clone()),
+            None => menu,
+        };
         menu.min_w(px(PLUS_LIST_LEAST))
     }
 }

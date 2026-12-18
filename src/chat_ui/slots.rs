@@ -93,8 +93,8 @@ pub(super) enum Slot {
     /// room that the `+` and the controls at the right leave it, so it is the one control that has no width of its own, is never planned and never
     /// goes behind the overflow. A stacked bar has none.
     Text,
-    /// A chip of what the Thread was given, by its place among those chips (`strip::Stands::FootRow`): the Cursio tools, then what was allowed for the session and the words of what is off, in the
-    /// order of `strip::strip_items`. It stands after the settings, and where there is no room for it it is a row of the overflow's list: what the Thread was given is never left unsaid for want of
+    /// A chip of what the Thread was given, by its place among those chips (`strip::Stands::FootRow`): what was allowed for the session and the words of what is off, in the
+    /// order of `strip::strip_items`. (The Cursio tools are no chip: they are rows of the `+` list.) It stands after the settings, and where there is no room for it it is a row of the overflow's list: what the Thread was given is never left unsaid for want of
     /// room. (At the end of the list: the order of the bar is `bar_order`.)
     Given(usize),
     /// The wave: the button that begins a spoken conversation with the agent of this Thread (`ChatView::wave_button`). It stands against the voice, before it, is one of the controls of the
@@ -1036,7 +1036,6 @@ impl ChatView {
             "chat-plan-left",
             "chat-omp-settings",
             "composer-plugin-",
-            "chat-footer-tools",
             "chat-footer-allow",
             "chat-footer-no-tools",
             "chat-footer-door",

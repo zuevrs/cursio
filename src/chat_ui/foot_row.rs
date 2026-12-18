@@ -104,6 +104,26 @@ pub(super) struct AgentsFacts {
     pub offers: usize,
     /// How many standing rules of the Thread's assistant hold: the card behind the chip lists them, each with the way to take it back.
     pub rules: usize,
+    /// Whether the card behind the chip is open now: the chip stays under it while it is, so that the card does not shut under the person's eyes when the last helper ends.
+    pub open: bool,
+    /// How many of the panes that are over and well have no row in the Thread that says how they ended (`Item::Report`: `opencode is done: ...`, with the result a press away): the chip is then
+    /// the way to what they said, and stays.
+    pub unreported: usize,
+}
+
+impl AgentsFacts {
+    /// Whether every helper that was started is over and came out well, and nothing is left that the chip is the way to: none at work, none that asks or failed, no refused start, no run, no handoff
+    /// that waits for a yes, no rule that holds, and the Thread says how each of them ended (`unreported`). A chip that counted them would say that a second time; it comes back with the first
+    /// thing that is not so, and it stays while its card is open.
+    fn is_settled(&self) -> bool {
+        self.started > 0
+            && self.running == 0
+            && self.unreported == 0
+            && !(self.asks || self.failed || self.refused || self.run || self.run_waits)
+            && self.offers == 0
+            && self.rules == 0
+            && !self.open
+    }
 }
 
 /// The ONE dot of the chip of the agents: the state of the helper that most wants a look. What asks comes first (it is what the card opens by itself for, and
@@ -276,7 +296,7 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     } else if facts.goal {
         put(Kind::Plan, tr!("Goal").to_string(), None, false);
     }
-    if facts.agents.started > 0 || facts.agents.refused || facts.agents.run || facts.agents.offers > 0 || facts.agents.rules > 0 {
+    if (facts.agents.started > 0 || facts.agents.refused || facts.agents.run || facts.agents.offers > 0 || facts.agents.rules > 0) && !facts.agents.is_settled() {
         // The count is every helper that was started, the ones that are over too, and the dot is the state of the one that most wants a look (`agents_dot`). With none started the
         // chip is the refusal's (`Agents`) or the run's (`Workflow`): the card behind it is the same.
         // What is at work in the Thread's own list says so (`2 working`: Cursor's pill, a count of what works and nothing else); the pill that holds only what ended, or only panes, says how many there are (`Agents 3`).
@@ -590,12 +610,30 @@ mod tests {
         }
     }
 
-    // Mended to the new fact (the card is the open state of the tab `Agents N`): the chip counts every helper that was started, the ones that are over too, and has ONE
-    // dot at all times, `Done` once none is at work. It said `Agents` with no count and no dot for the roster of a turn that ended, and `Agents 2` for the two at work only.
+    // Mended to the new fact (the chip of helpers that are all over and well says again what the Thread says of each of them): the chip counts every helper that was started, the ones that are over
+    // too, and has ONE dot at all times, `Done` once none is at work; but where nothing is at work, nothing asks, failed or waits for a yes, it is no chip, except while its card is open. It was the chip
+    // `Agents 3` with the dot of `Done` for the roster of a turn that ended.
     #[test]
-    fn a_roster_that_is_shown_with_nothing_at_work_is_the_chip_of_the_agents_with_the_count_of_all_and_the_dot_of_done() {
-        let ended = chips(&Facts { agents: AgentsFacts { started: 3, ..AgentsFacts::default() }, ..Facts::default() });
-        assert_eq!(ended, vec![Chip { kind: Kind::Agents, text: "Agents 3".into(), dot: Some(Dot::Done), lead: false }], "the turn goes on and says how they came out");
+    fn a_roster_that_is_shown_with_nothing_at_work_is_the_chip_of_the_agents_with_the_count_of_all_and_the_dot_of_done_only_while_its_card_is_open() {
+        let ended = |agents: AgentsFacts| chips(&Facts { agents: AgentsFacts { started: 3, ..agents }, ..Facts::default() });
+        assert!(ended(AgentsFacts::default()).is_empty(), "helpers that are all over and well have said how they came out in the Thread: no chip");
+        assert_eq!(
+            ended(AgentsFacts { open: true, ..AgentsFacts::default() }),
+            vec![Chip { kind: Kind::Agents, text: "Agents 3".into(), dot: Some(Dot::Done), lead: false }],
+            "the card that is open keeps the chip it hangs from, with the count of all and the dot of done"
+        );
+        // The first thing that is not over and well brings the chip back: a helper at work, one that asks or failed, a handoff that waits for a yes, a rule that holds, a run.
+        for (what, agents) in [
+            ("a helper at work", AgentsFacts { running: 1, ..AgentsFacts::default() }),
+            ("a helper that asks", AgentsFacts { asks: true, ..AgentsFacts::default() }),
+            ("a helper that failed", AgentsFacts { failed: true, ..AgentsFacts::default() }),
+            ("a helper whose end the Thread does not say", AgentsFacts { unreported: 1, ..AgentsFacts::default() }),
+            ("a run", AgentsFacts { run: true, ..AgentsFacts::default() }),
+            ("a handoff that waits", AgentsFacts { offers: 1, ..AgentsFacts::default() }),
+            ("a rule that holds", AgentsFacts { rules: 1, ..AgentsFacts::default() }),
+        ] {
+            assert_eq!(kinds(&ended(agents)), [Kind::Agents], "{what} is the chip's to say");
+        }
         let not_listed = chips(&Facts { agents: AgentsFacts::default(), ..Facts::default() });
         assert!(not_listed.is_empty(), "nothing was started: no chip");
     }
@@ -626,7 +664,8 @@ mod tests {
         assert_ne!(works[0].text, refusal[0].text, "the chip of a run says it is not the chip of a refused start, though the card behind it is the same");
         assert!(only(AgentsFacts::default()).is_empty(), "with no run, no helper and no refusal there is no chip, as it was");
         // With helpers the count is theirs, as it was, and the run only changes what the dot says.
-        let helpers = only(AgentsFacts { started: 2, ..AgentsFacts::default() });
+        // (Helpers that are all over have a chip only while their card is open, `is_settled`.)
+        let helpers = only(AgentsFacts { started: 2, open: true, ..AgentsFacts::default() });
         let both = only(AgentsFacts { started: 2, run: true, ..AgentsFacts::default() });
         assert_eq!(both[0].text, helpers[0].text, "the number of the chip is the helpers'");
         assert_eq!((helpers[0].dot, both[0].dot), (Some(Dot::Done), Some(Dot::Working)), "helpers that are over and a run that works: the dot is of work");

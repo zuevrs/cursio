@@ -7243,7 +7243,6 @@ The note in the Changes panel has the command that puts the files back	В зам
 Open in built-in Browser	Открыть во встроенном Браузере
 {host_port} Open	{host_port}: открыть
 off for this Thread	выключено для этого Треда
-Cursio tools	Инструменты Cursio
 # src/chat_ui/tools_list.rs
 Change for new Threads	Изменить для новых Тредов
 For new Threads	Для новых Тредов
@@ -12430,3 +12429,5 @@ The picture of the element is too large to attach	Картинка элемен�
 The picture of the element could not be made	Не удалось сделать картинку элемента
 The picture of the element was not kept: {}	Картинка элемента не сохранена: {}
 the message it was for has gone	сообщения, для которого он был, уже нет
+Tools in this Thread	Инструменты в этом Треде
+Tools in new Threads	Инструменты в новых Тредах

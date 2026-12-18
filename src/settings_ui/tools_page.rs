@@ -107,7 +107,7 @@ pub(super) fn level_name(set: config::ToolsSet) -> &'static str {
     LEVELS.iter().find(|level| level.set == set).map_or("", |level| tr!(level.title))
 }
 
-/// What a Thread that was given Cursio's tools at `level` can do, in the words of the card of the levels (the list that the Tools chip of a Thread opens says them too, so that the page and the
+/// What a Thread that was given Cursio's tools at `level` can do, in the words of the card of the levels (the tools rows of the `+` list of a Thread say them too, so that the page and the
 /// list never say it two ways). None for a Thread that has no tools, which is no level of the card.
 pub(crate) fn what_a_level_gives(level: config::ChatTools) -> Option<&'static str> {
     let set = level_of_chat(level)?;

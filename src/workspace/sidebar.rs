@@ -1404,7 +1404,7 @@ impl Workspace {
         (crate::sidebar_nest::nested(rows, sections, |key| self.files.card.family_open.get(key).copied()), away)
     }
 
-    /// A press on the chevron of a Manager's row: the helpers under it open when they were folded and fold when they were open. It is the Sessions panel's own memory of the
+    /// A press on the chevron of a Manager's row: the helpers under it open when `folded_now` (there is nothing listed to put away) and fold when they were open. It is the Sessions panel's own memory of the
     /// same helpers (`family_open`, by the pane that began the first of them), so the panel shows what the list does, and what the person chose stays whatever the helpers do after.
     pub(super) fn toggle_family(&mut self, key: crate::sidebar_nest::Key, folded_now: bool, cx: &mut Context<Self>) {
         self.files.card.family_open.insert(key, folded_now);

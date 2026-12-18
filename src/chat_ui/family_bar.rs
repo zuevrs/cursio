@@ -49,6 +49,8 @@ pub(super) struct FamilyCounts {
     pub run: bool,
     /// Whether that run is cut by a restart and waits for the agent to take it up again, which the person asks for with `Continue`: the chip's dot waits with it.
     pub run_waits: bool,
+    /// The panes that are over and came out well (`Look::Done`): the ones whose end the Thread says in a row of its own (`Item::Report`), where there is one, which is what lets the chip leave.
+    pub done: Vec<u32>,
 }
 
 /// What the window gives a chat to ask whether a pane is in the window still, and so can be opened (`Workspace::pane_can_be_shown`): the chat knows no panes.
@@ -149,6 +151,7 @@ impl ChatView {
             open: bar.kids.len(),
             run: run.is_some(),
             run_waits: run.is_some_and(|run| run.state == RunState::Interrupted),
+            done: bar.kids.iter().zip(&looks).filter(|(_, look)| **look == Look::Done).map(|(kin, _)| kin.pane).collect(),
         }
     }
 

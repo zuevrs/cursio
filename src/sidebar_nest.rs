@@ -2,7 +2,8 @@
 //!
 //! A helper that a Manager started has a tab of its own (`[orchestration] helpers_open`, `tab` unless the file says `beside`), and its row stands right under the
 //! Manager's one step in, so the Manager's window keeps all of its room and the list says whose helper each is. The Manager's row folds them: folded, it says how
-//! many there are and how many ask, and what needs a look stays listed under it (`waits`, as a folded project leaves it). ONE level: a helper of a helper stands
+//! many there are and how many ask, and what needs a look stays listed under it (`waits`, as a folded project leaves it) unless the person folded it themselves: that puts away every helper but the
+//! one in front, whatever the others do after, and the row keeps saying how many ask. ONE level: a helper of a helper stands
 //! under the Manager at the head of the line and says by whom it was started in its tooltip, as the rows of the Sessions panel do (`family::groups` has that rule and
 //! `family::folded` the fold's default, and they are the very ones that panel reads, so the two places agree on what is folded).
 //!
@@ -38,12 +39,12 @@ pub struct Family {
     pub kids: usize,
     /// How many of them ask the person something.
     pub asking: usize,
-    /// The helpers are folded: only the ones that need a look stand under the row.
+    /// The helpers are folded: only the ones that need a look stand under the row, or, where the person folded them, only the one in front.
     pub folded: bool,
     /// How many of them the list does not draw now (folded away, or put away by a fold of the project or of the computer).
     pub hidden: usize,
-    /// How many of the helpers that stand in this list are quiet: what a fold puts away and an opening brings back. Where it is none a press on the chevron changes nothing (every
-    /// helper waits for a look, so the fold keeps them all), and the row has no chevron.
+    /// How many of the helpers that stand in this list a press on the chevron puts away: every one but the one in front, which stays where the person is. Where it is none, a press can only bring
+    /// back what is put away (`hidden`), and where that is none too the row has no chevron.
     pub foldable: usize,
     /// What the fold is remembered by.
     pub key: Key,
@@ -136,16 +137,20 @@ fn nest_group(group: &mut Group, rows: &[Row], kids_of: &HashMap<usize, Vec<fami
             continue;
         };
         let key: Key = (rows[head].machine.clone(), began);
-        let folded = family::folded(&looks, opened(&key));
+        let chosen = opened(&key);
+        let folded = family::folded(&looks, chosen);
         // The helpers that are listed, in the order the list had them: a folded family keeps the ones that need a look.
         let kid_ats: HashSet<usize> = kids.iter().map(|kid| kid.at).collect();
         let mut under_it: Vec<usize> = listed.iter().copied().filter(|row| kid_ats.contains(row)).collect();
         done.extend(under_it.iter().copied());
         done.insert(head);
-        let foldable = under_it.iter().filter(|row| !waits(&rows[**row])).count();
         if folded {
-            under_it.retain(|row| waits(&rows[*row]));
+            // A fold that nobody pressed puts away what is quiet and keeps what waits for a look. One that the person pressed puts away the whole line but the tab in front: news is no reason to
+            // list a helper again (the row says how many ask), so the line does not open by itself.
+            let pressed = chosen == Some(false);
+            under_it.retain(|row| if pressed { rows[*row].front } else { waits(&rows[*row]) });
         }
+        let foldable = under_it.iter().filter(|row| !rows[**row].front).count();
         let asking = looks.iter().filter(|look| **look == Look::Waiting).count();
         order.push(head);
         nest.push(Nest::Head(Family { kids: kids.len(), asking, folded, hidden: kids.len() - under_it.len(), foldable, key }));

@@ -63,9 +63,9 @@ fn a_thread_that_cannot_keep_copies_of_the_files_has_no_note_row_and_no_word_in_
 }
 
 /// The word of undo is in neither the row over the field nor the card's bar (fix227, the owner's A612: mended to the new fact; it was the last chip of the row from fix186 t4,
-/// b770, and a chip of the strip, beside the Tools chip, before that): the bar has the Tools chip and no word of undo, and there is no row, for the Thread has nothing else to
-/// say there. (The test of the card that a press on the word opened went with the card.) Mended to the new fact (the Tools chip is a chip of the card's bar, and no strip hangs under it):
-/// the chip stood in a strip under the foot row.
+/// b770, and a chip of the strip, beside the Tools chip, before that): the bar has no word of undo, and there is no row, for the Thread has nothing else to say there. (The test of the
+/// card that a press on the word opened went with the card.) Mended to the new fact (the tools are rows of the `+` list, not a chip of the card's bar, and no strip hangs under it): the
+/// Tools chip stood in the bar, and in a strip under the foot row before that.
 #[gpui_kit::test]
 fn the_word_of_what_is_off_is_in_neither_the_row_over_the_field_nor_the_cards_bar(cx: &mut TestAppContext) {
     let mut said = a_turn();
@@ -78,8 +78,7 @@ fn the_word_of_what_is_off_is_in_neither_the_row_over_the_field_nor_the_cards_ba
                 cx.notify();
             });
             let boxes = drawn_boxes(window, cx);
-            let (tools, line) = (boxes["chat-footer-tools"], boxes["chat-field"]);
-            assert!(tools.1 >= line.1 - 1.0 && tools.1 + tools.3 <= line.1 + line.3 + 1.0, "the card's bar has the Tools chip: {tools:?} in {line:?}");
+            assert!(!boxes.contains_key("chat-footer-tools"), "the card's bar has no Tools chip: {:?}", names_with(&boxes, "chat-foot"));
             assert!(!boxes.contains_key("chat-footer-bar"), "and no strip hangs under it: {:?}", names_with(&boxes, "chat-foot"));
             assert!(!boxes.contains_key("chat-footer-undo"), "and no word of undo: {:?}", boxes.keys().collect::<Vec<_>>());
             assert!(!boxes.contains_key("chat-foot-chip-undo") && !boxes.contains_key("chat-foot-row"), "no chip for it over the field, and no row, which it was the only chip of: {:?}", names_with(&boxes, "chat-foot"));

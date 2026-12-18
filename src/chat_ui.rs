@@ -197,7 +197,7 @@ mod slots;
 mod slow_frames;
 mod strip;
 mod stops;
-// The list that the Tools chip opens: a row for each server, said once, and the way to the page where the level is set.
+// The tools rows of the `+` list: a row for each server, said once, what a new Thread would be given, and the way to the page where the level is set.
 mod tools_list;
 pub(crate) use stops::WINDOW_ESCAPE;
 // A press anywhere on the Thread's own area makes its pane the one that has the keyboard, as a press on a Terminal pane does.
@@ -1606,7 +1606,7 @@ pub enum ChatEvent {
     /// The quiet second action of a tile of the page was pressed (`start_page`): the agent `id` opens in `form` this once, whatever its person chose for it. The window makes it
     /// (`Workspace::page_pick_in`); nothing is written to the config.
     PagePickIn { id: String, form: crate::agents::Form },
-    /// `Change for new Threads`, the last row of the list that the Tools chip opens (`tools_list`): the window opens Settings on the page Tools over this Thread, where the level is set for the
+    /// `Change for new Threads`, the last row of the tools rows of the `+` list (`tools_list`): the window opens Settings on the page Tools over this Thread, where the level is set for the
     /// Threads that are started next (`WorkspaceEvent::Tools`). This Thread keeps the tools it began with.
     ToolsSettings,
     /// A row of the microphone's menu asked for a spoken conversation with this Thread's agent, hands-free where the person chose that row (`voice_call.rs`, `shell/call.rs`).
@@ -1989,10 +1989,10 @@ pub struct ChatView {
     /// What the thread is given of Cursio's own tools, in words for the tip of the pill under the field; none where it is given none. Read when
     /// the thread is made: a thread that runs keeps the tools it began with.
     tools: Option<String>,
-    /// The level that those words say, which the list of the Tools chip counts the tools of (`tools_list::tool_rows`).
+    /// The level that those words say, which the tools rows of the `+` list count the tools of (`tools_list::tool_rows`).
     tools_level: crate::config::ChatTools,
     /// What a plain thread at the Tools page's level has, in the same words: when `tools == plain_tools` and no other MCP server is active,
-    /// the foot row under the composer has no Tools chip.
+    /// the `+` list has no rows for the tools (`ChatView::tools_in_plus`).
     plain_tools: Option<String>,
     /// What the pills over the field know of the changes of the conversation (see `cursor::Pills`).
     pills: cursor::Pills,

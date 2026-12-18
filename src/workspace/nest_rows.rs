@@ -192,8 +192,8 @@ pub(super) fn nest_words(nest: &Nest) -> String {
 impl Workspace {
     /// The end of a Manager's row, at the end of its name's line: `8 helpers` for how many it has, and, when some of them ask, a dot and the number in the words of a
     /// state that needs a person. The count stays while the helpers are folded: it says who is there and who asks. Under the pointer (`pointed`) the chevron and the close
-    /// (`close`, which the row built) stand in its place, and a press on the chevron folds the helpers to the ones that wait or opens them again, which is the Sessions panel's own fold (`toggle_family`);
-    /// with no helper that a fold could put away (`Family::foldable`) there is no chevron, only the close.
+    /// (`close`, which the row built) stand in its place, and a press on the chevron folds the whole line of helpers (all but the tab in front) or, where none is listed to put away, opens it again,
+    /// which is the Sessions panel's own fold (`toggle_family`); with no helper to put away or bring back (`Family::foldable`, `Family::hidden`) there is no chevron, only the close.
     pub(super) fn family_end(&self, row: &Row, family: &Family, pointed: bool, close: Option<gpui_kit::Div>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let ix = row.place;
@@ -211,9 +211,11 @@ impl Workspace {
                 move || format!("side-nest-asking-{ix}"),
             )
         });
-        // Only where a press changes the list: a fold keeps every helper that waits for a look, so a Manager whose helpers all wait has its count and no chevron to press for nothing.
-        let chevron = (pointed && family.foldable > 0).then(|| {
-            let (key, folded) = (family.key.clone(), family.folded);
+        // Only where a press changes the list: it puts away every helper that is listed but the one in front, or brings back the ones that are away. What it does is what the arrow says: down while
+        // there is a line to fold, to the right when only an opening is left.
+        let puts_away = family.foldable > 0;
+        let chevron = (pointed && (puts_away || family.hidden > 0)).then(|| {
+            let key = family.key.clone();
             probe::named(
                 div()
                     .id(("side-nest-toggle", row.tab))
@@ -223,11 +225,11 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_faint))
+                    .child(glyph(if puts_away { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, controls::ICON_SMALL, theme.text_faint))
                     // The press is the chevron's: the row under it is not pressed as well.
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
-                        this.toggle_family(key.clone(), folded, cx);
+                        this.toggle_family(key.clone(), !puts_away, cx);
                     })),
                 move || format!("side-nest-chevron-{ix}"),
             )

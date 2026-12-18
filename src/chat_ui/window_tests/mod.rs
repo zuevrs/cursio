@@ -492,6 +492,7 @@ mod govern_path;
 mod foot_undo;
 mod foot_row_chips;
 mod tools_chip_list;
+mod tools_one_row;
 mod tray;
 mod secret_card;
 mod sign_in_card;
@@ -1049,6 +1050,7 @@ mod json_fold;
 mod spelling_menu;
 // The card of the agents while it stands (his A1116): the strip does not draw the chip `Agents N`, the head of the card is its name and its press shuts it, and the chips that stay do not move.
 mod agents_card_without_chip;
+mod agents_chip_settles;
 // The field of an old Thread while it loads (his A1115): its box, its caret, its keyboard and its words are what they were in every frame, and nothing stands over it unless a question must be answered.
 mod field_kept_while_loading;
 // What a screen reader finds in the Thread's window: a role and a name on each row, the line of a run that says whether it is open, the status of the work, and no box moved.

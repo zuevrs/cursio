@@ -38,7 +38,7 @@ fn nests(sections: &[Section]) -> Vec<Nest> {
     sections.iter().flat_map(|section| &section.groups).flat_map(|group| (0..group.rows.len()).map(|place| nest_of(group, place).clone())).collect()
 }
 
-/// A Manager's row as the model says it: `foldable` is how many of the helpers that stand in the list are quiet (what a fold would put away).
+/// A Manager's row as the model says it: `foldable` is how many of the helpers that stand in the list a press on the fold would put away (every one but the one in front).
 fn family(kids: usize, asking: usize, folded: bool, hidden: usize, foldable: usize, key: Key) -> Nest {
     Nest::Head(Family { kids, asking, folded, hidden, foldable, key })
 }
@@ -77,7 +77,8 @@ fn the_row_of_a_manager_counts_every_helper_and_the_ones_that_ask_and_they_keep_
     assert_eq!(listed(&list), [0, 1, 2, 3, 4]);
     assert_eq!(
         nests(&list),
-        [family(4, 2, false, 0, 1, (None, 9)), Nest::Kid { last: false }, Nest::Kid { last: false }, Nest::Kid { last: false }, Nest::Kid { last: true }],
+        // Mended to the new fact: a press on the fold puts away every helper that is listed but the one in front, so all four count where only the quiet one did.
+        [family(4, 2, false, 0, 4, (None, 9)), Nest::Kid { last: false }, Nest::Kid { last: false }, Nest::Kid { last: false }, Nest::Kid { last: true }],
         "four helpers, two ask; they are open while any of them works or asks"
     );
 }
@@ -88,17 +89,19 @@ fn helpers_at_rest_are_folded_until_the_person_opens_them_and_what_needs_a_look_
     let rows = [agent(0, Look::Working), helper(1, 0, 3, Look::Done), helper(2, 0, 3, Look::Idle), helper(3, 0, 3, Look::Idle)];
     let list = after(&rows, nothing);
     assert_eq!(listed(&list), [0, 1]);
-    assert_eq!(nests(&list), [family(3, 0, true, 2, 2, (None, 3)), Nest::Kid { last: true }]);
-    // The person opened them: all three are listed, whatever they do after.
+    // Mended to the new fact: a press on the fold would put away the one that finished unseen too (it is the only one listed), where it counted the quiet ones that were already away.
+    assert_eq!(nests(&list), [family(3, 0, true, 2, 1, (None, 3)), Nest::Kid { last: true }]);
+    // The person opened them: all three are listed, whatever they do after, and a press on the fold would put all three away.
     let open = after(&rows, |key| (*key == (None, 3)).then_some(true));
     assert_eq!(listed(&open), [0, 1, 2, 3]);
-    assert_eq!(nests(&open)[0], family(3, 0, false, 0, 2, (None, 3)));
-    // A line of helpers that work is open by default; folded by the person's word, the ones that work go and the one that asks stays.
+    assert_eq!(nests(&open)[0], family(3, 0, false, 0, 3, (None, 3)));
+    // A line of helpers that work is open by default; folded by the person's word, it is put away whole, the one that asks with the rest: the row says that one asks, and a helper's news does not
+    // open the line again by itself (it used to keep the one that asks and the ones that finished, so a person could not fold a Manager's line to its row).
     let busy = [agent(0, Look::Working), helper(1, 0, 3, Look::Working), helper(2, 0, 3, Look::Waiting), helper(3, 0, 3, Look::Working)];
     assert_eq!(listed(&after(&busy, nothing)), [0, 1, 2, 3]);
     let shut = after(&busy, |_| Some(false));
-    assert_eq!(listed(&shut), [0, 2]);
-    assert_eq!(nests(&shut), [family(3, 1, true, 2, 2, (None, 3)), Nest::Kid { last: true }]);
+    assert_eq!(listed(&shut), [0]);
+    assert_eq!(nests(&shut), [family(3, 1, true, 3, 0, (None, 3))]);
 }
 
 #[test]
@@ -106,7 +109,8 @@ fn a_helper_that_is_in_front_stays_listed_in_a_folded_family() {
     let rows = [agent(0, Look::Working), Row { front: true, ..helper(1, 0, 3, Look::Idle) }, helper(2, 0, 3, Look::Idle)];
     let list = after(&rows, nothing);
     assert_eq!(listed(&list), [0, 1], "the tab that the person is in is never put away");
-    assert_eq!(nests(&list)[0], family(2, 0, true, 1, 1, (None, 3)));
+    // Mended to the new fact: the one that is listed is the one in front, which a press does not put away, so the line has nothing to fold and only the helper that is away to open.
+    assert_eq!(nests(&list)[0], family(2, 0, true, 1, 0, (None, 3)));
 }
 
 #[test]
@@ -162,7 +166,8 @@ fn where_the_list_is_by_need_a_family_stands_where_its_first_listed_row_stood() 
     assert_eq!(listed(&by_need_list), [2, 1, 0], "what asks is first");
     let list = nested(&rows, by_need_list, nothing);
     assert_eq!(listed(&list), [1, 2, 0]);
-    assert_eq!(nests(&list), [family(1, 1, false, 0, 0, (None, 8)), Nest::Kid { last: true }, Nest::Alone]);
+    // Mended to the new fact: a press on the fold puts away the helper that asks as well; the row keeps saying that one asks.
+    assert_eq!(nests(&list), [family(1, 1, false, 0, 1, (None, 8)), Nest::Kid { last: true }, Nest::Alone]);
 }
 
 #[test]

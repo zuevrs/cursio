@@ -1,4 +1,4 @@
-//! A card or menu of the footer that is open while the look of the window changes (the popover of the Tools chip, the model menu, the mode menu and
+//! A card or menu of the footer that is open while the look of the window changes (the tools rows of the `+` list, the model menu, the mode menu and
 //! the context ring menu: `T3-12`; the card of `Undo off` went with its chip, fix227). The ground of a menu follows the look at once, so words that kept the
 //! look of the moment the card opened were white on a white card.
 

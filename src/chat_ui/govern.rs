@@ -806,7 +806,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The chip of the card's row that says that asks are answered for the user: a chip of what the Thread was given (`strip::stands`), after the Tools chip, whose list says each kind of call that was
+    /// The chip of the card's row that says that asks are answered for the user: a chip of what the Thread was given (`strip::stands`), whose list says each kind of call that was
     /// allowed for the session with a `Forget` for it (`allowed_menu`), and the same rows are in the overflow's list where the row has no room for the chip. A press on the chip asks nothing again by
     /// itself. Nothing where nothing was allowed: a Thread that was never told to allow anything says nothing of it.
     pub(super) fn allow_entry(&mut self, place: usize, cx: &mut Context<Self>) -> Option<slots::Entry> {

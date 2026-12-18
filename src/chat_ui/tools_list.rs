@@ -1,8 +1,9 @@
-//! The list that the Tools chip opens, `MCP servers`: one row for each server the Thread has, its name said once, what it gives where Cursio knows that, and a last row that is the way
-//! to the page where the level is set. It used to name Cursio's own server twice (`cursio mcp`, the name that the Thread was started with, and `cursio`, the name that the agent's calls
-//! carry), say nothing of what it gives, and do nothing when a row was pressed.
+//! What the list of the `+` says of the tools, in two blocks that are never mixed: `Tools in this Thread` (one row for each server the Thread has, its name said once, what it gives where
+//! Cursio knows that) and `Tools in new Threads` (what a Thread that is started now would be given, and the way to the page where that is set). It was a chip of the card's row, `MCP servers`,
+//! which named Cursio's own server twice (`cursio mcp`, the name that the Thread was started with, and `cursio`, the name that the agent's calls carry), said nothing of what it gives, and made the
+//! card two rows high.
 //!
-//! What the rows say is `tool_rows`, a plain function of what the window knows, so that a test holds it; `tools_menu` only draws it. Only what is KNOWN is said: for Cursio's own server the level
+//! What the rows say is `tool_rows`, a plain function of what the window knows, so that a test holds it; `plus_rows` only draws it. Only what is KNOWN is said: for Cursio's own server the level
 //! the Thread was started with and how many tools that serves; for every other server the calls that the Thread has seen of it, and nothing of how it stands, because the window is not told.
 
 use super::*;
@@ -210,7 +211,7 @@ fn tool_line(row: &Row, theme: Theme) -> AnyElement {
 
 /// How wide the list is. A menu is as wide as its widest line, and the line of a sentence is wider than any menu, so a list that took its width from its rows would run past the edge of the menu
 /// with its counts out of sight: a width that is given is what the sentence wraps at and what a count keeps to.
-const LIST_W: f32 = 300.0;
+const LIST_W: f32 = 260.0;
 /// The most that the list is high before it scrolls, in a window that has the room.
 const MOST_HIGH: f32 = 360.0;
 
@@ -229,6 +230,23 @@ pub(super) fn tools_row(rows: Vec<Row>, live: LiveTheme) -> impl Fn(&mut Window,
     move |_, _| named(tools_list(&rows, live.get()), || "chat-footer-tools-list".to_string())
 }
 
+/// What the Threads that are started next are given, as ONE row of the menu (as `tools_row` is one): Cursio's own server and, at the right, the groups of tools it serves at the level that the
+/// page of the tools has NOW (`words`), or that it is off. It says things and does nothing.
+fn next_row(words: Option<String>, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    move |_, _| {
+        let theme = live.get();
+        let words = words.clone().unwrap_or_else(|| tr!("off").to_string());
+        let line = div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .child(div().flex_none().text_size(px(MENU_WORDS)).text_color(theme.text).child(SharedString::from(tr!("Cursio"))))
+            .child(div().flex_1().min_w_0().truncate().text_right().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(words)));
+        named(div().w(px(LIST_W)).flex_none().pt(px(S1)).pb(px(S1)).child(line), || "chat-footer-tools-next".to_string())
+    }
+}
+
 /// The last row: the way to the page of Settings where the level is set for the Threads that are started next.
 fn change_row(view: WeakEntity<ChatView>) -> PopupMenuItem {
     crate::controls::menu_item(|_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(tr!("Change for new Threads")), || "chat-footer-tools-settings".to_string()))
@@ -237,21 +255,27 @@ fn change_row(view: WeakEntity<ChatView>) -> PopupMenuItem {
         })
 }
 
-/// The popover of the Tools chip, and the section of the overflow's list where the row has no room for the chip.
-pub(super) fn tools_menu(
-    rows: Vec<Row>,
-    live: LiveTheme,
-    view: WeakEntity<ChatView>,
-) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    move |mut menu, window, _| {
-        // It opens upward from the chip and scrolls where it is taller than half of the window.
-        let room = window.window_bounds().get_bounds().size.height * 0.5;
-        menu = menu.min_w(px(240.0)).max_w(px(340.0)).max_h(room.min(px(MOST_HIGH))).scrollable(true);
-        menu = menu.item(PopupMenuItem::label(tr!("MCP servers")));
-        menu = menu.item(crate::controls::menu_item(tools_row(rows.clone(), live.clone())).disabled(true));
-        menu = menu.item(PopupMenuItem::separator());
-        menu.item(change_row(view.clone()))
-    }
+/// What the `+` list gets of the tools of a Thread: the servers THIS Thread has (`tool_rows`), what a Thread started NOW is given (`next`, in the words of the groups, none where that is off),
+/// and the look to draw them in. Both blocks are headed with the word of what they are about, so that what this Thread was given is never taken for what the next ones will be.
+#[derive(Clone)]
+pub(super) struct PlusTools {
+    pub rows: Vec<Row>,
+    pub next: Option<String>,
+    pub live: LiveTheme,
+}
+
+/// The rows of the `+` list for the tools: the two blocks, then the way to the page where the level for new Threads is set. A list taller than half of the window scrolls.
+pub(super) fn plus_rows(menu: PopupMenu, window: &mut Window, tools: &PlusTools, view: WeakEntity<ChatView>) -> PopupMenu {
+    let room = window.window_bounds().get_bounds().size.height * 0.5;
+    menu.max_h(room.min(px(MOST_HIGH)))
+        .scrollable(true)
+        .item(PopupMenuItem::separator())
+        .item(PopupMenuItem::label(tr!("Tools in this Thread")))
+        .item(crate::controls::menu_item(tools_row(tools.rows.clone(), tools.live.clone())).disabled(true))
+        .item(PopupMenuItem::separator())
+        .item(PopupMenuItem::label(tr!("Tools in new Threads")))
+        .item(crate::controls::menu_item(next_row(tools.next.clone(), tools.live.clone())).disabled(true))
+        .item(change_row(view))
 }
 
 #[cfg(test)]

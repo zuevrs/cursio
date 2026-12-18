@@ -1,6 +1,7 @@
-//! The list that the Tools chip opens (it named the same server twice, `cursio mcp` and `cursio`; nothing said of what it gives; a press on a row did nothing): one row for a server whatever
-//! name its calls carry, Cursio's own first, a Thread that was started without tools still has its row, and the last row asks the window for the page where the level is set. The rows are read
-//! by the names that they are drawn under (the same names that a script presses). These tests pin no look: no size, no colour, no word. No agent runs: the Thread is told by hand.
+//! The tools in the list that the `+` opens (they were the list of a Tools chip, which named the same server twice, `cursio mcp` and `cursio`, said nothing of what it gives, did nothing when a
+//! row was pressed, and made the card two rows high): one row for a server whatever name its calls carry, Cursio's own first, a Thread that was started without tools still has its row, and the
+//! last row asks the window for the page where the level is set. The rows are read by the names that they are drawn under (the same names that a script presses, after it has pressed
+//! `chat-attach`). These tests pin no look: no size, no colour, no word. No agent runs: the Thread is told by hand.
 
 use super::mentions_and_drafts::{click_on, drawn_boxes};
 use super::*;
@@ -24,7 +25,7 @@ fn cursios_own_server_is_one_row_however_the_calls_name_it_and_the_others_follow
         super::with_test_chat_tools(ChatTools::Panes, ChatTools::Panes, || chat_window(cx, true, calls_of(&["github", "cursio", "exa", "cursio"])));
     handle
         .update(cx, |_, window, cx| {
-            click_on(window, cx, "chat-footer-tools");
+            click_on(window, cx, "chat-attach");
             let boxes = drawn_boxes(window, cx);
             let (own, github, exa) = (boxes["chat-footer-tools-cursio"], boxes["chat-footer-tools-github"], boxes["chat-footer-tools-exa"]);
             assert!(own.1 < github.1 && github.1 < exa.1, "Cursio first, then the others as they were first called: {own:?} {github:?} {exa:?}");
@@ -35,11 +36,11 @@ fn cursios_own_server_is_one_row_however_the_calls_name_it_and_the_others_follow
 
 #[gpui_kit::test]
 fn a_thread_started_without_tools_still_has_the_row_of_cursios_server_and_the_way_to_change_it(cx: &mut TestAppContext) {
-    // The Tools page gives Panes and this Thread was started with none: the chip says so, and its list is never empty.
+    // The Tools page gives Panes and this Thread was started with none: the list says so, and it is never empty.
     let (_guard, handle, _terminal, _view) = super::with_test_chat_tools(ChatTools::None, ChatTools::Panes, || chat_window(cx, true, calls_of(&[])));
     handle
         .update(cx, |_, window, cx| {
-            click_on(window, cx, "chat-footer-tools");
+            click_on(window, cx, "chat-attach");
             let boxes = drawn_boxes(window, cx);
             assert!(boxes.contains_key("chat-footer-tools-cursio"), "Cursio's own server is a row even where it is off: {:?}", boxes.keys().filter(|name| name.contains("tools")).collect::<Vec<_>>());
             assert!(boxes.contains_key("chat-footer-tools-settings"), "and the way to the page is the last row");
@@ -62,7 +63,7 @@ fn the_last_row_asks_the_window_for_the_page_of_the_tools(cx: &mut TestAppContex
     });
     handle
         .update(cx, |_, window, cx| {
-            click_on(window, cx, "chat-footer-tools");
+            click_on(window, cx, "chat-attach");
             let _ = drawn_boxes(window, cx);
             click_on(window, cx, "chat-footer-tools-settings");
         })

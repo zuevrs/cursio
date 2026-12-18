@@ -1,6 +1,6 @@
 //! The helpers of a Manager in the vertical list (`design38_helpers_fold`, Form B): each is a row of its own, 16 points in and 32 high, under the row of its Manager
-//! wherever its tab stands; the Manager's row says how many helpers it has and how many ask; a press on the chevron under the pointer folds them to the ones that
-//! wait, and the fold is the Sessions panel's own memory (`Card.family_open`). A window of GPUI's test platform with stand-in panes whose agents are set as the
+//! wherever its tab stands; the Manager's row says how many helpers it has and how many ask; a press on the chevron under the pointer folds the whole line (all but the tab in
+//! front, the ones that ask too: the row keeps saying how many do), and the fold is the Sessions panel's own memory (`Card.family_open`). A window of GPUI's test platform with stand-in panes whose agents are set as the
 //! server tells them; what stands under what is `sidebar/nest_tests.rs`.
 
 use super::popover_kit::{click, spots};
@@ -144,17 +144,20 @@ fn a_helper_has_no_branch_sign_before_its_name_and_its_mark_says_who_began_it(cx
 
 /// The press of the chevron is one call; a script's window test of the call itself, with no pointer in it (`the_chevron_...` is the press).
 #[gpui_kit::test]
-fn the_fold_of_a_family_keeps_the_ones_that_ask_and_is_the_memory_the_sessions_panel_reads(cx: &mut TestAppContext) {
+fn the_fold_of_a_family_puts_away_the_whole_line_and_is_the_memory_the_sessions_panel_reads(cx: &mut TestAppContext) {
     let (_guard, handle, view, _clock) = crowd(cx);
     assert_eq!(drawn_order(cx, handle), [0, 2, 3, 4, 5, 6, 7, 8, 9, 1], "every helper is listed to begin with: not all of them are at rest");
     assert_eq!(remembered(cx, &view), None, "nothing was chosen");
-    // Folded: the helpers that ask stay under the Manager, the quiet ones and the ones at work go, and the Terminal is where it was.
+    // Folded: none of the helpers is listed, the two that ask with the rest (it used to keep those two, so a person could not fold the whole line), and the Terminal is where it was.
+    // The row still says how many ask (`the_row_of_the_manager_says_how_many_helpers_it_has_and_how_many_ask_and_no_other_row_does`, `tab_list_chevron_tests`).
     cx.update(|cx| view.update(cx, |ws, cx| ws.toggle_family((None, MANAGER), false, cx)));
-    assert_eq!(drawn_order(cx, handle), [0, 6, 9, 1], "the two that ask stay");
+    assert_eq!(drawn_order(cx, handle), [0, 1], "the two that ask are put away with the rest");
+    assert_eq!(marked(cx, handle, "asking"), ["0"], "and the Manager's row says that two of them ask");
     assert_eq!(remembered(cx, &view), Some(false), "the person chose to fold, which is what the Sessions panel reads for the same helpers");
-    // A helper that begins to ask comes back into the folded family.
+    // A helper that begins to ask does not come back into the folded family: the line opens when the person opens it.
     set(cx, &view, DOCS, agent(AgentState::Waiting, Some("Allow the edit?")));
-    assert_eq!(drawn_order(cx, handle), [0, 6, 7, 9, 1], "a helper that waits is never put away");
+    assert_eq!(drawn_order(cx, handle), [0, 1], "a helper that waits does not open a line that the person folded");
+    assert_eq!(marked(cx, handle, "asking"), ["0"]);
     // Opened again: all of them.
     cx.update(|cx| view.update(cx, |ws, cx| ws.toggle_family((None, MANAGER), true, cx)));
     assert_eq!(drawn_order(cx, handle), [0, 2, 3, 4, 5, 6, 7, 8, 9, 1]);
@@ -171,10 +174,11 @@ fn the_chevron_is_under_the_pointer_only_and_a_press_on_it_folds_the_helpers_and
     point_at(cx, handle, x, y);
     assert_eq!(marked(cx, handle, "chevron"), ["0"], "the Manager's row under the pointer has its chevron, and no other row");
     click(cx, handle, "side-nest-", "side-nest-chevron-0");
-    assert_eq!(drawn_order(cx, handle), [0, 6, 9, 1], "the press folded the family to the two helpers that ask");
+    // Mended to the new fact: the press folds the whole line, the two that ask with it; it kept them under the row.
+    assert_eq!(drawn_order(cx, handle), [0, 1], "the press folded the family to the Manager's row");
     assert_eq!(cx.update(|cx| view.read(cx).active), 1, "and it did not pick the row it is in: the press was the chevron's");
     let said = described(cx, &view);
-    assert!(line_of(&said, 0).ends_with("| 8 helpers, 2 ask [folded, 6 away]"), "the row says how many it put away, and still counts them all:\n{said}");
+    assert!(line_of(&said, 0).ends_with("| 8 helpers, 2 ask [folded, 8 away]"), "the row says how many it put away, and still counts them all and how many ask:\n{said}");
     assert_eq!(remembered(cx, &view), Some(false));
     click(cx, handle, "side-nest-", "side-nest-chevron-0");
     assert_eq!(drawn_order(cx, handle), [0, 2, 3, 4, 5, 6, 7, 8, 9, 1], "a second press lists them all again");
