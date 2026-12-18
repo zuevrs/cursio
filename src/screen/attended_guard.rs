@@ -25,11 +25,14 @@
 //! `shift`, `ctrl`, `control`, `alt`, `opt`, `option`), each followed by `-` or `+`, and its name, which is a letter, a
 //! digit, `f1` to `f20` or one of `KEY_NAMES`. Any other spelling is refused, because a word that is not known could be
 //! read by a host as the key that sends. Everything selected (`cmd-a`, `ctrl-a`), or a part selected by a motion held with
-//! shift (`shift-left`, `alt-shift-end`), and then deleted, cut or written over (a key that types, a paste, text typed),
+//! shift (`shift-left`, `alt-shift-end`), and then deleted, cut or written over (a key that types, a paste, text typed;
+//! and the keys that a text field of a Mac has beside them: `ctrl-h`, `ctrl-d` and `ctrl-k` delete, `ctrl-y` pastes),
 //! by keys of the one action or by a request that follows under the same lease, asks the person as a delete does. What
 //! the guard knows of a selection is only what the keys that it cleared made, for no host tells it more: a selection
 //! that a menu, a click that selects (two or three in a row, with shift, a drag), a field that selects its text when it
-//! takes the focus, the person or the app made is not known to it, and is not asked about.
+//! takes the focus, the person or the app made is not known to it, and is not asked about. Nor does a press, a click or
+//! a scroll make a selection, end one or change it: it only leaves what the keys made as it was. Another control letter
+//! is not read as editing: which of them an app takes so is the app's, and no host says.
 
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
@@ -664,23 +667,27 @@ fn selects(key: &str) -> bool {
 }
 
 /// Whether a key removes what is selected, whatever it is held with: the keys that delete, and cut, which is `x` held
-/// with the command key or with control.
+/// with the command key or with control. A text field of a Mac has three more that delete, and a key that is spelled as
+/// one of them is one whatever else it is held with: `h` held with control (the key behind the cursor, as Backspace),
+/// `d` (the key in front of it, as Delete) and `k` (all that is left of the line). They are read in every spelling that
+/// the boundary takes (`ctrl-h`, `Control+D`, `ctrl-shift-k`), for a host does not tell an alias from the key it is for.
 fn removes_selection(key: &str) -> bool {
     chord_of(key).is_some_and(|chord| {
         matches!(chord.name.as_str(), "backspace" | "bs" | "delete" | "del" | "forwarddelete")
             || (chord.name == "x" && (chord.command || chord.ctrl))
+            || (chord.ctrl && matches!(chord.name.as_str(), "h" | "d" | "k"))
     })
 }
 
 /// Whether a key puts something where the cursor is, and so takes the place of what is selected: a letter, a digit, a
 /// space, a mark, a return or a tab, whatever else it is held with but the command key or control, and `v` held with
-/// either, which pastes. A key that only moves, or that is another command (`cmd-c`, `cmd-s`), puts nothing there. A
-/// tab that only moves on to the next field is read as writing: a question that was not needed costs a press, and one
-/// that was left out costs the text.
+/// either, which pastes, and `y` held with control, which puts back what `k` took out. A key that only moves, or that
+/// is another command (`cmd-c`, `cmd-s`), puts nothing there. A tab that only moves on to the next field is read as
+/// writing: a question that was not needed costs a press, and one that was left out costs the text.
 fn inserts_text(key: &str) -> bool {
     chord_of(key).is_some_and(|chord| {
         if chord.command || chord.ctrl {
-            return chord.name == "v";
+            return chord.name == "v" || (chord.ctrl && chord.name == "y");
         }
         let letter_or_digit = chord.name.len() == 1 && chord.name.bytes().all(|b| b.is_ascii_alphanumeric());
         letter_or_digit

@@ -3,7 +3,7 @@
 # and says nothing is lent before the person's yes, the contract that `--help` prints, the program of a pane that calls it (from the Go to a press, the window that is the Thread's own, the
 # person's pause and own input, the Stop and the revoked leave), the person's WORDS, said or typed, which the Thread's screen control hears and tells the Thread of (before the Go, after a
 # Stop or a window that is gone, a refusal, words that wait for the person's hand, another Thread's words) and the refusals that keep a yes to what it was given for (the same place filled by
-# another element, an answer that is not to the question, everything or a part selected and then deleted or written over, a secret field, the Stop) and the folder of the pictures. Everything outside the code under test is a stand-in: the screen is one sample window
+# another element, an answer that is not to the question, everything or a part selected and then deleted or written over, by the delete keys, the control keys of a text field, a cut or a paste, a secret field, the Stop) and the folder of the pictures. Everything outside the code under test is a stand-in: the screen is one sample window
 # kept in memory, the agent's adapter is a stand-in, the controller is the test rig's, and the programs of the panes are shells that the tests keep. No app window opens, no real agent runs,
 # no microphone is opened, nothing is captured or typed, and the person's own door is never looked for: `CURSIO_HOME` names a profile of this run's own, and so does `TMPDIR`.
 #
@@ -76,7 +76,25 @@ a_secret_field_is_never_written_over_after_a_selection_by_a_motion_held_with_shi
 a_part_selected_by_a_motion_held_with_shift_stays_the_windows_after_the_lease_and_is_not_another_runs \
 a_selection_in_one_window_is_not_forgotten_when_something_is_done_in_another \
 text_typed_over_a_part_that_a_motion_with_shift_selected_asks_the_person_and_text_after_the_yes_is_text_again \
-keys_that_write_over_a_part_that_a_motion_with_shift_selected_ask_the_person_and_a_secret_field_is_never_written_over"
+keys_that_write_over_a_part_that_a_motion_with_shift_selected_ask_the_person_and_a_secret_field_is_never_written_over \
+control_with_h_d_k_or_y_is_a_delete_after_a_selection_and_is_not_one_before_it \
+control_keys_that_delete_ask_in_a_request_of_their_own_and_after_the_yes_what_comes_next_is_text_again \
+control_keys_that_delete_ask_in_the_keys_of_one_action_and_are_done_once_for_each_yes \
+a_yes_to_one_control_key_is_no_yes_to_another_key_that_deletes \
+a_replay_of_control_keys_asks_as_a_request_does_and_a_new_run_has_no_selection_of_the_old_one \
+control_keys_ask_in_the_window_that_was_selected_in_and_not_in_another_that_was_lent_between \
+a_secret_field_is_never_deleted_or_written_over_by_control_keys_with_a_yes_or_without \
+a_copy_and_the_moves_ask_nothing_when_something_is_selected_and_leave_it_selected_for_the_control_keys \
+a_press_a_click_or_a_scroll_neither_makes_a_selection_nor_ends_one_for_the_control_keys \
+the_control_characters_of_those_keys_are_not_text_and_names_of_other_systems_are_not_keys \
+control_keys_that_delete_ask_the_person_after_a_selection_in_every_spelling_and_none_reaches_the_window_unasked \
+a_yes_to_a_control_key_is_no_yes_to_another_key_that_deletes_and_is_used_once \
+a_press_neither_makes_a_selection_nor_ends_one_and_a_button_that_says_select_all_selects_nothing_for_the_guard \
+what_keys_selected_in_one_window_is_still_selected_when_the_person_lends_it_again_after_another \
+what_keys_selected_stays_selected_when_the_person_stops_and_lends_the_same_window_again \
+a_replay_of_a_control_key_asks_the_person_as_a_request_does_and_a_replay_in_another_window_has_nothing_selected \
+control_keys_never_reach_a_secret_field_after_a_selection_with_a_yes_or_without \
+no_key_and_no_word_that_stands_for_one_goes_through_the_door_to_the_window"
 (
   cd "$root" || exit 2
   clean CURSIO_HOME="$T/home" TMPDIR="$T/tmp" RUST_MIN_STACK=67108864 \

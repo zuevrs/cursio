@@ -90,6 +90,31 @@ fn what_the_controller_has_no_word_for_is_refused_before_the_window_is_asked() {
 }
 
 #[test]
+fn no_key_and_no_word_that_stands_for_one_goes_through_the_door_to_the_window() {
+    // An agent presses, focuses and sets a value, and nothing else: it has no key to put to a window, and no word for one that the controller would take.
+    for action in [
+        json!({ "kind": "key", "value": "ctrl-h" }),
+        json!({ "kind": "key", "keys": ["ctrl-h"] }),
+        json!({ "kind": "press", "keys": ["ctrl-h"] }),
+        json!({ "kind": "set_value", "keys": ["ctrl-k"] }),
+        json!({ "kind": "type", "value": "x" }),
+        json!({ "kind": "click" }),
+        json!({ "kind": "paste" }),
+        json!({ "kind": "cut" }),
+        json!({ "kind": "delete" }),
+        json!("key"),
+    ] {
+        let rig = Rig::new();
+        let (door, grant) = at(&rig, true);
+        let (_, frame) = look(&door, &grant);
+        let before = rig.fake.ops().len();
+        let said = door.ask(&core(&grant, "act", json!({ "frame": frame, "selector": { "id": "e2" }, "action": action })));
+        assert_eq!((said["ok"].clone(), code(&said)), (json!(false), "bad_request"), "{action}: {said}");
+        assert_eq!(rig.fake.ops().len(), before, "{action}: the window was not asked");
+    }
+}
+
+#[test]
 fn a_thread_the_host_did_not_bind_is_refused_but_it_can_always_be_stopped() {
     let rig = Rig::new();
     let grant = rig.grant(THREAD, Authority::Do);

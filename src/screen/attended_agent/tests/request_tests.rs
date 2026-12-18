@@ -118,6 +118,21 @@ fn an_action_has_a_value_exactly_when_its_kind_takes_one() {
 }
 
 #[test]
+fn an_agent_has_no_key_to_press_and_no_word_that_stands_for_one() {
+    // What an agent may do to an element is press, focus, set a value, select and scroll. A key of the keyboard is not among them, however it is called, and a key of the
+    // action that would carry one is not read, whatever the kind.
+    for kind in ["key", "keys", "keypress", "hotkey", "shortcut", "type", "click", "paste", "cut", "delete", "clear", "ctrl-h"] {
+        for given in [json!({ "kind": kind }), json!({ "kind": kind, "value": "ctrl-h" })] {
+            assert_eq!(code(&with(act(), "action", given.clone())), "malformed", "{given}");
+        }
+    }
+    for kind in ["press", "focus", "set_value", "select", "scroll"] {
+        let carried = json!({ "kind": kind, "value": "x", "keys": ["ctrl-h"] });
+        assert_eq!(code(&with(act(), "action", carried)), "unknown_key", "{kind}");
+    }
+}
+
+#[test]
 fn text_that_cannot_be_seen_or_is_too_long_is_refused() {
     for hidden in ["\u{202e}evil", "zero\u{200b}width", "bell\u{7}", "cr\r", "bom\u{feff}"] {
         let action = json!({ "kind": "press", "explain": hidden });

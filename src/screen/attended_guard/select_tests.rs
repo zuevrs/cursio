@@ -1,6 +1,7 @@
 //! Everything selected and then deleted: a select-all followed by a key that deletes or cuts asks the person as a delete does, in the keys of one action and in two
 //! requests, and so does writing over it (a key that types, a paste, text typed); a secret field refuses every form of it, with a yes or without. A part selected by
-//! a motion held with shift is selected as well, and is asked about the same way; once the person has said yes to what takes its place, text is text again.
+//! a motion held with shift is selected as well, and is asked about the same way; once the person has said yes to what takes its place, text is text again. The keys that a
+//! text field of a Mac has beside the delete keys (control with `h`, `d` and `k`, and `y` for the paste) are the keys that they are for, in every spelling that is taken.
 
 use super::rig::*;
 use super::*;
@@ -630,5 +631,250 @@ fn a_selection_in_one_window_is_not_forgotten_when_something_is_done_in_another(
             let request = with(doing(Op::Act, action), "lease", json!("lease-3"));
             assert!(asks(&mut guard, &request, &facts(), NOW + 7), "{select}, another window worked, and then {request}");
         }
+    }
+}
+
+// ---- the keys that a text field of a Mac has beside Backspace, Delete, cut and paste ---------------------------------------------------------------------------
+
+/// The keys that delete by control, in the spellings that the boundary takes: the three letters, either word for control, either sign, any case, and with other words
+/// held with them.
+const DELETING_BY_CONTROL: &[&str] = &[
+    "ctrl-h",
+    "ctrl-d",
+    "ctrl-k",
+    "CTRL-H",
+    "Ctrl+D",
+    "control-k",
+    "Control+H",
+    "control+d",
+    "ctrl-shift-k",
+    "shift-ctrl-d",
+    "alt-ctrl-h",
+    "cmd-ctrl-d",
+    "ctrl+alt+shift-h",
+];
+
+/// The key that puts back what `k` took out, which is a paste of the other kind, in the same spellings.
+const PASTING_BY_CONTROL: &[&str] = &["ctrl-y", "CTRL-Y", "control+y", "Ctrl+Y", "ctrl-shift-y", "alt-ctrl-y"];
+
+/// Every one of them: each takes away what is selected or takes its place.
+fn by_control() -> impl Iterator<Item = &'static str> {
+    DELETING_BY_CONTROL.iter().chain(PASTING_BY_CONTROL.iter()).copied()
+}
+
+/// Lets `request` through and does it for the host `host`, which is the one of the window that it is for.
+fn done_in(guard: &mut Guard, request: &Value, host: &Facts, at: Millis) {
+    let Verdict::Allow(permit) = guard.decide(request, host, at) else { panic!("{request} was expected to be let through") };
+    guard.execute(permit, host, at).unwrap_or_else(|reason| panic!("{request} was not done: {}", reason.code()));
+}
+
+#[test]
+fn control_with_h_d_k_or_y_is_a_delete_after_a_selection_and_is_not_one_before_it() {
+    for key in by_control() {
+        for select in ["cmd-a", "ctrl-a", "shift-left", "alt-shift-end", "cmd-shift-up"] {
+            assert_eq!(risk_of_keys(&[select, key]), Some(Risk::Delete), "{select} and then {key}");
+            assert_eq!(risk_of_keys(&[select, "cmd-c", "left", key]), Some(Risk::Delete), "{select}, a copy and a move, and then {key}");
+        }
+        assert_eq!(risk_of_keys(&["cmd-a", key]), risk_of_keys(&["cmd-a", "backspace"]), "{key} asks what Backspace asks");
+        // Nothing selected: it is a key that writes, as the bare delete keys are, and it is not asked about.
+        for chain in [&[key][..], &["left", key], &["cmd-c", key], &["h", key], &[key, "cmd-a"], &[key, key], &["shift-tab", key]] {
+            assert_eq!(risk_of_keys(chain), None, "{chain:?}");
+        }
+    }
+}
+
+#[test]
+fn control_keys_that_delete_ask_in_a_request_of_their_own_and_after_the_yes_what_comes_next_is_text_again() {
+    for key in by_control() {
+        for select in ["cmd-a", "ctrl-a", "Command+A", "shift-left", "alt-shift-right"] {
+            let mut guard = held_long();
+            // The selection alone only selects, and a move or a copy after it asks nothing.
+            for (at, step) in [select, "left", "cmd-c"].into_iter().enumerate() {
+                done(&mut guard, &doing(Op::Act, keys(&[step])), NOW + 1 + at as Millis);
+            }
+            let request = doing(Op::Act, keys(&[key]));
+            assert_eq!(denied(guard.decide(&request, &facts(), NOW + 10)), Reason::ApprovalNeeded, "{select} and then {key}");
+            assert_eq!(guard.pending(NOW + 10).map(|ask| ask.risk), Some(Risk::Delete), "{select} and then {key}");
+            done_with_a_yes(&mut guard, &request, NOW + 11);
+
+            // The keys took what was selected away or took its place, as the delete keys do: what comes next is text again, and the yes is spent.
+            for next in [keys(&["backspace"]), keys(&["i"]), json!({ "kind": "type", "text": "more" }), keys(&[key])] {
+                let next = doing(Op::Act, next);
+                assert!(guard.decide(&next, &facts(), NOW + 20).is_allowed(), "{select}, {key}, and then {next}");
+            }
+            done(&mut guard, &doing(Op::Act, keys(&[select])), NOW + 21);
+            assert!(asks(&mut guard, &request, &facts(), NOW + 22), "{select} anew, and then {key} anew");
+        }
+    }
+}
+
+#[test]
+fn control_keys_that_delete_ask_in_the_keys_of_one_action_and_are_done_once_for_each_yes() {
+    for key in by_control() {
+        for select in ["cmd-a", "shift-end"] {
+            let mut guard = held_long();
+            let request = doing(Op::Act, keys(&[select, key]));
+            assert_eq!(denied(guard.decide(&request, &facts(), NOW + 1)), Reason::ApprovalNeeded, "{select} and {key}");
+            assert_eq!(guard.pending(NOW + 1).map(|ask| ask.risk), Some(Risk::Delete), "{select} and {key}");
+        }
+    }
+    let request = doing(Op::Act, keys(&["cmd-a", "ctrl-k"]));
+    let (mut guard, after) = approved(&request, NOW + 1);
+    done(&mut guard, &request, after);
+    assert_eq!(denied(guard.decide(&request, &facts(), after + 1)), Reason::ApprovalNeeded, "the yes is used up by the doing");
+}
+
+#[test]
+fn a_yes_to_one_control_key_is_no_yes_to_another_key_that_deletes() {
+    for asked_for in ["ctrl-k", "ctrl-h", "ctrl-y"] {
+        let mut guard = held_long();
+        done(&mut guard, &doing(Op::Act, keys(&["cmd-a"])), NOW + 1);
+        let request = doing(Op::Act, keys(&[asked_for]));
+        assert_eq!(denied(guard.decide(&request, &facts(), NOW + 2)), Reason::ApprovalNeeded, "{asked_for}");
+        let ask = guard.pending(NOW + 2).expect("the person is asked");
+        guard.approve(ask.id, Channel::Screen, NOW + 3).expect("the person says yes");
+        for other in ["ctrl-h", "ctrl-d", "ctrl-k", "ctrl-y", "backspace", "cmd-x", "cmd-v", "h"].into_iter().filter(|other| *other != asked_for) {
+            let another = doing(Op::Act, keys(&[other]));
+            assert_eq!(denied(guard.decide(&another, &facts(), NOW + 4)), Reason::ApprovalNeeded, "a yes to {asked_for} is no yes to {other}");
+        }
+    }
+}
+
+#[test]
+fn a_replay_of_control_keys_asks_as_a_request_does_and_a_new_run_has_no_selection_of_the_old_one() {
+    for key in by_control() {
+        for select in ["cmd-a", "shift-left"] {
+            let mut guard = held_long();
+            let request = doing(Op::Replay, keys(&[select, key]));
+            assert_eq!(denied(guard.decide(&request, &facts(), NOW + 1)), Reason::ApprovalNeeded, "{select} and {key}");
+            assert_eq!(guard.pending(NOW + 1).map(|ask| ask.risk), Some(Risk::Delete), "{select} and {key}");
+        }
+
+        // What an earlier run selected is not selected in the new one that the replay is made in: nothing was seen, and nothing is asked.
+        let mut guard = held_long();
+        done(&mut guard, &doing(Op::Act, keys(&["cmd-a"])), NOW + 1);
+        assert!(guard.decide(&minimal(Op::Stop), &facts(), NOW + 2).is_allowed());
+        guard.give(Grant { lease: "lease-3".into(), identity: "run-2".into(), ttl: MOST_LEASE_MS, ..grant() }, NOW + 3).expect("a new lease is given");
+        let host = host_with(|window| window.identity = "run-2".into());
+        let replay = with(doing(Op::Replay, keys(&[key])), "lease", json!("lease-3"));
+        assert!(guard.decide(&replay, &host, NOW + 4).is_allowed(), "{key}: the new run has nothing selected");
+    }
+}
+
+#[test]
+fn control_keys_ask_in_the_window_that_was_selected_in_and_not_in_another_that_was_lent_between() {
+    for key in by_control() {
+        for select in ["cmd-a", "shift-left"] {
+            let mut guard = held_long();
+            done(&mut guard, &doing(Op::Act, keys(&[select])), NOW + 1);
+            assert!(guard.decide(&minimal(Op::Stop), &facts(), NOW + 2).is_allowed());
+
+            // The person lends another window. Nothing is selected there, as far as anyone has seen: the key is let through, and so is a selection and a delete of
+            // its own, which asks and is done with a yes. None of that says anything of the first window.
+            let second = Grant { lease: "lease-2".into(), window: "window-2".into(), ttl: MOST_LEASE_MS, ..grant() };
+            guard.give(second, NOW + 3).expect("a new lease is given");
+            let elsewhere = host_with(|window| window.id = "window-2".into());
+            let there = |action: Value| with(with(doing(Op::Act, action), "lease", json!("lease-2")), "window", json!("window-2"));
+            done_in(&mut guard, &there(keys(&[key])), &elsewhere, NOW + 4);
+            let chain = there(keys(&["cmd-a", key]));
+            assert_eq!(denied(guard.decide(&chain, &elsewhere, NOW + 5)), Reason::ApprovalNeeded, "{select}, and then {key} in another window");
+            let ask = guard.pending(NOW + 5).expect("the person is asked");
+            guard.approve(ask.id, Channel::Screen, NOW + 6).expect("the person says yes");
+            done_in(&mut guard, &chain, &elsewhere, NOW + 7);
+            let stop = with(minimal(Op::Stop), "lease", json!("lease-2"));
+            assert!(guard.decide(&stop, &elsewhere, NOW + 8).is_allowed());
+
+            // The first window is lent again: what was selected there is still selected, and the key asks.
+            guard.give(Grant { lease: "lease-3".into(), ttl: MOST_LEASE_MS, ..grant() }, NOW + 9).expect("a new lease is given");
+            let request = with(doing(Op::Act, keys(&[key])), "lease", json!("lease-3"));
+            assert!(asks(&mut guard, &request, &facts(), NOW + 10), "{select}, another window worked, and then {key}");
+        }
+    }
+}
+
+#[test]
+fn a_secret_field_is_never_deleted_or_written_over_by_control_keys_with_a_yes_or_without() {
+    let secret = found(Target { protected: true, ..Target::plain() });
+    for key in by_control() {
+        let mut guard = held_long();
+        done(&mut guard, &doing(Op::Act, keys(&["cmd-a"])), NOW + 1);
+        for request in [doing(Op::Act, keys(&[key])), doing(Op::Act, keys(&["cmd-a", key])), doing(Op::Act, keys(&["shift-left", key]))] {
+            assert_eq!(denied(guard.decide(&request, &secret, NOW + 2)), Reason::ProtectedInput, "{key}");
+        }
+        assert!(guard.pending(NOW + 2).is_none(), "{key}: the person is not asked: it is theirs to type");
+
+        // A yes to the same keys in an ordinary field is no yes to a secret one.
+        let chain = doing(Op::Act, keys(&["cmd-a", key]));
+        let (mut guard, after) = approved(&chain, NOW + 1);
+        assert_eq!(denied(guard.decide(&chain, &secret, after)), Reason::ProtectedInput, "{key}");
+        assert!(guard.decide(&chain, &facts(), after + 1).is_allowed(), "{key}: the yes is still good for the field that was asked about");
+    }
+}
+
+/// Keys that copy, move or only select: none of them takes anything away, and none of them is asked about when something is selected.
+const COPIES_AND_MOVES: &[&str] = &[
+    "cmd-c", "ctrl-c", "left", "right", "up", "down", "home", "end", "pageup", "pagedown", "cmd-left", "alt-right", "cmd-up", "ctrl-e", "ctrl-b", "ctrl-f", "ctrl-n",
+    "ctrl-p", "shift-left", "alt-shift-right", "cmd-shift-end", "cmd-a", "ctrl-a", "cmd-s", "esc", "f5", "cmd-shift-4",
+];
+
+#[test]
+fn a_copy_and_the_moves_ask_nothing_when_something_is_selected_and_leave_it_selected_for_the_control_keys() {
+    for select in ["cmd-a", "shift-left"] {
+        let mut guard = held_long();
+        done(&mut guard, &doing(Op::Act, keys(&[select])), NOW + 1);
+        for (at, key) in COPIES_AND_MOVES.iter().enumerate() {
+            // `done` expects each to be let through: none of them asks.
+            done(&mut guard, &doing(Op::Act, keys(&[key])), NOW + 2 + at as Millis);
+        }
+        for key in by_control() {
+            let request = doing(Op::Act, keys(&[key]));
+            assert!(asks(&mut guard, &request, &facts(), NOW + 100), "{select}, then every copy and move, and then {key}");
+        }
+    }
+    for key in COPIES_AND_MOVES {
+        assert_eq!(risk_of_keys(&["cmd-a", key]), None, "a select-all and then {key}");
+        assert_eq!(risk_of_keys(&["shift-left", key]), None, "a motion with shift and then {key}");
+    }
+}
+
+#[test]
+fn a_press_a_click_or_a_scroll_neither_makes_a_selection_nor_ends_one_for_the_control_keys() {
+    let pointing = [("a press", json!("press")), ("a click", json!("click")), ("a scroll", json!({ "kind": "scroll", "lines": 3 }))];
+    for key in by_control() {
+        for (what, action) in &pointing {
+            for aimed_at in ["ref-3", "ref-9"] {
+                let aimed = with(doing(Op::Act, action.clone()), "selector", json!(aimed_at));
+                // Something is selected: it is selected after it, whatever the request is aimed at, and the key asks.
+                let mut guard = held_long();
+                done(&mut guard, &doing(Op::Act, keys(&["cmd-a"])), NOW + 1);
+                done(&mut guard, &aimed, NOW + 2);
+                assert!(asks(&mut guard, &doing(Op::Act, keys(&[key])), &facts(), NOW + 3), "{what} at {aimed_at}, and then {key}");
+
+                // Nothing was seen to be selected: nothing is, as far as the guard can tell, and the key is not asked about.
+                let mut guard = held_long();
+                done(&mut guard, &aimed, NOW + 2);
+                assert!(guard.decide(&doing(Op::Act, keys(&[key])), &facts(), NOW + 3).is_allowed(), "{what} at {aimed_at}, and then {key}: no selection was seen");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_control_characters_of_those_keys_are_not_text_and_names_of_other_systems_are_not_keys() {
+    // A control character typed is a key of its own, and a key that the boundary does not have is refused, so neither can stand in for the keys above.
+    let mut guard = held_long();
+    done(&mut guard, &doing(Op::Act, keys(&["cmd-a"])), NOW + 1);
+    for text in ["\u{8}", "\u{4}", "\u{b}", "\u{19}", "\u{7f}", "a\u{8}", "\u{8}a"] {
+        let typing = doing(Op::Act, json!({ "kind": "type", "text": text }));
+        assert_eq!(denied(guard.decide(&typing, &facts(), NOW + 2)), Reason::Bad(Field::Action), "{text:?}");
+    }
+    let unknown = [
+        "insert", "shift-insert", "ctrl-insert", "cmd-insert", "fn-delete", "fn-backspace", "kp_delete", "numpaddelete", "backwarddelete", "forward-delete", "rubout",
+        "erase", "kill", "yank", "cut", "paste", "clear", "ctrl-backspace-", "ctrl--h", "ctrl-",
+    ];
+    for key in unknown {
+        let given = doing(Op::Act, keys(&[key]));
+        assert_eq!(Request::parse(&given).err(), Some(Reason::Bad(Field::Action)), "{key}");
+        assert_eq!(denied(guard.decide(&given, &facts(), NOW + 3)), Reason::Bad(Field::Action), "{key}");
     }
 }

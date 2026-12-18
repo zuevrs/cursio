@@ -192,6 +192,15 @@ impl Fake {
         locked(&self.inner).gone = true;
     }
 
+    /// The person lends another window of the app, and it is that one that is there now (the same fixture, under another number): a lease for the window that was
+    /// there before is for another window than this, and lending the first again is lending the window that it was.
+    pub fn move_to(&self, window: &str) {
+        let mut me = locked(&self.inner);
+        me.window = window.to_string();
+        me.generation += 1;
+        me.frame += 1;
+    }
+
     pub fn clicks(&self) -> Vec<String> {
         locked(&self.inner).clicks.clone()
     }

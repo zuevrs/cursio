@@ -837,3 +837,193 @@ fn keys_that_write_over_a_selection_ask_the_person_and_a_secret_field_is_never_w
     assert_eq!(questions(&scene), questions_before);
     assert_eq!(keys_that_reached(&scene), 1);
 }
+
+// ---- the keys that a text field of a Mac has beside Backspace, Delete, cut and paste, through the controller and the guard over a fake window --------------------
+
+/// The keys that delete by control and the one that pastes, in the spellings that the boundary takes.
+const BY_CONTROL: [&str; 10] = ["ctrl-h", "ctrl-d", "ctrl-k", "ctrl-y", "CTRL-H", "Control+D", "control-k", "ctrl-shift-k", "alt-ctrl-h", "cmd-ctrl-d"];
+
+#[test]
+fn control_keys_that_delete_ask_the_person_after_a_selection_in_every_spelling_and_none_reaches_the_window_unasked() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    // Nothing is known to be selected: the keys are let through to the window, as the bare delete keys are.
+    for key in ["ctrl-h", "ctrl-d", "ctrl-k", "ctrl-y"] {
+        keys_in(&scene, &grant, &frame, "Name", &[key]);
+    }
+    assert_eq!(keys_that_reached(&scene), 4);
+    assert_eq!(questions(&scene), 0);
+
+    // The select-all alone is let through, and from then on the keys ask: nothing reaches the window before the person has said yes.
+    keys_in(&scene, &grant, &frame, "Name", &["cmd-a"]);
+    assert_eq!(keys_that_reached(&scene), 5, "the select-all alone is let through");
+    for key in BY_CONTROL {
+        let asked = keys_in(&scene, &grant, &frame, "Name", &[key]);
+        assert_eq!(code(&asked), "needs_approval", "{key}: {asked}");
+        assert!(asked_why(&scene).is_some_and(|why| why.contains("deletes")), "{key}: the person is told what it does");
+    }
+    assert_eq!(keys_that_reached(&scene), 5, "no key reached the window unasked");
+
+    // Their yes is for the one that was asked about last: it is put to the window once, and what was selected is taken away by it.
+    let id = scene.question().expect("the person is asked");
+    scene.controller.approve(THREAD, &id).expect("their yes is taken");
+    keys_in(&scene, &grant, &frame, "Name", &["cmd-ctrl-d"]);
+    assert_eq!(keys_that_reached(&scene), 6, "the yes let the key that was asked about through");
+    let questions_before = questions(&scene);
+    keys_in(&scene, &grant, &frame, "Name", &["ctrl-k"]);
+    keys_in(&scene, &grant, &frame, "Name", &["backspace"]);
+    assert_eq!(keys_that_reached(&scene), 8, "nothing is selected now: the keys that follow are keys again");
+    assert_eq!(questions(&scene), questions_before);
+}
+
+#[test]
+fn a_yes_to_a_control_key_is_no_yes_to_another_key_that_deletes_and_is_used_once() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    keys_in(&scene, &grant, &frame, "Name", &["shift-left"]);
+    assert_eq!(code(&keys_in(&scene, &grant, &frame, "Name", &["ctrl-h"])), "needs_approval");
+    let id = scene.question().expect("the person is asked");
+    scene.controller.approve(THREAD, &id).expect("their yes is taken");
+
+    // The agent asks for other keys that delete or write over what is selected, before it comes back to the one that was asked about: none of them is let through.
+    for other in ["ctrl-d", "ctrl-k", "backspace", "cmd-x", "cmd-v", "ctrl-y", "h"] {
+        let asked = keys_in(&scene, &grant, &frame, "Name", &[other]);
+        assert_eq!(code(&asked), "needs_approval", "a yes to ctrl-h is no yes to {other}: {asked}");
+    }
+    assert_eq!(keys_that_reached(&scene), 1, "only the motion with shift reached the window");
+
+    // Asked about afresh and answered, a key is put to the window once, and what is selected anew is asked about anew.
+    let id = scene.question().expect("the person is asked about the latest");
+    scene.controller.approve(THREAD, &id).expect("their yes is taken");
+    keys_in(&scene, &grant, &frame, "Name", &["h"]);
+    assert_eq!(keys_that_reached(&scene), 2);
+    keys_in(&scene, &grant, &frame, "Name", &["shift-right"]);
+    assert_eq!(code(&keys_in(&scene, &grant, &frame, "Name", &["ctrl-k"])), "needs_approval");
+    assert_eq!(keys_that_reached(&scene), 3);
+}
+
+#[test]
+fn a_press_neither_makes_a_selection_nor_ends_one_and_a_button_that_says_select_all_selects_nothing_for_the_guard() {
+    let scene = scene(Fake::new("Fixture").with_element(Element::new("button", "Select All")));
+    let grant = scene.lend(Authority::Do);
+    let frame = scene.frame(&grant);
+
+    // Nothing was seen to be selected, and pressing a button that is called Select All is a press: no selection is taken from what it says.
+    let pressed = scene.click(&grant, &frame, "Select All");
+    assert_eq!(pressed["ok"], true, "{pressed}");
+    let frame = scene.frame(&grant);
+    keys_in(&scene, &grant, &frame, "Name", &["ctrl-h"]);
+    assert_eq!(keys_that_reached(&scene), 1, "nothing is known to be selected: the key is let through");
+    assert_eq!(questions(&scene), 0);
+
+    // Something selected by keys: the presses that follow do not take it away, whatever they press, and the key asks.
+    keys_in(&scene, &grant, &frame, "Name", &["cmd-a"]);
+    for name in ["Save", "Select All", "Name"] {
+        let frame = scene.frame(&grant);
+        let pressed = if name == "Name" { click_ref(&scene, &grant, &frame, "e2") } else { scene.click(&grant, &frame, name) };
+        assert_eq!(pressed["ok"], true, "{name}: {pressed}");
+    }
+    let frame = scene.frame(&grant);
+    for key in ["ctrl-h", "ctrl-d", "ctrl-k"] {
+        let asked = keys_in(&scene, &grant, &frame, "Name", &[key]);
+        assert_eq!(code(&asked), "needs_approval", "{key} after the presses: {asked}");
+    }
+    assert_eq!(keys_that_reached(&scene), 2, "the select-all and the first key are all that reached the window");
+}
+
+#[test]
+fn what_keys_selected_in_one_window_is_still_selected_when_the_person_lends_it_again_after_another() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    keys_in(&scene, &grant, &frame, "Name", &["cmd-a"]);
+    assert_eq!(keys_that_reached(&scene), 1);
+
+    // The person lends another window and the agent works in it: nothing was seen to be selected there, so the key is let through.
+    scene.fake.move_to("w2");
+    let second = scene.controller.grant(THREAD, "w2", Scope::Window, Authority::Do, 60_000).expect("the person's yes is taken");
+    let frame = scene.frame(&second);
+    keys_in(&scene, &second, &frame, "Name", &["ctrl-h"]);
+    assert_eq!(keys_that_reached(&scene), 2, "nothing was selected in the other window");
+    assert_eq!(questions(&scene), 0);
+
+    // A selection of its own, and a delete of it that the person says yes to, says nothing of the first window.
+    keys_in(&scene, &second, &frame, "Name", &["shift-end"]);
+    assert_eq!(code(&keys_in(&scene, &second, &frame, "Name", &["ctrl-k"])), "needs_approval");
+    let id = scene.question().expect("the person is asked");
+    scene.controller.approve(THREAD, &id).expect("their yes is taken");
+    keys_in(&scene, &second, &frame, "Name", &["ctrl-k"]);
+    assert_eq!(keys_that_reached(&scene), 4);
+
+    // The first window is lent again: what was selected there is still selected, and the key asks.
+    scene.fake.move_to("w1");
+    let again = scene.controller.grant(THREAD, "w1", Scope::Window, Authority::Do, 60_000).expect("the person's yes is taken");
+    let frame = scene.frame(&again);
+    for key in ["ctrl-h", "ctrl-d", "ctrl-k", "ctrl-y"] {
+        let asked = keys_in(&scene, &again, &frame, "Name", &[key]);
+        assert_eq!(code(&asked), "needs_approval", "{key} in the window that was selected in: {asked}");
+    }
+    assert_eq!(keys_that_reached(&scene), 4, "none of them reached the window");
+}
+
+#[test]
+fn what_keys_selected_stays_selected_when_the_person_stops_and_lends_the_same_window_again() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    keys_in(&scene, &grant, &frame, "Name", &["shift-up"]);
+    let stopped = scene.controller.handle(&Asker::new("", Caller::Person), &json!({ "v": 1, "op": "stop" }));
+    assert_eq!(stopped["ok"], true, "{stopped}");
+
+    // A look-only lease in between does not change it, and neither does a new Do lease.
+    let looking = scene.lend(Authority::View);
+    scene.frame(&looking);
+    let grant = scene.lend(Authority::Do);
+    let frame = scene.frame(&grant);
+    for key in ["ctrl-h", "ctrl-d", "ctrl-k"] {
+        let asked = keys_in(&scene, &grant, &frame, "Name", &[key]);
+        assert_eq!(code(&asked), "needs_approval", "{key} after the person lent the window again: {asked}");
+    }
+    assert_eq!(keys_that_reached(&scene), 1);
+}
+
+#[test]
+fn a_replay_of_a_control_key_asks_the_person_as_a_request_does_and_a_replay_in_another_window_has_nothing_selected() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    keys_in(&scene, &grant, &frame, "Name", &["shift-end"]);
+    let steps = json!([{ "selector": { "role": "textfield", "name": "Name" }, "action": { "kind": "key", "keys": ["ctrl-k"] } }]);
+    let replay = |grant: &Grant| {
+        scene.ask(json!({ "v": 1, "op": "replay", "lease": grant.lease, "window": grant.window, "generation": grant.generation, "recipe": steps }))
+    };
+
+    // A step is asked as any act is: it does not reach the window before the person has said yes, and the replay stops where it is.
+    let asked = replay(&grant);
+    assert_eq!(code(&asked), "needs_approval", "{asked}");
+    assert_eq!(asked["evidence"]["replayed"], 0, "{asked}");
+    assert_eq!(keys_that_reached(&scene), 1, "the step did not reach the window unasked");
+    assert!(asked_why(&scene).is_some_and(|why| why.contains("deletes")), "the person is told what it does");
+    let id = scene.question().expect("the person is asked");
+    scene.controller.approve(THREAD, &id).expect("their yes is taken");
+    replay(&grant);
+    assert_eq!(keys_that_reached(&scene), 2, "after the yes the step was put to the window");
+
+    // The person lends another window: what a replay does there is judged by what has been seen of that one, which is nothing.
+    scene.fake.move_to("w2");
+    let second = scene.controller.grant(THREAD, "w2", Scope::Window, Authority::Do, 60_000).expect("the person's yes is taken");
+    let questions_before = questions(&scene);
+    replay(&second);
+    assert_eq!(keys_that_reached(&scene), 3, "the step was put to the other window, which has nothing selected");
+    assert_eq!(questions(&scene), questions_before);
+}
+
+#[test]
+fn control_keys_never_reach_a_secret_field_after_a_selection_with_a_yes_or_without() {
+    let (scene, grant, frame) = scene_of_one_lease();
+    keys_in(&scene, &grant, &frame, "Name", &["cmd-a"]);
+    assert_eq!(code(&keys_in(&scene, &grant, &frame, "Name", &["ctrl-k"])), "needs_approval");
+    let id = scene.question().expect("the person is asked");
+    scene.controller.approve(THREAD, &id).expect("their yes is taken");
+
+    // A yes to the keys in an ordinary field is no yes to them in a secret one, and the person is not asked: it is theirs to type.
+    let questions_before = questions(&scene);
+    for key in ["ctrl-h", "ctrl-d", "ctrl-k", "ctrl-y"] {
+        let refused = keys_in(&scene, &grant, &frame, "Password", &[key]);
+        assert_eq!((refused["ok"].clone(), code(&refused)), (json!(false), "protected"), "{key}: {refused}");
+    }
+    assert_eq!(questions(&scene), questions_before);
+    assert_eq!(keys_that_reached(&scene), 1, "only the select-all reached the window");
+}
