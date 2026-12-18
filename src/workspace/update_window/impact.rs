@@ -1,0 +1,129 @@
+//! What the restart of the update would end, read from the panes of the window and its agent windows, and what a press does about what the person was shown of it (`restart_impact`).
+//!
+//! The press of a restart that keeps the panes asks first where something would still end (the quick terminal's program, or, in a window that holds its panes itself, every Thread and program that
+//! runs); the press of a restart that ends the panes is the answer to the card's own sentence, which says what it ends. Either way the impact is read again at the press and again at the last look
+//! before anything is moved (`update_boundary_holds`), and each is compared with what the person was shown item by item: a Thread that began since, or an impact that can no longer be read, is
+//! asked about anew, with the count the same or not.
+
+use super::*;
+use crate::restart_impact::{self, Impact, Item, Kind, QUICK_TERMINAL, Told};
+use crate::session::{Condition, Holder};
+use std::collections::BTreeSet;
+
+/// What a press that begins the restart does, and what the card holds of the question after it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Step {
+    pub(super) leave: Leave,
+    /// When the card asked, as the card keeps it (`Inside::asked`): none for a restart that ends the panes, whose card shows what ends in its sentence and has no second button.
+    pub(super) asked: Option<Duration>,
+    /// What the person is now shown of what ends (`Inside::shown`).
+    pub(super) shown: Option<Impact>,
+    /// The question as the press found it, once a new risk had taken the old answer away: what a restart that the comments hold back puts back.
+    pub(super) kept: Option<Duration>,
+}
+
+/// What a press that begins the restart does, from how far the update has got (`phase`), which kind of restart it is (`end_panes`), what the person was shown of what ends (`shown`), when the card asked
+/// (`asked`), the window's clock (`now`) and what would end now (`impact`). It is `leave_step` with the risk read by item: what was answered stands only for what was shown, and a restart that
+/// ends something new asks again from its own press, whatever was answered before.
+pub(super) fn press_step(phase: Option<&Phase>, end_panes: bool, shown: Option<&Impact>, asked: Option<Duration>, now: Duration, impact: Impact) -> Step {
+    let told = restart_impact::told(shown, &impact);
+    // What would end is not all of what was shown: the answer to the question before is no answer to this one.
+    let asked = if told == Told::More { None } else { asked };
+    let ask = match told {
+        Told::Nothing => false,
+        // The card of a restart that ends the panes says what it ends, so a press on it after it was shown is the answer; a restart that keeps them asks first.
+        Told::All => !end_panes,
+        Told::More => true,
+    };
+    let (leave, after) = leave_step(phase, asked, now, ask);
+    let shown = if leave == Leave::Ask { Some(impact) } else { shown.cloned() };
+    Step { leave, asked: if end_panes { None } else { after }, shown, kept: asked }
+}
+
+/// What the card says while it asks about a restart that keeps the panes: the words that it has always had for a program of the quick terminal where that is all that ends, and what ends where it is more.
+pub(super) fn held_words(shown: Option<&Impact>) -> String {
+    match shown {
+        Some(shown) if !shown.only_quick_terminal() => shown.words().unwrap_or_else(|| tr!(HELD_WORDS).to_string()),
+        _ => tr!(HELD_WORDS).to_string(),
+    }
+}
+
+impl Workspace {
+    /// What the restart would end now. The program of the quick terminal's shell always ends (the app hangs it up as it quits). The Threads and the programs that run in the panes end with a restart that
+    /// ends the panes (`end_panes`), and with any restart of a window that holds its panes itself, where no server outlives it. A shell at its prompt holds nothing and is not named. Where the panes are
+    /// to end and the server that holds them cannot be reached, it may hold more than this window knows of, and the impact is unknown.
+    pub(super) fn restart_impact(&self, end_panes: bool, cx: &gpui_kit::App) -> Impact {
+        let mut items = BTreeSet::new();
+        if self.update_ends_a_program(cx) {
+            items.insert(Item::new(Kind::Terminal, QUICK_TERMINAL));
+        }
+        // A window that holds its panes itself ends them with every restart. A test's window and a script's is no one's own (`own_run`), and its session is a stand-in that holds nothing for long: it is the
+        // server's panes that the card has always spoken of there.
+        let holds_itself = crate::update_check::own_run() && matches!(self.session.holder(), Holder::ThisWindow);
+        let ends_panes = end_panes || holds_itself;
+        if ends_panes {
+            if end_panes && self.session.persistent() && self.session.condition() != Condition::Up {
+                return Impact::Unknown;
+            }
+            items.extend(self.live_items(cx));
+            for window in self.agent_window_workspaces() {
+                items.extend(window.read(cx).live_items(cx));
+            }
+        }
+        Impact::known(items)
+    }
+
+    /// The panes of this window that hold something that ending them would stop, each by its identity (`alive_in` counts the same ones): a Thread that is up, a program that runs in front of the shell,
+    /// an agent that works or waits. The pane number is only the server's, so the Computer is part of the identity.
+    fn live_items(&self, cx: &gpui_kit::App) -> Vec<Item> {
+        let agents = self.agents(cx);
+        let machine = self.machine.as_deref().unwrap_or("");
+        let mut out = Vec::new();
+        for (id, pane) in &self.panes {
+            let terminal = pane.terminal.read(cx);
+            if terminal.exited.is_some() || terminal.lost || terminal.chat().is_some_and(|log| log.over) {
+                continue;
+            }
+            let thread = terminal.chat().is_some();
+            if !(thread || terminal.running_for().is_some() || !self.busy_among(&agents, &[*id], cx).is_empty()) {
+                continue;
+            }
+            let kind = if thread {
+                Kind::Thread
+            } else if terminal.process.as_deref().is_some_and(restart_impact::is_remote_login) {
+                Kind::Remote
+            } else {
+                Kind::Terminal
+            };
+            out.push(Item::new(kind, format!("{machine}/{id}")));
+        }
+        out
+    }
+
+    /// The last look before the restart ends or starts anything (`update_inside_go`): whether what would end now is all that the person was shown. Where it is not, what is shown is made what ends now, so
+    /// that the card says it when it asks again (`update_asks_again`).
+    pub(super) fn update_boundary_holds(&mut self, end_panes: bool, cx: &gpui_kit::App) -> bool {
+        let impact = self.restart_impact(end_panes, cx);
+        let Some(inside) = self.update.inside.as_mut() else { return false };
+        if restart_impact::told(inside.shown.as_ref(), &impact) == Told::More {
+            inside.shown = Some(impact);
+            return false;
+        }
+        true
+    }
+
+    /// The restart that was about to begin is stopped at its last look because more would end than the person was shown: the card is at its button again, with what ends now in its words, and the next press
+    /// is the answer to them. Nothing was ended and no program was started.
+    pub(super) fn update_asks_again(&mut self, end_panes: bool, cx: &mut Context<Self>) {
+        let now = crate::widgets::clock_elapsed();
+        if let Some(inside) = self.update.inside.as_mut()
+            && let Some(language) = inside.readied
+        {
+            inside.phase = Phase::Ready(language);
+            inside.asked = (!end_panes).then_some(now);
+        }
+        self.update.when_idle = None;
+        self.update_inside_show();
+        cx.notify();
+    }
+}

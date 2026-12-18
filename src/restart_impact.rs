@@ -1,0 +1,223 @@
+//! What a restart of the window would end, named one by one, and whether the person was told of each (the card of the update, `workspace::update_window`).
+//!
+//! A restart that keeps the panes (the new build speaks the language of the session server) ends nothing but what the app holds itself: the program of the quick terminal's shell. A restart that
+//! ends the panes, or one of a window that holds its panes itself (no server outlives it), ends every Thread and every program that runs. Each of those is an `Item` with the identity of its
+//! pane, so that what the person was shown is compared item by item and never by how many there were: one Thread that ended and another that began leave the count as it was and the risk new.
+//! An impact that cannot be read (the link to the server is down, and the server may hold more than this window knows of) is `Impact::Unknown`, which is its own warning: a person who was told
+//! that more may end has been told of whatever ends then.
+
+use std::collections::BTreeSet;
+
+/// What kind of thing ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    /// A Thread: an agent's session with its history in a pane.
+    Thread,
+    /// A program that runs in a Terminal: a command, an editor, a build, and the shell of the quick terminal.
+    Terminal,
+    /// A Terminal that holds a login on another computer (`ssh`): ending it hangs the login up, and whatever runs over there under it.
+    Remote,
+}
+
+/// The identity of the shell of the quick terminal in an `Item`: it is the app's own, so no pane number names it.
+pub const QUICK_TERMINAL: &str = "quick-terminal";
+
+/// One thing that would end: its kind and the identity that tells it from every other (a pane, with the Computer it is on).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Item {
+    pub kind: Kind,
+    pub key: String,
+}
+
+impl Item {
+    pub fn new(kind: Kind, key: impl Into<String>) -> Item {
+        Item { kind, key: key.into() }
+    }
+}
+
+/// Everything that a restart would end now, or that nothing can say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Impact {
+    /// The things that end: none where the restart ends nothing.
+    Known(BTreeSet<Item>),
+    /// The window cannot say what ends: the server that holds the panes cannot be reached, and it may hold more than this window knows of.
+    Unknown,
+}
+
+impl Impact {
+    /// A restart that ends nothing.
+    #[cfg(test)]
+    pub fn nothing() -> Impact {
+        Impact::Known(BTreeSet::new())
+    }
+
+    /// A restart that ends these things.
+    pub fn known(items: impl IntoIterator<Item = Item>) -> Impact {
+        Impact::Known(items.into_iter().collect())
+    }
+
+    /// Whether nothing ends: an impact that is unknown is not nothing.
+    pub fn is_nothing(&self) -> bool {
+        matches!(self, Impact::Known(items) if items.is_empty())
+    }
+
+    /// Whether what the person was shown (`self`) holds everything that `now` ends. A shown impact that was unknown warned that more may end, so it holds whatever ends now; a known one holds an impact that
+    /// is known and has no item that it does not name, and never one that is unknown now. The same number of items is not enough: one that ended and another that began are not the one that was shown.
+    pub fn covers(&self, now: &Impact) -> bool {
+        match (self, now) {
+            (Impact::Unknown, _) => true,
+            (Impact::Known(_), Impact::Unknown) => false,
+            (Impact::Known(shown), Impact::Known(now)) => now.is_subset(shown),
+        }
+    }
+
+    /// How many items of this kind end (none for an unknown impact: it counts nothing).
+    pub fn count(&self, kind: Kind) -> usize {
+        match self {
+            Impact::Known(items) => items.iter().filter(|item| item.kind == kind).count(),
+            Impact::Unknown => 0,
+        }
+    }
+
+    /// Whether the shell of the quick terminal is all that ends: the one case that the card has always said in its own words.
+    pub fn only_quick_terminal(&self) -> bool {
+        matches!(self, Impact::Known(items) if items.len() == 1 && items.iter().all(|item| item.kind == Kind::Terminal && item.key == QUICK_TERMINAL))
+    }
+
+    /// What the card says that a restart ends, as one sentence: the Threads, the Terminals and the logins on other computers by number, or that more may end than the window can see. None where nothing ends.
+    pub fn words(&self) -> Option<String> {
+        if *self == Impact::Unknown {
+            return Some(tr!(UNKNOWN_WORDS).to_string());
+        }
+        if self.is_nothing() {
+            return None;
+        }
+        let mut parts = Vec::new();
+        let threads = self.count(Kind::Thread);
+        if threads > 0 {
+            parts.push(tr_n!(threads, "{n} Thread", "{n} Threads"));
+        }
+        let terminals = self.count(Kind::Terminal);
+        if terminals > 0 {
+            parts.push(tr_n!(terminals, "{n} Terminal", "{n} Terminals"));
+        }
+        let remote = self.count(Kind::Remote);
+        if remote > 0 {
+            parts.push(tr_n!(remote, "{n} login on another computer", "{n} logins on another computer"));
+        }
+        Some(tr_f!("The restart ends {what}.", what = parts.join(", ")))
+    }
+}
+
+/// What the card says when what the restart ends cannot be read.
+pub const UNKNOWN_WORDS: &str = tr_const!("The restart may end sessions that this window cannot see.");
+
+/// How what a restart ends now stands to what the person was shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Told {
+    /// Nothing ends: there is nothing to have been told.
+    Nothing,
+    /// Something ends and the person was shown all of it.
+    All,
+    /// Something ends that the person was not shown: it is new, or it cannot be read. The person is asked again.
+    More,
+}
+
+/// How `now` stands to `shown`, what the person was last shown (none where nothing was shown yet).
+pub fn told(shown: Option<&Impact>, now: &Impact) -> Told {
+    if now.is_nothing() {
+        Told::Nothing
+    } else if shown.is_some_and(|shown| shown.covers(now)) {
+        Told::All
+    } else {
+        Told::More
+    }
+}
+
+/// Whether a program is a login on another computer, by the name that the terminal gives the program in front (`Terminal::process`): the first word, without its folder.
+pub fn is_remote_login(process: &str) -> bool {
+    let first = process.split_whitespace().next().unwrap_or("").trim_start_matches('-');
+    let name = first.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    matches!(name, "ssh" | "mosh" | "mosh-client" | "telnet")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn known(items: &[(Kind, &str)]) -> Impact {
+        Impact::known(items.iter().map(|(kind, key)| Item::new(*kind, *key)))
+    }
+
+    #[test]
+    fn nothing_that_ends_needs_no_word_and_an_unknown_impact_is_not_nothing() {
+        assert!(Impact::nothing().is_nothing());
+        assert!(!Impact::Unknown.is_nothing());
+        assert_eq!(told(None, &Impact::nothing()), Told::Nothing, "nothing was shown and nothing ends");
+        assert_eq!(told(Some(&known(&[(Kind::Thread, "1")])), &Impact::nothing()), Told::Nothing, "what ended since is no risk");
+        assert_eq!(told(None, &Impact::Unknown), Told::More, "an impact that cannot be read is a risk that nobody was shown");
+    }
+
+    #[test]
+    fn what_was_shown_covers_the_same_items_and_fewer_but_never_one_it_did_not_name() {
+        let shown = known(&[(Kind::Thread, "1"), (Kind::Thread, "2"), (Kind::Terminal, "3")]);
+        assert!(shown.covers(&known(&[(Kind::Thread, "1"), (Kind::Thread, "2"), (Kind::Terminal, "3")])));
+        assert!(shown.covers(&known(&[(Kind::Thread, "2")])), "one of them ended since: nothing new");
+        assert_eq!(told(Some(&shown), &known(&[(Kind::Thread, "2")])), Told::All);
+        assert!(!shown.covers(&known(&[(Kind::Thread, "1"), (Kind::Thread, "2"), (Kind::Terminal, "3"), (Kind::Thread, "9")])), "a new Thread is new risk");
+        assert_eq!(told(Some(&shown), &known(&[(Kind::Thread, "9")])), Told::More);
+    }
+
+    #[test]
+    fn the_same_number_of_items_is_new_risk_when_one_of_them_is_another_session() {
+        let shown = known(&[(Kind::Thread, "1"), (Kind::Thread, "2")]);
+        let now = known(&[(Kind::Thread, "1"), (Kind::Thread, "7")]);
+        assert_eq!(shown.count(Kind::Thread), now.count(Kind::Thread), "the count is the same");
+        assert!(!shown.covers(&now), "but Thread 7 was never shown");
+        assert_eq!(told(Some(&shown), &now), Told::More);
+        // The same pane number as another kind of thing is another thing.
+        assert!(!known(&[(Kind::Terminal, "1")]).covers(&known(&[(Kind::Thread, "1")])));
+        assert!(!known(&[(Kind::Terminal, "1")]).covers(&known(&[(Kind::Remote, "1")])), "a terminal that now holds a login is more than a terminal");
+    }
+
+    #[test]
+    fn an_unknown_impact_is_its_own_warning_and_covers_what_can_be_read_later() {
+        let known_now = known(&[(Kind::Thread, "1")]);
+        assert!(!known_now.covers(&Impact::Unknown), "what was shown by name does not warn of what cannot be read");
+        assert_eq!(told(Some(&known_now), &Impact::Unknown), Told::More);
+        assert!(Impact::Unknown.covers(&Impact::Unknown), "the person was told that more may end, and more may");
+        assert!(Impact::Unknown.covers(&known_now), "and what can be named now is within it");
+        assert_eq!(told(Some(&Impact::Unknown), &known_now), Told::All);
+        assert_eq!(told(Some(&Impact::Unknown), &Impact::Unknown), Told::All);
+        assert_eq!(told(None, &known_now), Told::More, "nothing shown: whatever ends is asked about");
+    }
+
+    #[test]
+    fn the_quick_terminal_alone_is_the_one_case_that_keeps_its_own_words() {
+        assert!(known(&[(Kind::Terminal, QUICK_TERMINAL)]).only_quick_terminal());
+        assert!(!known(&[(Kind::Terminal, QUICK_TERMINAL), (Kind::Thread, "1")]).only_quick_terminal());
+        assert!(!known(&[(Kind::Terminal, "4")]).only_quick_terminal());
+        assert!(!Impact::Unknown.only_quick_terminal() && !Impact::nothing().only_quick_terminal());
+    }
+
+    #[test]
+    fn the_words_count_each_kind_and_say_nothing_where_nothing_ends() {
+        assert_eq!(Impact::nothing().words(), None);
+        assert_eq!(Impact::Unknown.words().as_deref(), Some(UNKNOWN_WORDS));
+        let two_threads = known(&[(Kind::Thread, "1"), (Kind::Thread, "2")]);
+        assert_eq!(two_threads.words().as_deref(), Some("The restart ends 2 Threads."));
+        let mixed = known(&[(Kind::Thread, "1"), (Kind::Terminal, "2"), (Kind::Terminal, QUICK_TERMINAL), (Kind::Remote, "5")]);
+        assert_eq!(mixed.words().as_deref(), Some("The restart ends 1 Thread, 2 Terminals, 1 login on another computer."));
+    }
+
+    #[test]
+    fn a_login_on_another_computer_is_told_by_the_program_in_front() {
+        for ssh in ["ssh", "/usr/bin/ssh", "-ssh", "ssh user@host", "mosh", "mosh-client", "telnet", "C:\\Windows\\System32\\OpenSSH\\ssh.exe", "SSH"] {
+            assert!(is_remote_login(ssh), "{ssh}");
+        }
+        for other in ["zsh", "vim", "cursio", "sshd-keygen", "ssh-agent", "claude", ""] {
+            assert!(!is_remote_login(other), "{other:?}");
+        }
+    }
+}

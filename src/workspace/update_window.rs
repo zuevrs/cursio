@@ -23,6 +23,9 @@
 //! opens the page of the release. The steps that differ (the file is a zip opened into a folder, or a dmg opened and its app copied out; the pointer is written, or the app is exchanged; the small program of the
 //! setup is started, or a helper opens the app once this window has ended) are in `win_install::beside` and `mac_install`; the card, the phases and the language of the panes are one.
 
+mod impact;
+#[cfg(test)]
+mod impact_tests;
 mod mac;
 #[cfg(test)]
 mod mac_tests;
@@ -193,11 +196,16 @@ pub(super) struct Inside {
     by_hand: bool,
     /// When the card asked whether a program that the restart ends may end (`Leave::Ask`), on the window's clock (`widgets::clock_elapsed`): none while nothing asks. The press after `READ_FOR` answers it.
     pub(super) asked: Option<Duration>,
+    /// What the restart ended, as the person was last shown it (`impact`): by the question that the card asked, or, for a restart that ends the panes, by the sentence of the card itself. A press goes on
+    /// only while what would end now is all in it, and is asked again where it is not.
+    pub(super) shown: Option<crate::restart_impact::Impact>,
+    /// The language of the new build, once it is there: where a restart that was stopped at its last look goes back to.
+    readied: Option<Language>,
 }
 
 impl Inside {
     pub(super) fn new(version: &str, phase: Phase) -> Inside {
-        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None }
+        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None, shown: None, readied: None }
     }
 
     /// Whether the card offers the page of the release as a second way: the update has stopped, and on a failure that a download by hand can help.
@@ -247,11 +255,18 @@ impl Workspace {
         let inside = self.update.inside_of(row)?;
         Some(match inside.phase {
             // The one line that says why the restart waits takes the place of the sentence of the step.
-            Phase::Ready(_) if inside.asked.is_some() => tr!(HELD_WORDS).to_string(),
-            Phase::Ready(_) => match trust_words(self.update.download_trust(&inside.version)) {
-                Some(more) => format!("{} {more}", inside.phase.sentence()),
-                None => inside.phase.sentence(),
-            },
+            Phase::Ready(_) if inside.asked.is_some() => impact::held_words(inside.shown.as_ref()),
+            Phase::Ready(language) => {
+                // A restart that ends the panes says what it ends in the sentence that says that it does.
+                let step = match (language, inside.shown.as_ref().and_then(crate::restart_impact::Impact::words)) {
+                    (Language::Another { .. }, Some(ends)) => format!("{} {ends}", inside.phase.sentence()),
+                    _ => inside.phase.sentence(),
+                };
+                match trust_words(self.update.download_trust(&inside.version)) {
+                    Some(more) => format!("{step} {more}"),
+                    None => step,
+                }
+            }
             _ => inside.phase.sentence(),
         })
     }
@@ -366,6 +381,9 @@ impl Workspace {
     /// The update is at another step.
     fn update_inside_step(&mut self, phase: Phase, cx: &mut Context<Self>) {
         if let Some(inside) = self.update.inside.as_mut() {
+            if let Phase::Ready(language) = &phase {
+                inside.readied = Some(*language);
+            }
             inside.phase = phase;
             cx.notify();
         }
@@ -377,6 +395,13 @@ impl Workspace {
             return;
         }
         self.update_inside_step(Phase::Ready(checked.language), cx);
+        // A restart that ends the panes says what it ends in the sentence of the card, so what the person is shown is what a press is judged against (`update_question_refresh`).
+        if matches!(checked.language, Language::Another { .. }) {
+            let impact = self.restart_impact(true, cx);
+            if let Some(inside) = self.update.inside.as_mut() {
+                inside.shown = Some(impact);
+            }
+        }
         self.update_inside_show();
         // Where the update goes by itself and the window cannot be seen, the new build is started now (`update_auto`).
         self.update_auto(cx);
@@ -429,17 +454,22 @@ impl Workspace {
         })
     }
 
-    /// Whether the restart may begin now (`leave_step`). Where a program of the quick terminal would end with it and the person was not asked, the card asks (`HELD_WORDS`, in place of its sentence) and the
-    /// update waits for the next press, which answers it. This comes before anything is moved: the new app is put in place of this one and the helper that opens it is started in ways that a quit that is
-    /// refused afterwards cannot take back. Review comments that no prompt has taken are asked about after that, in the window's own words for them (`ask_before_dropping_comments`), as a quit asks.
-    fn update_inside_may_leave(&mut self, cx: &mut Context<Self>) -> bool {
-        let runs = self.update_ends_a_program(cx);
+    /// Whether the restart may begin now (`leave_step`, and `impact::press_step` for what the person was shown). Where something would end with it that the person was not shown (a program of the quick terminal; with
+    /// the panes ended, or held by this window alone, the Threads and programs that run in them) the card asks (what ends is its line, `impact::held_words`, in place of its sentence) and the update waits for
+    /// the next press, which answers it; a restart that ends the panes shows what it ends in the card's own sentence, so its press is the answer. What ends is read again at each press and compared item by item
+    /// with what was shown, so a Thread that began since asks again whatever the count. This comes before anything is moved: the new app is put in place of this one and the helper that opens it is started in
+    /// ways that a quit that is refused afterwards cannot take back. Review comments that no prompt has taken are asked about after that, in the window's own words for them
+    /// (`ask_before_dropping_comments`), as a quit asks.
+    fn update_inside_may_leave(&mut self, end_panes: bool, cx: &mut Context<Self>) -> bool {
+        let impact = self.restart_impact(end_panes, cx);
         let now = crate::widgets::clock_elapsed();
         let Some(inside) = self.update.inside.as_mut() else { return false };
-        let yes_to_the_program = inside.asked;
-        let (step, asked) = leave_step(Some(&inside.phase), inside.asked, now, runs);
-        inside.asked = asked;
-        match step {
+        let step = impact::press_step(Some(&inside.phase), end_panes, inside.shown.as_ref(), inside.asked, now, impact);
+        // What the question held before the press: it stands while the comments are asked about, unless what would end is new (`press_step` asks anew then).
+        let yes_to_the_program = if step.leave == Leave::Go { step.kept } else { None };
+        inside.asked = step.asked;
+        inside.shown = step.shown;
+        match step.leave {
             Leave::Go => {
                 // The comments are kept by this window alone, and the quit that comes of this restart is told nothing (`update_is_leaving`), so the press that begins it is where they are asked about. The yes
                 // to a program stands while they are, so that the card does not put its own question a second time.
@@ -463,14 +493,21 @@ impl Workspace {
         }
     }
 
-    /// The question of the card goes when the program that it was about has ended: the card says its sentence of the step again, and the next press goes on. Called as the card is drawn, which is
-    /// where the person sees it.
+    /// The question of the card goes when what it was about has ended: the card says its sentence of the step again, and the next press goes on. A restart that ends the panes shows what it ends, so what
+    /// it shows is read again as the card is drawn. Called as the card is drawn, which is where the person sees it.
     pub(super) fn update_question_refresh(&mut self, cx: &gpui_kit::App) {
-        if self.update.inside.as_ref().is_some_and(|inside| inside.asked.is_some())
-            && !self.update_ends_a_program(cx)
-            && let Some(inside) = self.update.inside.as_mut()
-        {
-            inside.asked = None;
+        let Some(inside) = self.update.inside.as_ref() else { return };
+        let ends_panes = matches!(inside.phase, Phase::Ready(Language::Another { .. }));
+        if inside.asked.is_some() && self.restart_impact(false, cx).is_nothing() {
+            if let Some(inside) = self.update.inside.as_mut() {
+                inside.asked = None;
+                inside.shown = None;
+            }
+        } else if ends_panes {
+            let impact = self.restart_impact(true, cx);
+            if let Some(inside) = self.update.inside.as_mut() {
+                inside.shown = Some(impact);
+            }
         }
     }
 
@@ -478,7 +515,7 @@ impl Workspace {
     /// started and this window ends. Where the panes are to end they end first, so that the new build does not meet the old server; where they stay, the layout is saved first,
     /// so that the new window reads what this one leaves.
     pub(super) fn update_inside_leave(&mut self, end_panes: bool, cx: &mut Context<Self>) {
-        if !self.update_inside_may_leave(cx) {
+        if !self.update_inside_may_leave(end_panes, cx) {
             return;
         }
         let Some(install) = self.update.install.clone() else { return self.update_inside_leave_mac(end_panes, cx) };
@@ -506,6 +543,10 @@ impl Workspace {
         if !install.stub().is_file() {
             self.update_inside_failed(tr_f!("{stub} is not beside the builds, so run the setup again", stub = crate::win_install::STUB), cx);
             return;
+        }
+        // The last look before anything is ended or started: what the restart would end now is all that the person was shown, or the card asks again.
+        if !self.update_boundary_holds(end_panes, cx) {
+            return self.update_asks_again(end_panes, cx);
         }
         if end_panes {
             // The new build must not meet the old server: where that does not end, the update stops here and says so, and nothing is started.

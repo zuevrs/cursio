@@ -198,6 +198,9 @@ mod win_install;
 // The update that a window makes of itself on a Mac, in its own app (the same line for a Mac that `win_install` makes on Windows): the window is the one caller.
 #[cfg(any(feature = "gui", test))]
 mod mac_install;
+// What a restart of the window would end, one item at a time, and whether the person was shown each of them: the card of the update is the one caller.
+#[cfg(any(feature = "gui", test))]
+mod restart_impact;
 mod win_git;
 mod win_help;
 mod transfer;

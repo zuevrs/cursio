@@ -100,6 +100,14 @@ impl Workspace {
     /// is started, and this window quits as `Quit` does (the standalone server stays and holds the panes). A step that fails puts the old app back, and the card says why.
     fn update_inside_go_mac(&mut self, app: &Path, version: &str, replaced: Replaced, end_panes: bool, cx: &mut Context<Self>) {
         let root = self.update.root();
+        // The last look before anything is ended or started: what the restart would end now is all that the person was shown, or the old app is put back and the card asks again.
+        if !self.update_boundary_holds(end_panes, cx) {
+            match mac_install::undo(&root, app, version, &replaced) {
+                Ok(()) => self.update_asks_again(end_panes, cx),
+                Err(stuck) => self.update_inside_failed(stuck, cx),
+            }
+            return;
+        }
         if end_panes {
             if let Err(words) = self.end_panes() {
                 let words = tr_f!("{words}, so the new build was not started", words = words);

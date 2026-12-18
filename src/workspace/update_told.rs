@@ -71,7 +71,10 @@ impl Workspace {
     /// What the Updates page of Settings is told of the update from this window.
     pub(crate) fn update_told(&self) -> Told {
         let stage = self.update.inside.as_ref().map(|inside| (inside.version.clone(), Stage::of(&inside.phase)));
-        let held = self.update.inside.as_ref().is_some_and(|inside| inside.asked.is_some() && matches!(inside.phase, Phase::Ready(Language::Same)));
+        // The page has the words for a program of the quick terminal only; where more would end the card says what, and the page's button brings it back (`update_inside_press`).
+        let held = self.update.inside.as_ref().is_some_and(|inside| {
+            inside.asked.is_some() && matches!(inside.phase, Phase::Ready(Language::Same)) && inside.shown.as_ref().is_none_or(crate::restart_impact::Impact::only_quick_terminal)
+        });
         Told { stage, by_itself: self.update_goes_by_itself(), held }
     }
 

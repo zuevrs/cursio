@@ -6453,6 +6453,12 @@ Cursio restarts when nothing is running and you have been away for a few minutes
 Cursio restarts in a moment.	Cursio сейчас перезапустится.
 The quick terminal is running a program that the restart would end.	В быстром терминале работает программа, которую завершит перезапуск.
 Restart anyway	Всё равно перезапустить
+# src/restart_impact.rs
+{n} Thread	{n} Тред	{n} Треда	{n} Тредов
+{n} Terminal	{n} терминал	{n} терминала	{n} терминалов
+{n} login on another computer	{n} вход на другом компьютере	{n} входа на других компьютерах	{n} входов на других компьютерах
+The restart ends {what}.	Перезапуск завершит {what}.
+The restart may end sessions that this window cannot see.	Перезапуск может завершить сессии, которых это окно не видит.
 The update stopped: {why}	Обновление остановлено: {why}
 Press Retry to try again	Нажмите «Повторить»
 try again	повторите
