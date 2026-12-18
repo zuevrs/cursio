@@ -290,3 +290,10 @@ fn a_window_that_a_page_opened_by_itself_is_told_and_a_press_that_leaves_the_web
         assert_eq!(window_refusal(address, true), None, "{address:?}: a tab opens, or the page asked for a blank window to fill in itself");
     }
 }
+
+#[test]
+fn a_page_that_was_loaded_again_is_told_of_where_it_is_the_one_in_front_and_for_no_other() {
+    assert!(crash_is_told(3, Some(3)), "the page in front stopped: the foot says so");
+    assert!(!crash_is_told(2, Some(3)), "a page in another tab is brought back with no word: the foot speaks of the page in view");
+    assert!(!crash_is_told(3, None), "where the agent's page is in view, none of the person's is in front");
+}

@@ -189,6 +189,13 @@ pub enum Refusal {
     Popup,
 }
 
+/// Whether the foot of the window tells that the page of `tab` stopped and was loaded again (`Event::Crashed`): it does where that is the person's page in front (`front`, none where the agent's page is in view instead), and for no other. A
+/// page in another tab is brought back with no word, since the foot speaks of the page in view and the person finds the other one loaded when its tab comes to the front, and a tab that is closed has no page to speak of.
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
+pub fn crash_is_told(tab: TabId, front: Option<TabId>) -> bool {
+    front == Some(tab)
+}
+
 /// The steps the page zooms by, as a browser has them.
 pub const ZOOM_STEPS: [f64; 13] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 

@@ -78,3 +78,15 @@ fn the_files_that_only_the_mac_builds_name_no_event_that_only_windows_has() {
     }
     assert!(named >= 8, "the Mac's web view and its stand-in say what the list has (found {named})");
 }
+
+#[test]
+fn a_page_that_was_loaded_again_is_told_of_by_the_tab_that_it_is_of() {
+    // The foot speaks of the page in view: the arm that left the tab out said it of whichever page was in front, for a page in the background as well.
+    assert_eq!(THE_PANE.matches("web::Event::Crashed").count(), 1, "the window hears it in one place");
+    let arm = THE_PANE.split("web::Event::Crashed { tab } => {\n").nth(1).expect("the arm reads the tab of the page that stopped").split("\n            }\n").next().expect("the arm ends");
+    assert!(arm.contains("native.source == Source::Person"), "only the person's pages are in view for it: {arm}");
+    assert!(arm.contains("model::crash_is_told(tab, front)"), "and the page is told of where it is the one in front: {arm}");
+    // And a web view that cannot go on is no page that was loaded again: what the foot said of that is taken back.
+    let down = THE_PANE.split("web::Event::Down { why } => {\n").nth(1).expect("the end of the web view is heard").split("\n            }\n").next().expect("the arm ends");
+    assert!(down.contains("crashed_words()"), "the end of the web view takes back what the foot said of a page that was loaded again: {down}");
+}

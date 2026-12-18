@@ -76,7 +76,8 @@ pub enum Event {
     Script { tab: TabId, json: String },
     /// A search in the page ended (on Windows also each time that the runtime counts the matches again while a search lives): whether anything was found.
     Found { tab: TabId, found: bool },
-    /// The process that draws a page ended (on Windows also the browser process that every page belongs to) and the page is loaded again: the person is told so.
+    /// The process that draws a page ended (on Windows also the browser process that every page belongs to) and the page is loaded again: the person is told so where it is the page in front, and a page in another tab is brought back
+    /// with no word (`model::crash_is_told`).
     Crashed { tab: TabId },
     /// What the browser had kept (cookies, logins, caches) is gone.
     Cleared,

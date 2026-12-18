@@ -480,6 +480,12 @@ fn refusal_words(what: Refusal) -> String {
     }
 }
 
+/// What the foot says of a page that stopped and was loaded again (`Event::Crashed`), and takes back where the web view then cannot go on (`Event::Down`).
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
+fn crashed_words() -> String {
+    tr!("The page stopped and was loaded again").to_string()
+}
+
 /// Seconds since the epoch, as the history writes a visit.
 #[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), all(test, feature = "offscreen")))]
 fn now_seconds() -> u64 {
@@ -1084,7 +1090,13 @@ impl Workspace {
             // What the script of the pick said: an element was pointed at, or Escape ended the pick.
             web::Event::Script { tab, json } => self.native_script_said(tab, &json, cx),
             web::Event::Found { tab, found } => self.native_found_said(tab, found),
-            web::Event::Crashed { .. } => self.browser_say(tr!("The page stopped and was loaded again").to_string(), Notice::Info, cx),
+            // The foot speaks of the page in view: the person's page in front that stopped is told of, and the page of another tab (or of a tab that is closed) is brought back with no word (`model::crash_is_told`).
+            web::Event::Crashed { tab } => {
+                let front = self.browser.native.as_ref().filter(|native| native.source == Source::Person).map(|native| native.current);
+                if model::crash_is_told(tab, front) {
+                    self.browser_say(crashed_words(), Notice::Info, cx);
+                }
+            }
             web::Event::Cleared => self.browser_say(tr!("Browsing data cleared").to_string(), Notice::Info, cx),
             // A key of the browser's own (the address, reload, find, the size of the page, back to the terminal), which the web view showed to the window before the page and which was kept from the page: the window does what it says.
             #[cfg(windows)]
@@ -1110,6 +1122,10 @@ impl Workspace {
                 warn!("the native page stopped: {why}");
                 self.native_stop(cx);
                 self.browser.native_failed = true;
+                // The browser process that ended told of each page, before the pages were made again, that it was loaded again, and they will not be: the foot does not keep that.
+                if self.browser.said.as_ref().is_some_and(|(text, _)| *text == crashed_words()) {
+                    self.browser.said = None;
+                }
             }
             #[cfg(windows)]
             web::Event::NotCleared { why } => {
