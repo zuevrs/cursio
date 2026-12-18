@@ -1474,6 +1474,8 @@ impl Shell {
             WorkspaceEvent::NextWaiting => self.go_to_next_waiting(window, cx),
             WorkspaceEvent::RailOverFullScreen => self.switch_over_fullscreen(window, cx),
             WorkspaceEvent::Schedules(template) => self.show_in_settings(window, cx, |settings, window, cx| settings.show_schedules(*template, window, cx)),
+            // A message of a Thread made into the form of a new Automation: the person reads it and says yes in the form, which writes nothing before.
+            WorkspaceEvent::ScheduleDraft(sketch) => self.show_in_settings(window, cx, |settings, window, cx| settings.show_schedule_sketch(sketch, window, cx)),
             WorkspaceEvent::Customize(sort, agent) => self.open_customize(*sort, *agent, window, cx),
             WorkspaceEvent::AgentSettings(vendor) => self.open_agent_settings(*vendor, window, cx),
             WorkspaceEvent::TeachAgents => self.show_in_settings(window, cx, |settings, window, cx| settings.show_teach(window, cx)),

@@ -1194,3 +1194,5 @@ mod skill_text;
 mod queue_join;
 // A block of an answer that a plugin draws, in a Thread: its source while it is being said or was never closed, asked once when whole, the drawing in place of the code and the code again when the plugin goes, the keyboard on Source and the exact copy (`plugin_blocks.rs`).
 mod plugin_blocks;
+// `Make an automation…` in the menu of a message: the line is on what the person typed and on nothing that someone else wrote, and a press hands the window the words (`automate_menu.rs`).
+mod automate_menu;

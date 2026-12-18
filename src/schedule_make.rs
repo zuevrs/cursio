@@ -10,6 +10,8 @@ use crate::control::{Args, CALLER_IS_AGENT, CALLER_VARIABLE, EXIT_REFUSED};
 use crate::server::Line;
 use crate::wire::{Automation, AutomationFields, READS_AUTOMATION, REFUSED, Reply, Request};
 
+pub mod sketch;
+
 /// What an agent that asks for the same on another computer is told: the card is drawn by a window of THIS computer, and the other computer's session server knows no pane of it.
 const NOT_ELSEWHERE: &str = "refused: an automation is made, changed or removed from a pane of Cursio on this computer only; to change another computer's, run `cursio automation` on that computer";
 
@@ -81,6 +83,9 @@ pub(crate) fn merged(old: Option<&ScheduleConfig>, name: &str, rename: Option<&s
         only_if: old.and_then(|old| old.only_if.clone()),
         about: old.and_then(|old| old.about.clone()),
         queue: fields.queue.unwrap_or_else(|| old.is_some_and(|old| matches!(old.on_overlap, config::Overlap::Queue))),
+        // An agent's ask names neither a zone nor a Computer: a new entry has this computer's clock and this computer, and an old one keeps its own.
+        tz: None,
+        machine: None,
     }
 }
 
@@ -179,3 +184,5 @@ pub(crate) fn command(verb: &str, rest: &[String]) -> Result<i32, String> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod sketch_tests;

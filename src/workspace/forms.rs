@@ -387,6 +387,8 @@ impl Workspace {
                 ChatEvent::AssistantFromMessages { role, picked } => this.open_assistant_sheet_from_messages(role.clone(), *picked, window, cx),
                 // A press on the card of work that the assistant of this Thread would hand to another agent: the yes, the no, a part left out, a rule kept (`delegate.rs`).
                 ChatEvent::Delegate(act) => this.delegate_event(id, act.clone(), window, cx),
+                // `Make an automation…` in the menu of the person's own message: the settings open on the form of a new Automation drafted from it (`automate.rs`); nothing is saved there until the person saves.
+                ChatEvent::Automate(words) => this.automate_from_message(id, words, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

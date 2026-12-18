@@ -112,6 +112,8 @@ mod handoff_bar;
 pub(crate) mod handoff_preview;
 // A run of the Thread's messages that is picked from their menus and copied as Markdown, after a card that shows it (`range_copy.rs`).
 mod range_copy;
+// `Make an automation…` in the menu of the person's own message (`automate.rs`).
+mod automate;
 mod heads;
 mod held;
 mod mermaid;
@@ -1630,6 +1632,9 @@ pub enum ChatEvent {
     Delegate(DelegateAct),
     /// `Send later…` on the menu of the Send button was chosen (`later_send.rs`): the window asks for the moment in the palette's one line and hands the answer back (`ChatView::later_choose`). Nothing is sent.
     SendLater,
+    /// `Make an automation…` in the menu of a message that the person typed (`automate.rs`): the words of that message. The window reads what this Thread is (its folder, agent and Computer), and the settings open
+    /// on the form of a new Automation with the draft that the words make (`Workspace::automate_from_message`); nothing is saved until the form is.
+    Automate(String),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

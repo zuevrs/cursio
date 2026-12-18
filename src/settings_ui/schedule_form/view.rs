@@ -422,6 +422,151 @@ impl SettingsView {
             .child(parts)
             .child(self.schedule_line("schedule-form-when-check", said, color))
             .child(self.schedule_next_runs(card, form.kind))
+            .children(self.schedule_drafted_rows(cx))
+    }
+
+    /// What a form that a message drafted asks under the runs to come, and holds besides its fields (`Drafted`): that the message gave no time that could be read, until a part of When is chosen; the clock that the times
+    /// are on, as chips (this computer's, UTC, and the zone that the message named), with the words of the message where they named a zone that cannot be read; and, where the Thread is on another Computer, where the
+    /// Automation runs. Nothing for a form that began any other way.
+    fn schedule_drafted_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let (theme, form) = (self.theme, &self.schedules.form);
+        let Some(drafted) = &form.drafted else { return Vec::new() };
+        let word = |text: &'static str| div().flex_none().text_size(px(12.5)).text_color(theme.text_dim).child(text);
+        let is_utc = |name: &str| name.eq_ignore_ascii_case("utc");
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if drafted.time_asked {
+            rows.push(self.schedule_line("schedule-form-when-asks", Some(tr!(TIME_ASKED).to_string()), theme.warn).into_any_element());
+        }
+        let mut clocks: Vec<AnyElement> = vec![
+            self.schedule_chip(
+                "schedule-form-clock-local",
+                tr!("This computer"),
+                drafted.tz.is_none() && drafted.unclear.is_none(),
+                "schedule-form-clock-local".to_string(),
+                |this, _, _| this.schedules.form.choose_clock(None),
+                cx,
+            ),
+            self.schedule_chip(
+                "schedule-form-clock-utc",
+                tr!("UTC"),
+                drafted.tz.as_deref().is_some_and(is_utc),
+                "schedule-form-clock-utc".to_string(),
+                |this, _, _| this.schedules.form.choose_clock(Some(crate::zone::Zone::utc().name().to_string())),
+                cx,
+            ),
+        ];
+        // The zone that the message named, where it is not one of the two that are always there.
+        if let Some(name) = drafted.offered.clone().filter(|name| !is_utc(name)) {
+            let chosen = drafted.tz.as_deref() == Some(name.as_str());
+            let pressed = name.clone();
+            clocks.push(self.schedule_chip(
+                "schedule-form-clock-named",
+                name,
+                chosen,
+                "schedule-form-clock-named".to_string(),
+                move |this, _, _| this.schedules.form.choose_clock(Some(pressed.clone())),
+                cx,
+            ));
+        }
+        rows.push(div().flex().flex_wrap().items_center().gap(px(6.0)).child(word(tr!("Clock"))).children(clocks).into_any_element());
+        if let Some(words) = &drafted.unclear {
+            rows.push(self.schedule_line("schedule-form-clock-asks", Some(tr_f!("Choose the clock the times are on: the message says {words}", words = words)), theme.warn).into_any_element());
+        }
+        if let Some(thread) = drafted.thread_computer.clone() {
+            let (here, there) = (drafted.computer.is_none(), drafted.computer.as_deref() == Some(thread.as_str()));
+            let pressed = thread.clone();
+            let chips = vec![
+                self.schedule_chip(
+                    "schedule-form-computer-local",
+                    tr!("This computer"),
+                    here,
+                    "schedule-form-computer-local".to_string(),
+                    |this, _, _| this.schedules.form.choose_computer(None),
+                    cx,
+                ),
+                self.schedule_chip(
+                    "schedule-form-computer-thread",
+                    thread,
+                    there,
+                    "schedule-form-computer-thread".to_string(),
+                    move |this, _, _| this.schedules.form.choose_computer(Some(pressed.clone())),
+                    cx,
+                ),
+            ];
+            rows.push(div().flex().flex_wrap().items_center().gap(px(6.0)).child(word(tr!("Computer"))).children(chips).into_any_element());
+        }
+        rows
+    }
+
+    /// What a form that a message drafted says before Save, apart from the runs to come and what a run starts (under When and Where): the exact words that every run gives the agent, whole up to a long cut, and what
+    /// those words are and are not. The words are the person's message and are only ever asked of the agent: they are no command, and they choose neither the folder, the agent nor the Computer.
+    fn schedule_review_group(&self, draft: &Draft) -> Option<Div> {
+        let (theme, form) = (self.theme, &self.schedules.form);
+        let drafted = form.drafted.as_ref()?;
+        let mono = SharedString::from(self.config.font.family.clone());
+        let fields = draft.fields();
+        let (heading, text) = match draft.starts {
+            Starts::Agent => (tr!("Every run asks the agent exactly this:"), fields.prompt),
+            Starts::Command => (tr!("Every run runs exactly this command:"), fields.command),
+        };
+        let line = |probe: &'static str, said: String, color: Hsla| {
+            named(
+                div().id(probe).flex_none().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(said)),
+                move || probe.to_string(),
+            )
+        };
+        let mut group = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(controls::XS))
+            .child(self.schedule_label("review", tr!("Before you save")))
+            .child(line("schedule-form-review-head", heading.to_string(), theme.text_dim));
+        match text {
+            Some(text) => {
+                let total = text.chars().count();
+                let shown = if total > REVIEW_CHARS { format!("{}\u{2026}", crate::graphemes::head(&text, REVIEW_CHARS).trim_end()) } else { text };
+                group = group.child(named(
+                    div()
+                        .id("schedule-form-review-text")
+                        .flex_none()
+                        .min_w_0()
+                        .text_size(px(12.5))
+                        .line_height(px(18.0))
+                        .font_family(mono)
+                        .text_color(theme.text)
+                        .child(SharedString::from(shown)),
+                    || "schedule-form-review-text".to_string(),
+                ));
+                if total > REVIEW_CHARS {
+                    group = group.child(line("schedule-form-review-more", tr_n!(total - REVIEW_CHARS, "{n} more character is not shown here", "{n} more characters are not shown here"), theme.text_dim));
+                }
+            }
+            None => group = group.child(line("schedule-form-review-text", tr!("Nothing: the agent is only started").to_string(), theme.text_dim)),
+        }
+        group = group.child(line("schedule-form-review-nobody", tr!("It will start by itself, with nobody at the keys").to_string(), theme.text_dim));
+        group = group.child(line("schedule-form-review-untrusted", tr!(UNTRUSTED_WORDS).to_string(), theme.text_dim));
+        if drafted.altered {
+            group = group.child(line("schedule-form-review-altered", tr!(ALTERED_WORDS).to_string(), theme.warn));
+        }
+        Some(group)
+    }
+
+    /// What Save would change in the Automation that the form was opened on, a line for each thing, against what the config has: `When: Every day at 09:00 → On weekdays at 07:30`. Nothing is drawn where nothing
+    /// changes, and for an Automation that is new.
+    fn schedule_changes_group(&self, card: &preview::Card) -> Option<Div> {
+        if card.changes.is_empty() {
+            return None;
+        }
+        let theme = self.theme;
+        Some(
+            div().flex_none().flex().flex_col().gap(px(controls::XS)).child(self.schedule_label("changes", tr!("What changes"))).children(card.changes.iter().enumerate().map(|(ix, change)| {
+                named(
+                    div().id(("schedule-form-change", ix)).flex_none().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text).child(SharedString::from(change.clone())),
+                    move || format!("schedule-form-change-{ix}"),
+                )
+            })),
+        )
     }
 
     /// The runs that are to come, as the scheduler will arm them (`schedule_form/preview.rs`): up to three times, each with the offset of its clock, under the name of that clock; or, where there
@@ -623,7 +768,9 @@ impl SettingsView {
                         .child(self.schedule_what_group(&draft, window, cx))
                         .when(form.starts == Starts::Agent, |groups| groups.child(self.schedule_agent_group(&draft, &chips, window, cx)))
                         .child(self.schedule_when_group(&draft, &card, window, cx))
-                        .child(self.schedule_where_group(&card, window, cx)),
+                        .child(self.schedule_where_group(&card, window, cx))
+                        .children(self.schedule_review_group(&draft))
+                        .children(self.schedule_changes_group(&card)),
                 )
                 .child(more)
                 .when(more_open, |card| card.child(options)),
@@ -640,7 +787,7 @@ impl SettingsView {
             return None;
         }
         let theme = self.theme;
-        let ready = form.draft(cx).refusal_as_of(&self.other_schedules(), &form.zone, unix_now()).is_none();
+        let ready = form.draft(cx).refusal_as_of(&self.other_schedules(), &form.zone, unix_now()).is_none() && form.still_asked().is_none();
         // Save and Cancel; or, after a way out was pressed while words were in the form that no Save has kept, the question and its two answers (the sheet of the theme asks the same way).
         let buttons: Vec<AnyElement> = if form.leaving {
             vec![

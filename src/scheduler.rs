@@ -1729,6 +1729,9 @@ mod zone_change_tests;
 mod walk_bound_tests;
 
 #[cfg(test)]
+mod summary_tests;
+
+#[cfg(test)]
 mod lifecycle_tests;
 
 #[cfg(test)]

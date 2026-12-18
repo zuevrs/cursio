@@ -1,0 +1,378 @@
+//! What the history comes to over a period (`Summary`), counted from the lines of a file as a crash, a retry, a change of clock or a long night leaves them: a file that was cut, runs that
+//! overlap, a run tried again, the hour that comes twice when the clocks go back, a line that is there twice, and no history at all. The files are made here, as bytes, and read the way the
+//! history is read (`runs_in`); no schedule runs and no agent starts. No test here pins a word of the window (`schedule_words::summary_tests` has those).
+
+use super::summary::{Failures, Findings, Measure, Period, SkipReason, Skips, Summary, skip_reason};
+use super::*;
+use crate::zone::{DAY, Zone, days_from_civil};
+
+/// The moment that every summary is made at.
+const NOW: i64 = 1_800_000_000;
+const HOUR: i64 = 3600;
+
+/// A run of `name` that began `ago` seconds before `NOW` and ran for `took` seconds (none: it has no end).
+fn run(id: u64, name: &str, status: Status, ago: i64, took: Option<i64>) -> Run {
+    Run {
+        id,
+        schedule: name.to_string(),
+        started: NOW - ago,
+        finished: took.map(|took| NOW - ago + took),
+        status,
+        why: "schedule".to_string(),
+        seats: Vec::new(),
+        note: None,
+        read: true,
+    }
+}
+
+/// The run, with what started it and what its note says.
+fn told(mut run: Run, why: &str, note: &str) -> Run {
+    run.why = why.to_string();
+    run.note = Some(note.to_string());
+    run
+}
+
+fn line(run: &Run) -> String {
+    serde_json::to_string(run).unwrap()
+}
+
+/// The bytes of a file that holds these lines, each ended with a line feed.
+fn file(lines: &[String]) -> Vec<u8> {
+    lines.iter().flat_map(|line| line.bytes().chain(std::iter::once(b'\n'))).collect()
+}
+
+fn week(history: &[Run], name: &str) -> Summary {
+    Summary::of(history, name, Period::Week, NOW)
+}
+
+fn utc(year: i64, month: i64, day: i64, hour: i64, minute: i64) -> i64 {
+    days_from_civil(year, month, day) * DAY + hour * HOUR + minute * 60
+}
+
+// ---- a run is counted once --------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_run_is_counted_once_however_many_lines_the_file_holds_of_it() {
+    // The first run was written as it began, as it waited on the person, and as it ended: the last of its lines is the run.
+    let lines = [
+        line(&run(1, "night", Status::Running, 3 * HOUR, None)),
+        line(&run(1, "night", Status::NeedsYou, 3 * HOUR, None)),
+        line(&run(1, "night", Status::Done, 3 * HOUR, Some(600))),
+        line(&told(run(2, "night", Status::Failed, 2 * HOUR, Some(5)), "schedule", "agent ended with code 2")),
+        line(&run(3, "night", Status::Quiet, HOUR, Some(0))),
+    ];
+    let history = runs_in(&file(&lines));
+    assert_eq!(history.len(), 3);
+    let counted = week(&history, "night");
+    assert_eq!((counted.runs, counted.said, counted.quiet, counted.going, counted.failed.all()), (3, 1, 1, 0, 1));
+}
+
+#[test]
+fn a_run_that_is_still_going_is_told_going_and_has_no_time() {
+    let history = [run(1, "night", Status::Running, 600, None), run(2, "night", Status::NeedsYou, 300, None)];
+    let counted = week(&history, "night");
+    assert_eq!((counted.runs, counted.going, counted.said), (2, 2, 0));
+    assert_eq!(counted.usage.time, Measure { total: None, covered: 0, of: 2 }, "a run that is not over has no time yet, and none is made up for it");
+}
+
+#[test]
+fn the_same_line_twice_is_one_run_and_two_runs_of_one_second_are_two() {
+    let once = run(1, "night", Status::Done, HOUR, Some(60));
+    // As the file holds it, and as a caller that joined two reads gives it.
+    let twice = runs_in(&file(&[line(&once), line(&once)]));
+    assert_eq!(week(&twice, "night").runs, 1);
+    assert_eq!(week(&[once.clone(), once.clone()], "night").runs, 1);
+    // Two runs that began in the same second are two: a run is its id, not its time.
+    let same_second = [once.clone(), run(2, "night", Status::Done, HOUR, Some(60))];
+    assert_eq!(week(&same_second, "night").runs, 2);
+}
+
+#[test]
+fn what_belongs_to_another_automation_and_the_guards_line_are_no_runs_of_this_one() {
+    let guard = told(run(9, "night", Status::Skipped, 60, Some(0)), GUARD, "switched off after 3 failures in a row");
+    let history = [run(1, "night", Status::Done, HOUR, Some(60)), run(2, "other", Status::Done, HOUR, Some(60)), run(3, "other", Status::Failed, HOUR, Some(1)), guard];
+    let counted = week(&history, "night");
+    assert_eq!((counted.runs, counted.said, counted.failed.all(), counted.skipped.all()), (1, 1, 0, 0));
+    assert!(!counted.is_empty());
+    assert!(Summary::of(&history, "nothing", Period::All, NOW).is_empty());
+}
+
+// ---- a file that was cut or damaged ----------------------------------------------------------------------------------------
+
+#[test]
+fn a_file_that_was_cut_in_a_line_counts_the_runs_that_it_still_has() {
+    let first = line(&run(1, "night", Status::Done, 3 * HOUR, Some(60)));
+    let second = line(&run(2, "night", Status::Failed, 2 * HOUR, Some(9)));
+    let last = line(&told(run(3, "night", Status::Done, HOUR, Some(60)), "schedule", "caf\u{e9} \u{1f980} done"));
+    let letter = last.find('\u{e9}').unwrap();
+    // Cut after the first of the two bytes of a letter, after a key, in a number, and just before the closing brace: each leaves what is no line.
+    let cuts = [letter + 1, last.find("\"schedule\"").unwrap() + 4, last.find("\"id\":3").unwrap() + 6, last.len() - 1];
+    for cut in cuts {
+        let mut bytes = file(&[first.clone(), second.clone()]);
+        bytes.extend_from_slice(&last.as_bytes()[..cut]);
+        let counted = week(&runs_in(&bytes), "night");
+        assert_eq!((counted.runs, counted.said, counted.failed.all()), (2, 1, 1), "cut at {cut}: {:?}", String::from_utf8_lossy(&bytes[bytes.len() - 20..]));
+    }
+}
+
+#[test]
+fn a_file_with_a_mark_in_front_lines_that_are_no_json_and_windows_line_ends_is_read_through() {
+    let mut bytes = "\u{feff}".as_bytes().to_vec();
+    bytes.extend_from_slice(line(&run(1, "night", Status::Done, 3 * HOUR, Some(60))).as_bytes());
+    bytes.extend_from_slice(b"\r\nthis is not a line of the history\r\n\r\n");
+    bytes.extend_from_slice(line(&run(2, "night", Status::Quiet, 2 * HOUR, Some(0))).as_bytes());
+    bytes.extend_from_slice(b"\r\n{\"id\":3}\r\n");
+    bytes.extend_from_slice(line(&run(4, "night", Status::Failed, HOUR, Some(3))).as_bytes());
+    bytes.extend_from_slice(b"\r\n");
+    let counted = week(&runs_in(&bytes), "night");
+    assert_eq!((counted.runs, counted.said, counted.quiet, counted.failed.all()), (3, 1, 1, 1));
+}
+
+#[test]
+fn a_line_whose_time_no_clock_holds_is_passed_over_and_no_run_is_made_of_it() {
+    let mut wrapped = run(1, "night", Status::Done, HOUR, Some(60));
+    wrapped.started = i64::MAX;
+    let history = runs_in(&file(&[line(&wrapped), line(&run(2, "night", Status::Done, HOUR, Some(60)))]));
+    assert_eq!(week(&history, "night").runs, 1);
+}
+
+// ---- runs that overlap, and runs that are tried again ---------------------------------------------------------------------------
+
+#[test]
+fn runs_that_overlap_are_each_counted_and_each_adds_its_own_time() {
+    // The second began a half hour into the first and was still going when it ended: an Automation that queues a run behind another does this.
+    let history = [run(1, "night", Status::Done, 2 * HOUR, Some(HOUR)), run(2, "night", Status::Done, 2 * HOUR - 1800, Some(HOUR))];
+    let counted = week(&history, "night");
+    assert_eq!(counted.runs, 2);
+    assert_eq!(counted.usage.time, Measure { total: Some(2 * 3600), covered: 2, of: 2 }, "two agents at work each used their hour");
+}
+
+#[test]
+fn a_run_tried_again_is_a_run_of_its_own_and_what_failed_before_it_is_still_told() {
+    let history = [
+        told(run(1, "night", Status::Failed, 3 * HOUR, Some(20)), "schedule", "agent ended with code 1"),
+        told(run(2, "night", Status::Done, 3 * HOUR - 300, Some(300)), "manual", ""),
+    ];
+    let counted = week(&history, "night");
+    assert_eq!((counted.runs, counted.said, counted.failed), (2, 1, Failures { itself: 1, ..Failures::default() }));
+    assert_eq!(counted.usage.time, Measure { total: Some(320), covered: 2, of: 2 });
+}
+
+#[test]
+fn a_failure_is_told_by_whose_it_was_and_a_run_that_ran_out_of_time_is_its_own() {
+    let history = [
+        told(run(1, "night", Status::Failed, 6 * HOUR, Some(1)), "schedule", "agent ended with code 1"),
+        told(run(2, "night", Status::Failed, 5 * HOUR, Some(1)), "schedule", "overloaded_error: Overloaded"),
+        told(run(3, "night", Status::Failed, 4 * HOUR, Some(1)), "schedule", "429 Too Many Requests: rate limit reached"),
+        told(run(4, "night", Status::Failed, 3 * HOUR, Some(1)), "schedule", "read ECONNRESET"),
+        told(run(5, "night", Status::TimedOut, 2 * HOUR, Some(3600)), "schedule", "still going after 60 minutes"),
+        told(run(6, "night", Status::Failed, HOUR, Some(1)), "schedule", "something nobody has a word for"),
+    ];
+    let counted = week(&history, "night");
+    assert_eq!(counted.failed, Failures { itself: 3, provider: 1, limit: 1, network: 1 });
+    assert_eq!(counted.runs, 6);
+}
+
+// ---- time: a period is a stretch of seconds ---------------------------------------------------------------------------------
+
+#[test]
+fn a_run_belongs_to_a_period_by_when_it_began_and_the_edge_is_the_second() {
+    let history = [
+        run(1, "night", Status::Done, DAY, Some(1)),
+        run(2, "night", Status::Done, DAY + 1, Some(1)),
+        run(3, "night", Status::Done, 7 * DAY, Some(1)),
+        run(4, "night", Status::Done, 7 * DAY + 1, Some(1)),
+        run(5, "night", Status::Done, 30 * DAY, Some(1)),
+        run(6, "night", Status::Done, 30 * DAY + 1, Some(1)),
+        run(7, "night", Status::Done, 400 * DAY, Some(1)),
+    ];
+    let counted = |period| Summary::of(&history, "night", period, NOW);
+    assert_eq!(counted(Period::Day).runs, 1);
+    assert_eq!(counted(Period::Week).runs, 3);
+    assert_eq!(counted(Period::Month).runs, 5);
+    assert_eq!(counted(Period::All).runs, 7);
+    assert_eq!(counted(Period::Day).since, Some(NOW - DAY));
+    assert_eq!(counted(Period::All).since, None);
+}
+
+#[test]
+fn a_run_that_began_after_now_by_a_clock_that_was_put_back_is_still_in_the_period() {
+    let mut ahead = run(1, "night", Status::Done, 0, Some(60));
+    ahead.started = NOW + 90;
+    ahead.finished = Some(NOW + 150);
+    assert_eq!(week(&[ahead], "night").runs, 1);
+}
+
+#[test]
+fn the_hour_that_comes_twice_when_the_clocks_go_back_is_two_hours_and_two_runs() {
+    // Berlin, the night of 25 October 2026: at 03:00 summer time the clock goes back to 02:00, so 02:30 comes twice, an hour apart.
+    let berlin = Zone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+    let (first, second) = (utc(2026, 10, 25, 0, 30), utc(2026, 10, 25, 1, 30));
+    assert_eq!(berlin.local_of(first) % DAY, berlin.local_of(second) % DAY, "the wall clock says the same time twice");
+    assert_ne!(berlin.show(first), berlin.show(second));
+    let now = utc(2026, 10, 25, 12, 0);
+    let mut one = run(1, "night", Status::Done, 0, Some(60));
+    one.started = first;
+    one.finished = Some(first + 60);
+    let mut two = run(2, "night", Status::Done, 0, Some(60));
+    two.started = second;
+    two.finished = Some(second + 60);
+    let history = [one, two];
+    for period in Period::CHOICES {
+        assert_eq!(Summary::of(&history, "night", period, now).runs, 2, "{period:?}");
+    }
+}
+
+#[test]
+fn a_day_is_twenty_four_hours_on_the_day_of_twenty_five_and_in_every_zone() {
+    // A run every hour for 40 hours back from noon UTC on the day the clocks go back: a day of 25 hours on a wall clock holds the 25 runs from 24 hours back and not 24 or 26.
+    let now = utc(2026, 10, 25, 12, 0);
+    let history: Vec<Run> = (0..40)
+        .map(|hours| {
+            let mut one = run(hours as u64 + 1, "night", Status::Done, 0, Some(10));
+            one.started = now - hours * HOUR;
+            one.finished = Some(one.started + 10);
+            one
+        })
+        .collect();
+    // On that day the wall clock of Berlin moves 23 hours while 24 go by, and the summary has no zone to ask: its day is the 24 hours.
+    let berlin = Zone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+    assert_eq!(berlin.local_of(now) - berlin.local_of(now - DAY), DAY - HOUR);
+    let (day, all) = (Summary::of(&history, "night", Period::Day, now), Summary::of(&history, "night", Period::All, now));
+    assert_eq!((day.runs, all.runs), (25, 40));
+}
+
+// ---- nothing recorded ---------------------------------------------------------------------------------------------------------
+
+#[test]
+fn no_history_is_no_runs_and_says_none_and_not_zero() {
+    for period in Period::CHOICES {
+        let counted = Summary::of(&[], "night", period, NOW);
+        assert!(counted.is_empty() && !counted.may_be_less, "{period:?}");
+        assert_eq!((counted.runs, counted.failed.all(), counted.skipped.all()), (0, 0, 0));
+        assert_eq!(counted.findings, Findings::default());
+        assert_eq!(counted.usage.time, Measure { total: None, covered: 0, of: 0 }, "no run has no time: it is not a time of nothing");
+        assert_eq!((counted.usage.tokens.total, counted.usage.cost.total), (None, None));
+    }
+}
+
+#[test]
+fn runs_that_are_all_before_the_period_leave_it_empty_and_the_longer_period_has_them() {
+    let history = [run(1, "night", Status::Done, 3 * DAY, Some(60))];
+    assert!(Summary::of(&history, "night", Period::Day, NOW).is_empty());
+    assert_eq!(Summary::of(&history, "night", Period::Week, NOW).runs, 1);
+}
+
+// ---- a full history -------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_history_that_is_full_may_hold_less_than_happened_and_one_that_is_not_full_does_not() {
+    let full: Vec<Run> = (1..=MOST_RUNS as u64).map(|id| run(id, if id % 2 == 0 { "other" } else { "night" }, Status::Done, id as i64 * 60, Some(1))).collect();
+    assert!(week(&full, "night").may_be_less);
+    assert!(!week(&full[1..], "night").may_be_less);
+}
+
+#[test]
+fn quiet_runs_go_first_so_a_full_history_that_lost_them_says_it_may_be_less() {
+    // 100 quiet runs, the oldest, and 500 that said something: the file keeps the newest 500 and lets the quiet ones go first, and all of them go.
+    let mut lines = Vec::new();
+    for id in 1..=100u64 {
+        lines.push(line(&run(id, "night", Status::Quiet, (700 - id as i64) * 60, Some(0))));
+    }
+    for id in 101..=600u64 {
+        lines.push(line(&run(id, "night", Status::Done, (700 - id as i64) * 60, Some(1))));
+    }
+    let history = runs_in(&file(&lines));
+    assert_eq!(history.len(), MOST_RUNS);
+    let counted = week(&history, "night");
+    assert_eq!((counted.quiet, counted.said), (0, 500));
+    assert!(counted.may_be_less, "100 quiet runs happened that the count does not have");
+}
+
+// ---- why a run was not made ---------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_skipped_run_is_told_by_the_sentence_that_the_scheduler_wrote() {
+    let skipped = |why: &str, note: &str| told(run(1, "night", Status::Skipped, 60, Some(0)), why, note);
+    let cases = [
+        (skipped("schedule", "run 4 was still going"), SkipReason::StillGoing),
+        (skipped("github pr_opened #15", "run 1 was still going"), SkipReason::StillGoing),
+        // A catch-up that found the run before still going was not missed.
+        (skipped("catch-up", "run 7 was still going"), SkipReason::StillGoing),
+        (skipped("catch-up", "it was due 20h ago, while the computer or Cursio's background server was off"), SkipReason::Missed),
+        (skipped("agent_done", "it already started 8 times in this chain of Automations that follow one another, and the chain stops here"), SkipReason::Chain),
+        (skipped("agent_failed", "it already started 8 times in this chain of Automations that follow one another, and the chain stops here"), SkipReason::Chain),
+        (skipped("github", "3 more pull requests came at the same time, and none of them started a run"), SkipReason::Burst),
+        (skipped("github", "gh is not signed in"), SkipReason::GithubDown),
+        (skipped("schedule", "for a reason of a later version"), SkipReason::Other),
+    ];
+    for (run, reason) in &cases {
+        assert_eq!(skip_reason(run), *reason, "{run:?}");
+    }
+    let history: Vec<Run> = cases
+        .iter()
+        .enumerate()
+        .map(|(at, (run, _))| {
+            let mut run = run.clone();
+            run.id = at as u64 + 1;
+            run
+        })
+        .collect();
+    let counted = week(&history, "night");
+    assert_eq!(counted.skipped, Skips { still_going: 3, missed: 1, chain: 2, burst: 1, github_down: 1, other: 1 });
+    assert_eq!((counted.skipped.all(), counted.runs), (9, 0), "a run that was not made is no run");
+    assert_eq!(counted.skipped.of(SkipReason::Chain), 2);
+}
+
+// ---- findings ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn only_a_check_that_printed_nothing_is_none_and_what_is_not_told_is_unknown() {
+    let history = [
+        run(1, "night", Status::Quiet, 5 * HOUR, Some(0)),
+        // What an agent says in words is not an outcome: no finding is counted from "no problems" or "found 3 problems", and none is made of the lack of one.
+        told(run(2, "night", Status::Done, 4 * HOUR, Some(30)), "schedule", "no problems found"),
+        told(run(3, "night", Status::Done, 3 * HOUR, Some(30)), "schedule", "found 3 problems"),
+        told(run(4, "night", Status::Failed, 2 * HOUR, Some(30)), "schedule", "agent ended with code 1"),
+        run(5, "night", Status::Running, HOUR, None),
+        told(run(6, "night", Status::Skipped, 60, Some(0)), "schedule", "run 5 was still going"),
+    ];
+    let counted = week(&history, "night");
+    assert_eq!(counted.findings, Findings { none: 1, unknown: 4 });
+    // A run that was not made looked at nothing: it is neither.
+    assert_eq!(counted.findings.none + counted.findings.unknown, counted.runs);
+}
+
+// ---- usage ------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn time_is_told_of_the_runs_that_have_both_ends_and_says_how_many_that_is() {
+    let mut put_back = run(5, "night", Status::Done, 2 * HOUR, Some(0));
+    put_back.finished = Some(put_back.started - 30);
+    let history = [
+        run(1, "night", Status::Done, 6 * HOUR, Some(600)),
+        run(2, "night", Status::Failed, 5 * HOUR, Some(30)),
+        // Its line was cut before the end was written.
+        run(3, "night", Status::Done, 4 * HOUR, None),
+        run(4, "night", Status::Running, 3 * HOUR, None),
+        put_back,
+        // Nothing was started by these, so they have no time to tell and are no part of what it is told of.
+        run(6, "night", Status::Quiet, HOUR, Some(0)),
+        told(run(7, "night", Status::Skipped, 60, Some(0)), "schedule", "run 4 was still going"),
+    ];
+    let counted = week(&history, "night");
+    assert_eq!(counted.usage.time, Measure { total: Some(630), covered: 2, of: 5 });
+    assert!(!counted.usage.time.is_whole());
+}
+
+#[test]
+fn tokens_and_cost_are_none_of_every_run_and_are_not_made_out_of_a_time() {
+    // Ten hours of work: a model of what that costs would say a number, and the history does not know one.
+    let history = [run(1, "night", Status::Done, 12 * HOUR, Some(10 * HOUR)), run(2, "night", Status::Done, HOUR, Some(HOUR))];
+    let counted = week(&history, "night");
+    assert_eq!(counted.usage.time.total, Some(11 * 3600));
+    for measure in [counted.usage.tokens, counted.usage.cost] {
+        assert_eq!(measure, Measure { total: None, covered: 0, of: 2 });
+        assert!(!measure.is_whole());
+    }
+}

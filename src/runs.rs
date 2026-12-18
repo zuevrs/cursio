@@ -14,6 +14,7 @@ use std::sync::Mutex;
 
 mod blame;
 pub use blame::Blame;
+pub mod summary;
 
 /// How many runs are kept.
 pub const MOST_RUNS: usize = 500;
@@ -590,6 +591,8 @@ mod unread_tests;
 mod sessions_tests;
 #[cfg(test)]
 mod saved_line_tests;
+#[cfg(test)]
+mod summary_tests;
 
 #[cfg(test)]
 mod tests {

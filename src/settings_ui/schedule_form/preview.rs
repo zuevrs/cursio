@@ -71,6 +71,9 @@ pub(super) struct Card {
     pub(super) starts: Vec<String>,
     /// What stops a run from starting where it is said to, if anything: a Computer that is not on the list of Computers.
     pub(super) trouble: Option<String>,
+    /// What Save would change in the entry that the form was opened on, a line for each thing (`changes_of`): none for a new one and for a form that changes nothing. `card_of` leaves it empty:
+    /// it is told against the entry as the form opened on it, which only the form has.
+    pub(super) changes: Vec<String>,
 }
 
 fn times_lines(zone: &crate::zone::Zone, times: &[i64], now: i64) -> Vec<String> {
@@ -80,7 +83,7 @@ fn times_lines(zone: &crate::zone::Zone, times: &[i64], now: i64) -> Vec<String>
 /// What the entry is told by: the runs to come as the scheduler would arm them as of `now`, and what each would start. `history` is what the runs of this computer left.
 pub(super) fn card_of(entry: &ScheduleConfig, history: &[Run], machines: &[MachineConfig], now: i64) -> Card {
     let (starts, trouble) = starts_of(entry, machines);
-    let card = |why: Why, head: String, times: Vec<String>, care: bool| Card { why, head, times, care, starts: starts.clone(), trouble: trouble.clone() };
+    let card = |why: Why, head: String, times: Vec<String>, care: bool| Card { why, head, times, care, starts: starts.clone(), trouble: trouble.clone(), changes: Vec::new() };
     match Preview::of_entry(entry, history, now) {
         Preview::Runs { zone, times } => card(Why::Runs, tr_f!("Next runs, on the clock of {}:", zone.name()), times_lines(&zone, &times, now), false),
         Preview::Missed { zone, times, .. } => {
@@ -96,6 +99,34 @@ pub(super) fn card_of(entry: &ScheduleConfig, history: &[Run], machines: &[Machi
         Preview::Wrong(Wrong::When(_)) => card(Why::Unread, String::new(), Vec::new(), false),
         Preview::Wrong(Wrong::Zone(why)) => card(Why::Zone, tr_f!("Its time zone cannot be used: {why}", why = why), Vec::new(), true),
     }
+}
+
+/// How much of one side of a changed thing a line of what changes says: a longer text is cut, with an ellipsis, between whole characters.
+const SIDE: usize = 70;
+
+/// What Save would change in the entry `was`, a line for each thing that is different, as `When: Every day at 09:00 → On weekdays at 07:30`: what the form writes (`now`) against what the config has. What stays the
+/// same has no line, and the keys that the form does not write (its zone, its Computer, its limit, whether it is on) are not told: they are not changed. A text is shown plain (`program_status::shown`), cut at `SIDE`.
+pub(super) fn changes_of(was: &ScheduleConfig, now: &ScheduleFields) -> Vec<String> {
+    let said = |what: &str, before: String, after: String| (before != after).then(|| tr_f!("{what}: {before} \u{2192} {after}", what = what, before = before, after = after));
+    let text = |one: Option<&str>| match one.map(str::trim).filter(|one| !one.is_empty()) {
+        Some(one) => crate::program_status::shown(one, SIDE),
+        None => tr!("none").to_string(),
+    };
+    let overlap = |queue: bool| if queue { tr!("Wait") } else { tr!("Skip") }.to_string();
+    [
+        said(tr!("Name"), text(Some(&was.name)), text(Some(&now.name))),
+        said(tr!("When"), when_words(&was.when), when_words(&now.when)),
+        said(tr!("Agent"), text(was.agent_name()), text(now.agent.as_deref())),
+        said(tr!("Command"), text(was.command_text()), text(now.command.as_deref())),
+        said(tr!("Folder"), text(was.project_dir()), text(now.project.as_deref())),
+        said(tr!("Prompt"), text(was.prompt_text()), text(now.prompt.as_deref())),
+        said(tr!("Check first"), text(was.only_if_text()), text(now.only_if.as_deref())),
+        said(tr!("What it is for"), text(was.about_text()), text(now.about.as_deref())),
+        said(tr!("If the last run is not done"), overlap(was.on_overlap == Overlap::Queue), overlap(now.queue)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// What a run of the entry would start, as short facts: the agent (by the name of its card where one names it) or the command, the Computer and the Folder. A Computer that is not on
@@ -122,6 +153,8 @@ fn starts_of(entry: &ScheduleConfig, machines: &[MachineConfig]) -> (Vec<String>
 #[derive(Clone, PartialEq)]
 pub(super) struct Made {
     entry: ScheduleConfig,
+    /// The name as it is typed: the entry of a change keeps its own name, and a new one is told what it is called by the lines of what changes.
+    typed_name: String,
     history: usize,
     machines: Vec<String>,
     now: i64,
@@ -132,15 +165,24 @@ impl SettingsView {
     pub(super) fn schedule_card(&self, draft: &Draft, now: i64) -> Card {
         let form = &self.schedules.form;
         let base = form.editing.as_deref().and_then(|name| self.config.schedules.list.iter().find(|one| one.name == name));
-        let entry = entry_of(draft, base);
+        let mut entry = entry_of(draft, base);
+        // A new Automation that a message drafted says the zone and the Computer that it was given and the person chose (`Drafted`): the runs to come are told on that clock, and what a run starts on that Computer.
+        if base.is_none()
+            && let Some(drafted) = &form.drafted
+        {
+            entry.tz = drafted.tz.clone();
+            entry.machine = drafted.computer.clone();
+        }
         let machines: Vec<String> = self.config.machines.iter().map(|machine| machine.name.clone()).collect();
-        let made = Made { entry: entry.clone(), history: self.schedules.history.len(), machines, now };
+        let made = Made { entry: entry.clone(), typed_name: draft.name.trim().to_string(), history: self.schedules.history.len(), machines, now };
         if let Some((was, card)) = form.card.borrow().as_ref()
             && *was == made
         {
             return card.clone();
         }
-        let card = card_of(&entry, &self.schedules.history, &self.config.machines, now);
+        let mut card = card_of(&entry, &self.schedules.history, &self.config.machines, now);
+        // What changes is told against the entry as the form opened on it, so that a change that was made to the config meanwhile is not taken for the person's own.
+        card.changes = form.base.as_ref().map(|opened| changes_of(opened, &draft.fields())).unwrap_or_default();
         *form.card.borrow_mut() = Some((made, card.clone()));
         card
     }
@@ -158,6 +200,9 @@ impl SettingsView {
             out.push_str(&format!("      {time}\n"));
         }
         out.push_str(&format!("    starts: {}\n", card.starts.join(" | ")));
+        for change in &card.changes {
+            out.push_str(&format!("    change: {change}\n"));
+        }
         out
     }
 }

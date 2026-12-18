@@ -10,10 +10,12 @@
 use super::schedule_form::{ScheduleForm, TEMPLATES, Template, unread_time};
 use super::*;
 use crate::config::ScheduleConfig;
+use crate::runs::summary::{Period, Summary};
 use crate::runs::{self, Run, Status};
 use crate::elapsed::{ago, span_fine};
 use crate::schedule::Spec;
 use crate::scheduler::preview::Preview;
+use crate::schedule_words::summary::{period_label, summary_lines};
 use crate::schedule_words::{blame_words, guard_words, history_of, history_row_words, last_words, next_words, short_month, unix_now, what_words, when_line, when_words, word_of};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -115,6 +117,8 @@ pub(super) struct Extras {
     pub(super) history: Vec<Run>,
     /// The schedule whose row is open: what it starts, how its runs went, and what can be done to it.
     pub(super) open: Option<String>,
+    /// How far back the summary under the open row looks (`Summary`): one choice for the page, and a week until a person chooses another.
+    pub(super) period: Period,
     /// What was said when a schedule was asked to run now.
     said: HashMap<String, Said>,
     /// The schedules that were asked to run and have not been answered, each as it was when it was asked: what the server says is told of that one and of no other that has its name by then.
@@ -140,6 +144,7 @@ impl Extras {
         Extras {
             history: Vec::new(),
             open: None,
+            period: Period::Week,
             said: HashMap::new(),
             asking: HashMap::new(),
             loaded: false,
@@ -491,6 +496,14 @@ impl SettingsView {
     fn show_schedule_history(&mut self, name: &str, cx: &mut Context<Self>) {
         self.schedules.open = if self.schedules.open.as_deref() == Some(name) { None } else { Some(name.to_string()) };
         cx.notify();
+    }
+
+    /// The choice of how far back the summary under the open row looks.
+    pub(super) fn schedule_set_period(&mut self, period: Period, cx: &mut Context<Self>) {
+        if self.schedules.period != period {
+            self.schedules.period = period;
+            cx.notify();
+        }
     }
 
     /// The history, set by hand: a window test has no history file of the computer it runs on to read.
@@ -883,9 +896,48 @@ impl SettingsView {
                         div().when(run.status == Status::Quiet, |line| line.text_color(theme.text_faint)).child(SharedString::from(history_line(run, status_told && at == 0, why_told && at == 0, now)))
                     })),
             )
+            // What the whole history of it comes to, over a period that the person chooses: only where it has a history to count.
+            .when(!runs_shown.is_empty(), |column| column.child(self.schedule_summary(ix, &name, now, cx)))
             .when_some(said, |column, said| column.child(line(said.text, if said.wrong { theme.danger } else { theme.ok })))
             .child(actions)
             .when(sure, |column| column.child(self.schedule_confirm(ix, &name, cx)))
+    }
+
+    /// What the history of an open row comes to over the chosen period: the choice of the period, and under it a line for each thing that there is to say (`schedule_words::summary_lines`).
+    /// It is counted from the history that the page has read and from nothing else.
+    fn schedule_summary(&self, ix: usize, name: &str, now: i64, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let period = self.schedules.period;
+        let summary = Summary::of(&self.schedules.history, name, period, now);
+        let n = ix + 1;
+        let words = Period::CHOICES
+            .iter()
+            .map(|choice| controls::Word { label: SharedString::from(period_label(*choice)), probe: format!("schedule-period-{}-{n}", choice.word()), tip: None })
+            .collect();
+        let this = cx.entity();
+        let at = Period::CHOICES.iter().position(|choice| *choice == period);
+        let bar = controls::words_track(SharedString::from(format!("schedule-period-{n}")), words, at, theme, move |chosen, _, cx| {
+            if let Some(choice) = Period::CHOICES.get(chosen).copied() {
+                this.update(cx, |this, cx| this.schedule_set_period(choice, cx));
+            }
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(controls::XS))
+            .pt(px(controls::XS))
+            .child(div().flex_none().child(bar))
+            .child(named(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.0))
+                    .text_size(px(12.0))
+                    .line_height(px(17.0))
+                    .text_color(theme.text_dim)
+                    .children(summary_lines(&summary).into_iter().map(|line| div().child(SharedString::from(line)))),
+                move || format!("schedule-summary-{n}"),
+            ))
     }
 
     /// The question under a row whose Delete was chosen: Delete takes two presses, and the second is on a line of its own, with the
@@ -1069,6 +1121,11 @@ impl SettingsView {
                 failure_of(history, &schedule.name, standing_of(schedule.enabled, history, &schedule.name), result_of(history, &schedule.name))
                     .map_or(String::new(), |(_, why, thread)| if thread { format!(" | failed: {why} (Open Thread)") } else { format!(" | failed: {why}") }),
             ));
+        }
+        // What the open row's history comes to over the chosen period, where it has a history to count.
+        if let Some(open) = self.schedules.open.as_deref().filter(|open| history.iter().any(|run| run.schedule == *open)) {
+            let summary = Summary::of(history, open, self.schedules.period, now);
+            out.push_str(&format!("    summary {open}: {} | {}\n", summary.period.word(), summary_lines(&summary).join(" | ")));
         }
         for problem in &self.config.schedules.problems {
             let refused = refused_words(problem);

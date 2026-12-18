@@ -7,6 +7,8 @@ use super::*;
 /// What the pointer is on (a diagram that was pressed) stands first in the menu of a message; the group of the lines that copy has the number that `msg_menu_group` gives `Copy`.
 const MSG_MENU_POINTER: u8 = 0;
 const MSG_MENU_COPY: u8 = 2;
+/// The group of the lines that carry the message on: a fork, a review, the quote into the Thread, and the Automation that is drafted from it.
+const MSG_MENU_ON: u8 = 3;
 
 /// The group of the menu of a message that a line stands in (`None` is `Edit message`): what is done with the message now (edit it, say it now), what is copied of it, what carries it
 /// on (a fork, a review, the quote into the Thread), and last, apart, the line that takes the Thread back to it (`controls::grouped` draws the one line between two groups).
@@ -15,7 +17,7 @@ fn msg_menu_group(action: Option<crate::chat_msgs::Action>) -> u8 {
     match action {
         None | Some(Action::SendNow) => 1,
         Some(Action::Copy) => MSG_MENU_COPY,
-        Some(Action::Fork | Action::Review | Action::AddToThread) => 3,
+        Some(Action::Fork | Action::Review | Action::AddToThread) => MSG_MENU_ON,
         Some(Action::Revert) => 4,
     }
 }
@@ -91,7 +93,7 @@ impl ChatView {
     ) {
         // A press on a diagram has its card tell the row (`visual::take_press`), whatever the message has besides: the menu has a line for it.
         let diagram = super::visual::take_press(at);
-        let Some((actions, can_edit, request, markdown, range)) = self.terminal.read(cx).chat().and_then(|log| {
+        let Some((actions, can_edit, request, markdown, range, automate)) = self.terminal.read(cx).chat().and_then(|log| {
             let item = log.items.get(ix)?;
             let now = chat_msgs::Now::of(log);
             let mut actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), now);
@@ -108,7 +110,9 @@ impl ChatView {
             let markdown = chat_msgs::copy_markdown(item).is_some();
             // A message begins a range of messages to copy, and ends one that was begun (`range_copy.rs`).
             let range = self.range_offers(item);
-            (!actions.is_empty() || can_edit || diagram.is_some() || request.is_some() || range.from).then_some((actions, can_edit, request, markdown, range))
+            // The message that the person typed can be the first draft of an Automation (`automate.rs`); what an agent said, and the prompt of another agent, cannot.
+            let automate = automate::automation_words(item).is_some();
+            (!actions.is_empty() || can_edit || diagram.is_some() || request.is_some() || range.from || automate).then_some((actions, can_edit, request, markdown, range, automate))
         }) else {
             return;
         };
@@ -190,6 +194,26 @@ impl ChatView {
                         })
                         .ok();
                         cards::do_action(&on, action, ix, at, window, cx);
+                    }),
+                ));
+            }
+            // The draft of an Automation from the person's own message stands with the lines that carry it on. It opens the form in the settings, and saves nothing.
+            if automate {
+                let on = view.clone();
+                lines.push((
+                    MSG_MENU_ON,
+                    crate::controls::menu_item(move |_, _| {
+                        named(
+                            crate::controls::menu_line(tr!("Make an automation\u{2026}"), crate::controls::MenuLook::default(), true, theme),
+                            move || format!("msg-menu-automate-{ix}"),
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        on.update(cx, |this, cx| {
+                            this.close_msg_menu(window, cx);
+                            this.automate_message(ix, cx);
+                        })
+                        .ok();
                     }),
                 ));
             }

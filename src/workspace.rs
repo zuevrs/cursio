@@ -775,6 +775,9 @@ mod send_later_window_tests;
 // The settings key pressed again closes the settings (`build96`, t7).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_toggle_tests;
+// `Make an automation…` on a message of a Thread: what the Thread is goes into the draft, and the settings open on the form (`automate.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+mod automate_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod customize_doors_tests;
 
@@ -1570,6 +1573,8 @@ mod standing_strip;
 mod assistant_sheet;
 mod assistant_strip;
 mod assistants;
+// `Make an automation…` in the menu of a message: the Thread's folder, agent and Computer are read for the draft that the settings open (`automate.rs`).
+mod automate;
 #[cfg(all(test, feature = "offscreen"))]
 mod assistants_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3022,6 +3027,9 @@ pub enum WorkspaceEvent {
     ConnectionHelp { pane: Option<PaneId> },
     /// The rail's card of what the Threads did while the person was away is asked for, from the palette (`Shell::show_while_away`).
     WhileAway,
+    /// `Make an automation…` in the menu of a message of a Thread: the settings are to be opened at the Automations with the form of a new one, drafted from the message (`schedule_make::sketch`).
+    /// Nothing is saved until the person saves the form there.
+    ScheduleDraft(Box<crate::schedule_make::sketch::Sketch>),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

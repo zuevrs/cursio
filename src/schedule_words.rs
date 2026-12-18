@@ -336,6 +336,8 @@ pub fn history_of<'a>(history: &'a [Run], name: &str, most: usize) -> Vec<&'a Ru
     runs
 }
 
+pub mod summary;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -450,3 +452,6 @@ mod guard_tests;
 
 #[cfg(test)]
 mod dates_tests;
+
+#[cfg(test)]
+mod summary_tests;

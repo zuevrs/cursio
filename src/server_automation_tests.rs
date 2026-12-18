@@ -265,6 +265,39 @@ fn any_answer_that_is_not_one_yes_writes_nothing() {
 }
 
 #[test]
+fn a_yes_to_a_card_of_an_automation_that_changed_meanwhile_writes_nothing_and_says_so() {
+    let desk = Desk::new();
+    let later = || edit("nightly", None, AutomationFields { when: Some("daily 03:00".into()), ..AutomationFields::default() });
+    // A card can stand for a long time. An entry that a hand changed meanwhile is not written over by a yes that was given to the entry as it was shown.
+    let number = desk.asked(later(), Some(MAKER));
+    let by_hand = CONFIG.replace("daily 02:00", "weekdays 07:30");
+    std::fs::write(desk.config_file(), &by_hand).expect("the config is written");
+    desk.yes(number);
+    assert_eq!(desk.text(), by_hand, "an edit of the entry as it was shown is not written over the entry as it is");
+    let heard = banners(&desk);
+    assert!(heard.len() == 1 && heard[0].1.contains("was not changed") && heard[0].1.contains("ask again") && !heard[0].1.starts_with("Changed"), "{heard:?}");
+
+    // The same for a removal, which would take out what the person did not see.
+    let number = desk.asked(Automation::Remove { name: "nightly".into() }, Some(MAKER));
+    let by_hand = by_hand.replace("Fix the flaky test", "Fix the other test");
+    std::fs::write(desk.config_file(), &by_hand).expect("the config is written");
+    desk.yes(number);
+    assert_eq!((desk.names(), desk.text()), (vec!["nightly".to_string()], by_hand.clone()), "a removal of the entry as it was shown does not take out the entry as it is");
+
+    // An entry that was taken out meanwhile is not made again by an edit of it.
+    let number = desk.asked(later(), Some(MAKER));
+    std::fs::write(desk.config_file(), "").expect("the config is written");
+    desk.yes(number);
+    assert!(desk.names().is_empty(), "{:?}", desk.text());
+
+    // Asked again, as the agent is told to, with nothing changed meanwhile, the same change is made.
+    std::fs::write(desk.config_file(), CONFIG).expect("the config is written");
+    let number = desk.asked(later(), Some(MAKER));
+    desk.yes(number);
+    assert_eq!(desk.config().schedules.list.iter().map(|schedule| schedule.when.as_str()).collect::<Vec<_>>(), ["daily 03:00"]);
+}
+
+#[test]
 fn a_card_is_not_put_over_a_question_that_is_open_and_the_agent_is_told_to_ask_again() {
     let desk = Desk::new();
     let first = desk.asked(add("one", starting("daily 09:00", PLAN)), Some(MAKER));

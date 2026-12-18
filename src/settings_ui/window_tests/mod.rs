@@ -106,6 +106,8 @@ mod computers_order;
 mod computers_step;
 // A look of the theme that the pointer or the keys are on is told to the window, and the way back is told when they leave.
 mod theme_try;
+// An Automation drafted from a message of a Thread, what a change shows and the history that a row counts: the form asks what the message leaves unsaid, and nothing is written but by Save.
+mod schedule_draft;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Spot {

@@ -57,6 +57,9 @@ pub(super) struct Proposal {
     when: String,
     /// The pane that asked, for the line that its Thread is given when the card is answered (none: only the system is told).
     pane: Option<u32>,
+    /// The entry that the card showed as being there (the one an edit changes, the one a removal takes out), and none for a make, where the name was free. A yes writes only while the file still has exactly that:
+    /// a card can stand for an hour, and a change that was made meanwhile must not be written over or taken out by a person who saw the entry as it was.
+    was: Option<ScheduleConfig>,
     /// Where the words for the agent go: it waits a little while for them (`ANSWER_WITHIN`) and is told that there is no answer yet when they do not come.
     told: mpsc::SyncSender<String>,
 }
@@ -330,6 +333,7 @@ impl Server {
             after: crate::config::rig_word(name_after),
             when: after_colon(&crate::schedule_words::when_words(&now.when)),
             pane: who.root,
+            was: was.clone(),
             told,
         };
         if let Err(reason) = self.card_open(&maker, self.next_card_number(), &spec, Some(proposal)) {
@@ -369,7 +373,7 @@ impl Server {
         seat_of_a_run(history, now, &mine, &parents)
     }
 
-    /// A window answered the question that the server asked for itself: a yes writes the change that was judged, with the config as it is by then (a change that the file no longer allows is not made, and the person is told). Any other
+    /// A window answered the question that the server asked for itself: a yes writes the change that was judged, while the file still has the entry as the card showed it (an entry that changed meanwhile is not written over, and a change that the file no longer allows is not made: the person is told). Any other
     /// answer writes nothing. The agent that waits is told what became of its ask, and the person is told in the Thread that asked (`Reply::Banner::noted`), whichever way the answer went.
     pub(super) fn automation_answered(&self, proposal: &Proposal, answer: &PromptAnswer) {
         let done = match proposal.verb {
@@ -377,7 +381,13 @@ impl Server {
             "edit" => "changed",
             _ => "removed",
         };
-        let (said, told) = if is_yes(answer) {
+        let (said, told) = if is_yes(answer) && changed_since_asked(proposal) {
+            // The entry is not what the card showed any more (a hand on the file, another window, another yes): the person said yes to a change of what is no longer there, so nothing is written.
+            (
+                tr_f!("The automation “{name}” was not changed: {why}", name = proposal.name, why = tr!("it changed after it was asked about, so ask again")),
+                format!("The person said yes, but the automation {} changed after the card was drawn, so nothing is {done}: look at it again, and ask again if it is still wanted", proposal.name),
+            )
+        } else if is_yes(answer) {
             match config_edit::save_in(&proposal.path, std::slice::from_ref(&proposal.change)) {
                 Ok(_) => (
                     match proposal.verb {
@@ -409,6 +419,13 @@ impl Server {
             let _ = self.banner(&said, Some(&title), None);
         }
     }
+}
+
+/// Whether the file no longer has the Automation as the card showed it: changed, taken out, or (for a make) made by someone else under the same name meanwhile. A file that cannot be read has none, so it is a change.
+fn changed_since_asked(proposal: &Proposal) -> bool {
+    let text = std::fs::read_to_string(&proposal.path).unwrap_or_else(|_| config::template().into_owned());
+    let now = Config::parse_keeping_the_good_keys(&text).map(|(config, _)| config).unwrap_or_default();
+    schedule_make::find(&now, &proposal.name) != proposal.was.as_ref()
 }
 
 /// The name of the Automation whose seat is one of `mine`, or whose seat is above one of them in the family of panes (`parents`: each pane and the pane that started it), for the runs that still count at `now` (`RUN_COUNTS_FOR`). The climb

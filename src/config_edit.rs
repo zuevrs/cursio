@@ -26,6 +26,9 @@ mod included_tests;
 // What the writer holds up as one name is what the reader holds up: a schedule is not written under a name that the reader takes for another one's.
 #[cfg(test)]
 mod names_folded_tests;
+// A new schedule says the zone and the Computer that it is given; a change leaves the ones that its entry has.
+#[cfg(test)]
+mod schedule_zone_tests;
 // An entry is found by its name as the reader holds the name up: what changes an entry by its name does not compare in a way of its own.
 #[cfg(test)]
 mod entry_names_tests;
@@ -94,9 +97,9 @@ impl Setting {
     }
 }
 
-/// What the form of a schedule writes: the keys it knows. A key it does not know (`tz`, `machine`, `max_minutes`,
-/// `enabled`) is never written or changed by it, so a schedule that is changed in the window keeps whatever else its entry
-/// says. A key that is `None` (or only spaces) is not in the entry: it is left out of a new one and taken out of an old one.
+/// What the form of a schedule writes: the keys it knows. A key it does not know (`max_minutes`, `enabled`, and `tz` and
+/// `machine` of an entry that is changed) is never written or changed by it, so a schedule that is changed in the window keeps
+/// whatever else its entry says. A key that is `None` (or only spaces) is not in the entry: it is left out of a new one and taken out of an old one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScheduleFields {
     pub name: String,
@@ -113,6 +116,10 @@ pub struct ScheduleFields {
     pub about: Option<String>,
     /// A run that is due while the one before it goes on waits for it (`on_overlap = "queue"`), and is skipped otherwise.
     pub queue: bool,
+    /// The zone that its times are on, by name (`Europe/Berlin`): for a NEW entry only, which has this computer's clock where there is none. A change leaves the zone that the entry has.
+    pub tz: Option<String>,
+    /// The Computer that a NEW entry runs on, by name: this one where there is none. A change leaves the Computer that the entry has.
+    pub machine: Option<String>,
 }
 
 /// One change to the file.
@@ -151,7 +158,7 @@ pub enum Change {
     /// Adds an `[[acp_agent]]`, an agent of the user's own that Cursio chats with: its program, its words, and the NAMES of the
     /// variables it reads (never their values). One of that name that is there already is a refusal, and the file is left as it is.
     AddAcpAgent { name: String, command: String, args: Vec<String>, env: Vec<String>, cwd: Option<String> },
-    /// Adds a `[[schedule]]`, as the last of them. One that the config's reader would not keep (a name that is taken or too long,
+    /// Adds a `[[schedule]]`, as the last of them, with the zone and the Computer that `fields` name where it names them. One that the config's reader would not keep (a name that is taken or too long,
     /// a `when` that is not a schedule, nothing to start) is a refusal that says why, and the file is left as it is.
     AddSchedule(ScheduleFields),
     /// Changes the `[[schedule]]` that is called `name` to say these keys: its comments, and what it says besides (its time zone,
@@ -2139,6 +2146,9 @@ fn add_schedule(doc: &mut DocumentMut, fields: &ScheduleFields) -> Result<(), St
     let had_content = doc.iter().next().is_some();
     let mut table = Table::new();
     put_schedule(&mut table, fields);
+    // A new entry says where and on what clock it runs; an old one is never told (`update_schedule`).
+    put_text(&mut table, "tz", fields.tz.as_deref());
+    put_text(&mut table, "machine", fields.machine.as_deref());
     let root = doc.as_table_mut();
     match root.get_mut("schedule") {
         None => {

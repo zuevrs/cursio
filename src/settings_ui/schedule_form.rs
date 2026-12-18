@@ -27,6 +27,7 @@ use crate::config::{Overlap, ScheduleConfig};
 use crate::config_edit::ScheduleFields;
 use crate::schedule::{self, Spec};
 use crate::schedule_agent_word::agent_note;
+use crate::schedule_make::sketch::{Clock, Sketch};
 use crate::schedule_words::{unix_now, when_words};
 use crate::elapsed::span_fine;
 use crate::zone::{DAY, Zone, civil_from_days};
@@ -43,6 +44,16 @@ const NOTE_HEIGHT: f32 = 17.0;
 
 /// What the choice between Skip and Wait is asked as: it is about a run that comes due while the one before it is still going.
 const OVERLAP_ASK: &str = tr_const!("If the last run is not done:");
+
+/// What a form drafted from a message says under When while the message gave no time that could be read, and what Save says while that is so.
+const TIME_ASKED: &str = tr_const!("Choose when it should run: the message does not say a time that can be read");
+
+/// What the review of a draft from a message says of its words: that they are only asked of the agent, and (where it is so) that making them plain took something out.
+const UNTRUSTED_WORDS: &str = tr_const!("These words are only asked of the agent. They are never run as a command, and they do not choose the folder, the agent or the Computer.");
+const ALTERED_WORDS: &str = tr_const!("What shows nothing in the message was left out, and each line break became a space");
+
+/// How much of the words that every run asks the agent the review shows: they are shown whole up to here, and what is beyond is counted, not hidden.
+const REVIEW_CHARS: usize = 1200;
 
 /// What a schedule starts, as the form has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,6 +147,20 @@ impl Draft {
     fn says_the_same(&self, other: &Draft) -> bool {
         let bare = |draft: &Draft| Draft { when_refusal: None, ..draft.clone() };
         bare(self) == bare(other)
+    }
+
+    /// What a message makes (`schedule_make::sketch`), as the form says it: the words are what the agent is asked, the folder and the agent are the Thread's, and the time is the one that the message said. Where
+    /// it said none, the form has the time that a new Automation begins with, and holds Save until a part of When is chosen (`Drafted::time_asked`). `taken` are the names that the other Automations have.
+    fn of_sketch(sketch: &Sketch, taken: &[String]) -> Draft {
+        let agent_pick = sketch.origin.agent.clone().filter(|word| schedule_agents::is_a_binary(word)).unwrap_or_default();
+        Draft {
+            name: free_name(&sketch.name, taken),
+            when: sketch.when.clone().unwrap_or_else(|| Draft::blank().when),
+            project: sketch.origin.folder.clone().unwrap_or_default(),
+            agent_pick,
+            prompt: sketch.prompt.clone(),
+            ..Draft::blank()
+        }
     }
 
     /// What a schedule of the config says, to be changed.
@@ -288,6 +313,22 @@ pub(super) struct Refusal {
     pub(super) text: String,
 }
 
+/// `name`, or the first of `name-2`, `name-3` and so on that no other Automation has, within the length that a name may have: a name that a message makes is a first draft, and the form must not open on a refusal.
+fn free_name(name: &str, taken: &[String]) -> String {
+    let held = |name: &str| taken.iter().any(|other| crate::fold::lower(&config::rig_word(other)) == crate::fold::lower(name));
+    if !held(name) {
+        return name.to_string();
+    }
+    (2..)
+        .map(|number| {
+            let tail = format!("-{number}");
+            let room = config::MOST_SCHEDULE_NAME.saturating_sub(tail.chars().count());
+            format!("{}{tail}", crate::graphemes::head(name, room).trim_end_matches('-'))
+        })
+        .find(|candidate| !held(candidate))
+        .unwrap_or_default()
+}
+
 /// The day after today on the clock of `zone`, as `2026-11-06`: what the date of `Once` begins as. It is always a day that is still to come.
 pub(super) fn tomorrow(zone: &Zone, now: i64) -> String {
     let (year, month, day) = civil_from_days(zone.local_of(now).div_euclid(DAY) + 1);
@@ -418,11 +459,54 @@ pub(super) enum WhenLine {
     Wrong(Refused),
 }
 
+/// What a form that was drafted from a message holds besides the words that its fields say: where the Automation runs and on which clock (which no field of the form is), and what is still asked of the
+/// person before Save is let through. A form of any other kind has none of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Drafted {
+    /// The Computer that the new Automation runs on: none is this one. It begins as the Computer of the Thread that the message is in, and the person may change it.
+    pub(super) computer: Option<String>,
+    /// The Computer of the Thread that the message is in, where it is not this one: the form offers it beside `This computer` for as long as it is open.
+    pub(super) thread_computer: Option<String>,
+    /// The zone that its times are on, by name: none is this computer's clock.
+    pub(super) tz: Option<String>,
+    /// The zone that the message named and the reader of the config knows: it is offered beside `This computer` and `UTC`.
+    pub(super) offered: Option<String>,
+    /// The words of the message that name a zone that cannot be read, while the clock is still to be chosen.
+    pub(super) unclear: Option<String>,
+    /// The message said no time that could be read, and none has been chosen since: Save is refused until a part of When is chosen.
+    pub(super) time_asked: bool,
+    /// Making the message plain changed it (what shows nothing, a control character, a line break): the review says so.
+    pub(super) altered: bool,
+}
+
+impl Drafted {
+    fn of(sketch: &Sketch) -> Drafted {
+        let (tz, offered, unclear) = match &sketch.clock {
+            Clock::Local => (None, None, None),
+            Clock::Named(name) => (Some(name.clone()), Some(name.clone()), None),
+            Clock::Unclear(words) => (None, None, Some(words.clone())),
+        };
+        Drafted {
+            computer: sketch.origin.computer.clone(),
+            thread_computer: sketch.origin.computer.clone(),
+            tz,
+            offered,
+            unclear,
+            time_asked: sketch.asks_time(),
+            altered: sketch.altered,
+        }
+    }
+}
+
 /// What the form keeps between frames.
 pub(super) struct ScheduleForm {
     /// Whether the form is on the page, and the schedule it changes (none: a new one).
     pub(super) open: bool,
     editing: Option<String>,
+    /// The entry that is changed, as the config had it when the form opened: Save writes only while the config still has exactly this (`schedule_stale`), and the lines of what changes are told against it.
+    base: Option<ScheduleConfig>,
+    /// What a form that a message drafted still asks, and where it runs (`Drafted`): none for a form that began any other way.
+    drafted: Option<Drafted>,
     name: Entity<Field>,
     /// The time as it is typed (`Type it yourself`): the words that are stored. A kind writes them and a person's typing is read back into a kind.
     when: Entity<Field>,
@@ -510,6 +594,7 @@ impl ScheduleForm {
             let typed = when.read(cx).text().to_string();
             this.schedules.form.note = None;
             this.schedules.form.leaving = false;
+            this.schedules.form.time_answered();
             this.schedules.form.read_when(&typed, window, cx);
             cx.notify();
         }));
@@ -517,6 +602,7 @@ impl ScheduleForm {
             watch.push(cx.subscribe_in(part, window, |this, _, _: &FieldEvent, window, cx| {
                 this.schedules.form.note = None;
                 this.schedules.form.leaving = false;
+                this.schedules.form.time_answered();
                 this.schedules.form.write_when(window, cx);
                 cx.notify();
             }));
@@ -524,6 +610,8 @@ impl ScheduleForm {
         ScheduleForm {
             open: false,
             editing: None,
+            base: None,
+            drafted: None,
             name,
             when,
             kind: WhenKind::Daily,
@@ -612,6 +700,41 @@ impl ScheduleForm {
     /// What a try to save said about this place, if it said anything.
     pub(super) fn said_at(&self, at: Place) -> Option<String> {
         self.note.as_ref().filter(|note| note.at == at).map(|note| note.text.clone())
+    }
+
+    /// A part of When was chosen or typed: what a draft from a message asked of the time is answered. Whatever the time says now is what the person chose.
+    fn time_answered(&mut self) {
+        if let Some(drafted) = &mut self.drafted {
+            drafted.time_asked = false;
+        }
+    }
+
+    /// What a draft from a message still asks before Save is let through, as the refusal that says it: the time, then the clock. None for a form that no message drafted, and for one that has been answered.
+    pub(super) fn still_asked(&self) -> Option<Refusal> {
+        let drafted = self.drafted.as_ref()?;
+        if drafted.time_asked {
+            return Some(Refusal { at: Place::When(Asked::Typed), text: tr!(TIME_ASKED).to_string() });
+        }
+        drafted.unclear.as_ref().map(|words| Refusal { at: Place::When(Asked::Typed), text: tr_f!("Choose the clock the times are on: the message says {words}", words = words) })
+    }
+
+    /// The clock that the times of a draft are on was chosen: `tz` by name, none for this computer's. What the message said of it is answered, and the next runs are told on that clock.
+    pub(super) fn choose_clock(&mut self, tz: Option<String>) {
+        let zone = tz.as_deref().and_then(|name| Zone::named(name).ok()).unwrap_or_else(Zone::local);
+        if let Some(drafted) = &mut self.drafted {
+            drafted.tz = tz;
+            drafted.unclear = None;
+            self.zone = zone;
+            self.note = None;
+        }
+    }
+
+    /// The Computer that the new Automation of a draft runs on was chosen: none is this one.
+    pub(super) fn choose_computer(&mut self, computer: Option<String>) {
+        if let Some(drafted) = &mut self.drafted {
+            drafted.computer = computer;
+            self.note = None;
+        }
     }
 
     /// The line under When: what is wrong (a part, or the words that were typed), else when it comes next in words.
@@ -712,6 +835,19 @@ impl ScheduleForm {
             out.push_str(&format!("    agent picked: {:?}\n", draft.agent_pick));
         }
         out.push_str(&format!("    check first {:?}\n    what it is for {:?}\n", draft.only_if, draft.about));
+        if let Some(drafted) = &self.drafted {
+            out.push_str(&format!(
+                "    drafted from a message: computer {} | clock {} | time asked {} | clock asked {} | made plain {}\n",
+                drafted.computer.as_deref().unwrap_or("here"),
+                drafted.tz.as_deref().unwrap_or("local"),
+                drafted.time_asked,
+                drafted.unclear.as_deref().map_or("no".to_string(), |words| format!("{words:?}")),
+                drafted.altered,
+            ));
+            if let Some(asked) = self.still_asked() {
+                out.push_str(&format!("    save waits: {}\n", asked.text));
+            }
+        }
         if self.leaving {
             out.push_str("    asks: Discard what you typed?\n");
         }
@@ -806,10 +942,37 @@ impl SettingsView {
         window.focus(&focus, cx);
     }
 
+    /// `Make an automation…` on a message of a Thread: the page of the Automations opens on the form of a new one, with the draft that the message makes (`schedule_make::sketch`) and the keyboard in its name. Nothing is
+    /// saved, scheduled or started: the form is the person's to read, change and save, and what it still asks (a time or a clock the message did not make clear) is answered before Save is let through. A form that
+    /// holds words that no Save has kept is asked about first, as the Edit of another row asks, and the draft is not put over it.
+    pub fn show_schedule_sketch(&mut self, sketch: &Sketch, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Schedules, window, cx);
+        if self.schedule_asks_first(cx) {
+            return;
+        }
+        let taken: Vec<String> = self.config.schedules.list.iter().map(|one| one.name.clone()).collect();
+        let draft = Draft::of_sketch(sketch, &taken);
+        let zone = match &sketch.clock {
+            Clock::Named(name) => Zone::named(name).unwrap_or_else(|_| Zone::local()),
+            _ => Zone::local(),
+        };
+        self.schedules.open = None;
+        self.schedule_open_form(None, draft, zone, window, cx);
+        self.schedules.form.drafted = Some(Drafted::of(sketch));
+        self.bring_into_sight(Page::Schedules, "schedule-form-name");
+        cx.notify();
+    }
+
     fn schedule_open_form(&mut self, editing: Option<String>, draft: Draft, zone: Zone, window: &mut Window, cx: &mut Context<Self>) {
+        // The entry as the config has it now: what the lines of what changes are told against, and what Save finds still there (`schedule_stale`).
+        let base = editing.as_deref().and_then(|name| self.config.schedules.list.iter().find(|one| one.name == name)).cloned();
         let form = &mut self.schedules.form;
         form.open = true;
         form.editing = editing;
+        form.base = base;
+        form.drafted = None;
+        // The card of the runs to come that an earlier form made is not this form's: what it says of what changes is told against the entry that THIS form opened on.
+        *form.card.borrow_mut() = None;
         form.zone = zone;
         form.note = None;
         form.sure = None;
@@ -839,6 +1002,8 @@ impl SettingsView {
         let form = &mut self.schedules.form;
         form.open = false;
         form.editing = None;
+        form.base = None;
+        form.drafted = None;
         form.note = None;
         form.more = false;
         form.leaving = false;
@@ -898,13 +1063,39 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        let fields = draft.fields();
+        // What a draft from a message still asks of the person is answered before anything is written, and an entry that changed after the form opened on it is not written over.
+        if let Some(why) = self.schedules.form.still_asked().or_else(|| self.schedule_stale()) {
+            self.schedules.form.note = Some(why);
+            cx.notify();
+            return;
+        }
+        let mut fields = draft.fields();
         let pick = match self.schedules.form.editing.clone() {
             Some(name) => Pick::UpdateSchedule { name, fields },
-            None => Pick::AddSchedule(fields),
+            None => {
+                // The zone and the Computer of a new Automation that a message drafted, as they stand in the form; any other new one has this computer's clock and this computer.
+                if let Some(drafted) = &self.schedules.form.drafted {
+                    fields.tz = drafted.tz.clone();
+                    fields.machine = drafted.computer.clone();
+                }
+                Pick::AddSchedule(fields)
+            }
         };
         self.schedule_close_form(window, cx);
         self.pick(pick, cx);
+    }
+
+    /// Why a Save of a change would write over what the form was not opened on: the Automation changed, or was taken out, after the form opened (a hand on the file, another window, an agent's card that was said yes
+    /// to). None for a new one, and for one that the config still has exactly as it was.
+    fn schedule_stale(&self) -> Option<Refusal> {
+        let form = &self.schedules.form;
+        let (name, base) = (form.editing.as_deref()?, form.base.as_ref()?);
+        let words = match self.config.schedules.list.iter().find(|one| one.name == name) {
+            Some(now) if now == base => return None,
+            Some(_) => tr!("It changed after this form was opened: close the form and open it again to see it as it is now"),
+            None => tr!("It was taken out after this form was opened"),
+        };
+        Some(Refusal { at: Place::Name, text: words.to_string() })
     }
 
     /// Delete takes two presses: the first (the list of the row) asks, and the row says what the second (its Delete) will do.
@@ -973,7 +1164,13 @@ impl SettingsView {
     pub(super) fn schedule_pick_kind(&mut self, kind: WhenKind, window: &mut Window, cx: &mut Context<Self>) {
         let was_in_a_field = self.schedule_has_keyboard(window, cx);
         let form = &mut self.schedules.form;
+        // Choosing the kind that the form has already is an answer to what a draft from a message asked of the time: the person chose it.
+        let asked = form.drafted.as_ref().is_some_and(|drafted| drafted.time_asked);
+        form.time_answered();
         if form.kind == kind {
+            if asked {
+                cx.notify();
+            }
             return;
         }
         form.note = None;
@@ -999,6 +1196,7 @@ impl SettingsView {
     pub(super) fn schedule_toggle_day(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let form = &mut self.schedules.form;
         form.days ^= 1 << ix;
+        form.time_answered();
         form.write_when(window, cx);
     }
 
@@ -1110,6 +1308,8 @@ mod about_tests;
 mod leave_tests;
 #[cfg(test)]
 mod preview_tests;
+#[cfg(test)]
+mod changes_tests;
 
 #[cfg(test)]
 mod tests {
