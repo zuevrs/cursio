@@ -95,8 +95,7 @@ impl ChatView {
             ResumeState::Free => {
                 let seen = self.stamps.get(&stop.row).copied().or_else(|| log.told_time(stop.row))?;
                 let seen = i64::try_from(seen.duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()?;
-                let told = crate::limits::shown().of(&stop.who).cloned();
-                let resets_at = limit_resume::reset_of(&stop.words, told.as_ref(), seen).filter(|at| *at > crate::limits::now())?;
+                let resets_at = limit_resume::reset_of_stop(&stop, seen).filter(|at| *at > crate::limits::now())?;
                 Line::Offer { at: limit_resume::clock_of(resets_at), resets_at }
             }
         };

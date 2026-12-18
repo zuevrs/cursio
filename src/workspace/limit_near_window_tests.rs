@@ -147,6 +147,53 @@ fn only_a_thread_in_front_at_rest_of_the_agent_whose_plan_it_is_is_told(cx: &mut
     assert!(notes(cx, &codex, 95).is_empty());
 }
 
+/// What the run of a Claude Code Thread tells at its start when it was begun on the account `account` of a store: the name of its folder, and nothing else of it.
+fn declared_on(account: &str) -> Event {
+    use crate::vendors::session_actions::{Route, Said};
+    let mut said = Said::starting(1, "claude", Route::Acp);
+    said.on_account(Some(&std::path::Path::new("/store/claude").join(account)), true);
+    Event::Declared { said }
+}
+
+#[gpui_kit::test]
+fn a_thread_of_the_first_account_is_not_told_that_the_plan_in_use_is_near_and_is_told_of_its_own_when_it_is_in_use_again(cx: &mut TestAppContext) {
+    // Two accounts of Claude Code that are made up, in a store of the test's own: the first is in use when they are added.
+    let store = std::env::temp_dir().join(format!("cursio-limit-near-accounts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store);
+    std::fs::create_dir_all(&store).unwrap();
+    let claude = crate::sessions::Product::Claude;
+    crate::accounts::add_in(&store, claude, "first", NOW).unwrap();
+    crate::accounts::add_in(&store, claude, "second", NOW).unwrap();
+    let _held = crate::testkit::accounts::accounts_dir_for_test(&store);
+    let opened = window_with_thread(cx, "Claude Code", 98, false);
+    hear(cx, &opened, 98, vec![declared_on("first")]);
+
+    // The second account is in use and what Claude Code told is its plan, near its end: a Thread that was begun on the first is on another plan, and is told nothing of this one.
+    crate::accounts::use_profile_in(&store, claude, "second", NOW).unwrap();
+    assert_eq!(look(cx, &opened, &claude_told(95.0, 3600, 10.0), 0), 0, "the plan in use is not the Thread's");
+    assert!(notes(cx, &opened, 98).is_empty());
+    // The first account is in use again, and its plan is near: the Thread is told, once.
+    crate::accounts::use_profile_in(&store, claude, "first", NOW).unwrap();
+    assert_eq!(look(cx, &opened, &claude_told(85.0, 7200, 10.0), 1), 1, "its own plan");
+    assert_eq!(notes(cx, &opened, 98), [five_hour_line(85, 7200, 1)]);
+    assert_eq!(look(cx, &opened, &claude_told(86.0, 7200, 10.0), 2), 0, "and not again for the same window");
+    let _ = std::fs::remove_dir_all(&store);
+}
+
+#[gpui_kit::test]
+fn a_thread_that_told_nothing_of_its_account_is_told_of_the_plan_in_use_as_before(cx: &mut TestAppContext) {
+    let store = std::env::temp_dir().join(format!("cursio-limit-near-accounts-none-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store);
+    std::fs::create_dir_all(&store).unwrap();
+    let claude = crate::sessions::Product::Claude;
+    crate::accounts::add_in(&store, claude, "first", NOW).unwrap();
+    let _held = crate::testkit::accounts::accounts_dir_for_test(&store);
+    // No `Declared` is heard: a program of an older build told nothing of its account, and the plan in use is the one that it is taken to be on.
+    let opened = window_with_thread(cx, "Claude Code", 99, false);
+    assert_eq!(look(cx, &opened, &claude_told(85.0, 3600, 10.0), 0), 1);
+    let _ = std::fs::remove_dir_all(&store);
+}
+
 #[gpui_kit::test]
 fn a_window_that_was_told_before_the_app_was_closed_is_not_told_again_when_it_opens(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir().join(format!("cursio-limit-near-window-{}", std::process::id()));

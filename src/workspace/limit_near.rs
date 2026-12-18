@@ -50,19 +50,20 @@ impl Workspace {
     }
 
     /// What `look_at_near_limits` does with `shown` at the time `now` on a clock `offset` seconds ahead of UTC. How many lines it put in the Thread: none where the switch is off, where the
-    /// window is another Computer's (the numbers are read on this Mac), where the Thread in front is not at rest or is not one that shows its conversation, or where its agent has no window near
-    /// that was not told.
+    /// window is another Computer's (the numbers are read on this Mac), where the Thread in front is not at rest or is not one that shows its conversation, where it runs on another account than the one
+    /// the numbers are of (`limits::feed_is_of`), or where its agent has no window near that was not told.
     pub(crate) fn look_at_near_limits_with(&mut self, shown: &crate::limits::Shown, now: i64, offset: i64, cx: &mut Context<Self>) -> usize {
         if !self.config.limit_near || self.machine.is_some() {
             return 0;
         }
         let Some(pane) = self.focused_pane().filter(|pane| pane.shows_chat()) else { return 0 };
         let terminal = pane.terminal.clone();
-        let who = match terminal.read(cx).chat() {
-            Some(log) if log.ready && !log.over && log.working.is_none() => log.who.clone(),
+        let (who, account) = match terminal.read(cx).chat() {
+            Some(log) if log.ready && !log.over && log.working.is_none() => (log.who.clone(), log.declared.as_ref().map(|said| said.account.clone())),
             _ => return 0,
         };
-        let Some((agent, told)) = near::told_by(shown, &who) else { return 0 };
+        // What the agents said is of the account in use: a Thread that runs on another is not near the end of THAT plan, and is told nothing of this one.
+        let Some((agent, told)) = near::told_by(shown, &who).filter(|_| crate::limits::feed_is_of(&who, account.as_deref())) else { return 0 };
         let windows = near::near(told, now, offset);
         if windows.is_empty() {
             return 0;

@@ -185,13 +185,23 @@ pub(crate) struct Stop {
     pub words: String,
     /// The agent's name, as the Sessions panel calls it (`limits::Shown::of` knows an agent by it).
     pub who: String,
+    /// The account the run that stopped was begun on, as the run tells it (`Said::account`: the name of the folder of its profile, empty for the person's own login); none for a program that
+    /// told nothing of it. What the agent's limits say of a reset is of this account, and of the one in use only when it is the same (`limits::shown_on`).
+    pub account: Option<String>,
 }
 
 /// The stop that the Thread stands at, when it has an id to be known by and its last turn failed.
 pub(crate) fn stop_of(log: &ChatLog) -> Option<Stop> {
     let thread = log.session.clone().filter(|session| !session.is_empty())?;
     let (row, words) = failure_of(log)?;
-    Some(Stop { row, thread, words: words.to_string(), who: log.who.clone() })
+    Some(Stop { row, thread, words: words.to_string(), who: log.who.clone(), account: log.declared.as_ref().map(|said| said.account.clone()) })
+}
+
+/// When the limit that `stop` ended at resets (`reset_of`): by its words, or, where they have no time, by the window that the agent reported full of the account that the Thread runs on. What the agent
+/// told of the account in use is the Thread's only when the Thread is on that account (`limits::shown_on`): a Thread of another account is left with its words, and with no time where they have none.
+pub(crate) fn reset_of_stop(stop: &Stop, now: i64) -> Option<i64> {
+    let told = limits::shown_on(&stop.who, stop.account.as_deref());
+    reset_of(&stop.words, told.as_ref(), now)
 }
 
 // ---- the table -----------------------------------------------------------------------------------------------------------------
@@ -476,8 +486,7 @@ impl Workspace {
                 continue;
             }
             self.limit_waits.seen.insert(id, stop.row);
-            let told_of = limits::shown().of(&stop.who).cloned();
-            let Some(resets_at) = reset_of(&stop.words, told_of.as_ref(), now) else { continue };
+            let Some(resets_at) = reset_of_stop(&stop, now) else { continue };
             let name = self.pane_name(id, cx);
             changed |= self.limit_waits.note(LimitWait { thread: stop.thread, name, resets_at, row: Some(stop.row) }, now);
         }
@@ -725,6 +734,71 @@ mod tests {
         assert_eq!(reset_of("it failed: 5-hour limit reached. Resets in 1h", Some(&told(Some((100.0, NOW + 3000)), None)), NOW), Some(NOW + 3600));
         // A full window does not make a stop of what is no limit.
         assert_eq!(reset_of("it failed: ECONNRESET", Some(&told(Some((100.0, NOW + 3000)), None)), NOW), None);
+    }
+
+    /// The stop of a Codex Thread whose turn ended in a limit that says no time. `account` is what its run told of the account it was begun on: none for a program that told nothing of it,
+    /// `Some("")` for one begun on the person's own login, and else the name of the folder of a profile.
+    fn stopped_on(account: Option<&str>) -> Stop {
+        use crate::vendors::session_actions::{Route, Said};
+        let mut log = ChatLog::default();
+        for event in [
+            Event::Hello { who: "Codex".into(), cwd: "/w".into(), ready: true, session: Some("s-1".into()) },
+            Event::User { text: "run the tests".into(), queued: false, files: Vec::new() },
+            Event::Done { how: How::Failed, words: "it failed: usage limit reached".into(), secs: 3 },
+        ] {
+            log.apply(event);
+        }
+        if let Some(account) = account {
+            let mut said = Said::starting(1, "codex", Route::Acp);
+            said.on_account((!account.is_empty()).then(|| std::path::Path::new("/store/codex").join(account)).as_deref(), true);
+            log.apply(Event::Declared { said });
+        }
+        stop_of(&log).expect("it has an id and a failure")
+    }
+
+    #[test]
+    fn a_stop_knows_the_account_that_its_run_was_begun_on() {
+        assert_eq!(stopped_on(Some("first")).account.as_deref(), Some("first"));
+        assert_eq!(stopped_on(Some("")).account.as_deref(), Some(""), "the person's own login names no folder");
+        assert_eq!(stopped_on(None).account, None, "a program that told nothing of its account");
+    }
+
+    /// With two made-up accounts of Codex in a store of the test's own, the first in use: what Codex tells of the account in use stands in the feed (a press on its sign, answered by a stand-in).
+    #[cfg(feature = "offscreen")]
+    #[test]
+    fn a_stop_with_no_time_in_its_words_takes_the_reset_of_the_account_it_was_on_and_of_no_other() {
+        let store = std::env::temp_dir().join(format!("cursio-limit-stop-account-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&store);
+        std::fs::create_dir_all(&store).unwrap();
+        accounts::add_in(&store, crate::sessions::Product::Codex, "first", NOW).unwrap();
+        accounts::add_in(&store, crate::sessions::Product::Codex, "second", NOW).unwrap();
+        let _held = crate::testkit::accounts::accounts_dir_for_test(&store);
+        let full = |five_in: i64| told(Some((100.0, NOW + five_in)), None);
+        let (first, second) = (stopped_on(Some("first")), stopped_on(Some("second")));
+
+        let _first_told = crate::testkit::limits::answer_in_test(Ok(full(3000)));
+        assert!(crate::limits::ask_now("Codex"), "the first account is in use and is asked");
+        assert_eq!(reset_of_stop(&first, NOW), Some(NOW + 3000), "its own reset");
+        assert_eq!(reset_of_stop(&second, NOW), None, "the Thread of the second account has none of the first's");
+        assert_eq!(reset_of_stop(&stopped_on(None), NOW), Some(NOW + 3000), "a Thread that told nothing of its account is on the one in use, as before");
+
+        // The person turns to the second account, whose 5 hours reset later: the old Thread of the first is not given that time.
+        accounts::use_profile_in(&store, crate::sessions::Product::Codex, "second", NOW).unwrap();
+        assert_eq!(reset_of_stop(&first, NOW), None, "not known, and not the first's numbers under another's name");
+        let _second_told = crate::testkit::limits::answer_in_test(Ok(full(7000)));
+        assert!(crate::limits::ask_now("Codex"), "the second account is in use and is asked");
+        assert_eq!(reset_of_stop(&first, NOW), None, "the second's reset is not the first Thread's");
+        assert_eq!(reset_of_stop(&second, NOW), Some(NOW + 7000), "it is the second Thread's");
+        let said_when = Stop { words: "it failed: usage limit reached. Try again in 2 hours.".into(), ..stopped_on(Some("first")) };
+        assert_eq!(reset_of_stop(&said_when, NOW), Some(NOW + 7200), "what the agent said when it stopped is of the account that stopped, whichever is in use");
+
+        // And back to the first: its Thread has its own reset again, and the second's has none.
+        accounts::use_profile_in(&store, crate::sessions::Product::Codex, "first", NOW).unwrap();
+        let _first_again = crate::testkit::limits::answer_in_test(Ok(full(3000)));
+        assert!(crate::limits::ask_now("Codex"));
+        assert_eq!(reset_of_stop(&first, NOW), Some(NOW + 3000));
+        assert_eq!(reset_of_stop(&second, NOW), None);
+        let _ = std::fs::remove_dir_all(&store);
     }
 
     // ---- what a Thread stands at

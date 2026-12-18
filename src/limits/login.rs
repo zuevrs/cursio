@@ -87,6 +87,15 @@ pub(super) fn belongs(whose: Option<&str>, in_use: Option<&str>) -> bool {
     }
 }
 
+/// Whether the login `login` (the name of a profile's folder, or `OWN_LOGIN`) is the account that the run of a Thread says it is on (`Said::account`): the name of the folder as the run tells it, which is
+/// cut short as every name that an agent or a person writes is, and nothing at all for the person's own login.
+pub(super) fn is_account(login: &str, account: &str) -> bool {
+    if login == OWN_LOGIN {
+        return account.is_empty();
+    }
+    crate::vendors::session_actions::Said::account_name(Path::new(login)) == account
+}
+
 /// Whether the sessions that are read in `home` are those of the login in use: a profile's folder is its login's alone, and any other is the person's own.
 pub(super) fn home_is_in_use(base: &Path, product: Product, home: &Path, in_use: Option<&str>) -> bool {
     match in_use {
@@ -125,6 +134,15 @@ impl Logins {
     pub(super) fn of(&self, name: &str) -> Option<&str> {
         let name = Product::named(name)?.name();
         self.0.iter().find(|(known, _)| *known == name).map(|(_, login)| login.as_str())
+    }
+
+    /// Whether the agent of this name is on `account`, as a Thread's run tells it (`Said::account`: the name of the folder of its profile, empty for the person's own login). The login of an
+    /// agent that is not known is no other's: it is taken as the account's, as is the account of a Thread that told none (`None`), which is taken to be on the one in use, as before.
+    pub(super) fn is_on(&self, name: &str, account: Option<&str>) -> bool {
+        match (self.of(name), account) {
+            (Some(login), Some(account)) => is_account(login, account),
+            _ => true,
+        }
     }
 
     /// The logins with one set, for a test that says who is on what.

@@ -1098,6 +1098,12 @@ impl Feed {
         }
         moved
     }
+
+    /// What the feed holds of the agent `who`, when it is of the account that a Thread runs on (`feed_is_of`).
+    #[cfg(not(test))]
+    fn reading_on(&self, who: &str, account: Option<&str>) -> Option<Limits> {
+        self.logins.is_on(who, account).then(|| self.shown.of(who).cloned()).flatten()
+    }
 }
 
 /// Lets go of what was asked of an agent, and of what came of it, for the login that was left (`Feed::settle`): its answer, a failure that was said of it, what its place says it came to and when it was last
@@ -1146,6 +1152,35 @@ pub fn shown() -> Shown {
     #[cfg(test)]
     let shown = usage_ask::beside(cursor_ask::beside(antigravity_ask::beside(codex_ask::beside(shown))));
     shown
+}
+
+/// Whether what the feed holds of the agent `who` is of the account that a Thread of it runs on (`account`: what its run says, `Said::account`, the name of the folder of its profile and empty for the person's
+/// own login; none for a program that told nothing of it, which is taken to be on the account in use, as before accounts were told apart). The feed holds what the account in use told and of no other
+/// (`Feed::settle`), so a Thread that was begun on another account, and not again on this one, has nothing of its own in it: not the numbers, and not the time at which a window resets. A build for a test has
+/// no feed of its own to settle (it never writes the shared one), and what it holds beside it are the answers of the agents that it asked, which are of the login in use: so it asks the store that the test named.
+pub fn feed_is_of(who: &str, account: Option<&str>) -> bool {
+    #[cfg(not(test))]
+    {
+        feed().logins.is_on(who, account)
+    }
+    #[cfg(test)]
+    {
+        Logins::now().is_on(who, account)
+    }
+}
+
+/// What the agent `who` told, for the Thread that runs on `account` (`feed_is_of`): what the feed holds when it is of that account, and nothing where it is of another, which is not known and is
+/// not a reading of zero either. The readings and the logins that they are of are looked at together (one lock), so that an account that moves between the two looks is not told of by the one and read by the other.
+pub fn shown_on(who: &str, account: Option<&str>) -> Option<Limits> {
+    #[cfg(not(test))]
+    {
+        SEEDED.call_once(|| seed(&FEED, &usage_dir(), clock().0, &Logins::now()));
+        feed().reading_on(who, account)
+    }
+    #[cfg(test)]
+    {
+        feed_is_of(who, account).then(|| shown().of(who).cloned()).flatten()
+    }
 }
 
 /// Reads the limits now, if they are due (see `due`): what a thread that is not the window's does. `None` when they
@@ -2664,6 +2699,10 @@ mod ask_login_tests;
 /// What is shown stays as it was told where a question fails, and a window is over at the second of its reset and not before.
 #[cfg(test)]
 mod steady_tests;
+
+/// A Thread of one account is shown what the feed holds of that account and of no other: not the numbers, and not the reset, of the account that is in use when it is another's.
+#[cfg(test)]
+mod thread_account_tests;
 
 /// Whatever moves the account in use tells the feed, an order that moves none leaves the login, and after a rotation at a limit the feed shows nothing of the account that was left.
 #[cfg(test)]
