@@ -223,7 +223,7 @@ fn a_second_yes_that_does_not_come_to_be_leaves_nothing_lent() {
 #[test]
 fn what_the_platform_says_of_the_lease_goes_into_the_controller() {
     assert_eq!(after(Standing::Running), (None, true), "a lease that runs is not held");
-    assert_eq!(after(Standing::Paused(PausedBy::Asked)), (None, true), "the host's own pause is the controller's already");
+    assert_eq!(after(Standing::Paused(PausedBy::Asked)), (Some(Pause::Person), true), "a pause asked of the platform, which the controller does not hold, is held as the person's own");
     assert_eq!(after(Standing::Paused(PausedBy::Manual)), (Some(Pause::Manual), true));
     assert_eq!(after(Standing::Paused(PausedBy::Focus)), (Some(Pause::Focus), true));
     assert_eq!(after(Standing::Revoked), (None, false), "the platform let go, so the lease is over");
@@ -248,6 +248,123 @@ fn a_lease_the_platform_says_escape_took_back_ends_as_a_double_escape_and_every_
         assert!(lease_of(&open).is_none(), "{standing:?}");
         assert!(open.machine.said().iter().any(|line| line == "call stop"), "{standing:?}: the platform was told to drop what it had queued: {:?}", open.machine.said());
     }
+}
+
+/// What the controller says of the lease, in order: what the strip is told by.
+fn heard(open: &Opened) -> Arc<Mutex<Vec<Event>>> {
+    let told = Arc::new(Mutex::new(Vec::<Event>::new()));
+    let into = told.clone();
+    open.live.controller().subscribe(move |event| into.locked().push(event.clone()));
+    told
+}
+
+fn held_back_in(told: &Mutex<Vec<Event>>) -> usize {
+    told.locked().iter().filter(|event| matches!(event, Event::Held { .. })).count()
+}
+
+#[test]
+fn the_controllers_own_pause_is_held_once_and_what_the_platform_says_of_it_is_no_news() {
+    let open = lent();
+    let told = heard(&open);
+    open.live.hold(THREAD);
+    open.machine.stands(Standing::Paused(PausedBy::Asked));
+    for _ in 0..3 {
+        open.live.poll();
+    }
+    assert_eq!(held(&open), Some(Pause::Person));
+    assert_eq!(held_back_in(&told), 1, "{:?}", told.locked());
+    let said = open.machine.said();
+    assert_eq!(said.iter().filter(|line| line.as_str() == "call pause").count(), 1, "the platform is asked to pause once: {said:?}");
+}
+
+#[test]
+fn a_pause_that_comes_to_the_platform_after_the_lease_was_made_is_held_by_the_controller_when_it_is_seen_and_one_go_on_lets_both_go() {
+    let open = lent();
+    let told = heard(&open);
+    // The pause was asked of the lease that this one took the place of; the platform holds the new lease for it, and the controller lets its own run until it is told.
+    open.machine.stands(Standing::Paused(PausedBy::Asked));
+    assert_eq!(held(&open), None);
+    open.live.poll();
+    assert_eq!(held(&open), Some(Pause::Person));
+    open.live.poll();
+    assert_eq!(held_back_in(&told), 1, "it is told as held back once: {:?}", told.locked());
+
+    // Nothing goes on by itself: the platform's word that it runs does not let the controller's lease go, and only the person's go on does.
+    open.machine.stands(Standing::Running);
+    open.live.poll();
+    assert_eq!(held(&open), Some(Pause::Person), "a platform that runs does not let the controller's hold go");
+    open.machine.stands(Standing::Paused(PausedBy::Asked));
+    open.live.go_on(THREAD).expect("the person's go on");
+    assert_eq!(held(&open), None);
+    let said = open.machine.said();
+    let allowed = said.iter().position(|line| line == "allow_resume").expect("the platform was let go on");
+    let resumed = said.iter().position(|line| line == "call resume").expect("the platform was asked to resume");
+    assert!(allowed < resumed, "{said:?}");
+    assert!(!told.locked().iter().any(|event| matches!(event, Event::Ended { .. })), "{:?}", told.locked());
+    assert!(matches!(told.locked().last(), Some(Event::Resumed { .. })), "{:?}", told.locked());
+
+    // A platform that let go with the person's go on is not taken for one that holds: the controller looks first,
+    // and the person's go on is not undone by what is seen of the platform after it.
+    open.machine.stands(Standing::Running);
+    open.live.poll();
+    assert_eq!(held(&open), None);
+    assert_eq!(held_back_in(&told), 1, "{:?}", told.locked());
+}
+
+#[test]
+fn a_pause_that_the_platform_holds_for_a_lease_that_is_over_or_for_nothing_lent_is_nobodys() {
+    let open = opened();
+    open.live.thread_began(THREAD, "claude-code", &json!({}), true).expect("bound");
+    open.machine.stands(Standing::Paused(PausedBy::Asked));
+    open.live.poll();
+    assert!(open.machine.said().iter().all(|line| line != "call pause"), "nothing was lent: {:?}", open.machine.said());
+
+    open.machine.stands(Standing::Running);
+    open.live.share(THREAD, 7, Authority::Do, 60_000).expect("lent");
+    open.live.take_back();
+    open.machine.stands(Standing::Paused(PausedBy::Asked));
+    open.live.poll();
+    assert_eq!(lease_of(&open), None, "a pause does not make a lease");
+    assert!(open.machine.said().iter().all(|line| line != "call pause"), "the lease was over: {:?}", open.machine.said());
+}
+
+#[test]
+fn a_pause_that_came_to_the_platform_while_a_yes_was_being_made_holds_the_new_lease_in_the_controller_from_the_start() {
+    let open = lent();
+    let told = heard(&open);
+    let machine = Arc::downgrade(&open.machine);
+    // The pause came between the pick and the platform being armed, and was asked of the lease that the new one takes the place of:
+    // the platform holds the lease that it arms for it from the start.
+    *open.machine.during_arm.locked() = Some(Arc::new(move || {
+        if let Some(machine) = machine.upgrade() {
+            machine.stands(Standing::Paused(PausedBy::Asked));
+        }
+    }));
+    let grant = open.live.share(THREAD, 9, Authority::Do, 60_000).expect("lent again");
+    assert_eq!(lease_of(&open), Some(grant.lease));
+    assert_eq!(held(&open), Some(Pause::Person), "the new lease is held back from the start, as the platform holds it");
+    let words: Vec<String> = told.locked().iter().map(|event| format!("{event:?}")).collect();
+    let kinds: Vec<&str> = words.iter().map(|word| word.split([' ', '{']).next().unwrap_or("")).collect();
+    assert_eq!(kinds, ["Ended", "Lent", "Held"], "the strip is told of the lease, and then of its being held back: {words:?}");
+    assert!(open.machine.said().iter().any(|line| line == "call pause"), "the platform is told too: {:?}", open.machine.said());
+
+    // One go on lets it go, through the platform first, and the controller's lease works again.
+    *open.machine.during_arm.locked() = None;
+    open.live.go_on(THREAD).expect("the person's go on");
+    assert_eq!(held(&open), None);
+}
+
+#[test]
+fn a_yes_whose_platform_runs_is_not_held_back_by_being_made_and_a_second_yes_is_not_held_for_the_first_ones_pause() {
+    let open = lent();
+    open.live.hold(THREAD);
+    assert_eq!(held(&open), Some(Pause::Person));
+    // The pause was the first lease's, before the pick. The platform lets the new lease run, and so does the controller.
+    open.machine.stands(Standing::Running);
+    open.live.share(THREAD, 9, Authority::Do, 60_000).expect("lent again");
+    assert_eq!(held(&open), None, "a new yes is a lease that goes");
+    open.live.poll();
+    assert_eq!(held(&open), None);
 }
 
 #[test]

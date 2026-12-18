@@ -10,7 +10,9 @@
 //! - a yes is a pick, then a lease, then the platform armed with the lease's id: the controller looks at the window before it lends it, and the platform looks only
 //!   at a lease that is armed, which needs the controller's id (`share`);
 //! - the platform's word that the person's hands or another window took the lease back goes into the controller as a signal (`poll`), and the controller's word
-//!   that it holds back or lets go goes to the platform as a call, so that neither believes the lease is live when the other does not;
+//!   that it holds back or lets go goes to the platform as a call, so that neither believes the lease is live when the other does not; a lease that the platform
+//!   holds back for a pause that was asked of the lease it took the place of is held back by the controller too, as the person's own, when it is made (`share`) or when
+//!   it is seen (`poll`);
 //! - the person's go-on lets one resume through the platform before the controller asks for it (`go_on`), and a stop lets go of the platform at once, before the
 //!   controller tells it (`take_back`);
 //! - a Thread's tool is offered only where the Thread is bound and the lease's own facts are put into every call (`call`): the agent says what to do and never which
@@ -254,7 +256,24 @@ impl Live {
             self.mac.forget();
             return Err(Refusal::new(Code::Failed, why));
         }
+        self.hold_what_the_platform_holds(thread);
         Ok(grant)
+    }
+
+    /// The platform holds the lease back for a pause that was asked of it, and the controller lets the lease of `thread` run. The pause was asked of the lease that this one took the
+    /// place of, and it came to the platform after the window was picked, or after this lease was made, so the platform held the new lease for it. The controller holds it back too, as
+    /// the person's own pause (the strictest), so that the strip, the controller and the platform say one thing and only the person's go on lets it go. A lease that the platform
+    /// lets run, and one that the controller holds back already, are left as they are: nothing is let go of here, and nothing that the lease that went was given is given to this one.
+    /// It says whether the lease was held back.
+    fn hold_what_the_platform_holds(&self, thread: &str) -> bool {
+        // The controller is looked at first: a go on lets the platform go before the controller, so a lease that the controller
+        // lets run is not taken for one that the platform holds.
+        let runs = self.controller.state(thread).lent.is_some_and(|lent| lent.held.is_none());
+        let held = runs && self.platform.standing() == Standing::Paused(PausedBy::Asked);
+        if held {
+            self.hold(thread);
+        }
+        held
     }
 
     /// The person's stop: the platform lets go at once, then the controller ends the lease and the platform is told.
@@ -300,7 +319,9 @@ impl Live {
         self.controller.resume(thread)
     }
 
-    /// Takes the platform's word of the lease into the controller's. It is called often, from wherever the host ticks: what changes nothing costs nothing.
+    /// Takes the platform's word of the lease into the controller's. It is called often, from wherever the host ticks: what changes nothing costs nothing. A pause that was asked is
+    /// the controller's own (it held its lease back before it asked) and is no news; one that the controller does not hold came late, to a lease that took the place of the one it
+    /// was asked of, and is held here.
     pub fn poll(&self) {
         let Ok(_making) = self.making.try_lock() else { return };
         match self.platform.standing() {
@@ -308,7 +329,11 @@ impl Live {
             Standing::Paused(PausedBy::Focus) => self.controller.signal(Signal::FocusLost),
             Standing::Revoked | Standing::Idle => self.controller.signal(Signal::Stop),
             Standing::Escaped => self.controller.signal(Signal::EscapeTwice),
-            Standing::Paused(PausedBy::Asked) | Standing::Running => false,
+            Standing::Paused(PausedBy::Asked) => {
+                let bound: Vec<String> = self.bound.locked().iter().cloned().collect();
+                bound.iter().any(|thread| self.hold_what_the_platform_holds(thread))
+            }
+            Standing::Running => false,
         };
     }
 

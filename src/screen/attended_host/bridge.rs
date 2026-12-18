@@ -6,7 +6,7 @@
 //! strip is told it did not happen (a share that did not begin ends as one that was refused), never that it did.
 //!
 //! What waits on the platform (a yes, a stop, a go-on) runs off the interface thread, one thread for each press, so that a stop never queues behind a yes that is still being made:
-//! a stop is counted first, and a yes that began before it takes back what it made as soon as it is made.
+//! a stop is counted first, and a yes that began before it takes back what it made as soon as it is made. A pause that the strip shows once a yes is made is held for the lease that it made.
 
 use super::risk::{Risk, risk_of};
 use crate::screen::attended::{self, Authority, Code, Live};
@@ -286,7 +286,8 @@ impl Bridge {
         });
     }
 
-    /// The person's yes to a window, for a look or for work: the one lease of the desktop is made for it, and a stop that came while it was being made undoes it.
+    /// The person's yes to a window, for a look or for work: the one lease of the desktop is made for it, a stop that came while it was being made undoes it, and a pause that came while it
+    /// was being made is kept (`keep_the_pause`).
     fn lend(&self, owner: String, scope: ui::Scope, authority: Authority) {
         let ui::Scope::Window { id, .. } = scope else {
             return self.ended(&owner, ui::EndWhy::Refused("a whole display is not shown: choose one window".to_string()));
@@ -296,6 +297,8 @@ impl Bridge {
             Ok(_) => {
                 if bridge.stops.load(Ordering::SeqCst) != began {
                     bridge.live.take_back();
+                } else {
+                    bridge.keep_the_pause(&owner);
                 }
             }
             Err(refusal) => {
@@ -303,6 +306,18 @@ impl Bridge {
                 bridge.is_over();
             }
         });
+    }
+
+    /// A yes was made while the strip shows a pause, and the lease that it made runs. The strip does not take a yes while it shows a pause, so the person pressed Pause while the
+    /// yes was being made, and the press reached the lease that this one took the place of (or came to the platform before this one was armed): it is the new lease's too. The new
+    /// lease is held back as the person's own, so that the strip, the controller and the platform say one thing, and only the person's go on lets it go. A strip that shows no
+    /// pause, a lease that is held back already and a yes that a stop took back are left as they are.
+    fn keep_the_pause(&self, owner: &str) {
+        let mut shown = false;
+        self.face.with(&mut |strip| shown = strip.is_of(owner) && strip.live().is_some_and(|live| live.paused.is_some()));
+        if shown && self.live.controller().state(owner).lent.is_some_and(|lent| lent.held.is_none()) {
+            self.live.hold(owner);
+        }
     }
 
     fn answer(&self, number: u64, allow: bool) {
@@ -355,5 +370,7 @@ impl ui::Controller for Bridge {
 
 #[cfg(test)]
 mod marks_tests;
+#[cfg(test)]
+mod pause_tests;
 #[cfg(test)]
 mod tests;

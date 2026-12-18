@@ -17,7 +17,7 @@ use std::sync::Weak;
 
 /// A hand of the person's, and what it does as the host hears of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Hand {
+pub(super) enum Hand {
     /// The mouse or the keyboard, as the monitor of a host tells it.
     Moved,
     /// The Pause of the strip.
@@ -28,10 +28,10 @@ enum Hand {
     Stopped,
 }
 
-const HANDS: [Hand; 4] = [Hand::Moved, Hand::Paused, Hand::Agent, Hand::Stopped];
+pub(super) const HANDS: [Hand; 4] = [Hand::Moved, Hand::Paused, Hand::Agent, Hand::Stopped];
 
 impl Hand {
-    fn lands(self, live: Weak<Live>) -> Deed {
+    pub(super) fn lands(self, live: Weak<Live>) -> Deed {
         Box::new(move || {
             let Some(live) = live.upgrade() else { return };
             match self {
@@ -51,16 +51,16 @@ impl Hand {
 // ---- the walks and the runs -----------------------------------------------------------------------------------------------------
 
 /// The window not yet lent: the walk makes the lease.
-fn before_the_yes() -> Session {
+pub(super) fn before_the_yes() -> Session {
     opened(World::new())
 }
 
-fn with_the_lease_lent() -> Session {
+pub(super) fn with_the_lease_lent() -> Session {
     lent(Authority::Do)
 }
 
 /// The lease held back by the person, and the person about to say go on.
-fn with_the_lease_held() -> Session {
+pub(super) fn with_the_lease_held() -> Session {
     let session = lent(Authority::Do);
     looked(&session);
     session.live.hold(THREAD);
@@ -68,7 +68,7 @@ fn with_the_lease_held() -> Session {
 }
 
 /// The agent looks, points at the Save button and presses it: three calls, each with the frame of the look. A call that is refused does not end the walk: the agent goes on with what it has, as an agent does.
-fn the_agent_works(session: &Session) {
+pub(super) fn the_agent_works(session: &Session) {
     let _ = said(session, &json!({ "op": "preview" }));
     for op in ["show", "act"] {
         if let Some(frame) = frame_of(session) {
@@ -81,7 +81,7 @@ fn the_agent_works(session: &Session) {
     }
 }
 
-fn the_person_lends_and_the_agent_works(session: &Session) {
+pub(super) fn the_person_lends_and_the_agent_works(session: &Session) {
     let _ = session.live.share(THREAD, WINDOW as u32, Authority::Do, 60_000);
     the_agent_works(session);
 }
@@ -92,7 +92,7 @@ fn the_person_goes_on_and_the_agent_works(session: &Session) {
 }
 
 /// A walk: its name, where it starts, and what the agent and the person do in it.
-type Walk = (&'static str, fn() -> Session, fn(&Session));
+pub(super) type Walk = (&'static str, fn() -> Session, fn(&Session));
 
 /// Each walk with where it starts.
 const WALKS: [Walk; 3] = [
@@ -102,7 +102,7 @@ const WALKS: [Walk; 3] = [
 ];
 
 /// A walk from its start, with a hand that lands where `cut` says (none: no hand), and what was passed.
-fn walked(start: fn() -> Session, walk: fn(&Session), hand: Option<(Hand, Cut)>) -> (Session, Vec<Pass>) {
+pub(super) fn walked(start: fn() -> Session, walk: fn(&Session), hand: Option<(Hand, Cut)>) -> (Session, Vec<Pass>) {
     let session = start();
     let live = Arc::downgrade(&session.live);
     session.seams.sees(move || live.upgrade().is_none_or(|live| live.controller().state(THREAD).lent.is_none_or(|lent| lent.held.is_some())));
@@ -117,21 +117,21 @@ fn walked(start: fn() -> Session, walk: fn(&Session), hand: Option<(Hand, Cut)>)
 }
 
 /// What the adapter says of each lease that it holds.
-fn adapter_states(session: &Session) -> Vec<String> {
+pub(super) fn adapter_states(session: &Session) -> Vec<String> {
     session.world.adapter.locked().bindings.values().map(|binding| binding.state.word().to_string()).collect()
 }
 
-fn done_in_the_world(session: &Session) -> usize {
+pub(super) fn done_in_the_world(session: &Session) -> usize {
     session.world.fake(|fake| fake.done.len())
 }
 
 /// Where the host, the door and the adapter stand, in a line.
-fn standing_of(session: &Session) -> String {
+pub(super) fn standing_of(session: &Session) -> String {
     format!("host {:?}, door {:?}, adapter {:?}", held(session), session.door.standing(), adapter_states(session))
 }
 
 /// The host holds the lease back, and the door and the adapter hold it with the host: nothing is shown or done until the person says go on.
-fn assert_held_together(session: &Session, spot: &str) {
+pub(super) fn assert_held_together(session: &Session, spot: &str) {
     let stands = standing_of(session);
     assert!(held(session).is_some(), "{spot}: the host does not hold the lease back: {stands}");
     assert!(matches!(session.door.standing(), Standing::Paused(_)), "{spot}: {stands}");
@@ -140,7 +140,7 @@ fn assert_held_together(session: &Session, spot: &str) {
 }
 
 /// What the agent's calls come to when the person's go on, or yes, is behind them: a look, and a press of the Save button.
-fn looks_and_presses(session: &Session) -> Result<(), String> {
+pub(super) fn looks_and_presses(session: &Session) -> Result<(), String> {
     let looked = said(session, &json!({ "op": "preview" }));
     if !is_ok(&looked) {
         return Err(format!("the look is refused: {looked}"));
@@ -158,14 +158,22 @@ fn looks_and_presses(session: &Session) -> Result<(), String> {
 }
 
 /// The person says go on, once, and the agent looks again and presses: the lease is the host's, the door's and the adapter's again.
-fn goes_on_and_works(session: &Session, spot: &str) {
+pub(super) fn goes_on_and_works(session: &Session, spot: &str) {
     session.live.go_on(THREAD).unwrap_or_else(|why| panic!("{spot}: one go on is not enough: {}: {}", why.reason, standing_of(session)));
     assert_eq!(looks_and_presses(session), Ok(()), "{spot}: {}", standing_of(session));
     assert_eq!(held(session), None, "{spot}");
     assert_eq!(session.door.standing(), Standing::Running, "{spot}");
 }
+
+/// Whether the walk takes the pick of a window after the hand landed. The hand then came before the person's yes was taken, whatever it did was to the lease that this yes
+/// replaces, and the yes that follows it is the person's own: a stop of that kind is the end of the old lease and is not the end of a yes that is said after it.
+fn lands_before_the_pick(trace: &[Pass]) -> bool {
+    let pick = |pass: &Pass| pass.place == "relay:pick:after";
+    trace.iter().position(|pass| pass.place == "hand").is_some_and(|landed| !trace[..landed].iter().any(pick) && trace[landed..].iter().any(pick))
+}
+
 /// What must hold after a hand landed at instant `at` of a walk, and what the person can then do: the faults found, as lines (none where all holds).
-fn judge(session: &Session, trace: &[Pass], walk: &str, hand: Hand, at: usize) -> Vec<String> {
+pub(super) fn judge(session: &Session, trace: &[Pass], walk: &str, hand: Hand, at: usize) -> Vec<String> {
     let spot = format!("{walk}, {hand:?} at {at} [{}]", trace.get(at).map_or("?".to_string(), Pass::said));
     let say = |what: String| format!("{spot}: {what}");
     let mut faults = Vec::new();
@@ -181,7 +189,7 @@ fn judge(session: &Session, trace: &[Pass], walk: &str, hand: Hand, at: usize) -
         faults.push(say("a call was made that the world's own rule refused".to_string()));
     }
     let standing = session.door.standing();
-    if hand == Hand::Stopped {
+    if hand == Hand::Stopped && !lands_before_the_pick(trace) {
         // The person's stop is the end of it, in the host, the door and the adapter, and they can lend the window again.
         if lease_of(session).is_some() {
             faults.push(say("a lease stands after the person took it back".to_string()));
@@ -196,6 +204,7 @@ fn judge(session: &Session, trace: &[Pass], walk: &str, hand: Hand, at: usize) -
         if is_ok(&said(session, &json!({ "op": "preview" }))) {
             faults.push(say("the agent looked after the person took the lease back".to_string()));
         }
+        session.world.fake(|fake| fake.raise(WINDOW));
         match session.live.share(THREAD, WINDOW as u32, Authority::Do, 60_000) {
             Err(refusal) => faults.push(say(format!("the window cannot be lent again after the stop: {}", refusal.reason))),
             Ok(_) => {
@@ -219,6 +228,9 @@ fn judge(session: &Session, trace: &[Pass], walk: &str, hand: Hand, at: usize) -
         if states.iter().any(|state| state == "active") {
             faults.push(say(format!("the host holds the lease back ({why:?}) and the adapter's lease is {states:?}")));
         }
+    } else if standing == Standing::Paused(PausedBy::Asked) {
+        // A door that holds the lease for a pause that was asked, while the host lets its lease run, is a hold that the person's go on has nothing to hand back from.
+        faults.push(say(format!("the door holds the lease back for a pause that was asked and the host does not: {}", standing_of(session))));
     }
     // Alive: the person says go on, once or twice, and the agent looks again and works.
     let mut presses = 0;
@@ -459,7 +471,7 @@ fn what_was_seen_or_shown_before_a_hold_is_not_there_to_work_after_the_go_on() {
 }
 
 /// A policy that asks for the person's own yes before the Delete button is pressed, and says yes to all else and to what carries a yes.
-fn asks_before_delete() -> Arc<dyn Policy> {
+pub(super) fn asks_before_delete() -> Arc<dyn Policy> {
     Arc::new(|request: &Value| {
         if request["host"]["target"]["name"] == json!("Delete") && request["host"]["approval"].is_null() {
             Response::no(Code::NeedsApproval, "this cannot be undone").to_value()

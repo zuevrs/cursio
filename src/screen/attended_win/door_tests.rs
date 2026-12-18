@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 mod pause_tests;
+mod replace_tests;
 mod seams;
 
 use seams::Seams;
@@ -119,7 +120,9 @@ impl Platform for Wire {
     }
 
     fn pick(&self, window: u32) -> Result<Picked, String> {
-        self.door.pick(window)
+        let picked = self.door.pick(window);
+        self.seams.pass("relay:pick:after", Some(picked.is_ok()));
+        picked
     }
 
     fn arm(&self, thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Result<(), String> {
