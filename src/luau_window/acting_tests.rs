@@ -149,6 +149,31 @@ fn words_with_no_list_in_them_make_no_task_and_the_plugin_says_so() {
     assert!(matches!(outcome::read(&task_of(only_code)), Ok(Outcome::Nothing { .. })), "a list inside a block of code is code");
 }
 
+/// What `plan-to-task` makes of words that were selected in a message: a list that the window drew gives its steps back without their markers.
+fn task_of_selection(words: &str) -> Value {
+    gave("plan-to-task", "act_task", json!({ "api": 1, "action": "task", "on": "selection", "role": "agent", "text": words, "cut": false }))
+}
+
+#[test]
+fn lines_selected_in_a_drawn_list_come_without_markers_and_make_a_task_of_their_lines() {
+    let made_of = made(&task_of_selection("Add a test that fails\nFix `lookup`\nRun the suite"));
+    assert!(made_of.text.contains("Steps:\n- [ ] Add a test that fails\n- [ ] Fix `lookup`\n- [ ] Run the suite"), "one step for each line: {:?}", made_of.text);
+    assert_eq!(made_of.note, "3 steps");
+
+    // A bullet that the window drew and a box are no part of the words of a step, and the blank lines of a drag from one step to the next are no step.
+    let marked = made_text(&task_of_selection("\u{2022} Add a test\n\n\u{2022} Fix it\n[ ] Run it"));
+    assert!(marked.contains("Steps:\n- [ ] Add a test\n- [ ] Fix it\n- [ ] Run it"), "{marked}");
+
+    let russian = made_text(&task_of_selection("\u{414}\u{43e}\u{431}\u{430}\u{432}\u{438}\u{442}\u{44c} \u{442}\u{435}\u{441}\u{442}\n\u{418}\u{441}\u{43f}\u{440}\u{430}\u{432}\u{438}\u{442}\u{44c} \u{43a}\u{44d}\u{448}"));
+    assert!(russian.contains("- [ ] \u{418}\u{441}\u{43f}\u{440}\u{430}\u{432}\u{438}\u{442}\u{44c} \u{43a}\u{44d}\u{448}"), "{russian}");
+
+    // Words that have their markers are read as before, and what is no list stays no list: one line, code, and the whole message with no markers.
+    assert_eq!(made(&task_of_selection("- one\n- two")).note, "2 steps");
+    for nothing in [task_of_selection("Fix the cache and add tests"), task_of_selection("```\na\nb\n```"), task_of("Add a test\nFix it")] {
+        assert!(matches!(outcome::read(&nothing), Ok(Outcome::Nothing { .. })), "no list, no task: {nothing}");
+    }
+}
+
 /// A half whose words arrive on a channel.
 fn half() -> (Half, mpsc::Receiver<Said>) {
     let (words, heard) = mpsc::channel();

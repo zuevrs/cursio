@@ -6,6 +6,9 @@
 --
 -- `text` is the Markdown that the agent wrote. The function returns the words of a task draft, or `{ text = ..., note = ... }` with a line that says what it did, or `{ note = ... }` where it finds no steps. The
 -- words are shown to the person first, with where they go (`to = "new_thread"`: the field of a new Thread, unsent); this code cannot send them, write a file or start a program.
+--
+-- With `on = "selection"` the words are what was selected in the drawn message, and a list that the window drew gives its steps back without their markers: two or more lines with no marker among them
+-- are the steps of the task, one each.
 
 local MAX_TITLE = 90
 
@@ -41,6 +44,19 @@ local function is_item(line)
     return line:match("^%s*[%-%*]%s+%S") ~= nil or line:match("^%s*%d+[%.%)]%s+%S") ~= nil
 end
 
+-- The words of a step as a drawn list gives them back, when a selection of them has lost the markers that Markdown has: a bullet of the window, a box or a number may still be in front.
+local BULLETS = { "\u{2022}", "\u{25e6}", "\u{25aa}", "\u{2023}" }
+
+local function bare_words(line)
+    local words = item_words(line)
+    for _, bullet in ipairs(BULLETS) do
+        if words:sub(1, #bullet) == bullet then
+            words = trim(words:sub(#bullet + 1))
+        end
+    end
+    return words
+end
+
 -- A heading, `## Plan: fix the cache`, as a title; nil for a line that is no heading.
 local function heading_words(line)
     local words = line:match("^%s*#+%s+(.-)%s*$")
@@ -50,8 +66,23 @@ local function heading_words(line)
     return trim((words:gsub("^[Pp]lan:?%s*", "")))
 end
 
+-- The lines of some words that are not code, not blank and not a heading: what is left to be steps when a selection has no markers.
+local function loose_lines(text)
+    local lines, fenced = {}, false
+    for raw in (text .. "\n"):gmatch("(.-)\r?\n") do
+        local line = trim(raw)
+        if raw:match("^%s*```") then
+            fenced = not fenced
+        elseif not fenced and line ~= "" and not heading_words(line) then
+            lines[#lines + 1] = line
+        end
+    end
+    return lines
+end
+
 function act_task(input)
     local title, steps, context = nil, {}, {}
+    local heading = nil
     local fenced = false
     for raw in (input.text .. "\n"):gmatch("(.-)\r?\n") do
         local line = trim(raw)
@@ -61,6 +92,7 @@ function act_task(input)
             -- Code and blank lines are not steps.
         elseif not title and heading_words(line) then
             title = heading_words(line)
+            heading = title
         elseif is_item(raw) then
             steps[#steps + 1] = item_words(raw)
         elseif not title then
@@ -68,6 +100,20 @@ function act_task(input)
         elseif #context < 3 then
             context[#context + 1] = line
         end
+    end
+    -- Words that were selected in a list as the window draws it come without the markers of a list, so nothing in them says "step". Two or more lines of a selection are the steps then, one line each;
+    -- a whole message, and one line, are not read so.
+    if #steps == 0 and input.on == "selection" then
+        for _, line in ipairs(loose_lines(input.text)) do
+            local words = bare_words(line)
+            if words ~= "" then
+                steps[#steps + 1] = words
+            end
+        end
+        if #steps < 2 then
+            steps = {}
+        end
+        title, context = heading, {}
     end
     if #steps == 0 then
         return { note = "no steps (a list) were found in these words" }

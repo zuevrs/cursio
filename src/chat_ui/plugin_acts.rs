@@ -155,7 +155,7 @@ fn message_revision(ix: usize, words: &str, excerpt: Option<&str>) -> u64 {
 }
 
 /// Whether `selected` is a stretch of the words of this message, as the window shows them: the Markdown of the agent with its marks taken off (with and without the places that its links go to), or what a person typed.
-/// Blanks of every kind count as one, so that the line breaks that a selection makes between blocks do not matter.
+/// Blanks of every kind count as one, so that the line breaks that a selection makes between blocks do not matter, and so do the markers of a list, which the window draws in its own way (`plugin_action::within`).
 fn lies_in(item: &Item, selected: &str) -> bool {
     let flat = |words: &str| words.split_whitespace().collect::<Vec<_>>().join(" ");
     let wanted = flat(selected);
@@ -167,7 +167,7 @@ fn lies_in(item: &Item, selected: &str) -> bool {
         Item::User { .. } => chat_msgs::plain(item).into_iter().collect(),
         _ => return false,
     };
-    shown.iter().any(|words| flat(words).contains(&wanted))
+    shown.iter().any(|words| flat(words).contains(&wanted) || crate::plugin_action::within::lies_in(words, selected))
 }
 
 /// The first line of some words that has a letter in it, cut to `WAS_LETTERS`: what a card says of words that were there before.

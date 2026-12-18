@@ -23,6 +23,7 @@ pub(crate) mod bind;
 pub(crate) mod material;
 pub(crate) mod outcome;
 pub(crate) mod preview;
+pub(crate) mod within;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -51,3 +52,7 @@ mod bind_tests;
 #[cfg(test)]
 #[path = "plugin_action/preview_tests.rs"]
 mod preview_tests;
+
+#[cfg(test)]
+#[path = "plugin_action/within_tests.rs"]
+mod within_tests;
