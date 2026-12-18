@@ -512,7 +512,7 @@ fn runs_another_codex(path_named: bool, is_cursio: bool, relay_named: bool, foun
 }
 
 /// Whether the file that runs is Cursio's own (`remote_update::is_cursio_path`).
-fn is_cursio_itself() -> bool {
+pub(crate) fn is_cursio_itself() -> bool {
     #[cfg(test)]
     if AS_CURSIO.with(std::cell::Cell::get) {
         return true;

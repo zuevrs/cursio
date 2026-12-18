@@ -95,7 +95,7 @@ impl Way {
     pub fn says(&self, name: &str) -> Option<OsString> {
         match &self.words {
             Some(words) => words.iter().find(|(word, _)| word == name).map(|(_, value)| value.clone()),
-            None => std::env::var_os(name),
+            None => crate::update_check::thread_program::person_says(name),
         }
     }
 
@@ -733,9 +733,6 @@ impl Batch {
 mod in_place;
 #[cfg(any(feature = "gui", unix))]
 pub use in_place::in_place;
-// Whether an update that took on one copy is one for the program that the next Thread runs: the decision alone, with what looks at the disk handed in.
-#[cfg(any(feature = "gui", unix))]
-mod tie;
 
 #[cfg(test)]
 mod tests;
@@ -750,6 +747,6 @@ mod verify_tests;
 // The same against the program that the next Thread runs: the person's own word for it, the copy that the shell says, and a version that is read of a file that is not the one that the line changed.
 #[cfg(all(test, unix))]
 mod thread_tests;
-// What the decision says for each program the next Thread may run, with the disk given as plain functions.
-#[cfg(all(test, any(feature = "gui", unix)))]
-mod tie_tests;
+// The same for Codex, whose Thread runs the word of the adapter, the word of the relay or the copy that is found, in that order.
+#[cfg(all(test, unix))]
+mod codex_thread_tests;

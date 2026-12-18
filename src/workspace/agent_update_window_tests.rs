@@ -49,7 +49,7 @@ fn record_of(installed: &str, newest: &str) -> Record {
 
 /// What Claude Code stand-in says when it is asked for its version: the file `version` of the test's folder, which an update changes.
 #[cfg(unix)]
-fn says(dir: &std::path::Path, version: &str) {
+pub(super) fn says(dir: &std::path::Path, version: &str) {
     std::fs::write(dir.join("version"), format!("{version} (Claude Code)\n")).unwrap();
 }
 
@@ -62,7 +62,7 @@ fn open_with(cx: &mut TestAppContext, name: &str, press: bool) -> Scene {
 
 /// `open_with` for a Claude Code that runs `installed` while `newest` is out.
 #[cfg(unix)]
-fn open_versions(cx: &mut TestAppContext, name: &str, press: bool, installed: &str, newest: &str) -> Scene {
+pub(super) fn open_versions(cx: &mut TestAppContext, name: &str, press: bool, installed: &str, newest: &str) -> Scene {
     let dir = std::env::temp_dir().join(format!("cursio-agent-update-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("bin")).unwrap();

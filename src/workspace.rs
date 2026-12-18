@@ -1208,6 +1208,9 @@ mod paste_picture_note_window_tests;
 mod agent_update_quiet_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_update_not_run_window_tests;
+// The end of a followed tab, a cancelled tab and a second press, told for the program that a Thread of the agent runs.
+#[cfg(all(test, feature = "offscreen", unix))]
+mod agent_update_selected_window_tests;
 // The end of a command in a pane is told to the shell, which tells the Agents page of Settings.
 #[cfg(all(test, feature = "offscreen"))]
 mod command_ended_window_tests;

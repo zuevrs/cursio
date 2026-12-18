@@ -231,6 +231,10 @@ pub const NO_ANSWER: &str = "it did not answer";
 pub const FAILED: &str = "it ended with an error";
 pub const NO_VERSION: &str = "it printed no version";
 
+/// Why the end of an update of a tab says nothing of the version: the copy that was read is not the one that a Thread runs, and the one that a Thread runs does not say the version that was read
+/// (`thread_program::tied_read`), so that no version is told for it, neither as taken nor as not taken.
+pub const OTHER_COPY: &str = "a Thread runs another copy than the one that was read";
+
 /// The version of `vendor`'s program read AGAIN, as the first look read it (`look`): the program is found in `dirs`, started with the words of
 /// the card (`version_args`) and given `VERSION_WITHIN`, and the version is read out of its first line (`installed_in`). Used after an update
 /// that Cursio followed (`workspace/agent_update.rs`) to say which version the agent is now. It asks no feed and starts nothing else; the
@@ -243,6 +247,8 @@ pub fn read_again(vendor: VendorId, dirs: &[PathBuf]) -> Result<String, String> 
 /// `read_again` for the end of an update that Cursio did not run itself (a tab that was followed, and the poll that goes on after it): a version that is another one than the row showed (`before`) is what the
 /// program says now, and what the kept file holds of its version is let go of (`catalogue::forget_version_of`), as it is after a line that Cursio ran: that answer is kept by the size and the time of change
 /// of the file, which an update of a launcher leaves as they were, and the Agents page would go on saying the old version for a day. The same version lets go of nothing: no change is known to have been made.
+/// What comes back is the version for the program that the next Thread runs (`thread_program::tied_read`): where that is another file than the one that was read and it says another version, the answer is
+/// `OTHER_COPY` and no version, so that a tab is never told as one that took, or one that did not, for a program that nothing runs or that the line was not shown to change.
 pub fn read_after_update(vendor: VendorId, dirs: &[PathBuf], before: Option<&str>) -> Result<String, String> {
     let read = read_again(vendor, dirs);
     if let Ok(now) = &read
@@ -251,7 +257,7 @@ pub fn read_after_update(vendor: VendorId, dirs: &[PathBuf], before: Option<&str
     {
         catalogue::forget_version_of(&program);
     }
-    read
+    super::thread_program::tied_read(vendor, dirs, read)
 }
 
 /// The version of `vendor`'s program read again at the very place that the window launched it from, as `read_again` reads it: after an update the program is not looked for again among the places

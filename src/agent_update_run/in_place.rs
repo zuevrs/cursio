@@ -3,12 +3,10 @@
 //! is not started is told and not taken for an update that did nothing. An update that took is told as one only where the next Thread runs what the line changed (`tie`). The window only begins
 //! this and shows what comes back (`workspace/agent_update.rs`); there is no window in it, so a test tries it with stand-ins (`verify_tests.rs`, `thread_tests.rs`).
 
-use super::tie::{self, Next, Tie, named_program};
 use super::{Elsewhere, Needs, State, Way, came_of, line_for, unread, update_of};
-use crate::update_check::agents;
-use crate::vendors::npm_spec::Reach;
+use crate::update_check::thread_tie::Tie;
+use crate::update_check::{agents, thread_program};
 use crate::vendors::VendorId;
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 /// Runs the update of `vendor`'s agent as `Update` was pressed for it: `line` is the card's (or the jump to a newer major line that the row stands for), `dirs` the places that agents are looked for in,
@@ -65,26 +63,12 @@ pub(super) fn tied_to_thread(came: State, way: &Way, vendor: VendorId, program: 
     let State::Done { now } = &came else { return came };
     // The copy that said `now`: the one that the line was run for, or where the line took it away the one that the places have (`agents::read_at` looked for it so).
     let Some(updated) = program.filter(|program| program.exists()).map(Path::to_path_buf).or_else(|| crate::agents::find(vendor.spec().tui_binary, dirs)) else { return came };
-    let next = next_thread(vendor, &crate::agents::with_shell_dirs(dirs), &|name| way.says(name));
-    let read = |run: &Path| agents::read_exactly(vendor, run);
-    match tie::tie(now, &updated, &next, crate::agents::copies::same_file, crate::update_version::is_newer, read) {
+    let says = |name: &str| way.says(name);
+    match thread_program::tie_to_thread(vendor, dirs, &says, crate::codex_bridge::is_cursio_itself(), &updated, now) {
         Tie::Took => came,
         Tie::Stayed { still, elsewhere } => State::Stayed { still, elsewhere: elsewhere.map(|(first, at)| Elsewhere { first, at, now: now.clone() }) },
         Tie::Unread { why } => unread(&why),
     }
-}
-
-/// What the next Thread of `vendor`'s agent runs, as its adapter is handed it when the Thread begins (`acp::cli::own_program_env`): the copy that `dirs` have where the person's environment names no
-/// program of its own, and else the program that the person named, which the adapter runs as it is. `says` is what the person's environment holds under a name.
-fn next_thread(vendor: VendorId, dirs: &[PathBuf], says: &dyn Fn(&str) -> Option<OsString>) -> Next {
-    let spec = vendor.spec();
-    let Some(command) = spec.default_acp_command else { return Next::Unknown };
-    let command: Vec<String> = command.split_whitespace().map(str::to_string).collect();
-    if let Some((_, program)) = crate::acp::cli::own_program_env(&command, false, &|name| says(name).is_some(), dirs) {
-        return Next::Found(program);
-    }
-    let Some(Reach::Variable(name)) = spec.acp_quirks.own_program().map(|own| own.reach) else { return Next::Unknown };
-    says(name).and_then(|word| named_program(&word)).map_or(Next::Unknown, Next::Named)
 }
 
 /// A copy of the agent other than `first` that says a version newer than `still`, which is what `first` says: the first of them in the order that the copies are found in. The copies are the

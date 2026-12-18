@@ -47,6 +47,8 @@ pub mod reread;
 pub mod retry;
 pub mod route;
 pub mod signed;
+pub mod thread_program;
+pub mod thread_tie;
 pub mod transport;
 pub mod way;
 
@@ -513,6 +515,12 @@ mod failure_words_tests;
 mod feed_tests;
 #[cfg(test)]
 mod reread_tests;
+// Whether an update that took on one copy is one for the program that the next Thread runs: the decision alone, with the disk, the places and the person's words handed in.
+#[cfg(test)]
+mod thread_tie_tests;
+// What the next Thread of each agent runs, from the cards, the places and the words that a test says.
+#[cfg(all(test, unix))]
+mod thread_program_tests;
 #[cfg(test)]
 mod follow_tests;
 #[cfg(test)]
