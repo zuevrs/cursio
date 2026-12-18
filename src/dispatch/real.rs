@@ -1,8 +1,9 @@
 //! The world that `drive` places new work in when it is for real: the person's settings, this Computer's disk and session server, another Computer's far end, and a start that is made by a
 //! command of Cursio's own (`cursio agent start`), so that the caps, the power of the Manager, the Worktree and the idempotence key of a start are the ones that every other start has.
 //!
-//! Nothing here asks an agent anything: whether a program is installed is a look at the path, the account is a name in Cursio's own store, and a model that cannot be listed that way is
-//! not listed (`AgentFacts::models` stays none, and a start that names a model is held back from every other Computer, as `judge` says).
+//! Nothing here asks an agent anything: whether a program is installed is a look at the path, the account is a name in Cursio's own store, and the models are the ones that a Thread of this Computer
+//! heard from the agent on that account lately (`models_said`). Where no Thread has said them they are not listed (`AgentFacts::models` is none, and a start that names a model is held back from every
+//! other Computer, as `judge` says): a list is never read from the agent, from another Computer or from what a window keeps by the agent alone.
 
 use super::drive::{Ask, Computers, Sent, Told};
 use super::facts::{AgentFacts, Doing, Facts, Folder, Need, Project, Seen, Standing, Worker};
@@ -93,12 +94,14 @@ fn installed_here(agent: &str) -> bool {
     crate::agents::installed(&[agent], &crate::agents::search_dirs()).contains(agent) || crate::asked::Place::here().found.contains(agent)
 }
 
-/// What this Computer says of `agent`: installed or not (`found` says), the account it would use in `folder`, and whether that account is spent. Its models are not said (nothing here lists them).
-pub(super) fn agent_facts_in(agent: &str, folder: Option<&Path>, found: &dyn Fn(&str) -> bool) -> AgentFacts {
+/// What this Computer says of `agent`: installed or not (`found` says), the account it would use in `folder`, whether that account is spent, and the models that a Thread of this Computer said, within the
+/// last day at `now`, that the agent offers on that account (`models_said`, kept under `home`). A combination that no Thread has run lately says none, and a list that is not said is not a yes (`judge`).
+pub(super) fn agent_facts_in(agent: &str, folder: Option<&Path>, found: &dyn Fn(&str) -> bool, home: &Path, now: i64) -> AgentFacts {
     let found = found(agent);
     let account = if found { account_here(agent, folder) } else { None };
     let spent = found && spent_here(agent, account.as_deref());
-    AgentFacts { found, account, spent, models: None }
+    let models = if found { crate::models_said::offered_in(home, agent, account.as_deref(), now) } else { None };
+    AgentFacts { found, account, spent, models }
 }
 
 /// What this Computer says to `far::Question::Fit`: the Threads at work and what it lets work, each folder as it is, and the agent. The panes are the session server's to say.
@@ -112,7 +115,7 @@ pub fn fit_here(folders: &[String], agent: &str) -> Facts {
         down: None,
         working: crate::acp::places::held_here(),
         limit: Some(config.max_working_threads().unwrap_or(0)),
-        agent: (!agent.is_empty()).then(|| agent_facts_in(agent, first_there.as_deref(), &installed_here)),
+        agent: (!agent.is_empty()).then(|| agent_facts_in(agent, first_there.as_deref(), &installed_here, &crate::config::data_dir(), crate::limits::now())),
         folders,
         panes: None,
         server: None,

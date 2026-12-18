@@ -1541,4 +1541,6 @@ mod update_identity;
 // What a Thread may do, as its agent says it, when a session is made again for it (an agent woken or begun again, another account, a Thread opened again): a wider access, or one that is not known to be as narrow, holds what waits for the
 // person's word, by the ids and the rows of the card and never by a name (`engine/scope.rs`).
 mod access_scope;
+// The models that a Thread's agent says are kept for the agent and the account that it runs on, for the Computer that is asked whether work that names a model fits here (`engine/models_kept.rs`).
+mod models_kept_for_dispatch;
 mod omp_context_producer;

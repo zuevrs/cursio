@@ -1553,6 +1553,8 @@ impl Engine {
         self.plan_file_mode_seen();
         // What the agent says its access is now: kept, or judged against what the Thread had where a session was made again (`scope.rs`). A hold that is let go of lets what waited go.
         self.scope_followed(out);
+        // What the agent says of its models is kept for the Computer that is asked whether work that names one fits here (`models_kept.rs`).
+        self.keep_models();
         // A window draws a control for what it is told, so what the agent cannot do is not told (`thread_caps::Run::drawn`).
         let items = self.caps.drawn(&self.settings);
         let event = chat::Event::Settings { items };

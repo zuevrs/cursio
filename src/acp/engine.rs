@@ -105,6 +105,8 @@ mod said;
 mod joined;
 // What a Thread may do as its agent last said it, judged again when a session is made again for it (`vendors::power`): a wider access waits for the person's word.
 mod scope;
+// What the agent says of its models in this Thread, kept for the Computer that is asked whether work that names a model fits here (`models_said`).
+mod models_kept;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -1347,6 +1349,9 @@ pub struct Engine {
     /// of the new session once it has answered (`woke`, `session_ready`). The chips cannot be read then, for the new session says its options as it likes, and some agents say them before
     /// they answer the request for it (`asleep.rs`).
     carried: Option<Vec<(String, String)>>,
+    /// What the models that this Thread's agent said were last kept as (`models_kept.rs`), so that a list that is said again is not written again: forgotten when the agent is begun again, whose new session
+    /// says its list once more.
+    models_kept: Option<models_kept::Kept>,
     /// A side (`Options::side`) is waiting for the agent to take its read-only setting: nothing that is said is sent before it has (see `hold_for_side`).
     side_wait: bool,
     /// Whether omp's bridge said, when it opened the session, that omp has not listed its models yet, until the update that brings the list (see
@@ -1596,6 +1601,7 @@ impl Engine {
             work: room::Work::default(),
             switching: None,
             carried: None,
+            models_kept: None,
             side_wait: false,
             models_pending: false,
             model_wait: None,
@@ -1801,6 +1807,7 @@ impl Engine {
         // the characters that it drops is said once more (`still_starting`).
         if matches!(phase, Phase::Init(_)) {
             self.still_starting_said = false;
+            self.models_kept = None;
         }
         // Until the agent has answered the request for its session, what it says of its options is of a session that is not up (`scope.rs`).
         if matches!(phase, Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) | Phase::Login) {

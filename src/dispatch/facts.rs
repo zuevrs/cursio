@@ -90,7 +90,7 @@ pub struct AgentFacts {
     pub account: Option<String>,
     /// Whether that account has nothing left for now.
     pub spent: bool,
-    /// The models it offers there; none when the Computer cannot say.
+    /// The models it offers there, as a Thread of that Computer said them lately for the account named above (`models_said`); none when the Computer cannot say.
     pub models: Option<Vec<String>>,
 }
 

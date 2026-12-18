@@ -157,9 +157,10 @@ fn a_program_is_named_by_its_first_word_without_its_folder_or_extension() {
 
 #[test]
 fn an_agent_that_is_not_there_has_no_account_and_nothing_to_spend() {
-    let there = real::agent_facts_in("claude", None, &|_| true);
+    let home = crate::testkit::scratch::fresh("dispatch-no-agent");
+    let there = real::agent_facts_in("claude", None, &|_| true, &home, 1_000);
     assert!(there.found && !there.spent && there.models.is_none(), "{there:?}");
-    let not_there = real::agent_facts_in("claude", None, &|_| false);
+    let not_there = real::agent_facts_in("claude", None, &|_| false, &home, 1_000);
     assert_eq!(not_there, AgentFacts { found: false, account: None, spent: false, models: None });
 }
 

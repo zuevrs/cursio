@@ -81,7 +81,8 @@ pub enum Why {
     HostFull { working: u32, limit: u32 },
     /// The Manager has as many workers at work as the person lets one Manager have.
     ManagerFull { at_work: u32, cap: u32 },
-    /// It cannot list the models of this agent (nothing here starts an agent to ask), so it cannot be shown to offer the one that the work asks for. Waiting does not change that.
+    /// It has no list of the models of this agent on this account that a Thread of its own said lately (nothing here starts an agent to ask), so it cannot be shown to offer the one that the work asks for.
+    /// Waiting does not change that: only a Thread there that says them does.
     ModelUnlisted { model: String },
 }
 

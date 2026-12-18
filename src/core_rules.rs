@@ -56,7 +56,7 @@ const CORE: &[&str] = &[
     // The pure parts of the layouts of a project and of two panes shown side by side, which work on `layout`: they run with no window.
     "compare", "named_layouts",
     "later_kept", "library_mcp", "library_skills", "limits", "lineage", "loadmeter", "log_tidy", "lone_halves", "luau_host", "machine_order",
-    "manager", "manager_notes", "marks", "mcp", "mcp_http", "mcp_setup", "memory", "menu", "models_probe",
+    "manager", "manager_notes", "marks", "mcp", "mcp_http", "mcp_setup", "memory", "menu", "models_probe", "models_said",
     "motion_flags", "moved_homes", "notify_verb", "omp_config", "open_door", "os_conpty", "os_console", "os_exec", "os_fonts", "os_fs",
     "os_paths", "os_process", "os_pty", "os_query", "os_shell", "os_socket", "os_time", "os_token", "os_words", "osc", "outside",
     "pane_arrange", "pane_tail", "pane_tape", "paste_safe", "peer", "pipe_drain", "plugin_action", "plugin_build", "plugin_check", "plugin_cmd", "plugin_customize", "plugin_host", "plugin_included",

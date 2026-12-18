@@ -765,6 +765,8 @@ mod window_spots;
 mod escapes;
 // The models of an agent that no Thread of the window has run, read for the first menu's tab of that agent (build322). It is of the window's build by its own first line.
 mod models_probe;
+// The models that a Thread of this Computer heard from its agent, by the agent and its account, for the question whether work that names a model fits here (`dispatch::real::fit_here`).
+mod models_said;
 // The dotenv file of a project's folder, that the tool which asks a person for a secret writes: private, whole or not at all, the lines it did not write kept.
 mod dotenv;
 // `cursio setting`: every setting of the settings file by its id, to read and to write from a program (b3520).
