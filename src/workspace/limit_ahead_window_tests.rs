@@ -8,6 +8,7 @@
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::limit_continue_window_tests::{NOT_HERE, PANE, Scene, THREE, continue_with, controls, no_accounts, own, settle, thread_now};
+use super::limit_near_window_tests::declared_on;
 use super::popover_kit::{click, window};
 use super::*;
 use crate::testkit::agent_sheet::test_home::TestHome;
@@ -146,4 +147,61 @@ fn no_line_for_an_agent_that_does_not_tell_its_plan_for_a_computer_or_after_the_
     settle(cx, scene.handle);
     assert_eq!(ahead(cx, &scene), None, "it is gone with the first message");
     assert_eq!(strips(&controls(cx, &scene)), 0);
+}
+
+/// The Thread in the pane hears what the program of its run tells of itself.
+fn hears_in_pane(cx: &mut TestAppContext, scene: &Scene, event: Event) {
+    cx.update(|cx| {
+        let terminal = scene.ws.read(cx).panes[&PANE].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(&[event], cx));
+    });
+    settle(cx, scene.handle);
+}
+
+#[gpui_kit::test]
+fn the_line_is_for_the_account_the_thread_runs_on_so_an_old_thread_of_the_first_has_none_of_the_seconds_wait_and_has_its_own_again(cx: &mut TestAppContext) {
+    // Two accounts of Claude Code that are made up, in a store of the test's own: the first is in use when they are added.
+    let store = crate::testkit::scratch::fresh("limit-ahead-accounts");
+    let claude = crate::sessions::Product::Claude;
+    crate::accounts::add_in(&store, claude, "first", 1_790_000_000).unwrap();
+    crate::accounts::add_in(&store, claude, "second", 1_790_000_000).unwrap();
+    let _held = crate::testkit::accounts::accounts_dir_for_test(&store);
+    // What the agent told is of the account in use, whichever it is (what a test says it told, `told_in_test`, is said of that one): its plan is full, and the wait is 2h 10m.
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told(100, "2h 10m"));
+    let scene = new_thread(cx, "limit-ahead-accounts", "Claude Code", &THREE, false);
+    hears_in_pane(cx, &scene, declared_on("first"));
+    let line = ahead(cx, &scene);
+    assert!(line.as_ref().is_some_and(|line| line.contains("2h 10m")), "the first account is in use and its plan is full: its Thread is told the wait: {line:?}");
+    assert_eq!(strips(&controls(cx, &scene)), 1);
+
+    // The second account is in use now, and what the agent tells is its plan. A Thread that was begun on the first is on another plan: it is told no wait ahead, not the second's and not another.
+    crate::accounts::use_profile_in(&store, claude, "second", 1_790_000_000).unwrap();
+    assert_eq!(ahead(cx, &scene), None, "the plan in use is not the Thread's");
+    assert_eq!(strips(&controls(cx, &scene)), 0, "and no line is drawn for it");
+    // A Thread that begins again on the second account (the program tells it at its start) is on the plan that is in use, and is told of it.
+    hears_in_pane(cx, &scene, declared_on("second"));
+    assert!(ahead(cx, &scene).is_some_and(|line| line.contains("2h 10m")), "a Thread of the account in use is told");
+    assert_eq!(strips(&controls(cx, &scene)), 1);
+
+    // The first account is in use again: the Thread that is on the second is on another plan, and the one that was on the first is on this one again.
+    crate::accounts::use_profile_in(&store, claude, "first", 1_790_000_000).unwrap();
+    assert_eq!(ahead(cx, &scene), None, "the Thread of the second is not told the first's plan");
+    hears_in_pane(cx, &scene, declared_on("first"));
+    assert!(ahead(cx, &scene).is_some_and(|line| line.contains("2h 10m")), "its own again");
+    assert_eq!(strips(&controls(cx, &scene)), 1);
+}
+
+#[gpui_kit::test]
+fn a_thread_that_told_nothing_of_its_account_is_told_the_limit_ahead_of_the_plan_in_use_as_before(cx: &mut TestAppContext) {
+    let store = crate::testkit::scratch::fresh("limit-ahead-undeclared");
+    let claude = crate::sessions::Product::Claude;
+    crate::accounts::add_in(&store, claude, "first", 1_790_000_000).unwrap();
+    crate::accounts::add_in(&store, claude, "second", 1_790_000_000).unwrap();
+    let _held = crate::testkit::accounts::accounts_dir_for_test(&store);
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told(100, "2h 10m"));
+    // No `Declared` is heard: a program of an older build told nothing of its account, and the plan in use is the one that it is taken to be on, whichever account is in use.
+    let scene = new_thread(cx, "limit-ahead-undeclared", "Claude Code", &THREE, false);
+    assert!(ahead(cx, &scene).is_some(), "the first account is in use");
+    crate::accounts::use_profile_in(&store, claude, "second", 1_790_000_000).unwrap();
+    assert!(ahead(cx, &scene).is_some(), "the second is");
 }

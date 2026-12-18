@@ -1,7 +1,7 @@
 //! The limit that is known before the first message (`b2853`, his A1011b): a NEW Thread of an agent whose plan is full says so, in ONE quiet line over the field with the button of an
 //! agent that is ready, before the person has written a word.
 //!
-//! The agent tells how much of its plan is used (`limits::said_for`: only Claude Code and Codex do), and a window of it that is full and has not reset is a limit that the first
+//! The agent tells how much of its plan is used (`limits::said_on`: only Claude Code and Codex do), and a window of it that is full and has not reset is a limit that the first
 //! message would run into: the turn would fail and the failure line would say `Plan limit reached. Try again in 2h 10m` with `Continue with Codex` beside it
 //! (`cards::failure_ways`). A person who opens a Thread of an agent that is out finds that out after writing. So the same line, in the same words and with the same button, is
 //! over the field of the empty Thread: nothing here has a second set of words (`chat_states::words::limit` writes both) and the press is the failure line's (`ChatEvent::PickAgent`,
@@ -48,11 +48,13 @@ impl ChatView {
         if !self.agent_is_here() || !self.states.read(cx).plain_fresh(cx) {
             return None;
         }
-        let who = self.terminal.read(cx).chat()?.who.clone();
+        let log = self.terminal.read(cx).chat()?;
+        let who = log.who.clone();
         if !limits::tells_plan_usage(&who) {
             return None;
         }
-        let said = limits::said_for(&who)?;
+        // What the agent told is of the account in use: a Thread that runs on another has not told its own, and is told no limit ahead (`limits::said_on`).
+        let said = limits::said_on(&who, log.account_told())?;
         if !continue_with::is_full(Some(&said)) {
             return None;
         }

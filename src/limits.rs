@@ -1100,7 +1100,6 @@ impl Feed {
     }
 
     /// What the feed holds of the agent `who`, when it is of the account that a Thread runs on (`feed_is_of`).
-    #[cfg(not(test))]
     fn reading_on(&self, who: &str, account: Option<&str>) -> Option<Limits> {
         self.logins.is_on(who, account).then(|| self.shown.of(who).cloned()).flatten()
     }
@@ -1265,6 +1264,16 @@ pub fn said_for(name: &str) -> Option<Said> {
     let shown = shown();
     let told = shown.of(name)?;
     said_by(told, clock().0, offset_at)
+}
+
+/// As `said_for`, for the Thread that runs on `account` (`feed_is_of`): what the agent told of the account in use where the Thread is on it, and nothing where it is on another (not known, and not a
+/// reading of zero). What a test says that the agent told (`told_in_test`) is the account in use's, as what the feed holds is.
+pub fn said_on(name: &str, account: Option<&str>) -> Option<Said> {
+    #[cfg(all(test, feature = "offscreen"))]
+    if let Some(said) = told_in_test_for(name) {
+        return feed_is_of(name, account).then_some(said);
+    }
+    said_by(&shown_on(name, account)?, clock().0, offset_at)
 }
 
 #[cfg(all(test, feature = "offscreen"))]

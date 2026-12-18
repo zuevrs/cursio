@@ -34,7 +34,7 @@ pub(super) struct Standing<'a> {
     /// How the agent of the Thread stands where this line is the one place that says it (`at_hand::kind_of` and `Here::thread_says`): none where it has no plan to read on this computer, where the Thread is
     /// on another computer, where the tab list has a line of numbers for it in this frame (the window knows: `Workspace::limits_here`), or where it has told nothing and is not on.
     pub kind: Option<Kind>,
-    /// What the agent told of its windows on this computer (`limits::said_for`).
+    /// What the agent told of its windows on this computer, for the account that the Thread runs on (`limits::said_on`).
     pub said: Option<&'a Said>,
     /// The chip of the bar says how much of the plan is left (`calm::plan`), and opens the same card.
     pub chip_in_bar: bool,

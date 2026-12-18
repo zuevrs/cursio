@@ -221,11 +221,13 @@ impl ChatView {
             _ => Level::Unknown,
         };
         let rights = Rights { mode: log.and_then(mode_of).unwrap_or_default().to_string(), level: level_word(level).to_string() };
-        let plan = log.and_then(|log| crate::limits::shown().of(&log.who).cloned());
+        // What the agent told is of the account in use: a Thread that runs on another has no plan of its own told, so no reset is offered, set for or waited on from the other's (`limits::shown_on`).
+        let plan = log.and_then(|log| crate::limits::shown_on(&log.who, log.account_told()));
         Now { who, model: log.map(model_of).unwrap_or_default(), rights, facts, plan }
     }
 
-    /// The reset of a window of the plan that the agent told for the account in use, which a message may be set for: none where it tells none, or where the Thread is not one that has a plan told.
+    /// The reset of a window of the plan that the agent told for the account that the Thread runs on, which a message may be set for: none where it tells none, where the Thread is not one that has a plan
+    /// told, or where it runs on another account than the one in use.
     pub(crate) fn later_reset(&self, now: i64, cx: &App) -> Option<(Which, i64)> {
         let plan = self.later_now(cx).plan?;
         send_later::reset_offer(&plan, now)

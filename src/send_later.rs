@@ -7,7 +7,7 @@
 //! What is promised, and where each part is held:
 //!
 //! - The moment is chosen as a date and a time on a clock (`choose`: the zone is the computer's and the answer is shown in it, with what the clock does that night where it skips or repeats the
-//!   hour), or as the reset of a window of the plan of the account in use, only where the agent has told when it resets (`Basis::Reset`, `Fault::NoReset`: a reset is never made up).
+//!   hour), or as the reset of a window of the plan of the account that the Thread runs on, only where the agent has told when it resets (`Basis::Reset`, `Fault::NoReset`: a reset is never made up).
 //! - What is kept is the exact recipient (`Who`), the model, the rights it had (`Rights`), the files with what tells each from another at its path (`KeptFile`) and the moment. Never a secret,
 //!   a token, the environment or what a file holds.
 //! - At the moment the window asks again (`verdict`): the Thread is the one it was written in, the model and the rights are what they were, the files are as they were, nothing stops the words
@@ -80,7 +80,7 @@ impl Which {
 pub enum Basis {
     /// A date and a time on the clock of a zone (its name, as the computer called it then).
     Clock { zone: String },
-    /// The reset of a window of the plan of the account that was in use, as the agent told it (`at`); the message waits `AFTER_RESET` seconds after it.
+    /// The reset of a window of the plan of the account that the Thread ran on, as the agent told it (`at`); the message waits `AFTER_RESET` seconds after it.
     Reset { which: Which, account: String, at: Unix },
 }
 
@@ -350,7 +350,7 @@ fn instant_of(zone: &Zone, wall: i64) -> (Unix, Option<Note>) {
 }
 
 /// The moment that the words say, as of `now`, on the clock of `zone`. The forms, in any case: `18:40` (the next time the clock says it), `today 18:40`, `tomorrow 09:00`, `2026-12-18 09:00`,
-/// `in 30m`, `in 1h 30m` (also `in 2d`), and `reset` or `reset week` (the reset of a window of the plan that `reset_offer` finds in `plan`, which is the reading of the account that is in use now
+/// `in 30m`, `in 1h 30m` (also `in 2d`), and `reset` or `reset week` (the reset of a window of the plan that `reset_offer` finds in `plan`, which is the reading of the account that the Thread runs on
 /// and `account` the name of it). The Russian words for today, tomorrow, in and reset are read as the English ones. A moment must be `LEAST_AHEAD` seconds ahead at least and `MOST_AHEAD` at most.
 pub fn choose(words: &str, now: Unix, zone: &Zone, plan: Option<&Limits>, account: &str) -> Result<Chosen, Fault> {
     let lowered = words.trim().to_lowercase();
@@ -423,7 +423,7 @@ pub struct Look<'a> {
     pub model: &'a str,
     pub rights: &'a Rights,
     pub facts: Facts,
-    /// What the agent last told of the plan of the account that is in use now: none where it tells nothing of the plan (or nothing of this account).
+    /// What the agent last told of the plan of the account that the Thread runs on: none where it tells nothing of the plan, or where the Thread is on another account than the one it told of.
     pub plan: Option<&'a Limits>,
 }
 

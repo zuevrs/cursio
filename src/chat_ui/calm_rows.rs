@@ -95,11 +95,12 @@ impl ChatView {
         // How much of the plan is left, where the agent has told (what the rail and the card read last: nothing is read for this) and is
         // on this computer, whose limits those are.
         let left = if ready && self.local && self.machine.is_none() {
-            let shown = crate::limits::shown();
-            let told = shown.of(&who);
-            let updated = told.and_then(|told| crate::controls::limits_card::updated_words(told.seen_at, crate::limits::now()));
-            let plan = told.and_then(|told| told.plan.clone());
-            left_chip(crate::limits::said_for(&who).as_ref()).map(|chip| LeftChip { who: who.clone(), updated, plan, ..chip })
+            // What the agent told is of the account in use: a Thread that runs on another has no plan of its own told, and has no chip and no line for it, not the other account's numbers.
+            let account = log.and_then(|log| log.account_told());
+            let told = crate::limits::shown_on(&who, account);
+            let updated = told.as_ref().and_then(|told| crate::controls::limits_card::updated_words(told.seen_at, crate::limits::now()));
+            let plan = told.as_ref().and_then(|told| told.plan.clone());
+            left_chip(crate::limits::said_on(&who, account).as_ref()).map(|chip| LeftChip { who: who.clone(), updated, plan, ..chip })
         } else {
             None
         };

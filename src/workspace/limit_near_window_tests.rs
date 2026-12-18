@@ -148,7 +148,7 @@ fn only_a_thread_in_front_at_rest_of_the_agent_whose_plan_it_is_is_told(cx: &mut
 }
 
 /// What the run of a Claude Code Thread tells at its start when it was begun on the account `account` of a store: the name of its folder, and nothing else of it.
-fn declared_on(account: &str) -> Event {
+pub(super) fn declared_on(account: &str) -> Event {
     use crate::vendors::session_actions::{Route, Said};
     let mut said = Said::starting(1, "claude", Route::Acp);
     said.on_account(Some(&std::path::Path::new("/store/claude").join(account)), true);

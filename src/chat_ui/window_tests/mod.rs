@@ -715,6 +715,8 @@ mod model_line;
 mod leaving_card;
 // `Resume at 18:40` on the limit line (b2064): the Thread's side, with the window's answer given by a stand-in.
 mod resume_at_line;
+// What the agent told of its plan is the account in use's: a Thread that runs on another has no chip, no line and no reset of it (`limits::shown_on`).
+mod thread_account_plan;
 // The last row of a Thread has air over the strip docked on the field, the line of finished tasks too (his A984f).
 mod last_row_air;
 // A card that ends the Thread is not behind that strip (b2254, b2222, b2317).

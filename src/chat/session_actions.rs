@@ -41,6 +41,12 @@ impl ChatLog {
         self.declared.as_ref().is_some_and(|said| said.account_moved_by(now))
     }
 
+    /// The account that the run of this Thread was begun on, as the program told it (`Said::account`: the name of the folder of its profile, empty for the person's own login), for what an agent told of
+    /// its limits to be taken as this Thread's only where it is of that account (`limits::shown_on`, `said_on`). None for a program that told nothing of it, which is taken to be on the account in use.
+    pub fn account_told(&self) -> Option<&str> {
+        self.declared.as_ref().map(|said| said.account.as_str())
+    }
+
     /// What waits for an answer: a permission with what it offers, a question, a plan.
     fn pending(&self) -> Pending {
         let Some(ask) = self.asked() else { return Pending::Nothing };
