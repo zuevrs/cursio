@@ -111,7 +111,6 @@ pub enum Reason {
 }
 
 impl Reason {
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn words(self) -> &'static str {
         match self {
             Reason::Stopped => "it was stopped",

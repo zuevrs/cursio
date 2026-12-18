@@ -113,8 +113,12 @@ fn land(refused: Refused, task: Option<OperationId>) -> Launched {
         Refused::Unproven(_) => Launched::Unproven { task, why: words },
         // A start never says these: they are what a message to a task's Thread, a stop or an answer says. They are named so that a refusal that
         // is added later is decided here; a delivery that cannot be told is never sent again, and the rest is a trouble to look at.
-        Refused::SendUnproven(_) | Refused::StopUnproven(_) | Refused::AnswerUnproven(_) => Launched::Unproven { task, why: words },
-        Refused::NoThread | Refused::Unasked | Refused::NotSent(_) | Refused::NotStopped(_) | Refused::NotATasksThread | Refused::NotAnswered(_) => {
+        Refused::StopUnproven(_) => Launched::Unproven { task, why: words },
+        #[cfg(any(test, not(feature = "gui")))]
+        Refused::SendUnproven(_) | Refused::AnswerUnproven(_) => Launched::Unproven { task, why: words },
+        Refused::NotStopped(_) | Refused::NotATasksThread => Launched::Refused(Barred::Trouble(words)),
+        #[cfg(any(test, not(feature = "gui")))]
+        Refused::NoThread | Refused::Unasked | Refused::NotSent(_) | Refused::NotAnswered(_) => {
             Launched::Refused(Barred::Trouble(words))
         }
     }
