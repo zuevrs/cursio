@@ -83,6 +83,9 @@ mod loading_bar_tests;
 // `Ask agent` on the page that did not load.
 #[cfg(all(test, feature = "offscreen"))]
 mod failure_ask_tests;
+// The address of the page in each text that the Browser makes for an agent: told without what only the person should hold.
+#[cfg(all(test, feature = "offscreen"))]
+mod handoff_address_tests;
 // Shift with the reload key: the page again from the server.
 #[cfg(all(test, feature = "offscreen"))]
 mod hard_reload_tests;
@@ -739,6 +742,8 @@ pub(super) fn format_console_errors_for_agent(url: &str, title: &str, errors: &[
     let kept = &errors[start..];
     let count = kept.len();
     let noun = if count == 1 { "1 error" } else { &format!("{count} errors") };
+    // The address goes to an agent as every address of the browser does: without its sign-in, its tokens or the query of its route.
+    let url = browser::annotate::safe_url(url);
     let place = match (title.trim().is_empty(), url.trim().is_empty()) {
         (false, false) => format!(" on \"{}\" ({})", title.trim(), url.trim()),
         (true, false) => format!(" on {}", url.trim()),

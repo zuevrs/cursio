@@ -114,8 +114,10 @@ pub(super) fn keep(image: &RenderImage, crop: Crop) -> Result<(PathBuf, (u32, u3
     Ok((path, (crop.2, crop.3)))
 }
 
-/// What the page is called in the message: its title and its address, as far as there are both.
+/// What the page is called in the message: its title and its address, as far as there are both. The address goes to an agent as every address of the
+/// browser does: without its sign-in, its tokens or the query of its route.
 fn page_words(url: &str, title: &str) -> String {
+    let url = crate::browser::annotate::safe_url(url);
     match (title.trim().is_empty(), url.trim().is_empty()) {
         (false, false) => format!("\"{}\" ({})", title.trim(), url.trim()),
         (true, false) => url.trim().to_string(),

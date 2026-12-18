@@ -86,6 +86,9 @@ mod hard_reload_line_tests;
 // A page that did not load says what to try, under the reason.
 #[cfg(all(test, feature = "offscreen"))]
 mod failed_next_step_tests;
+// `Ask agent` with several pages open: the question is about the page in front as its failure stands, and its address is told without what is private.
+#[cfg(all(test, feature = "offscreen"))]
+mod failure_pages_tests;
 // A restart keeps the person's open pages.
 #[cfg(all(test, feature = "offscreen"))]
 mod restart_pages_tests;

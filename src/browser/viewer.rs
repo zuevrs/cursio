@@ -584,7 +584,8 @@ pub fn format_inspected_element(value: &Value, x: f64, y: f64, page_url: &str) -
         .map(bound_html)
         .unwrap_or_default();
 
-    let url = squash(page_url);
+    // The address goes to an agent as every address of the browser does: without its sign-in, its tokens or the query of its route.
+    let url = annotate::safe_url(page_url);
     let mut out = if url.is_empty() {
         format!("Inspected element at ({x:.0}, {y:.0}):\n")
     } else {

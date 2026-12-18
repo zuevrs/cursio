@@ -21,6 +21,9 @@ use serde_json::{Value, json};
 
 #[cfg(test)]
 mod tests;
+// The address that goes to an agent, in every shape that the Browser hands over.
+#[cfg(test)]
+mod address_tests;
 
 // ---- the limits ----------------------------------------------------------------------------------------------------------------
 
@@ -367,25 +370,46 @@ pub fn safe_url(raw: &str) -> String {
     }
     if let Some(fragment) = fragment {
         out.push('#');
-        if fragment.contains('=') {
-            out.push_str(&pairs(&fragment));
-        } else if opaque(&fragment) {
-            out.push_str(GAP);
-        } else {
-            out.push_str(&shorten(&fragment, 60));
-        }
+        out.push_str(&fragment_words(&fragment));
     }
     shorten(&out, MOST_URL)
 }
 
-/// The address without the name and word that may stand before its host.
+/// The address without the name and word that may stand before its host. A browser reads `https:///name:word@host/` as it reads
+/// `https://name:word@host/`, so slashes beyond the two are no part of the host.
 fn without_sign_in(base: &str) -> String {
     let Some(at) = base.find("//").filter(|at| *at == 0 || base[..*at].ends_with(':')) else { return base.to_string() };
     let (head, rest) = base.split_at(at + 2);
+    let more = rest.len() - rest.trim_start_matches(['/', '\\']).len();
+    let (extra, rest) = rest.split_at(more);
     let end = rest.find('/').unwrap_or(rest.len());
     let (authority, tail) = rest.split_at(end);
     let host = authority.rsplit('@').next().unwrap_or(authority);
-    format!("{head}{host}{tail}")
+    format!("{head}{extra}{host}{tail}")
+}
+
+/// What is kept of a fragment: the fields of one that is made of them (`#access_token=a&state=b`), the query that a page which keeps
+/// its route there has after the route (`#/callback?code=a`, read as a query is), and else its words, unless they are opaque.
+fn fragment_words(fragment: &str) -> String {
+    match fragment.split_once('?') {
+        Some((route, query)) if !route.contains('=') => format!("{}?{}", value_words(route), pairs(query)),
+        _ if fragment.contains('=') => pairs(fragment),
+        _ if opaque(fragment) => GAP.to_string(),
+        _ => value_words(fragment),
+    }
+}
+
+/// A value of a field, or the words of a fragment: an address that stands in them (`next=https://host/cb?code=a`, or a path with a
+/// query of its own: a redirect) is made safe as every address is, and the rest is cut to a line.
+fn value_words(value: &str) -> String {
+    if value.contains("://") || value.contains('?') { shorten(&safe_url(value), 60) } else { shorten(value, 60) }
+}
+
+/// Whether a field of a query or of a fragment is named like what only one person should hold. The address is cut to `MOST_URL * 4`
+/// characters before it is read, so the name is read whole here, and not by its first 64 characters as the name of an attribute is.
+fn secret_field(key: &str) -> bool {
+    let lower = key.to_ascii_lowercase();
+    secret_key(key) || SECRET_WORDS.iter().any(|word| lower.contains(word))
 }
 
 /// The fields of a query or of a fragment, each with its value made safe.
@@ -394,9 +418,9 @@ fn pairs(fields: &str) -> String {
         .split(['&', ';'])
         .take(32)
         .map(|field| match field.split_once('=') {
-            Some((key, value)) if secret_key(key) || opaque(value) => format!("{}={GAP}", shorten(key, 40)),
-            Some((key, value)) => format!("{}={}", shorten(key, 40), shorten(value, 60)),
-            None => shorten(field, 60),
+            Some((key, value)) if secret_field(key) || opaque(value) => format!("{}={GAP}", shorten(key, 40)),
+            Some((key, value)) => format!("{}={}", shorten(key, 40), value_words(value)),
+            None => value_words(field),
         })
         .collect::<Vec<_>>()
         .join("&")

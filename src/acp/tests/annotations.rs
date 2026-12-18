@@ -156,3 +156,39 @@ fn a_file_that_is_not_an_element_or_has_grown_is_not_told_as_one_and_twenty_five
         let _ = std::fs::remove_file(file);
     }
 }
+
+#[test]
+#[cfg(unix)]
+fn the_address_of_a_page_goes_to_the_agent_without_a_sign_in_a_token_or_a_route_query_whoever_wrote_the_chip() {
+    const URL: &str = "https://name:PRIVATE-MARKER-1@host.invalid/app?page=2&code=PRIVATE-MARKER-2#/callback?state=PRIVATE-MARKER-3";
+    const TITLE: &str = "Sign in https://host.invalid/app?token=PRIVATE-MARKER-4";
+    const TOLD_PAGE: &str = "Page: Sign in https://host.invalid/app?token=\u{2026} (https://host.invalid/app?page=2&code=\u{2026}#/callback?state=\u{2026})";
+    // One chip as the window made it, and one written by hand to a chip's name: what an older build kept of the address, or what someone edited.
+    let mut picked = element(1, "<b>x</b>");
+    picked.url = URL.to_string();
+    picked.title = TITLE.to_string();
+    let made = chip(&picked);
+    let by_hand = folder().join(format!("annotation-eeee{:08x}.json", std::process::id()));
+    std::fs::write(&by_hand, format!(r#"{{"n":2,"element":"div#card-2.plan","url":"{URL}","title":"{TITLE}"}}"#)).unwrap();
+    let by_hand = by_hand.to_string_lossy().into_owned();
+    // The person's own words are theirs, with an address of their own in them.
+    let own = "why does https://host.invalid/app?token=OWN-WORDS-1 not load?";
+    let mut talk = up_taking(false);
+    talk.says(chat::Input::Say { text: own.into(), files: vec![made.clone(), by_hand.clone()] });
+    let sent = prompts(&talk);
+    assert_eq!(sent.len(), 1, "{:?}", talk.sent);
+    let told = sent[0].to_string();
+    assert!(!told.contains("PRIVATE-MARKER"), "nothing private of the address is in what the agent is told: {told}");
+    let blocks = sent[0].as_array().expect("blocks");
+    assert_eq!(text_of(&blocks[0]), own, "the person's words are not touched, nor is the address in them");
+    let data = text_of(&blocks[1]);
+    assert_eq!(data.matches(TOLD_PAGE).count(), 2, "each of the two says the page as every address of the browser is said: {data}");
+    // The message is sent again from the files that the field kept (a draft that came back): the agent is told the same, and the address is no more than it was.
+    prompt_ends(&mut talk);
+    talk.says(chat::Input::Say { text: own.into(), files: vec![made.clone(), by_hand.clone()] });
+    let sent = prompts(&talk);
+    assert_eq!(sent.len(), 2, "{:?}", talk.sent);
+    assert!(!sent[1].to_string().contains("PRIVATE-MARKER"), "{}", sent[1]);
+    assert_eq!(text_of(&sent[1].as_array().expect("blocks")[1]), data, "the block is the one that it was");
+    let _ = (std::fs::remove_file(&made), std::fs::remove_file(&by_hand));
+}
