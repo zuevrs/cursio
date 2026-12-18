@@ -527,14 +527,14 @@ impl Action {
     }
 
     /// Whether everything is still selected after the action, if it was or was not before it. A bare delete in a later
-    /// request is held against this, for it would empty what the first selected. What is done to the element (a press, a
-    /// click, text typed over the selection) may take the selection away, and keys that remove it do. A key that only
-    /// moves the cursor is not taken to end it, and neither is a scroll: a question that was not needed costs a press,
-    /// and one that was left out costs the text.
+    /// request is held against this, for it would empty what the first selected. Only keys that remove it end it. A
+    /// press, a click or text typed is aimed at the element that the request names, which is the agent's word and not
+    /// where the keys of the select-all went (they go to whatever has the keyboard), so what it did to one element is
+    /// not taken to have undone the selection of another. A key that only moves the cursor is not taken to end it, and
+    /// neither is a scroll: a question that was not needed costs a press, and one that was left out costs the text.
     fn leaves_everything_selected(&self, selected: bool) -> bool {
         match self {
-            Action::Press | Action::Click | Action::Type { .. } => false,
-            Action::Scroll { .. } => selected,
+            Action::Press | Action::Click | Action::Type { .. } | Action::Scroll { .. } => selected,
             Action::Key { keys } => {
                 let mut all = selected;
                 for key in keys {
@@ -1192,9 +1192,9 @@ pub(crate) struct Guard {
     retired: VecDeque<Retired>,
     /// The Threads and the runs of apps that something was done in, the oldest first.
     acted: VecDeque<(String, String)>,
-    /// The window (and the run of its app) where everything was selected by keys and nothing was done since that could
-    /// have changed what is selected: a delete there, in a request of its own, empties what was selected, so it asks as
-    /// a delete does. It outlives a lease, for the selection is the window's and not the lease's.
+    /// The window (and the run of its app) where everything was selected by keys and no key has removed it since: a
+    /// delete there, in a request of its own, empties what was selected, so it asks as a delete does. It outlives a
+    /// lease, for the selection is the window's and not the lease's.
     selected_all: Option<(String, String)>,
     /// When Escape was last pressed, if the press can still be the first of two.
     last_escape: Option<Millis>,

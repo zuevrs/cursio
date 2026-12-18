@@ -118,23 +118,27 @@ fn the_yes_to_the_delete_empties_the_field_once_and_the_next_delete_is_text_agai
 }
 
 #[test]
-fn what_is_done_between_takes_the_selection_away_only_where_it_could_have_been_moved() {
+fn nothing_that_is_done_between_takes_the_selection_away_but_the_keys_that_remove_it() {
+    // The element that a request names is the agent's word, and keys go to whatever has the keyboard: a click or typed text aimed at the element of
+    // the select-all, or at another one, is no proof that the selection is gone, and a delete that follows asks.
     let between = [
-        ("a click", json!("click"), false),
-        ("a press", json!("press"), false),
-        ("text typed over it", json!({ "kind": "type", "text": "x" }), false),
-        ("a scroll", json!({ "kind": "scroll", "lines": 3 }), true),
-        ("a key that moves the cursor", keys(&["left"]), true),
-        ("a key that shrinks the selection", keys(&["shift-left"]), true),
-        ("a copy", keys(&["cmd-c"]), true),
-        ("a second select-all", keys(&["cmd-a"]), true),
+        ("a click", json!("click")),
+        ("a press", json!("press")),
+        ("text typed", json!({ "kind": "type", "text": "x" })),
+        ("a scroll", json!({ "kind": "scroll", "lines": 3 })),
+        ("a key that moves the cursor", keys(&["left"])),
+        ("a key that shrinks the selection", keys(&["shift-left"])),
+        ("a copy", keys(&["cmd-c"])),
+        ("a second select-all", keys(&["cmd-a"])),
     ];
-    for (what, action, still) in between {
-        let mut guard = held_long();
-        done(&mut guard, &doing(Op::Act, keys(&["cmd-a"])), NOW + 1);
-        done(&mut guard, &doing(Op::Act, action), NOW + 2);
-        let delete = doing(Op::Act, keys(&["backspace"]));
-        assert_eq!(asks(&mut guard, &delete, &facts(), NOW + 3), still, "after {what}");
+    for (what, action) in between {
+        for aimed_at in ["ref-3", "ref-9"] {
+            let mut guard = held_long();
+            done(&mut guard, &doing(Op::Act, keys(&["cmd-a"])), NOW + 1);
+            done(&mut guard, &with(doing(Op::Act, action.clone()), "selector", json!(aimed_at)), NOW + 2);
+            let delete = doing(Op::Act, keys(&["backspace"]));
+            assert!(asks(&mut guard, &delete, &facts(), NOW + 3), "after {what} aimed at {aimed_at}");
+        }
     }
 }
 
