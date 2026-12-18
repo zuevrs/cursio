@@ -14,7 +14,7 @@
 
 use super::send_ways::{ways, SendAs, SendFacts};
 use super::*;
-use crate::reply_group::{self, Added, Block, Problem, Stand, Takes, Way, Why};
+use crate::reply_group::{self, Added, Block, Problem, Stand, Takes, Told, Way, Why};
 use crate::send_policy::{self, KeptFile, Origin, Who};
 use crate::session::Attempt;
 use crate::voice::turns::{verdict_by, Delivery, Refusal};
@@ -74,6 +74,18 @@ impl ChatView {
     /// The Thread as a message is bound to it (the Computer, Folder, agent, account and conversation): the list is made of it, and the last moment before a word is said is asked against it.
     pub(crate) fn reply_who(&self, cx: &App) -> Who {
         self.who_now(cx)
+    }
+
+    /// What the Thread's rows say of the messages of the person's, told apart: how many have had their turn and how many wait for it. The sheet asks it to say whether a reply that the Thread shows
+    /// waits for its turn or has had it. None while the rows are not to be read.
+    pub(crate) fn reply_told(&self, cx: &App) -> Option<Told> {
+        self.told_now(cx)
+    }
+
+    /// Where this Thread will show the message of `attempt` among the messages of the person's, as its book counts it (`Sends::place_of`). The sheet asks it right after the hand-over, while the
+    /// book still holds the message as open: with `reply_told` it tells a message that waits from one that has had its turn, after the book has let go of it.
+    pub(crate) fn reply_place(&self, attempt: Attempt, cx: &App) -> Option<usize> {
+        self.terminal.read(cx).sends().place_of(attempt, &self.who_now(cx))
     }
 
     /// The agent of the Thread by its name, for the list. A Thread with no agent yet has none to say.

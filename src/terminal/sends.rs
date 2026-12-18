@@ -353,6 +353,24 @@ impl Sends {
         Some((found.trace.standing, found.trace.id.clone()))
     }
 
+    /// Where the Thread will show the message of `attempt` among the messages of the person's that it shows, counted as `reconcile` counts them (`send_policy::places`): after what the Thread
+    /// showed when the message was handed over, and after every open message of this Thread that was handed over before it. A window that says what became of a message that it handed over
+    /// asks it right after, while the message is open; with the Thread's own count of what has had its turn, that tells a message that waits from one that has had its turn. None where the
+    /// book holds nothing of it, or holds it as one that has no row to come.
+    pub(crate) fn place_of(&self, attempt: Attempt, now: &Who) -> Option<usize> {
+        let mut order: Vec<((bool, u64), Attempt, Pending)> = self
+            .kept
+            .iter()
+            .chain(self.accepted.iter())
+            .filter(|sent| sent.is_of(now))
+            .map(|sent| (sent.order(), sent.attempt, Pending { standing: sent.trace.standing, rows_before: sent.trace.rows_before }))
+            .collect();
+        order.sort_by_key(|(place, ..)| *place);
+        let at = order.iter().position(|(_, each, _)| *each == attempt)?;
+        let pending: Vec<Pending> = order.iter().map(|(.., pending)| *pending).collect();
+        send_policy::places(&pending)[at]
+    }
+
     /// What is open, as the file keeps it, in the order that it was handed over in.
     pub(crate) fn records(&self) -> Vec<Kept> {
         let mut all: Vec<&Sent> = self.kept.iter().chain(self.accepted.iter()).collect();
@@ -586,6 +604,32 @@ mod tests {
         assert_eq!(book.accepted_len(), 1, "one row is one message's");
         assert!(book.reconcile(Shown { users: 4, ended: 0 }, &Who::default()));
         assert_eq!(book.accepted_len(), 0);
+    }
+
+    #[test]
+    fn a_message_is_placed_after_what_the_thread_showed_and_after_the_open_messages_before_it() {
+        let mut book = Sends::default();
+        let (first, second, never_left, third) = (Attempt::next(), Attempt::next(), Attempt::next(), Attempt::next());
+        for attempt in [first, second, never_left] {
+            book.follow(at_rows(attempt, "words", 5));
+        }
+        // The server read the first two, and the third never left, so it has no row to come.
+        book.settle(first, Outcome::Heard);
+        book.settle(second, Outcome::Heard);
+        book.settle(never_left, Outcome::NotSent);
+        book.follow(at_rows(third, "words", 5));
+        let now = Who::default();
+        assert_eq!(book.place_of(first, &now), Some(6));
+        assert_eq!(book.place_of(second, &now), Some(7), "behind the message before it, whatever the Thread showed when it was handed over");
+        assert_eq!(book.place_of(never_left, &now), None);
+        assert_eq!(book.place_of(third, &now), Some(8), "a message that never left takes no row");
+        assert_eq!(book.place_of(Attempt::next(), &now), None, "a message that is not in the book has none");
+        // The Thread shows the first row: that message leaves the book and has no row to come.
+        assert!(book.reconcile(Shown { users: 6, ended: 5 }, &now));
+        assert_eq!(book.place_of(first, &now), None);
+        // A message that was said in another Thread is not counted against this one.
+        let other = Who { project: "/other".into(), ..Who::default() };
+        assert_eq!(book.place_of(second, &other), None);
     }
 
     fn earlier(id: &str, standing: Standing, rows_before: usize) -> Kept {

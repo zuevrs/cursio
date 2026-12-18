@@ -115,23 +115,34 @@ pub struct Pending {
     pub rows_before: usize,
 }
 
+/// The row that each of `pending` (oldest first) brings to the Thread, counted among the messages of the person's that it shows (`Shown::users`): none for a message that has no row to come (it
+/// never left, or the Thread shows it already). The agent takes messages up in the order that the line carried them, so the row of a message is the one after what the Thread showed when the
+/// message was handed over, and after the row of the open message before it. A message that waits for its turn has its row all the same: this says where a message stands among the rows, and
+/// the Thread's count of the rows that have had their turn says whether that row is one of them.
+pub fn places(pending: &[Pending]) -> Vec<Option<usize>> {
+    let mut last = 0usize;
+    pending
+        .iter()
+        .map(|each| {
+            each.standing.is_open().then(|| {
+                last = each.rows_before.max(last) + 1;
+                last
+            })
+        })
+        .collect()
+}
+
 /// The standing of each of `pending` (oldest first) once the Thread shows `shown`.
 ///
-/// The agent takes messages up in the order that the line carried them, so the open messages, oldest first, each have a row to come: the row after what the Thread showed when the message was
-/// handed over, and after the row of the message before it. A message whose row is shown is `Taken` (or `Finished` where a turn ended after the row). Where the Thread shows the rows of all the
-/// open messages, all of them have arrived. Where it shows only some, the first ones are taken up IF none of those is `Unknown`: an `Unknown` message and one that came after it are told apart
-/// by no count (the line broke between them, and either may be the one that arrived), so nothing is settled past it and what is left stays open, which is the side that loses no message.
-/// A message that never left (`NotSent`) has no row to come and is left as it is.
+/// The agent takes messages up in the order that the line carried them, so the open messages, oldest first, each have a row to come (`places`). A message whose row is shown is `Taken` (or
+/// `Finished` where a turn ended after the row). Where the Thread shows the rows of all the open messages, all of them have arrived. Where it shows only some, the first ones are taken up IF
+/// none of those is `Unknown`: an `Unknown` message and one that came after it are told apart by no count (the line broke between them, and either may be the one that arrived), so nothing is
+/// settled past it and what is left stays open, which is the side that loses no message. A message that never left (`NotSent`) has no row to come and is left as it is.
 pub fn settled(pending: &[Pending], shown: Shown) -> Vec<Standing> {
     let mut now: Vec<Standing> = pending.iter().map(|each| each.standing).collect();
     let open: Vec<usize> = (0..pending.len()).filter(|at| pending[*at].standing.is_open()).collect();
     // The row that each open message brings, one after the other.
-    let mut rows: Vec<usize> = Vec::with_capacity(open.len());
-    let mut last = 0usize;
-    for at in &open {
-        last = pending[*at].rows_before.max(last) + 1;
-        rows.push(last);
-    }
+    let rows: Vec<usize> = places(pending).into_iter().flatten().collect();
     let arrived = rows.iter().take_while(|row| shown.users >= **row).count();
     let found = if arrived == open.len() {
         arrived

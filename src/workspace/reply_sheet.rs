@@ -15,14 +15,15 @@
 //!
 //! WHAT IT SAYS AFTERWARDS, for each row on its own: `Sending`, `Queued` (the Thread has it behind the turn that is at work), `Received`, `Not sent` (known not to have arrived, and why), `May not have
 //! arrived` (the line broke before it was known), and `Left out`. It follows the Thread's own book of what it said (`terminal::sends`), so what the Thread's card over its field says and what the sheet says
-//! are one fact. A row that is known not to have arrived can be picked, by the person, for another try; a row that may have arrived never can: it says to look in its Thread, and a press on it goes there.
+//! are one fact; and once the Thread shows the message as a row, the count of its rows says whether the message waits for its turn (`Queued`) or has had it (`Received`). A row that is known not to have
+//! arrived can be picked, by the person, for another try; a row that may have arrived never can: it says to look in its Thread, and a press on it goes there.
 
 use super::*;
 use crate::chat_ui::{reply_file, ReplyHandover};
 use crate::controls::{self, FieldState};
 use crate::design::{self, card as anatomy, Tone};
 use crate::keymap::modes;
-use crate::reply_group::{self, Added, Block, Candidate, Declined, Delivery, Group, Ink, Phase, Row, Way, Why};
+use crate::reply_group::{self, Added, Block, Candidate, Declined, Delivery, Group, Ink, Phase, Row, Told, Way, Why};
 use crate::send_policy::{KeptFile, Standing};
 use crate::session::Attempt;
 use crate::whole_letters::WholeLetters as _;
@@ -334,7 +335,7 @@ impl Workspace {
         let Some(sheet) = self.reply.as_ref() else { return };
         let with_files = !sheet.files.is_empty();
         let sent = !sheet.writing();
-        let mut looks: Vec<(usize, Option<(reply_group::Stand, Option<Standing>)>)> = Vec::new();
+        let mut looks: Vec<(usize, Option<(reply_group::Stand, Option<Standing>, Option<Told>)>)> = Vec::new();
         for (at, row) in sheet.group.rows().iter().enumerate() {
             let pane = row.cand.pane;
             let Some(found) = self.panes.get(&pane) else {
@@ -346,17 +347,19 @@ impl Workspace {
                 (true, Some(attempt)) => found.terminal.read(cx).sends().standing_of(attempt).map(|(standing, _)| standing),
                 _ => None,
             };
-            looks.push((at, Some((stand, standing))));
+            // The book lets go of a message once the Thread shows it as a row of the person's, and a message that waits for its turn is shown as one: the Thread's rows say which it is.
+            let told = (sent && row.attempt.is_some() && standing.is_none()).then(|| self.reply_thread_of(pane, cx).and_then(|chat| chat.read(cx).reply_told(cx))).flatten();
+            looks.push((at, Some((stand, standing, told))));
         }
         let mut changed = false;
         let Some(sheet) = self.reply.as_mut() else { return };
         for (at, look) in looks {
             match look {
                 None => changed |= sheet.group.closed(at),
-                Some((stand, standing)) => {
+                Some((stand, standing, told)) => {
                     changed |= sheet.group.stands(at, stand);
                     if sent && sheet.group.row(at).is_some_and(|row| row.attempt.is_some()) {
-                        changed |= sheet.group.standing(at, standing);
+                        changed |= sheet.group.observe(at, standing, told);
                     }
                 }
             }
@@ -580,9 +583,17 @@ impl Workspace {
             .filter(|(standing, _)| *standing == Standing::NotSent)
             .map(|(_, id)| id);
         let outcome = self.reply_hand_over(&row, &words, &files, replaces.as_deref(), cx);
+        // Where the Thread will show the message, asked while its book still holds it as open: it tells a message that waits for its turn from one that has had it, once the book lets go.
+        let place = match &outcome {
+            Ok((attempt, _)) => self.reply_thread_of(row.cand.pane, cx).and_then(|chat| chat.read(cx).reply_place(*attempt, cx)),
+            Err(_) => None,
+        };
         if let Some(sheet) = self.reply.as_mut() {
             match outcome {
-                Ok((attempt, way)) => sheet.group.handed(at, attempt, way),
+                Ok((attempt, way)) => {
+                    sheet.group.handed(at, attempt, way);
+                    sheet.group.placed(at, place);
+                }
                 Err(why) => sheet.group.refused(at, why),
             }
         }

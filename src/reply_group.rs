@@ -5,8 +5,8 @@
 //!
 //! This file is the rule as plain data, with no window and no disk: who is on the list (`gather`: one row for each conversation, never one for each tab that shows it), how each Thread
 //! stands as one to be written to (`Stand`), what happened to each (`Delivery`), and what may be tried again (`Group::again`). The Thread's own send book says what became of a message
-//! (`send_policy::Standing`); this file only reads it into the four words that the sheet says (`delivery_of`). The window's side is `workspace/reply_sheet.rs` and
-//! `chat_ui/reply_say.rs`; neither holds any of these rules itself.
+//! (`send_policy::Standing`), and the counts of its rows say whether a message that it shows waits for its turn or has had it; this file only reads the two into the words that the sheet
+//! says (`delivery_seen`). The window's side is `workspace/reply_sheet.rs` and `chat_ui/reply_say.rs`; neither holds any of these rules itself.
 //!
 //! What it never does: it sends nothing, it makes no second way to say a message again (a row that did not leave is tried again by a press of the person on that row, through the same
 //! road as the first try, and a row that may have arrived is never offered one), and it never lets text stand for an answer (a Thread that is asked something is not written to).
@@ -226,15 +226,69 @@ impl Delivery {
     }
 }
 
-/// What a message of `way` that the book has at `standing` is, as the sheet says it. The server's word (`Accepted`) is all that is known of a message that waits behind a turn, and it is
-/// `Queued` until the Thread shows the message as a row of the person's, which is when the book lets go of it (`None`): from then on the agent has it as a turn.
+/// What a message of `way` that the book has at `standing` is, as the sheet says it, where the Thread's rows are not asked (`delivery_seen`). The server's word (`Accepted`) is all that is known
+/// of a message that waits behind a turn, and it is `Queued`. The book lets go of a message (`None`) once the Thread shows it as a row of the person's, but that row is also what the Thread
+/// shows for a message that waits for its turn, so the book's letting go says that the Thread has it and not that the agent has begun on it: a message that was to wait stays `Queued`
+/// until the rows say otherwise. Only the end of a turn after the row (`Finished`) says that the turn began from it.
 pub fn delivery_of(way: Way, standing: Option<Standing>) -> Delivery {
     match standing {
         Some(Standing::Sending) => Delivery::Sending,
         Some(Standing::NotSent) => Delivery::Refused(Why::NeverLeft),
         Some(Standing::Unknown) => Delivery::Unknown,
-        Some(Standing::Accepted) if way == Way::Queue => Delivery::Queued,
+        Some(Standing::Accepted | Standing::Taken) | None if way == Way::Queue => Delivery::Queued,
         Some(Standing::Accepted | Standing::Taken | Standing::Finished) | None => Delivery::Acknowledged,
+    }
+}
+
+/// What a Thread shows of the messages of the person's, as two counts that say nothing of any words (`send_policy::Shown` is the same facts the book reads, told apart).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Told {
+    /// How many have had their turn, or were taken into the one at work.
+    pub had_turn: usize,
+    /// How many wait for their turn behind the one at work. They stand after every message that has had its turn.
+    pub waiting: usize,
+}
+
+/// Where the Thread stands one message of the person's, by its place among the messages that the Thread shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seat {
+    /// It has had its turn, or was taken into the one at work.
+    Turn,
+    /// It waits for its turn behind the one at work.
+    Waiting,
+    /// The Thread shows no row that is it: nothing waits, and no turn has reached its place. It was taken out of the queue, or the rows were cut.
+    Gone,
+}
+
+impl Told {
+    /// The seat of the message whose row is the `place`th of the person's: the messages are taken up in the order they were said, so a place that is not yet had its turn is one that waits as long
+    /// as anything waits.
+    pub fn seat(self, place: usize) -> Seat {
+        if place <= self.had_turn {
+            Seat::Turn
+        } else if self.waiting > 0 {
+            Seat::Waiting
+        } else {
+            Seat::Gone
+        }
+    }
+}
+
+/// What a message of `way` is, as the sheet says it, from what the book says (`standing`) and, for a message that the book has let go of because the Thread shows it, where the Thread's rows
+/// seat it (`seat`; none where the rows cannot be read now). `was` is what the sheet said of it before.
+///
+/// The rows are counted and never read, as the book counts them: the seat is the message's place among them. A message that the rows seat in a turn is received. One that waits is queued, even
+/// where it was said to be received before (a turn that was thought to be free took it into its queue). One that has no seat has been taken out again, or the rows are cut: it may not have
+/// arrived, and the Thread, not the sheet, holds what is left of it, so it is `Unknown`, which is never offered again from here. What was known stays known where the rows cannot be read.
+pub fn delivery_seen(way: Way, standing: Option<Standing>, seat: Option<Seat>, was: &Delivery) -> Delivery {
+    let shown = matches!(standing, None | Some(Standing::Taken));
+    match seat.filter(|_| shown) {
+        Some(Seat::Turn) => Delivery::Acknowledged,
+        Some(Seat::Waiting) => Delivery::Queued,
+        Some(Seat::Gone) if *was == Delivery::Acknowledged => Delivery::Acknowledged,
+        Some(Seat::Gone) => Delivery::Unknown,
+        None if shown && *was == Delivery::Acknowledged => Delivery::Acknowledged,
+        None => delivery_of(way, standing),
     }
 }
 
@@ -348,6 +402,9 @@ pub struct Row {
     /// The try that the line follows for it, and the way it went.
     pub attempt: Option<Attempt>,
     pub way: Option<Way>,
+    /// Where the Thread will show the message of this try among the messages of the person's (`send_policy::places`), as its book had it when the message was handed over: it is what tells a
+    /// message that waits from one that has had its turn, after the book has let go of it. None where the book did not say.
+    pub place: Option<usize>,
     /// Picked for another try, by the person, on a row that is known not to have arrived.
     pub again: bool,
     /// How many times a message was handed over for this row.
@@ -465,7 +522,7 @@ impl Group {
         let rows = kept
             .into_iter()
             .zip(labels)
-            .map(|(cand, label)| Row { ticked: cand.stand.is_open(), cand, label, delivery: Delivery::Waiting, attempt: None, way: None, again: false, tries: 0 })
+            .map(|(cand, label)| Row { ticked: cand.stand.is_open(), cand, label, delivery: Delivery::Waiting, attempt: None, way: None, place: None, again: false, tries: 0 })
             .collect();
         Group { rows, merged, phase: Phase::Writing }
     }
@@ -516,12 +573,13 @@ impl Group {
     }
 
     /// The Thread of row `at` is not there any more. A message that was handed to it and not yet told of is one whose fate is not known now (the line that was to say it has gone with the
-    /// Thread), and is never said to have arrived; one that the Thread had told of stays as it was. Whether anything changed.
+    /// Thread), and so is one that waited in its queue (nothing can tell the sheet of its turn any more): neither is said to have arrived. One that the Thread had told of as a turn stays as
+    /// it was. Whether anything changed.
     pub fn closed(&mut self, at: usize) -> bool {
         let Some(row) = self.rows.get_mut(at) else { return false };
         let was = (row.cand.stand, row.delivery.clone());
         row.cand.stand = Stand::Blocked(Block::Gone);
-        if row.delivery == Delivery::Sending {
+        if matches!(row.delivery, Delivery::Sending | Delivery::Queued) {
             row.delivery = Delivery::Unknown;
         }
         was != (row.cand.stand, row.delivery.clone())
@@ -541,14 +599,23 @@ impl Group {
         Ok(ticked)
     }
 
-    /// A message was handed to the line for row `at`: it is followed from now on as `attempt`, and it goes the way `way`.
+    /// A message was handed to the line for row `at`: it is followed from now on as `attempt`, and it goes the way `way`. What the row knew of an earlier try is not the new try's: its place is
+    /// told again (`placed`), and the word starts at `Sending`.
     pub fn handed(&mut self, at: usize, attempt: Attempt, way: Way) {
         if let Some(row) = self.rows.get_mut(at) {
             row.attempt = Some(attempt);
             row.way = Some(way);
+            row.place = None;
             row.tries = row.tries.saturating_add(1);
             row.again = false;
             row.delivery = Delivery::Sending;
+        }
+    }
+
+    /// The book of the Thread says where the Thread will show the message that was just handed over for row `at`, among the messages of the person's (`send_policy::places`).
+    pub fn placed(&mut self, at: usize, place: Option<usize>) {
+        if let Some(row) = self.rows.get_mut(at) {
+            row.place = place;
         }
     }
 
@@ -556,14 +623,21 @@ impl Group {
     pub fn refused(&mut self, at: usize, why: Why) {
         if let Some(row) = self.rows.get_mut(at) {
             row.attempt = None;
+            row.place = None;
             row.again = false;
             row.delivery = Delivery::Refused(why);
         }
     }
 
-    /// What the book of the Thread says now of the message of row `at` (`None` for a message that it has let go of). Only a row that was handed over moves, and one that is refused or is
-    /// unknown for good does not move back. Whether anything changed.
+    /// What the book of the Thread says now of the message of row `at` (`None` for a message that it has let go of), without the Thread's rows (for the tests): see `observe`.
+    #[cfg(test)]
     pub fn standing(&mut self, at: usize, standing: Option<Standing>) -> bool {
+        self.observe(at, standing, None)
+    }
+
+    /// What the book of the Thread says now of the message of row `at` (`None` for a message that it has let go of), and what the Thread's rows say (`told`; none where they cannot be read
+    /// now). Only a row that was handed over moves, and one that is refused or is unknown for good does not move back. Whether anything changed.
+    pub fn observe(&mut self, at: usize, standing: Option<Standing>, told: Option<Told>) -> bool {
         let Some(row) = self.rows.get_mut(at) else { return false };
         let (Some(way), true) = (row.way, row.attempt.is_some()) else { return false };
         if matches!(row.delivery, Delivery::Waiting | Delivery::Refused(_)) {
@@ -574,7 +648,8 @@ impl Group {
         if row.delivery == Delivery::Unknown && standing.is_none() {
             return false;
         }
-        let now = delivery_of(way, standing);
+        let seat = row.place.zip(told).map(|(place, told)| told.seat(place));
+        let now = delivery_seen(way, standing, seat, &row.delivery);
         if now == row.delivery {
             return false;
         }
