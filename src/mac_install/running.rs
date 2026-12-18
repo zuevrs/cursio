@@ -71,7 +71,7 @@ fn disk_of(place: &Path) -> Option<u64> {
 }
 
 /// Whether two places are on one disk. Where a disk cannot be told (a place that is not there at all) it is not said that they are.
-fn same_disk(a: &Path, b: &Path) -> bool {
+pub(super) fn same_disk(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {
         matches!((disk_of(a), disk_of(b)), (Some(a), Some(b)) if a == b)

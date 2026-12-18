@@ -6,7 +6,7 @@ use crate::testkit::whole;
 /// A row of the history: the agent that worked in the folder is its mark.
 fn from_history(name: &str) -> Folder {
     let path = PathBuf::from(whole(&format!("/work/{name}")));
-    Folder { shown: path.to_string_lossy().into_owned(), path, name: name.to_string(), agent: Some(Product::Claude), ago: "1h ago".to_string() }
+    Folder { shown: path.to_string_lossy().into_owned(), path, name: name.to_string(), agent: Some(Product::Claude), ago: "1h ago".to_string(), editor: None }
 }
 
 fn by_hand(name: &str) -> Folder {

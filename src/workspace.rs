@@ -199,6 +199,7 @@ mod issue_chips;
 // The notes of the card of an update, picked from the changelog that the build carries (b1584).
 mod whats_new_notes;
 mod whats_new;
+mod image_launch;
 // The question about a default key that moved: one card for each move, one at a time (his b4153).
 mod moved_keys;
 // Two lines of the palette in this window's own words, `Refresh sessions` and `Copy diagnostics report`, and the ladder of steps that `Set update automation...` lists (his b4163).
@@ -450,6 +451,8 @@ mod secure_lock_tests;
 mod secure_command_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod whats_new_tests;
+#[cfg(all(test, feature = "offscreen", unix))]
+mod image_launch_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod empty_window_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]

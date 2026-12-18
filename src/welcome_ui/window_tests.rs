@@ -148,6 +148,7 @@ const LOW: (f32, f32) = (560.0, 360.0);
 mod chosen_only;
 mod keys;
 mod first_view;
+mod editors;
 mod folders;
 mod first_thread;
 mod language;

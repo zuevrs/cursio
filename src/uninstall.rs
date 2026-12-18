@@ -20,6 +20,8 @@ use crate::vendors::VendorId;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
+#[cfg(all(test, unix))]
+mod ahead_tests;
 #[cfg(test)]
 mod stays_tests;
 #[cfg(test)]
@@ -557,15 +559,19 @@ impl Disk for Looking<'_> {
     }
 }
 
+/// The folders of the PATH that the step of the link looks in. A command that is run in a pane has the folder of the panes' own link on its PATH. That link is a row of `PLACES` that stays, and the
+/// page says that this command touches none of those, so the folder is not looked in.
+fn link_path(host: &Host) -> Option<Vec<PathBuf>> {
+    host.gathered.path.as_ref().map(|dirs| dirs.iter().filter(|dir| Some(*dir) != host.pane_bin.as_ref()).cloned().collect())
+}
+
 fn the_command_link(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, String> {
     if cfg!(windows) {
         let _ = writeln!(out, "Windows has no link of Cursio's: the launcher cursio.cmd is in the folder of the program, which goes when the program is taken away.");
         return Ok(Told::Nothing);
     }
-    // A command that is run in a pane has the folder of the panes' own link on its PATH. That link is a row of `PLACES` that stays, and the page says that this command touches none
-    // of those, so the folder is not looked in.
     let gathered = &ctx.host.gathered;
-    let path: Option<Vec<PathBuf>> = gathered.path.as_ref().map(|dirs| dirs.iter().filter(|dir| Some(*dir) != ctx.host.pane_bin.as_ref()).cloned().collect());
+    let path = link_path(ctx.host);
     let know = command_link::Know { binary: gathered.binary.as_deref(), path: path.as_deref(), home: &gathered.home };
     let done = if dry { command_link::remove_some(&know, &Looking(&*ctx.host.disk)) } else { command_link::remove_some(&know, &*ctx.host.disk) };
     let gone = match done {
@@ -707,6 +713,11 @@ pub const AGENT_STEPS: usize = 4;
 /// The step of the completions, the first that is not about the agents: the only one that asks zsh where its folders are.
 const COMPLETIONS_AT: usize = AGENT_STEPS;
 
+/// The steps after the completions, by their place in `STEPS`: the link of the command, the login item and the session server. A window says what each would do under its title (`ahead`).
+pub const LINK_AT: usize = AGENT_STEPS + 1;
+pub const LOGIN_AT: usize = AGENT_STEPS + 2;
+pub const SERVER_AT: usize = AGENT_STEPS + 3;
+
 /// What one agent has of Cursio's, as each of the first four steps takes it out: its hooks (for pi and OpenCode, their extension), the `cursio` skill link, Cursio's tools on its list,
 /// and, for Claude Code, Cursio's status line. A window reads it before a take-out, to say which agents change and what comes out of each, and after it, to say which are out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -812,23 +823,72 @@ impl<'a> Runner<'a> {
     }
 }
 
+// ---- what the rest of the steps would do ----------------------------------------------------------------------------------------------
+
+/// What the steps after the agents would do on this computer, read with nothing changed, for a window to say before the press: the same facts that `--dry-run` prints as lines, but as facts,
+/// because a window says them in the person's language. The step of the completions is not here: it asks zsh where its folders are, and a plan that asked it for a line would be slow and,
+/// without the answer, would say too little; the title of the step says what it takes out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ahead {
+    /// The links of the command that would be taken away, as a person is shown a path.
+    pub links: Vec<String>,
+    pub login: Login,
+    pub server: Server,
+    /// Whether this program runs in a pane of the server, in which case the step leaves the server to the person.
+    pub in_a_pane: bool,
+}
+
+/// What the link, the login item and the server steps would do. Nothing is changed: the link is looked for on a disk that takes nothing away (`Looking`).
+pub fn ahead(host: &Host, outside: &dyn Outside) -> Ahead {
+    let gathered = &host.gathered;
+    let links = if cfg!(windows) {
+        Vec::new()
+    } else {
+        let path = link_path(host);
+        let know = command_link::Know { binary: gathered.binary.as_deref(), path: path.as_deref(), home: &gathered.home };
+        command_link::remove_some(&know, &Looking(&*host.disk)).unwrap_or_default().iter().map(|link| command_link::shown(link, Some(host.home()))).collect()
+    };
+    Ahead { links, login: outside.login_item(), server: outside.server(), in_a_pane: outside.in_a_pane() }
+}
+
 // ---- what stays ----------------------------------------------------------------------------------------------------------------------
 
 /// How much a folder holds. A walk stops after this many entries, so that a folder of a million small files does not hold the command for minutes.
 const MOST_ENTRIES: usize = 250_000;
 
-/// The size of a folder: the bytes of its files, links not followed, and whether that is all of it (false where the walk stopped after `most` entries and there was more).
+/// The size of a folder: the bytes of its files, links not followed, and whether that is all of it (false where the walk stopped after `most` entries and there was more, or where a folder
+/// or a file in it is there and could not be read: what is behind it was not seen, and a size that left it out would say less than is there). A folder that is not there holds nothing.
 fn measure(folder: &Path, most: usize) -> (u64, bool) {
-    let (mut bytes, mut seen) = (0u64, 0usize);
+    use std::io::ErrorKind::NotFound;
+    let (mut bytes, mut seen, mut whole) = (0u64, 0usize, true);
     let mut todo = vec![folder.to_path_buf()];
     while let Some(dir) = todo.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == NotFound => continue,
+            Err(_) => {
+                whole = false;
+                continue;
+            }
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                whole = false;
+                continue;
+            };
             seen += 1;
             if seen > most {
                 return (bytes, false);
             }
-            let Ok(meta) = entry.metadata() else { continue };
+            let meta = match entry.metadata() {
+                Ok(meta) => meta,
+                // A file that went between the listing and the question is not there.
+                Err(error) if error.kind() == NotFound => continue,
+                Err(_) => {
+                    whole = false;
+                    continue;
+                }
+            };
             if meta.is_dir() {
                 todo.push(entry.path());
             } else {
@@ -836,19 +896,26 @@ fn measure(folder: &Path, most: usize) -> (u64, bool) {
             }
         }
     }
-    (bytes, true)
+    (bytes, whole)
 }
 
-/// The size of a folder as it is said beside its name. `size_words` is the ladder of `figures` that Storage reads the same bytes by: the window's own, or the English one for the line that the command prints.
-fn folder_size_words(folder: &Path, size_words: fn(u64) -> String) -> String {
-    size_said(measure(folder, MOST_ENTRIES), size_words)
-}
-
-/// What `measure` found, in words: a walk that stopped did not see all of it, and says `at least`, as Storage does of a folder that it did not read to its end.
+/// What `measure` found as a size said beside a name. `size_words` is the ladder of `figures` that Storage reads the same bytes by: the window's own, or the English one for the line that the
+/// command prints. In English as the command prints it: a walk that did not see all of it says `at least`, as Storage does of a folder that it did not read to its end, and one that saw
+/// nothing of it (the folder cannot be read) says `unknown`, and not a size of nothing.
 fn size_said(measured: (u64, bool), size_words: fn(u64) -> String) -> String {
     match measured {
         (bytes, true) => size_words(bytes),
+        (0, false) => "unknown".to_string(),
         (bytes, false) => format!("at least {}", size_words(bytes)),
+    }
+}
+
+/// `size_said` in the words of the window.
+fn size_said_in_window(measured: (u64, bool), size_words: fn(u64) -> String) -> String {
+    match measured {
+        (bytes, true) => size_words(bytes),
+        (0, false) => tr!("unknown").to_string(),
+        (bytes, false) => tr_f!("at least {sum}", sum = size_words(bytes)),
     }
 }
 
@@ -894,11 +961,15 @@ impl Stays {
 /// Each row of `PLACES` that stays, in the order of the table: a folder with its size and the line that removes it, and the rest with how to take it away by hand. It reads the disk
 /// (a walk of each folder that stops after `MOST_ENTRIES`), so a window asks it off its own thread.
 pub fn stays(host: &Host) -> Vec<Stays> {
-    stays_in(host, |bytes| crate::figures::size_words(bytes))
+    stays_in(host, |bytes| crate::figures::size_words(bytes), true)
 }
 
-/// `stays` with the sizes said by `size_words`: in the words of the window for its sheet, in English for the command.
-fn stays_in(host: &Host, size_words: fn(u64) -> String) -> Vec<Stays> {
+/// `stays` with the sizes said by `size_words`: in the words of the window for its sheet (`window`), in English for the command.
+fn stays_in(host: &Host, size_words: fn(u64) -> String, window: bool) -> Vec<Stays> {
+    let sized = |folder: &Path| {
+        let measured = measure(folder, MOST_ENTRIES);
+        if window { size_said_in_window(measured, size_words) } else { size_said(measured, size_words) }
+    };
     let mut places = Vec::new();
     for row in PLACES.iter().filter(|row| row.after == After::Stays && (!row.on_a_mac_only || cfg!(target_os = "macos"))) {
         let shown = |folder: &Path| command_link::shown(folder, Some(host.home()));
@@ -906,10 +977,10 @@ fn stays_in(host: &Host, size_words: fn(u64) -> String) -> Vec<Stays> {
             Place::Spread => Stays { what: row.what, shown: None, size: None, away: row.how.to_string() },
             Place::Folder(of) => {
                 let Some(folder) = of(host).filter(|folder| folder.is_dir()) else { continue };
-                Stays { what: row.what, shown: Some(shown(&folder)), size: Some(folder_size_words(&folder, size_words)), away: take_folder_away(&folder) }
+                Stays { what: row.what, shown: Some(shown(&folder)), size: Some(sized(&folder)), away: take_folder_away(&folder) }
             }
             Place::App => match host.app.as_deref().filter(|app| app.is_dir()) {
-                Some(app) => Stays { what: row.what, shown: Some(shown(app)), size: Some(folder_size_words(app, size_words)), away: app_away().to_string() },
+                Some(app) => Stays { what: row.what, shown: Some(shown(app)), size: Some(sized(app)), away: app_away().to_string() },
                 None => Stays { what: row.what, shown: None, size: None, away: app_away().to_string() },
             },
         };
@@ -921,7 +992,7 @@ fn stays_in(host: &Host, size_words: fn(u64) -> String) -> Vec<Stays> {
 /// Says what stays: each row of `PLACES` that stays, a folder with its size and the line that removes it, and the rest with how to take it away by hand.
 fn say_what_stays(host: &Host, out: &mut dyn Write) {
     let _ = writeln!(out, "\nWhat stays. This command touches none of it:");
-    for place in stays_in(host, |bytes| crate::figures::size_words_in_english(bytes)) {
+    for place in stays_in(host, |bytes| crate::figures::size_words_in_english(bytes), false) {
         let _ = writeln!(out, "  {}", place.title());
         let _ = writeln!(out, "      To take it away: {}", place.away);
     }

@@ -36,7 +36,7 @@ pub(super) fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &En
 pub(super) fn offered(home: &Path, name: &str) -> Folder {
     let path = home.join("work").join(name);
     std::fs::create_dir_all(&path).unwrap();
-    Folder { path, name: name.to_string(), shown: format!("/work/{name}"), agent: Some(crate::sessions::Product::Claude), ago: "1h ago".to_string() }
+    Folder { path, name: name.to_string(), shown: format!("/work/{name}"), agent: Some(crate::sessions::Product::Claude), ago: "1h ago".to_string(), editor: None }
 }
 
 /// What the step offers to the cards of this test, taken back when the test ends (the thread may run another).

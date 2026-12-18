@@ -16,16 +16,16 @@ use std::time::{Duration, Instant};
 /// How long the image may take to open: a disk that is slow, or a system that looks at a new image first, can take a while, and a prompt that nobody can answer would take for ever.
 const ATTACH_WITHIN: Duration = Duration::from_secs(120);
 /// How long the copy may take: the app is a few hundred megabytes.
-const COPY_WITHIN: Duration = Duration::from_secs(600);
+pub(super) const COPY_WITHIN: Duration = Duration::from_secs(600);
 /// How long one try to let the image go may take.
 const DETACH_WITHIN: Duration = Duration::from_secs(30);
 /// The most of what a program says on its error output that is read: the last line of it is all that is told.
-const MOST_SAID: u64 = 8192;
+pub(super) const MOST_SAID: u64 = 8192;
 /// The most of that line that is told.
 const MOST_WORDS: usize = 160;
 
 /// So that two tries in one process never share a folder.
-static NEXT: AtomicU64 = AtomicU64::new(0);
+pub(super) static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// The programs an update starts, as places. Found as `curl` is, so that a script puts stand-ins first on the PATH (`CURSIO_PATH_ONLY`) and a test names its own.
 #[derive(Clone, Debug)]
@@ -54,14 +54,14 @@ impl Programs {
 }
 
 /// What a program that was run said, as one line to tell a person: its last non-empty line, cut between whole letters.
-fn last_line(said: &[u8]) -> String {
+pub(super) fn last_line(said: &[u8]) -> String {
     let text = String::from_utf8_lossy(said);
     let line = text.lines().map(str::trim).rev().find(|line| !line.is_empty()).unwrap_or("");
     crate::graphemes::head(line, MOST_WORDS).to_string()
 }
 
 /// A sentence with what the program said after it, where it said something.
-fn with_said(words: &str, said: &str) -> String {
+pub(super) fn with_said(words: &str, said: &str) -> String {
     if said.is_empty() { words.to_string() } else { format!("{words}: {said}") }
 }
 
@@ -186,7 +186,7 @@ fn its_turn(root: &Path, copy: &Path, wait: Duration) -> Turn {
 
 /// Takes away what an earlier try left that nothing holds: every stage (the folder keeps one copy, and this try is making it), and the folders that were made to attach an image at (an image that is
 /// still attached there is let go first, and a folder that is still not empty after that is left).
-fn sweep(programs: &Programs, root: &Path) {
+pub(super) fn sweep(programs: &Programs, root: &Path) {
     let _ = std::fs::remove_dir_all(stage_dir(root));
     let Ok(entries) = std::fs::read_dir(install_dir(root)) else { return };
     for entry in entries.flatten() {

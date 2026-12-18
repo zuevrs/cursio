@@ -20,7 +20,8 @@ use super::agents_page::{self, Places, bring_in};
 use super::*;
 use crate::design::card as anatomy;
 use crate::library::State as Skill;
-use crate::uninstall::{self, AGENT_STEPS, Came, Has, Host, Outside, Ran, Runner, Stays, Trouble};
+use crate::mac_install::standing;
+use crate::uninstall::{self, AGENT_STEPS, Ahead, Came, Has, Host, Outside, Ran, Runner, Stays, Trouble};
 use crate::vendors::VendorId;
 use crate::welcome::Standing as Hooks;
 use std::path::{Path, PathBuf};
@@ -171,6 +172,49 @@ pub(super) fn last_of(app: Option<&Path>, home: &Path) -> Last {
     let Some(app) = app else { return Last::NoApp };
     let in_applications = app.parent().is_some_and(|folder| folder == Path::new("/Applications") || folder == home.join("Applications"));
     if in_applications { Last::Trash(app.to_path_buf()) } else { Last::Show(app.to_path_buf()) }
+}
+
+/// What the Mac's sheet reads when the steps have ended: what stays, where the app stands (on a PC: how this copy came), the data folder, and the app as it is then.
+struct More {
+    stays: Vec<Stays>,
+    last: Last,
+    data: PathBuf,
+    /// The app that the last button would move, as it is read now (`app_is_the_one_seen` asks again at the press).
+    seen: Option<standing::Bundle>,
+}
+
+/// What each agent has after the steps (the verdicts are read from it), and for the Mac what stays and where the app stands. It reads the disk, so it is run away from the window's thread.
+fn closing(machine: Arc<dyn Machine>, places: Places, which: Which, pc: bool) -> (Vec<Has>, Option<More>) {
+    let after = machine.outside(places).agents_have();
+    let host = machine.host();
+    let more = (which == Which::Mac).then(|| {
+        let last = if pc { last_on_a_pc(machine.install()) } else { last_of(host.app.as_deref(), host.home()) };
+        let seen = match &last {
+            Last::Trash(app) => Some(standing::read(app)),
+            _ => None,
+        };
+        More { stays: uninstall::stays(&host), last, data: host.data.clone(), seen }
+    });
+    (after, more)
+}
+
+/// Whether the app at `app` is still the one that was read (`seen`): the same folder on the disk, not a link and not another kind of thing, with the identifier and the version it had. `Ok(false)` where
+/// nothing stands there any more. A place that holds another app now, a link, or an app that cannot be told from the one that was looked at is left as it is, and the words say so.
+fn app_is_the_one_seen(app: &Path, seen: Option<&standing::Bundle>) -> Result<bool, String> {
+    let left = || tr!("another app stands in its place now, so it was left where it is").to_string();
+    let meta = match std::fs::symlink_metadata(app) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(crate::io_words::why(&error)),
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(left());
+    }
+    let now = standing::read(app);
+    match seen {
+        Some(seen) if now.file == seen.file && now.identifier == seen.identifier && now.version == seen.version => Ok(true),
+        _ => Err(left()),
+    }
 }
 
 // ---- the seams ----------------------------------------------------------------------------------------------------------------------
@@ -425,6 +469,12 @@ pub(super) struct Sheet {
     stays: Option<Vec<Stays>>,
     /// What the last button of the Mac's sheet does, once the steps are done.
     last: Option<Last>,
+    /// What the steps after the agents would do here (the sheet of the Mac), read when the sheet opened and said under their titles before the press.
+    ahead: Option<Ahead>,
+    /// The app as it was when the steps ended, for the press of the last button to ask again: the move to the Trash is the one change of the sheet that comes some time after it was read.
+    app_seen: Option<standing::Bundle>,
+    /// The step that is being tried again, while the sheet runs the steps that could not be done.
+    again: Option<usize>,
     /// The folder of Cursio's data, which stays, for the button that shows it (the sheet of a PC).
     data: Option<PathBuf>,
     /// Whether the sheet speaks as a PC does: asked once, when it opens, on the window's thread (a test's pretence of a PC does not cross to the jobs that read what is left).
@@ -449,6 +499,9 @@ impl Sheet {
             verdicts: Vec::new(),
             stays: None,
             last: None,
+            ahead: None,
+            app_seen: None,
+            again: None,
             data: None,
             on_a_pc: on_a_pc(),
             last_failed: None,
@@ -540,15 +593,21 @@ impl SettingsView {
         } else {
             let machine = self.leave.machine();
             sheet.task = Some(cx.spawn(async move |this, cx| {
-                let (have, stays) = cx
+                let (have, stays, ahead) = cx
                     .background_executor()
                     .spawn(async move {
-                        let have = machine.outside(places).agents_have();
-                        let stays = (which == Which::Mac).then(|| uninstall::stays(&machine.host()));
-                        (have, stays)
+                        let outside = machine.outside(places);
+                        let have = outside.agents_have();
+                        let (stays, ahead) = if which == Which::Mac {
+                            let host = machine.host();
+                            (Some(uninstall::stays(&host)), Some(uninstall::ahead(&host, &*outside)))
+                        } else {
+                            (None, None)
+                        };
+                        (have, stays, ahead)
                     })
                     .await;
-                let _ = this.update(cx, |this, cx| this.leave_read(have, stays, cx));
+                let _ = this.update(cx, |this, cx| this.leave_read(have, stays, ahead, cx));
             }));
         }
         self.leave.sheet = Some(sheet);
@@ -556,13 +615,14 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// What each agent has, and what stays, was read: the sheet says it and waits.
-    fn leave_read(&mut self, have: Vec<Has>, stays: Option<Vec<Stays>>, cx: &mut Context<Self>) {
+    /// What each agent has, what stays and what the steps after the agents would do was read: the sheet says it and waits.
+    fn leave_read(&mut self, have: Vec<Has>, stays: Option<Vec<Stays>>, ahead: Option<Ahead>, cx: &mut Context<Self>) {
         let places = self.setup_places();
         let Some(sheet) = self.leave.sheet.as_mut().filter(|sheet| sheet.stage == Stage::Reading) else { return };
         sheet.lines = have.iter().map(|has| (has.agent, lines_of(&places, has))).collect();
         sheet.plan = have;
         sheet.stays = stays;
+        sheet.ahead = ahead;
         sheet.stage = Stage::Asking;
         sheet.task = None;
         cx.notify();
@@ -597,21 +657,68 @@ impl SettingsView {
                     return;
                 }
             }
-            // What each agent has after the steps (the verdicts are read from it), and for the Mac what stays and where the app stands (on a PC: how this copy came, and the data folder).
-            let (after, more) = cx
-                .background_executor()
-                .spawn(async move {
-                    let after = machine.outside(places).agents_have();
-                    let host = machine.host();
-                    let more = (which == Which::Mac).then(|| {
-                        let last = if pc { last_on_a_pc(machine.install()) } else { last_of(host.app.as_deref(), host.home()) };
-                        (uninstall::stays(&host), last, host.data.clone())
-                    });
-                    (after, more)
-                })
-                .await;
+            let (after, more) = cx.background_executor().spawn(async move { closing(machine, places, which, pc) }).await;
             let _ = this.update(cx, |this, cx| this.leave_finished(after, more, cx));
         }));
+        cx.notify();
+    }
+
+    /// The press of `Try again`: the steps that could not be done are run once more, and only those. What each agent has is read again first, so that an agent that was taken out meanwhile (by
+    /// hand, from another window) is not asked for again; a step that was done is never run twice, and a step that was left to the person stays theirs. A page that is changing the files of an
+    /// agent right now is waited for, as at the first press.
+    fn leave_retry(&mut self, cx: &mut Context<Self>) {
+        if self.setup_files_going() {
+            return;
+        }
+        let places = self.setup_places();
+        let machine = self.leave.machine();
+        let Some(sheet) = self.leave.sheet.as_mut().filter(|sheet| sheet.stage == Stage::Done && !sheet.leaving && sheet.failed() > 0) else { return };
+        let failed: Vec<usize> = sheet.ticks.iter().enumerate().filter(|(_, ran)| matches!(ran.came, Came::Failed(_))).map(|(at, _)| at).collect();
+        let (which, pc) = (sheet.which, sheet.on_a_pc);
+        sheet.stage = Stage::Running;
+        sheet.last_failed = None;
+        sheet.task = Some(cx.spawn(async move |this, cx| {
+            let plan = cx
+                .background_executor()
+                .spawn({
+                    let (machine, places) = (machine.clone(), places.clone());
+                    async move { machine.outside(places).agents_have() }
+                })
+                .await;
+            for at in failed {
+                if this.update(cx, |this, cx| this.leave_trying(Some(at), None, cx)).is_err() {
+                    return;
+                }
+                let ran = cx
+                    .background_executor()
+                    .spawn({
+                        let (machine, plan, places) = (machine.clone(), plan.clone(), places.clone());
+                        async move {
+                            let (host, outside) = (machine.host(), machine.outside(places));
+                            Runner::new(&host, &*outside).step(at, &plan)
+                        }
+                    })
+                    .await;
+                if this.update(cx, |this, cx| this.leave_trying(None, Some((at, ran)), cx)).is_err() {
+                    return;
+                }
+            }
+            let (after, more) = cx.background_executor().spawn(async move { closing(machine, places, which, pc) }).await;
+            let _ = this.update(cx, |this, cx| this.leave_finished(after, more, cx));
+        }));
+        cx.notify();
+    }
+
+    /// A step that could not be done is tried again (`begins`), or ended again (`ended`, its place and what came of it): the new outcome stands where the old one stood.
+    fn leave_trying(&mut self, begins: Option<usize>, ended: Option<(usize, Ran)>, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.leave.sheet.as_mut() {
+            sheet.again = begins;
+            if let Some((at, ran)) = ended
+                && let Some(old) = sheet.ticks.get_mut(at)
+            {
+                *old = ran;
+            }
+        }
         cx.notify();
     }
 
@@ -624,14 +731,15 @@ impl SettingsView {
     }
 
     /// Every step ended and what is left was read: each agent is out or says why not.
-    fn leave_finished(&mut self, after: Vec<Has>, more: Option<(Vec<Stays>, Last, PathBuf)>, cx: &mut Context<Self>) {
+    fn leave_finished(&mut self, after: Vec<Has>, more: Option<More>, cx: &mut Context<Self>) {
         let Some(sheet) = self.leave.sheet.as_mut() else { return };
         let trouble: Vec<Trouble> = sheet.ticks.iter().flat_map(|ran| ran.trouble.iter().cloned()).collect();
         sheet.verdicts = verdicts(&sheet.plan, &after, &trouble);
-        if let Some((stays, last, data)) = more {
+        if let Some(More { stays, last, data, seen }) = more {
             sheet.stays = Some(stays);
             sheet.last = Some(last);
             sheet.data = Some(data);
+            sheet.app_seen = seen;
         }
         sheet.stage = Stage::Done;
         sheet.task = None;
@@ -649,12 +757,21 @@ impl SettingsView {
         match sheet.last.clone() {
             Some(Last::Trash(app)) => {
                 sheet.leaving = true;
+                let seen = sheet.app_seen.clone();
                 sheet.task = Some(cx.spawn(async move |this, cx| {
                     let moved = cx
                         .background_executor()
                         .spawn({
                             let app = app.clone();
-                            async move { machine.trash(&app) }
+                            // The steps ended some time ago and the person read the card since: what stands at the app's place is asked again, and only the app that was looked at is moved.
+                            async move {
+                                match app_is_the_one_seen(&app, seen.as_ref()) {
+                                    Ok(true) => machine.trash(&app),
+                                    // It went meanwhile: what the button was for is done, and the window quits as it does after a move.
+                                    Ok(false) => Ok(()),
+                                    Err(why) => Err(why),
+                                }
+                            }
                         })
                         .await;
                     let _ = this.update(cx, |this, cx| this.leave_moved(moved, app, cx));
@@ -759,6 +876,22 @@ impl SettingsView {
         }
         if let Some(stays) = &sheet.stays {
             out.push_str(&format!("    stays: {} places\n", stays.len()));
+            // A size is said as the card says it, so that a script reads `unknown` where the card does.
+            for (at, place) in stays.iter().enumerate() {
+                out.push_str(&format!("    stays {}: {}\n", at + 1, stays_line(place)));
+            }
+        }
+        // What the steps after the agents would do, as the card says it under their titles before the press.
+        if let (Some(ahead), Stage::Asking) = (&sheet.ahead, sheet.stage) {
+            for at in [uninstall::LINK_AT, uninstall::LOGIN_AT, uninstall::SERVER_AT] {
+                let lines = ahead_lines(ahead, at);
+                if !lines.is_empty() {
+                    out.push_str(&format!("    ahead {}: {}\n", at + 1, lines.join("; ")));
+                }
+            }
+        }
+        if sheet.stage == Stage::Done && sheet.failed() > 0 {
+            out.push_str(&format!("    retry: {} failed\n", sheet.failed()));
         }
         if let Some(why) = &sheet.last_failed {
             out.push_str(&format!("    {} failed: {why}\n", if sheet.on_a_pc { "start" } else { "trash" }));
@@ -909,6 +1042,27 @@ fn told_of(ran: &Ran, theme: &Theme) -> Option<(String, Hsla)> {
     }
 }
 
+/// What step `at` would do here, as lines under its title before the press: the links of the command that it would take away, a login item that is on, the panes of a server that it would end. Nothing
+/// for a step that has nothing to do here, and nothing for the step of the completions (which asks zsh, and is said by its title) or the steps about the agents (the agents below say them).
+fn ahead_lines(ahead: &Ahead, at: usize) -> Vec<String> {
+    use uninstall::{LINK_AT, LOGIN_AT, Login, SERVER_AT, Server};
+    if at == LINK_AT {
+        ahead.links.clone()
+    } else if at == LOGIN_AT {
+        match ahead.login {
+            Login::On | Login::WaitingForApproval => vec![tr!("On now").to_string()],
+            Login::Off | Login::CannotTell | Login::NotHere => Vec::new(),
+        }
+    } else if at == SERVER_AT {
+        match &ahead.server {
+            Server::Running { panes } if !ahead.in_a_pane => vec![tr_n!(*panes, "{n} pane", "{n} panes")],
+            Server::Running { .. } | Server::NotRunning | Server::Troubled(_) => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    }
+}
+
 /// What the line of a place that stays says: what it is, where it is and how much it holds, where the place was measured.
 fn stays_line(place: &Stays) -> String {
     let what = tr!(place.what);
@@ -975,9 +1129,15 @@ impl SettingsView {
             .enumerate()
             .map(|(at, title)| {
                 let (mark, told) = match sheet.ticks.get(at) {
+                    Some(_) if sheet.again == Some(at) => (Mark::Now, None),
                     Some(ran) => (mark_of(&ran.came), told_of(ran, &theme)),
                     None if sheet.stage == Stage::Running && at == sheet.ticks.len() => (Mark::Now, None),
                     None => (Mark::Todo, None),
+                };
+                // Before the press the steps after the agents say what each would do here: a link, a login item that is on, a server with panes. None for a step that has nothing to do.
+                let ahead: Vec<String> = match (&sheet.ahead, sheet.stage) {
+                    (Some(ahead), Stage::Asking) => ahead_lines(ahead, at),
+                    _ => Vec::new(),
                 };
                 let ink = match mark {
                     Mark::Todo => theme.text_faint,
@@ -992,6 +1152,7 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .child(anatomy::sub(ink).child(SharedString::from(tr!(title))))
+                    .children(ahead.into_iter().map(|line| anatomy::sub(theme.text_faint).child(SharedString::from(line))))
                     .children(told.map(|(text, ink)| anatomy::sub(ink).child(SharedString::from(text))));
                 named(div().flex().items_start().gap(px(controls::SM)).child(self.leave_badge(mark)).child(words), move || format!("leave-step-{}", at + 1)).into_any_element()
             })
@@ -1119,6 +1280,10 @@ impl SettingsView {
                 subs.push(say(if out == all { theme.ok } else { theme.danger }, &out_words(out, all)));
                 middle.extend(self.leave_verdicts(sheet, false));
                 buttons.push(close(self, tr!("Done"), cx));
+                // A step that could not be done is tried again alone: the ones that were done are not run twice.
+                if sheet.failed() > 0 {
+                    buttons.push(self.leave_button("leave-retry", tr!("Try again"), Kind::Primary, cx, |this, _, cx| this.leave_retry(cx)));
+                }
             }
             Stage::Done => {
                 let failed = sheet.failed();
@@ -1145,6 +1310,9 @@ impl SettingsView {
                         buttons.push(self.leave_button("leave-finish", label, Kind::Secondary, cx, |this, window, cx| this.leave_finish(window, cx)));
                     }
                     Some(Last::NoApp) | None => buttons.push(close(self, label, cx)),
+                }
+                if sheet.failed() > 0 {
+                    buttons.insert(0, self.leave_button("leave-retry", tr!("Try again"), Kind::Secondary, cx, |this, _, cx| this.leave_retry(cx)));
                 }
                 // On a PC the data folder is said first: it is what a person who is leaving wants to know, and under the eight steps it was out of sight in the least window while the button was not.
                 if let Some(data) = sheet.data.as_deref().filter(|_| pc) {

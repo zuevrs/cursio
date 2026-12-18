@@ -65,7 +65,7 @@ pub(super) fn press_button(cx: &mut TestAppContext, room: &Room, name: &str) {
     drawn(cx, room.handle);
 }
 
-fn hit_key(cx: &mut TestAppContext, room: &Room, name: &'static str) {
+pub(super) fn hit_key(cx: &mut TestAppContext, room: &Room, name: &'static str) {
     cx.update_window(room.handle, move |_, window, cx| window.dispatch_keystroke(gpui_kit::Keystroke::parse(name).expect("a key"), cx)).expect("the window is open");
     drawn(cx, room.handle);
 }
@@ -75,7 +75,7 @@ pub(super) fn said_of(cx: &mut TestAppContext, room: &Room) -> String {
 }
 
 /// What an agent has of Cursio's in the home of the test, as the page reads it: whether its hooks are in, and whether its skill link is.
-fn standing(room: &Room, agent: VendorId) -> (bool, bool) {
+pub(super) fn standing(room: &Room, agent: VendorId) -> (bool, bool) {
     let look = Places::under(&room.home).look(welcome::Agent::from(agent));
     (matches!(look.hooks, Some(welcome::Standing::Done | welcome::Standing::Some(..) | welcome::Standing::Untrusted | welcome::Standing::Old | welcome::Standing::Trouble(_))), look.skill == Some(crate::library::State::Installed))
 }
@@ -105,12 +105,12 @@ pub(super) fn the_environment_says_where_scripts_are() -> bool {
     says
 }
 
-fn the_key(agent: VendorId) -> &'static str {
+pub(super) fn the_key(agent: VendorId) -> &'static str {
     agent.spec().key
 }
 
-const THREE: [&str; 3] = ["Claude Code", "Codex", "Cursor Agent"];
-const THREE_IDS: [VendorId; 3] = [VendorId::Claude, VendorId::Codex, VendorId::Cursor];
+pub(super) const THREE: [&str; 3] = ["Claude Code", "Codex", "Cursor Agent"];
+pub(super) const THREE_IDS: [VendorId; 3] = [VendorId::Claude, VendorId::Codex, VendorId::Cursor];
 
 // ---- the rows ------------------------------------------------------------------------------------------------------------------
 

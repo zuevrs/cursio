@@ -696,6 +696,8 @@ impl Workspace {
         }
         // And the lines of what changed that it lists (b1584).
         out.push_str(&self.describe_whats_new_notes());
+        // And the card of a Cursio that runs from a disk image: what it looked at and what it offers.
+        out.push_str(&self.describe_image_launch(cx));
         // What the panels beside the panes are on, and what is wrong when they cannot be.
         if self.card_shown() {
             match &self.files.tree {

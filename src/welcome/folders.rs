@@ -46,6 +46,12 @@ pub const CHOOSE: &str = tr_const!("Choose");
 /// The first Thread of the person's own choice has no agent's mark and no age: the row says that the folder was chosen by hand.
 pub const BY_HAND: &str = tr_const!("Chosen by you");
 
+/// The row that asks for the folders that the person's editors list as recent (`editors`), the words it says while it looks, and what it says when the lists gave no folder. Nothing of an editor is looked at
+/// before the row is pressed.
+pub const EDITORS: &str = tr_const!("Add recent folders from your editors");
+pub const EDITORS_LOOKING: &str = tr_const!("Looking in your editors\u{2026}");
+pub const EDITORS_NONE: &str = tr_const!("No recent folders in your editors.");
+
 /// One row of the page: a folder and the agent that worked in it last.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Folder {
@@ -57,16 +63,28 @@ pub struct Folder {
     pub shown: String,
     /// The agent whose session was the newest there: its mark is the row's. None for a folder that the person gave with the system's dialog: no history says an agent worked there.
     pub agent: Option<Product>,
-    /// How long ago that session was last written to, as `elapsed::ago_at` says it, in the language of the window. Empty for a folder given by hand.
+    /// How long ago that session was last written to, as `elapsed::ago_at` says it, in the language of the window. Empty for a folder given by hand or listed by an editor.
     pub ago: String,
+    /// The editor whose list of recent folders named it (`editors`), for a folder that no agent worked in and the person did not choose: its name is what the row says at its end. None for every other row.
+    pub editor: Option<&'static str>,
 }
 
 impl Folder {
-    /// What a screen reader says of the row: the folder, where it is, the agent, and how long ago; for a folder given by hand, that it was chosen by the person.
+    /// What a screen reader says of the row: the folder, where it is, the agent, and how long ago; for a folder given by hand, that it was chosen by the person, and for one that an editor listed, which editor.
     pub fn spoken(&self) -> String {
-        match self.agent {
-            Some(agent) => format!("{}, {}, {}, {}", self.name, self.shown, agent.name(), self.ago),
-            None => format!("{}, {}, {}", self.name, self.shown, tr!(BY_HAND)),
+        match (self.agent, self.editor) {
+            (Some(agent), _) => format!("{}, {}, {}, {}", self.name, self.shown, agent.name(), self.ago),
+            (None, Some(editor)) => format!("{}, {}, {}", self.name, self.shown, editor),
+            (None, None) => format!("{}, {}, {}", self.name, self.shown, tr!(BY_HAND)),
+        }
+    }
+
+    /// What the row says at its end: how long ago an agent last worked there, the editor that listed it, or that the person chose it.
+    pub fn at_the_end(&self) -> String {
+        match (self.agent, self.editor) {
+            (Some(_), _) => self.ago.clone(),
+            (None, Some(editor)) => editor.to_string(),
+            (None, None) => tr!(BY_HAND).to_string(),
         }
     }
 
@@ -78,7 +96,13 @@ impl Folder {
             path: path.to_path_buf(),
             agent: None,
             ago: String::new(),
+            editor: None,
         }
+    }
+
+    /// The row of a folder that the list of recent folders of an editor named: no agent worked there that the history knows of, and the person did not choose it, so it says which editor listed it.
+    pub fn from_editor(path: &Path, home: Option<&Path>, editor: &'static str) -> Folder {
+        Folder { editor: Some(editor), ..Folder::by_hand(path, home) }
     }
 }
 
@@ -132,6 +156,7 @@ pub fn rows(
             path,
             agent: Some(one.product),
             ago: crate::elapsed::ago_at(now, one.at),
+            editor: None,
         });
         if out.len() == MOST {
             break;
@@ -149,7 +174,7 @@ pub fn project_of_worktree(dir: &Path, home: Option<&Path>) -> Option<PathBuf> {
 
 /// A folder's one spelling, for telling whether two rows are the same folder: the links of its path followed. A folder that cannot be followed
 /// (it is gone, or not to be read) is its own spelling.
-fn real_spelling(dir: &Path) -> PathBuf {
+pub(crate) fn real_spelling(dir: &Path) -> PathBuf {
     crate::os_fs::canonical(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
 
@@ -200,9 +225,27 @@ impl Pick {
         if let Some(at) = rows.iter().position(|row| same_folder(&row.path, &chosen.path)) {
             return Pick { rows, ticked: at };
         }
-        rows.retain(|row| row.agent.is_some());
+        // An earlier folder of the person's own choice is replaced; what the agents' history and the person's editors name stays.
+        rows.retain(|row| row.agent.is_some() || row.editor.is_some());
         rows.insert(0, chosen);
         Pick { rows, ticked: 0 }
+    }
+
+    /// The page with more folders at its end (the recent folders of the person's editors): a folder that is on the page already is not added again, two spellings of one place being one
+    /// folder (`same_folder`), and the tick stays on the row it was on. With no page yet (a clean machine) the first of them is ticked, as the first row of any page is. How many were added.
+    pub fn with_more(page: Option<Pick>, more: Vec<Folder>) -> (Option<Pick>, usize) {
+        let (mut rows, ticked) = match page {
+            Some(page) => (page.rows, page.ticked),
+            None => (Vec::new(), 0),
+        };
+        let before = rows.len();
+        for folder in more {
+            if !rows.iter().any(|row| same_folder(&row.path, &folder.path)) {
+                rows.push(folder);
+            }
+        }
+        let added = rows.len() - before;
+        ((!rows.is_empty()).then_some(Pick { rows, ticked }), added)
     }
 
     /// The place of the ticked row.

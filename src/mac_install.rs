@@ -23,9 +23,12 @@ use crate::win_install::says::{self, Said};
 use std::path::{Path, PathBuf};
 
 mod image;
+pub mod offer;
 mod plist;
+pub mod place;
 mod relaunch;
 mod running;
+pub mod standing;
 mod swap;
 #[cfg(test)]
 mod check_tests;
@@ -34,6 +37,10 @@ pub(crate) mod kit;
 #[cfg(test)]
 mod image_tests;
 #[cfg(test)]
+mod offer_tests;
+#[cfg(all(test, unix))]
+mod place_tests;
+#[cfg(test)]
 mod plist_tests;
 #[cfg(test)]
 mod relaunch_tests;
@@ -41,6 +48,8 @@ mod relaunch_tests;
 mod reopen_tests;
 #[cfg(test)]
 mod running_tests;
+#[cfg(test)]
+mod standing_tests;
 #[cfg(test)]
 mod swap_tests;
 #[cfg(all(test, target_os = "macos"))]

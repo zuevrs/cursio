@@ -1024,6 +1024,9 @@ mod older_titles_found;
 mod leave_sheets;
 // What the sheet that takes Cursio off this Mac says it leaves before the press, and where its keyboard stands.
 mod leave_stays;
+// What the same sheets say before they begin of the steps after the agents, a size that cannot be read, a step that is tried again alone, a second removal, and the app that is asked for again at the last button.
+#[cfg(unix)]
+mod leave_again;
 // The three settings of the plans stand at the end of the plan part of the card of an agent that tells a plan, and a door to one lands on the card of that agent.
 mod plan_settings_on_card;
 // The sheet that takes Cursio off a PC, as a PC speaks it: the row, each state of the sheet, and the one button that starts the uninstaller of Setup, has a zip's folder moved to the Recycle Bin, or only shows the folder.

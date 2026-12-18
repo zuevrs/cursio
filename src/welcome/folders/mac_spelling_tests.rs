@@ -5,7 +5,7 @@ use crate::testkit::scratch::fresh;
 
 /// A row of the history: the agent that worked in the folder is its mark.
 fn from_history(path: &Path) -> Folder {
-    Folder { shown: path.to_string_lossy().into_owned(), name: crate::projects::name_of(path), path: path.to_path_buf(), agent: Some(Product::Claude), ago: "1h ago".to_string() }
+    Folder { shown: path.to_string_lossy().into_owned(), name: crate::projects::name_of(path), path: path.to_path_buf(), agent: Some(Product::Claude), ago: "1h ago".to_string(), editor: None }
 }
 
 /// The page after the dialog gave `chosen`, over a history that has `history`: the paths of its rows, and the place of the ticked one.

@@ -87,6 +87,7 @@ fn a_folder_that_the_dialog_gives_in_the_other_spelling_of_its_letters_is_the_ro
         shown: format!("/Мои проекты/{DECOMPOSED}"),
         agent: Some(crate::sessions::Product::Claude),
         ago: "1h ago".to_string(),
+        editor: None,
     };
     stand_in_folders(vec![offered(&home, "alpha"), history]);
     let _history = History;

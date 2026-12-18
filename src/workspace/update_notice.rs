@@ -483,6 +483,8 @@ pub(super) struct Notice {
     pub(super) covered: bool,
     /// The card that says Cursio was updated (`whats_new.rs`), while it is up: none when no card is due or it was put away.
     pub(super) whats_new: Option<super::whats_new::WhatsNew>,
+    /// What the window knows of a Cursio that runs from a disk image (`image_launch.rs`), while its card is up: none anywhere else, and none once it was put away.
+    pub(super) image: Option<super::image_launch::ImageLaunch>,
     /// The default keys that moved and are to be put to the person, one card at a time, and what the file says was asked (`moved_keys.rs`).
     pub(super) moved_keys: super::moved_keys::State,
     /// The program that asks (`curl`), as `update_check_with` was given it: what `Check for Updates` runs (`update_now.rs`).
@@ -564,6 +566,7 @@ impl Default for Notice {
             waiting: false,
             covered: false,
             whats_new: None,
+            image: None,
             moved_keys: Default::default(),
             program: None,
             pressed: None,
@@ -752,6 +755,7 @@ impl Workspace {
         // takes none: the row then opens the page of the release, and not a press that downloads the whole zip and is refused at the first folder it makes.
         self.update.install = crate::win_install::beside::this_install().filter(|install| install.takes_a_build());
         self.update.see_mac();
+        self.image_launch_look(cx);
         let repo = update_check::release_repo();
         // Asked in a moment at the most: this runs on the thread that draws the window, as the window starts, and a folder or a home that does not answer holds each plain look for half a minute.
         let places = if update_check::agents_half_runs(repo.is_some(), update_check::own_run()) { crate::agents::search_dirs_within() } else { Vec::new() };
@@ -1515,6 +1519,10 @@ impl Workspace {
                     .child(controls::mount(probe::named(list, || "update-list".to_string()), "update-list"))
                     .into_any_element(),
             );
+        }
+        // A Cursio that runs from a disk image says so first: it cannot update itself from there, and what is new or newer waits until it is where it belongs.
+        if self.update.image.is_some() {
+            return self.render_image_launch(size, window, cx);
         }
         // What is new comes before a newer version: it is about what just happened, and the update card is not drawn (and not kept as shown)
         // while it is up.

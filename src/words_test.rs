@@ -188,6 +188,8 @@ pub(crate) const KEPT_CAPITALS: &[&str] = &[
     "Mac", "Claude", "Code", "Codex", "Cursor", "Gemini", "OpenCode", "Google", "Chrome", "Finder", "Xcode", "Zed", "iTerm", "Homebrew", "Node",
     // The macOS app that a button sends the person to (`Allow in System Settings`), a proper name as Finder is.
     "System",
+    // The folder of apps that a Mac keeps, named in a button (`Move to Applications`).
+    "Applications",
     // The name of a format, spelled with its capital wherever a line names it (`Copy Thread as Markdown`, `Export Thread as Markdown`).
     "Markdown",
     // The pages of Settings, which a button can open, and the names of keys, which a shortcut is spelled with.

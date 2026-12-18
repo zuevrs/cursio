@@ -11608,3 +11608,53 @@ That Thread is not there any more.	Этого Треда больше нет.
 That Thread is not in a place that this window looks through any more.	Этот Тред лежит не там, где это окно теперь ищет.
 # src/workspace/tab_call.rs
 Paused. Press to go back to it. The microphone stays off until you resume	Пауза. Нажмите, чтобы вернуться к ней. Микрофон остаётся выключенным, пока вы не продолжите
+# src/mac_install (a Cursio that runs from a disk image: what it offers and why a move stopped)
+A Cursio of this version or a later one is installed already.	Cursio этой версии или более новый уже установлен.
+{app} is not a Cursio of yours, so it was left alone.	{app} — не ваш Cursio, поэтому его не трогали.
+You cannot write in {folder}.	Вы не можете записывать в {folder}.
+{app} belongs to another account, so Cursio cannot replace it.	{app} принадлежит другой учётной записи, поэтому Cursio не может его заменить.
+{folder} is on another disk than Cursio's own folder.	{folder} находится на другом диске, чем собственная папка Cursio.
+The version of {app} cannot be told, so it was left alone.	Версию {app} определить не удалось, поэтому приложение не трогали.
+This Cursio cannot be read where it runs, so it cannot be copied.	Этот Cursio не читается там, откуда запущен, поэтому его нельзя скопировать.
+Cancelled. Nothing was changed.	Отменено. Ничего не изменилось.
+The replacement was not confirmed, so nothing was changed.	Замена не подтверждена, поэтому ничего не изменилось.
+This Cursio is not where it was (the disk image may have been ejected), so nothing was copied.	Этот Cursio лежит не там, где был (возможно, образ диска извлекли), поэтому ничего не скопировано.
+{app} changed while you were asked, so it was left as it is.	{app} изменился, пока вас спрашивали, поэтому его оставили как есть.
+You cannot write in {folder}, so nothing was copied.	Вы не можете записывать в {folder}, поэтому ничего не скопировано.
+{folder} is on another disk than Cursio's own folder, so nothing was copied.	{folder} находится на другом диске, чем собственная папка Cursio, поэтому ничего не скопировано.
+{app} is open. Quit it first, then try again.	{app} открыт. Сначала закройте его, затем повторите.
+Another window is putting a Cursio in its folder. Try again in a moment.	Другое окно кладёт Cursio в его папку. Повторите через минуту.
+Cursio could not be moved: {why}	Cursio не удалось переместить: {why}
+the place has no folder	у этого места нет папки
+this Cursio could not be copied	этот Cursio не удалось скопировать
+# src/workspace/image_launch.rs (the card of a Cursio that runs from a disk image)
+Cursio is not running from Applications	Cursio запущен не из «Программ»
+None found in Applications	В «Программах» ничего не найдено
+older	старее
+the same version	та же версия
+newer	новее
+version unclear	версия неясна
+Open installed	Открыть установленный
+Move to Applications	Переместить в «Программы»
+Replace…	Заменить…
+Replace the installed Cursio?	Заменить установленный Cursio?
+{app} {old} is replaced by this Cursio {new}. The old one is kept, to go back to, until the next update.	{app} {old} будет заменён этим Cursio {new}. Старый останется, чтобы к нему можно было вернуться, до следующего обновления.
+Moving Cursio	Перемещение Cursio
+Into {folder}. Keep this window open.	В {folder}. Не закрывайте это окно.
+Opening Cursio	Открытие Cursio
+This window quits when the other one is ready.	Это окно закроется, когда другое будет готово.
+Cursio was not moved	Cursio не перемещён
+Cursio was not opened	Cursio не открыт
+{app} speaks another version of the session language, so opening it from here would end the programs that run. Quit this window first, or keep working here.	{app} говорит на другой версии языка сессий, поэтому его запуск отсюда завершил бы работающие программы. Сначала закройте это окно или продолжайте работать здесь.
+{app} has no program that can be started.	В {app} нет программы, которую можно запустить.
+{app} did not say who it is: {why}	{app} не назвал себя: {why}
+{app} could not be opened: {why}	{app} не удалось открыть: {why}
+# src/welcome/folders.rs (the row that asks for the recent folders of the person's editors)
+Add recent folders from your editors	Добавить недавние папки из ваших редакторов
+Looking in your editors…	Ищем в ваших редакторах…
+No recent folders in your editors.	В ваших редакторах нет недавних папок.
+# src/welcome_ui/editors.rs (the name of a family of editors that the table of editors lists one by one)
+JetBrains	JetBrains
+# src/settings_ui/leave.rs (what the removal says before it begins, and when the app it would move is not the one that was looked at)
+On now	Сейчас включено
+another app stands in its place now, so it was left where it is	на его месте теперь другое приложение, поэтому его оставили как есть

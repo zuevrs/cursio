@@ -11,6 +11,7 @@
 //! most. A card that is not the first run's (the palette's) never reads and never has the step.
 
 use super::*;
+use super::editors;
 use crate::welcome::folders::{self, Folder, Pick};
 use gpui_kit::Role;
 use std::path::{Path, PathBuf};
@@ -31,6 +32,26 @@ pub(super) enum Step {
     Review,
 }
 
+/// How the row that offers the recent folders of the person's editors stands. It asks, and nothing of an editor is looked at until it is pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Editors {
+    /// The row asks. No file of an editor has been looked at.
+    Offer,
+    /// The press was heard and the lists are being read, away from the window's thread.
+    Looking,
+    /// The read ended and gave no folder that is not on the page already.
+    Nothing,
+    /// The read ended and put this many folders on the page; the row is gone, for the folders say where they came from.
+    Added(usize),
+}
+
+impl Editors {
+    /// Whether the row is drawn: it is, until the folders are on the page.
+    fn drawn(self) -> bool {
+        !matches!(self, Editors::Added(_))
+    }
+}
+
 /// What the page of folders holds.
 pub(super) struct Folders {
     /// Whether the read of the history was started: it is started once, by the card of the first run.
@@ -39,8 +60,10 @@ pub(super) struct Folders {
     read_ended: bool,
     /// The folders that the read found, and which of them is ticked. None until it has ended, and when it found none.
     pub(super) pick: Option<Pick>,
-    /// The stops of the Tab key: one for each folder, and the last for "Choose another folder...".
+    /// The stops of the Tab key: one for each folder, one for "Choose another folder..." and the last for the row of the editors.
     stops: Vec<FocusHandle>,
+    /// How the row that offers the folders of the person's editors stands.
+    pub(super) editors: Editors,
     pub(super) step: Step,
     /// The keyboard goes to the ticked folder in the next frame that is drawn: a card is given the window only when it is drawn.
     pub(super) take_keyboard: bool,
@@ -50,6 +73,7 @@ pub(super) struct Folders {
     pub(super) refused: Option<String>,
     _reading: Option<Task<()>>,
     _waiting: Option<Task<()>>,
+    _editors: Option<Task<()>>,
     pub(super) choosing: Option<Task<()>>,
 }
 
@@ -60,12 +84,14 @@ impl Folders {
             read_ended: false,
             pick: None,
             stops: Vec::new(),
+            editors: Editors::Offer,
             step: Step::Agent,
             take_keyboard: false,
             waiting: false,
             refused: None,
             _reading: None,
             _waiting: None,
+            _editors: None,
             choosing: None,
         }
     }
@@ -152,6 +178,37 @@ thread_local! {
     static FOLDER_STAND_INS: std::cell::RefCell<Option<Vec<Folder>>> = const { std::cell::RefCell::new(None) };
 }
 
+/// What the editors list, as a test gives it: a test that gives none finds none, and nothing of this Mac's editors is ever looked at in a test. Each read that was asked for is counted.
+#[cfg(test)]
+fn editors_stand_in() -> Option<Vec<Folder>> {
+    EDITOR_READS.with(|reads| reads.set(reads.get() + 1));
+    Some(EDITOR_STAND_INS.with(|stand_ins| stand_ins.borrow().clone()).unwrap_or_default())
+}
+
+#[cfg(not(test))]
+fn editors_stand_in() -> Option<Vec<Folder>> {
+    None
+}
+
+#[cfg(test)]
+thread_local! {
+    static EDITOR_STAND_INS: std::cell::RefCell<Option<Vec<Folder>>> = const { std::cell::RefCell::new(None) };
+    static EDITOR_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The folders that the editors list, for the cards of this test, until the thread's test ends; the count of reads begins again.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn stand_in_editors(rows: Vec<Folder>) {
+    EDITOR_STAND_INS.with(|stand_ins| *stand_ins.borrow_mut() = Some(rows));
+    EDITOR_READS.with(|reads| reads.set(0));
+}
+
+/// How many times the editors were read in this test: a card that was not pressed reads none.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn editor_reads() -> usize {
+    EDITOR_READS.with(|reads| reads.get())
+}
+
 /// The folders that the next first-run cards of this test find in the history, until the thread's test ends.
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) fn stand_in_folders(rows: Vec<Folder>) {
@@ -183,11 +240,14 @@ impl WelcomeView {
     pub(super) fn folders_read(&mut self, found: Vec<Folder>, cx: &mut Context<Self>) {
         self.folders.read_ended = true;
         // A folder that the person gave with the dialog while the read was still going stays, ticked, at the top of what the read found.
-        let held = self.folders.pick.as_ref().and_then(|page| page.rows().first().filter(|row| row.agent.is_none()).cloned());
+        let held = self.folders.pick.as_ref().and_then(|page| page.rows().first().filter(|row| row.agent.is_none() && row.editor.is_none()).cloned());
+        // The folders that the editors gave stay too, if the person asked for them before the history came.
+        let from_editors: Vec<Folder> = self.folders.pick.as_ref().map(|page| page.rows().iter().filter(|row| row.editor.is_some()).cloned().collect()).unwrap_or_default();
         let page = match held {
             Some(held) => Some(Pick::with_chosen(Pick::new(found), held)),
             None => Pick::new(found),
         };
+        let page = if from_editors.is_empty() { page } else { Pick::with_more(page, from_editors).0 };
         self.put_folders(page, cx);
         if std::mem::take(&mut self.folders.waiting) {
             self.folders._waiting = None;
@@ -199,10 +259,40 @@ impl WelcomeView {
         cx.notify();
     }
 
-    /// The folders of the step are these (none on a clean machine), each with its stop of the Tab key, and the last stop for the row that opens the dialog.
+    /// The folders of the step are these (none on a clean machine), each with its stop of the Tab key, then a stop for the row that opens the dialog and the last for the row of the editors.
     fn put_folders(&mut self, pick: Option<Pick>, cx: &mut Context<Self>) {
-        self.folders.stops = (0..=pick.as_ref().map_or(0, |pick| pick.rows().len())).map(|_| cx.focus_handle().tab_stop(true)).collect();
+        self.folders.stops = (0..=pick.as_ref().map_or(0, |pick| pick.rows().len()) + 1).map(|_| cx.focus_handle().tab_stop(true)).collect();
         self.folders.pick = pick;
+    }
+
+    /// The press of the row that offers the recent folders of the person's editors: the lists that the editors keep are read now, away from the window's thread, and for the first time. A second
+    /// press of a row that is already looking, or has looked, reads nothing.
+    pub(super) fn look_in_editors(&mut self, cx: &mut Context<Self>) {
+        if self.ended || self.folders.editors != Editors::Offer {
+            return;
+        }
+        self.folders.editors = Editors::Looking;
+        if let Some(found) = editors_stand_in() {
+            self.editors_read(found, cx);
+            return;
+        }
+        let read = cx.background_executor().spawn(async { editors::read_here() });
+        self.folders._editors = Some(cx.spawn(async move |this, cx| {
+            let found = read.await;
+            let _ = this.update(cx, |this, cx| this.editors_read(found, cx));
+        }));
+        cx.notify();
+    }
+
+    /// The editors' folders were read: those that the page does not have yet are put at its end, nothing is ticked that was not, and no folder is trusted, opened or written to by this. A page of a
+    /// clean machine becomes a page of folders, the first of them ticked as the first row of any page is; what is ticked is still looked at once more when Continue is pressed.
+    fn editors_read(&mut self, found: Vec<Folder>, cx: &mut Context<Self>) {
+        self.folders._editors = None;
+        let (page, added) = Pick::with_more(self.folders.pick.take(), found);
+        self.put_folders(page, cx);
+        self.folders.editors = if added == 0 { Editors::Nothing } else { Editors::Added(added) };
+        self.folders.take_keyboard = true;
+        cx.notify();
     }
 
     /// Continue on the agent step: the folder step follows, with folders or without. A read of the history that has not ended is waited for, `READ_WAITS` at the most.
@@ -400,6 +490,12 @@ impl WelcomeView {
         if !none {
             out.push_str(&format!("  other: [{}]\n", tr!(folders::OTHER)));
         }
+        match self.folders.editors {
+            Editors::Offer => out.push_str(&format!("  editors: [{}]\n", tr!(folders::EDITORS))),
+            Editors::Looking => out.push_str(&format!("  editors: {}\n", tr!(folders::EDITORS_LOOKING))),
+            Editors::Nothing => out.push_str(&format!("  editors: {}\n", tr!(folders::EDITORS_NONE))),
+            Editors::Added(count) => out.push_str(&format!("  editors: {count} added\n")),
+        }
         if let Some(said) = &self.folders.refused {
             out.push_str(&format!("  refused: {said}\n"));
         }
@@ -466,7 +562,7 @@ impl WelcomeView {
                     move || format!("welcome-folder-text-{ix}"),
                 ))
                 .child(named(
-                    div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(if folder.agent.is_none() { tr!(folders::BY_HAND).to_string() } else { folder.ago.clone() })),
+                    div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(folder.at_the_end())),
                     move || format!("welcome-folder-ago-{ix}"),
                 ))
                 .child(div().flex_none().size(px(16.0)).when(ticked, move |mark| {
@@ -526,6 +622,66 @@ impl WelcomeView {
         .into_any_element()
     }
 
+    /// The row that asks for the recent folders of the person's editors, in the dress of the row before it. It is a button until it is pressed; then it says that it is looking, and, when the lists gave
+    /// nothing new, that there is nothing (not a button any more). It is the last stop of the Tab key.
+    fn editors_row(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let state = self.folders.editors;
+        let asks = state == Editors::Offer;
+        let at = self.folders.pick.as_ref().map_or(0, |pick| pick.rows().len()) + 1;
+        let ring = asks && window.last_input_was_keyboard() && self.folders.stop(at).is_some_and(|stop| stop.is_focused(window));
+        let words = match state {
+            Editors::Offer => tr!(folders::EDITORS),
+            Editors::Looking => tr!(folders::EDITORS_LOOKING),
+            Editors::Nothing | Editors::Added(_) => tr!(folders::EDITORS_NONE),
+        };
+        let mut row = div()
+            .id("welcome-folders-editors")
+            .flex_none()
+            .w_full()
+            .h(px(40.0))
+            .px(px(10.0))
+            .shaped(Form::Control)
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .text_size(px(13.5))
+            .text_color(if asks { theme.text_dim } else { theme.text_faint })
+            .role(if asks { Role::Button } else { Role::Status })
+            .aria_label(SharedString::from(words));
+        if asks {
+            row = row
+                .key_context(controls::stop_context("welcome-folders-editors"))
+                .cursor_pointer()
+                .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Floating)))
+                .when(ring, move |row| row.shadow(controls::focus_ring(&theme)))
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    if matches!(event.keystroke.key.as_str(), "enter" | "space") && !event.keystroke.modifiers.modified() {
+                        this.look_in_editors(cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.look_in_editors(cx)));
+            if let Some(stop) = self.folders.stop(at) {
+                row = row.track_focus(stop);
+            }
+        }
+        named(
+            row.child(
+                div()
+                    .flex_none()
+                    .size(px(24.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(crate::workspace::glyph(assets::FOLDER_OPEN, controls::ICON, theme.text_dim)),
+            )
+            .child(words),
+            || "welcome-folders-editors".to_string(),
+        )
+        .into_any_element()
+    }
+
     /// The body of the page: its title and its line, the folders, the last row, and what went wrong with a setting that could not be
     /// saved, if something did. The keyboard is taken to the ticked folder when the page has just come.
     pub(super) fn folders_parts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -561,6 +717,10 @@ impl WelcomeView {
                 .children(rows.iter().map(|(ix, folder, ticked)| self.folder_row(*ix, folder, *ticked, window, cx)));
             parts.push(list.into_any_element());
             parts.push(self.other_row(window, cx));
+        }
+        // Where the editors' folders are asked for, on a clean machine as well as on one with a history: the foot's own button is still the system's dialog there.
+        if self.folders.editors.drawn() {
+            parts.push(self.editors_row(window, cx));
         }
         if let Some(said) = self.folders.refused.clone() {
             parts.push(named(

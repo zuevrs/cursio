@@ -57,6 +57,10 @@ use choosing::Under;
 // The second page of the first run: the folders that the agents have worked in.
 mod folders_page;
 use folders_page::{Folders, Step};
+// The folders that the person's editors list as recent, for the page of folders: read when the row that asks is pressed, and never before.
+mod editors;
+#[cfg(test)]
+mod editors_tests;
 
 mod steps;
 use steps::Partial;

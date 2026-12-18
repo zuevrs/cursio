@@ -100,6 +100,9 @@
 //! shortcutchange      stages the ask about default keys that an update changed: the data folder is given a record of an older version in which `find`, `hide` and `quit-and-end-sessions`
 //!                     had other keys, and the window reads it as it does at a start, so the line at the foot asks (`Keep previous`, `Use new`) and the Keyboard page keeps its strip; a
 //!                     config with `[keys]` that gives another command the key `cmd-f` makes the list mark that the new key is shared; offscreen runs only
+//! imagelaunch DIR     puts up the card of a Cursio that runs from a disk image, made from folders of the script's own: DIR holds `Volumes/Cursio/Cursio.app` (the app that runs), `Applications` and
+//!                     `home/Applications` (the folders that installed apps are looked for in); the look is the one a start makes, nothing outside DIR is looked at, and `describe` says what it found
+//!                     and offers (`image launch ...` lines); offscreen runs only
 //! diagevent KIND WORDS   puts one event into the stream of the Diagnostics page's Events card, as an event of that kind that happens now (`window`, `link`, `agent` or `call`;
 //!                     WORDS is the rest of the line); offscreen runs only
 //! diaggpu BUSY NAME:PART...   says what the GPU does, so that the page's GPU card shows the same on every Mac: BUSY is the whole percent the device is busy (or `none`), and each
@@ -2711,6 +2714,16 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = window.update(cx, |_, _, cx| {
                         if let Some(workspace) = front(&shell, cx) {
                             workspace.update(cx, |workspace, cx| workspace.stage_shortcut_change(cx));
+                        }
+                    });
+                }
+                // The card of a Cursio that runs from a disk image, from the folders that the script made.
+                #[cfg(feature = "offscreen")]
+                "imagelaunch" => {
+                    let dir = std::path::PathBuf::from(rest.trim());
+                    let _ = window.update(cx, |_, _, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.stage_image_launch(&dir, cx));
                         }
                     });
                 }

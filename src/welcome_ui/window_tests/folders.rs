@@ -13,7 +13,7 @@ use folders_page::stand_in_folders;
 
 #[cfg(unix)]
 fn folder(name: &str, agent: Product, ago: &str) -> Folder {
-    Folder { path: PathBuf::from(format!("/work/{name}")), name: name.to_string(), shown: format!("/work/{name}"), agent: Some(agent), ago: ago.to_string() }
+    Folder { path: PathBuf::from(format!("/work/{name}")), name: name.to_string(), shown: format!("/work/{name}"), agent: Some(agent), ago: ago.to_string(), editor: None }
 }
 
 #[cfg(unix)]
@@ -440,7 +440,7 @@ fn hostile() -> Vec<Folder> {
     let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
     let name = format!("{}{family}e\u{301}\u{1F1EB}\u{1F1F7}", "very-long-".repeat(40));
     let shown = format!("~/work/{}{name}", "deeper/".repeat(60));
-    let mut rows = vec![Folder { path: PathBuf::from(&shown), name, shown, agent: Some(Product::Claude), ago: "1h ago".to_string() }];
+    let mut rows = vec![Folder { path: PathBuf::from(&shown), name, shown, agent: Some(Product::Claude), ago: "1h ago".to_string(), editor: None }];
     rows.extend(["beta", "gamma-api", "delta", "epsilon", "zeta"].map(|name| folder(name, Product::Codex, "yesterday")));
     rows
 }

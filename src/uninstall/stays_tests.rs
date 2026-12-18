@@ -49,12 +49,40 @@ fn a_folder_is_the_bytes_of_its_files_with_links_not_followed_and_a_walk_that_st
     }
     let (bytes, whole) = measure(folder, 2);
     assert!(!whole && bytes <= 20, "{bytes} {whole}");
-    assert_eq!(folder_size_words(folder, english), "50 B");
+    assert_eq!(size_said(measure(folder, MOST_ENTRIES), english), "50 B");
     // Mended to the new fact over this line: it pinned `more than 1.5 KB`; a folder that was not read to its end says `at least`, the words of Storage.
     assert_eq!(size_said((1500, false), english), "at least 1.5 KB");
     assert_eq!(size_said((1500, true), english), "1.5 KB");
     // A folder that is not there holds nothing.
     assert_eq!(measure(&folder.join("nothing"), 10), (0, true));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_read_is_unknown_and_a_part_that_cannot_be_read_makes_it_at_least_what_was_seen() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let scratch = Scratch::new("uninstall-measure-shut");
+    let dir = scratch.create();
+    write_bytes(&dir.join("open").join("a"), 100);
+    write_bytes(&dir.join("shut").join("b"), 4096);
+    let shut = dir.join("shut");
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // An account that is let into every folder (root) reads this one, and there is nothing to say of it here.
+    let letting_in = std::fs::read_dir(&shut).is_ok();
+    let part = measure(dir, 100);
+    let none = measure(&shut, 100);
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if letting_in {
+        return;
+    }
+    assert_eq!(part, (100, false), "what was seen is counted and the rest is not said to be nothing");
+    assert_eq!(size_said(part, english), "at least 100 B");
+    assert_eq!(none, (0, false));
+    assert_eq!(size_said(none, english), "unknown", "a folder that cannot be read is not a size of nothing");
+    // The window says it in its own words, and a size that was read says the figure.
+    assert_eq!(size_said_in_window((0, false), crate::figures::size_words), "unknown");
+    assert_eq!(size_said_in_window((1500, false), crate::figures::size_words), "at least 1.5 KB");
+    assert_eq!(size_said_in_window((1500, true), crate::figures::size_words), "1.5 KB");
 }
 
 #[cfg(unix)]
