@@ -1819,6 +1819,8 @@ impl ChatView {
                         .relative()
                         .flex()
                         .flex_col()
+                        // Whom the Thread is with, where it is an assistant's (`addressee.rs`): a line at its head, over the bar of the find and the list.
+                        .children(self.addressee_head(margin, cx))
                         // The bar of the find is drawn whether the list is or not: while the session is asked for the list is not, and a bar that went with it took the keyboard that was in
                         // its field (the element that has the keyboard is gone from the frame), so what was typed there when the agent woke went nowhere.
                         .children(finding)

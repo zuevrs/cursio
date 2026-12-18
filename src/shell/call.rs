@@ -70,6 +70,9 @@ struct Seat {
     closed: bool,
     looked: Option<Instant>,
     wall: (SystemTime, Instant),
+    /// When the conversation began (the press on Start, or the call itself where there was nothing to read first), and when it was over: the strip says how long it has gone.
+    begun: Option<Instant>,
+    over: Option<Instant>,
     shown: Option<Model>,
     /// The voice of the window is the conversation's for as long as the seat is (see `HasTheVoice`).
     _voice: HasTheVoice,
@@ -170,6 +173,8 @@ impl Shell {
             closed: false,
             looked: None,
             wall: (SystemTime::now(), now),
+            begun: None,
+            over: None,
             shown: None,
             _voice: HasTheVoice::new(),
         });
@@ -306,6 +311,7 @@ impl Shell {
         if let Some(seat) = self.talk.seat.as_mut() {
             seat.intro = None;
             seat.wall = (SystemTime::now(), now);
+            seat.begun = Some(now);
         }
         self.call_beat_on(window, cx);
     }
@@ -658,6 +664,14 @@ impl Shell {
 
     /// The Thread gets what the conversation says of itself, for its strip.
     fn call_refresh(&mut self, now: Instant, cx: &mut Context<Self>) {
+        // The clock of a conversation that is over stops where it ended.
+        let over = self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)).is_some_and(|snapshot| matches!(snapshot.phase, Phase::Ended(_)));
+        if let Some(seat) = self.talk.seat.as_mut()
+            && over
+            && seat.over.is_none()
+        {
+            seat.over = Some(now);
+        }
         let Some(model) = self.call_model(now) else { return };
         let Some(seat) = self.talk.seat.as_mut() else { return };
         if seat.shown.as_ref() == Some(&model) {
@@ -681,7 +695,9 @@ impl Shell {
             },
             None => What::Call { snapshot: Box::new(self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now))?) },
         };
-        Some(Model { agent: seat.agent.clone(), thread: seat.thread.clone(), computer: seat.computer.clone(), key: self.call_key_words(), toggles: self.call_key_toggles(), what })
+        // Whole seconds, so that the strip is given a new model once a second and not at every beat.
+        let elapsed = seat.begun.map(|begun| Duration::from_secs(seat.over.unwrap_or(now).saturating_duration_since(begun).as_secs()));
+        Some(Model { agent: seat.agent.clone(), thread: seat.thread.clone(), computer: seat.computer.clone(), key: self.call_key_words(), toggles: self.call_key_toggles(), what, elapsed })
     }
 
     /// What the conversation is doing, for a test and a script: `call: Codex, Thread, Listening, PushToTalk, muted false, ...`, or nothing where none is on. These are the words of a report and

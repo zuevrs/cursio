@@ -464,7 +464,7 @@ impl Workspace {
 
     /// The place in the list of tabs of the tab that holds only the pane `id`, when that pane is what a person made for nothing yet: a page that was not answered, or a Thread that has
     /// said nothing and has nothing written in its field.
-    fn untouched_tab_of(&self, id: PaneId, cx: &gpui_kit::App) -> Option<usize> {
+    pub(super) fn untouched_tab_of(&self, id: PaneId, cx: &gpui_kit::App) -> Option<usize> {
         let ix = self.tab_of_pane(id)?;
         let tab = self.tabs.get(ix)?;
         if self.float.panes(tab).as_slice() != [id] {

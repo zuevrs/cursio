@@ -358,6 +358,22 @@ impl Workspace {
         tied.or_else(|| self.assistants.pending.iter().find(|waiting| waiting.pane == pane).map(|waiting| waiting.id.clone()))
     }
 
+    /// Whose Thread `pane` is, where it is an assistant's: the assistant's name and the Project the Thread works in, for the line over the Thread and the words of its empty field
+    /// (`chat_ui::addressee`). None for every other Thread, and in a window of another Computer, which has no assistants.
+    pub(super) fn addressee_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<crate::chat_ui::Addressee> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let look = self.assistants_seen();
+        let id = self.assistant_of_pane(pane, &look.snapshot, cx)?;
+        let name = look.snapshot.get(&id)?.name.clone();
+        let project = self.panes.get(&pane)?.terminal.read(cx).cwd.as_deref().map(|cwd| {
+            let root = self.memory_key_of(Some(cwd)).unwrap_or_else(|| cwd.to_path_buf());
+            self.config.project_label(&root)
+        });
+        Some(crate::chat_ui::Addressee { name, project })
+    }
+
     /// The list of the palette: the assistants that are in use, in the order of the sidebar, to open the Thread of the one that is picked.
     pub(super) fn open_assistant_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
@@ -504,19 +520,25 @@ impl Workspace {
                 said
             }
             Act::Refuse(words) => self.assistant_cannot(words, cx),
-            Act::Resume { name, past } => match self.resume_found_pane(&past, true, false, window, cx) {
-                Some(_) => {
-                    self.name_front_tab(&name);
-                    Said::Opened
+            Act::Resume { name, past } => {
+                let blank = self.blank_tab_in_front(cx);
+                match self.resume_found_pane(&past, true, false, window, cx) {
+                    Some(_) => {
+                        self.name_front_tab(&name);
+                        self.let_blank_tab_go(blank, window, cx);
+                        Said::Opened
+                    }
+                    None => self.assistant_cannot(tr_f!("{name} could not be opened", name = name), cx),
                 }
-                None => self.assistant_cannot(tr_f!("{name} could not be opened", name = name), cx),
-            },
+            }
             Act::Begin { name, id, entry, line, cleared, talks } => {
+                let blank = self.blank_tab_in_front(cx);
                 match self.start_thread_tab(Some(cleared.folder.clone()), &entry, line, window, cx) {
                     Some(pane) => {
                         self.name_front_tab(&name);
                         let who = Identity { host: String::new(), agent: talks.agent.clone(), account: String::new() };
                         self.assistants.pending.push(Pending { pane, id, cleared, who });
+                        self.let_blank_tab_go(blank, window, cx);
                         Said::Opened
                     }
                     None => self.assistant_cannot(tr_f!("{name} could not be opened", name = name), cx),
@@ -530,6 +552,29 @@ impl Workspace {
         let vendor = vendors::by_key(key).filter(|id| id.spec().key == key)?;
         let merged = catalogue::merged(&self.config);
         merged.entries.iter().find(|entry| entry.kind == EntryKind::Acp && vendors::by_name(&entry.name) == Some(vendor) && self.standing_in_window(entry).can_start()).cloned()
+    }
+
+    /// The tab in front where it was made for nothing yet (a page that nobody answered, or a Thread that has said nothing and has nothing written in its field), by its id: an assistant's Thread
+    /// takes its place, so that making an assistant or opening one from a window that has only that tab leaves no empty tab behind (`untouched_tab_of`). A tab with a draft is never one, and neither
+    /// is the Thread of an assistant, which was opened on purpose even when nothing has been said in it yet: the next assistant's Thread opens beside it.
+    fn blank_tab_in_front(&self, cx: &gpui_kit::App) -> Option<u64> {
+        let pane = self.tabs.get(self.active)?.focused;
+        if self.assistant_of_pane(pane, &self.assistants_seen().snapshot, cx).is_some() {
+            return None;
+        }
+        let ix = self.untouched_tab_of(pane, cx)?;
+        self.tabs.get(ix).map(|tab| tab.id)
+    }
+
+    /// The blank tab that stood in front goes once the assistant's Thread is open in a tab of its own; the tab that is in front now, which is that Thread, is never the one that goes.
+    fn let_blank_tab_go(&mut self, blank: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = blank else { return };
+        if self.tabs.get(self.active).is_some_and(|tab| tab.id == id) {
+            return;
+        }
+        if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
+            self.close_tab_for_good(ix, window, cx);
+        }
     }
 
     /// The tab in front is called by the assistant's name, as a tab of a hand-off is called by where it went.

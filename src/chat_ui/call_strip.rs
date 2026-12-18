@@ -59,16 +59,33 @@ pub(super) struct Plan {
     pub(super) field: bool,
 }
 
-/// The Thread a conversation is held in, as the head says it: its name (cut where it is long), and the computer where that is not this Mac.
+/// The Thread a conversation is held in, as the head says it: its name (cut where it is long), and the computer where that is not this Mac. A Thread that is an assistant's has no name of its
+/// own beside the assistant's, which the head gives as the agent, so this is the computer alone, or nothing on this Mac.
 fn place_of(model: &Model) -> String {
     let thread = crate::graphemes::head(&model.thread, NAME_MOST);
     let thread = if thread.len() < model.thread.len() { format!("{}\u{2026}", thread.trim_end()) } else { thread.to_string() };
-    if model.computer.is_empty() { thread } else { format!("{thread} \u{b7} {}", model.computer) }
+    match (thread.is_empty(), model.computer.is_empty()) {
+        (_, true) => thread,
+        (true, false) => model.computer.clone(),
+        (false, false) => format!("{thread} \u{b7} {}", model.computer),
+    }
 }
 
-/// Whom a conversation is with, as the head says it: the agent, and the Thread it is held in.
+/// How long a conversation has gone, as a clock: minutes and seconds, with the hours where there are any.
+fn clock(elapsed: std::time::Duration) -> String {
+    let secs = elapsed.as_secs();
+    if secs >= 3600 { format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60) } else { format!("{}:{:02}", secs / 60, secs % 60) }
+}
+
+/// Whom a conversation is with, as the head says it: the agent, the Thread it is held in, and how long it has gone.
 fn whom(model: &Model) -> String {
-    format!("{} \u{b7} {}", model.agent, place_of(model))
+    let mut parts = vec![model.agent.clone()];
+    let place = place_of(model);
+    if !place.is_empty() {
+        parts.push(place);
+    }
+    parts.extend(model.elapsed.map(clock));
+    parts.join(" \u{b7} ")
 }
 
 /// How much room the line under the head has for words: two lines of the card's width, less the room that the line keeps at its left (where the words of the head begin) and at its right.
@@ -338,6 +355,7 @@ fn where_words(place: Where) -> Option<&'static str> {
 /// `Details`.
 fn intro_note(model: &Model, place: Where, language: &str) -> String {
     let mut parts = vec![place_of(model)];
+    parts.retain(|part| !part.is_empty());
     parts.extend(where_words(place).map(str::to_string));
     if !language.trim().is_empty() {
         parts.push(language.trim().to_string());
@@ -601,3 +619,5 @@ mod tests;
 mod message_tests;
 #[cfg(test)]
 mod trouble_tests;
+#[cfg(test)]
+mod timer_tests;

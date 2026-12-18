@@ -41,7 +41,7 @@ fn snapshot(phase: Phase) -> Snapshot {
 }
 
 fn model(agent: &str, snapshot: Snapshot) -> Model {
-    Model { agent: agent.into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), toggles: false, what: What::Call { snapshot: Box::new(snapshot) } }
+    Model { agent: agent.into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), toggles: false, what: What::Call { snapshot: Box::new(snapshot) }, elapsed: None }
 }
 
 fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, shown: Option<Model>) {

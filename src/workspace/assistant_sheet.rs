@@ -27,7 +27,10 @@ use crate::keymap::modes;
 use crate::vendors;
 
 /// How wide the sheet is: kept inside the window by the room of its margins.
-const CARD_WIDTH: f32 = 380.0;
+const CARD_WIDTH: f32 = 340.0;
+
+/// How far the left edge of a sheet that stands over a plus at the foot lies before the press: the plus is at the right of the list, and the card reaches over its pane.
+const ANCHOR_BACK: f32 = 100.0;
 
 /// The room that the sheet leaves at the sides and at the foot of the window.
 const INSET: f32 = 12.0;
@@ -119,6 +122,8 @@ pub(super) struct Sheet {
     at: usize,
     agents: Vec<Offered>,
     folders: Vec<PathBuf>,
+    /// Where the press that asked for the sheet was, for a sheet that stands over it; none for one that stands at the top.
+    pub(super) anchor: Option<gpui_kit::Point<gpui_kit::Pixels>>,
     _typing: Vec<Subscription>,
 }
 
@@ -318,10 +323,19 @@ impl Workspace {
         folders
     }
 
-    /// Opens the sheet that makes an assistant (`id` none), or changes the one that `id` names. The keyboard goes to the name. A press of the plus menu's line and the palette's row come here;
-    /// nothing is made until the sheet is saved.
+    /// Opens the sheet that makes an assistant (`id` none), or changes the one that `id` names. The keyboard goes to the name. The palette's row comes here; nothing is made until the sheet
+    /// is saved.
     pub(super) fn open_assistant_sheet(&mut self, id: Option<AssistantId>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_assistant_sheet_at(id, None, window, cx);
+    }
+
+    /// The same, standing over the place that asked for it where there is one (`at`, a press on a plus): the menu that was there is the place the sheet takes, and a sheet with no place stands
+    /// at the top as every sheet does.
+    pub(super) fn open_assistant_sheet_at(&mut self, id: Option<AssistantId>, at: Option<gpui_kit::Point<gpui_kit::Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
         self.begin_assistant_sheet(id.map_or(Start::Fresh, Start::Change), window, cx);
+        if let Some(sheet) = self.assistants.sheet.as_mut() {
+            sheet.anchor = at;
+        }
     }
 
     /// `Make another like it`: the sheet of a new assistant that starts with the role and the agents of `id` and with nothing else of it (`assistants::derive::like`). It has no name and no Project of the
@@ -435,6 +449,7 @@ impl Workspace {
             at: 0,
             agents,
             folders,
+            anchor: None,
             _typing: typing,
         });
         window.focus(&name_focus, cx);
@@ -800,7 +815,15 @@ impl Workspace {
         let (width, height) = size;
         let wide = (width - 2.0 * INSET).clamp(0.0, CARD_WIDTH);
         let top = self.bar_height() + design::LG;
-        let room = (height - top - INSET).max(180.0);
+        // Over the plus that asked for it where there is one: a plus at the foot has the card stand a little above the press, and one along the top has it hang under the press. A sheet that
+        // nothing asked for by a press stands at the top, in the middle, as every sheet does.
+        let spot = sheet.anchor.map(|at| (f32::from(at.x), f32::from(at.y)));
+        let at_foot = spot.filter(|(_, y)| *y > height / 2.0);
+        let room = match (at_foot, spot) {
+            (Some((_, y)), _) => (y - design::LG - design::SM - INSET).max(180.0),
+            (None, Some((_, y))) => (height - y - design::LG - INSET).max(180.0),
+            (None, None) => (height - top - INSET).max(180.0),
+        };
         // The room that a list has under its line: the card, less its own room and the words before the line.
         let line_width = (wide - 2.0 * anatomy::SHEET_PAD - PICK_WORD - design::SM).max(120.0);
         let editing = matches!(sheet.form, Which::Edit { .. });
@@ -846,10 +869,9 @@ impl Workspace {
             None => (tr!("Choose an agent").to_string(), theme.text_faint, None),
         };
         let agent_line = self.assistant_pick(Stop::Agent, "assistant-sheet-agent", agent_face.2, SharedString::from(agent_face.0), None, agent_face.1, agent_list, cx);
+        // Said only where the agent cannot be used, and what to do about it: an agent that is found and not yet confirmed says nothing here (its Thread says what is wrong, if anything is).
         let standing = match self.assistant_sheet_standing(&sheet.fields.agent, &sheet.fields.model) {
-            None => None,
-            Some(Standing::Ready(ready)) if ready.unconfirmed.is_empty() => None,
-            Some(Standing::Ready(_)) => Some(note(tr!("Found here. Its sign-in is checked when its Thread starts").to_string(), theme.text_dim)),
+            None | Some(Standing::Ready(_)) => None,
             Some(Standing::Blocked(blocked)) => {
                 let key = sheet.fields.agent.clone();
                 let words = note(why_words(&blocked.why, &agent_name(&key)), theme.warn);
@@ -1057,18 +1079,22 @@ impl Workspace {
             .children(fault);
         let card = anatomy::sheet_frame(&theme)
             .absolute()
-            .top(px(top))
-            .left(px(((width - wide) / 2.0).max(0.0)))
             .w(px(wide))
             .max_h(px(room))
             .p(px(anatomy::SHEET_PAD))
             .gap(px(controls::MD))
             // A press on the card is not a press on the pane under it, nor the click away that leaves.
             .occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(head)
-            .child(body)
-            .child(anatomy::foot([save.into_any_element()]));
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        let inside = |left: f32| left.clamp(INSET, (width - wide - INSET).max(INSET));
+        let card = match (at_foot, spot) {
+            (Some((x, y)), _) => card.left(px(inside(x - ANCHOR_BACK))).bottom(px((height - y + design::LG + design::SM).max(INSET))),
+            (None, Some((x, y))) => card.left(px(inside(x - wide + ANCHOR_BACK))).top(px(y + design::LG)),
+            (None, None) => card.top(px(top)).left(px(((width - wide) / 2.0).max(0.0))),
+        }
+        .child(head)
+        .child(body)
+        .child(anatomy::foot([save.into_any_element()]));
         Some(
             div()
                 .id("assistant-sheet-layer")

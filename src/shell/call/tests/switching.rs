@@ -164,8 +164,13 @@ fn a_microphone_that_the_system_refuses_says_why_and_the_press_after_it_is_allow
     assert!(matches!(s.snapshot(cx).notice, Some(crate::voice::turns::Notice::Failed(_))), "the person is told why: {:?}", s.snapshot(cx).notice);
     assert!(spoken().is_empty(), "and nothing is sent");
     s.key(cx, 1200, false);
-    // Allowed in System Settings, the person tries again: the next press goes through, and nothing that was typed or kept was touched on the way.
+    // MENDED TO THE NEW FACT: a refused microphone used to leave the conversation ready to be held again at once, so that the next press went through. It stands still now (`Paused`, with the way
+    // to the system's settings and the way that goes on), and a key that is pressed over a conversation that stands still does nothing. Allowed in System Settings, the person goes on with the
+    // button that the strip gives (`Resume`), and then the next press goes through, and nothing that was typed or kept was touched on the way.
+    assert!(matches!(s.phase(cx), Phase::Paused(Pause::Permission)), "it stands still, and says so: {:?}", s.phase(cx));
     s.mic.borrow_mut().access = crate::speech::Access::Ready;
+    s.press(cx, 5000, CallPanelEvent::Resume);
+    assert!(matches!(s.phase(cx), Phase::Idle), "it goes on: {:?}", s.phase(cx));
     s.talk(cx, 6000, 7500, WORDS);
     assert_eq!(spoken(), vec![WORDS.to_string()]);
 }

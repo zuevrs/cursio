@@ -31,7 +31,7 @@ fn snapshot(phase: Phase) -> Snapshot {
 }
 
 fn model(snapshot: Snapshot) -> Model {
-    Model { agent: "Codex".into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), toggles: false, what: What::Call { snapshot: Box::new(snapshot) } }
+    Model { agent: "Codex".into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), toggles: false, what: What::Call { snapshot: Box::new(snapshot) }, elapsed: None }
 }
 
 fn probes(plan: &Plan) -> Vec<&'static str> {
@@ -297,6 +297,7 @@ fn intro(place: crate::voice::turns::Place, hands_free: bool) -> Model {
         key: String::new(),
         toggles: false,
         what: What::Intro { place, input: Some("MacBook Pro Microphone".into()), language: "English (US)".into(), hands_free, lack: None },
+        elapsed: None,
     }
 }
 
@@ -385,6 +386,7 @@ fn on_a_pc(place: Where, lack: Option<Lack>) -> Model {
         key: String::new(),
         toggles: true,
         what: What::Intro { place, input: None, language: "en-US".into(), hands_free: false, lack },
+        elapsed: None,
     }
 }
 

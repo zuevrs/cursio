@@ -1017,6 +1017,12 @@ mod sidebar_glide_edges_tests;
 // The door of the `+` button: a right press on it ends with Customize view, under the other kind of new tab (`build129`, t1).
 #[cfg(all(test, feature = "offscreen"))]
 mod plus_door_tests;
+// The menu of a plain press on the `+`: the Thread first, then the Terminal and an assistant.
+#[cfg(all(test, feature = "offscreen"))]
+mod plus_menu_tests;
+// The Thread of an assistant: whose it is, and the empty tab that it takes the place of.
+#[cfg(all(test, feature = "offscreen"))]
+mod assistant_thread_tests;
 // The profiles of the config in the menu of that button: a press starts a Thread of the profile's agent with its model, effort and mode (`build150` t2).
 #[cfg(all(test, feature = "offscreen"))]
 mod profile_tab_tests;

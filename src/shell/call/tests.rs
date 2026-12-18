@@ -865,3 +865,4 @@ mod switching;
 mod editing;
 mod windows;
 mod paused;
+mod timer;

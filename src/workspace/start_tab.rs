@@ -1,5 +1,5 @@
 //! The new tab's page, the window's side (`design32_new_tab_start_page`; the page itself is `chat_ui::start_page`). A new tab is not a Thread with tiles drawn in its room:
-//! it is a PAGE of tiles, and what a person chooses on it is what runs in the tab. The plus, the New Tab key, the menu's and the palette's New Tab, the first tab of a
+//! it is a PAGE of tiles, and what a person chooses on it is what runs in the tab. The New Tab key, the menu's and the palette's New Tab, the first tab of a
 //! window that has nothing to restore and the tab that a window puts back when its last tab is closed open it; the window with no tab shows the same page in place of its card,
 //! and the new pane of a split of a Thread is the same page (`split_as_page`), which a saved layout brings back as a page while nobody has answered it (`pending_pages`).
 //!

@@ -66,6 +66,8 @@ pub struct Model {
     /// The key is pressed to begin and pressed to end, and not held: the person set it to toggle, or the system cannot tell when it comes up (Windows' keys). The button of the strip is held either way.
     pub toggles: bool,
     pub what: What,
+    /// How long the conversation has gone, in whole seconds, from its beginning: none before it has begun. It stops where the conversation is over.
+    pub elapsed: Option<std::time::Duration>,
 }
 
 impl Model {

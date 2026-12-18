@@ -137,7 +137,12 @@ impl ChatView {
                         let (working, steers) = (facts.working, ways.plain == send_ways::SendAs::Steer || ways.command == send_ways::SendAs::Steer);
                         let local = self.local;
                         let words = |class| field_words(history, working, steers, has_commands, local, class);
-                        words(self.hint_class(window, words))
+                        // The Thread of an assistant asks for it by name, before and after the first exchange alike (`addressee.rs`): it is one conversation with that assistant. While a turn is
+                        // at work the field says how a message goes into it, as in every Thread.
+                        match self.addressee(cx).filter(|_| !working) {
+                            Some(one) => addressee::ask_words(&one.name),
+                            None => words(self.hint_class(window, words)),
+                        }
                     }
                 }
             }

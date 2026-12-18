@@ -30,7 +30,7 @@ fn snapshot(phase: Phase, notice: Option<Notice>) -> Snapshot {
 }
 
 fn model(snapshot: Snapshot) -> Model {
-    Model { agent: "Codex".into(), thread: "ada".into(), computer: String::new(), key: String::new(), toggles: false, what: What::Call { snapshot: Box::new(snapshot) } }
+    Model { agent: "Codex".into(), thread: "ada".into(), computer: String::new(), key: String::new(), toggles: false, what: What::Call { snapshot: Box::new(snapshot) }, elapsed: None }
 }
 
 fn probes(plan: &Plan) -> Vec<&'static str> {
@@ -99,6 +99,7 @@ fn first_call(place: Where, language: &str) -> Model {
         key: String::new(),
         toggles: false,
         what: What::Intro { place, input: None, language: language.into(), hands_free: false, lack: None },
+        elapsed: None,
     }
 }
 

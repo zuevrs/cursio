@@ -287,6 +287,13 @@ fn bring_the_pill(cx: &mut TestAppContext, his: &His) -> BTreeMap<String, [f32; 
     seen
 }
 
+/// A press on the plus of the pill, and on the Terminal line of the menu that it opens. MENDED TO THE NEW FACT: a plain press on a plus opens the menu of what can be made new, and a line of
+/// it makes the tab; what these tests hold is that the press reaches the plus whatever the page did before, and the line is pressed the way a hand presses it.
+fn press_the_plus_and_pick_a_terminal(cx: &mut TestAppContext, his: &His, seen: &BTreeMap<String, [f32; 4]>) {
+    press_at(cx, his.handle, middle_of(seen["new-tab"]));
+    kit::click(cx, his.handle, "plus-menu", "plus-menu-terminal");
+}
+
 fn a_press_on_the_plus_of_the_pill_opens_a_tab(cx: &mut TestAppContext, pick: bool) {
     let his = his_window(cx);
     assert_eq!(tabs_now(cx, &his.ws), 1, "his window has one tab");
@@ -296,7 +303,7 @@ fn a_press_on_the_plus_of_the_pill_opens_a_tab(cx: &mut TestAppContext, pick: bo
         pick_an_element(cx, &his);
     }
     let seen = bring_the_pill(cx, &his);
-    press_at(cx, his.handle, middle_of(seen["new-tab"]));
+    press_the_plus_and_pick_a_terminal(cx, &his, &seen);
     assert_eq!(tabs_now(cx, &his.ws), 2, "a press on the plus of the pill opened a tab (after a pick: {pick})");
 }
 
@@ -327,7 +334,7 @@ fn while_the_pick_is_on_a_press_on_the_plus_of_the_pill_opens_a_tab(cx: &mut Tes
     let his = his_window(cx);
     turn_the_pick_on(cx, &his);
     let seen = bring_the_pill(cx, &his);
-    press_at(cx, his.handle, middle_of(seen["new-tab"]));
+    press_the_plus_and_pick_a_terminal(cx, &his, &seen);
     assert_eq!(tabs_now(cx, &his.ws), 2, "a press on the plus of the pill opened a tab while the pick was on");
 }
 
@@ -353,7 +360,7 @@ fn after_a_page_asked_for_a_window_the_plus_of_the_pill_still_opens_a_tab(cx: &m
     assert_eq!(pages, 2, "the page's window is a second tab of the Browser");
     assert_eq!(tabs_now(cx, &his.ws), 1, "and the window has no tab more");
     let seen = bring_the_pill(cx, &his);
-    press_at(cx, his.handle, middle_of(seen["new-tab"]));
+    press_the_plus_and_pick_a_terminal(cx, &his, &seen);
     assert_eq!(tabs_now(cx, &his.ws), 2, "the plus of the pill opened a tab of the window");
 }
 
@@ -364,7 +371,7 @@ fn after_a_press_of_the_right_button_on_the_page_the_plus_of_the_pill_still_open
     press_button_at(cx, his.handle, MouseButton::Right, ON_THE_PAGE);
     the_system_tells(cx, &his, web::Event::Pressed);
     let seen = bring_the_pill(cx, &his);
-    press_at(cx, his.handle, middle_of(seen["new-tab"]));
+    press_the_plus_and_pick_a_terminal(cx, &his, &seen);
     assert_eq!(tabs_now(cx, &his.ws), 2, "the plus of the pill opened a tab after a press of the right button on the page");
 }
 

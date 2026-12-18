@@ -513,6 +513,9 @@ mod started_by;
 // An assistant named with `@` in the field: what would be handed over to it, told to the window, which shows it before anything is (`@name`, rows 6 and 7 of the assistants).
 mod hand_over;
 pub use hand_over::Handing;
+// Whom a Thread is with, where it is an assistant's: its name and Project over the Thread and in the words of the empty field.
+mod addressee;
+pub use addressee::Addressee;
 // The work that the assistant of a Thread would hand to another agent, shown over the field before anything is started, and the yes that may become a standing rule (rows 1 to 3 of the assistants' handoffs).
 mod delegate;
 pub use delegate::{Act as DelegateAct, Delegation, Keep as DelegateKeep, Kind as DelegateKind, Offer as DelegateOffer, Piece as DelegatePiece, Rule as DelegateRule};
@@ -1782,6 +1785,8 @@ pub struct ChatView {
     started_source: Option<started_by::Source>,
     /// The assistants that a message can be handed to from this Thread, as the window knows them (`hand_over.rs`): none where nothing gave it, which offers none.
     assistants_source: Option<hand_over::Source>,
+    /// Whose Thread this is, where it is an assistant's (`addressee.rs`): none where nothing gave it, which is no assistant's.
+    addressee_source: Option<addressee::Source>,
     /// The work that the assistant of this Thread would hand to another agent, and which cards are open (`delegate.rs`).
     delegate: delegate::State,
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
@@ -2776,6 +2781,7 @@ impl ChatView {
             resume_source: None,
             started_source: None,
             assistants_source: None,
+            addressee_source: None,
             delegate: delegate::State::default(),
             arrived: HashMap::new(),
             empty: true,

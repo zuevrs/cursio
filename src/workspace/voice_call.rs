@@ -44,6 +44,11 @@ impl Workspace {
         // A Thread that nobody named is called by its agent, which says nothing that the head of the panel does not: its folder is what tells it from another.
         let named = self.pane_name(pane, cx);
         let thread = if named == log.who { terminal.folder().unwrap_or(named) } else { named };
+        // The Thread of an assistant is talked to as the assistant (`addressee_of`): the conversation is with it by name, and the Thread has no name of its own beside that.
+        let (agent_name, thread) = match self.addressee_of(pane, cx) {
+            Some(assistant) => (assistant.name, String::new()),
+            None => (agent_name, thread),
+        };
         Ok(Target { pane, binding, agent: agent_name, thread, computer, facts: chat.read(cx).voice_facts(cx) })
     }
 

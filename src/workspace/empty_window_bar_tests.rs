@@ -139,7 +139,9 @@ fn the_search_the_plus_and_sessions_of_the_bar_open_what_they_open_with_a_tab(cx
     assert!(cx.update(|cx| view.read(cx).palette.is_some()), "Sessions lists them in the search: the panel of them is not drawn here, and a button that toggles it would show nothing");
     cx.simulate_keystrokes(handle, "escape");
     settle(cx, handle);
+    // MENDED TO THE NEW FACT: a plain press on the plus opens the menu of what can be made new, and a line of it opens the tab.
     click(cx, handle, "", "new-tab");
+    click(cx, handle, "plus-menu", "plus-menu-terminal");
     settle(cx, handle);
     assert_eq!(tabs(cx, &view), 1, "the plus opens a tab, and the usual window is back");
     let after = names(cx, handle);
@@ -193,8 +195,9 @@ fn a_list_that_was_put_away_has_no_bar_with_a_tab_and_the_bar_is_back_when_the_w
     }
     assert!(!empty.iter().any(|name| name == "side-show" || name.starts_with("pane-head")), "no head and no way back for a list that this window does not draw: {empty:?}");
     assert!(cx.update(|cx| view.read(cx).sidebar.one_row.frame.borrow().is_none()), "no frame of the one row stays for a window with no panes to make it of");
-    // A tab again: the row is one again, and what the bar drew is gone with its names.
+    // A tab again: the row is one again, and what the bar drew is gone with its names. MENDED TO THE NEW FACT: the plus opens its menu and a line of it makes the tab.
     click(cx, handle, "", "new-tab");
+    click(cx, handle, "plus-menu", "plus-menu-terminal");
     settle(cx, handle);
     let again = names(cx, handle);
     assert!(

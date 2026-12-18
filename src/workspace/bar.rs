@@ -473,8 +473,8 @@ impl Workspace {
     }
 
     /// The new tab's plus in the capsule beside the traffic lights, where the Sessions button stood (`build311_horizontal_project_chip`, his A914c): the strip's plus without the drag
-    /// and drop of the strip, with the same name for a script, the same words and the same way back (a right press lists the tabs that were closed). A new tab opens a Thread or
-    /// a Terminal as `⌘T` says (`open_new_tab`); there is only ever one plus on the screen (`capsule_plus`). It is a disc where it stands in the plate of the pill
+    /// and drop of the strip, with the same name for a script, the same words and the same way back (a right press lists the tabs that were closed). A plain press opens the menu of what
+    /// can be made new (`open_plus_menu`); there is only ever one plus on the screen (`capsule_plus`). It is a disc where it stands in the plate of the pill
     /// (`in_plate`, `one_row.rs`) and the bar's own button where it does not.
     pub(super) fn capsule_new_tab(&self, in_plate: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -485,7 +485,7 @@ impl Workspace {
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |button| {
                     button.tooltip(widgets::tip(tr!("New tab"), Some(tr!("Right click: closed tabs")), tip_keys("new-tab", "\u{2318}T"), theme))
                 })
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
+                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_plus_menu(event.position(), window, cx)))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(|this, event: &MouseDownEvent, window, cx| {
@@ -513,8 +513,8 @@ impl Workspace {
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
                     btn.tooltip(widgets::tip(tr!("New tab"), Some(tr!("Right click: closed tabs")), tip_keys("new-tab", "\u{2318}T"), theme))
                 })
-                // A Thread, or a plain shell where `new_tab` says so (`agent_switch.rs`): what the key of New Tab does.
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
+                // What can be made new, the Thread first (`open_plus_menu`); the key of New Tab opens what `new_tab` says (`agent_switch.rs`).
+                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_plus_menu(event.position(), window, cx)))
                 // The way back for a tab that was closed, with the mouse: the list of them, to pick one from.
                 .on_mouse_down(
                     MouseButton::Right,

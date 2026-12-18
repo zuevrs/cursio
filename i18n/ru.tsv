@@ -7140,6 +7140,7 @@ Ask anything	Спросите что угодно
 Ask anything, @ for files	Спросите что угодно, @ — файлы
 Ask anything, / for commands	Спросите что угодно, / — команды
 Ask anything, @ for files, / for commands	Спросите что угодно, @ — файлы, / — команды
+Ask {name}…	Спросите {name}…
 Steer without interrupting	Направить, не прерывая
 Follow up	Уточнение
 Send follow-up	Отправить уточнение
