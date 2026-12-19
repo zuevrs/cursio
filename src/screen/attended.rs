@@ -197,6 +197,8 @@ mod spoken_tests;
 mod state_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod voice_handoff_tests;
 
 pub use approval::APPROVAL_MS;
 pub use budget::{ImageBound, MOST_IMAGE_BYTES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Stats};

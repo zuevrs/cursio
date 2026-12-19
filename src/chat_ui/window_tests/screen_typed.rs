@@ -123,3 +123,27 @@ fn words_that_wait_for_the_persons_hand_are_asked_on_the_screen_and_are_no_messa
     assert!(matches!(held.asked().last(), Some(share::Request::Work { scope: share::Scope::Window { id: 102, .. } })), "{:?}", held.asked());
     assert!(!share::with(|ui| ui.take_approval("save", "click")), "no step was said yes to");
 }
+
+#[gpui_kit::test]
+fn a_message_with_files_is_no_command_for_the_screen_but_holds_the_window_back_while_the_person_talks(cx: &mut TestAppContext) {
+    let _alone = ALONE.locked();
+    let screen = Screen::new();
+    let _installed = Installed::by(&screen);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+    let thread = thread_name(view.entity_id().as_u64());
+    screen.open(&thread);
+    let grant = screen.grant_for(&thread, Authority::Do, 600_000);
+    assert_eq!(screen.look(&thread, &grant)["ok"], true);
+    let shot = crate::testkit::scratch::fresh("screen-typed-files").join("shot.txt");
+    std::fs::write(&shot, "the button that is meant").unwrap();
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.attach(&[shot.clone()], cx))).unwrap();
+    forget_told();
+    type_and_send(cx, handle, &view, "stop");
+    assert!(
+        matches!(said_so().as_slice(), [chat::Input::Say { text, files }] if text == "stop" && files.len() == 1),
+        "the word is the person's to the agent, with its file, and the file makes it no word for the screen: {:?}",
+        said_so()
+    );
+    assert!(screen.controller.lease_of(&thread).is_some(), "the window was not taken back by a message that has a file in it");
+    assert_eq!(screen.look(&thread, &grant)["code"], "paused", "but the person is talking to the agent, so the window waits for them");
+}

@@ -2,7 +2,8 @@
 //!
 //! A person who talks to an agent that works a window may tell it to stop, or may speak over it. The words go to the Thread's screen control first (`attended::Ears`, through `Turns::overhear`):
 //! what it takes (a stop, a point at the error) is carried out as the person's own and is not also sent to the agent as a message, and talk to the agent holds the window back from it while it lasts.
-//! Until the host has installed the one controller (`attended::install`) there is nothing to hear them, and the conversation goes as it always did.
+//! The conversation hears whichever controller the host has installed when a word is said (`Ears::following`), and not the one of the moment it began: the person may begin it before they give a
+//! window to the Thread, or go on with it after a share ended and another began. Where there is none, nothing hears the words and the conversation goes as it always did.
 //!
 //! The conversation's engine has no window and no Thread to tell, so what the screen control made of words that were for it waits in `Overheard` until the beat of the window tells the Thread of it
 //! (`Shell::call_told`, the same line and the same question on the screen as for words that were typed: `ChatView::screen_heard`). Words that it would not carry out are told too, with the reason:
@@ -63,15 +64,15 @@ fn opening(id: CaptureId) -> String {
 }
 
 impl Shell {
-    /// What hears the conversation held in `pane` for the screen control of its Thread, or nothing where the host has not installed one. A new conversation starts with nothing waiting to be told:
-    /// what a conversation that is over left behind is not the news of this one.
+    /// What hears the conversation held in `pane` for the screen control of its Thread, or nothing where the pane has no Thread to say to. The ears are there whether or not the host has a controller
+    /// yet: a window may be given to the Thread while the conversation goes on. A new conversation starts with nothing waiting to be told: what a conversation that is over left behind is not the news
+    /// of this one.
     pub(super) fn call_ears(&mut self, workspace: &Entity<Workspace>, pane: PaneId, cx: &App) -> Option<Box<dyn Overhear>> {
         let (chat, _) = workspace.read(cx).voice_chat_to_say(pane, cx)?;
         let thread = chat.entity_id().as_u64();
-        let ears = Ears::shared(thread_name(thread))?;
         let overheard = Overheard::default();
         self.talk.overheard = overheard.clone();
-        Some(Box::new(ScreenEars { ears, thread, overheard }))
+        Some(Box::new(ScreenEars { ears: Ears::following(thread_name(thread)), thread, overheard }))
     }
 
     /// The Thread of the conversation in `pane` is told what the screen control made of the words it heard there since the last beat: a line of what was done or why not, and the question on the screen

@@ -5,10 +5,13 @@
 //! far as a word goes, and are not also a message to the agent (`Hearing::Taken`). Partial words are never taken and never sent on by anyone: they only hold a lease back from a
 //! person who has begun to speak over the agent at work.
 //!
-//! Nothing listens until the host has installed the controller (`attended::install`): `Ears::shared` gives none then, and a window that has none goes on as it always did. A Thread is
-//! called by the host (`thread_name`): the same name it gives `thread_began`, so that what is heard is heard for the Thread whose lease it is.
+//! Nothing listens until the host has installed the controller (`attended::install`): `Ears::shared` gives none then, and a window that has none goes on as it always did. A conversation
+//! outlasts that, though: the host installs a controller when the person says yes to a window and takes it away when that share ends, and the person may begin the conversation before
+//! the yes, or go on talking after a share and begin another. Its ears are `Ears::following`, which look for the controller at each word, so that a word is heard by the share that stands
+//! when it is said and by none that came or went before. A Thread is called by the host (`thread_name`): the same name it gives `thread_began`, so that what is heard is heard for the
+//! Thread whose lease it is.
 
-use super::{Adapter, Controller, Heard, Mic};
+use super::{Adapter, Controller, Heard, Mic, Signal};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -56,9 +59,17 @@ pub fn thread_name(number: u64) -> String {
     format!("thread-{number}")
 }
 
+/// Where ears get the controller from.
+enum Source {
+    /// The one that was given to them, whatever the host does with its own.
+    Given(Arc<Controller>),
+    /// Whichever the host has installed when a word comes, and none while it has none.
+    Installed,
+}
+
 /// The ears of one Thread: they know which opening of the microphone is listened to and the place of its newest partial words, which the front needs to tell old words from new.
 pub struct Ears {
-    controller: Arc<Controller>,
+    source: Source,
     front: Arc<dyn Adapter>,
     thread: String,
     capture: String,
@@ -67,7 +78,7 @@ pub struct Ears {
 
 impl Ears {
     pub fn new(controller: Arc<Controller>, front: Arc<dyn Adapter>, thread: impl Into<String>) -> Ears {
-        Ears { controller, front, thread: thread.into(), capture: String::new(), latest: 0 }
+        Ears { source: Source::Given(controller), front, thread: thread.into(), capture: String::new(), latest: 0 }
     }
 
     /// The ears of `thread` on the controller that the host installed and the spoken front of the app, or none where the host has not installed one.
@@ -76,15 +87,31 @@ impl Ears {
         Some(Ears::new(controller, Arc::new(crate::screen::attended_voice::handle), thread))
     }
 
+    /// The ears of `thread` for something that lasts longer than a share of a window, a conversation: each word goes to the controller that the host has installed when the word comes. Before
+    /// the person's yes to a window there is none and every word goes on as it always did; when the share ends the next word finds none again, or the controller of the share that began
+    /// after it. A word that came before the share began, or to a share that is over, never reaches one that it was not said to.
+    pub fn following(thread: impl Into<String>) -> Ears {
+        Ears { source: Source::Installed, front: Arc::new(crate::screen::attended_voice::handle), thread: thread.into(), capture: String::new(), latest: 0 }
+    }
+
     pub fn thread(&self) -> &str {
         &self.thread
+    }
+
+    fn controller(&self) -> Option<Arc<Controller>> {
+        match &self.source {
+            Source::Given(controller) => Some(controller.clone()),
+            Source::Installed => super::shared(),
+        }
     }
 
     /// The microphone was opened for `capture`, and the sound that it takes began `ago` before now. Words of an opening are as old as it: a hold that began after it is newer than they
     /// are, and they do not let go of it. Only the newest opening that was told here can let go of one.
     pub fn opened(&mut self, capture: &str, ago: Duration) {
         self.open(capture);
-        self.controller.talk_began(&self.thread, capture, u64::try_from(ago.as_millis()).unwrap_or(u64::MAX));
+        if let Some(controller) = self.controller() {
+            controller.talk_began(&self.thread, capture, u64::try_from(ago.as_millis()).unwrap_or(u64::MAX));
+        }
     }
 
     /// The words so far of opening `capture` of the microphone, which may still change. Nothing is taken by them and nothing is told of them: where the agent works a window and the
@@ -95,8 +122,9 @@ impl Ears {
         }
         self.open(capture);
         self.latest = self.latest.saturating_add(1);
+        let Some(controller) = self.controller() else { return };
         let said = json!({ "kind": "partial", "source": "voice", "text": words, "capture": capture, "seq": self.latest });
-        let _ = self.controller.hear(&*self.front, &self.thread, &said, Some(&self.mic()));
+        let _ = controller.hear(&*self.front, &self.thread, &said, Some(&self.mic()));
     }
 
     /// The last words of opening `capture` of the microphone. Nothing said is nothing to hear: it holds nothing back and is not asked of the front.
@@ -117,8 +145,16 @@ impl Ears {
         self.carry(&json!({ "kind": "final", "source": "typed", "text": words }), None)
     }
 
+    /// A message that is no words for the screen to read, one with files in it, is still the person talking to the agent: a lease that the Thread holds is held back by it, and a step that
+    /// waited for their yes is not waited for any more, as it is for words (`Controller::hear`). Nothing is taken and nothing is told.
+    pub fn talked(&self) {
+        let Some(controller) = self.controller() else { return };
+        controller.signal(Signal::Question { thread: self.thread.clone() });
+    }
+
     fn carry(&self, said: &Value, mic: Option<&Mic>) -> Hearing {
-        match self.controller.hear(&*self.front, &self.thread, said, mic) {
+        let Some(controller) = self.controller() else { return Hearing::Go };
+        match controller.hear(&*self.front, &self.thread, said, mic) {
             Heard::Pass | Heard::Ignore => Hearing::Go,
             Heard::Refused { code, reason } => Hearing::Refused { code, reason },
             Heard::Asked { consume: true, reply } => Hearing::Taken(Told { reply }),

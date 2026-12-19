@@ -13,8 +13,8 @@
 //!   that it holds back or lets go goes to the platform as a call, so that neither believes the lease is live when the other does not; a lease that the platform
 //!   holds back for a pause that was asked of the lease it took the place of is held back by the controller too, as the person's own, when it is made (`share`) or when
 //!   it is seen (`poll`);
-//! - the person's go-on lets one resume through the platform before the controller asks for it (`go_on`), and a stop lets go of the platform at once, before the
-//!   controller tells it (`take_back`);
+//! - the person's go-on, by the strip's button (`go_on`) or by a word that the voice or the keyboard gave the controller, lets one resume through the platform as the controller
+//!   asks for it (`open`), and a stop lets go of the platform at once, before the controller tells it (`take_back`);
 //! - a Thread's tool is offered only where the Thread is bound and the lease's own facts are put into every call (`call`): the agent says what to do and never which
 //!   Thread, lease, window or generation it is.
 //!
@@ -34,7 +34,7 @@
 //! begins a share, `Held` and `Resumed` hold it back and let it go on, `Pointed` and `Worked` mark an element, `Approval` asks and `Approved`, `Declined` or `Withdrawn`
 //! closes the question, and `Ended` ends it (an end by `Replaced` is followed at once by the `Lent` that replaced it). `close` is the person's switch turned off again.
 
-use super::{Adapter, Asker, Authority, Caller, Code, Controller, Door, Grant, Mac, Picked, Refusal, Scope, Signal, install, uninstall};
+use super::{Adapter, Asker, Authority, Caller, Code, Controller, Door, Grant, Mac, Op, Picked, Refusal, Scope, Signal, install, uninstall};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -91,7 +91,7 @@ pub trait Platform: Send + Sync {
     /// The person takes the lease back for good. It never waits.
     fn revoke(&self);
 
-    /// The person said go on after a pause: one resume goes through.
+    /// The person said go on after a pause, by the button or by a word: one resume goes through. It is called just before the resume that the controller asks for.
     fn allow_resume(&self);
 
     fn standing(&self) -> Standing;
@@ -187,7 +187,15 @@ impl Live {
         }
         let mac = Arc::new(Mac::new({
             let platform = platform.clone();
-            move |request: &Value| platform.call(request)
+            move |request: &Value| {
+                // The controller asks the platform to resume only for the person's own go on, whether they pressed it or said or typed it (it refuses every other asker before it asks), and the
+                // platform goes on only once the host has said so. The host says so here, where every way of going on passes, and not in one of them: a word that lets the controller's lease go on
+                // would otherwise find the platform still holding it back, and the lease would be let go of by one and held by the other.
+                if request["op"] == Op::Resume.word() {
+                    platform.allow_resume();
+                }
+                platform.call(request)
+            }
         }));
         let controller = Arc::new(Controller::new(mac.clone()).with_guard(policy));
         install(controller.clone()).map_err(|_| Refusal::new(Code::Busy, "window control is already open"))?;
@@ -360,14 +368,11 @@ impl Live {
         }
     }
 
-    /// The person's go on, after the lease was held back: the platform lets one resume through, then the controller asks for it. A lease that is not held back has
-    /// nothing to go on from: the platform is asked to allow nothing for it, and the controller says what it says.
+    /// The person's go on by the strip's button, after the lease was held back: the controller asks the platform to resume, and the platform is let go on as it is asked (`open`), as it is
+    /// for the person's word. A lease that is not held back has nothing to go on from: the platform is asked nothing and allows nothing for it, and the controller says what it says.
     pub fn go_on(&self, thread: &str) -> Result<(), Refusal> {
         if self.is_closed() {
             return Err(switched_off());
-        }
-        if self.controller.state(thread).lent.is_some_and(|lent| lent.held.is_some()) {
-            self.platform.allow_resume();
         }
         self.controller.resume(thread)
     }

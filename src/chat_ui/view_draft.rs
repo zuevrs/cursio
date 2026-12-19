@@ -1581,6 +1581,10 @@ impl ChatView {
         if !self.files.is_empty() && self.hold_screen_command(&text, window, cx) {
             return;
         }
+        // Files in the message are no words for the screen control to read, but it is the person talking to the agent all the same: a window that is lent to this Thread waits (`talked_typed`).
+        if ready && !self.files.is_empty() {
+            self.talked_typed(cx);
+        }
         // What is written leaves the field only once it was sent: while the link to the session server is down or being mended it
         // stays where it is, with its files, and the chat says so (see `tell`).
         if !self.ask_gives_way(cx) {

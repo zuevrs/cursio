@@ -189,6 +189,15 @@ impl ChatView {
         self.screen_heard(&hearing, cx)
     }
 
+    /// A message with files in it is not read by the screen control as words are: a file is no word to stop with, and the words that go with it are for the agent. It is the person talking to the agent
+    /// as much as words alone are, though, so a window that is lent to this Thread waits for it, and what was asked of the person's yes is not asked any more (`Ears::talked`). Nothing is taken.
+    pub(super) fn talked_typed(&mut self, cx: &mut Context<Self>) {
+        use crate::screen::attended::{Ears, thread_name};
+        if let Some(ears) = Ears::shared(thread_name(cx.entity_id().as_u64())) {
+            ears.talked();
+        }
+    }
+
     /// What this Thread says and asks of words that its screen control heard, however they came to it: typed, dictated or said in a conversation (the one place that the three tell the Thread, so that a
     /// word is answered the same way by each). Words that it would not carry out go on to the agent and a line says why; words that it took are no message to the agent, a line says what came of them
     /// and what they wait for from the person is asked on the screen (`screen_needs`). Nothing here gives the agent anything or lends a window: a word asks, and only the person's own hand on the
