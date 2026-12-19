@@ -23,8 +23,16 @@ const WORDS: &str = "run the tests";
 const REPLY: &str = "The suite is green. Two files changed.";
 const AGENTS: [(&str, Agent); 3] = [("Claude Code", Agent::Claude), ("Codex", Agent::Codex), ("omp", Agent::Omp)];
 
+/// The session that the stand-in of `who` names for Thread `n`. A Thread is tied to its assistant by this name, and a conversation may be made only of the characters
+/// that `assistants::binding::plain` lets through, so the name of the agent goes in as letters and digits (the session for `Claude Code` has no space in it). The same call makes the
+/// session that a test expects, so that the two cannot part.
+fn synthetic_session(who: &str, n: u32) -> String {
+    let agent: String = who.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    format!("voice-call-{agent}-{n}")
+}
+
 fn hello(who: &str, n: u32) -> Event {
-    Event::Hello { who: who.into(), cwd: format!("/w/voice-call/{n}"), ready: true, session: Some(format!("voice-call-{who}-{n}")) }
+    Event::Hello { who: who.into(), cwd: format!("/w/voice-call/{n}"), ready: true, session: Some(synthetic_session(who, n)) }
 }
 
 /// A window with a Thread in it, stand-ins for the devices, and the time the test chooses.
@@ -376,7 +384,7 @@ fn another_thread_in_front_does_not_take_the_conversation_and_listens_to_nothing
     s.at(cx, 900);
     s.talk(cx, 1500, 3000, WORDS);
     let by_threads = ChatView::said_by_threads();
-    let session = format!("voice-call-Claude Code-{}", s.number * 10 + PANE);
+    let session = synthetic_session("Claude Code", s.number * 10 + PANE);
     assert!(
         matches!(by_threads.as_slice(), [(Some(of), Input::Say { text, .. })] if *of == session && text == WORDS),
         "the words went to the Thread of the conversation: {by_threads:?}"

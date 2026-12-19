@@ -223,7 +223,7 @@ fn a_late_transcript_after_the_recipient_changed_reaches_no_assistant_of_the_sam
     assert!(task_b.child.is_some(), "the one that was pressed was begun: {:?}", task_b.phase);
     assert_eq!((task_b.title.as_str(), task_b.executor.model.as_deref()), ("Check the lexer in B", Some("gpt-5.5")));
     assert!(Path::new(&task_b.folder).ends_with("hand-b"), "in the Project of the assistant that asked: {}", task_b.folder);
-    assert_eq!(task_b.caller.thread, format!("voice-call-Claude Code-{}", s.number * 10 + OTHER), "to the Thread that asked");
+    assert_eq!(task_b.caller.thread, synthetic_session("Claude Code", s.number * 10 + OTHER), "to the Thread that asked");
     assert_ne!(task_a.caller.thread, task_b.caller.thread, "the two are of two Threads");
     assert_eq!((s.phase(cx), s.seat_is(cx)), (Phase::Paused(Pause::Inactive), Some(PANE)), "the conversation stood still through all of it");
 
