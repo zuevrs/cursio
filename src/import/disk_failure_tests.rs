@@ -65,12 +65,15 @@ fn a_folder_of_the_look_or_of_the_undo_that_is_a_file_is_told_as_that_and_nothin
     let error = apply_in(&config, &data, &palette([0x10, 0x12, 0x18]), 1_791_900_000).unwrap_err();
     assert_eq!(error, format!("cannot make {}: part of the path is not a folder", schemes.display()));
     assert!(!config.exists() && std::fs::read_to_string(&schemes).unwrap() == "a file where the looks go", "nothing was written or changed");
+    // The folder of the undo is made before the look is looked at, and taken away again with the rest: a failed import leaves no folder that it made.
+    assert_eq!(names_in(&dir), ["schemes"], "nothing is left beside the file that is in the way");
     std::fs::remove_file(&schemes).unwrap();
 
-    // The folder for the undo is a file: the config is changed already (the order of the steps), and the person is told what failed.
+    // The folder for the undo is a file: the place of the record is found out before anything is written, so the import changes nothing and the person is told what failed.
     std::fs::write(&data, "a file where the undo goes").unwrap();
     let error = apply_in(&config, &data, &palette([0x10, 0x12, 0x18]), 1_791_900_000).unwrap_err();
     assert_eq!(error, format!("cannot make {}: part of the path is not a folder", data.display()));
     assert_eq!(std::fs::read_to_string(&data).unwrap(), "a file where the undo goes");
+    assert_eq!(names_in(&dir), ["data"], "no config, no copy and no look is made when the record cannot be kept");
     let _ = std::fs::remove_dir_all(&dir);
 }

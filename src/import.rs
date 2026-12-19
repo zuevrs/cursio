@@ -1203,11 +1203,37 @@ fn undo_file(undo_dir: &Path) -> PathBuf {
 }
 
 /// Writes what `imported` comes to into the config at `config_file` (made when there is none) and the look beside it, after
-/// copying the config as it was to `NAME.cursio-backup-TIME`. What it did is kept in `undo_dir`, for `undo_in`.
+/// copying the config as it was to `NAME.cursio-backup-TIME`. What it did is kept in `undo_in`'s record in `undo_dir`. An import is all
+/// or nothing: one that fails leaves the disk as it found it, apart from what somebody else wrote there since (that is theirs, and
+/// stays) and what could not be taken back (the error says which).
 pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_seconds: u64) -> Result<Applied, String> {
+    apply_pausing(config_file, undo_dir, imported, unix_seconds, &mut || {})
+}
+
+/// How long an import waits for the turn of the config's folder, as every other writer of a file does (`install::hold`).
+const TURN_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// `apply_in`, and `written` is what is done once the look is on the disk and before the config is changed: nothing in the program, and in a test the person who saves the config,
+/// or the program that will not let it be written, in that moment.
+fn apply_pausing(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_seconds: u64, written: &mut dyn FnMut()) -> Result<Applied, String> {
+    apply_waiting(config_file, undo_dir, imported, unix_seconds, written, TURN_WAIT)
+}
+
+/// `apply_pausing`, with the time that the turn of the config's folder is waited for.
+fn apply_waiting(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_seconds: u64, written: &mut dyn FnMut(), wait: std::time::Duration) -> Result<Applied, String> {
     let plan = plan(imported);
     if plan.changes.is_empty() {
         return Err("nothing came along from it, so nothing is written".into());
+    }
+    // The turn of the config's folder is kept from the first read to the last write, or to the last thing taken back: a save of Cursio's own waits for the whole import and
+    // does not come between its steps. A turn that another program will not give up is no turn to go on without, with several files to write; the error is the person's to read,
+    // and the log is told nothing (it would say that a change went on without its turn).
+    let turn = crate::install::hold_for(config_file, wait, |_| {});
+    if turn.gave_up() {
+        return Err(format!(
+            "another program has been changing the files beside {} for too long, so nothing was written; say it again",
+            crate::install::shown(config_file)
+        ));
     }
     // A config that cannot be changed is found out before anything is written beside it.
     let before = match std::fs::read_to_string(config_file) {
@@ -1218,36 +1244,259 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_s
     let template = crate::config::template();
     config_edit::apply(before.as_deref().unwrap_or(&template), &plan.changes)
         .map_err(|problem| format!("{} {problem}", config_file.display()))?;
-    // The config as it was, whatever it said, before anything is written.
-    let backup = match &before {
-        Some(text) => Some(backup_of(config_file, text.as_bytes(), unix_seconds)?),
-        None => None,
-    };
-    let mut scheme_file = None;
-    let mut scheme_after = None;
-    if let Some(scheme) = &plan.scheme {
-        let dir = schemes_dir_of(config_file);
-        std::fs::create_dir_all(&dir).map_err(|error| crate::io_words::cannot("make", dir.display(), &crate::atomic_file::folder_cause(&dir, error)))?;
-        let path = dir.join(format!("{}.toml", scheme.id));
-        let text = scheme.render();
-        crate::atomic_file::write(&path, text.as_bytes(), crate::atomic_file::Mode::Usual)
-            .map_err(|error| crate::io_words::cannot("write", path.display(), &error))?;
-        scheme_after = Some(crate::sha256::hex(text.as_bytes()));
-        scheme_file = Some(path);
+    let mut writing = Writing::new(config_file);
+    writing.write(undo_dir, &plan, before.as_deref(), unix_seconds, written).map_err(|error| writing.take_back(error))
+}
+
+/// An import that is being written, and what of it is on the disk, so that a failure further on can take that back (`take_back`). The writes are in the order in which what is
+/// written first is the least that can be lost or chosen by mistake: the copy of the config (nothing reads it), the look (nothing chooses it yet), the config (which chooses the look, and is
+/// put back before the look is), and the record of the undo.
+struct Writing<'a> {
+    config: &'a Path,
+    /// The folders that were made for it: they are taken away again, if they are empty, when the import is.
+    folders: Vec<PathBuf>,
+    /// The copy of the config as it was.
+    copy: Option<PathBuf>,
+    look: Option<LookWritten>,
+    changed: Option<ConfigWritten>,
+    /// The first copy that the writer of the config keeps beside it (`install::rewrite_keeping_first`), when the config's change is what made it.
+    first_copy: Option<PathBuf>,
+}
+
+/// A look that an import wrote.
+struct LookWritten {
+    path: PathBuf,
+    /// What was in its place (none: nothing was, and the look goes).
+    was: Option<Vec<u8>>,
+    /// The hash of what was written: a look is put back only while it is still that.
+    wrote: String,
+}
+
+/// A config that an import changed.
+struct ConfigWritten {
+    /// What it held (none: there was no config, and the one that was made goes).
+    was: Option<String>,
+    /// The hash of what was written: a config is put back only while it is still that.
+    wrote: String,
+}
+
+impl<'a> Writing<'a> {
+    fn new(config: &'a Path) -> Writing<'a> {
+        Writing { config, folders: Vec::new(), copy: None, look: None, changed: None, first_copy: None }
     }
-    config_edit::save_in(config_file, &plan.changes)?;
-    let after = std::fs::read(config_file).map_err(|error| crate::io_words::cannot("read", config_file.display(), &error))?;
-    let record = serde_json::json!({
-        "config": config_file.to_string_lossy(),
-        "backup": backup.as_deref().map(Path::to_string_lossy),
-        "scheme_file": scheme_file.as_deref().map(Path::to_string_lossy),
-        "scheme_after": scheme_after,
-        "after": crate::sha256::hex(&after),
-    });
-    std::fs::create_dir_all(undo_dir).map_err(|error| crate::io_words::cannot("make", undo_dir.display(), &crate::atomic_file::folder_cause(undo_dir, error)))?;
-    crate::atomic_file::write(&undo_file(undo_dir), record.to_string().as_bytes(), crate::atomic_file::Mode::Usual)
-        .map_err(|error| format!("cannot keep how to undo it: {}", crate::io_words::why(&error)))?;
-    Ok(Applied { config: config_file.to_path_buf(), backup, scheme_file, scheme_id: plan.scheme.map(|scheme| scheme.id) })
+
+    /// The writes of an import: `before` is the config as it was read, and each step is noted as it is done.
+    fn write(&mut self, undo_dir: &Path, plan: &Plan, before: Option<&str>, unix_seconds: u64, written: &mut dyn FnMut()) -> Result<Applied, String> {
+        // The places of the record and of a config that is not there yet are made before anything is changed: one that cannot be is found out with nothing to take back.
+        self.make_folder(undo_dir)?;
+        if before.is_none()
+            && let Some(folder) = self.config.parent()
+        {
+            self.make_folder(folder)?;
+        }
+        // The config as it was, whatever it said, before anything else is written.
+        let backup = match before {
+            Some(text) => {
+                let copy = backup_of(self.config, text.as_bytes(), unix_seconds)?;
+                self.copy = Some(copy.clone());
+                Some(copy)
+            }
+            None => None,
+        };
+        let (mut scheme_file, mut scheme_after) = (None, None);
+        if let Some(scheme) = &plan.scheme {
+            let (path, wrote) = self.put_look(scheme)?;
+            scheme_file = Some(path);
+            scheme_after = Some(wrote);
+        }
+        written();
+        let after = self.put_config(&plan.changes, before)?;
+        let record = serde_json::json!({
+            "config": self.config.to_string_lossy(),
+            "backup": backup.as_deref().map(Path::to_string_lossy),
+            "scheme_file": scheme_file.as_deref().map(Path::to_string_lossy),
+            "scheme_after": scheme_after,
+            "after": crate::sha256::hex(&after),
+        });
+        crate::atomic_file::write(&undo_file(undo_dir), record.to_string().as_bytes(), crate::atomic_file::Mode::Usual)
+            .map_err(|error| format!("cannot keep how to undo it: {}", crate::io_words::why(&error)))?;
+        Ok(Applied { config: self.config.to_path_buf(), backup, scheme_file, scheme_id: plan.scheme.as_ref().map(|scheme| scheme.id.clone()) })
+    }
+
+    /// `dir` made, with the folders above it that are not there: the ones that this made are noted, to go again if they are empty when the import is taken back.
+    fn make_folder(&mut self, dir: &Path) -> Result<(), String> {
+        let missing = dir.ancestors().take_while(|folder| !folder.as_os_str().is_empty() && !folder.exists()).map(Path::to_path_buf);
+        let missing: Vec<PathBuf> = missing.collect();
+        let made = std::fs::create_dir_all(dir);
+        self.folders.extend(missing);
+        made.map_err(|error| crate::io_words::cannot("make", dir.display(), &crate::atomic_file::folder_cause(dir, error)))
+    }
+
+    /// The look, written over the one of the same name if there is one: where it is, and the hash of what was written. What was there is kept in memory first, to be put back; a look that cannot be
+    /// read is not written over.
+    fn put_look(&mut self, scheme: &SchemeFile) -> Result<(PathBuf, String), String> {
+        let dir = schemes_dir_of(self.config);
+        self.make_folder(&dir)?;
+        let path = dir.join(format!("{}.toml", scheme.id));
+        let was = match std::fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
+        };
+        let text = scheme.render();
+        crate::atomic_file::write(&path, text.as_bytes(), crate::atomic_file::Mode::Usual).map_err(|error| crate::io_words::cannot("write", path.display(), &error))?;
+        let wrote = crate::sha256::hex(text.as_bytes());
+        self.look = Some(LookWritten { path: path.clone(), was, wrote: wrote.clone() });
+        Ok((path, wrote))
+    }
+
+    /// The change of the config, made on the text that the copy was made of: the bytes that the config has now, which the record's hash is of.
+    fn put_config(&mut self, changes: &[Change], before: Option<&str>) -> Result<Vec<u8>, String> {
+        // What the writer of the config finds in the file while it is as it was read: a Windows reader drops the mark of UTF-8 in front of the text.
+        let mut seen = before.map(str::to_string);
+        if let Some(text) = seen.as_mut() {
+            crate::os_fs::drop_text_mark(text);
+        }
+        // The writer keeps its copy beside the file that a link points to, when the config is a link.
+        let first = crate::install::backup_path(&crate::os_fs::canonical(self.config).unwrap_or_else(|_| self.config.to_path_buf()));
+        let had_first = std::fs::symlink_metadata(&first).is_ok();
+        let (wrote, text) = save_unless_moved(self.config, changes, seen.as_deref())?;
+        let Some(text) = text else {
+            // The config says what the import says already: there is nothing to put back, and the record holds the config as it is.
+            return std::fs::read(self.config).map_err(|error| crate::io_words::cannot("read", self.config.display(), &error));
+        };
+        let after = text.into_bytes();
+        self.changed = Some(ConfigWritten { was: before.map(str::to_string), wrote: crate::sha256::hex(&after) });
+        if !had_first && matches!(&wrote, crate::install::Wrote::Changed { backup: Some(copy) } if *copy == first) {
+            self.first_copy = Some(first);
+        }
+        Ok(after)
+    }
+
+    /// Takes back what was written, as far as that is not to write over what somebody else wrote since, and says why the import failed: with what could not be taken back, where something could not.
+    /// The config is put back first: it chooses the look, and a look that is taken away under a config that chooses it is one that is not there.
+    fn take_back(&self, error: String) -> String {
+        let mut left = Vec::new();
+        let config_is_back = match self.changed.as_ref().map(|changed| self.put_config_back(changed)) {
+            Some(Err(why)) => {
+                left.push(format!("The settings file could not be put back: {why}."));
+                false
+            }
+            _ => true,
+        };
+        if config_is_back {
+            // The first copy that the change made is the config as it was, and with the config back there is nothing that it is a copy of.
+            if let (Some(first), Some(was)) = (&self.first_copy, self.changed.as_ref().and_then(|changed| changed.was.as_deref()))
+                && std::fs::read(first).is_ok_and(|held| held == was.as_bytes())
+            {
+                let _ = remove_ours(first);
+            }
+            if let Some(look) = &self.look
+                && let Err(why) = put_look_back(look)
+            {
+                left.push(format!("The look {} could not be put back: {why}.", crate::install::shown(&look.path)));
+            }
+            if let Some(copy) = &self.copy
+                && let Err(error) = remove_ours(copy)
+            {
+                left.push(format!("The copy of the settings file in {} could not be taken away: {}.", crate::install::shown(copy), crate::io_words::why_at(copy, &error)));
+            }
+        } else {
+            // The look is what the settings file chooses, and the copy is what it was: both stay, and are told.
+            if let Some(look) = &self.look {
+                left.push(format!("The look {} is left as it is: the settings file chooses it.", crate::install::shown(&look.path)));
+            }
+            if let Some(copy) = &self.copy {
+                left.push(format!("The settings file as it was is kept in {}.", crate::install::shown(copy)));
+            }
+        }
+        // The deepest first, whichever was made first, and only a folder that has nothing in it goes.
+        let mut folders = self.folders.clone();
+        folders.sort_by_key(|folder| std::cmp::Reverse(folder.components().count()));
+        for folder in folders {
+            let _ = std::fs::remove_dir(folder);
+        }
+        if left.is_empty() { error } else { format!("{error}. It could not all be taken back: {}", left.join(" ")) }
+    }
+
+    /// The config as it was, put back while it is what the import wrote: one that its person changed since is theirs and stays (the error says so).
+    fn put_config_back(&self, changed: &ConfigWritten) -> Result<(), String> {
+        let Some(was) = &changed.was else {
+            // There was no config: the one that the import made goes, unless it has been used since.
+            let gone = take_away_what_the_import_made(self.config, Some(&changed.wrote), || {})?;
+            return if gone { Ok(()) } else { Err(format!("{} has been changed since the import made it, so it is left as it is", self.config.display())) };
+        };
+        crate::install::rewrite_keeping_first(self.config, |current| {
+            if current.is_some_and(|current| is_what_the_import_left(current, Some(&changed.wrote))) {
+                Ok(Some(was.clone()))
+            } else {
+                Err("has been changed since the import wrote it, so it is left as it is".into())
+            }
+        })
+        .map(drop)
+    }
+}
+
+/// `config_edit::save_in` for a config that was read and copied some moments ago: the same change, made only if the file still holds what that read found (`seen`), and the text that was
+/// written (none where the config says what the change says already). A save of the person's in between does not wait for the turn (an editor has none), and a config that moved is not written
+/// over: the copy of it would not be of what is replaced, and an undo would put that copy back over the save. The writer says so in its own words, and writes nothing.
+fn save_unless_moved(config_file: &Path, changes: &[Change], seen: Option<&str>) -> Result<(crate::install::Wrote, Option<String>), String> {
+    // A device or a folder is not a config: it is not written over.
+    if let Ok(metadata) = std::fs::metadata(config_file)
+        && !metadata.is_file()
+    {
+        return Err(format!("{} is not a file, so nothing is written to it", config_file.display()));
+    }
+    let mut wrote = None;
+    let done = crate::install::rewrite_keeping_first(config_file, |current| {
+        if current != seen {
+            return Err("was changed by something else while Cursio was working on it, so nothing was written; say it again".into());
+        }
+        let template = crate::config::template();
+        let text = current.unwrap_or(&template);
+        let after = config_edit::apply(text, changes)?;
+        // The mark of UTF-8 in front of the text is not a line of the file: a text that is the same but for it is not written.
+        if after.trim_start_matches('\u{feff}') == text.trim_start_matches('\u{feff}') {
+            return Ok(None);
+        }
+        wrote = Some(after.clone());
+        Ok(Some(after))
+    })?;
+    Ok((done, wrote))
+}
+
+/// The look put back as it was before the import: what was in its place, or nothing, while the file is still what the import wrote.
+fn put_look_back(look: &LookWritten) -> Result<(), String> {
+    match std::fs::read(&look.path) {
+        Ok(bytes) if crate::sha256::hex(&bytes) == look.wrote => {}
+        Ok(_) => return Err("it has been changed since the import wrote it, so it is left as it is".into()),
+        // A look that is gone is as good as put back.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(crate::io_words::why_at(&look.path, &error)),
+    }
+    match &look.was {
+        Some(bytes) => crate::atomic_file::write(&look.path, bytes, crate::atomic_file::Mode::Usual).map_err(|error| crate::io_words::why_at(&look.path, &error)),
+        None => remove_ours(&look.path).map_err(|error| crate::io_words::why_at(&look.path, &error)),
+    }
+}
+
+/// Takes away a file that an import made: one that is gone already is as good as taken away. The copy of a config that is read only is read only too, and Windows will not take such a file away.
+fn remove_ours(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        #[cfg(windows)]
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            let mut permissions = std::fs::metadata(path)?.permissions();
+            // On Windows this clears the one mark that keeps the file from being taken away; it makes nothing writable by everybody, as it would on a Unix.
+            #[allow(clippy::permissions_set_readonly_false)]
+            {
+                permissions.set_readonly(false);
+            }
+            std::fs::set_permissions(path, permissions)?;
+            std::fs::remove_file(path)
+        }
+        other => other,
+    }
 }
 
 /// A copy of the config's text, in a file of its own beside it, that nothing else has the name of.
@@ -1266,7 +1515,12 @@ fn backup_of(config_file: &Path, bytes: &[u8], unix_seconds: u64) -> Result<Path
         }
         // With the mode the config has, from its first moment: it may have a token in it.
         let mut file = crate::install::staging_file(&path, config_file).map_err(|error| crate::io_words::cannot("keep", path.display(), &error))?;
-        file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|error| crate::io_words::cannot("keep", path.display(), &error))?;
+        if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+            // A copy that was cut short is no copy of the config as it was, and is not left to be taken for one.
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Err(crate::io_words::cannot("keep", path.display(), &error));
+        }
         return Ok(path);
     }
     Err("cannot find a name for the copy of the config".into())
