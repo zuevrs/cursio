@@ -109,7 +109,14 @@ impl Stand {
                     walk(base, &path, into);
                 } else {
                     let name = path.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
-                    into.insert(name, std::fs::read(&path).unwrap());
+                    match std::fs::read(&path) {
+                        Ok(bytes) => {
+                            into.insert(name, bytes);
+                        }
+                        // A file that was taken away a moment ago can still be listed (Windows keeps the name of one that a program has open until it lets go): it is not there.
+                        Err(_) if !path.exists() => {}
+                        Err(error) => panic!("cannot read {}: {error}", path.display()),
+                    }
                 }
             }
         }
@@ -286,8 +293,9 @@ fn a_disk_that_fills_up_at_any_write_of_the_import_leaves_every_file_as_it_was_a
     let before = stand.files();
     // The font size is another one, so that this import has a new config to write: with the same settings the config is left as it is, and the writes are the look and the record alone.
     let imported = stand.preview(&bigger_font(&settings("#2E3440")));
-    // The first import made the first copy of the config, so what this one writes is: the look, the new config and the record of the undo (the copy of the config as it was is made first and has no cut).
-    for (skip, at) in [(0, "the look"), (1, "the new config"), (2, "the record of the undo")] {
+    // The first import made the first copy of the config, so what this one writes is: the look, what is kept of the look that it writes over (made after the new look is whole and before it takes its place), the new
+    // config and the record of the undo (the copy of the config as it was is made first and has no cut).
+    for (skip, at) in [(0, "the look"), (1, "what is kept of the look that is written over"), (2, "the new config"), (3, "the record of the undo")] {
         cut_after(skip, 5);
         let said = apply_in(&stand.config, &stand.data, &imported, T0 + 100 + skip as u64).expect_err("the disk is full");
         assert!(was_met(), "{at}: the write was not cut, so this shows nothing: {said}");
@@ -676,3 +684,7 @@ fn an_import_that_cannot_be_kept_leaves_no_config_and_no_folder_that_it_made() {
 
 #[cfg(windows)]
 mod held_undo_tests;
+
+// ---- an import that is ended in the middle, and what the person does after it ----------------------------------------------------
+
+mod interrupted_tests;

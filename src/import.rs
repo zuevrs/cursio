@@ -1202,10 +1202,15 @@ fn undo_file(undo_dir: &Path) -> PathBuf {
     undo_dir.join("import-undo.json")
 }
 
+/// Where what an import keeps of a look that it writes over is, from before the look is written until the import is kept (`Writing::put_look`).
+fn pending_file(undo_dir: &Path) -> PathBuf {
+    undo_dir.join("import-pending.json")
+}
+
 /// Writes what `imported` comes to into the config at `config_file` (made when there is none) and the look beside it, after
 /// copying the config as it was to `NAME.cursio-backup-TIME`. What it did is kept in `undo_in`'s record in `undo_dir`. An import is all
 /// or nothing: one that fails leaves the disk as it found it, apart from what somebody else wrote there since (that is theirs, and
-/// stays) and what could not be taken back (the error says which).
+/// stays) and what could not be taken back (the error says which). One that is cut off (the process ends) leaves what it had written by then, and a look that it wrote over is put back by the next import or undo (`settle_cut_off`).
 pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_seconds: u64) -> Result<Applied, String> {
     apply_pausing(config_file, undo_dir, imported, unix_seconds, &mut || {})
 }
@@ -1235,6 +1240,8 @@ fn apply_waiting(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_
             crate::install::shown(config_file)
         ));
     }
+    // An import that was cut off before this one is put right first: what the person had is what this one is made over, and what it can be taken back to.
+    settle_cut_off(undo_dir, Some(config_file))?;
     // A config that cannot be changed is found out before anything is written beside it.
     let before = match std::fs::read_to_string(config_file) {
         Ok(text) => Some(text),
@@ -1242,9 +1249,11 @@ fn apply_waiting(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_
         Err(error) => return Err(crate::io_words::cannot("read", config_file.display(), &error)),
     };
     let template = crate::config::template();
-    config_edit::apply(before.as_deref().unwrap_or(&template), &plan.changes)
-        .map_err(|problem| format!("{} {problem}", config_file.display()))?;
+    let was = before.as_deref().unwrap_or(&template);
+    let planned = config_edit::apply(was, &plan.changes).map_err(|problem| format!("{} {problem}", config_file.display()))?;
     let mut writing = Writing::new(config_file);
+    // The mark of UTF-8 in front of the text is not a line of the file (`save_unless_moved` writes nothing for a text that is the same but for it).
+    writing.changes_config = planned.trim_start_matches('\u{feff}') != was.trim_start_matches('\u{feff}');
     writing.write(undo_dir, &plan, before.as_deref(), unix_seconds, written).map_err(|error| writing.take_back(error))
 }
 
@@ -1261,6 +1270,10 @@ struct Writing<'a> {
     changed: Option<ConfigWritten>,
     /// The first copy that the writer of the config keeps beside it (`install::rewrite_keeping_first`), when the config's change is what made it.
     first_copy: Option<PathBuf>,
+    /// Whether the import writes the config at all: one that leaves it as it is has no settings that a look written over another could be out of step with (`put_look`).
+    changes_config: bool,
+    /// What is kept on the disk of the look that is written over, until the import is kept (`put_look`, `settle_cut_off`).
+    pending: Option<PathBuf>,
 }
 
 /// A look that an import wrote.
@@ -1282,7 +1295,7 @@ struct ConfigWritten {
 
 impl<'a> Writing<'a> {
     fn new(config: &'a Path) -> Writing<'a> {
-        Writing { config, folders: Vec::new(), copy: None, look: None, changed: None, first_copy: None }
+        Writing { config, folders: Vec::new(), copy: None, look: None, changed: None, first_copy: None, changes_config: false, pending: None }
     }
 
     /// The writes of an import: `before` is the config as it was read, and each step is noted as it is done.
@@ -1303,9 +1316,11 @@ impl<'a> Writing<'a> {
             }
             None => None,
         };
-        let (mut scheme_file, mut scheme_after) = (None, None);
+        let (mut scheme_file, mut scheme_after, mut scheme_was) = (None, None, None);
         if let Some(scheme) = &plan.scheme {
-            let (path, wrote) = self.put_look(scheme)?;
+            let (path, wrote) = self.put_look(undo_dir, scheme, before)?;
+            // The colours that the look had, when this import wrote others over them: the undo puts them back.
+            scheme_was = self.look.as_ref().and_then(|look| look.was.as_deref()).filter(|was| crate::sha256::hex(was) != wrote).and_then(|was| std::str::from_utf8(was).ok()).map(str::to_string);
             scheme_file = Some(path);
             scheme_after = Some(wrote);
         }
@@ -1316,10 +1331,15 @@ impl<'a> Writing<'a> {
             "backup": backup.as_deref().map(Path::to_string_lossy),
             "scheme_file": scheme_file.as_deref().map(Path::to_string_lossy),
             "scheme_after": scheme_after,
+            "scheme_was": scheme_was,
             "after": crate::sha256::hex(&after),
         });
         crate::atomic_file::write(&undo_file(undo_dir), record.to_string().as_bytes(), crate::atomic_file::Mode::Usual)
             .map_err(|error| format!("cannot keep how to undo it: {}", crate::io_words::why(&error)))?;
+        // The import is kept: what was put by for a stop in the middle of it is of no use now, and a note that stayed would be taken for the note of one that was cut off.
+        if let Some(note) = &self.pending {
+            let _ = remove_ours(note);
+        }
         Ok(Applied { config: self.config.to_path_buf(), backup, scheme_file, scheme_id: plan.scheme.as_ref().map(|scheme| scheme.id.clone()) })
     }
 
@@ -1334,7 +1354,11 @@ impl<'a> Writing<'a> {
 
     /// The look, written over the one of the same name if there is one: where it is, and the hash of what was written. What was there is kept in memory first, to be put back; a look that cannot be
     /// read is not written over.
-    fn put_look(&mut self, scheme: &SchemeFile) -> Result<(PathBuf, String), String> {
+    ///
+    /// A look that holds other colours is the one thing that an import writes over before the config is written, and an end of the process in between (a kill, the power) leaves the colours of
+    /// this import under the settings that were chosen before it, with the colours that were there nowhere. A memory does not outlive the process, so what is needed to put them back is on the disk, whole, before the
+    /// new look takes its place (`write_checked`: the new look is made first, and its place is taken after this has been kept); the next import or undo puts them back (`settle_cut_off`).
+    fn put_look(&mut self, undo_dir: &Path, scheme: &SchemeFile, before: Option<&str>) -> Result<(PathBuf, String), String> {
         let dir = schemes_dir_of(self.config);
         self.make_folder(&dir)?;
         let path = dir.join(format!("{}.toml", scheme.id));
@@ -1344,8 +1368,31 @@ impl<'a> Writing<'a> {
             Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
         };
         let text = scheme.render();
-        crate::atomic_file::write(&path, text.as_bytes(), crate::atomic_file::Mode::Usual).map_err(|error| crate::io_words::cannot("write", path.display(), &error))?;
         let wrote = crate::sha256::hex(text.as_bytes());
+        let over = was.as_deref().filter(|old| self.changes_config && *old != text.as_bytes()).and_then(|old| std::str::from_utf8(old).ok());
+        let written = match over {
+            None => crate::atomic_file::write(&path, text.as_bytes(), crate::atomic_file::Mode::Usual).map_err(|error| crate::io_words::cannot("write", path.display(), &error)),
+            Some(old) => {
+                let note = serde_json::json!({
+                    "config": self.config.to_string_lossy(),
+                    "config_was": before.map(|text| crate::sha256::hex(text.as_bytes())),
+                    "scheme_file": path.to_string_lossy(),
+                    "scheme_wrote": wrote,
+                    "scheme_was": old,
+                });
+                let (place, mut kept, mut told) = (pending_file(undo_dir), false, None);
+                let result = crate::atomic_file::write_checked(&path, text.as_bytes(), crate::atomic_file::Mode::Usual, |_| {
+                    crate::atomic_file::write(&place, note.to_string().as_bytes(), crate::atomic_file::Mode::Usual)
+                        .inspect(|_| kept = true)
+                        .inspect_err(|error| told = Some(crate::io_words::cannot("keep", place.display(), error)))
+                });
+                if kept {
+                    self.pending = Some(place);
+                }
+                result.map_err(|error| told.unwrap_or_else(|| crate::io_words::cannot("write", path.display(), &error)))
+            }
+        };
+        written?;
         self.look = Some(LookWritten { path: path.clone(), was, wrote: wrote.clone() });
         Ok((path, wrote))
     }
@@ -1391,10 +1438,16 @@ impl<'a> Writing<'a> {
             {
                 let _ = remove_ours(first);
             }
+            let mut look_is_back = true;
             if let Some(look) = &self.look
                 && let Err(why) = put_look_back(look)
             {
+                look_is_back = false;
                 left.push(format!("The look {} could not be put back: {why}.", crate::install::shown(&look.path)));
+            }
+            // What was kept for an import that is cut off goes with the look that it is of, once that is as it was: a look that stays is what the next import or undo puts back from it (`settle_cut_off`).
+            if look_is_back && let Some(note) = &self.pending {
+                let _ = remove_ours(note);
             }
             if let Some(copy) = &self.copy
                 && let Err(error) = remove_ours(copy)
@@ -1402,7 +1455,10 @@ impl<'a> Writing<'a> {
                 left.push(format!("The copy of the settings file in {} could not be taken away: {}.", crate::install::shown(copy), crate::io_words::why_at(copy, &error)));
             }
         } else {
-            // The look is what the settings file chooses, and the copy is what it was: both stay, and are told.
+            // The look is what the settings file chooses, and the copy is what it was: both stay, and are told. The settings file is not what a note of the look would say it was, and the note goes.
+            if let Some(note) = &self.pending {
+                let _ = remove_ours(note);
+            }
             if let Some(look) = &self.look {
                 left.push(format!("The look {} is left as it is: the settings file chooses it.", crate::install::shown(&look.path)));
             }
@@ -1526,9 +1582,74 @@ fn backup_of(config_file: &Path, bytes: &[u8], unix_seconds: u64) -> Result<Path
     Err("cannot find a name for the copy of the config".into())
 }
 
-/// Puts the config back as it was before the last import, and takes the look that came with it away. A config that was
+/// Puts right an import that was cut off after it wrote a look over another look of the same name and before it wrote the config (the process was ended, the power went): what the import kept of the look that it was
+/// to write over (`Writing::put_look`) is the colours that were there, and the settings that were chosen with them are the person's still. While the config is what the note says it was and the look is what the
+/// note says the import wrote, the look is put back as it was and the note goes, and what is made next (an import said again, an undo) starts from what the person had. In any other state the note is
+/// not to be believed: a config that is another by now was written by the import or by the person, and a look that is another is the person's; the note goes and nothing else is touched. A note of another
+/// config than `config_asked` is not this one's. The turn of the config's folder is had first, as for every write of these files: a note of an import that another program is at work on is not one that was cut off.
+/// What could not be put back stays in its note and is the error. Says what was put back.
+fn settle_cut_off(undo_dir: &Path, config_asked: Option<&Path>) -> Result<Option<String>, String> {
+    let place = pending_file(undo_dir);
+    let Ok(text) = std::fs::read_to_string(&place) else {
+        return Ok(None);
+    };
+    let note: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let word = |key: &str| note.get(key).and_then(|value| value.as_str());
+    let (Some(config), Some(look), Some(wrote), Some(old)) = (word("config").map(PathBuf::from), word("scheme_file").map(PathBuf::from), word("scheme_wrote"), word("scheme_was")) else {
+        // What is not a note of ours is not kept for anything.
+        let _ = remove_ours(&place);
+        return Ok(None);
+    };
+    if config_asked.is_some_and(|asked| asked != config) {
+        return Ok(None);
+    }
+    let turn = crate::install::hold_for(&config, TURN_WAIT, |_| {});
+    if turn.gave_up() {
+        return Ok(None);
+    }
+    let config_now = match std::fs::read(&config) {
+        Ok(bytes) => Some(crate::sha256::hex(&bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(crate::io_words::cannot("read", config.display(), &error)),
+    };
+    let mut said = None;
+    if config_now.as_deref() == word("config_was") {
+        match std::fs::read(&look) {
+            Ok(bytes) if crate::sha256::hex(&bytes) == wrote => {
+                crate::atomic_file::write(&look, old.as_bytes(), crate::atomic_file::Mode::Usual).map_err(|error| {
+                    format!("cannot put the look {} back as it was before an import that was cut off, so nothing was written: {}", crate::install::shown(&look), crate::io_words::why_at(&look, &error))
+                })?;
+                said = Some(format!("An import that was cut off had written over the look {}; it is as it was.", crate::install::shown(&look)));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(crate::io_words::cannot("read", look.display(), &error)),
+        }
+    }
+    let _ = remove_ours(&place);
+    Ok(said)
+}
+
+/// Puts the config back as it was before the last import, and takes the look that came with it away (or puts back the look of the same name that it wrote over). A config that was
 /// changed since is kept first, in a copy of its own. A look that cannot be read or taken away, or a record of the undo that cannot be taken away, is told after what was done, as the error.
+/// An import that was cut off after the last one that was kept is put right first (`settle_cut_off`), and told.
 pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
+    let settled = settle_cut_off(undo_dir, None)?;
+    let undone = undo_recorded(undo_dir, unix_seconds);
+    match (settled, undone) {
+        (None, undone) => undone,
+        (Some(said), Ok(done)) => Ok(format!("{said} {done}")),
+        // The error is the next sentence of what was said (`there is no import to undo` has no capital of its own).
+        (Some(said), Err(error)) => {
+            let mut letters = error.chars();
+            let first: String = letters.next().into_iter().flat_map(char::to_uppercase).collect();
+            Err(format!("{said} {first}{}", letters.as_str()))
+        }
+    }
+}
+
+/// `undo_in` for the import that its record is of.
+fn undo_recorded(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     let record_path = undo_file(undo_dir);
     let record: serde_json::Value = std::fs::read_to_string(&record_path)
         // A record that is not there is no import to undo. One that is there and cannot be read (a program holds it) is told as that: it is not for the person to hear that nothing was imported.
@@ -1584,10 +1705,14 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
         // The look is the import's own file, and a person may have changed it since: it goes as it was written, which the record has the hash of (one from before that has none, and its
         // look goes as it did). A look that cannot be read is one that is not known, and it stays.
         let mut unread = None;
+        let mut as_written = false;
         let changed = match record.get("scheme_after").and_then(|value| value.as_str()) {
             None => false,
             Some(wrote) => match std::fs::read(&file) {
-                Ok(bytes) => crate::sha256::hex(&bytes) != wrote,
+                Ok(bytes) => {
+                    as_written = crate::sha256::hex(&bytes) == wrote;
+                    !as_written
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
                 // A look that a program holds is not one that is changed: it stays, and is told as what it is.
                 Err(error) => {
@@ -1596,8 +1721,16 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
                 }
             },
         };
+        // What the look held before the import wrote other colours over it (a record from before that was kept has none).
+        let before_it = record.get("scheme_was").and_then(|value| value.as_str());
         if changed {
             said.push(format!("The look {} was changed since the import, so it is left as it is.", crate::install::shown(&file)));
+        } else if as_written && let Some(old) = before_it {
+            // The look was there before the import, and the config that is back may choose it, or may not: either way the person had it, and has it back as it was.
+            match crate::atomic_file::write(&file, old.as_bytes(), crate::atomic_file::Mode::Usual) {
+                Ok(()) => said.push(format!("The look {} is as it was before the import.", crate::install::shown(&file))),
+                Err(error) => left.push(format!("The look {} could not be put back: {}.", crate::install::shown(&file), crate::io_words::why_at(&file, &error))),
+            }
         } else if still_chosen {
             said.push(format!("The look {} is left as it is: the settings file that is back chooses it.", crate::install::shown(&file)));
         } else if let Some(why) = unread {
