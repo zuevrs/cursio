@@ -17,6 +17,21 @@ pub(super) fn skills_to_read(have: bool, read_for: Option<&(Option<PathBuf>, Str
     !have || read_for.is_some_and(|was| was != now)
 }
 
+/// The rows that `/model` lists, each model that shares its name with another model of the agent with where it comes from (`Pick::route`), as the chip and the list of its menu say it, so that
+/// two rows of one name are two rows and the one that is picked is the one that is chosen. The route is read over all the agent's rows and not over the ones that the typed words leave.
+fn routed_picks(talk: &chat_offer::Talk, mut picks: Vec<chat_offer::Pick>) -> Vec<chat_offer::Pick> {
+    if !picks.iter().any(|pick| pick.what == crate::chat::setting_notes::WHAT_MODEL) {
+        return picks;
+    }
+    let Some(control) = talk.footer().model else { return picks };
+    for pick in picks.iter_mut().filter(|pick| pick.what == crate::chat::setting_notes::WHAT_MODEL && pick.id == control.id) {
+        if let Some(route) = model_menu::chip_route_for(&control.rows, &pick.value) {
+            pick.route = route.short;
+        }
+    }
+    picks
+}
+
 /// The key of the stop of the Tab key that the chip at `place` of the row stands on. A stop belongs to a place and not to a chip: when the
 /// chip that has the keyboard is taken, the one after it moves up into its place and the ring goes on with it.
 fn chip_place(place: usize) -> String {
@@ -573,7 +588,7 @@ impl ChatView {
         // What follows `/model ` is not a word of its own: the values of the command are what is offered, and the one it fits is chosen.
         let (word, rows) = match argument {
             Some((which, argument)) => {
-                let picks = chat_offer::picks(&talk, which, &argument.typed);
+                let picks = routed_picks(&talk, chat_offer::picks(&talk, which, &argument.typed));
                 (Some(argument), picks.into_iter().take(OFFERS_MOST).map(Offer::Pick).collect())
             }
             None => (word, rows),

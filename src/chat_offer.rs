@@ -411,6 +411,11 @@ impl Offer {
                 (None, true) => command.about.clone(),
                 (None, false) => String::new(),
             },
+            // Where a model comes from is a fact of its row, said on every row of the models that share a name (`/model gpt-5` lists two); the sentence that the model has stays with the picked row.
+            Offer::Pick(pick) if !pick.route.is_empty() => match (picked, pick.note.is_empty()) {
+                (true, false) => format!("{} \u{b7} {}", pick.route, pick.note),
+                _ => pick.route.clone(),
+            },
             _ if self.note_is_sentence() && !picked => String::new(),
             _ => self.note(),
         }
@@ -844,6 +849,9 @@ pub struct Pick {
     pub current: bool,
     /// What the value is of, for the thread's note that it was set: `Model`, `Thinking`, `Mode`.
     pub what: &'static str,
+    /// Where the model comes from, for a model whose name another model of the agent has (`Azure OpenAI`): the window fills it (`chat_ui::view_offers`), which reads the agent's rows as the chip does.
+    /// A row says it with its name, so that the two models of `/model gpt-5` do not read alike. Empty for every other row.
+    pub route: String,
 }
 
 /// A command of the agent's own screen, as a row of the menu.
@@ -1475,6 +1483,7 @@ pub fn picks(talk: &Talk, which: Builtin, typed: &str) -> Vec<Pick> {
         note,
         current: row.current,
         what: setting_notes::WHAT_THINKING,
+        route: String::new(),
     };
     match which {
         Builtin::Model => {
@@ -1486,6 +1495,7 @@ pub fn picks(talk: &Talk, which: Builtin, typed: &str) -> Vec<Pick> {
                     note: row.tip.clone().unwrap_or_default(),
                     current: row.current,
                     what: setting_notes::WHAT_MODEL,
+                    route: String::new(),
                 }));
                 if let (true, Some(id)) = (typed.trim().is_empty(), &model.levels_id) {
                     rows.extend(model.levels.iter().map(|row| level(id, row, model.levels_title.clone())));
@@ -1506,6 +1516,7 @@ pub fn picks(talk: &Talk, which: Builtin, typed: &str) -> Vec<Pick> {
                     note: row.note.clone(),
                     current: row.current,
                     what: setting_notes::WHAT_MODE,
+                    route: String::new(),
                 }));
             }
         }

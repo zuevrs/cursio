@@ -27,9 +27,11 @@ mod foot_row;
 mod inside;
 pub(in crate::chat_ui) mod next_foot;
 mod repeats;
-pub(in crate::chat_ui) use repeats::chip_route;
+pub(in crate::chat_ui) use repeats::{chip_route, chip_route_for};
 #[cfg(test)]
 mod repeats_tests;
+#[cfg(test)]
+mod route_trace_tests;
 #[cfg(test)]
 mod route_words_tests;
 #[cfg(test)]
@@ -1945,6 +1947,8 @@ impl RenderOnce for ModelMenuButton {
             .content(move |_, window, cx| {
                 // The content is asked for on every frame: the menu is made once, and again after it was dismissed.
                 if let Some(menu) = state.read(cx).menu.clone() {
+                    // The rows below the second hairline say what the Thread says at this draw: a menu that a choice with Shift held left open would stand over the words it was made with.
+                    menu.update(cx, |menu, cx| menu.take_extras(&extras, cx));
                     return menu;
                 }
                 let menu = cx.new(|cx| ModelMenu::new(control.clone(), extras.clone(), agents.clone(), list_rows, live.clone(), view.clone(), window, cx));

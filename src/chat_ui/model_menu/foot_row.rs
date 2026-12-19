@@ -57,6 +57,16 @@ pub(in crate::chat_ui) fn parts_of(extras: &[Extra]) -> Parts<'_> {
     }
 }
 
+/// What the rows below the second hairline of a menu that stays open say once the Thread says them otherwise: `fresh` where they are the very rows that `held` are (the same places, each the same
+/// button or row by the name that a script knows it by) and one of them has other words, else none. The menu is made once, and a level of the access that was chosen with Shift held, or a mode that the
+/// agent moved itself, leaves it open over words and a list that were true when it was made: the list would check the old level and the plan would give back the wrong mode. Rows that are other
+/// than the menu was made for (one came or went) are left to the next menu, as the parts above them are shut for and made again (`ModelMenu::read_values`).
+fn brought_up(held: &Rc<Vec<Extra>>, fresh: &Rc<Vec<Extra>>) -> Option<Rc<Vec<Extra>>> {
+    let same_places = held.len() == fresh.len() && held.iter().zip(fresh.iter()).all(|(was, now)| was.words.key == now.words.key && was.foot == now.foot);
+    let said_otherwise = held.iter().zip(fresh.iter()).any(|(was, now)| was.words != now.words);
+    (same_places && said_otherwise).then(|| fresh.clone())
+}
+
 /// How the buttons stand in a panel `panel` wide.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::chat_ui) struct Lay {
@@ -207,6 +217,19 @@ impl ModelMenu {
         self.known_as(button, element)
     }
 
+    /// Takes in what the rows below the second hairline say at this draw (`brought_up`), so that the words of the access and the list that it opens are the agent's now and not those of the draw that
+    /// made the menu. They are the Thread's own agent's rows: while the tab of another agent is lit they stand aside (`Parked`), and they are the ones that are brought up, to come back with their tab.
+    pub(super) fn take_extras(&mut self, fresh: &Rc<Vec<Extra>>, cx: &mut Context<Self>) {
+        let held = match self.parked.as_mut() {
+            Some(parked) => &mut parked.extras,
+            None => &mut self.extras,
+        };
+        if let Some(now) = brought_up(held, fresh) {
+            *held = now;
+            cx.notify();
+        }
+    }
+
     /// The row: `buttons` laid as `lay` says for a panel `panel` wide. `side` is the list that the access opens, a box with no size that stands where the list is to be (`side_anchor`) and is a child
     /// of the line that the access is on, whose left edge is the menu's.
     pub(super) fn foot_row(&self, buttons: &[FootButton], panel: f32, theme: &Theme, wash: gpui_kit::Hsla, side: Option<Div>, cx: &mut Context<Self>) -> AnyElement {
@@ -260,6 +283,38 @@ mod tests {
         assert_eq!(parts_of(&extras[..1]), Parts::default(), "an ordinary row is no button");
         assert_eq!(parts_of(&[]), Parts::default());
         assert!(Foot::Fast < Foot::Access && Foot::Access < Foot::Gear, "the order of the row is the order of the arrows");
+    }
+
+    #[test]
+    fn a_menu_that_stays_open_takes_in_the_other_words_of_the_same_rows() {
+        let held = Rc::new(busy("Supervised"));
+        let fresh = Rc::new(busy("Auto-accept edits"));
+        let now = brought_up(&held, &fresh).expect("the access says another level");
+        assert_eq!(parts_of(&now).access, Some("Auto-accept edits"), "the words of the access are the agent's now");
+        assert_eq!(parts_of(&now), Parts { access: Some("Auto-accept edits"), ..parts_of(&held) }, "and nothing else of the row moved");
+    }
+
+    #[test]
+    fn a_menu_that_stays_open_takes_in_nothing_where_the_words_are_the_same() {
+        let held = Rc::new(busy("Full access"));
+        assert!(brought_up(&held, &Rc::new(busy("Full access"))).is_none(), "no news is no draw of the menu");
+    }
+
+    #[test]
+    fn a_menu_that_stays_open_is_not_made_of_other_rows_under_the_hand_that_is_on_it() {
+        let held = Rc::new(busy("Supervised"));
+        // The access went: the next menu has no button for it, and this one keeps the rows it has.
+        let mut fewer = busy("Full access");
+        fewer.remove(2);
+        assert!(brought_up(&held, &Rc::new(fewer)).is_none(), "a row that went");
+        // A row came.
+        let mut more = busy("Full access");
+        more.push(extra(None, "Context", "70%"));
+        assert!(brought_up(&held, &Rc::new(more)).is_none(), "a row that came");
+        // A place that is no longer the same button, with the same name.
+        let mut other = busy("Full access");
+        other[2] = extra(None, "Mode", "Full access");
+        assert!(brought_up(&held, &Rc::new(other)).is_none(), "a row that is another kind of row");
     }
 
     #[test]

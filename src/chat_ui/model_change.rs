@@ -80,11 +80,25 @@ pub(super) struct Change {
     kind: Kind,
     name: String,
     from: String,
+    from_value: String,
     to: String,
     to_value: String,
 }
 
 impl Change {
+    /// The same change with each model that shares its name with another model of the agent said with where it comes from (`GPT-5 · OpenAI → GPT-5 · Azure OpenAI`), as the chip says it: without it
+    /// a fallback from one to the other would read `GPT-5 → GPT-5`. `control` is the agent's models as the window lists them; a model with no twin, an effort and a list that has changed since are as they were.
+    pub(super) fn routed(mut self, control: Option<&chat_options::ModelControl>) -> Change {
+        let Some(control) = control.filter(|control| self.kind == Kind::Model && control.id == self.id) else { return self };
+        if let Some(route) = model_menu::chip_route_for(&control.rows, &self.from_value) {
+            self.from = format!("{}{DOT}{}", self.from, route.short);
+        }
+        if let Some(route) = model_menu::chip_route_for(&control.rows, &self.to_value) {
+            self.to = format!("{}{DOT}{}", self.to, route.short);
+        }
+        self
+    }
+
     /// The line that says it: `Model One → Model Two`, and `Thinking: Medium → High` for the effort, which is only a word of its own and has no `Model` to say.
     pub(super) fn text(&self) -> String {
         match self.kind {
@@ -122,6 +136,7 @@ pub(super) fn changes(before: &Seen, now: &Seen) -> Vec<Change> {
                 kind: value.kind,
                 name: value.name.clone(),
                 from: was.words.clone(),
+                from_value: was.value.clone(),
                 to: value.words.clone(),
                 to_value: value.value.clone(),
             })
@@ -214,8 +229,11 @@ impl ChatView {
         let Some((seen, up, talked)) = self.terminal.read(cx).chat().map(|log| (Seen::of(log), log.ready && !log.over, has_talked(log))) else {
             return;
         };
-        for change in self.model_watch.look(seen, up, talked, widgets::now()) {
-            let (text, fallback) = change.line();
+        let changes = self.model_watch.look(seen, up, talked, widgets::now());
+        // What a model is called says where it comes from only where another model has its name, which is read from the models that the window lists now.
+        let control = if changes.is_empty() { None } else { self.setup(cx).footer.model };
+        for change in changes {
+            let (text, fallback) = change.routed(control.as_ref()).line();
             self.put_model_line(text, fallback, cx);
         }
     }
@@ -364,6 +382,44 @@ mod tests {
         assert!(watch.look(Some(seen("Claude", Some("s"), "three", "high")), true, true, at(90)).is_empty(), "said once: the same look says nothing");
         let back = watch.look(Some(seen("Claude", Some("s"), "one", "high")), true, true, at(120));
         assert_eq!(back.iter().map(Change::text).collect::<Vec<_>>(), ["Model Three \u{2192} Model One"], "back to the first is a change as well");
+    }
+
+    /// A model that the agent moves to another of the same name leaves a line that says which route each is on, or it would read `GPT-5 → GPT-5`; a model whose name nobody else has
+    /// says its name alone, as it did.
+    #[test]
+    fn a_fallback_between_two_models_of_one_name_says_the_route_of_each() {
+        let choose = |value: &str, name: &str, group: &str| crate::chat::Choose { value: value.into(), name: name.into(), note: String::new(), group: group.into() };
+        let log = |current: &str| ChatLog {
+            who: "Claude".into(),
+            session: Some("s".into()),
+            settings: vec![Setting {
+                id: "model".into(),
+                name: "Model".into(),
+                category: "model".into(),
+                current: current.into(),
+                choices: vec![
+                    choose("openai/gpt-5", "GPT-5", "OpenAI"),
+                    choose("azure-openai/gpt-5", "GPT-5", "Azure OpenAI"),
+                    choose("anthropic/claude-sonnet-4", "Claude Sonnet 4", "Anthropic"),
+                ],
+                note: String::new(),
+            }],
+            ..ChatLog::default()
+        };
+        let control = chat_options::footer("Claude", &log("openai/gpt-5").settings).model.expect("the agent lists models");
+        let looks = |from: &str, to: &str| {
+            changes(&Seen::of(&log(from)).unwrap(), &Seen::of(&log(to)).unwrap()).into_iter().map(|change| change.routed(Some(&control)).text()).collect::<Vec<_>>()
+        };
+        let twins = looks("openai/gpt-5", "azure-openai/gpt-5");
+        assert_eq!(twins.len(), 1);
+        let (left, took) = twins[0].split_once(ARROW).expect("the line has an arrow");
+        assert_ne!(left.trim(), took.trim(), "the two sides of the line are two models and say so: {twins:?}");
+        assert!(left.contains("OpenAI") && !left.contains("Azure"), "the model that was left is the first: {twins:?}");
+        assert!(took.contains("Azure OpenAI"), "the model that was taken is the second: {twins:?}");
+        // The model that is taken and has no twin says its name and nothing else.
+        let alone = looks("openai/gpt-5", "anthropic/claude-sonnet-4");
+        assert_eq!(alone.len(), 1);
+        assert_eq!(alone[0].split_once(ARROW).map(|(_, took)| took.trim()), Some("Claude Sonnet 4"), "{alone:?}");
     }
 
     /// A line is known by its row and its words together: a row that moved, or that says something else, is a plain note.

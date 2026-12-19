@@ -16,6 +16,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-where-*", "the line over the field that says the folder is on another branch, and the names inside it: words to read"),
     ("chat-input", "the line of text inside the field, a box as wide as the room the controls leave it and one line high: the card round it (chat-field, 40 high as one row, 72 and more stacked) takes the press and gives the keyboard to it"),
     ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 24 high), which takes the press"),
+    ("chat-model-route", "the route after the name in the chip of a model that another has the name of (inside chat-model-name, in chat-model-picker, 24 high), which takes the press"),
     ("chat-said-*", "the words of an answer: text to read and to select, not a control"),
     ("chat-note-*", "a line of the window's own words: text to read"),
     ("chat-ended-line", "the line that says the session ended: text to read"),

@@ -54,6 +54,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),
     ("chat-input", "the line of text inside the field, a box as wide as the room the controls leave it and one line high: the card round it (chat-field, 40 high as one row, 72 and more stacked) takes the press and gives the keyboard to it"),
     ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 24 high), which takes the press"),
+    ("chat-model-route", "the route after the name in the chip of a model that another has the name of (inside chat-model-name, in chat-model-picker, 24 high), which takes the press"),
     ("chat-said-*", "the words of an answer: text to read and to select, not a control"),
     ("chat-head-*", "the mark and name of the agent over its turn (20 high): words to read, named so that a script can tell who said a turn"),
     ("msg-row-*", "the keyboard stop of a message, the same box as `chat-said-*` and `msg-box-*`: the words to read and select, which the keys walk (Shift-F10 opens its menu)"),

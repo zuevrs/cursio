@@ -922,6 +922,8 @@ mod zone_s13_numbers;
 mod sign_in_way;
 // The chip of the model says its name by the room that the row has: whole in a wide row, cut at the room in a row that has less.
 mod chip_room;
+// Two models of one name on two routes, after one of them is chosen: what a narrow chip reads, the line that the Thread keeps, the rows of `/model`, and the way back.
+mod twin_routes_window;
 // The keys that format the words of the field: one step of undo each, the words that were marked stay selected, and nothing happens inside a block of code.
 mod format_keys;
 mod format_bar_window;

@@ -129,7 +129,17 @@ pub(in crate::chat_ui) fn chip_route(control: &ModelControl) -> Option<ChipRoute
 
 /// `chip_route` for the rows of the agent alone.
 pub(super) fn chip_route_of(rows: &[ModelRow]) -> Option<ChipRoute> {
-    let current = rows.iter().find(|row| row.current)?;
+    route_among(rows, rows.iter().find(|row| row.current)?)
+}
+
+/// What the model that holds `value` says of where it comes from, read as `chip_route` reads the model in use but for a model that is not in use: the note that the Thread keeps of a choice and the rows
+/// of `/model` say it in the same words as the chip does after the choice, so that two models of one name stay two wherever the choice is read.
+pub(in crate::chat_ui) fn chip_route_for(rows: &[ModelRow], value: &str) -> Option<ChipRoute> {
+    route_among(rows, rows.iter().find(|row| row.value == value)?)
+}
+
+/// The `ChipRoute` of `current`, one of `rows`, among the rows that have its name.
+fn route_among(rows: &[ModelRow], current: &ModelRow) -> Option<ChipRoute> {
     let twins: Vec<&ModelRow> = rows.iter().filter(|row| same_name(&row.title, &current.title)).collect();
     if twins.len() < 2 {
         return None;

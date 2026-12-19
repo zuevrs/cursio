@@ -846,6 +846,19 @@ pub(super) fn chip_words(text: impl Into<SharedString>) -> Div {
     div().min_w_0().truncate().pb(px(2.0 * field::x_lift(META))).child(text.into())
 }
 
+/// The words of the chip of a model that another model of the agent has the name of: its name, and after it where it comes from (`GPT-5 · Azure OpenAI`,
+/// from `model_menu::chip_route`). The two are boxes of their own in one row, so that where the chip is narrower than they are the NAME gives way first, cut at
+/// its end, and the route that tells the model from its twin keeps its place; only a route that is wider than the chip by itself is cut, in its middle. Where
+/// there is room the row is as wide as the two words are and reads as one text.
+pub(super) fn routed_words(name: impl Into<SharedString>, route: &str) -> Div {
+    div()
+        .flex()
+        .min_w_0()
+        .overflow_hidden()
+        .child(chip_words(name))
+        .child(named(chip_words(format!(" \u{b7} {route}")).flex_none().max_w_full().text_ellipsis_middle(), || "chat-model-route".to_string()))
+}
+
 /// The command of a failed run as the chip of its suggestion says it: the one line that it begins with (a heredoc is many), cut at
 /// `SUGGESTION_COMMAND` characters, and an ellipsis where there was more than that line.
 pub(super) fn suggestion_command(cmd: &str) -> String {

@@ -78,12 +78,12 @@ fn the_picked_row_of_a_command_of_the_windows_own_says_what_it_does_where_the_ta
     // What is not a command of the window's own keeps the tag it has, picked or not.
     let tidy = skill("Put the folder in order");
     assert_eq!((tidy.badge_shown(false), tidy.badge_shown(true)), (Some("Claude"), Some("Claude")));
-    let current = Offer::Pick(Pick { id: "model".to_string(), value: "m1".to_string(), title: "M1".to_string(), note: String::new(), current: true, what: "Model" });
+    let current = Offer::Pick(Pick { id: "model".to_string(), value: "m1".to_string(), title: "M1".to_string(), note: String::new(), current: true, what: "Model", route: String::new() });
     assert_eq!(current.badge_shown(true), current.badge(), "the value that is on says so whether it is picked or not");
 }
 
 fn pick_of(what: &'static str, note: &str) -> Offer {
-    Offer::Pick(Pick { id: "setting".to_string(), value: "v".to_string(), title: "Title".to_string(), note: note.to_string(), current: false, what })
+    Offer::Pick(Pick { id: "setting".to_string(), value: "v".to_string(), title: "Title".to_string(), note: note.to_string(), current: false, what, route: String::new() })
 }
 
 #[test]
@@ -97,4 +97,19 @@ fn what_a_model_or_a_mode_is_for_is_said_by_the_picked_row_alone_and_the_levels_
     let level = pick_of(setting_notes::WHAT_THINKING, "Longer");
     assert!(!level.note_is_sentence(), "a level of thinking is a word");
     assert_eq!((level.note_shown(false), level.note_shown(true)), (level.note(), level.note()), "and it is said on every row");
+}
+
+#[test]
+fn where_a_model_comes_from_is_said_on_every_row_that_has_a_twin_and_its_sentence_only_on_the_picked_one() {
+    let routed = |note: &str| match pick_of(setting_notes::WHAT_MODEL, note) {
+        Offer::Pick(pick) => Offer::Pick(Pick { route: "Azure OpenAI".to_string(), ..pick }),
+        other => other,
+    };
+    let row = routed("Best for the hardest problems");
+    assert_eq!(row.note_shown(false), "Azure OpenAI", "a fact of the row stands on every row, so that two models of one name read as two");
+    let picked = row.note_shown(true);
+    assert!(picked.starts_with("Azure OpenAI") && picked.ends_with("Best for the hardest problems"), "the picked row adds the sentence after it: {picked:?}");
+    assert_eq!(routed("").note_shown(true), "Azure OpenAI", "a model that says nothing of itself has the route alone");
+    assert_eq!(pick_of(setting_notes::WHAT_MODEL, "A sentence").note_shown(false), "", "a model with no twin is its name, as it was");
+    assert_eq!(row.note(), "Best for the hardest problems", "the note itself is the agent's words, whole");
 }

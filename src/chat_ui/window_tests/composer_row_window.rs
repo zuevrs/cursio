@@ -132,6 +132,38 @@ fn the_plan_switch_asks_for_the_plan_and_then_goes_back_to_the_level_the_mode_wa
 }
 
 #[gpui_kit::test]
+fn a_plan_that_is_switched_on_in_a_menu_that_stays_open_gives_back_the_mode_the_agent_was_in_before_it(cx: &mut TestAppContext) {
+    // The first menu is open over a Thread in `default`, and the agent moves the mode while it is (a level chosen with Shift held leaves the menu so). The rows below the second hairline are the
+    // agent's now, so the list of the mode that is opened next is made of `acceptEdits` and the plan remembers that, not the mode that the menu was made with.
+    let (_guard, handle, terminal, view, _boxes) = claude_at(cx, "default", 860.0);
+    click(cx, handle, "chat-setting-model");
+    assert!(seen(cx, handle).contains_key("chat-model-row-mode"), "the first menu is open and has the row of the mode");
+    step(cx, handle, |window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&[claude_in("acceptEdits")], cx));
+        view.update(cx, |_, cx| cx.notify());
+        drawn_again(window, cx)
+    });
+    assert!(seen(cx, handle).contains_key("chat-model-row-mode"), "and the menu stays open while the agent says another mode");
+    forget_told();
+    click(cx, handle, "chat-opt-mode");
+    seen(cx, handle);
+    click(cx, handle, &row_name("mode", "plan"));
+    assert_eq!(said_so(), [chat::Input::Set { id: "mode".into(), value: "plan".into() }], "on: the agent's own plan");
+    step(cx, handle, |window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&[claude_in("plan")], cx));
+        drawn_again(window, cx)
+    });
+    forget_told();
+    open_list(cx, handle);
+    click(cx, handle, &row_name("mode", "plan"));
+    assert_eq!(
+        said_so(),
+        [chat::Input::Set { id: "mode".into(), value: "acceptEdits".into() }],
+        "off: the mode that the agent was in when the plan was switched on, not the one that the menu was made with"
+    );
+}
+
+#[gpui_kit::test]
 fn the_plan_goes_back_to_the_plain_way_where_nothing_was_remembered_and_a_level_picked_in_the_plan_is_the_way_out(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view, _boxes) = claude_at(cx, "plan", 860.0);
     forget_told();

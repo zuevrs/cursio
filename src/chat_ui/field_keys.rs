@@ -187,7 +187,7 @@ mod tests {
     }
 
     fn level(value: &str, current: bool) -> Pick {
-        Pick { id: "effort".into(), value: value.into(), title: value.to_uppercase(), note: String::new(), current, what: "Thinking" }
+        Pick { id: "effort".into(), value: value.into(), title: value.to_uppercase(), note: String::new(), current, what: "Thinking", route: String::new() }
     }
 
     #[test]

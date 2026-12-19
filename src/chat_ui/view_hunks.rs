@@ -155,7 +155,8 @@ impl ChatView {
             return false;
         }
         self.keep_the_level_picked(id, value, cx);
-        let Some(called) = called else { return true };
+        let routed = called.and_then(|called| self.called_with_route(id, value, called, cx));
+        let Some(called) = routed.as_ref().or(called) else { return true };
         let noted = self.terminal.update(cx, |terminal, cx| terminal.chat_note_setting(id, value, called, before.as_deref(), typed, cx));
         if noted == chat::setting_notes::Noted::TookAway {
             self.retracted += 1;
@@ -167,6 +168,18 @@ impl ChatView {
             self.list.update(cx, |list, cx| list.scroll_to_end(cx));
         }
         true
+    }
+
+    /// The note of a model that is picked, with where it comes from after its name (`GPT-5 · Azure OpenAI`) where another model of the agent has that name, as the chip says it once the model is in use. Without
+    /// it the Thread would say `Model set to GPT-5.` for either of the two, and a switch from one to the other would leave a line that is the same as the one before it. None for a model that has no twin
+    /// and for every other setting, which are called as they were.
+    fn called_with_route(&self, id: &str, value: &str, called: &chat::setting_notes::Called, cx: &App) -> Option<chat::setting_notes::Called> {
+        if called.what != chat::setting_notes::WHAT_MODEL {
+            return None;
+        }
+        let control = self.setup(cx).footer.model.filter(|control| control.id == id)?;
+        let route = model_menu::chip_route_for(&control.rows, value)?;
+        Some(chat::setting_notes::Called { what: called.what, title: format!("{} \u{b7} {}", called.title, route.short) })
     }
 
     /// The person picked `value` for the option `id`: where that is the agent's levels of effort, the level is kept for the agent, and its next Thread starts at it (`small_jobs::picked`).
@@ -351,15 +364,19 @@ impl ChatView {
             let words = if matches!(form, Chip::Full | Chip::Cut) { control.chip_with_room().unwrap_or_else(|| control.chip.clone()) } else { control.chip.clone() };
             // A model whose name another model of the agent has too says where it comes from after its name, so that the chip tells which of the two the Thread runs on.
             let route = model_menu::chip_route(control);
-            let words = match &route {
+            let joined = match &route {
                 Some(route) => format!("{words} \u{b7} {}", route.short),
-                None => words,
+                None => words.clone(),
             };
             // The name of a model that is the person's own is a mask while the window hides what is private (`hide_private`, the app's word).
-            let words = crate::privacy::chip_words(crate::privacy::hidden(cx), control, words);
-            // Words that end in a route are cut in their middle, so that the end that tells the model from its twin stays where the room is short.
-            let in_middle = route.is_some() || chat_options::cut_in_middle(&words);
-            let name = if in_middle { chip_words(words).text_ellipsis_middle() } else { chip_words(words) };
+            let shown = crate::privacy::chip_words(crate::privacy::hidden(cx), control, joined.clone());
+            let name = match route.as_ref().filter(|_| shown == joined) {
+                // Where the room is short the name gives way first and the route that tells the model from its twin stays (`routed_words`).
+                Some(route) => routed_words(words, &route.short),
+                // Words that end in a route (a mask that hides the name does not leave the route apart) are cut in their middle, so that the end that tells the model from its twin stays where the room is short.
+                None if route.is_some() || chat_options::cut_in_middle(&shown) => chip_words(shown).text_ellipsis_middle(),
+                None => chip_words(shown),
+            };
             let name = name.text_color(inks.name);
             // The name is words in the text of the look, as the words of an answer are: the sheet that edits a look is told so where it is pressed, and does not take it for the ground behind it.
             let name = name.children(crate::window_spots::mark(crate::theme::custom::spots::Owner::TEXT));
