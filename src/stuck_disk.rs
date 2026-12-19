@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 mod late;
 // What the window's Thread asks of the files that it names: a build without the window has no one to read them.
 #[allow(unused_imports)]
-pub use late::{files_among, files_among_as_last_said, is_out, late_answers};
+pub use late::{Hearing, files_among, files_among_as_last_said, hear_late, is_out, late_answers};
 #[cfg(test)]
-pub(crate) use late::{ASKED_LATE_HERE, PATIENCE_QUICK, QUICK_HERE, WAITED_LATE_HERE, slow_disk, until_said};
+pub(crate) use late::{ASKED_LATE_HERE, PATIENCE_QUICK, QUICK_HERE, WAITED_LATE_HERE, held_disk, said_of, slow_disk, until_said};
 
 /// How long the thread that draws the window waits for a folder that it asks something: a blink. A folder that is slower than that is left alone until it has answered.
 pub const PATIENCE: Duration = Duration::from_millis(100);

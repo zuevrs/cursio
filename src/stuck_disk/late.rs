@@ -14,6 +14,9 @@
 
 use super::*;
 
+mod ears;
+pub use ears::{Hearing, hear_late};
+
 /// How long the look at the files that the Thread draws waits for the folders it asks, all of them together: a sixth of a blink (`PATIENCE`). It comes at every frame and at every
 /// parse of the words of an answer, and a disk that is well answers in a small part of it.
 pub const PATIENCE_QUICK: Duration = Duration::from_millis(16);
@@ -139,6 +142,11 @@ fn keep(place: &Path, asked: Instant, answers: Vec<(PathBuf, bool)>, late: bool)
             state.late.clear();
         }
         *state.late.entry(place.to_path_buf()).or_insert(0) += 1;
+    }
+    drop(guard);
+    // Those who draw what the place says are told once the count is there and the shelf is free: a drawing that is idle has no frame to find it (`hear_late`).
+    if late {
+        ears::tell_ears(place);
     }
 }
 
@@ -299,9 +307,27 @@ pub fn late_answers(kind: &str, folder: &Path) -> u64 {
     shelf().late.get(&place_of(kind, folder)).copied().unwrap_or(0)
 }
 
+/// The paths that the look of `kind` at `folder` was asked about and has an answer for, in order: a test reads it to say that the disk was asked about no path that nothing names.
 #[cfg(test)]
-fn slow_places() -> MutexGuard<'static, Vec<(PathBuf, Duration)>> {
-    static SLOW: OnceLock<Mutex<Vec<(PathBuf, Duration)>>> = OnceLock::new();
+pub(crate) fn said_of(kind: &str, folder: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = shelf().said.get(&place_of(kind, folder)).map(|said| said.keys().cloned().collect()).unwrap_or_default();
+    paths.sort();
+    paths
+}
+
+/// How a folder of a test holds back what it says.
+#[cfg(test)]
+#[derive(Clone)]
+enum Slow {
+    /// Every question takes this long (`slow_disk`).
+    For(Duration),
+    /// Every question waits until the flag is set (`held_disk`).
+    Until(Arc<AtomicBool>),
+}
+
+#[cfg(test)]
+fn slow_places() -> MutexGuard<'static, Vec<(PathBuf, Slow)>> {
+    static SLOW: OnceLock<Mutex<Vec<(PathBuf, Slow)>>> = OnceLock::new();
     SLOW.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -309,7 +335,7 @@ fn slow_places() -> MutexGuard<'static, Vec<(PathBuf, Duration)>> {
 /// real one that could be read at once, so a look that waited for the answer is the one that is held.
 #[cfg(test)]
 pub(crate) fn slow_disk(folder: &Path, delay: Duration) -> SlowDisk {
-    slow_places().push((folder.to_path_buf(), delay));
+    slow_places().push((folder.to_path_buf(), Slow::For(delay)));
     SlowDisk(folder.to_path_buf())
 }
 
@@ -324,12 +350,57 @@ impl Drop for SlowDisk {
     }
 }
 
+/// The stand-in for a share that answers when the test says so, and not after a time that a clock can be set against: every question of the look of `kind` at `folder` is read at once and then held until
+/// `let_go`, however long the test takes to get there (the clock of a window test is a made one, and a share that answers in two seconds is no way to be later than half a minute of it). Only that look is
+/// held: the other looks that a frame makes at the same folder (its rules, its repository) wait for a folder of a test as long as a test waits, and they are no work of the links.
+#[cfg(test)]
+pub(crate) fn held_disk(kind: &str, folder: &Path) -> HeldDisk {
+    let open = Arc::new(AtomicBool::new(false));
+    let place = place_of(kind, folder);
+    slow_places().push((place.clone(), Slow::Until(open.clone())));
+    HeldDisk { place, open }
+}
+
+/// A look at a folder that holds what it says (`held_disk`) until `let_go` or until this is dropped.
+#[cfg(test)]
+pub(crate) struct HeldDisk {
+    place: PathBuf,
+    open: Arc<AtomicBool>,
+}
+
+#[cfg(test)]
+impl HeldDisk {
+    /// The share says what it has: the questions that wait for it go on, and the look is as well as any other from now.
+    pub(crate) fn let_go(&self) {
+        self.open.store(true, Ordering::SeqCst);
+        slow_places().retain(|(place, _)| *place != self.place);
+    }
+}
+
+#[cfg(test)]
+impl Drop for HeldDisk {
+    fn drop(&mut self) {
+        self.let_go();
+    }
+}
+
+/// How long a question that a test holds (`held_disk`) waits for its folder to be let go at the most: a test that fails before it lets the folder go leaves no thread that waits for ever.
+#[cfg(test)]
+const HELD_AT_MOST: Duration = Duration::from_secs(60);
+
 /// Where a question of a test is held back by a slow folder: after it has read what it was asked and before it is let go.
 #[cfg(test)]
 pub(super) fn slowed(place: &Path) {
-    let delay = slow_places().iter().find(|(folder, _)| place.starts_with(folder)).map(|(_, delay)| *delay);
-    if let Some(delay) = delay {
-        std::thread::sleep(delay);
+    let slow = slow_places().iter().find(|(folder, _)| place.starts_with(folder)).map(|(_, slow)| slow.clone());
+    match slow {
+        Some(Slow::For(delay)) => std::thread::sleep(delay),
+        Some(Slow::Until(open)) => {
+            let until = Instant::now() + HELD_AT_MOST;
+            while !open.load(Ordering::SeqCst) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        None => {}
     }
 }
 

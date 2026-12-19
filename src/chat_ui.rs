@@ -2108,6 +2108,8 @@ pub struct ChatView {
     link_tries: u32,
     /// How many things the folders of the Thread's links had said late when the last frame was over: when it is more now, the Thread is drawn again to show them.
     links_heard: u64,
+    /// The ear on the folders that the Thread's links depend on, which draws the Thread when one says something late, however long after the clock has stopped looking (`late_links`).
+    link_ears: late_links::Ears,
     pub(crate) draft_task: Option<gpui_kit::Task<()>>,
     draft_keys: Vec<String>,
     /// What the pane's book of sent messages keeps in its file, and what was looked at of it (`unsent.rs`).
@@ -2990,6 +2992,7 @@ impl ChatView {
             link_wake: None,
             link_tries: 0,
             links_heard: 0,
+            link_ears: late_links::Ears::default(),
             draft_task: None,
             draft_keys: Vec::new(),
             unsent: unsent::Unsent::default(),

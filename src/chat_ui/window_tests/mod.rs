@@ -1137,6 +1137,8 @@ mod at_list_refresh;
 mod disk_looks;
 // The files that the words of a Thread name, on a folder that is slow and not silent: one moment is waited for it, the chips come when it has said, and typing and the wheel wait for none of it.
 mod links_responsive;
+// The same files on a share that answers long after the Thread has stopped looking for it: the Thread is drawn when it answers and not at the next key, the folders that the agent has besides its own are heard and a folder that the Thread has left is not, and the reader stands where he stood.
+mod links_late_return;
 // A draft whose file is in a folder that stops answering: the keys and the frames wait for none of it, nothing is said of a file that the disk did not say, and the words and the other files are kept.
 mod attachment_stall;
 // A message that waits for its moment, with a file in a folder that stops answering: the tick, the frames of its card and the press on `Send now` wait for none of it, and the files that answer keep their say.

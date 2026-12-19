@@ -6,7 +6,7 @@ use crate::project_folders::reach::{By, Entry, State, Told};
 use crate::vendors::session_actions::{Route, Said};
 
 /// What an engine says when it began a session and the agent has the folders in `given`.
-fn told(given: &[&Path]) -> Event {
+pub(super) fn told(given: &[&Path]) -> Event {
     let entries = given
         .iter()
         .enumerate()

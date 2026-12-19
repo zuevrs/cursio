@@ -23,12 +23,12 @@ fn waited_for_links() -> Duration {
 }
 
 /// An answer that is there whole, as a Thread that is opened again has it: no word of it is paced, so the words are read once, on the thread that draws, and again when the folder has said something.
-fn said_whole(text: &str) -> Event {
+pub(super) fn said_whole(text: &str) -> Event {
     Event::Said { text: text.into(), fresh: false }
 }
 
 /// The names of the chips of files that the Thread draws.
-fn chips(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
+pub(super) fn chips(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
     boxes(cx, handle).keys().filter(|name| name.starts_with("chat-file-chip-")).cloned().collect()
 }
 
@@ -39,7 +39,7 @@ fn last_answer(found: &Boxes) -> (f32, f32, f32, f32) {
 }
 
 /// Time goes by for what the Thread waits for, and the Thread is drawn: the late answer of the folder is heard by the frame that comes after it.
-fn hear_the_folder(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, folder: &Path, times: u64) {
+pub(super) fn hear_the_folder(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, folder: &Path, times: u64) {
     until_said("chip", folder, times);
     cx.executor().advance_clock(Duration::from_millis(300));
     cx.run_until_parked();

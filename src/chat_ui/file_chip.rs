@@ -203,6 +203,19 @@ fn also_of(of: gpui_kit::EntityId) -> std::sync::Arc<Vec<PathBuf>> {
     ALSO.with(|table| table.borrow().get(&of).cloned().unwrap_or_default())
 }
 
+/// Every folder that the chips of the Thread `of` ask the disk about, as its last frame set them: its own and the ones that its agent has besides it (`chip_of_in` asks each under its own place, so each says its
+/// own words late). None for a Thread that has no folder, and then nothing of it is a chip.
+pub(super) fn chip_folders_of(of: gpui_kit::EntityId) -> Vec<PathBuf> {
+    let Some(root) = root_of(of) else { return Vec::new() };
+    let mut folders = vec![PathBuf::clone(&root)];
+    for folder in also_of(of).iter() {
+        if !folders.contains(folder) {
+            folders.push(folder.clone());
+        }
+    }
+    folders
+}
+
 /// Says where the Thread `of` looks for files: its folder, when the Thread is on this computer; none otherwise, and then nothing of it is a chip.
 pub(super) fn keep_root(of: gpui_kit::EntityId, root: Option<PathBuf>) {
     ROOTS.with(|roots| {
@@ -254,8 +267,11 @@ pub(super) fn with_files(extensions: MarkdownExtensions, theme: Theme, door: &We
     let also = also_of(door.entity_id());
     let mut hasher = DefaultHasher::new();
     root.hash(&mut hasher);
-    // A folder that answered after the words were read has more to say of the files they name: the words are read again when it has (`is_there`), once for each time that it did.
-    crate::stuck_disk::late_answers("chip", &root).hash(&mut hasher);
+    // A folder that answered after the words were read has more to say of the files they name: the words are read again when it has (`is_there`), once for each time that it did. Each folder that the agent
+    // has besides its own is asked under a place of its own and says its words late on its own, so its count is read too: a chip in a folder of a share that is slow came late for no one else's word.
+    for folder in chip_folders_of(door.entity_id()) {
+        crate::stuck_disk::late_answers("chip", &folder).hash(&mut hasher);
+    }
     also.hash(&mut hasher);
     extensions.parser_revision(issue_chip::generation().wrapping_add(hasher.finish())).plugin(Files { theme, door: door.clone(), root, also, at })
 }
